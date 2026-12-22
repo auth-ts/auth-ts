@@ -25,9 +25,8 @@ export interface PasswordUpdateSession {
   authSessionId: string
   secretHash: Uint8Array
   identityVerified: boolean
-  // Whether it was started without a password, or to remove it.
+  // Whether it was started without a password.
   initialPassword: boolean
-  removal: boolean
   createdAt: Date
 }
 
@@ -41,8 +40,7 @@ function compareSecretAgainstHash(
 export async function createPasswordUpdateSession(
   server: Server,
   authSessionId: string,
-  initialPassword: boolean,
-  removal: boolean
+  initialPassword: boolean
 ): Promise<{
   passwordUpdateSession: PasswordUpdateSession
   passwordUpdateSessionSecret: Uint8Array
@@ -62,14 +60,13 @@ export async function createPasswordUpdateSession(
     secretHash,
     identityVerified: false,
     initialPassword,
-    removal,
     createdAt: now
   }
 
   const identityVerificationSessionSecret = generateSessionSecret()
 
   const identityVerificationSession: IdentityVerificationSession | null =
-    server.identityVerification && (initialPassword || removal)
+    server.identityVerification && initialPassword
       ? {
           id: generateItemId(),
           authSessionId,
@@ -90,13 +87,12 @@ export async function createPasswordUpdateSession(
     await server.database.transaction([
       {
         statement:
-          "INSERT INTO password_update_session (id, auth_session_id, secret_hash, initial_password, removal, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+          "INSERT INTO password_update_session (id, auth_session_id, secret_hash, initial_password, created_at) VALUES (?, ?, ?, ?, ?)",
         params: [
           passwordUpdateSession.id,
           passwordUpdateSession.authSessionId,
           passwordUpdateSession.secretHash,
           passwordUpdateSession.initialPassword ? 1 : 0,
-          passwordUpdateSession.removal ? 1 : 0,
           toUnixSeconds(passwordUpdateSession.createdAt)
         ]
       },
@@ -139,7 +135,7 @@ export async function getPasswordUpdateSession(
   passwordUpdateSessionId: string
 ): Promise<PasswordUpdateSession> {
   const row = await server.database.queryOne(
-    "SELECT auth_session_id, secret_hash, identity_verified, created_at, initial_password, removal FROM password_update_session WHERE id = ?",
+    "SELECT auth_session_id, secret_hash, identity_verified, created_at, initial_password FROM password_update_session WHERE id = ?",
     [passwordUpdateSessionId]
   )
 
@@ -153,7 +149,6 @@ export async function getPasswordUpdateSession(
     secretHash: row.bytes(1),
     identityVerified: Boolean(row.number(2)),
     initialPassword: Boolean(row.number(4)),
-    removal: Boolean(row.number(5)),
     createdAt: fromUnixSeconds(row.number(3))
   }
 
@@ -265,7 +260,6 @@ JOIN password_update_session ON password_update_session.auth_session_id = auth_s
 WHERE user.id = auth_session.user_id
 AND password_update_session.id = ?
 AND password_update_session.identity_verified = 1
-AND password_update_session.removal = 0
 AND (password_update_session.initial_password = 0 OR user.password_hash IS NULL)
 AND ${createNotPasskeyOnlyCondition(server)}
 RETURNING user.id`,
@@ -300,14 +294,14 @@ export async function completePasswordRemoval(
     },
     {
       statement: `UPDATE user SET password_hash = NULL, password_salt = NULL WHERE id = ? AND password_hash IS NOT NULL AND ${createNotPasskeyOnlyCondition(server)}
-AND EXISTS (SELECT 1 FROM password_update_session WHERE id = ? AND identity_verified = 1 AND removal = 1)
+AND EXISTS (SELECT 1 FROM password_update_session WHERE id = ? AND identity_verified = 1 AND initial_password = 0)
 AND ${condition}
 RETURNING id`,
       params: [userId, passwordUpdateSessionId, ...params]
     },
     {
       statement:
-        "DELETE FROM password_update_session WHERE id = ? AND identity_verified = 1 AND removal = 1 RETURNING id",
+        "DELETE FROM password_update_session WHERE id = ? AND identity_verified = 1 AND initial_password = 0 RETURNING id",
       params: [passwordUpdateSessionId]
     }
   ])

@@ -113,14 +113,16 @@ test("each generated call sends only the identifier chosen in the guide", () => 
     ["allOtherDevices"]
   ])
 
-  for (const name of [
-    "start_email_address_update",
-    "start_phone_number_update",
-    "start_username_update",
-    "start_password_update"
+  for (const [name, value] of [
+    ["set_email_address_update_new_email_address", "newEmailAddress"],
+    ["set_phone_number_update_new_phone_number", "newPhoneNumber"],
+    ["set_username_update_new_username", "newUsername"],
+    ["set_password_update_new_password", "newPassword"]
   ] as const) {
-    expect(actions[name].calls.map((sample) => sample.args)).toEqual([[], ["removal"]])
-    expect(actions[name].calls[1].call).toContain("removal: true")
+    const [change, remove] = actions[name].calls
+    expect(change.call).not.toContain("null")
+    expect(remove.id).toBe("remove")
+    expect(remove.call).toContain(value + ": null")
   }
 
   expect(actions.check_username_availability.outputs).toEqual(["available: boolean"])

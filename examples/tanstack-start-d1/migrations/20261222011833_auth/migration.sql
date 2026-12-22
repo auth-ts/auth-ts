@@ -50,7 +50,6 @@ CREATE TABLE `emailAddressUpdateSessions` (
 	`authSessionId` text NOT NULL,
 	`secretHash` blob NOT NULL,
 	`identityVerified` integer DEFAULT 0 NOT NULL,
-	`removal` integer DEFAULT 0 NOT NULL,
 	`newEmailAddress` text,
 	`newEmailAddressVerificationCode` text,
 	`createdAt` integer NOT NULL,
@@ -209,7 +208,6 @@ CREATE TABLE `passwordUpdateSessions` (
 	`secretHash` blob NOT NULL,
 	`identityVerified` integer DEFAULT 0 NOT NULL,
 	`initialPassword` integer DEFAULT 0 NOT NULL,
-	`removal` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL,
 	CONSTRAINT `fk_passwordUpdateSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
 );
@@ -229,7 +227,6 @@ CREATE TABLE `phoneNumberUpdateSessions` (
 	`authSessionId` text NOT NULL,
 	`secretHash` blob NOT NULL,
 	`identityVerified` integer DEFAULT 0 NOT NULL,
-	`removal` integer DEFAULT 0 NOT NULL,
 	`newPhoneNumber` text,
 	`newPhoneNumberVerificationCode` text,
 	`newPhoneNumberVerificationCodeCreatedAt` integer,
@@ -282,7 +279,6 @@ CREATE TABLE `usernameUpdateSessions` (
 	`authSessionId` text NOT NULL,
 	`secretHash` blob NOT NULL,
 	`identityVerified` integer DEFAULT 0 NOT NULL,
-	`removal` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL,
 	CONSTRAINT `fk_usernameUpdateSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
 );

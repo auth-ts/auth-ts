@@ -17,7 +17,6 @@ import {
 } from "./request_events"
 import type { Server } from "./server"
 import { createSessionToken } from "./session"
-import { checkOtherSigninMethod } from "./signin_method"
 import { getUser, hashUserPassword, verifyUsernamePattern } from "./user"
 import {
   completeUsernameRemoval,
@@ -34,7 +33,6 @@ export const actionStartUsernameUpdate = "start_username_update"
 export const actionCancelUsernameUpdate = "cancel_username_update"
 export const actionVerifyUsernameUpdateUserPassword = "verify_username_update_user_password"
 export const actionSetUsernameUpdateNewUsername = "set_username_update_new_username"
-export const actionConfirmUsernameRemoval = "confirm_username_removal"
 
 async function validateActionUsernameUpdateSession(
   server: Server,
@@ -101,8 +99,7 @@ export async function startUsernameUpdateAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
-  removal: boolean
+  authSessionToken: string
 ): Promise<ActionResult<"start_username_update">> {
   const validated = await validateActionAuthSession(
     server,
@@ -143,30 +140,6 @@ export async function startUsernameUpdateAction(
     return { errorCode: "username_not_set" }
   }
 
-  if (removal) {
-    let otherSigninMethodAvailable: boolean
-
-    try {
-      otherSigninMethodAvailable = await checkOtherSigninMethod(server, authSession.userId, {
-        username: true
-      })
-    } catch (error) {
-      logActionInternalError(
-        server,
-        requestId,
-        clientIPAddress,
-        actionStartUsernameUpdate,
-        `failed to check other signin method: ${String(error)}`
-      )
-
-      return { errorCode: "unexpected_error" }
-    }
-
-    if (!otherSigninMethodAvailable) {
-      return { errorCode: "last_signin_method" }
-    }
-  }
-
   let usernameUpdateSession
   let usernameUpdateSessionSecret: Uint8Array
   let identityVerificationSession
@@ -178,7 +151,7 @@ export async function startUsernameUpdateAction(
       usernameUpdateSessionSecret,
       identityVerificationSession,
       identityVerificationSessionSecret
-    } = await createUsernameUpdateSession(server, authSession.id, removal))
+    } = await createUsernameUpdateSession(server, authSession.id))
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -389,7 +362,7 @@ export async function setUsernameUpdateNewUsernameAction(
   clientIPAddress: string,
   authSessionToken: string,
   usernameUpdateSessionToken: string,
-  newUsername: string
+  newUsername: string | null
 ): Promise<ActionResult<"set_username_update_new_username">> {
   const validated = await validateActionUsernameUpdateSession(
     server,
@@ -410,8 +383,63 @@ export async function setUsernameUpdateNewUsernameAction(
     return { errorCode: "identity_not_verified" }
   }
 
-  if (usernameUpdateSession.removal) {
-    return { errorCode: "conflict" }
+  if (newUsername === null) {
+    let user
+
+    try {
+      user = await getUser(server, authSession.userId)
+    } catch (error) {
+      if (error instanceof ItemNotFoundError) {
+        return { errorCode: "conflict" }
+      }
+
+      logActionInternalError(
+        server,
+        requestId,
+        clientIPAddress,
+        actionSetUsernameUpdateNewUsername,
+        `failed to get user: ${String(error)}`
+      )
+
+      return { errorCode: "unexpected_error" }
+    }
+
+    if (user.username === null) {
+      return { errorCode: "username_not_set" }
+    }
+
+    try {
+      await completeUsernameRemoval(server, usernameUpdateSession.id, authSession.userId)
+    } catch (error) {
+      if (error instanceof LastSigninMethodError) {
+        return { errorCode: "last_signin_method" }
+      }
+
+      if (error instanceof ItemNotFoundError) {
+        return { errorCode: "conflict" }
+      }
+
+      logActionInternalError(
+        server,
+        requestId,
+        clientIPAddress,
+        actionSetUsernameUpdateNewUsername,
+        `failed to complete username removal: ${String(error)}`
+      )
+
+      return { errorCode: "unexpected_error" }
+    }
+
+    logUsernameRemovalCompletedRequestEvent(
+      server,
+      requestId,
+      clientIPAddress,
+      authSession.id,
+      authSession.userId,
+      usernameUpdateSession.id
+    )
+
+    return { values: {} }
   }
 
   if (!verifyUsernamePattern(newUsername)) {
@@ -452,70 +480,6 @@ export async function setUsernameUpdateNewUsernameAction(
     authSession.userId,
     usernameUpdateSession.id,
     newUsername
-  )
-
-  return { values: {} }
-}
-
-export async function confirmUsernameRemovalAction(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  authSessionToken: string,
-  usernameUpdateSessionToken: string
-): Promise<ActionResult<"confirm_username_removal">> {
-  const validated = await validateActionUsernameUpdateSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionConfirmUsernameRemoval,
-    authSessionToken,
-    usernameUpdateSessionToken
-  )
-
-  if ("errorCode" in validated) {
-    return validated
-  }
-
-  const { authSession, usernameUpdateSession } = validated
-
-  if (!usernameUpdateSession.identityVerified) {
-    return { errorCode: "identity_not_verified" }
-  }
-
-  if (!usernameUpdateSession.removal) {
-    return { errorCode: "conflict" }
-  }
-
-  try {
-    await completeUsernameRemoval(server, usernameUpdateSession.id, authSession.userId)
-  } catch (error) {
-    if (error instanceof LastSigninMethodError) {
-      return { errorCode: "last_signin_method" }
-    }
-
-    if (error instanceof ItemNotFoundError) {
-      return { errorCode: "conflict" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionConfirmUsernameRemoval,
-      `failed to complete username removal: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  logUsernameRemovalCompletedRequestEvent(
-    server,
-    requestId,
-    clientIPAddress,
-    authSession.id,
-    authSession.userId,
-    usernameUpdateSession.id
   )
 
   return { values: {} }

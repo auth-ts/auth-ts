@@ -29,10 +29,6 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/verify-identity")
   }
 
-  if (usernameUpdateSession.removal) {
-    redirectTo("/update-username/confirm-removal")
-  }
-
   const user = await redirectOnError(
     auth.getUser(authSession.userId),
     ItemNotFoundError,
@@ -96,6 +92,34 @@ function UpdateUsernameSetNewUsernamePage() {
     })
   }
 
+  function handleRemove() {
+    if (
+      !confirm(
+        `Are you sure you want to remove the username "${currentDisplayUsername}"? You won't be able to sign in with it, and someone else will be able to take it.`
+      )
+    ) {
+      return
+    }
+
+    void run("remove", async () => {
+      const result = await authClient.sendAction("set_username_update_new_username", {
+        newUsername: null
+      })
+
+      if (!result.ok && result.errorCode === "last_signin_method") {
+        alert(getErrorMessage(result.errorCode))
+        await navigate({ to: "/account" })
+        return
+      }
+
+      if (!result.ok) {
+        return await handleErrorCode(result.errorCode)
+      }
+
+      await navigate({ to: "/account" })
+    })
+  }
+
   function handleCancel() {
     void run("cancel", async () => {
       const result = await authClient.sendAction("cancel_username_update")
@@ -134,14 +158,24 @@ function UpdateUsernameSetNewUsernamePage() {
           Update username
         </button>
       </form>
-      <button
-        id="cancel-button"
-        className="link-button"
-        disabled={pending !== null}
-        onClick={handleCancel}
-      >
-        Cancel
-      </button>
+      <div id="update-controls">
+        <button
+          id="remove-button"
+          className="link-button"
+          disabled={pending !== null}
+          onClick={handleRemove}
+        >
+          Remove username
+        </button>
+        <button
+          id="cancel-button"
+          className="link-button"
+          disabled={pending !== null}
+          onClick={handleCancel}
+        >
+          Cancel
+        </button>
+      </div>
     </>
   )
 }

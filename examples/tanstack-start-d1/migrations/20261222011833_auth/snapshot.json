@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "adb60b84-16af-4e2e-b176-40ae1a7127f9",
+  "id": "bfdc0a4a-97cc-4f3e-9da2-611c1829dc0b",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -441,16 +441,6 @@
     {
       "table": "emailAddressUpdateSessions",
       "name": "identityVerified",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "0",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "emailAddressUpdateSessions",
-      "name": "removal",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
@@ -1520,16 +1510,6 @@
     },
     {
       "table": "passwordUpdateSessions",
-      "name": "removal",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "0",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "passwordUpdateSessions",
       "name": "createdAt",
       "type": "integer",
       "notNull": true,
@@ -1631,16 +1611,6 @@
     {
       "table": "phoneNumberUpdateSessions",
       "name": "identityVerified",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "0",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "phoneNumberUpdateSessions",
-      "name": "removal",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
@@ -1981,16 +1951,6 @@
     {
       "table": "usernameUpdateSessions",
       "name": "identityVerified",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "0",
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "usernameUpdateSessions",
-      "name": "removal",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,

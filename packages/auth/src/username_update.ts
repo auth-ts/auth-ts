@@ -16,8 +16,6 @@ export interface UsernameUpdateSession {
   id: string
   authSessionId: string
   secretHash: Uint8Array
-  // Whether it was started to remove it instead.
-  removal: boolean
   identityVerified: boolean
   createdAt: Date
 }
@@ -31,8 +29,7 @@ function compareSecretAgainstHash(
 
 export async function createUsernameUpdateSession(
   server: Server,
-  authSessionId: string,
-  removal: boolean
+  authSessionId: string
 ): Promise<{
   usernameUpdateSession: UsernameUpdateSession
   usernameUpdateSessionSecret: Uint8Array
@@ -47,7 +44,6 @@ export async function createUsernameUpdateSession(
     id: generateItemId(),
     authSessionId,
     secretHash: hashSessionSecret(usernameUpdateSessionSecret),
-    removal,
     identityVerified: false,
     createdAt: now
   }
@@ -73,12 +69,11 @@ export async function createUsernameUpdateSession(
     await server.database.transaction([
       {
         statement:
-          "INSERT INTO username_update_session (id, auth_session_id, secret_hash, removal, created_at) VALUES (?, ?, ?, ?, ?)",
+          "INSERT INTO username_update_session (id, auth_session_id, secret_hash, created_at) VALUES (?, ?, ?, ?)",
         params: [
           usernameUpdateSession.id,
           usernameUpdateSession.authSessionId,
           usernameUpdateSession.secretHash,
-          usernameUpdateSession.removal ? 1 : 0,
           toUnixSeconds(usernameUpdateSession.createdAt)
         ]
       },
@@ -121,7 +116,7 @@ export async function getUsernameUpdateSession(
   usernameUpdateSessionId: string
 ): Promise<UsernameUpdateSession> {
   const row = await server.database.queryOne(
-    "SELECT auth_session_id, secret_hash, removal, identity_verified, created_at FROM username_update_session WHERE id = ?",
+    "SELECT auth_session_id, secret_hash, identity_verified, created_at FROM username_update_session WHERE id = ?",
     [usernameUpdateSessionId]
   )
 
@@ -133,9 +128,8 @@ export async function getUsernameUpdateSession(
     id: usernameUpdateSessionId,
     authSessionId: row.string(0),
     secretHash: row.bytes(1),
-    removal: Boolean(row.number(2)),
-    identityVerified: Boolean(row.number(3)),
-    createdAt: fromUnixSeconds(row.number(4))
+    identityVerified: Boolean(row.number(2)),
+    createdAt: fromUnixSeconds(row.number(3))
   }
 
   if (Date.now() - usernameUpdateSession.createdAt.getTime() >= 60 * 60 * 1000) {
@@ -246,13 +240,12 @@ export async function completeUsernameUpdate(
     results = await server.database.transaction([
       {
         statement: `UPDATE user SET username = ?, display_username = ? WHERE id = ?
-AND EXISTS (SELECT 1 FROM username_update_session WHERE id = ? AND identity_verified = 1 AND removal = 0)
+AND EXISTS (SELECT 1 FROM username_update_session WHERE id = ? AND identity_verified = 1)
 RETURNING id`,
         params: [newUsername.toLowerCase(), newUsername, userId, usernameUpdateSessionId]
       },
       {
-        statement:
-          "DELETE FROM username_update_session WHERE id = ? AND identity_verified = 1 AND removal = 0",
+        statement: "DELETE FROM username_update_session WHERE id = ? AND identity_verified = 1",
         params: [usernameUpdateSessionId]
       }
     ])
@@ -284,14 +277,14 @@ export async function completeUsernameRemoval(
     },
     {
       statement: `UPDATE user SET username = NULL, display_username = NULL WHERE id = ? AND username IS NOT NULL
-AND EXISTS (SELECT 1 FROM username_update_session WHERE id = ? AND identity_verified = 1 AND removal = 1)
+AND EXISTS (SELECT 1 FROM username_update_session WHERE id = ? AND identity_verified = 1)
 AND ${condition}
 RETURNING id`,
       params: [userId, usernameUpdateSessionId, ...params]
     },
     {
       statement:
-        "DELETE FROM username_update_session WHERE id = ? AND identity_verified = 1 AND removal = 1 RETURNING id",
+        "DELETE FROM username_update_session WHERE id = ? AND identity_verified = 1 RETURNING id",
       params: [usernameUpdateSessionId]
     }
   ])

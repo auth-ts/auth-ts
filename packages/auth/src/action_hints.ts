@@ -161,7 +161,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"issue_identity_verification_oauth_authorization_url">
   ): ResultFor<"issue_identity_verification_oauth_authorization_url">
 
-  /** Begin changing the email address, or removing it with removal. Verify identity before continuing. */
+  /** Begin changing or removing the email address. Verify identity before continuing. */
   start_email_address_update(
     ...args: ArgumentsFor<"start_email_address_update">
   ): ResultFor<"start_email_address_update">
@@ -176,7 +176,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"verify_email_address_update_user_password">
   ): ResultFor<"verify_email_address_update_user_password">
 
-  /** Send a verification code to the new email address. Next, call verify_email_address_update_new_email_address_verification_code. */
+  /** Send a verification code to the new email address, or remove the current one with null. After a new one, call verify_email_address_update_new_email_address_verification_code. */
   set_email_address_update_new_email_address(
     ...args: ArgumentsFor<"set_email_address_update_new_email_address">
   ): ResultFor<"set_email_address_update_new_email_address">
@@ -191,7 +191,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"verify_email_address_update_new_email_address_verification_code">
   ): ResultFor<"verify_email_address_update_new_email_address_verification_code">
 
-  /** Begin changing the phone number, or removing it with removal. Verify identity before continuing. */
+  /** Begin changing or removing the phone number. Verify identity before continuing. */
   start_phone_number_update(
     ...args: ArgumentsFor<"start_phone_number_update">
   ): ResultFor<"start_phone_number_update">
@@ -206,7 +206,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"verify_phone_number_update_user_password">
   ): ResultFor<"verify_phone_number_update_user_password">
 
-  /** Send a verification code to the new phone number. Next, call verify_phone_number_update_new_phone_number_verification_code. */
+  /** Send a verification code to the new phone number, or remove the current one with null. After a new one, call verify_phone_number_update_new_phone_number_verification_code. */
   set_phone_number_update_new_phone_number(
     ...args: ArgumentsFor<"set_phone_number_update_new_phone_number">
   ): ResultFor<"set_phone_number_update_new_phone_number">
@@ -296,7 +296,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"confirm_account_deletion">
   ): ResultFor<"confirm_account_deletion">
 
-  /** Begin changing the password, setting a first one or removing it with removal. A first password needs identity verification. */
+  /** Begin changing or removing the password, or setting a first one. A first password needs identity verification. */
   start_password_update(
     ...args: ArgumentsFor<"start_password_update">
   ): ResultFor<"start_password_update">
@@ -311,7 +311,7 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"verify_password_update_user_password">
   ): ResultFor<"verify_password_update_user_password">
 
-  /** Save the new password. Offer to sign out of all devices. */
+  /** Save the new password, or remove the current one with null. Offer to sign out of all devices. */
   set_password_update_new_password(
     ...args: ArgumentsFor<"set_password_update_new_password">
   ): ResultFor<"set_password_update_new_password">
@@ -382,7 +382,7 @@ export interface ActionHints<WithUsername extends boolean> {
   /** Change the name of a passkey. The passkey itself stays the same. */
   rename_passkey(...args: ArgumentsFor<"rename_passkey">): ResultFor<"rename_passkey">
 
-  /** Begin changing the username, or removing it with removal. Verify identity before continuing. */
+  /** Begin changing or removing the username. Verify identity before continuing. */
   start_username_update(
     ...args: ArgumentsFor<"start_username_update">
   ): ResultFor<"start_username_update">
@@ -392,35 +392,15 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"cancel_username_update">
   ): ResultFor<"cancel_username_update">
 
-  /** Verify identity with the password. Next, choose a new username or confirm the removal. */
+  /** Verify identity with the password. Next, call set_username_update_new_username. */
   verify_username_update_user_password(
     ...args: ArgumentsFor<"verify_username_update_user_password">
   ): ResultFor<"verify_username_update_user_password">
 
-  /** Change the username after verification. Handle username_already_used even after a successful check. */
+  /** Change the username after verification, or remove it with null. Handle username_already_used even after a successful check. */
   set_username_update_new_username(
     ...args: ArgumentsFor<"set_username_update_new_username">
   ): ResultFor<"set_username_update_new_username">
-
-  /** Remove the username after verification. Another sign-in method must remain available. */
-  confirm_username_removal(
-    ...args: ArgumentsFor<"confirm_username_removal">
-  ): ResultFor<"confirm_username_removal">
-
-  /** Remove the email address after verification. Another sign-in method must remain available. */
-  confirm_email_address_removal(
-    ...args: ArgumentsFor<"confirm_email_address_removal">
-  ): ResultFor<"confirm_email_address_removal">
-
-  /** Remove the phone number after verification. Another sign-in method must remain available. */
-  confirm_phone_number_removal(
-    ...args: ArgumentsFor<"confirm_phone_number_removal">
-  ): ResultFor<"confirm_phone_number_removal">
-
-  /** Remove the password after verification. Another sign-in method must remain available. */
-  confirm_password_removal(
-    ...args: ArgumentsFor<"confirm_password_removal">
-  ): ResultFor<"confirm_password_removal">
 
   /** Begin turning passkey-only sign-in on or off. Turning it on needs a passkey and recovery codes. */
   start_passkey_only_update(

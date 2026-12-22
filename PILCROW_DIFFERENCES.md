@@ -89,7 +89,7 @@ These are ours, in the style of his apps:
 - **Users can have no email address.** A new account only gets an address if it passes those checks and the provider has verified it. `user.email_address` is empty otherwise, where his is always set. It's still unique. The user can add one later with his email address update if you've set `emailAddress`.
 - **`emailAddress` can be left out.** His email actions are then refused and `email_address_update_session` isn't created. If you leave out `phoneNumber` too, OAuth is the only way to sign up and `signup_session` isn't created either.
 - **A connected account can confirm it's you.** Any account you've connected from that provider works. It uses his `identity_verification_session`, and the state lasts 10 minutes. The provider may not ask you to sign in again.
-- **The last way to sign in can't be removed.** Removing something returns `last_signin_method` if nothing else is left. See [Managing sign-in methods](#managing-sign-in-methods). His app doesn't need this, because everyone has an email address. It's checked at the start and again when it's removed, so two removals at once can't both succeed.
+- **The last way to sign in can't be removed.** Removing something returns `last_signin_method` if nothing else is left. See [Managing sign-in methods](#managing-sign-in-methods). His app doesn't need this, because everyone has an email address. It's checked when it's removed, so two removals at once can't both succeed.
 - **Several accounts from one provider** can be connected to one user. `label` tells them apart.
 - **Provider tokens are stored,** encrypted with AES-256-GCM. The key is made from the provider's client secret. `getOAuthAccessToken` returns one and refreshes it when needed. Only one request at a time can refresh an account's token, because some providers cancel every token when a refresh token is used twice. That request sets `refresh_lock_expires_at`, and the others wait for its tokens. If its server stops, another request can take over after 30 seconds.
 - **`getOAuthUser` asks the provider for the user's current info** with your `getUser`, and updates the stored label.
@@ -147,7 +147,7 @@ His two apps don't have usernames, and his book has no rules for them. Without t
 - **Usernames have 3 to 31 letters, numbers, hyphens and underscores,** as in his Lucia v3 tutorial, which only allows lowercase letters. Anything else returns `invalid_username`.
 - **`user` gets two columns:** `username`, which is lowercase and unique, and `display_username`, which is what the user typed.
 - **No sign-in codes by username.** Those pages show the email address or phone number, so anyone could look it up.
-- **Changing or removing it** needs an identity check, because you can sign in with it. The five actions are copies of his for an email address, without the code: `start_username_update`, `cancel_username_update`, `verify_username_update_user_password`, `set_username_update_new_username` and `confirm_username_removal`. Changing only the capitals, or choosing a first one, needs no check.
+- **Changing or removing it** needs an identity check, because you can sign in with it. The four actions are copies of his for an email address, without the code: `start_username_update`, `cancel_username_update`, `verify_username_update_user_password` and `set_username_update_new_username`. Changing only the capitals, or choosing a first one, needs no check.
 - **Saving a username** is limited to 5 times, then once a minute, like setting a password.
 
 ## Managing sign-in methods
@@ -162,16 +162,17 @@ From his apps and book:
 
 Ours:
 
-- **Removing uses his update flows,** started with `removal`. An update started to remove something can't change it, and the other way around. The new actions are `confirm_email_address_removal`, `confirm_phone_number_removal`, `confirm_username_removal` and `confirm_password_removal`.
-- **`last_signin_method`** is checked at the start and again in the transaction that removes it, so two removals at once can't both succeed. When removing a password, being able to reset it doesn't count as another way to sign in.
+- **Removing uses his update flows, unchanged until the new value is sent.** The actions that take the new email address, phone number, username or password also take `null`, which removes the current one right away. There are no extra actions or columns for it. In his apps the new value is always a string.
+- **Once a new email address or phone number is waiting for its code,** that update can't remove it anymore.
+- **Removing a password takes the current one,** as he asks for when changing it. Another identity check isn't enough, so someone who forgot it has to reset it first.
+- **`last_signin_method`** is checked in the transaction that removes it, so two removals at once can't both succeed. When removing a password, being able to reset it doesn't count as another way to sign in.
 - **A first password** uses his password update flow with an identity check. Whether it's a first one is decided at the start, so a password set in between can't be replaced.
 - **`rename_passkey`** needs no identity check, because the name is only a label.
 
-| Added                                                                                                    | Why                                        |
-| -------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| `removal` in `email_address_update_session`, `phone_number_update_session` and `password_update_session` | What was chosen at the start.              |
-| `password_update_session.initial_password`                                                               | Whether there was a password at the start. |
-| `username_update_session` table                                                                          | Changing or removing a username.           |
+| Added                                      | Why                                        |
+| ------------------------------------------ | ------------------------------------------ |
+| `password_update_session.initial_password` | Whether there was a password at the start. |
+| `username_update_session` table            | Changing or removing a username.           |
 
 ## Passkey-only accounts and recovery codes
 

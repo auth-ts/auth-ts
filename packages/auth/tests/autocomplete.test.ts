@@ -71,12 +71,13 @@ test("a typed client suggests only configured actions", () => {
     // @ts-expect-error recovery codes need passkeys
     await client.sendAction("start_account_recovery", { recoveryCode: "A" })
     await client.sendAction("start_phone_number_update")
-    await client.sendAction("start_phone_number_update", { removal: true })
-    await client.sendAction("confirm_phone_number_removal")
+    await client.sendAction("set_phone_number_update_new_phone_number", { newPhoneNumber: null })
+    // @ts-expect-error choose a new phone number or null
+    await client.sendAction("set_phone_number_update_new_phone_number")
     // @ts-expect-error no email address
-    await client.sendAction("confirm_email_address_removal")
+    await client.sendAction("set_email_address_update_new_email_address", { newEmailAddress: null })
     // @ts-expect-error no password method
-    await client.sendAction("confirm_password_removal")
+    await client.sendAction("set_password_update_new_password", { newPassword: null })
     // @ts-expect-error usernames are off by default
     await client.sendAction("start_username_update")
 
@@ -135,9 +136,11 @@ test("a typed client suggests only configured actions", () => {
     await p.sendAction("start_account_recovery", { recoveryCode: "A" })
 
     const m = createAuthClient<typeof mixed>()
-    await m.sendAction("start_username_update", { removal: true })
+    await m.sendAction("start_username_update")
+    await m.sendAction("set_username_update_new_username", { newUsername: null })
     await m.sendAction("set_username_update_new_username", { newUsername: "Ada" })
-    await m.sendAction("start_password_update", { removal: true })
+    await m.sendAction("set_password_update_new_password", { newPassword: null })
+    await m.sendAction("set_email_address_update_new_email_address", { newEmailAddress: null })
     const available = await m.sendAction("check_username_availability", { username: "Ada" })
     if (available.ok && available.values.available)
       await m.sendAction("set_username", { username: "Ada" })

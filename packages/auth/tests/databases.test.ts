@@ -291,13 +291,13 @@ describe.each(cases)("$name, with $sessions", ({ createDatabase, options }) => {
     await expectOk(browser.run("start_username_update"))
     await expectOk(browser.run("verify_username_update_user_password", { password }))
     await expectOk(browser.run("set_username_update_new_username", { newUsername: "Codez" }))
-    await expectOk(browser.run("start_username_update", { removal: true }))
+    await expectOk(browser.run("start_username_update"))
     await verifyIdentityWithEmailCode(app, browser)
-    await expectOk(browser.run("confirm_username_removal"))
+    await expectOk(browser.run("set_username_update_new_username", { newUsername: null }))
 
-    await expectOk(browser.run("start_password_update", { removal: true }))
-    await verifyIdentityWithEmailCode(app, browser)
-    await expectOk(browser.run("confirm_password_removal"))
+    await expectOk(browser.run("start_password_update"))
+    await expectOk(browser.run("verify_password_update_user_password", { password }))
+    await expectOk(browser.run("set_password_update_new_password", { newPassword: null }))
     await expectOk(browser.run("start_password_update"))
     await verifyIdentityWithEmailCode(app, browser)
     await expectOk(browser.run("set_password_update_new_password", { newPassword }))
@@ -315,9 +315,12 @@ describe.each(cases)("$name, with $sessions", ({ createDatabase, options }) => {
       })
     )
 
-    await expectOk(browser.run("start_phone_number_update", { removal: true }))
+    await expectOk(browser.run("start_phone_number_update"))
     await verifyIdentityWithEmailCode(app, browser)
-    await expectOk(browser.run("confirm_phone_number_removal"))
+
+    await expectOk(
+      browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber: null })
+    )
 
     const passkey = createPasskey()
     const passkeyId = await registerPasskey(app, browser, passkey)
@@ -338,9 +341,13 @@ describe.each(cases)("$name, with $sessions", ({ createDatabase, options }) => {
     expect(await browser.run("sign_out")).toBe("invalid_auth_session_token")
     expect((await app.auth.getUserPasskeys(userId)).map(({ name }) => name)).toEqual(["Phone"])
 
-    await expectOk(visitor.run("start_email_address_update", { removal: true }))
+    await expectOk(visitor.run("start_email_address_update"))
     await verifyIdentityWithPasskey(app, visitor, newPasskey)
-    await expectOk(visitor.run("confirm_email_address_removal"))
+
+    await expectOk(
+      visitor.run("set_email_address_update_new_email_address", { newEmailAddress: null })
+    )
+
     await updatePasskeyOnly(app, visitor, newPasskey, false)
 
     expect(await app.auth.getUser(userId)).toMatchObject({

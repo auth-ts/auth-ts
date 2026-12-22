@@ -18,8 +18,6 @@ export interface PhoneNumberUpdateSession {
   authSessionId: string
   secretHash: Uint8Array
   identityVerified: boolean
-  // Whether it was started to remove it instead.
-  removal: boolean
   newPhoneNumber: string | null
   newPhoneNumberVerificationCode: string | null
   newPhoneNumberVerificationCodeCreatedAt: Date | null
@@ -49,8 +47,7 @@ export function compareNewPhoneNumberVerificationCode(
 
 export async function createPhoneNumberUpdateSession(
   server: Server,
-  authSessionId: string,
-  removal: boolean
+  authSessionId: string
 ): Promise<{
   phoneNumberUpdateSession: PhoneNumberUpdateSession
   phoneNumberUpdateSessionSecret: Uint8Array
@@ -66,7 +63,6 @@ export async function createPhoneNumberUpdateSession(
     authSessionId,
     secretHash: hashSessionSecret(phoneNumberUpdateSessionSecret),
     identityVerified: false,
-    removal,
     newPhoneNumber: null,
     newPhoneNumberVerificationCode: null,
     newPhoneNumberVerificationCodeCreatedAt: null,
@@ -94,12 +90,11 @@ export async function createPhoneNumberUpdateSession(
     await server.database.transaction([
       {
         statement:
-          "INSERT INTO phone_number_update_session (id, auth_session_id, secret_hash, removal, created_at) VALUES (?, ?, ?, ?, ?)",
+          "INSERT INTO phone_number_update_session (id, auth_session_id, secret_hash, created_at) VALUES (?, ?, ?, ?)",
         params: [
           phoneNumberUpdateSession.id,
           phoneNumberUpdateSession.authSessionId,
           phoneNumberUpdateSession.secretHash,
-          phoneNumberUpdateSession.removal ? 1 : 0,
           toUnixSeconds(phoneNumberUpdateSession.createdAt)
         ]
       },
@@ -142,7 +137,7 @@ export async function getPhoneNumberUpdateSession(
   phoneNumberUpdateSessionId: string
 ): Promise<PhoneNumberUpdateSession> {
   const row = await server.database.queryOne(
-    "SELECT auth_session_id, secret_hash, identity_verified, new_phone_number, new_phone_number_verification_code, new_phone_number_verification_code_created_at, created_at, removal FROM phone_number_update_session WHERE id = ?",
+    "SELECT auth_session_id, secret_hash, identity_verified, new_phone_number, new_phone_number_verification_code, new_phone_number_verification_code_created_at, created_at FROM phone_number_update_session WHERE id = ?",
     [phoneNumberUpdateSessionId]
   )
 
@@ -155,7 +150,6 @@ export async function getPhoneNumberUpdateSession(
     authSessionId: row.string(0),
     secretHash: row.bytes(1),
     identityVerified: Boolean(row.number(2)),
-    removal: Boolean(row.number(7)),
     newPhoneNumber: row.stringNullable(3),
     newPhoneNumberVerificationCode: row.stringNullable(4),
     newPhoneNumberVerificationCodeCreatedAt:
@@ -388,14 +382,14 @@ export async function completePhoneNumberRemoval(
     },
     {
       statement: `UPDATE user SET phone_number = NULL WHERE id = ? AND phone_number IS NOT NULL
-AND EXISTS (SELECT 1 FROM phone_number_update_session WHERE id = ? AND identity_verified = 1 AND removal = 1)
+AND EXISTS (SELECT 1 FROM phone_number_update_session WHERE id = ? AND identity_verified = 1 AND new_phone_number IS NULL)
 AND ${condition}
 RETURNING id`,
       params: [userId, phoneNumberUpdateSessionId, ...params]
     },
     {
       statement:
-        "DELETE FROM phone_number_update_session WHERE id = ? AND identity_verified = 1 AND removal = 1 RETURNING id",
+        "DELETE FROM phone_number_update_session WHERE id = ? AND identity_verified = 1 AND new_phone_number IS NULL RETURNING id",
       params: [phoneNumberUpdateSessionId]
     },
     ...(server.identityVerificationTable

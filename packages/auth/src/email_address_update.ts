@@ -18,8 +18,6 @@ export interface EmailAddressUpdateSession {
   authSessionId: string
   secretHash: Uint8Array
   identityVerified: boolean
-  // Whether it was started to remove it instead.
-  removal: boolean
   newEmailAddress: string | null
   newEmailAddressVerificationCode: string | null
   createdAt: Date
@@ -48,8 +46,7 @@ export function compareNewEmailAddressVerificationCode(
 
 export async function createEmailAddressUpdateSession(
   server: Server,
-  authSessionId: string,
-  removal: boolean
+  authSessionId: string
 ): Promise<{
   emailAddressUpdateSession: EmailAddressUpdateSession
   emailAddressUpdateSessionSecret: Uint8Array
@@ -65,7 +62,6 @@ export async function createEmailAddressUpdateSession(
     authSessionId,
     secretHash: hashSessionSecret(emailAddressUpdateSessionSecret),
     identityVerified: false,
-    removal,
     newEmailAddress: null,
     newEmailAddressVerificationCode: null,
     createdAt: now
@@ -92,12 +88,11 @@ export async function createEmailAddressUpdateSession(
     await server.database.transaction([
       {
         statement:
-          "INSERT INTO email_address_update_session (id, auth_session_id, secret_hash, removal, created_at) VALUES (?, ?, ?, ?, ?)",
+          "INSERT INTO email_address_update_session (id, auth_session_id, secret_hash, created_at) VALUES (?, ?, ?, ?)",
         params: [
           emailAddressUpdateSession.id,
           emailAddressUpdateSession.authSessionId,
           emailAddressUpdateSession.secretHash,
-          emailAddressUpdateSession.removal ? 1 : 0,
           toUnixSeconds(emailAddressUpdateSession.createdAt)
         ]
       },
@@ -140,7 +135,7 @@ export async function getEmailAddressUpdateSession(
   emailAddressUpdateSessionId: string
 ): Promise<EmailAddressUpdateSession> {
   const row = await server.database.queryOne(
-    "SELECT auth_session_id, secret_hash, identity_verified, new_email_address, new_email_address_verification_code, created_at, removal FROM email_address_update_session WHERE id = ?",
+    "SELECT auth_session_id, secret_hash, identity_verified, new_email_address, new_email_address_verification_code, created_at FROM email_address_update_session WHERE id = ?",
     [emailAddressUpdateSessionId]
   )
 
@@ -153,7 +148,6 @@ export async function getEmailAddressUpdateSession(
     authSessionId: row.string(0),
     secretHash: row.bytes(1),
     identityVerified: Boolean(row.number(2)),
-    removal: Boolean(row.number(6)),
     newEmailAddress: row.stringNullable(3),
     newEmailAddressVerificationCode: row.stringNullable(4),
     createdAt: fromUnixSeconds(row.number(5))
@@ -382,14 +376,14 @@ export async function completeEmailAddressRemoval(
     },
     {
       statement: `UPDATE user SET email_address = NULL WHERE id = ? AND email_address IS NOT NULL
-AND EXISTS (SELECT 1 FROM email_address_update_session WHERE id = ? AND identity_verified = 1 AND removal = 1)
+AND EXISTS (SELECT 1 FROM email_address_update_session WHERE id = ? AND identity_verified = 1 AND new_email_address IS NULL)
 AND ${condition}
 RETURNING id`,
       params: [userId, emailAddressUpdateSessionId, ...params]
     },
     {
       statement:
-        "DELETE FROM email_address_update_session WHERE id = ? AND identity_verified = 1 AND removal = 1 RETURNING id",
+        "DELETE FROM email_address_update_session WHERE id = ? AND identity_verified = 1 AND new_email_address IS NULL RETURNING id",
       params: [emailAddressUpdateSessionId]
     },
     ...(server.identityVerificationTable

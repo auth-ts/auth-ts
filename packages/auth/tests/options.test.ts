@@ -135,15 +135,14 @@ test.each([
     })
 
     const browser = app.openBrowser()
-    await signUp(app, browser)
+    // Only a first password starts an identity check.
+    await signUp(app, browser, flow === "password_update" ? { password: null } : {})
     await expectOk(browser.run("set_username", { username: "Davey" }))
 
     await expectOk(
       flow === "auth_session_deletion"
         ? browser.run("start_auth_session_deletion", { allOtherDevices: true })
-        : flow === "password_update"
-          ? browser.run("start_password_update", { removal: true })
-          : browser.run(`start_${flow}`)
+        : browser.run(`start_${flow}`)
     )
 
     expect(await app.database.count("identity_verification_session")).toBe(1)

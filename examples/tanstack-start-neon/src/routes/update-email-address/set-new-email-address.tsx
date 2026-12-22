@@ -1,4 +1,4 @@
-import { InvalidEmailAddressUpdateSessionTokenError } from "@auth-ts/auth"
+import { InvalidEmailAddressUpdateSessionTokenError, ItemNotFoundError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
@@ -28,13 +28,18 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/verify-identity")
   }
 
-  if (emailAddressUpdateSession.removal) {
-    redirectTo("/update-email-address/confirm-removal")
-  }
-
   if (emailAddressUpdateSession.newEmailAddress !== null) {
     redirectTo("/update-email-address/verify-new-email-address")
   }
+
+  const user = await redirectOnError(
+    auth.getUser(authSession.userId),
+    ItemNotFoundError,
+    "/sign-in",
+    "auth_session_token"
+  )
+
+  return { userEmailAddress: user.emailAddress }
 })
 
 export const Route = createFileRoute("/update-email-address/set-new-email-address")({
@@ -47,6 +52,7 @@ export const Route = createFileRoute("/update-email-address/set-new-email-addres
 })
 
 function UpdateEmailAddressSetNewEmailAddressPage() {
+  const { userEmailAddress } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -83,6 +89,34 @@ function UpdateEmailAddressSetNewEmailAddressPage() {
     })
   }
 
+  function handleRemove() {
+    if (
+      !confirm(
+        `Are you sure you want to remove ${userEmailAddress} from your account? You won't be able to sign in or reset your password with it.`
+      )
+    ) {
+      return
+    }
+
+    void run("remove", async () => {
+      const result = await authClient.sendAction("set_email_address_update_new_email_address", {
+        newEmailAddress: null
+      })
+
+      if (!result.ok && result.errorCode === "last_signin_method") {
+        alert(getErrorMessage(result.errorCode))
+        await navigate({ to: "/account" })
+        return
+      }
+
+      if (!result.ok) {
+        return await handleError(result.errorCode)
+      }
+
+      await navigate({ to: "/account" })
+    })
+  }
+
   function handleCancel() {
     void run("cancel", async () => {
       const result = await authClient.sendAction("cancel_email_address_update")
@@ -114,14 +148,26 @@ function UpdateEmailAddressSetNewEmailAddressPage() {
           Continue
         </button>
       </form>
-      <button
-        id="cancel-button"
-        className="link-button"
-        disabled={pending !== null}
-        onClick={handleCancel}
-      >
-        Cancel
-      </button>
+      <div id="update-controls">
+        {userEmailAddress === null ? null : (
+          <button
+            id="remove-button"
+            className="link-button"
+            disabled={pending !== null}
+            onClick={handleRemove}
+          >
+            Remove email address
+          </button>
+        )}
+        <button
+          id="cancel-button"
+          className="link-button"
+          disabled={pending !== null}
+          onClick={handleCancel}
+        >
+          Cancel
+        </button>
+      </div>
     </>
   )
 }

@@ -4,6 +4,14 @@
   font-size: 0.85rem;
 }
 
-#cancel-button {
+#update-controls {
+  display: flex;
+  place-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
   margin-top: 1.5rem;
+}
+
+#update-controls button {
+  margin-top: 0;
 }

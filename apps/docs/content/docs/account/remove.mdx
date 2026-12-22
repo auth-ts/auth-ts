@@ -3,22 +3,31 @@ title: "Remove a sign-in method"
 description: "Remove an email address, phone number, username or password, without locking anyone out."
 ---
 
-Start the same change as when updating it, with `removal: true`. After the identity check, ask the user to confirm.
+Start the same change as when updating it. After verifying, send `null` in place of the new value.
 
 <Walkthrough id="account/remove" />
 
 ```ts
-const result = await authClient.sendAction("start_email_address_update", { removal: true })
+if (!confirm("Do you want to remove your email address?")) return
+
+const result = await authClient.sendAction("set_email_address_update_new_email_address", {
+  newEmailAddress: null
+})
+
 if (!result.ok) return getErrorMessage(result.errorCode)
 ```
 
-A change started for a removal can only remove, and the other way around. Your confirmation page can check `removal` on the session, such as `emailAddressUpdateSession.removal`.
+`null` removes it right away, so ask the user to confirm first. A missing value or an empty string never removes anything. The server doesn't need to know what the user wants when they start.
+
+Once a code was sent to a new email address or phone number, that change can't be used to remove it. The user has to cancel and start again.
+
+Removing a password takes the current one, just like changing it. Someone who forgot theirs has to [reset it](/docs/account/reset) first.
 
 To remove a passkey, [delete it](/docs/account/delete-passkey). To remove a provider, [disconnect the account](/docs/account/disconnect).
 
 ## Last sign-in method
 
-People can't remove their last way to sign in. They get `last_signin_method` when they start, and again when they confirm if something else was removed in the meantime. These count as another way:
+People can't remove their last way to sign in. They get `last_signin_method` when you send `null`, and the change ends. These count as another way:
 
 - A passkey, if `passkey` is on.
 - A connected account, if its provider is turned on.

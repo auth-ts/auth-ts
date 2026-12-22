@@ -183,14 +183,9 @@ export interface Actions {
       | "conflict"
   }
   start_username_update: {
-    values: { authSessionToken: string; removal?: boolean }
+    values: { authSessionToken: string }
     result: { usernameUpdateSessionToken: string; identityVerificationSessionToken?: string }
-    errorCode:
-      | "invalid_auth_session_token"
-      | "unexpected_error"
-      | "username_not_set"
-      | "last_signin_method"
-      | "conflict"
+    errorCode: "invalid_auth_session_token" | "unexpected_error" | "username_not_set" | "conflict"
   }
   cancel_username_update: {
     values: { authSessionToken: string; usernameUpdateSessionToken: string }
@@ -217,7 +212,11 @@ export interface Actions {
       | "incorrect_password"
   }
   set_username_update_new_username: {
-    values: { authSessionToken: string; newUsername: string; usernameUpdateSessionToken: string }
+    values: {
+      authSessionToken: string
+      newUsername: string | null
+      usernameUpdateSessionToken: string
+    }
     result: {}
     errorCode:
       | "invalid_auth_session_token"
@@ -225,21 +224,11 @@ export interface Actions {
       | "invalid_username_update_session_token"
       | "session_mismatch"
       | "identity_not_verified"
+      | "username_not_set"
+      | "last_signin_method"
       | "invalid_username"
       | "rate_limited"
       | "username_already_used"
-      | "conflict"
-  }
-  confirm_username_removal: {
-    values: { authSessionToken: string; usernameUpdateSessionToken: string }
-    result: {}
-    errorCode:
-      | "invalid_auth_session_token"
-      | "unexpected_error"
-      | "invalid_username_update_session_token"
-      | "session_mismatch"
-      | "identity_not_verified"
-      | "last_signin_method"
       | "conflict"
   }
   start_email_code_signin: {
@@ -463,14 +452,9 @@ export interface Actions {
       | "conflict"
   }
   start_email_address_update: {
-    values: { authSessionToken: string; removal?: boolean }
+    values: { authSessionToken: string }
     result: { emailAddressUpdateSessionToken: string; identityVerificationSessionToken?: string }
-    errorCode:
-      | "invalid_auth_session_token"
-      | "unexpected_error"
-      | "email_address_not_set"
-      | "last_signin_method"
-      | "conflict"
+    errorCode: "invalid_auth_session_token" | "unexpected_error" | "conflict"
   }
   cancel_email_address_update: {
     values: { authSessionToken: string; emailAddressUpdateSessionToken: string }
@@ -500,10 +484,11 @@ export interface Actions {
   set_email_address_update_new_email_address: {
     values: {
       authSessionToken: string
-      newEmailAddress: string
+      newEmailAddress: string | null
       emailAddressUpdateSessionToken: string
     }
-    result: {}
+    // Empty after a removal, which ends the update.
+    result: { emailAddressUpdateSessionToken?: string }
     errorCode:
       | "invalid_auth_session_token"
       | "unexpected_error"
@@ -511,6 +496,8 @@ export interface Actions {
       | "session_mismatch"
       | "identity_not_verified"
       | "new_email_address_already_set"
+      | "email_address_not_set"
+      | "last_signin_method"
       | "invalid_email_address"
       | "email_address_already_used"
       | "rate_limited"
@@ -547,27 +534,10 @@ export interface Actions {
       | "email_address_already_used"
       | "conflict"
   }
-  confirm_email_address_removal: {
-    values: { authSessionToken: string; emailAddressUpdateSessionToken: string }
-    result: {}
-    errorCode:
-      | "invalid_auth_session_token"
-      | "unexpected_error"
-      | "invalid_email_address_update_session_token"
-      | "session_mismatch"
-      | "identity_not_verified"
-      | "last_signin_method"
-      | "conflict"
-  }
   start_phone_number_update: {
-    values: { authSessionToken: string; removal?: boolean }
+    values: { authSessionToken: string }
     result: { phoneNumberUpdateSessionToken: string; identityVerificationSessionToken?: string }
-    errorCode:
-      | "invalid_auth_session_token"
-      | "unexpected_error"
-      | "phone_number_not_set"
-      | "last_signin_method"
-      | "conflict"
+    errorCode: "invalid_auth_session_token" | "unexpected_error" | "conflict"
   }
   cancel_phone_number_update: {
     values: { authSessionToken: string; phoneNumberUpdateSessionToken: string }
@@ -597,10 +567,10 @@ export interface Actions {
   set_phone_number_update_new_phone_number: {
     values: {
       authSessionToken: string
-      newPhoneNumber: string
+      newPhoneNumber: string | null
       phoneNumberUpdateSessionToken: string
     }
-    result: {}
+    result: { phoneNumberUpdateSessionToken?: string }
     errorCode:
       | "invalid_auth_session_token"
       | "unexpected_error"
@@ -608,6 +578,8 @@ export interface Actions {
       | "session_mismatch"
       | "identity_not_verified"
       | "new_phone_number_already_set"
+      | "phone_number_not_set"
+      | "last_signin_method"
       | "invalid_phone_number"
       | "phone_number_already_used"
       | "rate_limited"
@@ -642,18 +614,6 @@ export interface Actions {
       | "rate_limited"
       | "incorrect_verification_code"
       | "phone_number_already_used"
-      | "conflict"
-  }
-  confirm_phone_number_removal: {
-    values: { authSessionToken: string; phoneNumberUpdateSessionToken: string }
-    result: {}
-    errorCode:
-      | "invalid_auth_session_token"
-      | "unexpected_error"
-      | "invalid_phone_number_update_session_token"
-      | "session_mismatch"
-      | "identity_not_verified"
-      | "last_signin_method"
       | "conflict"
   }
   start_passkey_registration: {
@@ -970,14 +930,13 @@ export interface Actions {
       | "conflict"
   }
   start_password_update: {
-    values: { authSessionToken: string; removal?: boolean }
+    values: { authSessionToken: string }
     result: { passwordUpdateSessionToken: string; identityVerificationSessionToken?: string }
     errorCode:
       | "invalid_auth_session_token"
       | "unexpected_error"
       | "passkey_required"
       | "password_not_set"
-      | "last_signin_method"
       | "conflict"
   }
   cancel_password_update: {
@@ -1002,7 +961,11 @@ export interface Actions {
       | "incorrect_password"
   }
   set_password_update_new_password: {
-    values: { authSessionToken: string; passwordUpdateSessionToken: string; newPassword: string }
+    values: {
+      authSessionToken: string
+      passwordUpdateSessionToken: string
+      newPassword: string | null
+    }
     result: {}
     errorCode:
       | "invalid_auth_session_token"
@@ -1010,21 +973,11 @@ export interface Actions {
       | "invalid_password_update_session_token"
       | "session_mismatch"
       | "user_identity_not_verified"
+      | "password_not_set"
+      | "last_signin_method"
       | "invalid_password"
       | "weak_password"
       | "rate_limited"
-      | "conflict"
-  }
-  confirm_password_removal: {
-    values: { authSessionToken: string; passwordUpdateSessionToken: string }
-    result: {}
-    errorCode:
-      | "invalid_auth_session_token"
-      | "unexpected_error"
-      | "invalid_password_update_session_token"
-      | "session_mismatch"
-      | "user_identity_not_verified"
-      | "last_signin_method"
       | "conflict"
   }
   start_password_reset: {
@@ -1256,7 +1209,6 @@ const actionAuthMethodsByName = {
   cancel_username_update: null,
   verify_username_update_user_password: ["password"],
   set_username_update_new_username: null,
-  confirm_username_removal: null,
   start_email_code_signin: ["signinCode"],
   start_phone_code_signin: ["signinCode"],
   cancel_email_code_signin: ["signinCode"],
@@ -1288,8 +1240,6 @@ const actionAuthMethodsByName = {
   send_phone_number_update_new_phone_number_verification_code: null,
   verify_email_address_update_new_email_address_verification_code: null,
   verify_phone_number_update_new_phone_number_verification_code: null,
-  confirm_email_address_removal: null,
-  confirm_phone_number_removal: null,
   start_passkey_registration: ["passkey"],
   cancel_passkey_registration: ["passkey"],
   set_passkey_registration_passkey_webauthn_credential: ["passkey"],
@@ -1321,7 +1271,6 @@ const actionAuthMethodsByName = {
   cancel_password_update: ["password"],
   verify_password_update_user_password: ["password"],
   set_password_update_new_password: ["password"],
-  confirm_password_removal: ["password"],
   start_password_reset: ["password"],
   cancel_password_reset: ["password"],
   verify_password_reset_email_code: ["password"],
@@ -1371,7 +1320,6 @@ const actionOptionsByName = {
   cancel_username_update: ["username"],
   verify_username_update_user_password: ["username"],
   set_username_update_new_username: ["username"],
-  confirm_username_removal: ["username"],
   start_email_code_signin: ["signinEmailCode"],
   start_phone_code_signin: ["signinPhoneCode"],
   cancel_email_code_signin: ["signinEmailCode"],
@@ -1396,8 +1344,6 @@ const actionOptionsByName = {
   send_phone_number_update_new_phone_number_verification_code: ["phoneNumber"],
   verify_email_address_update_new_email_address_verification_code: ["emailAddress"],
   verify_phone_number_update_new_phone_number_verification_code: ["phoneNumber"],
-  confirm_email_address_removal: ["emailAddress"],
-  confirm_phone_number_removal: ["phoneNumber"],
   start_recovery_code_generation: ["recoveryCodes"],
   cancel_recovery_code_generation: ["recoveryCodes"],
   confirm_recovery_code_generation: ["recoveryCodes"],
@@ -1431,7 +1377,6 @@ export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey
   cancel_username_update: ["usernameUpdateSessionToken"],
   verify_username_update_user_password: ["identityVerificationSessionToken"],
   set_username_update_new_username: ["usernameUpdateSessionToken"],
-  confirm_username_removal: ["usernameUpdateSessionToken"],
   start_email_code_signin: [],
   start_phone_code_signin: [],
   cancel_email_code_signin: ["emailCodeSigninSessionToken"],
@@ -1465,8 +1410,6 @@ export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey
     "emailAddressUpdateSessionToken"
   ],
   verify_phone_number_update_new_phone_number_verification_code: ["phoneNumberUpdateSessionToken"],
-  confirm_email_address_removal: ["emailAddressUpdateSessionToken"],
-  confirm_phone_number_removal: ["phoneNumberUpdateSessionToken"],
   start_passkey_registration: [],
   cancel_passkey_registration: ["passkeyRegistrationSessionToken"],
   set_passkey_registration_passkey_webauthn_credential: [],
@@ -1498,7 +1441,6 @@ export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey
   cancel_password_update: ["passwordUpdateSessionToken"],
   verify_password_update_user_password: ["identityVerificationSessionToken"],
   set_password_update_new_password: ["passwordUpdateSessionToken"],
-  confirm_password_removal: ["passwordUpdateSessionToken"],
   start_password_reset: [],
   cancel_password_reset: ["passwordResetSessionToken"],
   verify_password_reset_email_code: [],
@@ -1529,10 +1471,14 @@ export const sessionsEndedByError: {
     passkey_limit_reached: ["passkeyRegistrationSessionToken"]
   },
   confirm_passkey_deletion: { last_signin_method: ["passkeyDeletionSessionToken"] },
-  confirm_email_address_removal: { last_signin_method: ["emailAddressUpdateSessionToken"] },
-  confirm_phone_number_removal: { last_signin_method: ["phoneNumberUpdateSessionToken"] },
-  confirm_username_removal: { last_signin_method: ["usernameUpdateSessionToken"] },
-  confirm_password_removal: { last_signin_method: ["passwordUpdateSessionToken"] },
+  set_email_address_update_new_email_address: {
+    last_signin_method: ["emailAddressUpdateSessionToken"]
+  },
+  set_phone_number_update_new_phone_number: {
+    last_signin_method: ["phoneNumberUpdateSessionToken"]
+  },
+  set_username_update_new_username: { last_signin_method: ["usernameUpdateSessionToken"] },
+  set_password_update_new_password: { last_signin_method: ["passwordUpdateSessionToken"] },
   confirm_oauth_account_disconnection: {
     last_signin_method: ["oauthAccountDisconnectionSessionToken"]
   }

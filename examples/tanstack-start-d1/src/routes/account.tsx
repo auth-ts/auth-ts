@@ -163,55 +163,23 @@ function AccountPage() {
         <p id="account-info-email-address">Email address: {userEmailAddress ?? "None"}</p>
         {canSendCodes ? (
           <>
-            <div className="controls">
-              <button
-                id="update-email-address-button"
-                className="block-button"
-                disabled={pending !== null}
-                onClick={() => startFlow("update-email-address", "start_email_address_update", {})}
-              >
-                {userEmailAddress === null ? "Add email address" : "Update email address"}
-              </button>
-              {userEmailAddress === null ? null : (
-                <button
-                  id="remove-email-address-button"
-                  className="link-button"
-                  disabled={pending !== null}
-                  onClick={() =>
-                    startFlow("remove-email-address", "start_email_address_update", {
-                      removal: true
-                    })
-                  }
-                >
-                  Remove email address
-                </button>
-              )}
-            </div>
+            <button
+              id="update-email-address-button"
+              className="block-button"
+              disabled={pending !== null}
+              onClick={() => startFlow("update-email-address", "start_email_address_update", {})}
+            >
+              {userEmailAddress === null ? "Add email address" : "Update email address"}
+            </button>
             <p id="account-info-phone-number">Phone number: {userPhoneNumber ?? "None"}</p>
-            <div className="controls">
-              <button
-                id="update-phone-number-button"
-                className="block-button"
-                disabled={pending !== null}
-                onClick={() => startFlow("update-phone-number", "start_phone_number_update", {})}
-              >
-                {userPhoneNumber === null ? "Add phone number" : "Update phone number"}
-              </button>
-              {userPhoneNumber === null ? null : (
-                <button
-                  id="remove-phone-number-button"
-                  className="link-button"
-                  disabled={pending !== null}
-                  onClick={() =>
-                    startFlow("remove-phone-number", "start_phone_number_update", {
-                      removal: true
-                    })
-                  }
-                >
-                  Remove phone number
-                </button>
-              )}
-            </div>
+            <button
+              id="update-phone-number-button"
+              className="block-button"
+              disabled={pending !== null}
+              onClick={() => startFlow("update-phone-number", "start_phone_number_update", {})}
+            >
+              {userPhoneNumber === null ? "Add phone number" : "Update phone number"}
+            </button>
           </>
         ) : null}
         <p id="account-info-username">Username: {userDisplayUsername ?? "None"}</p>
@@ -225,58 +193,34 @@ function AccountPage() {
             Choose username
           </button>
         ) : (
-          <div className="controls">
-            <button
-              id="update-username-button"
-              className="block-button"
-              disabled={pending !== null}
-              onClick={() => startFlow("update-username", "start_username_update", {})}
-            >
-              Update username
-            </button>
-            <button
-              id="remove-username-button"
-              className="link-button"
-              disabled={pending !== null}
-              onClick={() =>
-                startFlow("remove-username", "start_username_update", { removal: true })
-              }
-            >
-              Remove username
-            </button>
-          </div>
+          <button
+            id="update-username-button"
+            className="block-button"
+            disabled={pending !== null}
+            onClick={() => startFlow("update-username", "start_username_update", {})}
+          >
+            Update username
+          </button>
         )}
       </section>
       {userPasswordSet && !passkeyOnly ? (
         <section>
           <h2>Update password</h2>
-          <div className="controls">
-            <button
-              id="update-password-button"
-              className="block-button"
-              disabled={pending !== null}
-              onClick={() =>
-                startFlow(
-                  "update-password",
-                  "start_password_update",
-                  {},
-                  "/update-password/verify-password"
-                )
-              }
-            >
-              Update password
-            </button>
-            <button
-              id="remove-password-button"
-              className="link-button"
-              disabled={pending !== null}
-              onClick={() =>
-                startFlow("remove-password", "start_password_update", { removal: true })
-              }
-            >
-              Remove password
-            </button>
-          </div>
+          <button
+            id="update-password-button"
+            className="block-button"
+            disabled={pending !== null}
+            onClick={() =>
+              startFlow(
+                "update-password",
+                "start_password_update",
+                {},
+                "/update-password/verify-password"
+              )
+            }
+          >
+            Update password
+          </button>
         </section>
       ) : null}
       {!userPasswordSet && !passkeyOnly && canSendCodes ? (

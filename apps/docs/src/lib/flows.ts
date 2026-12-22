@@ -5,20 +5,16 @@ export const stepLabels: Partial<Record<ActionName, string>> = {
   set_email_address_update_new_email_address: "Enter the new address",
   verify_email_address_update_new_email_address_verification_code: "Verify the new address",
   verify_email_address_update_user_password: "Confirm your password",
-  confirm_email_address_removal: "Remove the address",
   start_phone_number_update: "Start phone change",
   set_phone_number_update_new_phone_number: "Enter the new number",
   verify_phone_number_update_new_phone_number_verification_code: "Verify the new number",
   verify_phone_number_update_user_password: "Confirm your password",
-  confirm_phone_number_removal: "Remove the number",
   start_username_update: "Start username change",
   verify_username_update_user_password: "Confirm your password",
   set_username_update_new_username: "Save the new username",
-  confirm_username_removal: "Remove the username",
   start_password_update: "Start password change",
   verify_password_update_user_password: "Check the current password",
   set_password_update_new_password: "Save the new password",
-  confirm_password_removal: "Remove the password",
   start_passkey_registration: "Start registration",
   set_passkey_registration_passkey_webauthn_credential: "Create a passkey",
   set_passkey_registration_passkey_name: "Name the passkey",
@@ -81,7 +77,7 @@ export interface Flow {
   paths: Record<string, ActionName[]>
   identifiers?: Record<
     string,
-    "emailAddress" | "phoneNumber" | "username" | "authSessionId" | "allOtherDevices" | "removal"
+    "emailAddress" | "phoneNumber" | "username" | "authSessionId" | "allOtherDevices" | "remove"
   >
   related?: ActionName[]
   files: string[]
@@ -268,17 +264,25 @@ export const flows = {
       "Email address": [
         "start_email_address_update",
         ...emailCheck,
-        "confirm_email_address_removal"
+        "set_email_address_update_new_email_address"
       ],
-      "Phone number": ["start_phone_number_update", ...emailCheck, "confirm_phone_number_removal"],
-      Username: ["start_username_update", ...emailCheck, "confirm_username_removal"],
-      Password: ["start_password_update", ...emailCheck, "confirm_password_removal"]
+      "Phone number": [
+        "start_phone_number_update",
+        ...emailCheck,
+        "set_phone_number_update_new_phone_number"
+      ],
+      Username: ["start_username_update", ...emailCheck, "set_username_update_new_username"],
+      Password: [
+        "start_password_update",
+        "verify_password_update_user_password",
+        "set_password_update_new_password"
+      ]
     },
     identifiers: {
-      "Email address": "removal",
-      "Phone number": "removal",
-      Username: "removal",
-      Password: "removal"
+      "Email address": "remove",
+      "Phone number": "remove",
+      Username: "remove",
+      Password: "remove"
     },
     related: [
       "cancel_identity_verification",
@@ -290,10 +294,10 @@ export const flows = {
     files: [
       "account",
       "verify-identity/index",
-      "update-email-address/confirm-removal",
-      "update-phone-number/confirm-removal",
-      "update-username/confirm-removal",
-      "update-password/confirm-removal"
+      "update-email-address/set-new-email-address",
+      "update-phone-number/set-new-phone-number",
+      "update-username/set-new-username",
+      "update-password/set-new-password"
     ]
   },
   "account/verify": {

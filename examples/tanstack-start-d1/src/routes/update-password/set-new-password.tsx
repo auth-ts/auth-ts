@@ -25,14 +25,10 @@ const loadPage = createServerFn().handler(async () => {
 
   if (!passwordUpdateSession.identityVerified) {
     redirectTo(
-      passwordUpdateSession.initialPassword || passwordUpdateSession.removal
+      passwordUpdateSession.initialPassword
         ? "/verify-identity"
         : "/update-password/verify-password"
     )
-  }
-
-  if (passwordUpdateSession.removal) {
-    redirectTo("/update-password/confirm-removal")
   }
 
   return { initialPassword: passwordUpdateSession.initialPassword }
@@ -96,6 +92,34 @@ function UpdatePasswordSetNewPasswordPage() {
     })
   }
 
+  function handleRemove() {
+    if (
+      !confirm(
+        "Are you sure you want to remove your password? You will need another way to sign in, and you can set a new password later."
+      )
+    ) {
+      return
+    }
+
+    void run("remove", async () => {
+      const result = await authClient.sendAction("set_password_update_new_password", {
+        newPassword: null
+      })
+
+      if (!result.ok && result.errorCode === "last_signin_method") {
+        alert(getErrorMessage(result.errorCode))
+        await navigate({ to: "/account" })
+        return
+      }
+
+      if (!result.ok) {
+        return await handleErrorCode(result.errorCode)
+      }
+
+      await navigate({ to: "/account" })
+    })
+  }
+
   function handleCancel() {
     void run("cancel", async () => {
       const result = await authClient.sendAction("cancel_password_update")
@@ -131,14 +155,26 @@ function UpdatePasswordSetNewPasswordPage() {
           {initialPassword ? "Set password" : "Update password"}
         </button>
       </form>
-      <button
-        id="cancel-button"
-        className="link-button"
-        disabled={pending !== null}
-        onClick={handleCancel}
-      >
-        Cancel
-      </button>
+      <div id="update-controls">
+        {initialPassword ? null : (
+          <button
+            id="remove-button"
+            className="link-button"
+            disabled={pending !== null}
+            onClick={handleRemove}
+          >
+            Remove password
+          </button>
+        )}
+        <button
+          id="cancel-button"
+          className="link-button"
+          disabled={pending !== null}
+          onClick={handleCancel}
+        >
+          Cancel
+        </button>
+      </div>
     </>
   )
 }

@@ -32,7 +32,7 @@ if (!result.ok) {
 
 ## Change or remove it
 
-Someone can sign in with their username and password, so a different name needs an [identity check](/docs/account/verify). Start with `start_username_update`, then send `set_username_update_new_username`. To remove the name, see [Remove a sign-in method](/docs/account/remove).
+Someone can sign in with their username and password, so a different name needs an [identity check](/docs/account/verify). Start with `start_username_update`, then send `set_username_update_new_username`. To remove the name, send `null` instead. See [Remove a sign-in method](/docs/account/remove).
 
 Use the [error messages](/docs/reference/errors#message-dictionary) for invalid names, conflicts and rate limits. The default limit allows five attempts with valid names, then one more per minute.
 

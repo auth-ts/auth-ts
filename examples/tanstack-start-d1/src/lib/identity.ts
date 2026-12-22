@@ -17,7 +17,6 @@ export const passwordVerificationPaths: Record<string, string> = {
   email_address_update: "/update-email-address/verify-password",
   phone_number_update: "/update-phone-number/verify-password",
   username_update: "/update-username/verify-password",
-  password_update: "/update-password/verify-password",
   auth_session_deletion: "/sign-out-devices/verify-password",
   account_deletion: "/delete-account/verify-password"
 }

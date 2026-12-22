@@ -9,4 +9,4 @@ Verify identity with an existing credential, then send a code to the new number.
 
 The code sent to the new number proves access to that number. It cannot replace [identity verification](/docs/account/verify). After success, reload `auth.getUser(userId)` to display the verified `phoneNumber`.
 
-To take it off the account, see [Remove a sign-in method](/docs/account/remove).
+To take it off the account, send `null` instead. See [Remove a sign-in method](/docs/account/remove).

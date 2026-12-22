@@ -332,15 +332,17 @@ test("only a passkey confirms identity", async () => {
   ).toBe("passkey_required")
 
   expect(await browser.run("start_password_update")).toBe("passkey_required")
-  expect(await browser.run("start_password_update", { removal: true })).toBe("passkey_required")
 
   expect(await browser.run("start_passkey_deletion", { passkeyId })).toBe("last_signin_method")
   await expectOk(browser.run("rename_passkey", { passkeyId, passkeyName: "Laptop" }))
 
   // Contact details can go, since they aren't ways in.
-  await expectOk(browser.run("start_email_address_update", { removal: true }))
+  await expectOk(browser.run("start_email_address_update"))
   await verifyIdentityWithPasskey(app, browser, passkey)
-  await expectOk(browser.run("confirm_email_address_removal"))
+
+  await expectOk(
+    browser.run("set_email_address_update_new_email_address", { newEmailAddress: null })
+  )
 })
 
 test("connected accounts stay, and can't be used to sign in", async () => {
@@ -500,11 +502,20 @@ describe.each([
     await expectOk(emailBrowser.run("set_password_reset_new_password", { newPassword }))
     expect(await signInWithOAuth(app, app.openBrowser(), { id: "1", emailAddress })).toBe("ok")
 
-    for (const kind of ["password", "username", "email_address"] as const) {
-      await expectOk(browser.run(`start_${kind}_update`, { removal: true }))
-      await verifyIdentityWithEmailCode(app, browser)
-      await expectOk(browser.run(`confirm_${kind}_removal`))
-    }
+    await expectOk(browser.run("start_password_update"))
+
+    await expectOk(browser.run("verify_password_update_user_password", { password: newPassword }))
+
+    await expectOk(browser.run("set_password_update_new_password", { newPassword: null }))
+    await expectOk(browser.run("start_username_update"))
+    await verifyIdentityWithEmailCode(app, browser)
+    await expectOk(browser.run("set_username_update_new_username", { newUsername: null }))
+    await expectOk(browser.run("start_email_address_update"))
+    await verifyIdentityWithEmailCode(app, browser)
+
+    await expectOk(
+      browser.run("set_email_address_update_new_email_address", { newEmailAddress: null })
+    )
 
     expect(await signInWithOAuth(app, app.openBrowser(), { id: "1", emailAddress })).toBe("ok")
     await expectOk(browser.run("start_account_deletion"))

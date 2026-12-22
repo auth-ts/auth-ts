@@ -119,11 +119,7 @@ const credentialActions = [
   "start_username_update",
   "cancel_username_update",
   "verify_username_update_user_password",
-  "set_username_update_new_username",
-  "confirm_username_removal",
-  "confirm_email_address_removal",
-  "confirm_phone_number_removal",
-  "confirm_password_removal"
+  "set_username_update_new_username"
 ]
 
 // His book recommends letting people require passkeys. The examples don't have it.
@@ -170,7 +166,7 @@ test("there are no other actions", () => {
   expect(actions.size).toBe(48)
   expect(getActions(["password", "passkey", "signinCode"])).toEqual([...actions].sort())
 
-  expect(Object.keys(actionAuthMethods)).toHaveLength(98)
+  expect(Object.keys(actionAuthMethods)).toHaveLength(94)
 
   expect(getActions(["password", "passkey", "signinCode", "oauth"])).toEqual(
     [...actions, ...oauthActions].sort()

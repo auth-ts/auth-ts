@@ -36,8 +36,7 @@ const loadPage = createServerFn().handler(async () => {
   )
 
   return {
-    username: user.emailAddress ?? user.phoneNumber ?? user.username ?? "",
-    removal: passwordUpdateSession.removal
+    username: user.emailAddress ?? user.phoneNumber ?? user.username ?? ""
   }
 })
 
@@ -51,7 +50,7 @@ export const Route = createFileRoute("/update-password/verify-password")({
 })
 
 function UpdatePasswordVerifyPasswordPage() {
-  const { username, removal } = Route.useLoaderData()
+  const { username } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -90,11 +89,6 @@ function UpdatePasswordVerifyPasswordPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      if (removal) {
-        await navigate({ to: "/verify-identity" })
-        return
-      }
-
       const result = await authClient.sendAction("cancel_password_update")
 
       if (!result.ok) {

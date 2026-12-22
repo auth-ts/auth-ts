@@ -121,24 +121,14 @@ import {
 } from "./auth_session_deletion_actions"
 import {
   actionCancelUsernameUpdate,
-  actionConfirmUsernameRemoval,
   actionSetUsernameUpdateNewUsername,
   actionStartUsernameUpdate,
   actionVerifyUsernameUpdateUserPassword,
   cancelUsernameUpdateAction,
-  confirmUsernameRemovalAction,
   setUsernameUpdateNewUsernameAction,
   startUsernameUpdateAction,
   verifyUsernameUpdateUserPasswordAction
 } from "./username_update_actions"
-import {
-  actionConfirmEmailAddressRemoval,
-  actionConfirmPasswordRemoval,
-  actionConfirmPhoneNumberRemoval,
-  confirmEmailAddressRemovalAction,
-  confirmPasswordRemovalAction,
-  confirmPhoneNumberRemovalAction
-} from "./removal_actions"
 import {
   actionCancelPasskeyOnlyUpdate,
   actionConfirmPasskeyOnlyUpdate,
@@ -273,6 +263,10 @@ class ActionValues<A extends ActionName> {
     return value
   }
 
+  getStringOrNull(key: keyof ActionInput<A> & string): string | null {
+    return this.object[key] === null ? null : this.getString(key)
+  }
+
   getUserIdentifier(options: { emailAddress: boolean; phoneNumber: boolean }): UserIdentifier {
     const { emailAddress, phoneNumber } = this.object
 
@@ -332,17 +326,6 @@ class ActionValues<A extends ActionName> {
     }
 
     return value
-  }
-
-  // Only for the updates that can also remove something.
-  getRemoval(): boolean {
-    const { removal } = this.object
-
-    if (removal !== undefined && typeof removal !== "boolean") {
-      throw new InvalidActionValuesError()
-    }
-
-    return removal === true
   }
 
   getBase64(key: keyof ActionInput<A> & string): Uint8Array {
@@ -888,8 +871,7 @@ async function actionRoute(
         server,
         requestId,
         clientIPAddress,
-        authSessionToken,
-        actionValues.getRemoval()
+        authSessionToken
       )
     } else if (actionName === actionCancelEmailAddressUpdate) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
@@ -923,7 +905,7 @@ async function actionRoute(
       )
     } else if (actionName === actionSetEmailAddressUpdateNewEmailAddress) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
-      const newEmailAddress = actionValues.getString("newEmailAddress")
+      const newEmailAddress = actionValues.getStringOrNull("newEmailAddress")
 
       const emailAddressUpdateSessionToken = actionValues.getSessionToken(
         "emailAddressUpdateSessionToken"
@@ -974,8 +956,7 @@ async function actionRoute(
         server,
         requestId,
         clientIPAddress,
-        authSessionToken,
-        actionValues.getRemoval()
+        authSessionToken
       )
     } else if (actionName === actionCancelPhoneNumberUpdate) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
@@ -1009,7 +990,7 @@ async function actionRoute(
       )
     } else if (actionName === actionSetPhoneNumberUpdateNewPhoneNumber) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
-      const newPhoneNumber = actionValues.getString("newPhoneNumber")
+      const newPhoneNumber = actionValues.getStringOrNull("newPhoneNumber")
 
       const phoneNumberUpdateSessionToken = actionValues.getSessionToken(
         "phoneNumberUpdateSessionToken"
@@ -1272,8 +1253,7 @@ async function actionRoute(
         server,
         requestId,
         clientIPAddress,
-        authSessionToken,
-        actionValues.getRemoval()
+        authSessionToken
       )
     } else if (actionName === actionCancelPasswordUpdate) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
@@ -1302,7 +1282,7 @@ async function actionRoute(
     } else if (actionName === actionSetPasswordUpdateNewPassword) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
       const passwordUpdateSessionToken = actionValues.getSessionToken("passwordUpdateSessionToken")
-      const newPassword = actionValues.getString("newPassword")
+      const newPassword = actionValues.getStringOrNull("newPassword")
 
       result = await setPasswordUpdateSessionNewPasswordAction(
         server,
@@ -1510,15 +1490,8 @@ async function actionRoute(
       )
     } else if (actionName === actionStartUsernameUpdate) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
-      const removal = actionValues.getRemoval()
 
-      result = await startUsernameUpdateAction(
-        server,
-        requestId,
-        clientIPAddress,
-        authSessionToken,
-        removal
-      )
+      result = await startUsernameUpdateAction(server, requestId, clientIPAddress, authSessionToken)
     } else if (actionName === actionCancelUsernameUpdate) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
       const usernameUpdateSessionToken = actionValues.getSessionToken("usernameUpdateSessionToken")
@@ -1546,7 +1519,7 @@ async function actionRoute(
     } else if (actionName === actionSetUsernameUpdateNewUsername) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
       const usernameUpdateSessionToken = actionValues.getSessionToken("usernameUpdateSessionToken")
-      const newUsername = actionValues.getString("newUsername")
+      const newUsername = actionValues.getStringOrNull("newUsername")
 
       result = await setUsernameUpdateNewUsernameAction(
         server,
@@ -1555,56 +1528,6 @@ async function actionRoute(
         authSessionToken,
         usernameUpdateSessionToken,
         newUsername
-      )
-    } else if (actionName === actionConfirmUsernameRemoval) {
-      const authSessionToken = actionValues.getSessionToken("authSessionToken")
-      const usernameUpdateSessionToken = actionValues.getSessionToken("usernameUpdateSessionToken")
-
-      result = await confirmUsernameRemovalAction(
-        server,
-        requestId,
-        clientIPAddress,
-        authSessionToken,
-        usernameUpdateSessionToken
-      )
-    } else if (actionName === actionConfirmEmailAddressRemoval) {
-      const authSessionToken = actionValues.getSessionToken("authSessionToken")
-
-      const emailAddressUpdateSessionToken = actionValues.getSessionToken(
-        "emailAddressUpdateSessionToken"
-      )
-
-      result = await confirmEmailAddressRemovalAction(
-        server,
-        requestId,
-        clientIPAddress,
-        authSessionToken,
-        emailAddressUpdateSessionToken
-      )
-    } else if (actionName === actionConfirmPhoneNumberRemoval) {
-      const authSessionToken = actionValues.getSessionToken("authSessionToken")
-
-      const phoneNumberUpdateSessionToken = actionValues.getSessionToken(
-        "phoneNumberUpdateSessionToken"
-      )
-
-      result = await confirmPhoneNumberRemovalAction(
-        server,
-        requestId,
-        clientIPAddress,
-        authSessionToken,
-        phoneNumberUpdateSessionToken
-      )
-    } else if (actionName === actionConfirmPasswordRemoval) {
-      const authSessionToken = actionValues.getSessionToken("authSessionToken")
-      const passwordUpdateSessionToken = actionValues.getSessionToken("passwordUpdateSessionToken")
-
-      result = await confirmPasswordRemovalAction(
-        server,
-        requestId,
-        clientIPAddress,
-        authSessionToken,
-        passwordUpdateSessionToken
       )
     } else if (actionName === actionRenamePasskey) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")

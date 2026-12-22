@@ -986,20 +986,20 @@ await authClient.sendAction("confirm_account_deletion")
 
 The other changes work the same way. Start with the first action, and call the second when they're back:
 
-| Change                          | Start with                          | When they're back                                      |
-| ------------------------------- | ----------------------------------- | ------------------------------------------------------ |
-| Delete the account              | `start_account_deletion`            | `confirm_account_deletion`                             |
-| Add or change the email address | `start_email_address_update`        | `set_email_address_update_new_email_address`           |
-| Add or change the phone number  | `start_phone_number_update`         | `set_phone_number_update_new_phone_number`             |
-| Choose another username         | `start_username_update`             | `set_username_update_new_username`                     |
-| Set a first password            | `start_password_update`             | `set_password_update_new_password`                     |
-| Add a passkey                   | `start_passkey_registration`        | `set_passkey_registration_passkey_webauthn_credential` |
-| Delete a passkey                | `start_passkey_deletion`            | `confirm_passkey_deletion`                             |
-| Allow only passkeys, or stop    | `start_passkey_only_update`         | `confirm_passkey_only_update`                          |
-| Generate recovery codes         | `start_recovery_code_generation`    | `confirm_recovery_code_generation`                     |
-| Connect an account              | `start_oauth_account_connection`    | `issue_oauth_account_connection_authorization_url`     |
-| Disconnect an account           | `start_oauth_account_disconnection` | `confirm_oauth_account_disconnection`                  |
-| Sign out other devices          | `start_auth_session_deletion`       | `confirm_auth_session_deletion`                        |
+| Change                                  | Start with                          | When they're back                                      |
+| --------------------------------------- | ----------------------------------- | ------------------------------------------------------ |
+| Delete the account                      | `start_account_deletion`            | `confirm_account_deletion`                             |
+| Add, change or remove the email address | `start_email_address_update`        | `set_email_address_update_new_email_address`           |
+| Add, change or remove the phone number  | `start_phone_number_update`         | `set_phone_number_update_new_phone_number`             |
+| Change or remove the username           | `start_username_update`             | `set_username_update_new_username`                     |
+| Set a first password                    | `start_password_update`             | `set_password_update_new_password`                     |
+| Add a passkey                           | `start_passkey_registration`        | `set_passkey_registration_passkey_webauthn_credential` |
+| Delete a passkey                        | `start_passkey_deletion`            | `confirm_passkey_deletion`                             |
+| Allow only passkeys, or stop            | `start_passkey_only_update`         | `confirm_passkey_only_update`                          |
+| Generate recovery codes                 | `start_recovery_code_generation`    | `confirm_recovery_code_generation`                     |
+| Connect an account                      | `start_oauth_account_connection`    | `issue_oauth_account_connection_authorization_url`     |
+| Disconnect an account                   | `start_oauth_account_disconnection` | `confirm_oauth_account_disconnection`                  |
+| Sign out other devices                  | `start_auth_session_deletion`       | `confirm_auth_session_deletion`                        |
 
 Any account they've connected from that provider works. If they pick one that isn't connected, they come back to `errorURL` with `oauth_account_not_connected` and can try again.
 
@@ -1172,19 +1172,21 @@ These settings are optional:
 
 ## Remove a way to sign in
 
-People can remove their email address, phone number, username or password. Start the same change as when updating it, with `removal`:
+People can remove their email address, phone number, username or password. Start the same change as when updating it:
 
 ```ts
-await authClient.sendAction("start_email_address_update", { removal: true })
+await authClient.sendAction("start_email_address_update")
 ```
 
-[Confirm it's them](#confirm-its-them), then ask if they're sure:
+[Confirm it's them](#confirm-its-them) and ask if they're sure. Then send `null` in place of the new value:
 
 ```ts
-await authClient.sendAction("confirm_email_address_removal")
+await authClient.sendAction("set_email_address_update_new_email_address", {
+  newEmailAddress: null
+})
 ```
 
-The others are `start_phone_number_update` with `confirm_phone_number_removal`, `start_username_update` with `confirm_username_removal`, and `start_password_update` with `confirm_password_removal`.
+The others are `newPhoneNumber`, `newUsername` and `newPassword`, in the action that otherwise saves the new one. Removing a password takes the current one, like changing it.
 
 People can't remove their last way to sign in. They get `last_signin_method`, also when they delete a passkey or disconnect an account. These count as another way:
 

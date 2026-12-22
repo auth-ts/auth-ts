@@ -218,7 +218,6 @@ const tables: Table[] = [
       { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
       { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
-      { name: "removal", type: "INTEGER", notNull: true, default: 0 },
       { name: "new_email_address", type: "TEXT" },
       { name: "new_email_address_verification_code", type: "TEXT" },
       { name: "created_at", type: "TIME", notNull: true }
@@ -235,7 +234,6 @@ const tables: Table[] = [
       { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
       { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
-      { name: "removal", type: "INTEGER", notNull: true, default: 0 },
       { name: "new_phone_number", type: "TEXT" },
       { name: "new_phone_number_verification_code", type: "TEXT" },
       { name: "new_phone_number_verification_code_created_at", type: "TIME" },
@@ -253,7 +251,6 @@ const tables: Table[] = [
       { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
       { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
-      { name: "removal", type: "INTEGER", notNull: true, default: 0 },
       { name: "created_at", type: "TIME", notNull: true }
     ],
     indexes: [
@@ -392,7 +389,6 @@ const tables: Table[] = [
       { name: "secret_hash", type: "BLOB", notNull: true },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
       { name: "initial_password", type: "INTEGER", notNull: true, default: 0 },
-      { name: "removal", type: "INTEGER", notNull: true, default: 0 },
       { name: "created_at", type: "TIME", notNull: true }
     ],
     indexes: [

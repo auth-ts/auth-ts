@@ -1,4 +1,3 @@
-import { checkOtherSigninMethod } from "./signin_method"
 import {
   type ActionResult,
   actionSignIn,
@@ -16,6 +15,7 @@ import { notifySignedIn } from "./emails"
 import {
   ItemConflictError,
   ItemNotFoundError,
+  LastSigninMethodError,
   PhoneNumberNotSetError,
   PasskeyRequiredError
 } from "./errors"
@@ -68,6 +68,7 @@ import {
   InvalidPhoneNumberUpdateSessionTokenError,
   type PhoneNumberUpdateSession,
   compareNewPhoneNumberVerificationCode,
+  completePhoneNumberRemoval,
   completePhoneNumberUpdate,
   createPhoneNumberUpdateSession,
   deletePhoneNumberUpdateSession,
@@ -88,6 +89,7 @@ import {
   logPhoneCodeSigninStartedRequestEvent,
   logPhoneNumberPasswordResetStartedRequestEvent,
   logPhoneNumberSignupStartedRequestEvent,
+  logPhoneNumberRemovalCompletedRequestEvent,
   logPhoneNumberUpdateCompletedRequestEvent,
   logPhoneNumberUpdateNewPhoneNumberVerificationFailedRequestEvent,
   logPhoneNumberUpdateStartedRequestEvent,
@@ -1262,8 +1264,7 @@ export async function startPhoneNumberUpdateAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
-  removal: boolean
+  authSessionToken: string
 ): Promise<ActionResult<"start_phone_number_update">> {
   let authSession: AuthSession
 
@@ -1285,54 +1286,6 @@ export async function startPhoneNumberUpdateAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (removal) {
-    let user
-
-    try {
-      user = await getUser(server, authSession.userId)
-    } catch (error) {
-      if (error instanceof ItemNotFoundError) {
-        return { errorCode: "conflict" }
-      }
-
-      logActionInternalError(
-        server,
-        requestId,
-        clientIPAddress,
-        actionStartPhoneNumberUpdate,
-        `failed to get user: ${String(error)}`
-      )
-
-      return { errorCode: "unexpected_error" }
-    }
-
-    if (user.phoneNumber === null) {
-      return { errorCode: "phone_number_not_set" }
-    }
-
-    let otherSigninMethodAvailable: boolean
-
-    try {
-      otherSigninMethodAvailable = await checkOtherSigninMethod(server, authSession.userId, {
-        phoneNumber: true
-      })
-    } catch (error) {
-      logActionInternalError(
-        server,
-        requestId,
-        clientIPAddress,
-        actionStartPhoneNumberUpdate,
-        `failed to check other signin method: ${String(error)}`
-      )
-
-      return { errorCode: "unexpected_error" }
-    }
-
-    if (!otherSigninMethodAvailable) {
-      return { errorCode: "last_signin_method" }
-    }
-  }
-
   let phoneNumberUpdateSession
   let phoneNumberUpdateSessionSecret: Uint8Array
   let identityVerificationSession
@@ -1344,7 +1297,7 @@ export async function startPhoneNumberUpdateAction(
       phoneNumberUpdateSessionSecret,
       identityVerificationSession,
       identityVerificationSessionSecret
-    } = await createPhoneNumberUpdateSession(server, authSession.id, removal))
+    } = await createPhoneNumberUpdateSession(server, authSession.id))
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -1619,7 +1572,7 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
   clientIPAddress: string,
   authSessionToken: string,
   phoneNumberUpdateSessionToken: string,
-  newPhoneNumber: string
+  newPhoneNumber: string | null
 ): Promise<ActionResult<"set_phone_number_update_new_phone_number">> {
   let authSession: AuthSession
 
@@ -1672,12 +1625,74 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
     return { errorCode: "identity_not_verified" }
   }
 
-  if (phoneNumberUpdateSession.removal) {
-    return { errorCode: "conflict" }
-  }
-
   if (phoneNumberUpdateSession.newPhoneNumber !== null) {
     return { errorCode: "new_phone_number_already_set" }
+  }
+
+  if (newPhoneNumber === null) {
+    let user
+
+    try {
+      user = await getUser(server, authSession.userId)
+    } catch (error) {
+      if (error instanceof ItemNotFoundError) {
+        return { errorCode: "conflict" }
+      }
+
+      logActionInternalError(
+        server,
+        requestId,
+        clientIPAddress,
+        actionSetPhoneNumberUpdateNewPhoneNumber,
+        `failed to get user: ${String(error)}`
+      )
+
+      return { errorCode: "unexpected_error" }
+    }
+
+    if (user.phoneNumber === null) {
+      return { errorCode: "phone_number_not_set" }
+    }
+
+    let phoneNumber: string
+
+    try {
+      phoneNumber = await completePhoneNumberRemoval(
+        server,
+        phoneNumberUpdateSession.id,
+        authSession.userId
+      )
+    } catch (error) {
+      if (error instanceof LastSigninMethodError) {
+        return { errorCode: "last_signin_method" }
+      }
+
+      if (error instanceof ItemNotFoundError) {
+        return { errorCode: "conflict" }
+      }
+
+      logActionInternalError(
+        server,
+        requestId,
+        clientIPAddress,
+        actionSetPhoneNumberUpdateNewPhoneNumber,
+        `failed to complete phone number removal: ${String(error)}`
+      )
+
+      return { errorCode: "unexpected_error" }
+    }
+
+    logPhoneNumberRemovalCompletedRequestEvent(
+      server,
+      requestId,
+      clientIPAddress,
+      authSession.id,
+      authSession.userId,
+      phoneNumberUpdateSession.id,
+      phoneNumber
+    )
+
+    return { values: { phoneNumberUpdateSessionToken: "" } }
   }
 
   if (!verifyPhoneNumberPattern(newPhoneNumber)) {

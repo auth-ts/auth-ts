@@ -236,10 +236,6 @@ const cases: Case = {
     sessions: [auth, "usernameUpdateSessionToken"],
     values: { newUsername: "New_Name" }
   },
-  confirm_username_removal: { sessions: [auth, "usernameUpdateSessionToken"], values: {} },
-  confirm_email_address_removal: { sessions: [auth, "emailAddressUpdateSessionToken"], values: {} },
-  confirm_phone_number_removal: { sessions: [auth, "phoneNumberUpdateSessionToken"], values: {} },
-  confirm_password_removal: { sessions: [auth, "passwordUpdateSessionToken"], values: {} },
   start_passkey_only_update: { sessions: [auth], values: { passkeyOnly: true } },
   cancel_passkey_only_update: { sessions: [auth, "passkeyOnlyUpdateSessionToken"], values: {} },
   confirm_passkey_only_update: { sessions: [auth, "passkeyOnlyUpdateSessionToken"], values: {} },

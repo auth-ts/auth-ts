@@ -9,4 +9,4 @@ Verify identity before sending a code to the new email address.
 
 A user without an email address can add one when `emailAddress` is configured, even in an OAuth-only app. Keep showing the old address until verification succeeds. If another account owns the address, the server returns `email_address_already_used` and leaves both accounts unchanged.
 
-To take it off the account, see [Remove a sign-in method](/docs/account/remove).
+To take it off the account, send `null` instead. See [Remove a sign-in method](/docs/account/remove).

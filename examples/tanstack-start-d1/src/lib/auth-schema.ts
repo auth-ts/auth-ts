@@ -146,7 +146,6 @@ export const emailAddressUpdateSessions = sqliteTable(
       .references(() => authSessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     identityVerified: integer("identityVerified").notNull().default(0),
-    removal: integer("removal").notNull().default(0),
     newEmailAddress: text("newEmailAddress"),
     newEmailAddressVerificationCode: text("newEmailAddressVerificationCode"),
     createdAt: integer("createdAt").notNull()
@@ -163,7 +162,6 @@ export const phoneNumberUpdateSessions = sqliteTable(
       .references(() => authSessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     identityVerified: integer("identityVerified").notNull().default(0),
-    removal: integer("removal").notNull().default(0),
     newPhoneNumber: text("newPhoneNumber"),
     newPhoneNumberVerificationCode: text("newPhoneNumberVerificationCode"),
     newPhoneNumberVerificationCodeCreatedAt: integer("newPhoneNumberVerificationCodeCreatedAt"),
@@ -181,7 +179,6 @@ export const usernameUpdateSessions = sqliteTable(
       .references(() => authSessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     identityVerified: integer("identityVerified").notNull().default(0),
-    removal: integer("removal").notNull().default(0),
     createdAt: integer("createdAt").notNull()
   },
   (table) => [index("usernameUpdateSessionsAuthSessionIdIndex").on(table.authSessionId)]
@@ -328,7 +325,6 @@ export const passwordUpdateSessions = sqliteTable(
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     identityVerified: integer("identityVerified").notNull().default(0),
     initialPassword: integer("initialPassword").notNull().default(0),
-    removal: integer("removal").notNull().default(0),
     createdAt: integer("createdAt").notNull()
   },
   (table) => [index("passwordUpdateSessionsAuthSessionIdIndex").on(table.authSessionId)]

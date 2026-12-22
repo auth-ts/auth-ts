@@ -38,18 +38,14 @@ import { Route as SignUpIndexRouteImport } from './routes/sign-up/index'
 import { Route as SignUpSetPasswordRouteImport } from './routes/sign-up/set-password'
 import { Route as SignUpVerifyEmailAddressRouteImport } from './routes/sign-up/verify-email-address'
 import { Route as SignUpVerifyPhoneNumberRouteImport } from './routes/sign-up/verify-phone-number'
-import { Route as UpdateEmailAddressConfirmRemovalRouteImport } from './routes/update-email-address/confirm-removal'
 import { Route as UpdateEmailAddressSetNewEmailAddressRouteImport } from './routes/update-email-address/set-new-email-address'
 import { Route as UpdateEmailAddressVerifyNewEmailAddressRouteImport } from './routes/update-email-address/verify-new-email-address'
 import { Route as UpdateEmailAddressVerifyPasswordRouteImport } from './routes/update-email-address/verify-password'
-import { Route as UpdatePasswordConfirmRemovalRouteImport } from './routes/update-password/confirm-removal'
 import { Route as UpdatePasswordSetNewPasswordRouteImport } from './routes/update-password/set-new-password'
 import { Route as UpdatePasswordVerifyPasswordRouteImport } from './routes/update-password/verify-password'
-import { Route as UpdatePhoneNumberConfirmRemovalRouteImport } from './routes/update-phone-number/confirm-removal'
 import { Route as UpdatePhoneNumberSetNewPhoneNumberRouteImport } from './routes/update-phone-number/set-new-phone-number'
 import { Route as UpdatePhoneNumberVerifyNewPhoneNumberRouteImport } from './routes/update-phone-number/verify-new-phone-number'
 import { Route as UpdatePhoneNumberVerifyPasswordRouteImport } from './routes/update-phone-number/verify-password'
-import { Route as UpdateUsernameConfirmRemovalRouteImport } from './routes/update-username/confirm-removal'
 import { Route as UpdateUsernameSetNewUsernameRouteImport } from './routes/update-username/set-new-username'
 import { Route as UpdateUsernameVerifyPasswordRouteImport } from './routes/update-username/verify-password'
 import { Route as VerifyIdentityIndexRouteImport } from './routes/verify-identity/index'
@@ -215,12 +211,6 @@ const SignUpVerifyPhoneNumberRoute = SignUpVerifyPhoneNumberRouteImport.update({
   path: '/sign-up/verify-phone-number',
   getParentRoute: () => rootRouteImport,
 } as any)
-const UpdateEmailAddressConfirmRemovalRoute =
-  UpdateEmailAddressConfirmRemovalRouteImport.update({
-    id: '/update-email-address/confirm-removal',
-    path: '/update-email-address/confirm-removal',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 const UpdateEmailAddressSetNewEmailAddressRoute =
   UpdateEmailAddressSetNewEmailAddressRouteImport.update({
     id: '/update-email-address/set-new-email-address',
@@ -239,12 +229,6 @@ const UpdateEmailAddressVerifyPasswordRoute =
     path: '/update-email-address/verify-password',
     getParentRoute: () => rootRouteImport,
   } as any)
-const UpdatePasswordConfirmRemovalRoute =
-  UpdatePasswordConfirmRemovalRouteImport.update({
-    id: '/update-password/confirm-removal',
-    path: '/update-password/confirm-removal',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 const UpdatePasswordSetNewPasswordRoute =
   UpdatePasswordSetNewPasswordRouteImport.update({
     id: '/update-password/set-new-password',
@@ -255,12 +239,6 @@ const UpdatePasswordVerifyPasswordRoute =
   UpdatePasswordVerifyPasswordRouteImport.update({
     id: '/update-password/verify-password',
     path: '/update-password/verify-password',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const UpdatePhoneNumberConfirmRemovalRoute =
-  UpdatePhoneNumberConfirmRemovalRouteImport.update({
-    id: '/update-phone-number/confirm-removal',
-    path: '/update-phone-number/confirm-removal',
     getParentRoute: () => rootRouteImport,
   } as any)
 const UpdatePhoneNumberSetNewPhoneNumberRoute =
@@ -279,12 +257,6 @@ const UpdatePhoneNumberVerifyPasswordRoute =
   UpdatePhoneNumberVerifyPasswordRouteImport.update({
     id: '/update-phone-number/verify-password',
     path: '/update-phone-number/verify-password',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const UpdateUsernameConfirmRemovalRoute =
-  UpdateUsernameConfirmRemovalRouteImport.update({
-    id: '/update-username/confirm-removal',
-    path: '/update-username/confirm-removal',
     getParentRoute: () => rootRouteImport,
   } as any)
 const UpdateUsernameSetNewUsernameRoute =
@@ -360,18 +332,14 @@ export interface FileRoutesByFullPath {
   '/sign-up/set-password': typeof SignUpSetPasswordRoute
   '/sign-up/verify-email-address': typeof SignUpVerifyEmailAddressRoute
   '/sign-up/verify-phone-number': typeof SignUpVerifyPhoneNumberRoute
-  '/update-email-address/confirm-removal': typeof UpdateEmailAddressConfirmRemovalRoute
   '/update-email-address/set-new-email-address': typeof UpdateEmailAddressSetNewEmailAddressRoute
   '/update-email-address/verify-new-email-address': typeof UpdateEmailAddressVerifyNewEmailAddressRoute
   '/update-email-address/verify-password': typeof UpdateEmailAddressVerifyPasswordRoute
-  '/update-password/confirm-removal': typeof UpdatePasswordConfirmRemovalRoute
   '/update-password/set-new-password': typeof UpdatePasswordSetNewPasswordRoute
   '/update-password/verify-password': typeof UpdatePasswordVerifyPasswordRoute
-  '/update-phone-number/confirm-removal': typeof UpdatePhoneNumberConfirmRemovalRoute
   '/update-phone-number/set-new-phone-number': typeof UpdatePhoneNumberSetNewPhoneNumberRoute
   '/update-phone-number/verify-new-phone-number': typeof UpdatePhoneNumberVerifyNewPhoneNumberRoute
   '/update-phone-number/verify-password': typeof UpdatePhoneNumberVerifyPasswordRoute
-  '/update-username/confirm-removal': typeof UpdateUsernameConfirmRemovalRoute
   '/update-username/set-new-username': typeof UpdateUsernameSetNewUsernameRoute
   '/update-username/verify-password': typeof UpdateUsernameVerifyPasswordRoute
   '/verify-identity/verify-email-code': typeof VerifyIdentityVerifyEmailCodeRoute
@@ -411,18 +379,14 @@ export interface FileRoutesByTo {
   '/sign-up/set-password': typeof SignUpSetPasswordRoute
   '/sign-up/verify-email-address': typeof SignUpVerifyEmailAddressRoute
   '/sign-up/verify-phone-number': typeof SignUpVerifyPhoneNumberRoute
-  '/update-email-address/confirm-removal': typeof UpdateEmailAddressConfirmRemovalRoute
   '/update-email-address/set-new-email-address': typeof UpdateEmailAddressSetNewEmailAddressRoute
   '/update-email-address/verify-new-email-address': typeof UpdateEmailAddressVerifyNewEmailAddressRoute
   '/update-email-address/verify-password': typeof UpdateEmailAddressVerifyPasswordRoute
-  '/update-password/confirm-removal': typeof UpdatePasswordConfirmRemovalRoute
   '/update-password/set-new-password': typeof UpdatePasswordSetNewPasswordRoute
   '/update-password/verify-password': typeof UpdatePasswordVerifyPasswordRoute
-  '/update-phone-number/confirm-removal': typeof UpdatePhoneNumberConfirmRemovalRoute
   '/update-phone-number/set-new-phone-number': typeof UpdatePhoneNumberSetNewPhoneNumberRoute
   '/update-phone-number/verify-new-phone-number': typeof UpdatePhoneNumberVerifyNewPhoneNumberRoute
   '/update-phone-number/verify-password': typeof UpdatePhoneNumberVerifyPasswordRoute
-  '/update-username/confirm-removal': typeof UpdateUsernameConfirmRemovalRoute
   '/update-username/set-new-username': typeof UpdateUsernameSetNewUsernameRoute
   '/update-username/verify-password': typeof UpdateUsernameVerifyPasswordRoute
   '/verify-identity/verify-email-code': typeof VerifyIdentityVerifyEmailCodeRoute
@@ -463,18 +427,14 @@ export interface FileRoutesById {
   '/sign-up/set-password': typeof SignUpSetPasswordRoute
   '/sign-up/verify-email-address': typeof SignUpVerifyEmailAddressRoute
   '/sign-up/verify-phone-number': typeof SignUpVerifyPhoneNumberRoute
-  '/update-email-address/confirm-removal': typeof UpdateEmailAddressConfirmRemovalRoute
   '/update-email-address/set-new-email-address': typeof UpdateEmailAddressSetNewEmailAddressRoute
   '/update-email-address/verify-new-email-address': typeof UpdateEmailAddressVerifyNewEmailAddressRoute
   '/update-email-address/verify-password': typeof UpdateEmailAddressVerifyPasswordRoute
-  '/update-password/confirm-removal': typeof UpdatePasswordConfirmRemovalRoute
   '/update-password/set-new-password': typeof UpdatePasswordSetNewPasswordRoute
   '/update-password/verify-password': typeof UpdatePasswordVerifyPasswordRoute
-  '/update-phone-number/confirm-removal': typeof UpdatePhoneNumberConfirmRemovalRoute
   '/update-phone-number/set-new-phone-number': typeof UpdatePhoneNumberSetNewPhoneNumberRoute
   '/update-phone-number/verify-new-phone-number': typeof UpdatePhoneNumberVerifyNewPhoneNumberRoute
   '/update-phone-number/verify-password': typeof UpdatePhoneNumberVerifyPasswordRoute
-  '/update-username/confirm-removal': typeof UpdateUsernameConfirmRemovalRoute
   '/update-username/set-new-username': typeof UpdateUsernameSetNewUsernameRoute
   '/update-username/verify-password': typeof UpdateUsernameVerifyPasswordRoute
   '/verify-identity/verify-email-code': typeof VerifyIdentityVerifyEmailCodeRoute
@@ -516,18 +476,14 @@ export interface FileRouteTypes {
     | '/sign-up/set-password'
     | '/sign-up/verify-email-address'
     | '/sign-up/verify-phone-number'
-    | '/update-email-address/confirm-removal'
     | '/update-email-address/set-new-email-address'
     | '/update-email-address/verify-new-email-address'
     | '/update-email-address/verify-password'
-    | '/update-password/confirm-removal'
     | '/update-password/set-new-password'
     | '/update-password/verify-password'
-    | '/update-phone-number/confirm-removal'
     | '/update-phone-number/set-new-phone-number'
     | '/update-phone-number/verify-new-phone-number'
     | '/update-phone-number/verify-password'
-    | '/update-username/confirm-removal'
     | '/update-username/set-new-username'
     | '/update-username/verify-password'
     | '/verify-identity/verify-email-code'
@@ -567,18 +523,14 @@ export interface FileRouteTypes {
     | '/sign-up/set-password'
     | '/sign-up/verify-email-address'
     | '/sign-up/verify-phone-number'
-    | '/update-email-address/confirm-removal'
     | '/update-email-address/set-new-email-address'
     | '/update-email-address/verify-new-email-address'
     | '/update-email-address/verify-password'
-    | '/update-password/confirm-removal'
     | '/update-password/set-new-password'
     | '/update-password/verify-password'
-    | '/update-phone-number/confirm-removal'
     | '/update-phone-number/set-new-phone-number'
     | '/update-phone-number/verify-new-phone-number'
     | '/update-phone-number/verify-password'
-    | '/update-username/confirm-removal'
     | '/update-username/set-new-username'
     | '/update-username/verify-password'
     | '/verify-identity/verify-email-code'
@@ -618,18 +570,14 @@ export interface FileRouteTypes {
     | '/sign-up/set-password'
     | '/sign-up/verify-email-address'
     | '/sign-up/verify-phone-number'
-    | '/update-email-address/confirm-removal'
     | '/update-email-address/set-new-email-address'
     | '/update-email-address/verify-new-email-address'
     | '/update-email-address/verify-password'
-    | '/update-password/confirm-removal'
     | '/update-password/set-new-password'
     | '/update-password/verify-password'
-    | '/update-phone-number/confirm-removal'
     | '/update-phone-number/set-new-phone-number'
     | '/update-phone-number/verify-new-phone-number'
     | '/update-phone-number/verify-password'
-    | '/update-username/confirm-removal'
     | '/update-username/set-new-username'
     | '/update-username/verify-password'
     | '/verify-identity/verify-email-code'
@@ -670,18 +618,14 @@ export interface RootRouteChildren {
   SignUpSetPasswordRoute: typeof SignUpSetPasswordRoute
   SignUpVerifyEmailAddressRoute: typeof SignUpVerifyEmailAddressRoute
   SignUpVerifyPhoneNumberRoute: typeof SignUpVerifyPhoneNumberRoute
-  UpdateEmailAddressConfirmRemovalRoute: typeof UpdateEmailAddressConfirmRemovalRoute
   UpdateEmailAddressSetNewEmailAddressRoute: typeof UpdateEmailAddressSetNewEmailAddressRoute
   UpdateEmailAddressVerifyNewEmailAddressRoute: typeof UpdateEmailAddressVerifyNewEmailAddressRoute
   UpdateEmailAddressVerifyPasswordRoute: typeof UpdateEmailAddressVerifyPasswordRoute
-  UpdatePasswordConfirmRemovalRoute: typeof UpdatePasswordConfirmRemovalRoute
   UpdatePasswordSetNewPasswordRoute: typeof UpdatePasswordSetNewPasswordRoute
   UpdatePasswordVerifyPasswordRoute: typeof UpdatePasswordVerifyPasswordRoute
-  UpdatePhoneNumberConfirmRemovalRoute: typeof UpdatePhoneNumberConfirmRemovalRoute
   UpdatePhoneNumberSetNewPhoneNumberRoute: typeof UpdatePhoneNumberSetNewPhoneNumberRoute
   UpdatePhoneNumberVerifyNewPhoneNumberRoute: typeof UpdatePhoneNumberVerifyNewPhoneNumberRoute
   UpdatePhoneNumberVerifyPasswordRoute: typeof UpdatePhoneNumberVerifyPasswordRoute
-  UpdateUsernameConfirmRemovalRoute: typeof UpdateUsernameConfirmRemovalRoute
   UpdateUsernameSetNewUsernameRoute: typeof UpdateUsernameSetNewUsernameRoute
   UpdateUsernameVerifyPasswordRoute: typeof UpdateUsernameVerifyPasswordRoute
   VerifyIdentityVerifyEmailCodeRoute: typeof VerifyIdentityVerifyEmailCodeRoute
@@ -901,13 +845,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignUpVerifyPhoneNumberRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/update-email-address/confirm-removal': {
-      id: '/update-email-address/confirm-removal'
-      path: '/update-email-address/confirm-removal'
-      fullPath: '/update-email-address/confirm-removal'
-      preLoaderRoute: typeof UpdateEmailAddressConfirmRemovalRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/update-email-address/set-new-email-address': {
       id: '/update-email-address/set-new-email-address'
       path: '/update-email-address/set-new-email-address'
@@ -929,13 +866,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UpdateEmailAddressVerifyPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/update-password/confirm-removal': {
-      id: '/update-password/confirm-removal'
-      path: '/update-password/confirm-removal'
-      fullPath: '/update-password/confirm-removal'
-      preLoaderRoute: typeof UpdatePasswordConfirmRemovalRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/update-password/set-new-password': {
       id: '/update-password/set-new-password'
       path: '/update-password/set-new-password'
@@ -948,13 +878,6 @@ declare module '@tanstack/react-router' {
       path: '/update-password/verify-password'
       fullPath: '/update-password/verify-password'
       preLoaderRoute: typeof UpdatePasswordVerifyPasswordRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/update-phone-number/confirm-removal': {
-      id: '/update-phone-number/confirm-removal'
-      path: '/update-phone-number/confirm-removal'
-      fullPath: '/update-phone-number/confirm-removal'
-      preLoaderRoute: typeof UpdatePhoneNumberConfirmRemovalRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/update-phone-number/set-new-phone-number': {
@@ -976,13 +899,6 @@ declare module '@tanstack/react-router' {
       path: '/update-phone-number/verify-password'
       fullPath: '/update-phone-number/verify-password'
       preLoaderRoute: typeof UpdatePhoneNumberVerifyPasswordRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/update-username/confirm-removal': {
-      id: '/update-username/confirm-removal'
-      path: '/update-username/confirm-removal'
-      fullPath: '/update-username/confirm-removal'
-      preLoaderRoute: typeof UpdateUsernameConfirmRemovalRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/update-username/set-new-username': {
@@ -1070,22 +986,18 @@ const rootRouteChildren: RootRouteChildren = {
   SignUpSetPasswordRoute: SignUpSetPasswordRoute,
   SignUpVerifyEmailAddressRoute: SignUpVerifyEmailAddressRoute,
   SignUpVerifyPhoneNumberRoute: SignUpVerifyPhoneNumberRoute,
-  UpdateEmailAddressConfirmRemovalRoute: UpdateEmailAddressConfirmRemovalRoute,
   UpdateEmailAddressSetNewEmailAddressRoute:
     UpdateEmailAddressSetNewEmailAddressRoute,
   UpdateEmailAddressVerifyNewEmailAddressRoute:
     UpdateEmailAddressVerifyNewEmailAddressRoute,
   UpdateEmailAddressVerifyPasswordRoute: UpdateEmailAddressVerifyPasswordRoute,
-  UpdatePasswordConfirmRemovalRoute: UpdatePasswordConfirmRemovalRoute,
   UpdatePasswordSetNewPasswordRoute: UpdatePasswordSetNewPasswordRoute,
   UpdatePasswordVerifyPasswordRoute: UpdatePasswordVerifyPasswordRoute,
-  UpdatePhoneNumberConfirmRemovalRoute: UpdatePhoneNumberConfirmRemovalRoute,
   UpdatePhoneNumberSetNewPhoneNumberRoute:
     UpdatePhoneNumberSetNewPhoneNumberRoute,
   UpdatePhoneNumberVerifyNewPhoneNumberRoute:
     UpdatePhoneNumberVerifyNewPhoneNumberRoute,
   UpdatePhoneNumberVerifyPasswordRoute: UpdatePhoneNumberVerifyPasswordRoute,
-  UpdateUsernameConfirmRemovalRoute: UpdateUsernameConfirmRemovalRoute,
   UpdateUsernameSetNewUsernameRoute: UpdateUsernameSetNewUsernameRoute,
   UpdateUsernameVerifyPasswordRoute: UpdateUsernameVerifyPasswordRoute,
   VerifyIdentityVerifyEmailCodeRoute: VerifyIdentityVerifyEmailCodeRoute,

@@ -76,7 +76,6 @@ function SourceFiles({ files }: { files: string[] }) {
 const samples: Record<string, string | boolean> = {
   username: "Ada_Lovelace",
   newUsername: "Ada_L",
-  removal: true,
   passkeyOnly: true,
   recoveryCode: "K7QWM3XPV9RTB2HNJ6DFY8GC",
   emailAddress: "ada@example.com",
@@ -101,12 +100,14 @@ function Simulation({
   name,
   inputs,
   pending,
-  phone
+  phone,
+  remove
 }: {
   name: ActionName
   inputs: string[]
   pending: string
   phone: boolean
+  remove: boolean
 }) {
   const [outcome, select] = useState("")
   const checkingName = name === "check_username_availability"
@@ -117,7 +118,11 @@ function Simulation({
   const values = Object.fromEntries(
     inputs.map((k) => [
       k,
-      k === "verificationCode" && !phone ? samples.emailCode : (samples[k] ?? "example")
+      remove && k.startsWith("new")
+        ? null
+        : k === "verificationCode" && !phone
+          ? samples.emailCode
+          : (samples[k] ?? "example")
     ])
   )
 
@@ -177,6 +182,10 @@ export function Walkthrough({ id }: { id: FlowKey }) {
   const identifier = flow.identifiers?.[branch] ?? (phone ? "phoneNumber" : "emailAddress")
   const { call, args } = data.calls.find((sample) => sample.id === identifier) || data.calls[0]
   const [seen, mark] = useState(false)
+  const remove = identifier === "remove"
+
+  const label = (action: ActionName) =>
+    remove && action.startsWith("set_") ? "Remove it" : stepLabels[action]
 
   const jump = (i: number) => {
     go(i)
@@ -211,7 +220,7 @@ export function Walkthrough({ id }: { id: FlowKey }) {
               onClick={() => jump(i)}
             >
               <b>{i + 1}</b>
-              <span>{stepLabels[a]}</span>
+              <span>{label(a)}</span>
             </button>
           ))}
         </div>
@@ -239,6 +248,7 @@ export function Walkthrough({ id }: { id: FlowKey }) {
           {seen && (
             <Simulation
               phone={phone || id === "account/phone"}
+              remove={remove}
               name={name}
               inputs={args}
               pending={id === "account/verify" ? "account_deletion" : path[0].replace("start_", "")}
@@ -250,7 +260,7 @@ export function Walkthrough({ id }: { id: FlowKey }) {
             </button>
             {path.length > 1 && (
               <button className="primary" onClick={() => jump((step + 1) % path.length)}>
-                {step === path.length - 1 ? "Start over" : "Next · " + stepLabels[path[step + 1]]}
+                {step === path.length - 1 ? "Start over" : "Next · " + label(path[step + 1])}
               </button>
             )}
           </div>

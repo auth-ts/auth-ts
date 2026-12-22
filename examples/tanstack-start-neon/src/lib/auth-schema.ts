@@ -150,7 +150,6 @@ export const emailAddressUpdateSession = pgTable(
       .references(() => authSession.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     identityVerified: integer("identity_verified").notNull().default(0),
-    removal: integer("removal").notNull().default(0),
     newEmailAddress: text("new_email_address"),
     newEmailAddressVerificationCode: text("new_email_address_verification_code"),
     createdAt: bigint("created_at", { mode: "number" }).notNull()
@@ -167,7 +166,6 @@ export const phoneNumberUpdateSession = pgTable(
       .references(() => authSession.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     identityVerified: integer("identity_verified").notNull().default(0),
-    removal: integer("removal").notNull().default(0),
     newPhoneNumber: text("new_phone_number"),
     newPhoneNumberVerificationCode: text("new_phone_number_verification_code"),
     newPhoneNumberVerificationCodeCreatedAt: bigint(
@@ -188,7 +186,6 @@ export const usernameUpdateSession = pgTable(
       .references(() => authSession.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     identityVerified: integer("identity_verified").notNull().default(0),
-    removal: integer("removal").notNull().default(0),
     createdAt: bigint("created_at", { mode: "number" }).notNull()
   },
   (table) => [index("username_update_session_auth_session_id_index").on(table.authSessionId)]
@@ -337,7 +334,6 @@ export const passwordUpdateSession = pgTable(
     secretHash: bytea("secret_hash").notNull(),
     identityVerified: integer("identity_verified").notNull().default(0),
     initialPassword: integer("initial_password").notNull().default(0),
-    removal: integer("removal").notNull().default(0),
     createdAt: bigint("created_at", { mode: "number" }).notNull()
   },
   (table) => [index("password_update_session_auth_session_id_index").on(table.authSessionId)]

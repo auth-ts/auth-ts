@@ -34,20 +34,67 @@ const everything: TestAppOptions = {
 }
 
 const kinds = [
-  { name: "email_address", key: "emailAddress", event: "email_address_removal_completed" },
-  { name: "phone_number", key: "phoneNumber", event: "phone_number_removal_completed" },
-  { name: "username", key: "username", event: "username_removal_completed" },
-  { name: "password", key: "passwordHash", event: "password_removal_completed" }
+  {
+    name: "email_address",
+    key: "emailAddress",
+    action: "set_email_address_update_new_email_address",
+    valueKey: "newEmailAddress",
+    event: "email_address_removal_completed"
+  },
+  {
+    name: "phone_number",
+    key: "phoneNumber",
+    action: "set_phone_number_update_new_phone_number",
+    valueKey: "newPhoneNumber",
+    event: "phone_number_removal_completed"
+  },
+  {
+    name: "username",
+    key: "username",
+    action: "set_username_update_new_username",
+    valueKey: "newUsername",
+    event: "username_removal_completed"
+  },
+  {
+    name: "password",
+    key: "passwordHash",
+    action: "set_password_update_new_password",
+    valueKey: "newPassword",
+    event: "password_removal_completed"
+  }
 ] as const
 
 type Kind = (typeof kinds)[number]["name"]
 
-function startRemoval(browser: Browser, kind: Kind): Promise<string> {
-  return browser.run(`start_${kind}_update`, { removal: true })
+function startUpdate(browser: Browser, kind: Kind): Promise<string> {
+  return browser.run(`start_${kind}_update`)
 }
 
-function confirmRemoval(browser: Browser, kind: Kind): Promise<string> {
-  return browser.run(`confirm_${kind}_removal`)
+function remove(browser: Browser, kind: Kind): Promise<string> {
+  switch (kind) {
+    case "email_address":
+      return browser.run("set_email_address_update_new_email_address", { newEmailAddress: null })
+    case "phone_number":
+      return browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber: null })
+    case "username":
+      return browser.run("set_username_update_new_username", { newUsername: null })
+    case "password":
+      return browser.run("set_password_update_new_password", { newPassword: null })
+  }
+}
+
+// Removing a password needs the current one.
+async function verifyUpdate(app: TestApp, browser: Browser, kind: Kind): Promise<void> {
+  if (kind === "password") {
+    await expectOk(browser.run("verify_password_update_user_password", { password }))
+  } else {
+    await verifyIdentityWithEmailCode(app, browser)
+  }
+}
+
+async function startVerifiedUpdate(app: TestApp, browser: Browser, kind: Kind): Promise<void> {
+  await expectOk(startUpdate(browser, kind))
+  await verifyUpdate(app, browser, kind)
 }
 
 async function createFullAccount(
@@ -72,15 +119,28 @@ describe.each([
     const browser = app.openBrowser()
     const userId = await createFullAccount(app, browser)
 
-    await expectOk(startRemoval(browser, name))
+    await expectOk(startUpdate(browser, name))
 
-    expect(await confirmRemoval(browser, name)).toBe(
+    expect(await remove(browser, name)).toBe(
       name === "password" ? "user_identity_not_verified" : "identity_not_verified"
     )
 
-    await verifyIdentityWithEmailCode(app, browser)
-    await expectOk(confirmRemoval(browser, name))
+    await verifyUpdate(app, browser, name)
+    const cookies = new Map(browser.cookies)
+    const { length: emailCount } = app.emails
+    const { length: textCount } = app.texts
+    await expectOk(remove(browser, name))
     expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect(await app.database.count(`${name}_update_session`)).toBe(0)
+    expect(app.texts).toHaveLength(textCount)
+
+    expect(app.emails.slice(emailCount)).toEqual(
+      name === "email_address"
+        ? [{ type: "sendEmailAddressRemovedNotificationEmail", emailAddress }]
+        : name === "password"
+          ? [{ type: "sendPasswordRemovedEmail", emailAddress }]
+          : []
+    )
 
     const user = await app.auth.getUser(userId)
     expect(user[key]).toBeNull()
@@ -98,7 +158,99 @@ describe.each([
     }
 
     expect(JSON.stringify(app.logs)).toContain(event)
-    expect(await startRemoval(browser, name)).toBe(`${name}_not_set`)
+
+    // The same update can't be used again.
+    const usedBrowser = app.openBrowser()
+    cookies.forEach((value, cookie) => usedBrowser.cookies.set(cookie, value))
+    expect(await remove(usedBrowser, name)).toBe(`invalid_${name}_update_session_token`)
+
+    if (name === "username") {
+      expect(await startUpdate(browser, name)).toBe("username_not_set")
+    } else {
+      await expectOk(startUpdate(browser, name))
+
+      await (name === "email_address"
+        ? verifyIdentityWithPhoneCode(app, browser)
+        : verifyIdentityWithEmailCode(app, browser))
+
+      expect(await remove(browser, name)).toBe(`${name}_not_set`)
+      expect(browser.cookies.has(`${name}_update_session_token`)).toBe(true)
+    }
+
+    await app.database.close()
+  })
+
+  test("a new address or number that is waiting for its code can't become a removal", async () => {
+    const app = await createTestApp({ ...everything, createDatabase })
+    const browser = app.openBrowser()
+    const userId = await createFullAccount(app, browser)
+
+    await startVerifiedUpdate(app, browser, "email_address")
+
+    await expectOk(
+      browser.run("set_email_address_update_new_email_address", {
+        newEmailAddress: "new@example.com"
+      })
+    )
+
+    expect(browser.cookies.has("email_address_update_session_token")).toBe(true)
+    expect(await remove(browser, "email_address")).toBe("new_email_address_already_set")
+
+    await expectOk(
+      browser.run("verify_email_address_update_new_email_address_verification_code", {
+        verificationCode: app.lastCode("sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail")
+      })
+    )
+
+    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+
+    await startVerifiedUpdate(app, browser, "phone_number")
+
+    await expectOk(
+      browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber: "+14155550199" })
+    )
+
+    expect(browser.cookies.has("phone_number_update_session_token")).toBe(true)
+    expect(await remove(browser, "phone_number")).toBe("new_phone_number_already_set")
+
+    await expectOk(
+      browser.run("verify_phone_number_update_new_phone_number_verification_code", {
+        verificationCode: app.lastCode("sendPhoneNumberUpdateNewPhoneNumberVerificationCode")
+      })
+    )
+
+    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+
+    expect(await app.auth.getUser(userId)).toMatchObject({
+      emailAddress: "new@example.com",
+      phoneNumber: "+14155550199"
+    })
+
+    await app.database.close()
+  })
+
+  test("a removal and a new address sent at once can't both work", async () => {
+    const app = await createTestApp({ ...everything, createDatabase })
+    const browser = app.openBrowser()
+    const userId = await createFullAccount(app, browser)
+    await startVerifiedUpdate(app, browser, "email_address")
+
+    const change = () =>
+      browser.run("set_email_address_update_new_email_address", {
+        newEmailAddress: "new@example.com"
+      })
+
+    const results = await Promise.all([
+      change(),
+      remove(browser, "email_address"),
+      change(),
+      remove(browser, "email_address")
+    ])
+
+    expect(results.filter((result) => result === "ok")).toHaveLength(1)
+    const removed = results[1] === "ok" || results[3] === "ok"
+    expect((await app.auth.getUser(userId)).emailAddress).toBe(removed ? null : emailAddress)
+    expect(await app.database.count("email_address_update_session")).toBe(removed ? 0 : 1)
     await app.database.close()
   })
 
@@ -122,14 +274,12 @@ describe.each([
       })
     )
 
-    await expectOk(startRemoval(browsers[0]!, "email_address"))
-    await verifyIdentityWithEmailCode(app, browsers[0]!)
-    await expectOk(startRemoval(browsers[1]!, "phone_number"))
-    await verifyIdentityWithEmailCode(app, browsers[1]!)
+    await startVerifiedUpdate(app, browsers[0]!, "email_address")
+    await startVerifiedUpdate(app, browsers[1]!, "phone_number")
 
     const results = await Promise.all([
-      confirmRemoval(browsers[0]!, "email_address"),
-      confirmRemoval(browsers[1]!, "phone_number")
+      remove(browsers[0]!, "email_address"),
+      remove(browsers[1]!, "phone_number")
     ])
 
     expect(results.sort()).toEqual(["last_signin_method", "ok"])
@@ -148,7 +298,7 @@ describe.each([
       browser.openPage()
     )
 
-    expect(passwordUpdateSession).toMatchObject({ initialPassword: true, removal: false })
+    expect(passwordUpdateSession).toMatchObject({ initialPassword: true })
 
     expect(await browser.run("set_password_update_new_password", { newPassword })).toBe(
       "user_identity_not_verified"
@@ -185,6 +335,8 @@ test("a first password can't replace one that was set in the meantime", async ()
 
   await expectOk(resetBrowser.run("set_password_reset_new_password", { newPassword: password }))
 
+  // It can't be removed without the current password either.
+  expect(await remove(browser, "password")).toBe("conflict")
   expect(await browser.run("set_password_update_new_password", { newPassword })).toBe("conflict")
   await expectOk(app.openBrowser().run("sign_in", { emailAddress, password }))
 })
@@ -205,16 +357,21 @@ test("changing a password still needs the current one", async () => {
   await expectOk(browser.run("set_password_update_new_password", { newPassword }))
 })
 
-test("the current password also confirms removing it", async () => {
+test("removing a password needs the current one", async () => {
   const app = await createTestApp()
   const browser = app.openBrowser()
   await signUp(app, browser)
-  await expectOk(startRemoval(browser, "password"))
-  await expectOk(browser.run("verify_password_update_user_password", { password }))
+  await expectOk(startUpdate(browser, "password"))
   expect(browser.cookies.has("identity_verification_session_token")).toBe(false)
   expect(await app.database.count("identity_verification_session")).toBe(0)
-  await expectOk(confirmRemoval(browser, "password"))
-  expect(app.emails.at(-1)).toEqual({ type: "sendPasswordRemovedEmail", emailAddress })
+
+  expect(await browser.run("verify_password_update_user_password", { password: newPassword })).toBe(
+    "incorrect_password"
+  )
+
+  expect(await remove(browser, "password")).toBe("user_identity_not_verified")
+  await expectOk(browser.run("verify_password_update_user_password", { password }))
+  await expectOk(remove(browser, "password"))
 
   expect(await app.openBrowser().run("sign_in", { emailAddress, password })).toBe(
     "incorrect_password"
@@ -225,9 +382,8 @@ test("a removed password can be set again with a reset", async () => {
   const app = await createTestApp()
   const browser = app.openBrowser()
   await signUp(app, browser)
-  await expectOk(startRemoval(browser, "password"))
-  await verifyIdentityWithEmailCode(app, browser)
-  await expectOk(confirmRemoval(browser, "password"))
+  await startVerifiedUpdate(app, browser, "password")
+  await expectOk(remove(browser, "password"))
 
   const resetBrowser = app.openBrowser()
   await expectOk(resetBrowser.run("start_password_reset", { emailAddress }))
@@ -242,50 +398,102 @@ test("a removed password can be set again with a reset", async () => {
   await expectOk(app.openBrowser().run("sign_in", { emailAddress, password: newPassword }))
 })
 
-test("a session started to change a value can't remove it, or the other way around", async () => {
+test.each(kinds)("only null removes the $name", async ({ name, key, action, valueKey }) => {
   const app = await createTestApp(everything)
   const browser = app.openBrowser()
-  await createFullAccount(app, browser)
+  const userId = await createFullAccount(app, browser)
+  await startVerifiedUpdate(app, browser, name)
 
-  for (const { name } of kinds) {
-    await expectOk(browser.run(`start_${name}_update`))
-    const table = `${name}_update_session`
-    await app.database.query(`UPDATE ${table} SET identity_verified = 1`)
-    expect(await confirmRemoval(browser, name), name).toBe("conflict")
-    await expectOk(startRemoval(browser, name))
-    await app.database.query(`UPDATE ${table} SET identity_verified = 1`)
+  const send = (values: unknown): Promise<Response> =>
+    app.auth.handleRequest({
+      request: new Request(new URL("/api/auth/action", browser.openPage().url), {
+        method: "POST",
+        headers: {
+          ...Object.fromEntries(browser.openPage().headers),
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ action, values })
+      })
+    })
+
+  for (const value of [undefined, false, true, 0, [], {}, [null]]) {
+    expect((await send({ [valueKey]: value })).status, JSON.stringify(value)).toBe(400)
   }
 
-  expect(
-    await browser.run("set_email_address_update_new_email_address", {
-      newEmailAddress: "new@example.com"
-    })
-  ).toBe("conflict")
+  expect((await send({ removal: true })).status).toBe(400)
 
-  expect(
-    await browser.run("set_phone_number_update_new_phone_number", {
-      newPhoneNumber: "+14155550199"
-    })
-  ).toBe("conflict")
+  for (const value of ["", " ", "null"]) {
+    const response = await send({ [valueKey]: value })
+    expect(response.status).toBe(200)
 
-  expect(await browser.run("set_username_update_new_username", { newUsername: "Other" })).toBe(
-    "conflict"
-  )
+    if (value !== "null" || name !== "username") {
+      expect(await response.json(), value).toMatchObject({
+        ok: false,
+        errorCode: `invalid_${name}`
+      })
+    }
+  }
 
-  expect(await browser.run("set_password_update_new_password", { newPassword })).toBe("conflict")
+  expect((await app.auth.getUser(userId))[key]).not.toBeNull()
 })
 
-test("refuses to remove the last way to sign in before asking for verification", async () => {
+test.each(kinds)("a $name can only be removed by its own update", async ({ name, key }) => {
+  const app = await createTestApp(everything)
+  const browser = app.openBrowser()
+  const userId = await createFullAccount(app, browser)
+  const cookie = `${name}_update_session_token`
+  await startVerifiedUpdate(app, browser, name)
+
+  // Signed in to the same account somewhere else.
+  const otherBrowser = app.openBrowser()
+  await expectOk(otherBrowser.run("sign_in", { emailAddress, password }))
+  otherBrowser.cookies.set(cookie, browser.cookies.get(cookie)!)
+  expect(await remove(otherBrowser, name)).toBe("session_mismatch")
+
+  // Verified for something else.
+  for (const other of kinds.filter((kind) => kind.name !== name)) {
+    await expectOk(startUpdate(otherBrowser, name))
+    await startVerifiedUpdate(app, otherBrowser, other.name)
+
+    expect(await remove(otherBrowser, name)).toBe(
+      name === "password" ? "user_identity_not_verified" : "identity_not_verified"
+    )
+  }
+
+  await app.database.query(`UPDATE ${name}_update_session SET created_at = created_at - 3600`)
+  expect(await remove(browser, name)).toBe(`invalid_${name}_update_session_token`)
+  expect(browser.cookies.has(cookie)).toBe(false)
+  expect((await app.auth.getUser(userId))[key]).not.toBeNull()
+})
+
+test("refuses to remove the last way to sign in", async () => {
   const app = await createTestApp({ methods: ["password"], username: true })
   const browser = app.openBrowser()
-  await signUp(app, browser)
-  expect(await startRemoval(browser, "email_address")).toBe("last_signin_method")
-  expect(await startRemoval(browser, "password")).toBe("last_signin_method")
+  const userId = await signUp(app, browser)
+
+  await expectOk(startUpdate(browser, "email_address"))
+  await expectOk(browser.run("verify_email_address_update_user_password", { password }))
+  expect(await remove(browser, "email_address")).toBe("last_signin_method")
+  expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+
   await expectOk(browser.run("set_username", { username }))
+  await startVerifiedUpdate(app, browser, "password")
+  expect(await remove(browser, "password")).toBe("last_signin_method")
+  expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+
   // The username and password are still enough.
-  await expectOk(startRemoval(browser, "email_address"))
-  await expectOk(startRemoval(browser, "username"))
-  expect(await startRemoval(browser, "password")).toBe("last_signin_method")
+  await expectOk(startUpdate(browser, "email_address"))
+  await expectOk(browser.run("verify_email_address_update_user_password", { password }))
+  await expectOk(remove(browser, "email_address"))
+
+  await expectOk(startUpdate(browser, "username"))
+  await expectOk(browser.run("verify_username_update_user_password", { password }))
+  expect(await remove(browser, "username")).toBe("last_signin_method")
+  expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+
+  const user = await app.auth.getUser(userId)
+  expect(user.username).not.toBeNull()
+  expect(user.passwordHash).not.toBeNull()
 })
 
 test("password-only apps confirm with the password", async () => {
@@ -293,7 +501,7 @@ test("password-only apps confirm with the password", async () => {
   const browser = app.openBrowser()
   const userId = await signUp(app, browser)
   await expectOk(browser.run("set_username", { username }))
-  await expectOk(startRemoval(browser, "username"))
+  await expectOk(startUpdate(browser, "username"))
   expect(browser.cookies.has("identity_verification_session_token")).toBe(false)
 
   expect(await browser.run("verify_username_update_user_password", { password: newPassword })).toBe(
@@ -306,13 +514,13 @@ test("password-only apps confirm with the password", async () => {
     "user_identity_already_verified"
   )
 
-  await expectOk(confirmRemoval(browser, "username"))
+  await expectOk(remove(browser, "username"))
   expect((await app.auth.getUser(userId)).username).toBeNull()
 
   await expectOk(browser.run("set_username", { username }))
-  await expectOk(startRemoval(browser, "email_address"))
+  await expectOk(startUpdate(browser, "email_address"))
   await expectOk(browser.run("verify_email_address_update_user_password", { password }))
-  await expectOk(confirmRemoval(browser, "email_address"))
+  await expectOk(remove(browser, "email_address"))
   await expectOk(app.openBrowser().run("sign_in", { username, password }))
 })
 
@@ -340,13 +548,12 @@ test("a sign-in method that is turned off doesn't count", async () => {
   const browser = earlierApp.openBrowser()
   await signUp(earlierApp, browser, { password: null })
   await registerPasskey(earlierApp, browser)
-  await expectOk(startRemoval(browser, "email_address"))
+  await expectOk(startUpdate(browser, "email_address"))
 
   const laterBrowser = app.openBrowser()
   browser.cookies.forEach((value, name) => laterBrowser.cookies.set(name, value))
-  expect(await startRemoval(laterBrowser, "email_address")).toBe("last_signin_method")
   await app.database.query("UPDATE email_address_update_session SET identity_verified = 1")
-  expect(await confirmRemoval(laterBrowser, "email_address")).toBe("last_signin_method")
+  expect(await remove(laterBrowser, "email_address")).toBe("last_signin_method")
   expect(await app.database.count("email_address_update_session")).toBe(0)
 })
 
@@ -354,9 +561,9 @@ test("an OAuth-only app can remove the email address, and sign-in doesn't link i
   const app = await createTestApp({ methods: ["oauth"], rateLimit: false })
   const browser = app.openBrowser()
   expect(await signInWithOAuth(app, browser, { id: "1", emailAddress })).toBe("ok")
-  await expectOk(startRemoval(browser, "email_address"))
+  await expectOk(startUpdate(browser, "email_address"))
   expect(await verifyIdentityWithOAuth(app, browser, { id: "1", emailAddress })).toBe("ok")
-  await expectOk(confirmRemoval(browser, "email_address"))
+  await expectOk(remove(browser, "email_address"))
 
   const returning = app.openBrowser()
   expect(await signInWithOAuth(app, returning, { id: "1", emailAddress })).toBe("ok")
@@ -385,9 +592,9 @@ test("removing an email address ends what was sent to it", async () => {
   await expectOk(otherBrowser.run("issue_identity_verification_email_code"))
   const identityCode = app.lastCode("sendIdentityVerificationEmailCode")
 
-  await expectOk(startRemoval(browser, "email_address"))
+  await expectOk(startUpdate(browser, "email_address"))
   await verifyIdentityWithPhoneCode(app, browser)
-  await expectOk(confirmRemoval(browser, "email_address"))
+  await expectOk(remove(browser, "email_address"))
 
   expect(app.emails.at(-1)).toEqual({
     type: "sendEmailAddressRemovedNotificationEmail",
@@ -424,9 +631,9 @@ test("removing a phone number ends what was sent to it", async () => {
   await expectOk(signinBrowser.run("start_phone_code_signin", { phoneNumber }))
   const phoneCode = app.lastCode("sendSigninPhoneCode")
 
-  await expectOk(startRemoval(browser, "phone_number"))
+  await expectOk(startUpdate(browser, "phone_number"))
   await verifyIdentityWithEmailCode(app, browser)
-  await expectOk(confirmRemoval(browser, "phone_number"))
+  await expectOk(remove(browser, "phone_number"))
 
   expect(await signinBrowser.run("verify_phone_code_signin_phone_code", { phoneCode })).toBe(
     "invalid_phone_code_signin_session_token"
@@ -439,13 +646,16 @@ test.each(kinds)("a $name removal can be cancelled", async ({ name, key }) => {
   const app = await createTestApp(everything)
   const browser = app.openBrowser()
   const userId = await createFullAccount(app, browser)
-  await expectOk(startRemoval(browser, name))
-  await expectOk(browser.run("cancel_identity_verification"))
+  await expectOk(startUpdate(browser, name))
+
+  await expectOk(
+    browser.run(name === "password" ? "cancel_password_update" : "cancel_identity_verification")
+  )
+
   expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
   expect(await app.database.count(`${name}_update_session`)).toBe(0)
 
-  await expectOk(startRemoval(browser, name))
-  await verifyIdentityWithEmailCode(app, browser)
+  await startVerifiedUpdate(app, browser, name)
   await expectOk(browser.run(`cancel_${name}_update`))
   expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
   expect(await app.database.count(`${name}_update_session`)).toBe(0)
@@ -458,12 +668,9 @@ test("sending a removal four times removes it once", async () => {
   await createFullAccount(app, browser)
 
   for (const { name } of kinds.filter((kind) => kind.name !== "email_address")) {
-    await expectOk(startRemoval(browser, name))
-    await verifyIdentityWithEmailCode(app, browser)
+    await startVerifiedUpdate(app, browser, name)
 
-    const results = await Promise.all(
-      Array.from({ length: 4 }, () => confirmRemoval(browser, name))
-    )
+    const results = await Promise.all(Array.from({ length: 4 }, () => remove(browser, name)))
 
     expect(
       results.filter((result) => result === "ok"),
@@ -543,9 +750,9 @@ test("an account with only a username and password has to add an email address b
   const browser = app.openBrowser()
   const userId = await signUp(app, browser)
   await expectOk(browser.run("set_username", { username }))
-  await expectOk(startRemoval(browser, "email_address"))
+  await expectOk(startUpdate(browser, "email_address"))
   await verifyIdentityWithEmailCode(app, browser)
-  await expectOk(confirmRemoval(browser, "email_address"))
+  await expectOk(remove(browser, "email_address"))
   await expectOk(browser.run("sign_out"))
   await expectOk(browser.run("sign_in", { username, password }))
 

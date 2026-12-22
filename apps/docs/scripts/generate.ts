@@ -118,7 +118,7 @@ const identifierLabels: Record<string, string> = {
   username: "Username",
   authSessionId: "One device",
   allOtherDevices: "All other devices",
-  removal: "Remove it"
+  remove: "Remove it"
 }
 
 const actions = Object.fromEntries(
@@ -173,13 +173,15 @@ const actions = Object.fromEntries(
     const identifiers = Object.keys(identifierLabels).filter((key) => inputs.includes(key))
     const multiple = identifiers.length > 1
 
-    // It is optional, so there is also a call without it.
-    const removal = identifiers[0] === "removal"
+    // Sending null removes the current value.
+    const nullable = checker
+      .getPropertiesOfType(prop("values"))
+      .find((p) =>
+        checker.typeToString(checker.getTypeOfSymbolAtLocation(p, member)).includes("null")
+      )?.name
 
-    const calls = (removal ? ["", "removal"] : multiple ? identifiers : [""]).map((id) => {
-      const args = inputs.filter(
-        (k) => (!multiple && k !== "removal") || !identifiers.includes(k) || k === id
-      )
+    const calls = (nullable ? ["", "remove"] : multiple ? identifiers : [""]).map((id) => {
+      const args = inputs.filter((k) => !multiple || !identifiers.includes(k) || k === id)
 
       const call =
         'await authClient.sendAction("' +
@@ -188,7 +190,13 @@ const actions = Object.fromEntries(
         (args.length
           ? ", {\n  " +
             args
-              .map((k) => (k === "allOtherDevices" || k === "removal" ? k + ": true" : k))
+              .map((k) =>
+                k === "allOtherDevices"
+                  ? k + ": true"
+                  : id === "remove" && k === nullable
+                    ? k + ": null"
+                    : k
+              )
               .join(",\n  ") +
             "\n}"
           : "") +
