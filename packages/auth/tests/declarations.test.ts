@@ -102,6 +102,20 @@ configuredClient.sendAction("cancel_application_action", { operationId: "a" })
 `
     )
 
+    // The package's own typecheck compiles the same files against the source.
+    const files = ["typed_identifiers.ts"]
+
+    for (const file of files) {
+      const source = await readFile(join(root, "tests/helpers", file), "utf8")
+
+      await writeFile(
+        join(dir, file),
+        source
+          .replace("../../src/index", manifest.name)
+          .replace("../../src/client", `${manifest.name}/client`)
+      )
+    }
+
     await writeFile(
       join(dir, "tsconfig.json"),
       JSON.stringify({
@@ -112,7 +126,7 @@ configuredClient.sendAction("cancel_application_action", { operationId: "a" })
           declaration: true,
           emitDeclarationOnly: true
         },
-        files: ["auth.ts", "client.ts"]
+        files: ["auth.ts", "client.ts", ...files]
       })
     )
 

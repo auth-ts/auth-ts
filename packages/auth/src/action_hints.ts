@@ -1,6 +1,7 @@
+import type { ActionOption, AuthMethod } from "./action_definitions"
 import type { ArgumentsFor, ResultFor } from "./client_types"
 
-export interface ActionHints<WithUsername extends boolean> {
+export interface ActionHints<Available extends AuthMethod | ActionOption> {
   /** Check whether a username is available, ignoring case. This public check does not reserve the name. */
   check_username_availability(
     ...args: ArgumentsFor<"check_username_availability">
@@ -9,8 +10,8 @@ export interface ActionHints<WithUsername extends boolean> {
   /** Set the signed-in user's first username, or change its capitalization. To change it, call start_username_update. */
   set_username(...args: ArgumentsFor<"set_username">): ResultFor<"set_username">
 
-  /** Start sign-up with one email address or phone number. Enter the verification code before choosing a credential. */
-  start_signup(...args: ArgumentsFor<"start_signup">): ResultFor<"start_signup">
+  /** Start sign-up with one configured email address or phone number. Enter the verification code before choosing a credential. */
+  start_signup(...args: ArgumentsFor<"start_signup", Available>): ResultFor<"start_signup">
 
   /** End this sign-up. Start again with start_signup. */
   cancel_signup(...args: ArgumentsFor<"cancel_signup">): ResultFor<"cancel_signup">
@@ -55,8 +56,8 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"set_signup_passkey_name">
   ): ResultFor<"set_signup_passkey_name">
 
-  /** Sign in with a password and one identifier. Use an email address, phone number or configured username. */
-  sign_in(...args: ArgumentsFor<"sign_in", WithUsername>): ResultFor<"sign_in">
+  /** Sign in with a password and one identifier. Use a configured email address, phone number or username. */
+  sign_in(...args: ArgumentsFor<"sign_in", Available>): ResultFor<"sign_in">
 
   /** End the current session and its unfinished account changes. */
   sign_out(...args: ArgumentsFor<"sign_out">): ResultFor<"sign_out">
@@ -326,9 +327,9 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"set_password_update_new_password">
   ): ResultFor<"set_password_update_new_password">
 
-  /** Request a reset code by email address, phone number or configured username. Hide the destination for username resets. */
+  /** Request a reset code by configured email address, phone number or username. Hide the destination for username resets. */
   start_password_reset(
-    ...args: ArgumentsFor<"start_password_reset", WithUsername>
+    ...args: ArgumentsFor<"start_password_reset", Available>
   ): ResultFor<"start_password_reset">
 
   /** Discard the current password reset attempt. */
