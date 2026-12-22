@@ -59,8 +59,16 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
   /** Sign in with a password and one identifier. Use a configured email address, phone number or username. */
   sign_in(...args: ArgumentsFor<"sign_in", Available>): ResultFor<"sign_in">
 
-  /** End the current session and its unfinished account changes. */
-  sign_out(...args: ArgumentsFor<"sign_out">): ResultFor<"sign_out">
+  /** End the current session and its unfinished account changes. With account switching, pass authSessionId to sign out one account on this browser. */
+  sign_out(...args: ArgumentsFor<"sign_out", Available>): ResultFor<"sign_out">
+
+  /** Make another account that is signed in on this browser the active one. Reload the page afterwards. */
+  switch_account(...args: ArgumentsFor<"switch_account">): ResultFor<"switch_account">
+
+  /** Sign out of every account on this browser. The accounts stay signed in on other devices. */
+  sign_out_all_accounts(
+    ...args: ArgumentsFor<"sign_out_all_accounts">
+  ): ResultFor<"sign_out_all_accounts">
 
   /** End all sessions for the signed-in user, including this one. */
   sign_out_all_devices(

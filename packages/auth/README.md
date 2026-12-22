@@ -811,7 +811,7 @@ By default, someone who signs in with a new provider gets the account that has t
 
 ```ts
 google: {
-  allowAutomaticLinking: false
+  automaticLinking: false
   // the rest stays the same
 }
 ```
@@ -1057,7 +1057,7 @@ await authClient.sendAction("verify_identity_verification_email_code", { emailCo
 await authClient.sendAction("confirm_oauth_account_disconnection")
 ```
 
-Check `result.ok` after each one, as on the other pages. If they sign in with the provider again and it has the same verified email address, the account is connected again, unless you set [`allowAutomaticLinking: false`](#dont-connect-accounts-automatically).
+Check `result.ok` after each one, as on the other pages. If they sign in with the provider again and it has the same verified email address, the account is connected again, unless you set [`automaticLinking: false`](#dont-connect-accounts-automatically).
 
 ### Add an email address later
 
@@ -1167,7 +1167,7 @@ These settings are optional:
 | Setting                   | What it does                                                                                                                       |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `enabled`                 | `false` turns the provider off for a while. The accounts stay connected, and people can still disconnect them.                     |
-| `allowAutomaticLinking`   | `false` stops connecting [by email address](#dont-connect-accounts-automatically).                                                 |
+| `automaticLinking`        | `false` stops connecting [by email address](#dont-connect-accounts-automatically).                                                 |
 | `authorizationParams`     | Extra parameters for `authorizationURL`.                                                                                           |
 | `tokenEndpointAuthMethod` | `"client_secret_basic"` sends the client secret in a header. By default it goes in the body.                                       |
 | `callbackURL`             | The full callback URL. Set it if your proxy doesn't send `X-Forwarded-Proto`, so the provider would get `http` instead of `https`. |
@@ -1519,6 +1519,27 @@ await auth.deleteUserAuthSessions(userId)
 
 It doesn't check who is calling, so check first that they're allowed to. It also ends the user's unfinished account changes. The user can still sign in again. To keep them out, [suspend them](#restrict-sign-in) first.
 
+## Switch between accounts
+
+People can stay signed in to up to five accounts in one browser:
+
+```ts
+session: {
+  accountSwitching: true
+}
+```
+
+It's off by default and adds no tables. Signing in now adds an account instead of replacing the current one. On the server, `auth.getDeviceAuthSessions(request)` returns the accounts in this browser, the active one first. Show them with a button for each:
+
+```ts
+const result = await authClient.sendAction("switch_account", { authSessionId })
+if (result.ok) window.location.assign("/account")
+```
+
+To add an account, link to your sign-in page. `sign_out` signs out the active account, or another one if you pass its `authSessionId`. `sign_out_all_accounts` signs out all of them in this browser.
+
+[The guide](https://authts.dev/docs/sessions/account-switching) covers other open tabs, shared computers and turning it off again.
+
 ## Confirm your own actions
 
 Ask people to confirm it's them before something your own app does, such as deleting a project. List the names in `src/lib/auth.ts`, then [create the tables](#2-create-the-tables) again:
@@ -1772,23 +1793,23 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 
 ## Options
 
-| Option                  | Default                 | What it does                                                                                             |
-| ----------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------- |
-| `database`              | Required                | Your Drizzle database, as `{ db }`.                                                                      |
-| `basePath`              | `/api/auth`             | Where the auth route lives. Set the same value in `createAuthClient`.                                    |
-| `trustedOrigins`        | `[]`                    | The addresses of other apps that can call this auth server.                                              |
-| `setCookie`             | None                    | Your framework's function for setting a cookie. Renews the session cookie.                               |
-| `cookieDomain`          | The current domain      | Shares the cookies between subdomains, such as `example.com`.                                            |
-| `allowSignup`           | `true`                  | Who can create an account. See [Restrict sign-up](#restrict-sign-up).                                    |
-| `session`               | 7 days, extended hourly | [How long sessions last](#change-how-long-sessions-last), as `{ expiresIn, updateAge }` in seconds.      |
-| `applicationActions`    | None                    | Your own actions that need an identity check. See [Confirm your own actions](#confirm-your-own-actions). |
-| `rateLimit`             | `"database"`            | Where attempts are counted. See [Rate limits](#rate-limits).                                             |
-| `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare.                      |
-| `clientIPCountryHeader` | None                    | The header with the visitor's country, such as `CF-IPCountry` on Cloudflare. See [Devices](#devices).    |
-| `username`              | Off                     | Pass `{}` to turn on [usernames](#usernames).                                                            |
-| `logs`                  | Errors and cleanup runs | Which events are logged.                                                                                 |
+| Option                  | Default                 | What it does                                                                                                                                                                         |
+| ----------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `database`              | Required                | Your Drizzle database, as `{ db }`.                                                                                                                                                  |
+| `basePath`              | `/api/auth`             | Where the auth route lives. Set the same value in `createAuthClient`.                                                                                                                |
+| `trustedOrigins`        | `[]`                    | The addresses of other apps that can call this auth server.                                                                                                                          |
+| `setCookie`             | None                    | Your framework's function for setting a cookie. Renews the session cookie.                                                                                                           |
+| `cookieDomain`          | The current domain      | Shares the cookies between subdomains, such as `example.com`.                                                                                                                        |
+| `allowSignup`           | `true`                  | Who can create an account. See [Restrict sign-up](#restrict-sign-up).                                                                                                                |
+| `session`               | 7 days, extended hourly | [How long sessions last](#change-how-long-sessions-last), as `{ expiresIn, updateAge }` in seconds. `accountSwitching: true` turns on [account switching](#switch-between-accounts). |
+| `applicationActions`    | None                    | Your own actions that need an identity check. See [Confirm your own actions](#confirm-your-own-actions).                                                                             |
+| `rateLimit`             | `"database"`            | Where attempts are counted. See [Rate limits](#rate-limits).                                                                                                                         |
+| `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare.                                                                                                  |
+| `clientIPCountryHeader` | None                    | The header with the visitor's country, such as `CF-IPCountry` on Cloudflare. See [Devices](#devices).                                                                                |
+| `username`              | Off                     | Pass `{}` to turn on [usernames](#usernames).                                                                                                                                        |
+| `logs`                  | Errors and cleanup runs | Which events are logged.                                                                                                                                                             |
 
-`createAuthClient` takes `basePath`, `baseURL` and `fetch`. `baseURL` is the auth server's URL and defaults to the current site. Pass your own `fetch` to add headers, a timeout or logging.
+`createAuthClient` takes `basePath`, `baseURL` and `fetch`. `baseURL` is the auth server's URL and defaults to the current site. Pass your own `fetch` to add headers, a timeout or logging. It also takes `getAuthSessionId`, for [account switching](#switch-between-accounts).
 
 ## Table and column names
 
@@ -1839,7 +1860,7 @@ await suspendUser(userId)
 await auth.deleteUserAuthSessions(userId)
 ```
 
-The function covers every way to sign in, including password resets and account recovery. It runs after someone has shown it's their account, and can run several times, so only read data in it. It isn't asked again while they're signed in, so check `isSuspended` in your app too.
+The function covers every way to sign in, including password resets, account recovery and [switching accounts](#switch-between-accounts). It runs after someone has shown it's their account, and can run several times, so only read data in it. It isn't asked again while they're signed in, so check `isSuspended` in your app too.
 
 Someone who isn't allowed gets the error `signin_not_allowed`. If your function throws, nobody signs in.
 

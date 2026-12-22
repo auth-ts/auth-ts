@@ -1,6 +1,6 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { InvalidAuthSessionTokenError, validateRequestAuthSessionToken } from "./auth_session"
-import { sendSessionTokenCookies, serializeSessionTokenCookie } from "./cookies"
+import { sendSessionTokenCookies, serializeCookie } from "./cookies"
 import { constantTimeCompare } from "./crypto"
 import { ItemNotFoundError } from "./errors"
 import {
@@ -353,7 +353,7 @@ export async function startApplicationAction(
   request: Request,
   { action, operationId }: ApplicationAction
 ): Promise<ApplicationActionResult> {
-  const { authSession } = await validateRequestAuthSessionToken(server, request)
+  const { authSession } = await validateRequestAuthSessionToken(server)
 
   let applicationActionSession: ApplicationActionSession
   let applicationActionSessionSecret: Uint8Array
@@ -387,7 +387,6 @@ export async function startApplicationAction(
   )
 
   const headers = await sendSessionTokenCookies(server, {
-    ...getExtendedAuthSessionToken(server),
     applicationActionSessionToken: createSessionToken(
       applicationActionSession.id,
       applicationActionSessionSecret
@@ -408,7 +407,7 @@ export async function completeApplicationAction(
   request: Request,
   { action, operationId }: ApplicationAction
 ): Promise<ApplicationActionResult> {
-  const { authSession } = await validateRequestAuthSessionToken(server, request)
+  const { authSession } = await validateRequestAuthSessionToken(server)
 
   const { applicationActionSession } = await validateRequestApplicationActionSessionToken(
     server,
@@ -448,25 +447,13 @@ export async function completeApplicationAction(
   )
 
   try {
-    const headers = await sendSessionTokenCookies(server, {
-      ...getExtendedAuthSessionToken(server),
-      applicationActionSessionToken: ""
-    })
-
-    return { headers }
+    return { headers: await sendSessionTokenCookies(server, { applicationActionSessionToken: "" }) }
   } catch {
     // It has been completed, so this can't fail anymore. The cookie left behind is worthless.
     return {
       headers: new Headers({
-        "Set-Cookie": serializeSessionTokenCookie(server, "applicationActionSessionToken", "")
+        "Set-Cookie": serializeCookie(server, applicationActionSessionTokenCookieName, "")
       })
     }
   }
-}
-
-// With setCookie, validateRequestAuthSessionToken has already renewed this cookie.
-function getExtendedAuthSessionToken(server: Server): { authSessionToken?: string } {
-  return server.setCookie === null && server.extendedAuthSessionToken !== null
-    ? { authSessionToken: server.extendedAuthSessionToken }
-    : {}
 }

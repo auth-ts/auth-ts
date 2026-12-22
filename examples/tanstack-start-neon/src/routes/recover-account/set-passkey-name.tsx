@@ -105,7 +105,7 @@ function RecoverAccountSetPasskeyNamePage() {
         </p>
         <RecoveryCodes
           recoveryCodes={recoveryCodes}
-          onContinue={() => void navigate({ to: "/account" })}
+          onContinue={() => window.location.assign("/account")}
         />
       </>
     )

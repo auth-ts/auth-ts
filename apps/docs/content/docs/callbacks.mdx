@@ -49,19 +49,20 @@ The user is already gone from the database, so you get their ID and the [request
 
 ## When they run
 
-| What happened                                                 | `onSignup` | `onSignin` | `onAccountDeleted` |
-| ------------------------------------------------------------- | ---------- | ---------- | ------------------ |
-| Signed up with an email address or phone number               | Yes        | No         | No                 |
-| Signed in with OAuth for the first time, creating an account  | Yes        | No         | No                 |
-| Signed in with a password, code, passkey or connected account | No         | Yes        | No                 |
-| Signed in with OAuth, and it was connected by email address   | No         | Yes        | No                 |
-| Entered the right password, with a second step to go          | No         | No         | No                 |
-| Finished the second step                                      | No         | Yes        | No                 |
-| Saved a new password after a reset                            | No         | Yes        | No                 |
-| Recovered an account                                          | No         | Yes        | No                 |
-| Confirmed it's them, or connected an account while signed in  | No         | No         | No                 |
-| Opened a page, or had their session extended                  | No         | No         | No                 |
-| Deleted their account                                         | No         | No         | Yes                |
+| What happened                                                   | `onSignup` | `onSignin` | `onAccountDeleted` |
+| --------------------------------------------------------------- | ---------- | ---------- | ------------------ |
+| Signed up with an email address or phone number                 | Yes        | No         | No                 |
+| Signed in with OAuth for the first time, creating an account    | Yes        | No         | No                 |
+| Signed in with a password, code, passkey or connected account   | No         | Yes        | No                 |
+| Signed in with OAuth, and it was connected by email address     | No         | Yes        | No                 |
+| Entered the right password, with a second step to go            | No         | No         | No                 |
+| Finished the second step                                        | No         | Yes        | No                 |
+| Saved a new password after a reset                              | No         | Yes        | No                 |
+| Recovered an account                                            | No         | Yes        | No                 |
+| Confirmed it's them, or connected an account while signed in    | No         | No         | No                 |
+| Opened a page, or had their session extended                    | No         | No         | No                 |
+| [Switched](/docs/sessions/account-switching) to another account | No         | No         | No                 |
+| Deleted their account                                           | No         | No         | Yes                |
 
 A sign-up, sign-in or deletion that fails or is cancelled calls nothing.
 

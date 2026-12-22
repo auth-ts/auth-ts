@@ -54,8 +54,10 @@ export const stepLabels: Partial<Record<ActionName, string>> = {
   verify_passkey_signin_webauthn_signature: "Verify the signed challenge",
   start_oauth_signin: "Redirect to the provider",
   sign_in: "Check password",
-  sign_out: "End this session",
+  sign_out: "End the session",
   sign_out_all_devices: "End all sessions",
+  sign_out_all_accounts: "End the sessions in this browser",
+  switch_account: "Make it the active account",
   start_signup: "Send a code",
   verify_signup_email_address_verification_code: "Verify email",
   verify_signup_phone_number_verification_code: "Verify phone",
@@ -595,6 +597,16 @@ export const flows = {
     title: "Sign out",
     paths: { "This device": ["sign_out"], "All devices": ["sign_out_all_devices"] },
     files: ["account"]
+  },
+  "sessions/account-switching": {
+    title: "Account switching",
+    paths: {
+      Switch: ["switch_account"],
+      "Sign out one account": ["sign_out"],
+      "Sign out all accounts": ["sign_out_all_accounts"]
+    },
+    identifiers: { "Sign out one account": "authSessionId" },
+    files: ["__root", "sign-in/index"]
   },
   "sessions/sign-out-device": signOutDevices("Sign out another device", "authSessionId"),
   "sessions/sign-out-others": signOutDevices("Sign out all other devices", "allOtherDevices")

@@ -23,6 +23,7 @@ import {
   InvalidAuthSessionTokenError,
   validateRequestAuthSessionToken
 } from "./auth_session"
+import { type DeviceAuthSession, getDeviceAuthSessions } from "./device_auth_session"
 import {
   type AuthSessionDeletionSession,
   InvalidAuthSessionDeletionSessionTokenError,
@@ -220,6 +221,7 @@ export {
   InvalidAuthSessionTokenError,
   type SessionOptions
 } from "./auth_session"
+export type { DeviceAuthSession } from "./device_auth_session"
 export {
   type AuthSessionDeletionSession,
   InvalidAuthSessionDeletionSessionTokenError
@@ -415,6 +417,8 @@ export interface Auth<
 
   getUser(userId: string): Promise<User>
   getUserAuthSessions(userId: string): Promise<AuthSessionInfo[]>
+  /** The accounts signed in on this browser, the active one first. */
+  getDeviceAuthSessions(request: Request): Promise<DeviceAuthSession[]>
   /** Signs a user out everywhere. Check that the caller is allowed to first. */
   deleteUserAuthSessions(userId: string): Promise<void>
   getUserPasskeys(userId: string): Promise<Passkey[]>
@@ -643,6 +647,7 @@ export function createAuth(options: AuthOptions): Auth {
     getUser: (userId) => run("getUser", getUser(shared, userId)),
     getUserAuthSessions: (userId) =>
       run("getUserAuthSessions", getUserAuthSessions(shared, userId)),
+    getDeviceAuthSessions: validateRequest("getDeviceAuthSessions", getDeviceAuthSessions),
     deleteUserAuthSessions: (userId) =>
       run("deleteUserAuthSessions", deleteUserAuthSessions(shared, userId)),
     getUserPasskeys: (userId) => run("getUserPasskeys", getUserPasskeys(shared, userId)),

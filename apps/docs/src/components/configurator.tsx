@@ -117,8 +117,8 @@ export function Configurator() {
             <label>
               <input
                 type="checkbox"
-                checked={config.allowAutomaticLinking}
-                onChange={(e) => set({ ...config, allowAutomaticLinking: e.target.checked })}
+                checked={config.automaticLinking}
+                onChange={(e) => set({ ...config, automaticLinking: e.target.checked })}
               />
               <span>
                 <Check width={14} height={14} />
@@ -136,6 +136,17 @@ export function Configurator() {
               <Check width={14} height={14} />
             </span>
             Confirm your own actions
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={config.accountSwitching}
+              onChange={(e) => set({ ...config, accountSwitching: e.target.checked })}
+            />
+            <span>
+              <Check width={14} height={14} />
+            </span>
+            Account switching
           </label>
         </fieldset>
         {config.password && config.twoFactor && (
@@ -289,6 +300,15 @@ export function Configurator() {
                 .
               </p>
             )}
+            {config.accountSwitching && (
+              <p>
+                People can stay signed in to five accounts in one browser.{" "}
+                <Link {...docsLink("sessions/account-switching")}>
+                  Build the account switcher and protect other tabs
+                </Link>
+                .
+              </p>
+            )}
             {config.applicationActions && (
               <p>
                 Replace <code>export_data</code> with the names of{" "}
@@ -318,7 +338,7 @@ export function Configurator() {
                 following callback paths on your public origin.
               </p>
             )}
-            {(config.google || config.github) && !config.allowAutomaticLinking && (
+            {(config.google || config.github) && !config.automaticLinking && (
               <p>
                 If the email address already has an account, people sign in to it first and then{" "}
                 <Link {...docsLink("account/connect")}>connect the provider</Link>.{" "}

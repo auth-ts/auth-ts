@@ -26,6 +26,8 @@ export interface AuthClientOptions {
   baseURL?: string
   basePath?: string
   fetch?: (url: string, init: RequestInit) => Promise<Response>
+  /** The auth session ID the page was loaded with. Actions fail with invalid_auth_session_token if another account is active by then. */
+  getAuthSessionId?: () => string | undefined
 }
 
 /** Pass `typeof auth` to suggest only configured actions. Use a type-only import for the server. */
@@ -44,7 +46,11 @@ export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ action, values: values ?? {} })
+        body: JSON.stringify({
+          action,
+          authSessionId: options.getAuthSessionId?.(),
+          values: values ?? {}
+        })
       })
 
       if (!response.ok) {

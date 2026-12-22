@@ -38,6 +38,7 @@ export interface Actions {
       | "email_address_already_used"
       | "phone_number_already_used"
       | "rate_limited"
+      | "account_limit_reached"
   }
   cancel_signup: {
     values: { signupSessionToken: string }
@@ -104,6 +105,7 @@ export interface Actions {
       | "email_address_already_used"
       | "phone_number_already_used"
       | "conflict"
+      | "account_limit_reached"
   }
   complete_signup_without_passkey_registration: {
     values: { signupSessionToken: string }
@@ -117,6 +119,7 @@ export interface Actions {
       | "passkey_webauthn_credential_set"
       | "email_address_already_used"
       | "phone_number_already_used"
+      | "account_limit_reached"
   }
   set_signup_passkey_webauthn_credential: {
     values: { signupSessionToken: string; webauthnAuthenticatorData: string }
@@ -147,6 +150,7 @@ export interface Actions {
       | "phone_number_already_used"
       | "webauthn_credential_id_already_used"
       | "conflict"
+      | "account_limit_reached"
   }
   sign_in: {
     values: AccountIdentifier & { password: string }
@@ -162,16 +166,31 @@ export interface Actions {
       | "rate_limited"
       | "incorrect_password"
       | "two_factor_required"
+      | "account_limit_reached"
   }
   sign_out: {
-    values: { authSessionToken: string }
+    values: { authSessionToken: string; authSessionId?: string }
     result: {}
-    errorCode: "invalid_auth_session_token" | "unexpected_error" | "conflict"
+    errorCode:
+      | "invalid_auth_session_token"
+      | "unexpected_error"
+      | "auth_session_not_found"
+      | "conflict"
   }
   sign_out_all_devices: {
     values: { authSessionToken: string }
     result: {}
     errorCode: "invalid_auth_session_token" | "unexpected_error" | "conflict"
+  }
+  switch_account: {
+    values: { authSessionId: string }
+    result: { authSessionToken: string }
+    errorCode: "auth_session_not_found" | "signin_not_allowed" | "unexpected_error"
+  }
+  sign_out_all_accounts: {
+    values: {}
+    result: {}
+    errorCode: "unexpected_error"
   }
   check_username_availability: {
     values: { username: string }
@@ -266,6 +285,7 @@ export interface Actions {
       | "conflict"
       | "rate_limited"
       | "incorrect_email_code"
+      | "account_limit_reached"
   }
   start_phone_code_signin: {
     values: { phoneNumber: string }
@@ -293,6 +313,7 @@ export interface Actions {
       | "conflict"
       | "rate_limited"
       | "incorrect_phone_code"
+      | "account_limit_reached"
   }
   start_passkey_signin: {
     values: {}
@@ -322,6 +343,7 @@ export interface Actions {
       | "invalid_webauthn_client_data_json"
       | "invalid_webauthn_signature"
       | "conflict"
+      | "account_limit_reached"
   }
   get_webauthn_credential_ids: {
     values: { authSessionToken: string }
@@ -811,6 +833,7 @@ export interface Actions {
       | "rate_limited"
       | "incorrect_recovery_code"
       | "account_recovery_not_available"
+      | "account_limit_reached"
   }
   cancel_account_recovery: {
     values: { accountRecoverySessionToken: string }
@@ -858,6 +881,7 @@ export interface Actions {
       | "invalid_passkey_name"
       | "webauthn_credential_id_already_used"
       | "conflict"
+      | "account_limit_reached"
   }
   start_auth_session_deletion: {
     values: { authSessionToken: string } & (
@@ -1100,6 +1124,7 @@ export interface Actions {
       | "invalid_password"
       | "weak_password"
       | "rate_limited"
+      | "account_limit_reached"
   }
   start_oauth_signin: {
     values: { provider: string; redirectURL: string; errorURL: string }
@@ -1225,6 +1250,7 @@ export interface Actions {
       | "rate_limited"
       | "incorrect_email_code"
       | "conflict"
+      | "account_limit_reached"
   }
   verify_two_factor_verification_phone_code: {
     values: { twoFactorVerificationSessionToken: string; phoneCode: string }
@@ -1239,6 +1265,7 @@ export interface Actions {
       | "rate_limited"
       | "incorrect_phone_code"
       | "conflict"
+      | "account_limit_reached"
   }
   verify_two_factor_verification_totp: {
     values: { twoFactorVerificationSessionToken: string; totp: string }
@@ -1252,6 +1279,7 @@ export interface Actions {
       | "rate_limited"
       | "incorrect_totp"
       | "conflict"
+      | "account_limit_reached"
   }
   verify_two_factor_verification_recovery_code: {
     values: { twoFactorVerificationSessionToken: string; recoveryCode: string }
@@ -1263,6 +1291,7 @@ export interface Actions {
       | "rate_limited"
       | "incorrect_recovery_code"
       | "conflict"
+      | "account_limit_reached"
   }
   verify_identity_verification_user_password: {
     values: { authSessionToken: string; identityVerificationSessionToken: string; password: string }
@@ -1463,6 +1492,7 @@ export type OAuthCallbackErrorCode =
   | "oauth_account_not_connected"
   | "passkey_required"
   | "two_factor_required"
+  | "account_limit_reached"
 
 export type ActionName = keyof Actions
 export type ActionValues<A extends ActionName> = Actions[A]["values"]
@@ -1541,6 +1571,8 @@ const actionAuthMethodsByName = {
   sign_in: ["password"],
   sign_out: null,
   sign_out_all_devices: null,
+  switch_account: null,
+  sign_out_all_accounts: null,
   check_username_availability: null,
   set_username: null,
   start_username_update: null,
@@ -1674,6 +1706,7 @@ export type ActionOption =
   | "twoFactorRegistrationPhoneCode"
   | "twoFactorRegistrationTOTP"
   | "applicationActions"
+  | "accountSwitching"
 
 // An action needs one of these to be on.
 const actionOptionsByName = {
@@ -1688,6 +1721,8 @@ const actionOptionsByName = {
   set_signup_passkey_webauthn_credential: ["emailAddress", "phoneNumber"],
   set_signup_passkey_name: ["emailAddress", "phoneNumber"],
   sign_in: ["emailAddress", "phoneNumber"],
+  switch_account: ["accountSwitching"],
+  sign_out_all_accounts: ["accountSwitching"],
   check_username_availability: ["username"],
   set_username: ["username"],
   start_username_update: ["username"],
@@ -1777,6 +1812,8 @@ export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey
   sign_in: [],
   sign_out: ["authSessionToken"],
   sign_out_all_devices: ["authSessionToken"],
+  switch_account: [],
+  sign_out_all_accounts: [],
   check_username_availability: [],
   set_username: [],
   start_username_update: [],

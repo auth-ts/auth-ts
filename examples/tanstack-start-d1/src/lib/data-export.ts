@@ -23,19 +23,30 @@ function getErrorCode(error: unknown): string {
   throw error
 }
 
-export const startDataExport = createServerFn({ method: "POST" }).handler(async () => {
-  try {
-    // Every export gets its own ID, so one confirmation is only good for one export.
-    await auth.startApplicationAction(getRequest(), {
-      action: "export_data",
-      operationId: crypto.randomUUID()
-    })
-  } catch (error) {
-    return { errorCode: getErrorCode(error) }
-  }
+export const startDataExport = createServerFn({ method: "POST" })
+  .validator((authSessionId: string) => authSessionId)
+  .handler(async ({ data: authSessionId }) => {
+    const request = getRequest()
 
-  return { errorCode: null }
-})
+    try {
+      // Another tab may have switched accounts since the page was loaded.
+      const { authSession } = await auth.validateRequestAuthSessionToken(request)
+
+      if (authSession.id !== authSessionId) {
+        return { errorCode: "invalid_auth_session_token" }
+      }
+
+      // Every export gets its own ID, so one confirmation is only good for one export.
+      await auth.startApplicationAction(request, {
+        action: "export_data",
+        operationId: crypto.randomUUID()
+      })
+    } catch (error) {
+      return { errorCode: getErrorCode(error) }
+    }
+
+    return { errorCode: null }
+  })
 
 export const exportData = createServerFn({ method: "POST" })
   .validator((operationId: string) => operationId)

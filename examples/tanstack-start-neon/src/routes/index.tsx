@@ -6,7 +6,7 @@ import { requireSignedOut } from "../lib/session"
 import stylesheet from "../styles/home.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  await requireSignedOut()
+  await requireSignedOut({})
 })
 
 export const Route = createFileRoute("/")({

@@ -111,11 +111,11 @@ test("the session length is only in the settings when it isn't the default", () 
 
 test("providers connect accounts by email unless that is turned off", () => {
   const providers = { ...initial, google: true, github: true }
-  expect(configure(providers).files["src/lib/auth.ts"]).not.toContain("allowAutomaticLinking")
+  expect(configure(providers).files["src/lib/auth.ts"]).not.toContain("automaticLinking")
 
   expect(
-    configure({ ...providers, allowAutomaticLinking: false }).files["src/lib/auth.ts"].match(
-      /(google|github): \{\n      allowAutomaticLinking: false,\n/g
+    configure({ ...providers, automaticLinking: false }).files["src/lib/auth.ts"].match(
+      /(google|github): \{\n      automaticLinking: false,\n/g
     )
   ).toHaveLength(2)
 })
@@ -252,8 +252,9 @@ test("generated server and client compile and filter editor suggestions", () => 
         username: true
       },
       { allowSignup: false },
-      { session: "1 hour", google: true, allowAutomaticLinking: false },
+      { session: "1 hour", google: true, automaticLinking: false },
       { password: true, applicationActions: true },
+      { accountSwitching: true, session: "1 day" },
       { password: true, twoFactor: true },
       {
         password: true,
@@ -357,4 +358,13 @@ createAuth({
     api.close()
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test("account switching is off unless it is turned on", () => {
+  expect(configure(initial).files["src/lib/auth.ts"]).not.toContain("session:")
+  const { files, guides } = configure({ ...initial, accountSwitching: true, session: "1 day" })
+  expect(files["src/lib/auth.ts"]).toContain("expiresIn: 60 * 60 * 24,\n    accountSwitching: true")
+  expect(guides).toContain("sessions/account-switching")
+  const only = configure({ ...initial, accountSwitching: true }).files["src/lib/auth.ts"]
+  expect(only).toContain("session: {\n    accountSwitching: true\n  }")
 })

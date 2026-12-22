@@ -27,8 +27,9 @@ export type Config = Record<keyof typeof methods, boolean> & {
   twoFactor: boolean
   twoFactorMethods: Record<keyof typeof twoFactorMethods, boolean>
   allowSignup: boolean
-  allowAutomaticLinking: boolean
+  automaticLinking: boolean
   session: keyof typeof sessionLengths
+  accountSwitching: boolean
   applicationActions: boolean
   database: (typeof databases)[number]
   login: "email" | "phone" | "both"
@@ -39,8 +40,9 @@ export const initial: Config = {
   twoFactor: false,
   twoFactorMethods: { totp: true, email: false, phone: false },
   allowSignup: true,
-  allowAutomaticLinking: true,
+  automaticLinking: true,
   session: "7 days",
+  accountSwitching: false,
   applicationActions: false,
   email: true,
   phone: false,
@@ -167,9 +169,9 @@ export function configure(c: Config) {
         [c.google ? providers.google : "", c.github ? providers.github : ""]
           .filter(Boolean)
           .map((provider) =>
-            c.allowAutomaticLinking
+            c.automaticLinking
               ? provider
-              : provider.replace("{\n", "{\n      allowAutomaticLinking: false,\n")
+              : provider.replace("{\n", "{\n      automaticLinking: false,\n")
           )
           .join(",\n") +
         "\n  }"
@@ -190,7 +192,15 @@ export function configure(c: Config) {
 
   if (!c.allowSignup) parts.push("allowSignup: false")
   const expiresIn = sessionLengths[c.session]
-  if (expiresIn !== null) parts.push(block("session", ["expiresIn: " + expiresIn]))
+
+  if (expiresIn !== null || c.accountSwitching)
+    parts.push(
+      block("session", [
+        ...(expiresIn === null ? [] : ["expiresIn: " + expiresIn]),
+        ...(c.accountSwitching ? ["accountSwitching: true"] : [])
+      ])
+    )
+  if (c.accountSwitching) guides.push("sessions/account-switching")
 
   if (d1) {
     parts.push('clientIPAddressHeader: "CF-Connecting-IP"')

@@ -6,13 +6,11 @@ import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { normalizeVerificationCode } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectOnError, requireSignedOut } from "../../lib/session"
+import { redirectOnError } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/sign_in_verify_phone_code.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  await requireSignedOut()
-
   const { phoneCodeSigninSession } = await redirectOnError(
     auth.validateRequestPhoneCodeSigninSessionToken(getRequest()),
     InvalidPhoneCodeSigninSessionTokenError,
@@ -71,7 +69,7 @@ function SignInVerifyPhoneCodePage() {
         return getErrorMessage(result.errorCode)
       }
 
-      await navigate({ to: "/account" })
+      window.location.assign("/account")
     })
   }
 

@@ -35,6 +35,7 @@ import {
   createAuth,
   type AccountDeletedInfo,
   type AuthDatabase,
+  type DeviceAuthSession,
   type OAuthProvider,
   type SessionOptions,
   type SigninCompletedInfo,
@@ -53,7 +54,7 @@ export const onSignup = ({ userId }: SignupCompletedInfo) => void userId
 export const onSignin = async ({ authSessionId, clientIPAddress }: SigninCompletedInfo) => {}
 export const onAccountDeleted = async ({ userId }: AccountDeletedInfo) => {}
 
-export const session: SessionOptions = { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 }
+export const session: SessionOptions = { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24, accountSwitching: true }
 
 declare const google: OAuthProvider
 
@@ -81,10 +82,11 @@ export const auth = createAuth({
       }
     }
   },
-  oauth: { google: { ...google, allowAutomaticLinking: false } },
+  oauth: { google: { ...google, automaticLinking: false } },
   applicationActions: ["export_data", "delete_project"]
 })
 
+export const getAccounts = (request: Request): Promise<DeviceAuthSession[]> => auth.getDeviceAuthSessions(request)
 export const signedOut: Promise<void> = auth.deleteUserAuthSessions("a")
 
 export const exportData = async (request: Request, operationId: string) => {
@@ -110,6 +112,7 @@ const compatible: AuthClient = authClient
 void configuredClient.sendAction("verify_two_factor_verification_totp", { totp: "000000" })
 // @ts-expect-error no text codes
 void configuredClient.sendAction("issue_two_factor_verification_phone_code")
+void configuredClient.sendAction("sign_out", { authSessionId: "a" })
 configuredClient.sendAction("cancel_application_action", { operationId: "a" })
 `
     )

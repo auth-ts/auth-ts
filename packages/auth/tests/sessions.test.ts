@@ -7,6 +7,7 @@ import {
   type Browser,
   createTestApp,
   expectOk,
+  getAuthSessionId,
   oauthURLs,
   password,
   registerPasskey,
@@ -68,6 +69,7 @@ async function startEveryFlow(
   await expectOk(browser.run("start_email_code_signin", { emailAddress }))
   await expectOk(browser.run("start_phone_code_signin", { phoneNumber }))
   await expectOk(browser.run("start_signup", { emailAddress: `new-${emailAddress}` }))
+  browser.cookies.delete(`auth_session_token_${getAuthSessionId(browser)}`)
   expect([...browser.cookies.keys()].sort()).toEqual(Object.values(sessionTokenCookieNames).sort())
   return browser
 }
@@ -138,8 +140,9 @@ test.each(flowActions)("$name refuses another user's session", async ({ sessions
 
 test.each(actions)(
   "$name returns unexpected_error if the database fails",
-  async ({ name, run }) => {
+  async ({ name, options, run }) => {
     const app = await createTestApp({
+      session: { accountSwitching: options?.includes("accountSwitching") },
       methods: allMethodsWithOAuth,
       allowPasskeyOnly: true,
       phoneNumber: true,
@@ -169,8 +172,9 @@ const withoutConflict = [
 
 const repeatedActions = actions.filter(({ name }) => !withoutConflict.includes(name))
 
-test.each(repeatedActions)("$name can be sent four times at once", async ({ run }) => {
+test.each(repeatedActions)("$name can be sent four times at once", async ({ options, run }) => {
   const app = await createTestApp({
+    session: { accountSwitching: options?.includes("accountSwitching") },
     methods: allMethodsWithOAuth,
     allowPasskeyOnly: true,
     phoneNumber: true,

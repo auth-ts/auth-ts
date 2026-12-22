@@ -3,9 +3,10 @@ import type { ActionErrorCode } from "@auth-ts/auth/client"
 
 export const messages = {
   access_denied: "You cancelled the provider request. Try again when ready.",
+  account_limit_reached: "Sign out of one of your accounts before you add another.",
   account_recovery_not_available:
     "A recovery code only gets you in on its own if your account only allows passkeys. Sign in another way.",
-  auth_session_not_found: "That device is already signed out.",
+  auth_session_not_found: "That device or account is already signed out.",
   conflict: "This step changed in another request. Start again.",
   email_address_already_used:
     "This email address already belongs to an account. Sign in to that account to use it.",

@@ -7,7 +7,14 @@ import {
   type AuthMethod,
   type SessionTokenKey
 } from "../../src/action_definitions"
-import { type Browser, getAuthSessionDeletionValues, newPassword, oauthURLs, password } from "./app"
+import {
+  type Browser,
+  getAuthSessionDeletionValues,
+  getAuthSessionId,
+  newPassword,
+  oauthURLs,
+  password
+} from "./app"
 import { createPasskey } from "./passkey"
 
 export interface TestAction {
@@ -58,6 +65,8 @@ const cases: Case = {
   sign_in: { sessions: [], values: { emailAddress, password } },
   sign_out: { sessions: [auth], values: {} },
   sign_out_all_devices: { sessions: [auth], values: {} },
+  switch_account: { sessions: [], values: { authSessionId: "a" } },
+  sign_out_all_accounts: none,
   check_username_availability: { sessions: [], values: { username: "New_Name" } },
   set_username: { sessions: [auth], values: { username: "New_Name" } },
   start_email_code_signin: { sessions: [], values: { emailAddress } },
@@ -330,7 +339,8 @@ export const actions: TestAction[] = Object.entries(cases).map(([key, { sessions
     run: (browser) =>
       browser.run(name, {
         ...values,
-        ...("authSessionDeletionSessionId" in values && getAuthSessionDeletionValues(browser))
+        ...("authSessionDeletionSessionId" in values && getAuthSessionDeletionValues(browser)),
+        ...(name === "switch_account" && { authSessionId: getAuthSessionId(browser) })
       } as never),
     runWithPhoneNumber: (browser) => {
       const { emailAddress: _, ...others } = values as { emailAddress?: string }

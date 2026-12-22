@@ -2,6 +2,7 @@ import { decodeBase64 } from "@oslojs/encoding"
 import type { ActionOption, AuthMethod } from "./action_definitions"
 import { resolveSessionOptions, type SessionOptions } from "./auth_session"
 import { type AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
+import type { DeviceAuthSession } from "./device_auth_session"
 import { createDrizzleAuthDatabase, type DrizzleDatabaseOptions } from "./drizzle"
 import type {
   EmailAddressOptions,
@@ -212,6 +213,10 @@ export interface Server extends SharedServer {
   requestOrigin: string
   webauthnRelyingPartyId: string
   extendedAuthSessionToken: string | null
+  // Auth session cookies to set, or to delete if the value is empty.
+  authSessionCookies: Map<string, string>
+  // The sessions on this device, once switching has read them.
+  deviceAuthSessions: DeviceAuthSession[] | null
   ipAddress: string | null
   ipCountry: string | null
   userAgent: string | null
@@ -223,6 +228,7 @@ export function getAuthDatabase({ database }: AuthOptions): AuthDatabase {
 }
 
 export function createSharedServer(options: AuthOptions): SharedServer {
+  const session = resolveSessionOptions(options.session)
   const password = Boolean(options.password)
   const passkey = Boolean(options.passkey)
   const passkeyOnly = options.passkey?.allowPasskeyOnly === true
@@ -373,6 +379,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     username: Boolean(options.username),
     applicationActions: (options.applicationActions ?? []).length > 0,
     applicationActionNames: options.applicationActions ?? [],
+    accountSwitching: session.accountSwitching,
     signupEmailAddress: emailAddress && (passwordOrPasskey || signinEmailCode),
     signupPhoneNumber: phoneNumber && (passwordOrPasskey || signinPhoneCode),
     signinEmailCode,
@@ -411,7 +418,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     onSignup: options.onSignup,
     onSignin: options.onSignin,
     onAccountDeleted: options.onAccountDeleted,
-    session: resolveSessionOptions(options.session),
+    session,
     basePath: options.basePath ?? "/api/auth",
     emails,
     phoneMessages,
@@ -554,6 +561,8 @@ export async function createServer(shared: SharedServer, request: Request): Prom
     requestOrigin: getCallbackOrigin(request),
     webauthnRelyingPartyId: new URL(origin).hostname,
     extendedAuthSessionToken: null,
+    authSessionCookies: new Map(),
+    deviceAuthSessions: null,
     ipAddress: getAuthSessionIPAddress(shared, request),
     ipCountry: getAuthSessionIPCountry(shared, request),
     userAgent: getAuthSessionUserAgent(request),

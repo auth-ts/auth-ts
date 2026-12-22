@@ -27,8 +27,7 @@ const loadPage = createServerFn().handler(async () => {
   const user = await redirectOnError(
     auth.getUser(authSession.userId),
     ItemNotFoundError,
-    "/sign-in",
-    "auth_session_token"
+    "/sign-in"
   )
 
   const passkeys = await auth.getUserPasskeys(user.id)
@@ -45,6 +44,7 @@ const loadPage = createServerFn().handler(async () => {
   })
 
   return {
+    authSessionId: authSession.id,
     userId: user.id,
     userEmailAddress: user.emailAddress,
     userPhoneNumber: user.phoneNumber,
@@ -82,6 +82,7 @@ export const Route = createFileRoute("/account")({
 
 function AccountPage() {
   const {
+    authSessionId,
     userId,
     userEmailAddress,
     userPhoneNumber,
@@ -143,7 +144,7 @@ function AccountPage() {
 
   function handleExportData() {
     void run("export-data", async () => {
-      const { errorCode } = await startDataExport()
+      const { errorCode } = await startDataExport({ data: authSessionId })
 
       if (errorCode !== null) {
         return await expire()
@@ -159,10 +160,15 @@ function AccountPage() {
     }
 
     void run(name, async () => {
-      const result = await authClient.sendAction(action)
+      const result = await (action === "sign_out"
+        ? authClient.sendAction("sign_out", { authSessionId })
+        : authClient.sendAction("sign_out_all_devices"))
 
       if (!result.ok) {
-        if (result.errorCode === "invalid_auth_session_token") {
+        if (
+          result.errorCode === "invalid_auth_session_token" ||
+          result.errorCode === "auth_session_not_found"
+        ) {
           return await expire()
         }
 

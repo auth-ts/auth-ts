@@ -30,6 +30,10 @@ type AllowsPasskeyOnly<C> = [On<C, "passkey">] extends [never]
     ? never
     : "passkeyOnly" | "recoveryCodes"
 
+type AccountSwitching<C, S = Field<C, "session">> = [Field<S, "accountSwitching">] extends [false]
+  ? never
+  : Has<S, "accountSwitching">
+
 type TwoFactorMethods<T> =
   | ([Has<T, "sendTwoFactorEmailCode">] extends [never] ? never : "EmailCode")
   | ([Has<T, "sendTwoFactorPhoneCode">] extends [never] ? never : "PhoneCode")
@@ -81,6 +85,7 @@ type Enabled<C> =
   | Has<C, "phoneNumber">
   | Has<C, "username">
   | AllowsPasskeyOnly<C>
+  | AccountSwitching<C>
   | TwoFactor<C>
   | IdentityVerification<C>
   | ([Field<C, "applicationActions">] extends [readonly []] ? never : Has<C, "applicationActions">)
@@ -138,7 +143,9 @@ type ParametersFor<A extends ActionName, Available extends Capability> = [Capabi
           ActionIdentifiers[A][Available & keyof ActionIdentifiers[A]]
         >
       ]
-    : ActionInputParameter<A>
+    : [A, Extract<Available, "accountSwitching">] extends ["sign_out", never]
+      ? [values?: Record<string, never>]
+      : ActionInputParameter<A>
 
 export type ArgumentsFor<A extends ActionName, Available extends Capability = Capability> = [
   action: A,

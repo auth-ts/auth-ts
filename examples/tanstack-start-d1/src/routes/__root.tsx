@@ -7,9 +7,16 @@ import {
   createRootRoute,
   useRouter
 } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
 import { ThemeProvider, useTheme } from "next-themes"
 import { type ReactNode, useEffect, useState } from "react"
+import { AccountSwitcher } from "../lib/account-switcher"
+import { auth } from "../lib/auth"
+import { setShownAuthSessionId } from "../lib/auth-client"
 import baseStylesheet from "../styles/base.css?url"
+
+const loadAccounts = createServerFn().handler(() => auth.getDeviceAuthSessions(getRequest()))
 
 export const Route = createRootRoute({
   head: () => ({
@@ -20,6 +27,9 @@ export const Route = createRootRoute({
     ],
     links: [{ rel: "stylesheet", href: baseStylesheet }]
   }),
+  // The accounts always belong with the page, so load both on every navigation.
+  loader: { handler: () => loadAccounts(), staleReloadMode: "blocking" },
+  shouldReload: true,
   shellComponent: RootDocument,
   component: RootComponent
 })
@@ -77,13 +87,20 @@ function ThemePicker() {
 }
 
 function RootComponent() {
+  const accounts = Route.useLoaderData()
+  const shownAuthSessionId = accounts.find((account) => account.current)?.id
+  useEffect(() => setShownAuthSessionId(shownAuthSessionId), [shownAuthSessionId])
+
   return (
     <>
       <header>
         <Link id="home-link" to="/">
           auth.ts demo
         </Link>
-        <ThemePicker />
+        <div id="header-controls">
+          <AccountSwitcher accounts={accounts} />
+          <ThemePicker />
+        </div>
       </header>
       <main>
         <Outlet />

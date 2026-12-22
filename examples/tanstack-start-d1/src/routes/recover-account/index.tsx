@@ -3,22 +3,28 @@ import { createServerFn } from "@tanstack/react-start"
 import { authClient } from "../../lib/auth-client"
 import { normalizeEmailCode } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
+import { validateSigninSearch } from "../../lib/oauth"
 import { requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/recover_account.css?url"
 
-const loadPage = createServerFn().handler(requireSignedOut)
+const loadPage = createServerFn()
+  .validator((search: { addAccount?: true }) => search)
+  .handler(({ data }) => requireSignedOut(data))
 
 export const Route = createFileRoute("/recover-account/")({
   head: () => ({
     meta: [{ title: "Recover your account | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
-  loader: () => loadPage(),
+  validateSearch: validateSigninSearch,
+  loaderDeps: ({ search: { addAccount } }) => ({ addAccount }),
+  loader: ({ deps }) => loadPage({ data: deps }),
   component: RecoverAccountPage
 })
 
 function RecoverAccountPage() {
+  const { addAccount } = Route.useSearch()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -63,7 +69,7 @@ function RecoverAccountPage() {
           Continue
         </button>
       </form>
-      <Link id="sign-in-link" to="/sign-in" className="link-button">
+      <Link id="sign-in-link" to="/sign-in" search={{ addAccount }} className="link-button">
         Sign in
       </Link>
     </>

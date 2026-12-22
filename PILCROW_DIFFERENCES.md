@@ -91,7 +91,7 @@ These are ours, in the style of his apps:
 - **`GET /api/auth/callback/:provider`** is the only endpoint that redirects, because the provider sends the browser there. The URLs it redirects to come from the start action, and have to be on your site or in `trustedOrigins`.
 - **State and PKCE are always both used.** His examples use one or the other. They are kept in the database, and a cookie holds a session token as in his other flows. His examples keep them in cookies.
 - **Connected accounts are found by the provider's user ID.** A new email address at the provider doesn't change the one in your app.
-- **On the first sign-in with a provider account,** we look up its email address if it passes the same checks as at sign-up. If it matches an existing account, we connect the two when the provider has verified the address and refuse the sign-in when it hasn't. `allowAutomaticLinking: false` in a provider's settings refuses both. You can then only connect it yourself, after an identity check.
+- **On the first sign-in with a provider account,** we look up its email address if it passes the same checks as at sign-up. If it matches an existing account, we connect the two when the provider has verified the address and refuse the sign-in when it hasn't. `automaticLinking: false` in a provider's settings refuses both. You can then only connect it yourself, after an identity check.
 - **Users can have no email address.** A new account only gets an address if it passes those checks and the provider has verified it. `user.email_address` is empty otherwise, where his is always set. It's still unique. The user can add one later with his email address update if you've set `emailAddress`.
 - **`emailAddress` can be left out.** His email actions are then refused, and `email_address_update_session` and the email code columns of `identity_verification_session` aren't created. If you leave out `phoneNumber` too, OAuth is the only way to sign up and `signup_session` isn't created either.
 - **A connected account can confirm it's you.** Any account you've connected from that provider works. It uses his `identity_verification_session`, and the state lasts 10 minutes. The provider may not ask you to sign in again.
@@ -148,7 +148,7 @@ Everyone with an account can sign in to his apps, and his book has nothing about
 
 - **It's `true`, `false` or your own function,** which gets the user ID and the request. Your app stores who is suspended and why. There are no new columns, roles or admin actions.
 - **It's checked once someone has proven the account is theirs,** and before anything is saved. His own checks and rate limits come first and keep their order, so a visitor can't use it to find out who is suspended.
-- **It's checked again at each later step that signs in or uses something up:** the second step, the new password in a reset, and the start and end of account recovery. A refusal changes nothing on the account, and doesn't use up the code it came with.
+- **It's checked again at each later step that signs in or uses something up:** the second step, the new password in a reset, and the start and end of account recovery. [Switching accounts](#account-switching) is checked too. A refusal changes nothing on the account, and doesn't use up the code it came with.
 - **Starting a sign-in or password reset isn't refused.** At that point nobody has proven anything.
 - **`signin_not_allowed` is the only new error code.** If your function throws, it's logged and you get `unexpected_error`.
 - **It doesn't affect signing up, open sessions or identity checks.** `deleteUserAuthSessions` ends the open sessions.
@@ -325,6 +325,28 @@ Ours:
 - **`auth_session_not_found`** is returned for an expired session, another user's and the current one.
 - **`auth_session_deletion_session`** is a copy of `account_deletion_session` with `target_auth_session_id` and `all_other_devices`.
 
+## Account switching
+
+His apps keep one account signed in for each browser, and his book has nothing about switching. It's an addition, off unless the app sets `session: { accountSwitching: true }`. Without it nothing changes. It uses his `auth_session` table as it is, with no new tables or columns.
+
+From his apps:
+
+- **Every sign-in makes its own session,** with his token and checks. Accounts in the same browser aren't connected to each other.
+- **`sign_out` and `sign_out_all_devices`** still act on the current account.
+
+Ours:
+
+- **Two actions,** `switch_account` and `sign_out_all_accounts`. `sign_out` also takes an `authSessionId`, for another account in this browser. It needs no identity check, because the browser has that session's token. His device flow is for the other devices.
+- **`getDeviceAuthSessions`** returns the accounts in this browser. It doesn't extend their sessions.
+- **Each account has its own cookie,** named `auth_session_token_` and the session's ID. `auth_session_token` is still the active one.
+- **An extended session is sent as `auth_session_token_renewed`,** and only signing in, switching and signing out change `auth_session_token`. Otherwise a slow response could undo a switch.
+- **Five accounts at most.** One more returns `account_limit_reached`, before anything is created or used up. Two sign-ins at the same moment can end up with six. They all stay until the user signs out or a session expires, and no more can be added until there are fewer than five.
+- **Signing in again to an account that's already there** ends its old session in this browser.
+- **Signing out an account ends all of its sessions in this browser,** because two sign-ins at the same moment can leave it with several.
+- **Switching asks [`allowSignin`](#restricting-sign-in),** and a refusal keeps the current account active. It doesn't call `onSignin` or send a sign-in notice.
+- **Switching ends unfinished account changes** of the account you leave, and so does adding one.
+- **`createAuthClient` takes `getAuthSessionId`,** the session a page was loaded with. If another one is active, the action returns `invalid_auth_session_token` and no cookies are cleared.
+
 ## Application actions
 
 His apps have a session for each of their own sensitive changes, such as `account_deletion_session`. They have none for what your app does. `applicationActions` is an addition, and without it none of this exists.
@@ -354,7 +376,7 @@ Ours:
 
 - **The endpoint is `POST /api/auth/action`.** His is `/action`. `basePath` changes the `/api/auth` part.
 - **`trustedOrigins`** lets apps on other subdomains call one auth server. His apps only accept `Sec-Fetch-Site: same-origin`. We also accept an `Origin` on that list, which is how his book says to do it.
-- **`createAuthClient`** gives you a typed `sendAction` and takes `baseURL`, `basePath` and `fetch`. By default your editor suggests every action. With `createAuthClient<typeof auth>()` it only suggests the ones you've set up on the server, and only takes the identifiers you've set up.
+- **`createAuthClient`** gives you a typed `sendAction` and takes `baseURL`, `basePath` and `fetch`, and `getAuthSessionId` for [account switching](#account-switching). By default your editor suggests every action. With `createAuthClient<typeof auth>()` it only suggests the ones you've set up on the server, and only takes the identifiers you've set up.
 - **The site's address comes from the request.** His passwordless app reads it from an `ORIGIN` setting. It is used to check passkeys.
 - **Request IDs are always random.** His come from Railway's header when there is one.
 - **`clientIPAddressHeader`** changes which header has the visitor's IP address. The default is his, `X-Real-IP`.
@@ -407,6 +429,7 @@ Expired data is deleted by `auth.cleanDatabase()`, which your host runs every ni
 
 ## Example pages
 
+- **Accounts:** the header has a menu to switch, add and sign out accounts. Signing in or switching loads a new page. The pages don't delete the sign-in cookie when a session is invalid, because that could undo a switch.
 - **Theme:** both examples follow the system by default. The header lets people choose Light, Dark or System with `next-themes`.
 - **Signing in** with the password empty sends a code to the email address or phone number you entered. With a username you have to enter your password.
 - **The [live demo](https://demo.authts.dev)** has no email or text message provider, so you sign up with GitHub. You can add a passkey and sign in with it next time.

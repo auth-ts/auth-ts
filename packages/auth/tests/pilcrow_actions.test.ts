@@ -165,6 +165,9 @@ const twoFactorActions = [
 // And confirming the operations of the app itself.
 const applicationActions = ["cancel_application_action", "verify_application_action_user_password"]
 
+// And using several accounts in one browser.
+const accountSwitchingActions = ["switch_account", "sign_out_all_accounts"]
+
 const otherActions = [
   ...phoneNumberActions,
   ...usernameActions,
@@ -172,7 +175,8 @@ const otherActions = [
   ...credentialActions,
   ...passkeyOnlyActions,
   ...twoFactorActions,
-  ...applicationActions
+  ...applicationActions,
+  ...accountSwitchingActions
 ]
 
 function getActions(methods: AuthMethod[]): string[] {
@@ -200,7 +204,7 @@ test("there are no other actions", () => {
   expect(actions.size).toBe(48)
   expect(getActions(["password", "passkey", "signinCode"])).toEqual([...actions].sort())
 
-  expect(Object.keys(actionAuthMethods)).toHaveLength(117)
+  expect(Object.keys(actionAuthMethods)).toHaveLength(119)
 
   expect(getActions(["password", "passkey", "signinCode", "oauth"])).toEqual(
     [...actions, ...oauthActions].sort()
