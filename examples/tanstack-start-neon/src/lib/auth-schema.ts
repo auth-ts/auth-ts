@@ -6,21 +6,29 @@ const bytea = customType<{ data: Uint8Array }>({
   dataType: () => "bytea"
 })
 
-export const user = pgTable("user", {
-  id: text("id").notNull().primaryKey(),
-  emailAddress: text("email_address").unique(),
-  phoneNumber: text("phone_number").unique(),
-  username: text("username").unique(),
-  displayUsername: text("display_username"),
-  name: text("name"),
-  picture: text("picture"),
-  passwordHash: bytea("password_hash"),
-  passwordSalt: bytea("password_salt"),
-  twoFactorMethod: text("two_factor_method"),
-  passkeyOnly: integer("passkey_only").notNull().default(0),
-  createdAt: bigint("created_at", { mode: "number" }).notNull(),
-  updatedAt: bigint("updated_at", { mode: "number" }).notNull()
-})
+export const user = pgTable(
+  "user",
+  {
+    id: text("id").notNull().primaryKey(),
+    emailAddress: text("email_address"),
+    phoneNumber: text("phone_number"),
+    username: text("username"),
+    displayUsername: text("display_username"),
+    name: text("name"),
+    picture: text("picture"),
+    passwordHash: bytea("password_hash"),
+    passwordSalt: bytea("password_salt"),
+    twoFactorMethod: text("two_factor_method"),
+    passkeyOnly: integer("passkey_only").notNull().default(0),
+    createdAt: bigint("created_at", { mode: "number" }).notNull(),
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull()
+  },
+  (table) => [
+    uniqueIndex("user_email_address_index").on(table.emailAddress),
+    uniqueIndex("user_phone_number_index").on(table.phoneNumber),
+    uniqueIndex("user_username_index").on(table.username)
+  ]
+)
 
 export const session = pgTable(
   "session",

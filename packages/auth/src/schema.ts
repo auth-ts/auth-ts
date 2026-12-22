@@ -57,17 +57,11 @@ const tables: Table[] = [
       {
         name: "email_address",
         type: "TEXT",
-        unique: true,
         // Providers have email addresses too.
         isNeeded: ({ emailAddress, authMethods }) => emailAddress || authMethods.oauth
       },
-      {
-        name: "phone_number",
-        type: "TEXT",
-        unique: true,
-        isNeeded: ({ phoneNumber }) => phoneNumber
-      },
-      { name: "username", type: "TEXT", unique: true, isNeeded: ({ username }) => username },
+      { name: "phone_number", type: "TEXT", isNeeded: ({ phoneNumber }) => phoneNumber },
+      { name: "username", type: "TEXT", isNeeded: ({ username }) => username },
       { name: "display_username", type: "TEXT", isNeeded: ({ username }) => username },
       { name: "name", type: "TEXT" },
       { name: "picture", type: "TEXT" },
@@ -83,6 +77,13 @@ const tables: Table[] = [
       },
       { name: "created_at", type: "TIME", notNull: true },
       { name: "updated_at", type: "TIME", notNull: true }
+    ],
+    // SQLite can't add or drop a unique column, so drizzle-kit would make a new table and drop this
+    // one. That deletes every row that refers to a user, such as their sessions and passkeys.
+    indexes: [
+      { name: "user_email_address_index", columns: ["email_address"], unique: true },
+      { name: "user_phone_number_index", columns: ["phone_number"], unique: true },
+      { name: "user_username_index", columns: ["username"], unique: true }
     ]
   },
   {
@@ -220,29 +221,37 @@ const tables: Table[] = [
 function getTables(options: SchemaOptions): Table[] {
   return tables
     .filter(({ isNeeded }) => isNeeded === undefined || isNeeded(options))
-    .map(({ name, columns, indexes = [] }) => ({
-      name: renameTable(name, options),
-      columns: columns
-        .filter(({ isNeeded }) => isNeeded === undefined || isNeeded(options))
-        .map((column) => ({
+    .map(({ name, columns, indexes }) => {
+      const neededColumns = columns.filter(
+        ({ isNeeded }) => isNeeded === undefined || isNeeded(options)
+      )
+
+      const neededIndexes = (indexes ?? []).filter((index) =>
+        index.columns.every((column) => neededColumns.some(({ name }) => name === column))
+      )
+
+      return {
+        name: renameTable(name, options),
+        columns: neededColumns.map((column) => ({
           ...column,
           name: renameColumn(column.name, options),
           ...(column.references !== undefined && {
             references: renameTable(column.references, options)
           })
         })),
-      indexes: indexes.map((index) => ({
-        name: renameColumn(
-          index.name.replace(name, renameTable(name, { ...options, camelCase: false })),
-          options
-        ),
-        columns: index.columns.map((column) => renameColumn(column, options)),
-        unique: index.unique,
-        ...(index.whereNotNull !== undefined && {
-          whereNotNull: renameColumn(index.whereNotNull, options)
-        })
-      }))
-    }))
+        indexes: neededIndexes.map((index) => ({
+          name: renameColumn(
+            index.name.replace(name, renameTable(name, { ...options, camelCase: false })),
+            options
+          ),
+          columns: index.columns.map((column) => renameColumn(column, options)),
+          unique: index.unique,
+          ...(index.whereNotNull !== undefined && {
+            whereNotNull: renameColumn(index.whereNotNull, options)
+          })
+        }))
+      }
+    })
 }
 
 const sqlColumnTypes: Record<Dialect, Record<Column["type"], string>> = {

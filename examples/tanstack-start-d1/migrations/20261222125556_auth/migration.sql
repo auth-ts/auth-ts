@@ -61,9 +61,9 @@ CREATE TABLE `totpCredentials` (
 --> statement-breakpoint
 CREATE TABLE `users` (
 	`id` text PRIMARY KEY NOT NULL,
-	`emailAddress` text UNIQUE,
-	`phoneNumber` text UNIQUE,
-	`username` text UNIQUE,
+	`emailAddress` text,
+	`phoneNumber` text,
+	`username` text,
 	`displayUsername` text,
 	`name` text,
 	`picture` text,
@@ -107,6 +107,9 @@ CREATE INDEX `passkeysUserIdIndex` ON `passkeys` (`userId`);--> statement-breakp
 CREATE INDEX `recoveryCodesUserIdIndex` ON `recoveryCodes` (`userId`);--> statement-breakpoint
 CREATE INDEX `sessionsUserIdIndex` ON `sessions` (`userId`);--> statement-breakpoint
 CREATE INDEX `sessionsExpiresAtIndex` ON `sessions` (`expiresAt`);--> statement-breakpoint
+CREATE UNIQUE INDEX `usersEmailAddressIndex` ON `users` (`emailAddress`);--> statement-breakpoint
+CREATE UNIQUE INDEX `usersPhoneNumberIndex` ON `users` (`phoneNumber`);--> statement-breakpoint
+CREATE UNIQUE INDEX `usersUsernameIndex` ON `users` (`username`);--> statement-breakpoint
 CREATE INDEX `verificationsTargetIdIndex` ON `verifications` (`targetId`) WHERE ("verifications"."targetId" is not null);--> statement-breakpoint
 CREATE INDEX `verificationsUserIdIndex` ON `verifications` (`userId`) WHERE ("verifications"."userId" is not null);--> statement-breakpoint
 CREATE INDEX `verificationsSessionIdIndex` ON `verifications` (`sessionId`) WHERE ("verifications"."sessionId" is not null);

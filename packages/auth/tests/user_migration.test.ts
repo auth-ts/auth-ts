@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite"
 import { PGlite } from "@electric-sql/pglite"
 import { expect, test } from "vitest"
 import type { Dialect } from "../src/database_names"
-import { generateSQL } from "../src/schema"
+import { generateSQL, type SchemaOptions } from "../src/schema"
 
 const databaseGuide = join(import.meta.dirname, "../../../apps/docs/content/docs/database.mdx")
 
@@ -18,25 +18,35 @@ async function readMigration(dialect: Dialect): Promise<string[]> {
   return (dialect === "sqlite" ? sqlite! : postgresql!).split("--> statement-breakpoint")
 }
 
-function generateOldSQL(dialect: Dialect): string {
-  const sql = generateSQL({
+function createOptions(dialect: Dialect): SchemaOptions {
+  return {
     dialect,
     authMethods: { password: true, passkey: false, signinCode: false, oauth: false },
     passkeyOnly: false,
     twoFactor: false,
     twoFactorTOTP: false,
     emailAddress: true,
-    phoneNumber: false,
-    username: false,
+    phoneNumber: true,
+    username: true,
     ipCountry: false,
     rateLimitsInDatabase: false
-  })
+  }
+}
+
+function generateOldSQL(dialect: Dialect): string {
+  const sql = generateSQL(createOptions(dialect))
 
   const [user, ...rest] = sql.split(";")
-  const oldUser = user!.replace("picture", "image").replace(/,\n *"?updated_at"? .*/, "")
+
+  const oldUser = user!
+    .replace("picture", "image")
+    .replace(/,\n *"?updated_at"? .*/, "")
+    .replace(/(email_address"?|phone_number"?| "?username"?) TEXT/g, "$1 TEXT UNIQUE")
+
   expect(oldUser).toMatch(/image/)
   expect(oldUser).not.toMatch(/picture|updated_at/)
-  return [oldUser, ...rest].join(";")
+  expect(oldUser.match(/UNIQUE/g)).toHaveLength(3)
+  return [oldUser, ...rest.filter((statement) => !/INDEX "?user_/.test(statement))].join(";")
 }
 
 const rows = `INSERT INTO "user" (id, name, image, created_at) VALUES ('a', 'Ada', '/a.png', 100), ('b', NULL, NULL, 200);
@@ -60,6 +70,13 @@ test("the guide keeps pictures, dates and sessions on SQLite", async () => {
 
   expect(database.prepare(query).all()).toEqual(users)
   expect(database.prepare('SELECT id FROM "session"').all()).toHaveLength(1)
+
+  // A new table has these indexes too.
+  const indexes = "SELECT name FROM sqlite_master WHERE name LIKE 'user_%_index' ORDER BY name"
+  const newDatabase = new DatabaseSync(":memory:")
+  newDatabase.exec(generateSQL(createOptions("sqlite")))
+  expect(database.prepare(indexes).all()).toEqual(newDatabase.prepare(indexes).all())
+  newDatabase.close()
 
   expect(() => database.exec('UPDATE "user" SET updated_at = NULL')).toThrow(
     "NOT NULL constraint failed"

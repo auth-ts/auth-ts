@@ -1226,7 +1226,7 @@ passkey: {
 }
 ```
 
-Create the tables again after adding it. People need a passkey and recovery codes before they can turn it on.
+[Generate the tables again](#2-create-the-tables) after adding it, and apply the migration. People need a passkey and recovery codes before they can turn it on.
 
 ### Recovery codes
 
@@ -1299,7 +1299,7 @@ Leave out the ones you don't want. `sendTwoFactorPhoneCode` adds texts. `totp` i
 openssl rand -base64 32
 ```
 
-Create the tables again after adding it. If `totp` is your only method, also set `sendIdentityVerificationEmailCode` or `sendIdentityVerificationPhoneCode`.
+[Generate the tables again](#2-create-the-tables) after adding it, and apply the migration. If `totp` is your only method, also set `sendIdentityVerificationEmailCode` or `sendIdentityVerificationPhoneCode`.
 
 ### Turn it on for an account
 
@@ -1872,7 +1872,7 @@ export const auth = createAuth({
 | `camelCase` | `recoveryCode`   | `emailAddress`  |
 | Both        | `recoveryCodes`  | `emailAddress`  |
 
-If you change these, [create the tables](#2-create-the-tables) again.
+Choose these before you have users. drizzle-kit would replace tables with other names by new, empty ones, so `generate` refuses to change them later.
 
 ## Restrict sign-up
 

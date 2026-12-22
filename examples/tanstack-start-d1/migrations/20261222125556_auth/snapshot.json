@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "89e8babf-4c0f-47e4-b027-6d1914981234",
+  "id": "4405a606-01f5-417c-962a-bf4c8da9557a",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -845,6 +845,48 @@
       "entityType": "indexes"
     },
     {
+      "table": "users",
+      "name": "usersEmailAddressIndex",
+      "columns": [
+        {
+          "value": "emailAddress",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "users",
+      "name": "usersPhoneNumberIndex",
+      "columns": [
+        {
+          "value": "phoneNumber",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "users",
+      "name": "usersUsernameIndex",
+      "columns": [
+        {
+          "value": "username",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
       "table": "verifications",
       "name": "verificationsTargetIdIndex",
       "columns": [
@@ -1037,27 +1079,6 @@
       "table": "totpCredentials",
       "name": "totpCredentials_userId_unique",
       "columns": ["userId"],
-      "nameExplicit": false,
-      "entityType": "uniques"
-    },
-    {
-      "table": "users",
-      "name": "users_emailAddress_unique",
-      "columns": ["emailAddress"],
-      "nameExplicit": false,
-      "entityType": "uniques"
-    },
-    {
-      "table": "users",
-      "name": "users_phoneNumber_unique",
-      "columns": ["phoneNumber"],
-      "nameExplicit": false,
-      "entityType": "uniques"
-    },
-    {
-      "table": "users",
-      "name": "users_username_unique",
-      "columns": ["username"],
       "nameExplicit": false,
       "entityType": "uniques"
     }

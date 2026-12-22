@@ -14,9 +14,9 @@ export const users = sqliteTable(
   "users",
   {
     id: text("id").notNull(),
-    emailAddress: text("emailAddress").unique(),
-    phoneNumber: text("phoneNumber").unique(),
-    username: text("username").unique(),
+    emailAddress: text("emailAddress"),
+    phoneNumber: text("phoneNumber"),
+    username: text("username"),
     displayUsername: text("displayUsername"),
     name: text("name"),
     picture: text("picture"),
@@ -27,7 +27,12 @@ export const users = sqliteTable(
     createdAt: integer("createdAt").notNull(),
     updatedAt: integer("updatedAt").notNull()
   },
-  (table) => [primaryKey({ columns: [table.id] })]
+  (table) => [
+    primaryKey({ columns: [table.id] }),
+    uniqueIndex("usersEmailAddressIndex").on(table.emailAddress),
+    uniqueIndex("usersPhoneNumberIndex").on(table.phoneNumber),
+    uniqueIndex("usersUsernameIndex").on(table.username)
+  ]
 )
 
 export const sessions = sqliteTable(

@@ -184,7 +184,7 @@ test.each<Dialect>(["sqlite", "postgresql"])(
   "nothing about OAuth is in the %s schema without it",
   (dialect) => {
     const options = createOptions(["password", "passkey", "signinCode"], { dialect })
-    const oauth = /oauth|unique ?index|"state"|\bstate\b|code_?verifier|redirect_?url|error_?url/i
+    const oauth = /oauth|provider|"state"|\bstate\b|code_?verifier|redirect_?url|error_?url/i
     expect(generateSQL(options)).not.toMatch(oauth)
     expect(generateDrizzleSchema(options)).not.toMatch(oauth)
   }
@@ -213,8 +213,10 @@ test("username and phone number only add columns to the user", () => {
   expect(getTables(both)).toEqual(getTables(without))
   expect(getColumns(both)).toEqual(getColumns(without))
   const sql = generateSQL(both)
-  expect(sql).toContain("    phone_number TEXT UNIQUE,\n")
-  expect(sql).toContain("    username TEXT UNIQUE,\n    display_username TEXT,\n")
+  expect(sql).toContain("    phone_number TEXT,\n")
+  expect(sql).toContain("    username TEXT,\n    display_username TEXT,\n")
+  expect(sql).toContain("CREATE UNIQUE INDEX user_phone_number_index ON user(phone_number);")
+  expect(sql).toContain("CREATE UNIQUE INDEX user_username_index ON user(username);")
 
   expect(
     generateDrizzleSchema(createOptions(undefined, { username: true, camelCase: true }))
@@ -255,8 +257,45 @@ test("names can be plural and in camel case", () => {
 })
 
 test("a user's email address is unique, but can be missing", () => {
-  expect(generateSQL(createOptions())).toContain("    email_address TEXT UNIQUE,\n")
-  expect(generateDrizzleSchema(createOptions())).toContain('text("email_address").unique(),')
+  const sql = generateSQL(createOptions())
+  expect(sql).toContain("    email_address TEXT,\n")
+  expect(sql).toContain("CREATE UNIQUE INDEX user_email_address_index ON user(email_address);")
+
+  expect(generateDrizzleSchema(createOptions())).toContain(
+    'uniqueIndex("user_email_address_index").on(table.emailAddress)'
+  )
+})
+
+// Other tables refer to these two. If SQLite has to create one again, it deletes everything that
+// does, and it has to for any column that is unique, or that is added to a table with rows and is
+// required without a default.
+test("a user and a session can get new columns without losing anything", () => {
+  const getDefinitions = (table: string) =>
+    new RegExp(`CREATE TABLE ${table} \\(\\n([^;]*?)\\n\\)`)
+      .exec(generateSQL(createOptions(undefined, everyFeature)))![1]!
+      .split(",\n")
+      .map((line) => line.trim())
+
+  const getRequired = (table: string) =>
+    getDefinitions(table)
+      .filter((line) => line.includes("NOT NULL") && !line.includes("DEFAULT"))
+      .map((line) => line.split(" ")[0])
+
+  for (const table of ["user", "session"]) {
+    expect(getDefinitions(table).filter((line) => line.includes("UNIQUE"))).toEqual([])
+  }
+
+  // Don't add to these. A new column has to be optional or have a default. See CONTRIBUTING.md.
+  expect(getRequired("user")).toEqual(["id", "created_at", "updated_at"])
+
+  expect(getRequired("session")).toEqual([
+    "id",
+    "user_id",
+    "secret_hash",
+    "created_at",
+    "updated_at",
+    "expires_at"
+  ])
 })
 
 const cases = (["sqlite", "postgresql"] as Dialect[]).flatMap((dialect) =>

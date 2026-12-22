@@ -98,7 +98,11 @@ On Postgres, use `floor(extract(epoch FROM now()))` instead. If your own code cr
 
 ## Add a method later
 
-Regenerate the schema and apply the migration before serving the new configuration. If nothing changed, there is nothing to apply. This is what each option adds:
+Regenerate the schema and apply the migration before serving the new configuration. If nothing changed, there is nothing to apply. You can do this at any time: the migration keeps your users and everything they have.
+
+If drizzle-kit asks whether a column or table is new or was renamed, choose **create**. It only sees that one is gone and another is there. If you replace `emailAddress` with `phoneNumber`, for example, renaming would turn everyone's email address into their phone number.
+
+This is what each option adds:
 
 | Option                                            | Tables            | Columns                                             |
 | ------------------------------------------------- | ----------------- | --------------------------------------------------- |
@@ -206,17 +210,20 @@ Tables from before `user.updated_at` also have `user.image`, which is now `user.
 
 1. **Back up your database.** Try the migration on a copy first.
 2. **Generate the schema and the migration** as above. drizzle-kit asks whether `picture` is new or was renamed. Choose **rename** from `image`. As a new column, it would be empty and `image` would be deleted. `updated_at` is a new column.
-3. **Replace the SQL for these two columns** in the new `migration.sql`. drizzle-kit adds `updated_at` as `NOT NULL` without a value, and the database refuses that once you have users. Everyone starts with the time their account was created.
+3. **Change the new `migration.sql`.** drizzle-kit adds `updated_at` as `NOT NULL` without a value, and the database refuses that once you have users. Everyone starts with the time their account was created.
 
-   On SQLite and D1:
+   On SQLite and D1, replace the whole file with this. drizzle-kit 1.0 wants to create the `user` table again, and dropping the old one **deletes every session, passkey and connected account**. Leave out the indexes for columns you don't have. On Drizzle 0.45, keep the `DROP INDEX` lines it wrote, at the top.
 
    ```sql
    ALTER TABLE "user" RENAME COLUMN image TO picture;--> statement-breakpoint
    ALTER TABLE "user" ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;--> statement-breakpoint
-   UPDATE "user" SET updated_at = created_at;
+   UPDATE "user" SET updated_at = created_at;--> statement-breakpoint
+   CREATE UNIQUE INDEX user_email_address_index ON "user" (email_address);--> statement-breakpoint
+   CREATE UNIQUE INDEX user_phone_number_index ON "user" (phone_number);--> statement-breakpoint
+   CREATE UNIQUE INDEX user_username_index ON "user" (username);
    ```
 
-   On Postgres:
+   On Postgres, only replace the lines for `picture` and `updated_at`, and keep the rest:
 
    ```sql
    ALTER TABLE "user" RENAME COLUMN image TO picture;--> statement-breakpoint
@@ -225,12 +232,14 @@ Tables from before `user.updated_at` also have `user.image`, which is now `user.
    ALTER TABLE "user" ALTER COLUMN updated_at SET NOT NULL;
    ```
 
-   Use your own names if you set `plural` or `camelCase`, such as `"users"` and `"updatedAt"`.
+   Use your own names if you set `plural` or `camelCase`, such as `"users"`, `"updatedAt"` and `"usersEmailAddressIndex"`. `auth-schema.ts` has them all.
 
 4. **Apply the migration and deploy right after it.** The old version reads `image` and the new one reads `picture`, so auth.ts returns `unexpected_error` in between.
 5. **Update your own code.** `getUser` in your providers returns `picture` instead of `image`, and so do `auth.getUser` and `auth.getDeviceAuthSessions`.
 
-SQLite can only add a `NOT NULL` column with a default, so `0` stays as the default there. auth.ts never uses it. Don't create the `user` table again to get rid of it: dropping the old one can delete every session, passkey and connected account with it.
+This is only needed once. The later migrations of these tables need no changes, with one exception: on SQLite tables from Drizzle 1.0, `email_address`, `phone_number` and `username` stay unique columns, and SQLite refuses to drop those. If you remove one of these options later, take the `DROP COLUMN` for it out of the migration and leave the column in the table.
+
+SQLite can only add a `NOT NULL` column with a default, so `0` stays as the default of `updated_at` there. auth.ts never uses it.
 
 ## Table and column names
 
@@ -250,7 +259,7 @@ export const auth = createAuth({
 | `camelCase` | `recoveryCode`   | `emailAddress`  |
 | Both        | `recoveryCodes`  | `emailAddress`  |
 
-If you change these, [create the tables](/docs/database) again.
+Choose these before you have users. drizzle-kit would replace tables with other names by new, empty ones, so `generate` refuses to change them later. Add `--allow-removal` if you want to start again without your data.
 
 ## Without Drizzle
 
@@ -287,4 +296,12 @@ To get the tables as SQL:
 pnpm exec auth-ts generate --sql --output migrations/0001_auth.sql
 ```
 
-It writes every table each time, so add new ones to a later migration yourself.
+It writes every table each time, so add what's new to a later migration yourself. Copy new tables and indexes as they are, and add new columns with `ALTER TABLE`. This is what `username` adds:
+
+```sql
+ALTER TABLE user ADD COLUMN username TEXT;
+ALTER TABLE user ADD COLUMN display_username TEXT;
+CREATE UNIQUE INDEX user_username_index ON user(username);
+```
+
+On Postgres, put `user` in double quotes. On SQLite, don't create the `user` or `session` table again to change it. Dropping the old one deletes everything that refers to it, such as passkeys and connected accounts.

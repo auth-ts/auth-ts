@@ -161,8 +161,9 @@ describe.each(Object.entries(configurations))("%s", (_, configuration) => {
       const emailAddress = renameColumn("email_address", options)
 
       if (columns.email_address) {
-        expect(getSQLTable("user")).toContain(`${emailAddress} TEXT UNIQUE`)
-        expect(getDrizzleTable("user")).toContain(`text("${emailAddress}").unique()`)
+        expect(sql).toContain(
+          `CREATE UNIQUE INDEX ${renameColumn(`${renameTable("user", { ...options, camelCase: false })}_email_address_index`, options)} ON ${renameTable("user", options)}(${emailAddress});`
+        )
       }
     })
   })
