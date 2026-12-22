@@ -115,6 +115,37 @@ test("doesn't replace a file it didn't write", async () => {
   expect(await read("auth-schema.ts")).toBe("mine")
 })
 
+test("only removes passkeys and recovery codes when asked", async () => {
+  const withPasskeys = config
+    .replace("rateLimit:", "passkey: { enabled: false },\n  rateLimit:")
+    .replace(
+      "CodeEmail: send\n  },",
+      "CodeEmail: send,\n    sendIdentityVerificationEmailCode: send\n  },"
+    )
+
+  await write("auth.ts", withPasskeys)
+  expect((await run("generate")).code).toBe(0)
+  const schema = await read("auth-schema.ts")
+  expect(schema).toContain('"passkey_only"')
+  expect(schema).toContain('"recovery_code"')
+
+  await write("auth.ts", config)
+  const { code, output } = await run("generate")
+  expect(code).toBe(1)
+  expect(output).toContain("Your config no longer needs passkey and recovery_code")
+  expect(await read("auth-schema.ts")).toBe(schema)
+
+  // Formatters break the lines, and names can be plural.
+  await write(
+    "auth-schema.ts",
+    schema.replace(/Table\("(passkey|recovery_code)"/g, 'Table(\n  "$1s"')
+  )
+
+  expect((await run("generate")).code).toBe(1)
+  expect((await run("generate", "--allow-removal")).code).toBe(0)
+  expect(await read("auth-schema.ts")).not.toMatch(/passkey_only|"recovery_code"/)
+})
+
 test("says what is wrong", async () => {
   expect((await run()).output).toContain("Usage:")
   expect((await run("--help")).code).toBe(0)

@@ -114,7 +114,40 @@ const authSessionDeletionActions = [
   "confirm_auth_session_deletion"
 ]
 
-const otherActions = [...phoneNumberActions, ...usernameActions, ...authSessionDeletionActions]
+const credentialActions = [
+  "rename_passkey",
+  "start_username_update",
+  "cancel_username_update",
+  "verify_username_update_user_password",
+  "set_username_update_new_username",
+  "confirm_username_removal",
+  "confirm_email_address_removal",
+  "confirm_phone_number_removal",
+  "confirm_password_removal"
+]
+
+// His book recommends letting people require passkeys. The examples don't have it.
+const passkeyOnlyActions = [
+  "start_passkey_only_update",
+  "cancel_passkey_only_update",
+  "confirm_passkey_only_update",
+  "start_recovery_code_generation",
+  "cancel_recovery_code_generation",
+  "confirm_recovery_code_generation",
+  "start_account_recovery",
+  "cancel_account_recovery",
+  "set_account_recovery_passkey_webauthn_credential",
+  "verify_account_recovery_passkey_webauthn_signature",
+  "set_account_recovery_passkey_name"
+]
+
+const otherActions = [
+  ...phoneNumberActions,
+  ...usernameActions,
+  ...authSessionDeletionActions,
+  ...credentialActions,
+  ...passkeyOnlyActions
+]
 
 function getActions(methods: AuthMethod[]): string[] {
   return Object.entries(actionAuthMethods)
@@ -137,7 +170,7 @@ test("there are no other actions", () => {
   expect(actions.size).toBe(48)
   expect(getActions(["password", "passkey", "signinCode"])).toEqual([...actions].sort())
 
-  expect(Object.keys(actionAuthMethods)).toHaveLength(78)
+  expect(Object.keys(actionAuthMethods)).toHaveLength(98)
 
   expect(getActions(["password", "passkey", "signinCode", "oauth"])).toEqual(
     [...actions, ...oauthActions].sort()

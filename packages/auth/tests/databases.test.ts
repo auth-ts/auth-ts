@@ -5,17 +5,21 @@ import {
   connectOAuthAccount,
   createTestApp,
   expectOk,
+  generateRecoveryCodes,
   getAuthSessionDeletionValues,
   getUserId,
   hour,
   newPassword,
   password,
+  registerAccountRecoveryPasskey,
   registerPasskey,
   signInWithOAuth,
   signUp,
   type TestApp,
+  updatePasskeyOnly,
   verifyIdentityWithEmailCode,
-  verifyIdentityWithOAuth
+  verifyIdentityWithOAuth,
+  verifyIdentityWithPasskey
 } from "./helpers/app"
 import {
   createDrizzleD1Database,
@@ -265,6 +269,88 @@ describe.each(cases)("$name, with $sessions", ({ createDatabase, options, sessio
     await expectOk(browser.run("verify_account_deletion_user_password", { password }))
     await expectOk(browser.run("confirm_account_deletion"))
     expect(await app.database.count("user")).toBe(2)
+    expect(app.logs.filter(({ type }) => type.includes("error"))).toEqual([])
+  })
+})
+
+describe.each(cases)("$name, with $sessions", ({ createDatabase, options }) => {
+  test("manages every credential", async () => {
+    app = await createTestApp({
+      methods: allMethodsWithOAuth,
+      username: true,
+      phoneNumber: true,
+      rateLimit: false,
+      createDatabase,
+      names: options
+    })
+
+    const emailAddress = "user@example.com"
+    const browser = app.openBrowser()
+    const userId = await signUp(app, browser)
+    await expectOk(browser.run("set_username", { username: "Davey" }))
+    await expectOk(browser.run("start_username_update"))
+    await expectOk(browser.run("verify_username_update_user_password", { password }))
+    await expectOk(browser.run("set_username_update_new_username", { newUsername: "Codez" }))
+    await expectOk(browser.run("start_username_update", { removal: true }))
+    await verifyIdentityWithEmailCode(app, browser)
+    await expectOk(browser.run("confirm_username_removal"))
+
+    await expectOk(browser.run("start_password_update", { removal: true }))
+    await verifyIdentityWithEmailCode(app, browser)
+    await expectOk(browser.run("confirm_password_removal"))
+    await expectOk(browser.run("start_password_update"))
+    await verifyIdentityWithEmailCode(app, browser)
+    await expectOk(browser.run("set_password_update_new_password", { newPassword }))
+
+    await expectOk(browser.run("start_phone_number_update"))
+    await verifyIdentityWithEmailCode(app, browser)
+
+    await expectOk(
+      browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber: "+14155550123" })
+    )
+
+    await expectOk(
+      browser.run("verify_phone_number_update_new_phone_number_verification_code", {
+        verificationCode: app.lastCode("sendPhoneNumberUpdateNewPhoneNumberVerificationCode")
+      })
+    )
+
+    await expectOk(browser.run("start_phone_number_update", { removal: true }))
+    await verifyIdentityWithEmailCode(app, browser)
+    await expectOk(browser.run("confirm_phone_number_removal"))
+
+    const passkey = createPasskey()
+    const passkeyId = await registerPasskey(app, browser, passkey)
+    await expectOk(browser.run("rename_passkey", { passkeyId, passkeyName: "Laptop" }))
+    const recoveryCodes = await generateRecoveryCodes(app, browser)
+    await updatePasskeyOnly(app, browser, passkey, true)
+    expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(10)
+
+    expect(await app.openBrowser().run("sign_in", { emailAddress, password: newPassword })).toBe(
+      "passkey_required"
+    )
+
+    const visitor = app.openBrowser()
+    await expectOk(visitor.run("start_account_recovery", { recoveryCode: recoveryCodes[0]! }))
+    const newPasskey = createPasskey()
+    await registerAccountRecoveryPasskey(app, visitor, newPasskey)
+    await expectOk(visitor.run("set_account_recovery_passkey_name", { passkeyName: "Phone" }))
+    expect(await browser.run("sign_out")).toBe("invalid_auth_session_token")
+    expect((await app.auth.getUserPasskeys(userId)).map(({ name }) => name)).toEqual(["Phone"])
+
+    await expectOk(visitor.run("start_email_address_update", { removal: true }))
+    await verifyIdentityWithPasskey(app, visitor, newPasskey)
+    await expectOk(visitor.run("confirm_email_address_removal"))
+    await updatePasskeyOnly(app, visitor, newPasskey, false)
+
+    expect(await app.auth.getUser(userId)).toMatchObject({
+      emailAddress: null,
+      phoneNumber: null,
+      username: null,
+      displayUsername: null,
+      passkeyOnly: false
+    })
+
     expect(app.logs.filter(({ type }) => type.includes("error"))).toEqual([])
   })
 })

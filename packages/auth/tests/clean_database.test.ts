@@ -10,7 +10,8 @@ import {
   oauthURLs,
   registerPasskey,
   signInWithOAuth,
-  signUp
+  signUp,
+  startPasskeyOnlyFlows
 } from "./helpers/app"
 
 const emailAddress = "user@example.com"
@@ -19,6 +20,7 @@ test("deletes what has expired, and keeps accounts", async () => {
   const app = await createTestApp({
     methods: allMethodsWithOAuth,
     phoneNumber: true,
+    username: true,
     rateLimit: false
   })
 
@@ -28,6 +30,7 @@ test("deletes what has expired, and keeps accounts", async () => {
   const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
   const passkeyId = await registerPasskey(app, browser)
   await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
+  await startPasskeyOnlyFlows(app, browser, "user")
   await expectOk(browser.run("start_passkey_registration"))
   await expectOk(browser.run("start_email_address_update"))
   await app.database.query(`UPDATE "user" SET phone_number = '+14155550123'`)
@@ -49,7 +52,7 @@ test("deletes what has expired, and keeps accounts", async () => {
 
   const tables = await app.database.tables()
   const flowTables = tables.filter((table) => /_(session|attempt)$/.test(table))
-  expect(flowTables).toHaveLength(17)
+  expect(flowTables).toHaveLength(21)
   const countRows = () => Promise.all(flowTables.map((table) => app.database.count(table)))
 
   const before = await countRows()
@@ -69,6 +72,7 @@ test("deletes what has expired, and keeps accounts", async () => {
   expect(await app.database.count("user")).toBe(1)
   expect(await app.database.count("passkey")).toBe(1)
   expect(await app.database.count("oauth_account")).toBe(1)
+  expect(await app.database.count("recovery_code")).toBe(9)
 })
 
 test("deletes old rate limits from the database", async () => {

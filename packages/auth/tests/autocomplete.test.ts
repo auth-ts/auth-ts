@@ -56,6 +56,23 @@ test("a typed client suggests only configured actions", () => {
     await client.sendAction("start_password_reset", { phoneNumber: "+14155550123" })
     // @ts-expect-error passkeys are disabled
     await client.sendAction("start_passkey_signin")
+    // @ts-expect-error passkeys are disabled
+    await client.sendAction("rename_passkey", { passkeyId: "a", passkeyName: "Laptop" })
+    // @ts-expect-error passkeys are disabled
+    await client.sendAction("start_passkey_only_update", { passkeyOnly: true })
+    // @ts-expect-error recovery codes need passkeys
+    await client.sendAction("start_recovery_code_generation")
+    // @ts-expect-error recovery codes need passkeys
+    await client.sendAction("start_account_recovery", { recoveryCode: "A" })
+    await client.sendAction("start_phone_number_update")
+    await client.sendAction("start_phone_number_update", { removal: true })
+    await client.sendAction("confirm_phone_number_removal")
+    // @ts-expect-error no email address
+    await client.sendAction("confirm_email_address_removal")
+    // @ts-expect-error no password method
+    await client.sendAction("confirm_password_removal")
+    // @ts-expect-error usernames are off by default
+    await client.sendAction("start_username_update")
 
     // @ts-expect-error no OAuth provider
     await client.sendAction("start_oauth_signin", {
@@ -95,7 +112,26 @@ test("a typed client suggests only configured actions", () => {
       password: { sendPasswordResetPhoneCode: send }
     })
 
+    const withPasskeys = createAuth({
+      database,
+      phoneNumber,
+      signinCode: { sendSigninPhoneCode: send },
+      passkey: {}
+    })
+
+    const p = createAuthClient<typeof withPasskeys>()
+    await p.sendAction("rename_passkey", { passkeyId: "a", passkeyName: "Laptop" })
+    await p.sendAction("start_passkey_only_update", { passkeyOnly: true })
+    // @ts-expect-error choose whether to turn it on
+    await p.sendAction("start_passkey_only_update")
+    const generated = await p.sendAction("confirm_recovery_code_generation")
+    if (generated.ok) generated.values.recoveryCodes.join("\n")
+    await p.sendAction("start_account_recovery", { recoveryCode: "A" })
+
     const m = createAuthClient<typeof mixed>()
+    await m.sendAction("start_username_update", { removal: true })
+    await m.sendAction("set_username_update_new_username", { newUsername: "Ada" })
+    await m.sendAction("start_password_update", { removal: true })
     const available = await m.sendAction("check_username_availability", { username: "Ada" })
     if (available.ok && available.values.available)
       await m.sendAction("set_username", { username: "Ada" })

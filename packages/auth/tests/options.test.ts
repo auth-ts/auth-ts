@@ -54,7 +54,8 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
               (authMethods?.some((method) => methods.includes(method)) ?? true) &&
               (identifiers.emailAddress || !/email/.test(name)) &&
               (identifiers.phoneNumber || !/phone/.test(name)) &&
-              (identifiers.username || !/username/.test(name))
+              (identifiers.username || !/username/.test(name)) &&
+              (methods.includes("passkey") || !/recovery/.test(name))
 
             const result = identifiers.emailAddress
               ? run(app.openBrowser())
@@ -119,17 +120,30 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
   }
 )
 
-test.each(["email_address_update", "account_deletion", "auth_session_deletion"] as const)(
+test.each([
+  "email_address_update",
+  "username_update",
+  "password_update",
+  "account_deletion",
+  "auth_session_deletion"
+] as const)(
   "cancelling %s deletes its identity check after the other methods are turned off",
   async (flow) => {
-    const app = await createTestApp({ methods: ["password", "passkey", "signinCode", "oauth"] })
+    const app = await createTestApp({
+      methods: ["password", "passkey", "signinCode", "oauth"],
+      username: true
+    })
+
     const browser = app.openBrowser()
     await signUp(app, browser)
+    await expectOk(browser.run("set_username", { username: "Davey" }))
 
     await expectOk(
       flow === "auth_session_deletion"
         ? browser.run("start_auth_session_deletion", { allOtherDevices: true })
-        : browser.run(`start_${flow}`)
+        : flow === "password_update"
+          ? browser.run("start_password_update", { removal: true })
+          : browser.run(`start_${flow}`)
     )
 
     expect(await app.database.count("identity_verification_session")).toBe(1)
@@ -137,6 +151,7 @@ test.each(["email_address_update", "account_deletion", "auth_session_deletion"] 
     const laterApp = await createTestApp({
       methods: ["password"],
       disabledMethods: ["passkey", "signinCode"],
+      username: true,
       createDatabase: async () => app.database
     })
 
