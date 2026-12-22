@@ -70,10 +70,13 @@ function UpdatePhoneNumberSetNewPhoneNumberPage() {
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const phoneNumber = new FormData(event.currentTarget).get("new_phone_number")
 
-    const newPhoneNumber = normalizePhoneNumber(
-      new FormData(event.currentTarget).get("new_phone_number") as string
-    )
+    if (typeof phoneNumber !== "string") {
+      return
+    }
+
+    const newPhoneNumber = normalizePhoneNumber(phoneNumber)
 
     void run("submit", async () => {
       const result = await authClient.sendAction("set_phone_number_update_new_phone_number", {

@@ -69,7 +69,11 @@ function UpdateEmailAddressSetNewEmailAddressPage() {
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const newEmailAddress = new FormData(event.currentTarget).get("new_email_address") as string
+    const newEmailAddress = new FormData(event.currentTarget).get("new_email_address")
+
+    if (typeof newEmailAddress !== "string") {
+      return
+    }
 
     void run("submit", async () => {
       const result = await authClient.sendAction("set_email_address_update_new_email_address", {

@@ -64,9 +64,28 @@ function UpdatePasswordSetNewPasswordPage() {
     return getErrorMessage(errorCode)
   }
 
+  async function offerToSignOutOfAllDevices(): Promise<string | void> {
+    if (confirm("Do you want to sign out of all devices?")) {
+      const result = await authClient.sendAction("sign_out_all_devices")
+
+      if (!result.ok) {
+        return getErrorMessage(result.errorCode)
+      }
+
+      await navigate({ to: "/sign-in" })
+      return
+    }
+
+    await navigate({ to: "/account" })
+  }
+
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const newPassword = new FormData(event.currentTarget).get("new_password") as string
+    const newPassword = new FormData(event.currentTarget).get("new_password")
+
+    if (typeof newPassword !== "string") {
+      return
+    }
 
     void run("submit", async () => {
       const result = await authClient.sendAction("set_password_update_new_password", {
@@ -77,18 +96,7 @@ function UpdatePasswordSetNewPasswordPage() {
         return await handleErrorCode(result.errorCode)
       }
 
-      if (confirm("Do you want to sign out of all devices?")) {
-        const signOutResult = await authClient.sendAction("sign_out_all_devices")
-
-        if (!signOutResult.ok) {
-          return getErrorMessage(signOutResult.errorCode)
-        }
-
-        await navigate({ to: "/sign-in" })
-        return
-      }
-
-      await navigate({ to: "/account" })
+      return await offerToSignOutOfAllDevices()
     })
   }
 
@@ -116,7 +124,7 @@ function UpdatePasswordSetNewPasswordPage() {
         return await handleErrorCode(result.errorCode)
       }
 
-      await navigate({ to: "/account" })
+      return await offerToSignOutOfAllDevices()
     })
   }
 
