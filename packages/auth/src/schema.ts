@@ -282,13 +282,17 @@ const drizzleDialects: Record<
   {
     header: (names: string[]) => string
     table: string
+    primaryKey: "column" | "table"
     columns: Record<Column["type"], (name: string) => string>
   }
 > = {
   sqlite: {
     header: (names) =>
-      `import { ${["blob", "index", "integer", "sqliteTable", "text", ...names].join(", ")} } from "drizzle-orm/sqlite-core"\n`,
+      `import { ${["blob", "index", "integer", "primaryKey", "sqliteTable", "text", ...names].join(", ")} } from "drizzle-orm/sqlite-core"\n`,
     table: "sqliteTable",
+    // drizzle-kit 1.0 leaves NOT NULL out for a primary key on the column, and SQLite then allows
+    // any number of rows without one.
+    primaryKey: "table",
     columns: {
       TEXT: (name) => `text("${name}")`,
       BLOB: (name) => `blob("${name}", { mode: "buffer" })`,
@@ -305,6 +309,7 @@ const bytea = customType<{ data: Uint8Array }>({
 })
 `,
     table: "pgTable",
+    primaryKey: "column",
     columns: {
       TEXT: (name) => `text("${name}")`,
       BLOB: (name) => `bytea("${name}")`,
@@ -325,7 +330,7 @@ export function generateDrizzleSchema(options: SchemaOptions): string {
       [
         `  ${toCamelCase(column.name)}: ${drizzle.columns[column.type](column.name)}`,
         column.notNull && ".notNull()",
-        column.primaryKey && ".primaryKey()",
+        column.primaryKey && drizzle.primaryKey === "column" && ".primaryKey()",
         column.unique && ".unique()",
         column.references &&
           `.references(() => ${toCamelCase(column.references)}.id, { onDelete: "cascade" })`,
@@ -335,12 +340,20 @@ export function generateDrizzleSchema(options: SchemaOptions): string {
         .join("")
     )
 
+    const primaryKeyLines =
+      drizzle.primaryKey === "table"
+        ? columns
+            .filter((column) => column.primaryKey)
+            .map((column) => `  primaryKey({ columns: [table.${toCamelCase(column.name)}] })`)
+        : []
+
     const indexLines = indexes.map(
       (index) =>
         `  ${index.unique === true ? "uniqueIndex" : "index"}("${index.name}").on(${index.columns.map((column) => `table.${toCamelCase(column)}`).join(", ")})${index.whereNotNull === undefined ? "" : `.where(isNotNull(table.${toCamelCase(index.whereNotNull)}))`}`
     )
 
-    const extra = indexLines.length === 0 ? "" : `, (table) => [\n${indexLines.join(",\n")}\n]`
+    const tableLines = [...primaryKeyLines, ...indexLines]
+    const extra = tableLines.length === 0 ? "" : `, (table) => [\n${tableLines.join(",\n")}\n]`
     return `export const ${toCamelCase(name)} = ${drizzle.table}("${name}", {\n${columnLines.join(",\n")}\n}${extra})\n`
   })
 

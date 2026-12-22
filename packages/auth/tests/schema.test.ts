@@ -245,7 +245,7 @@ describe.each(cases)("$dialect, plural: $plural, camelCase: $camelCase", (names)
     const statements = Object.values(schema)
       .filter((table) => is(table, SQLiteTable) || is(table, PgTable))
       .map((table) => {
-        const { name, columns, indexes, foreignKeys } = is(table, PgTable)
+        const { name, columns, indexes, foreignKeys, primaryKeys } = is(table, PgTable)
           ? getPostgresTableConfig(table)
           : getSQLiteTableConfig(table as SQLiteTable)
 
@@ -260,7 +260,11 @@ describe.each(cases)("$dialect, plural: $plural, camelCase: $camelCase", (names)
               column.name,
               column.getSQLType().toUpperCase(),
               column.notNull && "NOT NULL",
-              column.primary && "PRIMARY KEY",
+              (column.primary ||
+                primaryKeys.some(({ columns }) =>
+                  columns.some(({ name }) => name === column.name)
+                )) &&
+                "PRIMARY KEY",
               column.isUnique && "UNIQUE",
               foreignKey && `REFERENCES ON DELETE ${foreignKey.onDelete?.toUpperCase()}`,
               column.default !== undefined && `DEFAULT ${String(column.default)}`
