@@ -12,6 +12,7 @@ import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
   createUserActionCondition,
   createUserVerificationInsertStatement,
@@ -184,10 +185,11 @@ export async function completePasskeyOnlyUpdate(
   passkeyOnly: boolean
 ): Promise<void> {
   const value = passkeyOnly ? 1 : 0
+  const updatedAt = createUserUpdatedAtAssignment(new Date())
 
   const results = await server.database.transaction([
     {
-      statement: `UPDATE user SET passkey_only = ?, updated_at = ? WHERE id = ? AND passkey_only <> ?
+      statement: `UPDATE user SET passkey_only = ?, ${updatedAt.assignment} WHERE id = ? AND passkey_only <> ?
 AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = ? AND identity_verified = 1)${
         passkeyOnly
           ? `
@@ -198,7 +200,7 @@ AND EXISTS (SELECT 1 FROM recovery_code WHERE user_id = ?)`
 RETURNING id`,
       params: [
         value,
-        toUnixSeconds(new Date()),
+        ...updatedAt.params,
         userId,
         value,
         passkeyOnlyUpdateSessionId,

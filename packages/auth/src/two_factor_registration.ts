@@ -23,6 +23,7 @@ import {
   createTwoFactorInsertStatements
 } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
+import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
   createCodeInsertStatement,
   createCodeQuery,
@@ -333,6 +334,8 @@ AND EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NOT NULL${conta
   const encryptedTOTPKey =
     totpCredential === null ? null : await encryptTOTPKey(server, userId, totpCredential.totpKey)
 
+  const updatedAt = createUserUpdatedAtAssignment(new Date())
+
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
     ...createTwoFactorInsertStatements(
@@ -348,8 +351,8 @@ AND EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NOT NULL${conta
     ...(newRecoveryCodes?.statements ?? []),
     // Another method may have turned it on already. Then nothing in this row changes.
     {
-      statement: `UPDATE user SET two_factor_enabled = 1, updated_at = ? WHERE id = ? AND two_factor_enabled = 0 AND ${condition}`,
-      params: [toUnixSeconds(new Date()), userId, ...conditionParams]
+      statement: `UPDATE user SET two_factor_enabled = 1, ${updatedAt.assignment} WHERE id = ? AND two_factor_enabled = 0 AND ${condition}`,
+      params: [...updatedAt.params, userId, ...conditionParams]
     },
     createTwoFactorChangeDeletionStatement(userId, condition, conditionParams)
   ])

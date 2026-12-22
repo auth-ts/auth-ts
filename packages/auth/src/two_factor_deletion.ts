@@ -19,6 +19,7 @@ import {
   createTwoFactorRecoveryCodesDeletionStatements
 } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
+import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
   createUserVerificationInsertStatement,
   createVerificationDeletionStatement,
@@ -214,11 +215,13 @@ AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'two_factor_del
   const lastMethodCondition = `NOT EXISTS (SELECT 1 FROM two_factor WHERE user_id = ? AND method <> ?) AND ${condition}`
   const lastMethodParams = [userId, twoFactorMethod, ...params]
 
+  const updatedAt = createUserUpdatedAtAssignment(new Date())
+
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
     {
-      statement: `UPDATE user SET two_factor_enabled = 0, updated_at = ? WHERE id = ? AND two_factor_enabled = 1 AND ${lastMethodCondition} RETURNING id`,
-      params: [toUnixSeconds(new Date()), userId, ...lastMethodParams]
+      statement: `UPDATE user SET two_factor_enabled = 0, ${updatedAt.assignment} WHERE id = ? AND two_factor_enabled = 1 AND ${lastMethodCondition} RETURNING id`,
+      params: [...updatedAt.params, userId, ...lastMethodParams]
     },
     ...createTwoFactorRecoveryCodesDeletionStatements(
       server,
