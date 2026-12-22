@@ -15,6 +15,7 @@ export const user = pgTable("user", {
   image: text("image"),
   passwordHash: bytea("password_hash"),
   passwordSalt: bytea("password_salt"),
+  passkeyOnly: integer("passkey_only").notNull().default(0),
   createdAt: bigint("created_at", { mode: "number" }).notNull()
 })
 
@@ -149,6 +150,7 @@ export const emailAddressUpdateSession = pgTable(
       .references(() => authSession.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     identityVerified: integer("identity_verified").notNull().default(0),
+    removal: integer("removal").notNull().default(0),
     newEmailAddress: text("new_email_address"),
     newEmailAddressVerificationCode: text("new_email_address_verification_code"),
     createdAt: bigint("created_at", { mode: "number" }).notNull()
@@ -165,6 +167,7 @@ export const phoneNumberUpdateSession = pgTable(
       .references(() => authSession.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     identityVerified: integer("identity_verified").notNull().default(0),
+    removal: integer("removal").notNull().default(0),
     newPhoneNumber: text("new_phone_number"),
     newPhoneNumberVerificationCode: text("new_phone_number_verification_code"),
     newPhoneNumberVerificationCodeCreatedAt: bigint(
@@ -174,6 +177,21 @@ export const phoneNumberUpdateSession = pgTable(
     createdAt: bigint("created_at", { mode: "number" }).notNull()
   },
   (table) => [index("phone_number_update_session_auth_session_id_index").on(table.authSessionId)]
+)
+
+export const usernameUpdateSession = pgTable(
+  "username_update_session",
+  {
+    id: text("id").notNull().primaryKey(),
+    authSessionId: text("auth_session_id")
+      .notNull()
+      .references(() => authSession.id, { onDelete: "cascade" }),
+    secretHash: bytea("secret_hash").notNull(),
+    identityVerified: integer("identity_verified").notNull().default(0),
+    removal: integer("removal").notNull().default(0),
+    createdAt: bigint("created_at", { mode: "number" }).notNull()
+  },
+  (table) => [index("username_update_session_auth_session_id_index").on(table.authSessionId)]
 )
 
 export const passkeyRegistrationSession = pgTable(
@@ -208,6 +226,68 @@ export const passkeyDeletionSession = pgTable(
     createdAt: bigint("created_at", { mode: "number" }).notNull()
   },
   (table) => [index("passkey_deletion_session_auth_session_id_index").on(table.authSessionId)]
+)
+
+export const passkeyOnlyUpdateSession = pgTable(
+  "passkey_only_update_session",
+  {
+    id: text("id").notNull().primaryKey(),
+    authSessionId: text("auth_session_id")
+      .notNull()
+      .references(() => authSession.id, { onDelete: "cascade" }),
+    secretHash: bytea("secret_hash").notNull(),
+    passkeyOnly: integer("passkey_only").notNull(),
+    identityVerified: integer("identity_verified").notNull().default(0),
+    createdAt: bigint("created_at", { mode: "number" }).notNull()
+  },
+  (table) => [index("passkey_only_update_session_auth_session_id_index").on(table.authSessionId)]
+)
+
+export const recoveryCode = pgTable(
+  "recovery_code",
+  {
+    id: text("id").notNull().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    codeHash: bytea("code_hash").notNull().unique(),
+    createdAt: bigint("created_at", { mode: "number" }).notNull()
+  },
+  (table) => [index("recovery_code_user_id_index").on(table.userId)]
+)
+
+export const recoveryCodeGenerationSession = pgTable(
+  "recovery_code_generation_session",
+  {
+    id: text("id").notNull().primaryKey(),
+    authSessionId: text("auth_session_id")
+      .notNull()
+      .references(() => authSession.id, { onDelete: "cascade" }),
+    secretHash: bytea("secret_hash").notNull(),
+    identityVerified: integer("identity_verified").notNull().default(0),
+    createdAt: bigint("created_at", { mode: "number" }).notNull()
+  },
+  (table) => [
+    index("recovery_code_generation_session_auth_session_id_index").on(table.authSessionId)
+  ]
+)
+
+export const accountRecoverySession = pgTable(
+  "account_recovery_session",
+  {
+    id: text("id").notNull().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    secretHash: bytea("secret_hash").notNull(),
+    passkeyVerificationChallenge: bytea("passkey_verification_challenge").notNull(),
+    passkeyWebauthnCredentialId: bytea("passkey_webauthn_credential_id"),
+    passkeyCosePublicKey: bytea("passkey_cose_public_key"),
+    passkeyWebauthnAuthenticatorId: bytea("passkey_webauthn_authenticator_id"),
+    passkeyVerified: integer("passkey_verified").notNull().default(0),
+    createdAt: bigint("created_at", { mode: "number" }).notNull()
+  },
+  (table) => [index("account_recovery_session_user_id_index").on(table.userId)]
 )
 
 export const authSessionDeletionSession = pgTable(
@@ -256,6 +336,8 @@ export const passwordUpdateSession = pgTable(
       .references(() => authSession.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
     identityVerified: integer("identity_verified").notNull().default(0),
+    initialPassword: integer("initial_password").notNull().default(0),
+    removal: integer("removal").notNull().default(0),
     createdAt: bigint("created_at", { mode: "number" }).notNull()
   },
   (table) => [index("password_update_session_auth_session_id_index").on(table.authSessionId)]

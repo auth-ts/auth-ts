@@ -2,15 +2,20 @@ import { createAuth } from "@auth-ts/auth"
 import { setCookie } from "@tanstack/react-start/server"
 import { db } from "./database"
 import {
+  sendAccountRecoveredNotificationEmail,
+  sendEmailAddressRemovedNotificationEmail,
   sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail,
   sendEmailAddressUpdatedNotificationEmail,
   sendIdentityVerificationEmailCode,
   sendOAuthAccountConnectedNotificationEmail,
   sendOAuthAccountDisconnectedNotificationEmail,
   sendPasskeyDeletedNotificationEmail,
+  sendPasskeyOnlyUpdatedNotificationEmail,
   sendPasskeyRegisteredNotificationEmail,
+  sendPasswordRemovedEmail,
   sendPasswordResetEmailCodeEmail,
   sendPasswordUpdatedEmail,
+  sendRecoveryCodesGeneratedNotificationEmail,
   sendSignedInNotificationEmail,
   sendSigninEmailCode,
   sendSignupEmailAddressVerificationCodeEmail
@@ -31,6 +36,8 @@ export const auth = createAuth({
     sendIdentityVerificationEmailCode,
     sendSignedInNotificationEmail,
     sendEmailAddressUpdatedNotificationEmail,
+    sendEmailAddressRemovedNotificationEmail,
+    sendRecoveryCodesGeneratedNotificationEmail,
     sendOAuthAccountConnectedNotificationEmail,
     sendOAuthAccountDisconnectedNotificationEmail
   },
@@ -43,11 +50,14 @@ export const auth = createAuth({
   password: {
     sendPasswordResetEmailCodeEmail,
     sendPasswordResetPhoneCode,
-    sendPasswordUpdatedEmail
+    sendPasswordUpdatedEmail,
+    sendPasswordRemovedEmail
   },
   passkey: {
     sendPasskeyRegisteredNotificationEmail,
-    sendPasskeyDeletedNotificationEmail
+    sendPasskeyDeletedNotificationEmail,
+    sendPasskeyOnlyUpdatedNotificationEmail,
+    sendAccountRecoveredNotificationEmail
   },
   signinCode: {
     sendSigninEmailCode,

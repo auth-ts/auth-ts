@@ -11,6 +11,7 @@ export const users = sqliteTable("users", {
   image: text("image"),
   passwordHash: blob("passwordHash", { mode: "buffer" }),
   passwordSalt: blob("passwordSalt", { mode: "buffer" }),
+  passkeyOnly: integer("passkeyOnly").notNull().default(0),
   createdAt: integer("createdAt").notNull()
 })
 
@@ -145,6 +146,7 @@ export const emailAddressUpdateSessions = sqliteTable(
       .references(() => authSessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     identityVerified: integer("identityVerified").notNull().default(0),
+    removal: integer("removal").notNull().default(0),
     newEmailAddress: text("newEmailAddress"),
     newEmailAddressVerificationCode: text("newEmailAddressVerificationCode"),
     createdAt: integer("createdAt").notNull()
@@ -161,12 +163,28 @@ export const phoneNumberUpdateSessions = sqliteTable(
       .references(() => authSessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     identityVerified: integer("identityVerified").notNull().default(0),
+    removal: integer("removal").notNull().default(0),
     newPhoneNumber: text("newPhoneNumber"),
     newPhoneNumberVerificationCode: text("newPhoneNumberVerificationCode"),
     newPhoneNumberVerificationCodeCreatedAt: integer("newPhoneNumberVerificationCodeCreatedAt"),
     createdAt: integer("createdAt").notNull()
   },
   (table) => [index("phoneNumberUpdateSessionsAuthSessionIdIndex").on(table.authSessionId)]
+)
+
+export const usernameUpdateSessions = sqliteTable(
+  "usernameUpdateSessions",
+  {
+    id: text("id").notNull().primaryKey(),
+    authSessionId: text("authSessionId")
+      .notNull()
+      .references(() => authSessions.id, { onDelete: "cascade" }),
+    secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
+    identityVerified: integer("identityVerified").notNull().default(0),
+    removal: integer("removal").notNull().default(0),
+    createdAt: integer("createdAt").notNull()
+  },
+  (table) => [index("usernameUpdateSessionsAuthSessionIdIndex").on(table.authSessionId)]
 )
 
 export const passkeyRegistrationSessions = sqliteTable(
@@ -201,6 +219,68 @@ export const passkeyDeletionSessions = sqliteTable(
     createdAt: integer("createdAt").notNull()
   },
   (table) => [index("passkeyDeletionSessionsAuthSessionIdIndex").on(table.authSessionId)]
+)
+
+export const passkeyOnlyUpdateSessions = sqliteTable(
+  "passkeyOnlyUpdateSessions",
+  {
+    id: text("id").notNull().primaryKey(),
+    authSessionId: text("authSessionId")
+      .notNull()
+      .references(() => authSessions.id, { onDelete: "cascade" }),
+    secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
+    passkeyOnly: integer("passkeyOnly").notNull(),
+    identityVerified: integer("identityVerified").notNull().default(0),
+    createdAt: integer("createdAt").notNull()
+  },
+  (table) => [index("passkeyOnlyUpdateSessionsAuthSessionIdIndex").on(table.authSessionId)]
+)
+
+export const recoveryCodes = sqliteTable(
+  "recoveryCodes",
+  {
+    id: text("id").notNull().primaryKey(),
+    userId: text("userId")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    codeHash: blob("codeHash", { mode: "buffer" }).notNull().unique(),
+    createdAt: integer("createdAt").notNull()
+  },
+  (table) => [index("recoveryCodesUserIdIndex").on(table.userId)]
+)
+
+export const recoveryCodeGenerationSessions = sqliteTable(
+  "recoveryCodeGenerationSessions",
+  {
+    id: text("id").notNull().primaryKey(),
+    authSessionId: text("authSessionId")
+      .notNull()
+      .references(() => authSessions.id, { onDelete: "cascade" }),
+    secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
+    identityVerified: integer("identityVerified").notNull().default(0),
+    createdAt: integer("createdAt").notNull()
+  },
+  (table) => [index("recoveryCodeGenerationSessionsAuthSessionIdIndex").on(table.authSessionId)]
+)
+
+export const accountRecoverySessions = sqliteTable(
+  "accountRecoverySessions",
+  {
+    id: text("id").notNull().primaryKey(),
+    userId: text("userId")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
+    passkeyVerificationChallenge: blob("passkeyVerificationChallenge", {
+      mode: "buffer"
+    }).notNull(),
+    passkeyWebauthnCredentialId: blob("passkeyWebauthnCredentialId", { mode: "buffer" }),
+    passkeyCosePublicKey: blob("passkeyCosePublicKey", { mode: "buffer" }),
+    passkeyWebauthnAuthenticatorId: blob("passkeyWebauthnAuthenticatorId", { mode: "buffer" }),
+    passkeyVerified: integer("passkeyVerified").notNull().default(0),
+    createdAt: integer("createdAt").notNull()
+  },
+  (table) => [index("accountRecoverySessionsUserIdIndex").on(table.userId)]
 )
 
 export const authSessionDeletionSessions = sqliteTable(
@@ -247,6 +327,8 @@ export const passwordUpdateSessions = sqliteTable(
       .references(() => authSessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
     identityVerified: integer("identityVerified").notNull().default(0),
+    initialPassword: integer("initialPassword").notNull().default(0),
+    removal: integer("removal").notNull().default(0),
     createdAt: integer("createdAt").notNull()
   },
   (table) => [index("passwordUpdateSessionsAuthSessionIdIndex").on(table.authSessionId)]

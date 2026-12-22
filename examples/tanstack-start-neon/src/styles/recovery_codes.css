@@ -1,0 +1,39 @@
+#recovery-codes-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17.5rem, 1fr));
+  gap: 0.5rem 1.5rem;
+  margin: 1.5rem 0 1rem;
+  padding: 1rem;
+  border: 1px solid var(--input-border-color);
+  border-radius: 5px;
+}
+
+#recovery-codes-list > li {
+  font-family: ui-monospace, monospace;
+  font-size: 0.85rem;
+}
+
+#recovery-codes-controls {
+  display: flex;
+  gap: 1rem;
+}
+
+#recovery-codes-saved {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 1.5rem 0;
+}
+
+#recovery-codes-saved input {
+  appearance: auto;
+  accent-color: var(--button-color);
+}
+
+#confirm-button {
+  margin-top: 1rem;
+}
+
+#cancel-button {
+  margin-top: 1.5rem;
+}

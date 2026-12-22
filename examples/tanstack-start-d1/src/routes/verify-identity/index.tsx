@@ -39,18 +39,21 @@ const loadPage = createServerFn().handler(async () => {
   const user = await auth.getUser(authSession.userId)
   const passkeyCount = await auth.getUserPasskeyCount(authSession.userId)
   const oauthAccounts = await auth.getUserOAuthAccounts(authSession.userId)
+  const { verifyingAction } = identityVerificationSession
+  const passkeyRequired = user.passkeyOnly || verifyingAction === "passkey_only_update"
 
   return {
     identityVerificationPasskeyVerificationChallenge: encodeBase64(
       identityVerificationSession.passkeyVerificationChallenge
     ),
-    verifyingAction: identityVerificationSession.verifyingAction,
+    verifyingAction,
     hasPasskeys: passkeyCount > 0,
-    userPasswordSet: user.passwordHash !== null,
-    userEmailAddressSet: canSendCodes && user.emailAddress !== null,
-    userPhoneNumberSet: canSendCodes && user.phoneNumber !== null,
-    oauthProviders: getEnabledOAuthProviders().filter((provider) =>
-      oauthAccounts.some((oauthAccount) => oauthAccount.provider === provider)
+    userPasswordSet: !passkeyRequired && user.passwordHash !== null,
+    userEmailAddressSet: !passkeyRequired && canSendCodes && user.emailAddress !== null,
+    userPhoneNumberSet: !passkeyRequired && canSendCodes && user.phoneNumber !== null,
+    oauthProviders: getEnabledOAuthProviders().filter(
+      (provider) =>
+        !passkeyRequired && oauthAccounts.some((oauthAccount) => oauthAccount.provider === provider)
     )
   }
 })

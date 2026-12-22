@@ -28,6 +28,10 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/verify-identity")
   }
 
+  if (emailAddressUpdateSession.removal) {
+    redirectTo("/update-email-address/confirm-removal")
+  }
+
   if (emailAddressUpdateSession.newEmailAddress !== null) {
     redirectTo("/update-email-address/verify-new-email-address")
   }

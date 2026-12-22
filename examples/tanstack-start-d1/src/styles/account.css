@@ -24,7 +24,9 @@ h2 {
 
 #passkeys-description,
 #oauth-accounts-description,
-#auth-sessions-description {
+#auth-sessions-description,
+#recovery-codes-description,
+#passkey-only-description {
   margin-bottom: 1rem;
 }
 
@@ -85,6 +87,7 @@ h2 {
   margin-top: 0.25rem;
 }
 
+.controls,
 #sign-out-controls,
 #connect-account-controls {
   display: flex;

@@ -24,8 +24,18 @@ const loadPage = createServerFn().handler(async () => {
   }
 
   if (!passwordUpdateSession.identityVerified) {
-    redirectTo("/update-password/verify-password")
+    redirectTo(
+      passwordUpdateSession.initialPassword || passwordUpdateSession.removal
+        ? "/verify-identity"
+        : "/update-password/verify-password"
+    )
   }
+
+  if (passwordUpdateSession.removal) {
+    redirectTo("/update-password/confirm-removal")
+  }
+
+  return { initialPassword: passwordUpdateSession.initialPassword }
 })
 
 export const Route = createFileRoute("/update-password/set-new-password")({
@@ -38,6 +48,7 @@ export const Route = createFileRoute("/update-password/set-new-password")({
 })
 
 function UpdatePasswordSetNewPasswordPage() {
+  const { initialPassword } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -99,13 +110,15 @@ function UpdatePasswordSetNewPasswordPage() {
 
   return (
     <>
-      <h1>Set your new password</h1>
+      <h1>{initialPassword ? "Set your password" : "Set your new password"}</h1>
       <p>
         Use a strong password between 10 and 100 characters long. It must only include standard
         characters and cannot begin or end with a space.
       </p>
       <form id="set-new-password-form" onSubmit={handleSubmit}>
-        <label htmlFor="set-new-password-form-password-input">New password</label>
+        <label htmlFor="set-new-password-form-password-input">
+          {initialPassword ? "Password" : "New password"}
+        </label>
         <input
           id="set-new-password-form-password-input"
           name="new_password"
@@ -115,7 +128,7 @@ function UpdatePasswordSetNewPasswordPage() {
           minLength={10}
         />
         <button id="set-new-password-form-submit-button" disabled={pending !== null}>
-          Update password
+          {initialPassword ? "Set password" : "Update password"}
         </button>
       </form>
       <button

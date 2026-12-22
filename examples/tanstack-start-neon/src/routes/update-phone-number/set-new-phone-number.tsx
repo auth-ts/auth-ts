@@ -29,6 +29,10 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/verify-identity")
   }
 
+  if (phoneNumberUpdateSession.removal) {
+    redirectTo("/update-phone-number/confirm-removal")
+  }
+
   if (phoneNumberUpdateSession.newPhoneNumber !== null) {
     redirectTo("/update-phone-number/verify-new-phone-number")
   }

@@ -1,11 +1,14 @@
 const messages: Record<string, string> = {
   access_denied: "Request cancelled. Please try again.",
+  account_recovery_not_available:
+    "Recovery codes only work for accounts that only allow passkeys. Please sign in another way.",
   auth_session_not_found: "This device is already signed out.",
   email_address_already_used: "This email address is already linked to an existing account.",
   email_address_not_set: "Your account has no email address.",
   incorrect_email_code: "Incorrect email code.",
   incorrect_password: "Incorrect password.",
   incorrect_phone_code: "Incorrect or expired text message code.",
+  incorrect_recovery_code: "Incorrect recovery code.",
   incorrect_verification_code: "Incorrect verification code.",
   invalid_email_address: "Please enter a valid email address.",
   invalid_or_unsupported_public_key: "This device is not supported.",
@@ -21,13 +24,18 @@ const messages: Record<string, string> = {
   oauth_account_not_found: "This account is not connected.",
   passkey_limit_reached: "Passkey limit reached.",
   passkey_not_found: "This passkey is not registered.",
+  passkey_required: "This account only allows passkeys. Please use one of your passkeys.",
   passkey_signin_attempt_not_found: "Please try again.",
+  password_not_set: "Your account has no password.",
   phone_number_already_used: "This phone number is already linked to an existing account.",
   phone_number_not_set: "Your account has no phone number.",
   rate_limited: "Too many attempts. Please try again later.",
+  recovery_codes_not_set: "Please generate recovery codes first.",
   session_mismatch: "Your session has expired.",
   user_not_found: "No account found with this email address, phone number or username.",
   username_already_used: "This username is already taken.",
+  username_already_set: "Your account already has a username.",
+  username_not_set: "Your account has no username.",
   weak_password: "This password is too weak. Please choose a stronger password."
 }
 
