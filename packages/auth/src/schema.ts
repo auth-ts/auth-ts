@@ -13,7 +13,6 @@ interface Column {
   type: "TEXT" | "BLOB" | "INTEGER" | "TIME"
   notNull?: boolean
   primaryKey?: boolean
-  unique?: boolean
   references?: string
   default?: number
   isNeeded?: (options: SchemaOptions) => boolean
@@ -23,6 +22,9 @@ interface Table {
   name: string
   isNeeded?: (options: SchemaOptions) => boolean
   columns: Column[]
+  // A unique column gets a unique index. SQLite can't add or drop a column that is unique by itself,
+  // so drizzle-kit would make a new table and drop the old one. That deletes every row that refers to
+  // it, such as the sessions and passkeys of every user.
   indexes?: { name: string; columns: string[]; unique?: boolean; whereNotNull?: string }[]
 }
 
@@ -78,8 +80,6 @@ const tables: Table[] = [
       { name: "created_at", type: "TIME", notNull: true },
       { name: "updated_at", type: "TIME", notNull: true }
     ],
-    // SQLite can't add or drop a unique column, so drizzle-kit would make a new table and drop this
-    // one. That deletes every row that refers to a user, such as their sessions and passkeys.
     indexes: [
       { name: "user_email_address_index", columns: ["email_address"], unique: true },
       { name: "user_phone_number_index", columns: ["phone_number"], unique: true },
@@ -153,13 +153,20 @@ const tables: Table[] = [
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "user_id", type: "TEXT", notNull: true, references: "user" },
-      { name: "webauthn_credential_id", type: "BLOB", notNull: true, unique: true },
+      { name: "webauthn_credential_id", type: "BLOB", notNull: true },
       { name: "webauthn_authenticator_id", type: "BLOB", notNull: true },
       { name: "cose_public_key", type: "BLOB", notNull: true },
       { name: "name", type: "TEXT", notNull: true },
       { name: "created_at", type: "TIME", notNull: true }
     ],
-    indexes: [{ name: "passkey_user_id_index", columns: ["user_id"] }]
+    indexes: [
+      { name: "passkey_user_id_index", columns: ["user_id"] },
+      {
+        name: "passkey_webauthn_credential_id_index",
+        columns: ["webauthn_credential_id"],
+        unique: true
+      }
+    ]
   },
   {
     name: "oauth_account",
@@ -190,11 +197,12 @@ const tables: Table[] = [
     isNeeded: ({ twoFactorTOTP }) => twoFactorTOTP,
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
-      { name: "user_id", type: "TEXT", notNull: true, unique: true, references: "user" },
+      { name: "user_id", type: "TEXT", notNull: true, references: "user" },
       { name: "key", type: "BLOB", notNull: true },
       { name: "last_used_time_step", type: "INTEGER", notNull: true },
       { name: "created_at", type: "TIME", notNull: true }
-    ]
+    ],
+    indexes: [{ name: "totp_credential_user_id_index", columns: ["user_id"], unique: true }]
   },
   {
     name: "recovery_code",
@@ -202,10 +210,13 @@ const tables: Table[] = [
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "user_id", type: "TEXT", notNull: true, references: "user" },
-      { name: "code_hash", type: "BLOB", notNull: true, unique: true },
+      { name: "code_hash", type: "BLOB", notNull: true },
       { name: "created_at", type: "TIME", notNull: true }
     ],
-    indexes: [{ name: "recovery_code_user_id_index", columns: ["user_id"] }]
+    indexes: [
+      { name: "recovery_code_user_id_index", columns: ["user_id"] },
+      { name: "recovery_code_code_hash_index", columns: ["code_hash"], unique: true }
+    ]
   },
   {
     name: "rate_limit",
@@ -271,7 +282,6 @@ export function generateSQL(options: SchemaOptions): string {
             `    ${quote(column.name)} ${sqlColumnTypes[dialect][column.type]}`,
             column.notNull && "NOT NULL",
             column.primaryKey && "PRIMARY KEY",
-            column.unique && "UNIQUE",
             column.references && `REFERENCES ${quote(column.references)}(id) ON DELETE CASCADE`,
             column.default !== undefined && `DEFAULT ${column.default}`
           ]
@@ -341,7 +351,6 @@ export function generateDrizzleSchema(options: SchemaOptions): string {
         `  ${toCamelCase(column.name)}: ${drizzle.columns[column.type](column.name)}`,
         column.notNull && ".notNull()",
         column.primaryKey && drizzle.primaryKey === "column" && ".primaryKey()",
-        column.unique && ".unique()",
         column.references &&
           `.references(() => ${toCamelCase(column.references)}.id, { onDelete: "cascade" })`,
         column.default !== undefined && `.default(${column.default})`

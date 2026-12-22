@@ -21,10 +21,10 @@ async function readMigration(dialect: Dialect): Promise<string[]> {
 function createOptions(dialect: Dialect): SchemaOptions {
   return {
     dialect,
-    authMethods: { password: true, passkey: false, signinCode: false, oauth: false },
+    authMethods: { password: true, passkey: true, signinCode: false, oauth: false },
     passkeyOnly: false,
-    twoFactor: false,
-    twoFactorTOTP: false,
+    twoFactor: true,
+    twoFactorTOTP: true,
     emailAddress: true,
     phoneNumber: true,
     username: true,
@@ -34,19 +34,35 @@ function createOptions(dialect: Dialect): SchemaOptions {
 }
 
 function generateOldSQL(dialect: Dialect): string {
-  const sql = generateSQL(createOptions(dialect))
+  const statements = generateSQL(createOptions(dialect)).split(";")
 
-  const [user, ...rest] = sql.split(";")
+  // These columns were unique by themselves, without an index of their own.
+  const uniqueColumns = statements.flatMap((statement) => {
+    const [, table, column] = /UNIQUE INDEX \S+ ON (\S+)\((\S+)\)/.exec(statement) ?? []
+    return table === undefined ? [] : [{ table, column: column! }]
+  })
 
-  const oldUser = user!
-    .replace("picture", "image")
-    .replace(/,\n *"?updated_at"? .*/, "")
-    .replace(/(email_address"?|phone_number"?| "?username"?) TEXT/g, "$1 TEXT UNIQUE")
+  expect(uniqueColumns).toHaveLength(6)
 
+  const [user, ...rest] = statements
+    .filter((statement) => !statement.includes("UNIQUE INDEX"))
+    .map((statement) =>
+      uniqueColumns
+        .filter(({ table }) => statement.includes(`CREATE TABLE ${table} (`))
+        .reduce(
+          (sql, { column }) =>
+            sql.replace(new RegExp(`(    ${column} \\w+( NOT NULL)?)`), "$1 UNIQUE"),
+          statement
+        )
+    )
+
+  const oldUser = user!.replace("picture", "image").replace(/,\n *"?updated_at"? .*/, "")
   expect(oldUser).toMatch(/image/)
   expect(oldUser).not.toMatch(/picture|updated_at/)
-  expect(oldUser.match(/UNIQUE/g)).toHaveLength(3)
-  return [oldUser, ...rest.filter((statement) => !/INDEX "?user_/.test(statement))].join(";")
+
+  const sql = [oldUser, ...rest].join(";")
+  expect(sql.match(/UNIQUE/g)).toHaveLength(6)
+  return sql
 }
 
 const rows = `INSERT INTO "user" (id, name, image, created_at) VALUES ('a', 'Ada', '/a.png', 100), ('b', NULL, NULL, 200);
@@ -72,7 +88,7 @@ test("the guide keeps pictures, dates and sessions on SQLite", async () => {
   expect(database.prepare('SELECT id FROM "session"').all()).toHaveLength(1)
 
   // A new table has these indexes too.
-  const indexes = "SELECT name FROM sqlite_master WHERE name LIKE 'user_%_index' ORDER BY name"
+  const indexes = "SELECT name FROM sqlite_master WHERE name LIKE '%_index' ORDER BY name"
   const newDatabase = new DatabaseSync(":memory:")
   newDatabase.exec(generateSQL(createOptions("sqlite")))
   expect(database.prepare(indexes).all()).toEqual(newDatabase.prepare(indexes).all())

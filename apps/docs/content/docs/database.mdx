@@ -102,6 +102,11 @@ Regenerate the schema and apply the migration before serving the new configurati
 
 If drizzle-kit asks whether a column or table is new or was renamed, choose **create**. It only sees that one is gone and another is there. If you replace `emailAddress` with `phoneNumber`, for example, renaming would turn everyone's email address into their phone number.
 
+To replace one option with another, do it in two rounds. In a single migration, either the old version or the new one is missing a column:
+
+1. **Add the new option.** Apply the migration, then deploy.
+2. **Remove the old option** once everyone has moved. Deploy, then apply the migration.
+
 This is what each option adds:
 
 | Option                                            | Tables            | Columns                                             |
@@ -136,7 +141,7 @@ Removing an option for good also deletes what your users saved with it, and they
 | [`allowPasskeyOnly`](#stop-allowing-passkey-only-accounts) | `user.passkey_only`, `recovery_code`                         | `enabled: false` in `passkey`    |
 | [`twoFactor`](#stop-using-two-step-verification)           | `user.two_factor_method`, `totp_credential`, `recovery_code` | `enabled: false`                 |
 
-Check that everyone has another way to sign in first. `--sql` never replaces a file, so it doesn't check this.
+Check that everyone has another way to sign in first, and that nobody still gets their [second step](#stop-using-two-step-verification) by the email address or phone number you're removing. `--sql` never replaces a file, so it doesn't check this.
 
 ## Stop allowing passkey-only accounts
 
@@ -174,8 +179,14 @@ To pause passkeys, set `enabled: false` in `passkey` and keep the table. To remo
 Removing the last of these deletes the email address of every user, and you can't get them back from the database. Anyone who only signs in by email is locked out.
 
 1. **Check that everyone has another way to sign in,** and export the addresses if you need them.
-2. **Remove `emailAddress` and `oauth` from `createAuth` and deploy.**
-3. **Delete the column** with `--allow-removal` as above. Without it, `generate` refuses to drop `email_address` from your Drizzle schema.
+2. **Check that nobody gets their second step by email,** if you use two-step verification. They could only get in with a recovery code:
+
+   ```sql
+   SELECT id FROM "user" WHERE two_factor_method = 'email_code'
+   ```
+
+3. **Remove `emailAddress` and `oauth` from `createAuth` and deploy.**
+4. **Delete the column** with `--allow-removal` as above. Without it, `generate` refuses to drop `email_address` from your Drizzle schema.
 
 If you add one of them again later, the column comes back empty.
 
@@ -202,17 +213,17 @@ To pause it, set `enabled: false` in `twoFactor`. That stops new setups, and peo
 
 If you skip a step, every action returns `unexpected_error` while someone still has two-step verification, and the log says why. Without `--allow-removal`, `generate` refuses to drop `two_factor_method` and `totp_credential`. Neither can help if you write migrations by hand and drop the column first. Then nothing knows who had it, and their password is enough.
 
-Removing only `totp` works the same way with `WHERE two_factor_method = 'totp'`. Until those people choose another method, they need a recovery code.
+Removing only one method works the same way, with its name in the query: `WHERE two_factor_method = 'totp'` for authenticator apps, `'email_code'` for email and `'phone_code'` for text messages. Removing `emailAddress` or `phoneNumber` removes its method too. Until those people choose another method, they need a recovery code.
 
 ## Move from `image` to `picture`
 
 Tables from before `user.updated_at` also have `user.image`, which is now `user.picture`. New apps can skip this. To keep the pictures and give everyone an `updated_at`:
 
 1. **Back up your database.** Try the migration on a copy first.
-2. **Generate the schema and the migration** as above. drizzle-kit asks whether `picture` is new or was renamed. Choose **rename** from `image`. As a new column, it would be empty and `image` would be deleted. `updated_at` is a new column.
+2. **Generate the schema and the migration** as above. Don't use `drizzle-kit push` for this, because it can **delete your users**. drizzle-kit asks whether `picture` is new or was renamed. Choose **rename** from `image`. As a new column, it would be empty and `image` would be deleted. `updated_at` is a new column.
 3. **Change the new `migration.sql`.** drizzle-kit adds `updated_at` as `NOT NULL` without a value, and the database refuses that once you have users. Everyone starts with the time their account was created.
 
-   On SQLite and D1, replace the whole file with this. drizzle-kit 1.0 wants to create the `user` table again, and dropping the old one **deletes every session, passkey and connected account**. Leave out the indexes for columns you don't have. On Drizzle 0.45, keep the `DROP INDEX` lines it wrote, at the top.
+   On SQLite and D1, replace the whole file with this. drizzle-kit 1.0 wants to create the `user` table again, and dropping the old one **deletes every session, passkey and connected account**. Leave out the indexes for tables and columns you don't have. On Drizzle 0.45, keep the `DROP INDEX` lines it wrote, at the top.
 
    ```sql
    ALTER TABLE "user" RENAME COLUMN image TO picture;--> statement-breakpoint
@@ -220,7 +231,10 @@ Tables from before `user.updated_at` also have `user.image`, which is now `user.
    UPDATE "user" SET updated_at = created_at;--> statement-breakpoint
    CREATE UNIQUE INDEX user_email_address_index ON "user" (email_address);--> statement-breakpoint
    CREATE UNIQUE INDEX user_phone_number_index ON "user" (phone_number);--> statement-breakpoint
-   CREATE UNIQUE INDEX user_username_index ON "user" (username);
+   CREATE UNIQUE INDEX user_username_index ON "user" (username);--> statement-breakpoint
+   CREATE UNIQUE INDEX passkey_webauthn_credential_id_index ON passkey (webauthn_credential_id);--> statement-breakpoint
+   CREATE UNIQUE INDEX totp_credential_user_id_index ON totp_credential (user_id);--> statement-breakpoint
+   CREATE UNIQUE INDEX recovery_code_code_hash_index ON recovery_code (code_hash);
    ```
 
    On Postgres, only replace the lines for `picture` and `updated_at`, and keep the rest:
@@ -237,7 +251,13 @@ Tables from before `user.updated_at` also have `user.image`, which is now `user.
 4. **Apply the migration and deploy right after it.** The old version reads `image` and the new one reads `picture`, so auth.ts returns `unexpected_error` in between.
 5. **Update your own code.** `getUser` in your providers returns `picture` instead of `image`, and so do `auth.getUser` and `auth.getDeviceAuthSessions`.
 
-This is only needed once. The later migrations of these tables need no changes, with one exception: on SQLite tables from Drizzle 1.0, `email_address`, `phone_number` and `username` stay unique columns, and SQLite refuses to drop those. If you remove one of these options later, take the `DROP COLUMN` for it out of the migration and leave the column in the table.
+This is only needed once, and later migrations need no changes on Postgres or on SQLite tables from Drizzle 0.45.
+
+On SQLite and D1 tables from Drizzle 1.0 or `--sql`, `email_address`, `phone_number` and `username` stay unique columns, and SQLite refuses to drop those:
+
+- **If you remove one of these options later,** take the `DROP COLUMN` for that column out of the migration. It stays in the table with everything in it.
+- **If you add the option back after that,** take the `ADD` for that column out too. The old values are there again.
+- **Keep using migrations.** `drizzle-kit push` would create the `user` table again.
 
 SQLite can only add a `NOT NULL` column with a default, so `0` stays as the default of `updated_at` there. auth.ts never uses it.
 

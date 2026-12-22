@@ -281,7 +281,8 @@ test("a user and a session can get new columns without losing anything", () => {
       .filter((line) => line.includes("NOT NULL") && !line.includes("DEFAULT"))
       .map((line) => line.split(" ")[0])
 
-  for (const table of ["user", "session"]) {
+  // drizzle-kit 1.0 can't migrate a unique column that an older version made either.
+  for (const table of getTables(createOptions(undefined, everyFeature))) {
     expect(getDefinitions(table).filter((line) => line.includes("UNIQUE"))).toEqual([])
   }
 
