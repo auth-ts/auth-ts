@@ -8,12 +8,12 @@ import type {
   Emails,
   IdentityVerificationEmailOptions,
   PasskeyOptions,
-  PasswordOptions,
+  PasswordEmailSenders,
   SigninCodeOptions
 } from "./emails"
 import type {
   IdentityVerificationPhoneOptions,
-  PasswordPhoneOptions,
+  PasswordPhoneSenders,
   PhoneMessages,
   PhoneNumberOptions,
   SigninPhoneCodeOptions
@@ -65,15 +65,18 @@ interface BaseAuthOptions {
 
 type AtLeastOne<A, B> = (A & Partial<B>) | (Partial<A> & B)
 
-interface EmailPassword extends PasswordOptions {
+export interface PasswordOptions extends PasswordEmailSenders {
   twoFactor?: TwoFactorEmailOptions
 }
 
-interface PhonePassword extends PasswordPhoneOptions {
+export interface PasswordPhoneOptions extends PasswordPhoneSenders {
   twoFactor?: TwoFactorPhoneOptions
 }
 
-type EmailAndPhonePassword = AtLeastOne<PasswordOptions, PasswordPhoneOptions> & {
+export type PasswordEmailAndPhoneOptions = AtLeastOne<
+  PasswordEmailSenders,
+  PasswordPhoneSenders
+> & {
   twoFactor?: TwoFactorEmailAndPhoneOptions
 }
 
@@ -81,7 +84,7 @@ export type AuthOptions = BaseAuthOptions &
   (
     | {
         emailAddress: EmailAddressOptions & IdentityVerificationEmailOptions
-        password?: EmailPassword
+        password?: PasswordOptions
         passkey?: PasskeyOptions
         signinCode?: SigninCodeOptions
         oauth?: Record<string, OAuthProvider>
@@ -89,7 +92,7 @@ export type AuthOptions = BaseAuthOptions &
       }
     | {
         emailAddress: EmailAddressOptions & Partial<IdentityVerificationEmailOptions>
-        password: EmailPassword
+        password: PasswordOptions
         passkey?: undefined
         signinCode?: undefined
         oauth?: undefined
@@ -97,7 +100,7 @@ export type AuthOptions = BaseAuthOptions &
       }
     | {
         phoneNumber: PhoneNumberOptions & IdentityVerificationPhoneOptions
-        password?: PhonePassword
+        password?: PasswordPhoneOptions
         passkey?: Pick<PasskeyOptions, "enabled" | "allowPasskeyOnly">
         signinCode?: SigninPhoneCodeOptions
         oauth?: Record<string, OAuthProvider>
@@ -105,7 +108,7 @@ export type AuthOptions = BaseAuthOptions &
       }
     | {
         phoneNumber: PhoneNumberOptions & Partial<IdentityVerificationPhoneOptions>
-        password: PhonePassword
+        password: PasswordPhoneOptions
         passkey?: undefined
         signinCode?: undefined
         oauth?: undefined
@@ -114,7 +117,7 @@ export type AuthOptions = BaseAuthOptions &
     | {
         emailAddress: EmailAddressOptions & IdentityVerificationEmailOptions
         phoneNumber: PhoneNumberOptions & IdentityVerificationPhoneOptions
-        password?: EmailAndPhonePassword
+        password?: PasswordEmailAndPhoneOptions
         passkey?: PasskeyOptions
         signinCode?: AtLeastOne<SigninCodeOptions, SigninPhoneCodeOptions>
         oauth?: Record<string, OAuthProvider>
@@ -122,7 +125,7 @@ export type AuthOptions = BaseAuthOptions &
     | {
         emailAddress: EmailAddressOptions & Partial<IdentityVerificationEmailOptions>
         phoneNumber: PhoneNumberOptions & Partial<IdentityVerificationPhoneOptions>
-        password: EmailAndPhonePassword
+        password: PasswordEmailAndPhoneOptions
         passkey?: undefined
         signinCode?: undefined
         oauth?: undefined

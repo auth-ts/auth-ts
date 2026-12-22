@@ -7,7 +7,7 @@ export interface SigninCodeOptions {
   sendSigninEmailCode: (emailAddress: string, emailCode: string) => Promise<void>
 }
 
-export interface PasswordOptions {
+export interface PasswordEmailSenders {
   enabled?: boolean
   sendPasswordResetEmailCodeEmail: (emailAddress: string, emailCode: string) => Promise<void>
   sendPasswordUpdatedEmail?: (emailAddress: string) => Promise<void>
@@ -62,7 +62,7 @@ export interface IdentityVerificationEmailOptions {
 export type Emails = EmailAddressOptions &
   IdentityVerificationEmailOptions &
   SigninCodeOptions &
-  PasswordOptions &
+  PasswordEmailSenders &
   PasskeyOptions
 
 export async function sendSignupEmailAddressVerificationCodeEmail(
