@@ -106,7 +106,8 @@ function RecoveryCodesGeneratePage() {
     <>
       <h1>Generate recovery codes</h1>
       <p>
-        If you lose your passkeys, you can use a recovery code to get back into your account.
+        If you can't complete two-step verification or lose your passkeys, you can use a recovery
+        code to get back into your account.
         {recoveryCodeCount > 0 ? " Your current recovery codes will stop working." : ""}
       </p>
       <div id="controls">

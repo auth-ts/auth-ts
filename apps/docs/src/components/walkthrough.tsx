@@ -84,6 +84,7 @@ const samples: Record<string, string | boolean> = {
   newPhoneNumber: "+14155550124",
   emailCode: "NK4T82VW",
   phoneCode: "426193",
+  totp: "492039",
   verificationCode: "426193",
   password: "••••••••",
   newPassword: "••••••••",
@@ -102,15 +103,17 @@ function Simulation({
   inputs,
   pending,
   phone,
-  remove
+  remove,
+  expected
 }: {
   name: ActionName
   inputs: string[]
   pending: string
   phone: boolean
   remove: boolean
+  expected: string
 }) {
-  const [outcome, select] = useState("")
+  const [outcome, select] = useState(expected)
   const checkingName = name === "check_username_availability"
   const taken = checkingName && outcome === "taken"
   const error = taken ? "" : outcome
@@ -130,6 +133,9 @@ function Simulation({
   const returned: Record<string, unknown> = {
     available: !taken,
     verifiedAction: pending,
+    totpKey: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+    totpKeyURI:
+      "otpauth://totp/Example:ada%40example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example&algorithm=SHA1&digits=6&period=30",
     authorizationURL: "https://provider.example/authorize",
     webauthnCredentialIds: ["example"],
     recoveryCodes: ["K7QWM3XPV9RTB2HNJ6DFY8GC", "…"]
@@ -193,7 +199,7 @@ export function Walkthrough({ id }: { id: FlowKey }) {
       ? "account_deletion"
       : id === "account/application-actions"
         ? "application_action"
-        : path[0].replace("start_", "")
+        : path[0].replace("start_", "").replace("sign_in", "signin")
 
   const jump = (i: number) => {
     go(i)
@@ -260,6 +266,12 @@ export function Walkthrough({ id }: { id: FlowKey }) {
               name={name}
               inputs={args}
               pending={pending}
+              expected={
+                path[step + 1]?.includes("two_factor_verification") &&
+                data.errors.includes("two_factor_required")
+                  ? "two_factor_required"
+                  : ""
+              }
             />
           )}
           <div className="walk-actions">

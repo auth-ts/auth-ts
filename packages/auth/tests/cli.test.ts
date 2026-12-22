@@ -178,6 +178,45 @@ test("only removes passkeys and recovery codes when asked", async () => {
   expect(await read("auth-schema.ts")).not.toMatch(/passkey_only|"recovery_code"/)
 })
 
+test("only removes two-step verification when asked", async () => {
+  const getConfig = (twoFactor: string) =>
+    config.replace(
+      "password: {",
+      `password: {\n    twoFactor: { sendTwoFactorEmailCode: send${twoFactor} },`
+    )
+
+  const withTOTP = getConfig(
+    ', totp: { issuer: "Example", encryptionKey: "a test key with at least 32 characters" }'
+  )
+
+  await write("auth.ts", withTOTP)
+  expect((await run("generate")).code).toBe(0)
+  const schema = await read("auth-schema.ts")
+  expect(schema).toContain('"two_factor_method"')
+  expect(schema).toContain('"totp_credential"')
+
+  await write("auth.ts", getConfig(""))
+  const withoutTOTP = await run("generate")
+  expect(withoutTOTP.code).toBe(1)
+  expect(withoutTOTP.output).toContain("no longer needs totp_credential,")
+  expect(withoutTOTP.output).toContain("add password: { twoFactor: { totp } } back")
+
+  await write("auth.ts", config)
+  const withoutTwoFactor = await run("generate")
+  expect(withoutTwoFactor.code).toBe(1)
+
+  expect(withoutTwoFactor.output).toContain(
+    "no longer needs recovery_code, two_factor_method, totp_credential,"
+  )
+
+  expect(withoutTwoFactor.output).toContain("add password: { twoFactor } back")
+  expect(withoutTwoFactor.output).toContain("could then be opened with only a password")
+  expect(await read("auth-schema.ts")).toBe(schema)
+
+  expect((await run("generate", "--allow-removal")).code).toBe(0)
+  expect(await read("auth-schema.ts")).not.toMatch(/two_factor|totp|recovery/)
+})
+
 test("says what is wrong", async () => {
   expect((await run()).output).toContain("Usage:")
   expect((await run("--help")).code).toBe(0)

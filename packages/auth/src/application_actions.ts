@@ -9,8 +9,8 @@ import { InvalidAuthSessionTokenError, validateAuthSessionToken } from "./auth_s
 import { constantTimeCompare } from "./crypto"
 import { ItemNotFoundError } from "./errors"
 import {
-  identityVerificationSessionVerifyingActionApplicationAction,
-  isIdentityVerificationMethodAllowed
+  getIdentityVerificationMethodErrorCode,
+  identityVerificationSessionVerifyingActionApplicationAction
 } from "./identity_verification"
 import { logActionInternalError } from "./logging"
 import {
@@ -189,14 +189,14 @@ export async function verifyApplicationActionUserPassword(
     return { errorCode: "unexpected_error" }
   }
 
-  if (
-    !isIdentityVerificationMethodAllowed(
-      user,
-      identityVerificationSessionVerifyingActionApplicationAction,
-      "password"
-    )
-  ) {
-    return { errorCode: "passkey_required" }
+  const methodErrorCode = getIdentityVerificationMethodErrorCode(
+    user,
+    identityVerificationSessionVerifyingActionApplicationAction,
+    "password"
+  )
+
+  if (methodErrorCode !== null) {
+    return { errorCode: methodErrorCode }
   }
 
   if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {

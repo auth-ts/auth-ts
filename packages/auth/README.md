@@ -1001,6 +1001,8 @@ The other changes work the same way. Start with the first action, and call the s
 | Disconnect an account                   | `start_oauth_account_disconnection` | `confirm_oauth_account_disconnection`                  |
 | Sign out other devices                  | `start_auth_session_deletion`       | `confirm_auth_session_deletion`                        |
 
+With [two-step verification](#two-step-verification), they use a passkey, or their password and then their second step. The other ways return `two_factor_required`.
+
 Any account they've connected from that provider works. If they pick one that isn't connected, they come back to `errorURL` with `oauth_account_not_connected` and can try again.
 
 Google may not ask for a password if they're already signed in there. So this shows that they can use the account, not that they just typed its password.
@@ -1250,11 +1252,97 @@ await authClient.sendAction("start_account_recovery", { recoveryCode })
 
 This doesn't sign them in yet. They register a new passkey, use it once to check that it works, and name it. That deletes the old passkeys, signs out every device and returns new recovery codes. [The guide](https://authts.dev/docs/account/recover) has every step.
 
-Codes only work for accounts that only allow passkeys. Other people can sign in another way.
+For other accounts, a code only [replaces the second step](#if-they-cant-get-a-code) after a password.
 
 ### Turning passkeys off later
 
 With `passkey: { enabled: false, allowPasskeyOnly: true }`, people who only allow passkeys can't sign in until you turn it back on. Before you remove `allowPasskeyOnly`, follow [these steps](https://authts.dev/docs/database#stop-allowing-passkey-only-accounts). Otherwise the server refuses every action while someone still needs a passkey.
+
+## Two-step verification
+
+This is optional. After their password, people also enter a code from an authenticator app, an email or a text. It only protects passwords: signing in with a passkey, a code or a provider stays as it is.
+
+```ts
+password: {
+  // your other settings
+  twoFactor: {
+    sendTwoFactorEmailCode: async (emailAddress, emailCode) => {
+      // Send the code.
+    },
+    totp: {
+      issuer: "My app",
+      encryptionKey: process.env.TOTP_ENCRYPTION_KEY!
+    }
+  }
+}
+```
+
+Leave out the ones you don't want. `sendTwoFactorPhoneCode` adds texts. `totp` is for authenticator apps, and this makes its key:
+
+```bash
+openssl rand -base64 32
+```
+
+Create the tables again after adding it. If `totp` is your only method, also set `sendIdentityVerificationEmailCode` or `sendIdentityVerificationPhoneCode`.
+
+### Turn it on for an account
+
+[Confirm it's them](#confirm-its-them), starting with `start_two_factor_registration`. Then show a QR code:
+
+```ts
+const result = await authClient.sendAction("issue_two_factor_registration_totp_key")
+
+if (result.ok) {
+  setQRCode(result.values.totpKeyURI)
+  setManualKey(result.values.totpKey)
+}
+```
+
+Check a code from their app:
+
+```ts
+const result = await authClient.sendAction("verify_two_factor_registration_totp", { totp })
+
+if (result.ok && result.values.recoveryCodes) {
+  setRecoveryCodes(result.values.recoveryCodes)
+}
+```
+
+Show the recovery codes once and ask people to save them. For emails and texts, use `issue_` and `verify_two_factor_registration_email_code` or `_phone_code`. To turn it off, use `start_two_factor_deletion` and `confirm_two_factor_deletion`.
+
+### Sign in with two steps
+
+A correct password now returns `two_factor_required`, and nobody is signed in yet:
+
+```ts
+const result = await authClient.sendAction("sign_in", { emailAddress, password })
+
+if (!result.ok && result.errorCode === "two_factor_required") {
+  window.location.href = "/verify-two-factor"
+}
+```
+
+On that page, `auth.validateRequestTwoFactorVerificationSessionToken(request)` tells your server which code to ask for. Then send it:
+
+```ts
+await authClient.sendAction("verify_two_factor_verification_totp", { totp })
+```
+
+Resetting a password works the same way after its code, unless the second code would go to the same place. Then the reset code is enough. [The guide](https://authts.dev/docs/sign-in/two-factor) has the page and the other methods.
+
+### If they can't get a code
+
+A recovery code works once in its place, and two-step verification stays on:
+
+```ts
+await authClient.sendAction("verify_two_factor_verification_recovery_code", { recoveryCode })
+```
+
+### Turning it off later
+
+With `enabled: false` in `twoFactor`, nobody new can set it up, and people who use it still need their second step. Before you remove `twoFactor`, follow [these steps](https://authts.dev/docs/database#stop-using-two-step-verification). Otherwise the server refuses every action while someone still uses it.
+
+[The guide](https://authts.dev/docs/account/two-factor) also covers what needs both steps and how to change the key.
 
 ## Devices
 
@@ -1581,6 +1669,8 @@ password: {
   }
 }
 ```
+
+The codes and notices for [two-step verification](#two-step-verification) are in [the guide](https://authts.dev/docs/production/delivery#two-step-verification).
 
 After someone changes or resets their password, ask if they want to sign out everywhere, in case someone else knows the old one:
 

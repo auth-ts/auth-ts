@@ -208,6 +208,8 @@ AND account_deletion_session.identity_verified = 1`
 
   // Some databases don't enforce foreign keys, so the user's rows are deleted here too.
   const userTables = [
+    ...(server.twoFactor ? ["two_factor_verification_session"] : []),
+    ...(server.twoFactorTOTP ? ["totp_credential"] : []),
     ...(password ? ["password_reset_session"] : []),
     ...(passkey ? ["passkey"] : []),
     ...(server.passkeyOnlyTables ? ["account_recovery_session"] : []),

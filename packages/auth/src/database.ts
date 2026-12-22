@@ -93,6 +93,12 @@ const passkeyOnlySessionTables = ["passkey_only_update_session", "account_recove
 
 const recoveryCodeSessionTables = ["recovery_code_generation_session"]
 
+const twoFactorSessionTables = [
+  "two_factor_verification_session",
+  "two_factor_registration_session",
+  "two_factor_deletion_session"
+]
+
 const emailCodeSessionTables = ["email_code_signin_session"]
 
 const phoneCodeSessionTables = ["phone_code_signin_session"]
@@ -196,7 +202,6 @@ export async function checkColumnExists(
 
 export async function cleanDatabase(server: SharedServer): Promise<void> {
   const { password, passkey, signinCode, oauth } = server.authMethods
-  const identityVerification = passkey || signinCode || oauth
 
   const sessionTables = [
     ...hourlySessionTables,
@@ -205,6 +210,7 @@ export async function cleanDatabase(server: SharedServer): Promise<void> {
     ...(server.emailAddress ? emailAddressSessionTables : []),
     ...(server.phoneNumber ? phoneNumberSessionTables : []),
     ...(server.username ? usernameSessionTables : []),
+    ...(server.twoFactor ? twoFactorSessionTables : []),
     ...(password ? passwordSessionTables : []),
     ...(passkey ? passkeySessionTables : []),
     ...(server.passkeyOnlyTables ? passkeyOnlySessionTables : []),
@@ -212,7 +218,7 @@ export async function cleanDatabase(server: SharedServer): Promise<void> {
     ...(signinCode && server.emailAddress ? emailCodeSessionTables : []),
     ...(signinCode && server.phoneNumber ? phoneCodeSessionTables : []),
     ...(oauth ? oauthSessionTables : []),
-    ...(identityVerification ? identityVerificationSessionTables : [])
+    ...(server.identityVerificationTable ? identityVerificationSessionTables : [])
   ]
 
   const now = Math.floor(Date.now() / 1000)
@@ -222,7 +228,7 @@ export async function cleanDatabase(server: SharedServer): Promise<void> {
       statement: `DELETE FROM ${table} WHERE created_at <= ?`,
       params: [now - 60 * 60]
     })),
-    ...(identityVerification
+    ...(server.identityVerificationTable
       ? [
           {
             statement:

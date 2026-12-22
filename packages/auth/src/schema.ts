@@ -10,6 +10,13 @@ import {
 
 type Identifier = "emailAddress" | "phoneNumber" | "username"
 
+type Feature =
+  | "passkeyOnly"
+  | "twoFactor"
+  | "twoFactorEmailCode"
+  | "twoFactorPhoneCode"
+  | "twoFactorTOTP"
+
 interface Column {
   name: string
   type: "TEXT" | "BLOB" | "INTEGER" | "TIME"
@@ -19,7 +26,7 @@ interface Column {
   references?: string
   default?: number
   authMethod?: AuthMethod
-  passkeyOnly?: boolean
+  features?: Feature[]
   // Null for people who use the other one, when both are on.
   identifier?: Identifier
 }
@@ -27,7 +34,7 @@ interface Column {
 interface Table {
   name: string
   authMethods?: AuthMethod[]
-  passkeyOnly?: boolean
+  features?: Feature[]
   identifiers?: Identifier[]
   columns: Column[]
   indexes?: { name: string; columns: string[]; unique?: boolean }[]
@@ -37,6 +44,10 @@ export interface SchemaOptions extends AuthDatabaseNames {
   dialect: Dialect
   authMethods: Record<AuthMethod, boolean>
   passkeyOnly: boolean
+  twoFactor: boolean
+  twoFactorEmailCode: boolean
+  twoFactorPhoneCode: boolean
+  twoFactorTOTP: boolean
   emailAddress: boolean
   phoneNumber: boolean
   username: boolean
@@ -74,12 +85,13 @@ const tables: Table[] = [
       { name: "image", type: "TEXT" },
       { name: "password_hash", type: "BLOB", authMethod: "password" },
       { name: "password_salt", type: "BLOB", authMethod: "password" },
+      { name: "two_factor_method", type: "TEXT", features: ["twoFactor"] },
       {
         name: "passkey_only",
         type: "INTEGER",
         notNull: true,
         default: 0,
-        passkeyOnly: true
+        features: ["passkeyOnly"]
       },
       { name: "created_at", type: "TIME", notNull: true }
     ]
@@ -203,6 +215,7 @@ const tables: Table[] = [
   {
     name: "identity_verification_session",
     authMethods: ["passkey", "signinCode", "oauth"],
+    features: ["twoFactor"],
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "auth_session_id", type: "TEXT", notNull: true, references: "auth_session" },
@@ -210,6 +223,13 @@ const tables: Table[] = [
       { name: "verifying_action", type: "TEXT", notNull: true },
       { name: "verifying_action_id", type: "TEXT", notNull: true },
       { name: "passkey_verification_challenge", type: "BLOB", notNull: true },
+      {
+        name: "user_password_verified",
+        type: "INTEGER",
+        notNull: true,
+        default: 0,
+        features: ["twoFactor"]
+      },
       { name: "email_code_hash", type: "BLOB" },
       { name: "email_code_salt", type: "BLOB" },
       { name: "phone_code_hash", type: "BLOB", identifier: "phoneNumber" },
@@ -275,7 +295,7 @@ const tables: Table[] = [
   }),
   actionSessionTable({
     name: "passkey_only_update_session",
-    passkeyOnly: true,
+    features: ["passkeyOnly"],
     columns: [
       { name: "passkey_only", type: "INTEGER", notNull: true },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 }
@@ -283,7 +303,7 @@ const tables: Table[] = [
   }),
   {
     name: "recovery_code",
-    passkeyOnly: true,
+    features: ["passkeyOnly", "twoFactor"],
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "user_id", type: "TEXT", notNull: true, references: "user" },
@@ -294,12 +314,12 @@ const tables: Table[] = [
   },
   actionSessionTable({
     name: "recovery_code_generation_session",
-    passkeyOnly: true,
+    features: ["passkeyOnly", "twoFactor"],
     columns: [{ name: "identity_verified", type: "INTEGER", notNull: true, default: 0 }]
   }),
   {
     name: "account_recovery_session",
-    passkeyOnly: true,
+    features: ["passkeyOnly"],
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "user_id", type: "TEXT", notNull: true, references: "user" },
@@ -366,10 +386,70 @@ const tables: Table[] = [
         identifier: "username"
       },
       { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
+      {
+        name: "two_factor_verified",
+        type: "INTEGER",
+        notNull: true,
+        default: 0,
+        features: ["twoFactor"]
+      },
       { name: "created_at", type: "TIME", notNull: true }
     ],
     indexes: [{ name: "password_reset_session_user_id_index", columns: ["user_id"] }]
   },
+  {
+    name: "totp_credential",
+    features: ["twoFactorTOTP"],
+    columns: [
+      { name: "id", type: "TEXT", notNull: true, primaryKey: true },
+      { name: "user_id", type: "TEXT", notNull: true, unique: true, references: "user" },
+      { name: "encrypted_key", type: "BLOB", notNull: true },
+      { name: "last_used_time_step", type: "INTEGER", notNull: true },
+      { name: "created_at", type: "TIME", notNull: true }
+    ]
+  },
+  {
+    name: "two_factor_verification_session",
+    features: ["twoFactor"],
+    columns: [
+      { name: "id", type: "TEXT", notNull: true, primaryKey: true },
+      { name: "user_id", type: "TEXT", notNull: true, references: "user" },
+      { name: "secret_hash", type: "BLOB", notNull: true },
+      { name: "verifying_action", type: "TEXT", notNull: true },
+      { name: "password_reset_session_id", type: "TEXT", references: "password_reset_session" },
+      { name: "email_code_hash", type: "BLOB", features: ["twoFactorEmailCode"] },
+      { name: "email_code_salt", type: "BLOB", features: ["twoFactorEmailCode"] },
+      { name: "phone_code_hash", type: "BLOB", features: ["twoFactorPhoneCode"] },
+      { name: "phone_code_salt", type: "BLOB", features: ["twoFactorPhoneCode"] },
+      { name: "phone_code_created_at", type: "TIME", features: ["twoFactorPhoneCode"] },
+      { name: "created_at", type: "TIME", notNull: true }
+    ],
+    indexes: [
+      { name: "two_factor_verification_session_user_id_index", columns: ["user_id"] },
+      {
+        name: "two_factor_verification_session_password_reset_session_id_index",
+        columns: ["password_reset_session_id"]
+      }
+    ]
+  },
+  actionSessionTable({
+    name: "two_factor_registration_session",
+    features: ["twoFactor"],
+    columns: [
+      { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
+      { name: "encrypted_totp_key", type: "BLOB", features: ["twoFactorTOTP"] },
+      { name: "email_code_hash", type: "BLOB", features: ["twoFactorEmailCode"] },
+      { name: "email_code_salt", type: "BLOB", features: ["twoFactorEmailCode"] },
+      { name: "phone_code_hash", type: "BLOB", features: ["twoFactorPhoneCode"] },
+      { name: "phone_code_salt", type: "BLOB", features: ["twoFactorPhoneCode"] },
+      { name: "phone_code_created_at", type: "TIME", features: ["twoFactorPhoneCode"] }
+    ]
+  }),
+  actionSessionTable({
+    name: "two_factor_deletion_session",
+    features: ["twoFactor"],
+    columns: [{ name: "identity_verified", type: "INTEGER", notNull: true, default: 0 }]
+  }),
   {
     name: "oauth_account",
     authMethods: ["oauth"],
@@ -438,24 +518,34 @@ const tables: Table[] = [
   }
 ]
 
+// Needs one of the methods or features, if it lists any.
+function isNeeded(
+  options: SchemaOptions,
+  authMethods: AuthMethod[] = [],
+  features: Feature[] = []
+): boolean {
+  return (
+    (authMethods.length === 0 && features.length === 0) ||
+    authMethods.some((authMethod) => options.authMethods[authMethod]) ||
+    features.some((feature) => options[feature])
+  )
+}
+
 function getTables(options: SchemaOptions): Table[] {
   return tables
     .filter(
-      ({ name, authMethods, passkeyOnly, identifiers }) =>
+      ({ name, authMethods, features, identifiers }) =>
         (name !== "rate_limit" || options.rateLimitsInDatabase) &&
-        (passkeyOnly !== true || options.passkeyOnly) &&
+        isNeeded(options, authMethods, features) &&
         (name !== "application_action_session" || options.applicationActions) &&
-        (identifiers === undefined || identifiers.some((identifier) => options[identifier])) &&
-        (authMethods === undefined ||
-          authMethods.some((authMethod) => options.authMethods[authMethod]))
+        (identifiers === undefined || identifiers.some((identifier) => options[identifier]))
     )
     .map(({ name, columns, indexes = [] }) => ({
       name: renameTable(name, options),
       columns: columns
         .filter(
-          ({ authMethod, passkeyOnly, identifier }) =>
-            (passkeyOnly !== true || options.passkeyOnly) &&
-            (authMethod === undefined || options.authMethods[authMethod]) &&
+          ({ authMethod, features, identifier }) =>
+            isNeeded(options, authMethod === undefined ? [] : [authMethod], features) &&
             (identifier === undefined || options[identifier])
         )
         .map((column) => ({

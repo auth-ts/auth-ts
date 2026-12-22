@@ -1,3 +1,4 @@
+import { getClientIPAddressRateLimitKey, type RateLimiter } from "./ratelimit"
 import type { Server } from "./server"
 
 export interface PhoneNumberOptions {
@@ -57,7 +58,12 @@ export async function sendIdentityVerificationPhoneCode(
   phoneNumber: string,
   phoneCode: string
 ): Promise<void> {
-  await server.phoneMessages.sendIdentityVerificationPhoneCode(phoneNumber, phoneCode)
+  // Apps that only use passwords can leave the first one out.
+  const send =
+    server.phoneMessages.sendIdentityVerificationPhoneCode ??
+    server.twoFactorSenders.sendTwoFactorPhoneCode
+
+  await send(phoneNumber, phoneCode)
 }
 
 export async function sendSigninPhoneCode(
@@ -74,4 +80,38 @@ export async function sendPasswordResetPhoneCode(
   phoneCode: string
 ): Promise<void> {
   await server.phoneMessages.sendPasswordResetPhoneCode(phoneNumber, phoneCode)
+}
+
+// People pay for texts, so there are limits for the number, the user and the IP address.
+export async function consumePhoneMessageRateLimit(
+  server: Server,
+  clientIPAddress: string,
+  intervalRateLimit: RateLimiter,
+  rateLimit: RateLimiter,
+  key: string
+): Promise<boolean> {
+  const clientIPAddressRateLimit = server.phoneMessageClientIPAddressRateLimit
+  const clientIPAddressKey = getClientIPAddressRateLimitKey(clientIPAddress)
+
+  // A blocked IP address can't hold up a number.
+  if (clientIPAddress !== "") {
+    const allowed = clientIPAddressRateLimit.check
+      ? await clientIPAddressRateLimit.check(clientIPAddressKey)
+      : await clientIPAddressRateLimit.consume(clientIPAddressKey)
+
+    if (!allowed) {
+      return false
+    }
+  }
+
+  if (!(await intervalRateLimit.consume(key)) || !(await rateLimit.consume(key))) {
+    return false
+  }
+
+  // A refused text doesn't count for the IP address.
+  return (
+    clientIPAddress === "" ||
+    !clientIPAddressRateLimit.check ||
+    (await clientIPAddressRateLimit.consume(clientIPAddressKey))
+  )
 }

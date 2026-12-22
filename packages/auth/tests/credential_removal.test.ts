@@ -769,7 +769,15 @@ test("an account with only a username and password has to add an email address b
     return getD1Methods(options)
   }
 
-  const none = { passkey: false, emailCode: false, phoneCode: false, oauthProviders: [] }
+  const none = {
+    passkey: false,
+    totp: false,
+    emailCode: false,
+    phoneCode: false,
+    recoveryCode: false,
+    oauthProviders: []
+  }
+
   expect(await getMethods()).toEqual(none)
 
   for (const start of [

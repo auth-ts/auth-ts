@@ -9,6 +9,11 @@ export const methods = {
   google: "Google",
   github: "GitHub"
 }
+export const twoFactorMethods = {
+  totp: "Authenticator app",
+  email: "Email code",
+  phone: "Text message"
+}
 export const databases = ["SQLite", "Postgres", "Cloudflare D1", "Custom adapter"] as const
 export const sessionLengths = {
   "1 hour": "60 * 60",
@@ -19,6 +24,8 @@ export const sessionLengths = {
 export type Config = Record<keyof typeof methods, boolean> & {
   username: boolean
   allowPasskeyOnly: boolean
+  twoFactor: boolean
+  twoFactorMethods: Record<keyof typeof twoFactorMethods, boolean>
   allowSignup: boolean
   allowAutomaticLinking: boolean
   session: keyof typeof sessionLengths
@@ -29,6 +36,8 @@ export type Config = Record<keyof typeof methods, boolean> & {
 export const initial: Config = {
   username: false,
   allowPasskeyOnly: false,
+  twoFactor: false,
+  twoFactorMethods: { totp: true, email: false, phone: false },
   allowSignup: true,
   allowAutomaticLinking: true,
   session: "7 days",
@@ -58,6 +67,17 @@ export function configure(c: Config) {
   const oauth = c.google || c.github
   const email = c.email || (c.password && c.login !== "phone")
   const phone = c.phone || (c.password && c.login !== "email")
+
+  // Texts need phoneNumber, and emails need emailAddress.
+  const second = {
+    totp: c.twoFactorMethods.totp,
+    email: email && c.twoFactorMethods.email,
+    phone: phone && c.twoFactorMethods.phone
+  }
+
+  const secondStepMissing =
+    c.password && c.twoFactor && !second.totp && !second.email && !second.phone
+
   const parts = [custom ? "database: authDatabase" : "database: { db }"]
   const guides: FlowKey[] = []
 
@@ -105,11 +125,28 @@ export function configure(c: Config) {
     parts.push(
       block("password", [
         ...(c.login !== "phone" ? [sender("sendPasswordResetEmailCodeEmail")] : []),
-        ...(c.login !== "email" ? [sender("sendPasswordResetPhoneCode")] : [])
+        ...(c.login !== "email" ? [sender("sendPasswordResetPhoneCode")] : []),
+        ...(c.twoFactor
+          ? [
+              block("twoFactor", [
+                ...(second.email ? [sender("sendTwoFactorEmailCode")] : []),
+                ...(second.phone ? [sender("sendTwoFactorPhoneCode")] : []),
+                ...(second.totp
+                  ? [
+                      block("totp", [
+                        'issuer: "My app"',
+                        "encryptionKey: process.env.TOTP_ENCRYPTION_KEY!"
+                      ]).replaceAll("\n", "\n  ")
+                    ]
+                  : [])
+              ]).replaceAll("\n", "\n  ")
+            ]
+          : [])
       ])
     )
 
     guides.push("sign-up/password", "sign-in/password", "account/reset")
+    if (c.twoFactor) guides.push("account/two-factor", "sign-in/two-factor")
   }
 
   if (c.passkey) {
@@ -118,9 +155,11 @@ export function configure(c: Config) {
 
     guides.push("sign-in/passkey", "account/add-passkey")
 
-    if (c.allowPasskeyOnly)
-      guides.push("account/recovery-codes", "account/passkey-only", "account/recover")
+    if (c.allowPasskeyOnly) guides.push("account/passkey-only", "account/recover")
   }
+
+  if ((c.password && c.twoFactor) || (c.passkey && c.allowPasskeyOnly))
+    guides.push("account/recovery-codes")
 
   if (oauth) {
     parts.push(
@@ -232,7 +271,9 @@ export default defineConfig({
     guides: c.allowSignup ? guides : guides.filter((guide) => !guide.startsWith("sign-up/")),
     install,
     migrate,
-    valid: email || phone || oauth,
-    delivery: email || phone
+    valid: (email || phone || oauth) && !secondStepMissing,
+    secondStepMissing,
+    delivery: email || phone,
+    totp: c.password && c.twoFactor && second.totp
   }
 }

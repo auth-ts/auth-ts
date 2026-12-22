@@ -11,6 +11,7 @@ export const users = sqliteTable("users", {
   image: text("image"),
   passwordHash: blob("passwordHash", { mode: "buffer" }),
   passwordSalt: blob("passwordSalt", { mode: "buffer" }),
+  twoFactorMethod: text("twoFactorMethod"),
   passkeyOnly: integer("passkeyOnly").notNull().default(0),
   createdAt: integer("createdAt").notNull()
 })
@@ -118,6 +119,7 @@ export const identityVerificationSessions = sqliteTable(
     passkeyVerificationChallenge: blob("passkeyVerificationChallenge", {
       mode: "buffer"
     }).notNull(),
+    userPasswordVerified: integer("userPasswordVerified").notNull().default(0),
     emailCodeHash: blob("emailCodeHash", { mode: "buffer" }),
     emailCodeSalt: blob("emailCodeSalt", { mode: "buffer" }),
     phoneCodeHash: blob("phoneCodeHash", { mode: "buffer" }),
@@ -360,9 +362,83 @@ export const passwordResetSessions = sqliteTable(
     phoneCodeSalt: blob("phoneCodeSalt", { mode: "buffer" }),
     startedWithUsername: integer("startedWithUsername").notNull().default(0),
     identityVerified: integer("identityVerified").notNull().default(0),
+    twoFactorVerified: integer("twoFactorVerified").notNull().default(0),
     createdAt: integer("createdAt").notNull()
   },
   (table) => [index("passwordResetSessionsUserIdIndex").on(table.userId)]
+)
+
+export const totpCredentials = sqliteTable("totpCredentials", {
+  id: text("id").notNull().primaryKey(),
+  userId: text("userId")
+    .notNull()
+    .unique()
+    .references(() => users.id, { onDelete: "cascade" }),
+  encryptedKey: blob("encryptedKey", { mode: "buffer" }).notNull(),
+  lastUsedTimeStep: integer("lastUsedTimeStep").notNull(),
+  createdAt: integer("createdAt").notNull()
+})
+
+export const twoFactorVerificationSessions = sqliteTable(
+  "twoFactorVerificationSessions",
+  {
+    id: text("id").notNull().primaryKey(),
+    userId: text("userId")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
+    verifyingAction: text("verifyingAction").notNull(),
+    passwordResetSessionId: text("passwordResetSessionId").references(
+      () => passwordResetSessions.id,
+      { onDelete: "cascade" }
+    ),
+    emailCodeHash: blob("emailCodeHash", { mode: "buffer" }),
+    emailCodeSalt: blob("emailCodeSalt", { mode: "buffer" }),
+    phoneCodeHash: blob("phoneCodeHash", { mode: "buffer" }),
+    phoneCodeSalt: blob("phoneCodeSalt", { mode: "buffer" }),
+    phoneCodeCreatedAt: integer("phoneCodeCreatedAt"),
+    createdAt: integer("createdAt").notNull()
+  },
+  (table) => [
+    index("twoFactorVerificationSessionsUserIdIndex").on(table.userId),
+    index("twoFactorVerificationSessionsPasswordResetSessionIdIndex").on(
+      table.passwordResetSessionId
+    )
+  ]
+)
+
+export const twoFactorRegistrationSessions = sqliteTable(
+  "twoFactorRegistrationSessions",
+  {
+    id: text("id").notNull().primaryKey(),
+    authSessionId: text("authSessionId")
+      .notNull()
+      .references(() => authSessions.id, { onDelete: "cascade" }),
+    secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
+    identityVerified: integer("identityVerified").notNull().default(0),
+    encryptedTotpKey: blob("encryptedTotpKey", { mode: "buffer" }),
+    emailCodeHash: blob("emailCodeHash", { mode: "buffer" }),
+    emailCodeSalt: blob("emailCodeSalt", { mode: "buffer" }),
+    phoneCodeHash: blob("phoneCodeHash", { mode: "buffer" }),
+    phoneCodeSalt: blob("phoneCodeSalt", { mode: "buffer" }),
+    phoneCodeCreatedAt: integer("phoneCodeCreatedAt"),
+    createdAt: integer("createdAt").notNull()
+  },
+  (table) => [index("twoFactorRegistrationSessionsAuthSessionIdIndex").on(table.authSessionId)]
+)
+
+export const twoFactorDeletionSessions = sqliteTable(
+  "twoFactorDeletionSessions",
+  {
+    id: text("id").notNull().primaryKey(),
+    authSessionId: text("authSessionId")
+      .notNull()
+      .references(() => authSessions.id, { onDelete: "cascade" }),
+    secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
+    identityVerified: integer("identityVerified").notNull().default(0),
+    createdAt: integer("createdAt").notNull()
+  },
+  (table) => [index("twoFactorDeletionSessionsAuthSessionIdIndex").on(table.authSessionId)]
 )
 
 export const oauthAccounts = sqliteTable(

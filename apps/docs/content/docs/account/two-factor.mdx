@@ -1,0 +1,133 @@
+---
+title: "Two-step verification"
+description: "Ask for a code after the password."
+---
+
+After their password, people also enter a code from an authenticator app, an email or a text. It's off until you add it, and each person then turns it on for their own account.
+
+**It only protects passwords.** Signing in with a passkey, an email code, a text or a provider stays as it is, without an extra step. So it isn't multi-factor authentication for the whole account: if you offer email codes, someone in the user's inbox can still sign in with one. For one strong way in, let people [allow only passkeys](/docs/account/passkey-only).
+
+## Add it
+
+```ts
+password: {
+  sendPasswordResetEmailCodeEmail,
+  twoFactor: {
+    sendTwoFactorEmailCode: async (emailAddress, emailCode) => {
+      // Send the code.
+    },
+    totp: {
+      issuer: "My app",
+      encryptionKey: process.env.TOTP_ENCRYPTION_KEY!
+    }
+  }
+}
+```
+
+Leave out the methods you don't want. `sendTwoFactorPhoneCode` adds texts and needs [`phoneNumber`](/docs/sign-up/phone). Then [update your tables](/docs/database#two-step-verification-tables) and [write the emails](/docs/production/delivery#two-step-verification).
+
+`totp` is for authenticator apps. Create its key once, and keep it with your other secrets:
+
+```bash
+openssl rand -base64 32
+```
+
+If `totp` is your only method, also set `sendIdentityVerificationEmailCode` or `sendIdentityVerificationPhoneCode`. Without one, someone with a stolen password could add their own app and lock out the owner.
+
+## Choose methods
+
+| Method            | Good                                        | Watch out                                                                                          |
+| ----------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Authenticator app | Works offline. Costs nothing to send.       | People lose it with their phone.                                                                   |
+| Email             | Nothing to install.                         | Only as safe as the inbox, which often resets the password too.                                    |
+| Text message      | Works on any phone.                         | Phone numbers can be [taken over](/docs/production/delivery#before-you-go-live). Texts cost money. |
+| Passkey           | Can't be phished, and needs no second step. | It replaces the password instead of adding to it.                                                  |
+
+Pilcrow's book advises against email as the second step if email also resets the password. It still stops someone who only has the password, but not someone in the inbox, who can [reset the password](/docs/sign-in/two-factor#after-a-password-reset-code) with one code.
+
+Every code can be phished: a fake site can ask for it and use it right away. Suggest [passkeys](/docs/account/add-passkey) first, then an authenticator app.
+
+## Set it up
+
+<Walkthrough id="account/two-factor" />
+
+People confirm it's them, choose a method and enter a code from it. Only a method that worked is turned on. Everyone has one method at a time. Changing it takes the same steps, and the old one works until the new one does.
+
+The last step returns `recoveryCodes` if they had none left. [Show them once](/docs/account/recovery-codes#show-them-once) before you continue.
+
+`auth.getUser(user.id)` returns the method as `twoFactorMethod`, or `null`.
+
+### Show a QR code
+
+`issue_two_factor_registration_totp_key` returns `totpKeyURI` for the QR code and `totpKey` to type in by hand. Show both. They can't be read again, so issue a new key if the page reloads. Never log them or send them to another service, such as an online QR code generator.
+
+This draws one with [`uqr`](https://github.com/unjs/uqr):
+
+```tsx title="src/lib/qr-code.tsx"
+import { encode } from "uqr"
+
+export function QRCode({ value }: { value: string }) {
+  const { data, size } = encode(value, { border: 4 })
+
+  const path = data
+    .flatMap((row, y) => row.map((dark, x) => (dark ? `M${x} ${y}h1v1h-1z` : "")))
+    .join("")
+
+  return (
+    <svg role="img" aria-label="QR code" viewBox={`0 0 ${size} ${size}`}>
+      <rect width={size} height={size} fill="#ffffff" />
+      <path d={path} fill="#000000" />
+    </svg>
+  )
+}
+```
+
+## What needs both steps
+
+- [Signing in](/docs/sign-in/two-factor) with a password, and resetting it. If both codes would go to the same place, the reset code is enough.
+- Changing or removing the password. A passkey doesn't replace this.
+- Every other [identity check](/docs/account/verify), such as changing the email address, registering a passkey or deleting the account. A passkey also works for these.
+
+An email code, text or provider alone no longer confirms it's them.
+
+The email address or phone number that gets the codes can be changed but not removed. That returns `used_for_two_factor`. Removing the password also turns two-step verification off.
+
+## If they can't get a code
+
+A [recovery code](/docs/account/recovery-codes) replaces the second step once. Two-step verification stays on. Show how many are left, and warn people who have none.
+
+Someone who loses their method and their recovery codes can still use another way to sign in, such as a passkey. To help anyone else, check that it's them, then turn it off in your database. This also deletes the lost codes, so they get new ones when they set it up again:
+
+```sql
+UPDATE "user" SET two_factor_method = NULL WHERE id = 'the user ID';
+DELETE FROM recovery_code WHERE user_id = 'the user ID';
+```
+
+## Change the encryption key
+
+Pass a list with the new key first. Each account moves to it the next time it uses a code:
+
+```ts
+encryptionKey: [process.env.TOTP_ENCRYPTION_KEY!, process.env.OLD_TOTP_ENCRYPTION_KEY!]
+```
+
+People who don't sign in keep needing the old key, so keep it for as long as you can. If you lose a key, its users need a recovery code and then have to set up their app again.
+
+## With passkey-only accounts
+
+Passwords don't work for accounts that [only allow passkeys](/docs/account/passkey-only), so they are never asked for a second step. Two-step verification stays set, and works again if they turn that off.
+
+## Pause it
+
+`enabled: false` stops new setups. **People who already use it still need their second step,** and can still turn it off:
+
+```ts
+twoFactor: {
+  enabled: false,
+  sendTwoFactorEmailCode: async (emailAddress, emailCode) => {
+    // unchanged
+  }
+}
+```
+
+If you take out one method, the people who use it need a recovery code. They are never let in with just a password. To remove two-step verification for good, follow [these steps](/docs/database#stop-using-two-step-verification).

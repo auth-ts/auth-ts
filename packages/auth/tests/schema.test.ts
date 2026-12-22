@@ -25,6 +25,10 @@ function createOptions(
     username: false,
     applicationActions: false,
     rateLimitsInDatabase: true,
+    twoFactor: false,
+    twoFactorEmailCode: false,
+    twoFactorPhoneCode: false,
+    twoFactorTOTP: false,
     ...options
   }
 }
@@ -239,7 +243,14 @@ const cases = (["sqlite", "postgresql"] as Dialect[]).flatMap((dialect) =>
 
 describe.each(cases)("$dialect, plural: $plural, camelCase: $camelCase", (names) => {
   test("the Drizzle schema describes the same tables as the SQL", async () => {
-    const options = createOptions(undefined, { phoneNumber: true, ...names })
+    const options = createOptions(undefined, {
+      phoneNumber: true,
+      twoFactor: true,
+      twoFactorEmailCode: true,
+      twoFactorPhoneCode: true,
+      twoFactorTOTP: true,
+      ...names
+    })
 
     const schema = (await createJiti(import.meta.url, { fsCache: false }).evalModule(
       generateDrizzleSchema(options),
@@ -334,3 +345,131 @@ describe.each<Dialect>(["sqlite", "postgresql"])("passkeys in the %s schema", (d
     expect(getTables(options)).toContain("username_update_session")
   })
 })
+
+describe.each<Dialect>(["sqlite", "postgresql"])(
+  "the codes of two-step verification in the %s schema",
+  (dialect) => {
+    test.each<[string, Partial<SchemaOptions>, string[]]>([
+      ["an app", { twoFactorTOTP: true }, []],
+      ["emails", { twoFactorEmailCode: true }, ["email_code_hash", "email_code_salt"]],
+      [
+        "texts",
+        { twoFactorPhoneCode: true },
+        ["phone_code_hash", "phone_code_salt", "phone_code_created_at"]
+      ]
+    ])("only has the columns for %s", (_, method, expected) => {
+      const options = createOptions(["password"], {
+        dialect,
+        phoneNumber: true,
+        twoFactor: true,
+        ...method
+      })
+
+      const sql = generateSQL(options).replaceAll('"', "")
+      const drizzle = generateDrizzleSchema(options)
+
+      for (const table of ["two_factor_verification_session", "two_factor_registration_session"]) {
+        const [definition] = new RegExp(`CREATE TABLE ${table} [^;]*`).exec(sql)!
+        const [schema] = new RegExp(`"${table}", {[^]*?\\n}`).exec(drizzle)!
+
+        for (const source of [definition, schema]) {
+          expect(source.match(/\b(email|phone)_code_\w+/g) ?? []).toEqual(expected)
+        }
+      }
+    })
+  }
+)
+
+describe.each<Dialect>(["sqlite", "postgresql"])(
+  "two-step verification in the %s schema",
+  (dialect) => {
+    const methods: AuthMethod[] = ["password", "passkey", "signinCode"]
+    const recoveryCodeTables = ["recovery_code", "recovery_code_generation_session"]
+    const passkeyOnlyAccountTables = ["passkey_only_update_session", "account_recovery_session"]
+
+    const twoFactorTables = [
+      "two_factor_verification_session",
+      "two_factor_registration_session",
+      "two_factor_deletion_session"
+    ]
+
+    const conditionalTables = [
+      ...recoveryCodeTables,
+      ...passkeyOnlyAccountTables,
+      ...twoFactorTables,
+      "totp_credential",
+      "identity_verification_session"
+    ]
+
+    test.each<[string, AuthMethod[], Partial<SchemaOptions>, string[]]>([
+      ["neither", ["password"], {}, []],
+      ["passkeys", methods, {}, ["identity_verification_session"]],
+      [
+        "passkey-only accounts",
+        methods,
+        { passkeyOnly: true },
+        [...recoveryCodeTables, ...passkeyOnlyAccountTables, "identity_verification_session"]
+      ],
+      [
+        "email and text codes",
+        ["password"],
+        { twoFactor: true },
+        [...recoveryCodeTables, ...twoFactorTables, "identity_verification_session"]
+      ],
+      [
+        "authenticator apps",
+        ["password"],
+        { twoFactor: true, twoFactorTOTP: true },
+        [
+          ...recoveryCodeTables,
+          ...twoFactorTables,
+          "totp_credential",
+          "identity_verification_session"
+        ]
+      ],
+      [
+        "authenticator apps and passkeys",
+        methods,
+        { twoFactor: true, twoFactorTOTP: true },
+        [
+          ...recoveryCodeTables,
+          ...twoFactorTables,
+          "totp_credential",
+          "identity_verification_session"
+        ]
+      ],
+      [
+        "everything",
+        methods,
+        { passkeyOnly: true, twoFactor: true, twoFactorTOTP: true },
+        conditionalTables
+      ]
+    ])("%s", (_, authMethods, features, expected) => {
+      const options = createOptions(authMethods, { dialect, passkeyOnly: false, ...features })
+
+      expect(
+        getTables(options)
+          .filter((table) => conditionalTables.includes(table))
+          .sort()
+      ).toEqual([...expected].sort())
+
+      const columns = {
+        two_factor_method: options.twoFactor,
+        two_factor_verified: options.twoFactor,
+        user_password_verified: options.twoFactor,
+        encrypted_totp_key: options.twoFactorTOTP,
+        passkey_only: options.passkeyOnly
+      }
+
+      for (const [column, needed] of Object.entries(columns)) {
+        const pattern = new RegExp(`\\b${column}\\b`)
+        expect(pattern.test(generateSQL(options)), column).toBe(needed)
+        expect(pattern.test(generateDrizzleSchema(options)), column).toBe(needed)
+      }
+
+      if (!options.twoFactor) {
+        expect(generateSQL(options)).not.toMatch(/two_factor|totp|user_password_verified/i)
+      }
+    })
+  }
+)

@@ -264,3 +264,117 @@ test("a typed client suggests only configured actions", () => {
 
   expect(check).toBeTypeOf("function")
 })
+
+test("a typed client suggests only the configured second steps", () => {
+  const check = async (database: AuthDatabase) => {
+    const send = async () => {}
+
+    const emailAddress = {
+      sendSignupEmailAddressVerificationCodeEmail: send,
+      sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send
+    }
+
+    const phoneNumber = {
+      sendSignupPhoneNumberVerificationCode: send,
+      sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send
+    }
+
+    const totp = { issuer: "Example", encryptionKey: "a" }
+
+    const withoutTwoFactor = createAuth({
+      database,
+      emailAddress,
+      password: { sendPasswordResetEmailCodeEmail: send }
+    })
+
+    const none = createAuthClient<typeof withoutTwoFactor>()
+    // @ts-expect-error two-step verification isn't configured
+    await none.sendAction("start_two_factor_registration")
+    // @ts-expect-error passwords only have identity checks with it
+    await none.sendAction("cancel_identity_verification")
+    // @ts-expect-error recovery codes come with it
+    await none.sendAction("start_recovery_code_generation")
+
+    const withEmailCode = createAuth({
+      database,
+      emailAddress,
+      password: {
+        sendPasswordResetEmailCodeEmail: send,
+        twoFactor: { sendTwoFactorEmailCode: send }
+      }
+    })
+
+    const e = createAuthClient<typeof withEmailCode>()
+    await e.sendAction("start_two_factor_registration")
+    await e.sendAction("issue_two_factor_registration_email_code")
+    await e.sendAction("issue_two_factor_verification_email_code")
+    await e.sendAction("issue_identity_verification_email_code")
+    await e.sendAction("verify_identity_verification_user_password", { password: "a" })
+    await e.sendAction("cancel_identity_verification")
+    await e.sendAction("start_recovery_code_generation")
+
+    const verified = await e.sendAction("verify_two_factor_verification_email_code", {
+      emailCode: "A"
+    })
+
+    if (verified.ok) verified.values.verifiedAction satisfies "signin" | "password_reset"
+    // @ts-expect-error account recovery is for passkey-only accounts
+    await e.sendAction("start_account_recovery", { recoveryCode: "A" })
+    // @ts-expect-error no text codes
+    await e.sendAction("issue_two_factor_verification_phone_code")
+    // @ts-expect-error no authenticator apps
+    await e.sendAction("issue_two_factor_registration_totp_key")
+    // @ts-expect-error no authenticator apps
+    await e.sendAction("verify_identity_verification_totp", { totp: "000000" })
+
+    const withTOTP = createAuth({
+      database,
+      phoneNumber: { ...phoneNumber, sendIdentityVerificationPhoneCode: send },
+      password: { sendPasswordResetPhoneCode: send, twoFactor: { totp } }
+    })
+
+    const t = createAuthClient<typeof withTOTP>()
+    const issued = await t.sendAction("issue_two_factor_registration_totp_key")
+    if (issued.ok) issued.values.totpKeyURI.startsWith("otpauth://")
+    await t.sendAction("verify_two_factor_verification_totp", { totp: "000000" })
+    await t.sendAction("verify_identity_verification_totp", { totp: "000000" })
+    await t.sendAction("issue_identity_verification_phone_code")
+    // @ts-expect-error no text codes as the second step
+    await t.sendAction("issue_two_factor_registration_phone_code")
+    // @ts-expect-error say which code
+    await t.sendAction("verify_two_factor_verification_totp")
+
+    const withoutRegistration = createAuth({
+      database,
+      emailAddress,
+      phoneNumber,
+      password: {
+        sendPasswordResetEmailCodeEmail: send,
+        twoFactor: { enabled: false, sendTwoFactorPhoneCode: send, totp }
+      }
+    })
+
+    const w = createAuthClient<typeof withoutRegistration>()
+    await w.sendAction("verify_two_factor_verification_totp", { totp: "000000" })
+    await w.sendAction("issue_two_factor_verification_phone_code")
+    await w.sendAction("start_two_factor_deletion")
+    // @ts-expect-error new registrations are turned off
+    await w.sendAction("start_two_factor_registration")
+    // @ts-expect-error new registrations are turned off
+    await w.sendAction("verify_two_factor_registration_totp", { totp: "000000" })
+
+    const withoutMethod = { sendPasswordResetEmailCodeEmail: send, twoFactor: {} }
+    // @ts-expect-error choose at least one method
+    createAuth({ database, emailAddress, password: withoutMethod })
+
+    const withTexts = {
+      sendPasswordResetEmailCodeEmail: send,
+      twoFactor: { sendTwoFactorPhoneCode: send }
+    }
+
+    // @ts-expect-error texts need the phoneNumber functions
+    createAuth({ database, emailAddress, password: withTexts })
+  }
+
+  expect(check).toBeTypeOf("function")
+})

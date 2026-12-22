@@ -1,9 +1,19 @@
 ---
 title: "Recovery codes"
-description: "Give people a way back in before they allow only passkeys."
+description: "Give people a way back in when they lose their second step or their passkeys."
 ---
 
-Recovery codes come with [`allowPasskeyOnly`](/docs/account/passkey-only), which is off by default. They only [recover accounts](/docs/account/recover) that [only allow passkeys](/docs/account/passkey-only), where nothing else works once the passkeys are gone.
+Recovery codes come with [`twoFactor`](/docs/account/two-factor) and [`allowPasskeyOnly`](/docs/account/passkey-only), which are both off by default. Each account has one set, and it depends on the account what a code does:
+
+| Account                                            | One code                                                                                    |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [Two-step verification](/docs/account/two-factor)  | Replaces the second step once. They still need their password or reset code.                |
+| [Only allows passkeys](/docs/account/passkey-only) | [Recovers the account](/docs/account/recover) on its own, because nothing else works there. |
+| Anything else                                      | Does nothing, and isn't used up.                                                            |
+
+People get their first codes when they [set up two-step verification](/docs/account/two-factor#set-it-up). Without `allowPasskeyOnly`, only they can generate them, and turning it off deletes the codes.
+
+With two-step verification, people confirm it's them with their password and second step, or with a passkey.
 
 <Walkthrough id="account/recovery-codes" />
 
@@ -22,6 +32,6 @@ Show them in groups of four. Remove spaces and hyphens, and change to capitals, 
 
 ## Generate new ones
 
-Generating again replaces every code, used or not. Recovering an account does that too. `auth.getUserRecoveryCodeCount(user.id)` returns how many are left.
+Generating again replaces every code, used or not. Recovering an account does that too. `auth.getUserRecoveryCodeCount(user.id)` returns how many are left. Show it in your account settings, with a warning at zero.
 
-Set `sendRecoveryCodesGeneratedNotificationEmail` to send a notice.
+Set `sendRecoveryCodesGeneratedNotificationEmail` to send a notice. `sendRecoveryCodeUsedNotificationEmail` in `twoFactor` sends one with the number left when a code replaces the second step.

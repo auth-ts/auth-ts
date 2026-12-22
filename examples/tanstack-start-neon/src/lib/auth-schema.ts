@@ -15,6 +15,7 @@ export const user = pgTable("user", {
   image: text("image"),
   passwordHash: bytea("password_hash"),
   passwordSalt: bytea("password_salt"),
+  twoFactorMethod: text("two_factor_method"),
   passkeyOnly: integer("passkey_only").notNull().default(0),
   createdAt: bigint("created_at", { mode: "number" }).notNull()
 })
@@ -122,6 +123,7 @@ export const identityVerificationSession = pgTable(
     verifyingAction: text("verifying_action").notNull(),
     verifyingActionId: text("verifying_action_id").notNull(),
     passkeyVerificationChallenge: bytea("passkey_verification_challenge").notNull(),
+    userPasswordVerified: integer("user_password_verified").notNull().default(0),
     emailCodeHash: bytea("email_code_hash"),
     emailCodeSalt: bytea("email_code_salt"),
     phoneCodeHash: bytea("phone_code_hash"),
@@ -369,9 +371,85 @@ export const passwordResetSession = pgTable(
     phoneCodeSalt: bytea("phone_code_salt"),
     startedWithUsername: integer("started_with_username").notNull().default(0),
     identityVerified: integer("identity_verified").notNull().default(0),
+    twoFactorVerified: integer("two_factor_verified").notNull().default(0),
     createdAt: bigint("created_at", { mode: "number" }).notNull()
   },
   (table) => [index("password_reset_session_user_id_index").on(table.userId)]
+)
+
+export const totpCredential = pgTable("totp_credential", {
+  id: text("id").notNull().primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .unique()
+    .references(() => user.id, { onDelete: "cascade" }),
+  encryptedKey: bytea("encrypted_key").notNull(),
+  lastUsedTimeStep: integer("last_used_time_step").notNull(),
+  createdAt: bigint("created_at", { mode: "number" }).notNull()
+})
+
+export const twoFactorVerificationSession = pgTable(
+  "two_factor_verification_session",
+  {
+    id: text("id").notNull().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    secretHash: bytea("secret_hash").notNull(),
+    verifyingAction: text("verifying_action").notNull(),
+    passwordResetSessionId: text("password_reset_session_id").references(
+      () => passwordResetSession.id,
+      { onDelete: "cascade" }
+    ),
+    emailCodeHash: bytea("email_code_hash"),
+    emailCodeSalt: bytea("email_code_salt"),
+    phoneCodeHash: bytea("phone_code_hash"),
+    phoneCodeSalt: bytea("phone_code_salt"),
+    phoneCodeCreatedAt: bigint("phone_code_created_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull()
+  },
+  (table) => [
+    index("two_factor_verification_session_user_id_index").on(table.userId),
+    index("two_factor_verification_session_password_reset_session_id_index").on(
+      table.passwordResetSessionId
+    )
+  ]
+)
+
+export const twoFactorRegistrationSession = pgTable(
+  "two_factor_registration_session",
+  {
+    id: text("id").notNull().primaryKey(),
+    authSessionId: text("auth_session_id")
+      .notNull()
+      .references(() => authSession.id, { onDelete: "cascade" }),
+    secretHash: bytea("secret_hash").notNull(),
+    identityVerified: integer("identity_verified").notNull().default(0),
+    encryptedTotpKey: bytea("encrypted_totp_key"),
+    emailCodeHash: bytea("email_code_hash"),
+    emailCodeSalt: bytea("email_code_salt"),
+    phoneCodeHash: bytea("phone_code_hash"),
+    phoneCodeSalt: bytea("phone_code_salt"),
+    phoneCodeCreatedAt: bigint("phone_code_created_at", { mode: "number" }),
+    createdAt: bigint("created_at", { mode: "number" }).notNull()
+  },
+  (table) => [
+    index("two_factor_registration_session_auth_session_id_index").on(table.authSessionId)
+  ]
+)
+
+export const twoFactorDeletionSession = pgTable(
+  "two_factor_deletion_session",
+  {
+    id: text("id").notNull().primaryKey(),
+    authSessionId: text("auth_session_id")
+      .notNull()
+      .references(() => authSession.id, { onDelete: "cascade" }),
+    secretHash: bytea("secret_hash").notNull(),
+    identityVerified: integer("identity_verified").notNull().default(0),
+    createdAt: bigint("created_at", { mode: "number" }).notNull()
+  },
+  (table) => [index("two_factor_deletion_session_auth_session_id_index").on(table.authSessionId)]
 )
 
 export const oauthAccount = pgTable(

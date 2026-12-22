@@ -110,7 +110,10 @@ function UpdatePhoneNumberSetNewPhoneNumberPage() {
         newPhoneNumber: null
       })
 
-      if (!result.ok && result.errorCode === "last_signin_method") {
+      if (
+        !result.ok &&
+        (result.errorCode === "last_signin_method" || result.errorCode === "used_for_two_factor")
+      ) {
         alert(getErrorMessage(result.errorCode))
         await navigate({ to: "/account" })
         return

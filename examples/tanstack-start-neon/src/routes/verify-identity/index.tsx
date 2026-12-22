@@ -11,7 +11,6 @@ import { canSendCodes } from "../../lib/codes"
 import {
   getIdentityErrorRedirect,
   getIdentityVerificationMethods,
-  passwordVerificationPaths,
   verifiedActionPaths
 } from "../../lib/identity"
 import { getErrorMessage } from "../../lib/messages"
@@ -62,6 +61,7 @@ const loadPage = createServerFn().handler(async () => {
   const methods = getIdentityVerificationMethods({
     user,
     verifyingAction,
+    userPasswordVerified: identityVerificationSession.userPasswordVerified,
     passkeyCount,
     oauthAccounts,
     enabledOAuthProviders: getEnabledOAuthProviders(),
@@ -74,11 +74,7 @@ const loadPage = createServerFn().handler(async () => {
     ),
     verifyingAction,
     operationId,
-    hasPasskeys: methods.passkey,
-    userPasswordSet: !user.passkeyOnly && user.passwordHash !== null,
-    userEmailAddressSet: methods.emailCode,
-    userPhoneNumberSet: methods.phoneCode,
-    oauthProviders: methods.oauthProviders
+    verificationMethods: methods
   }
 })
 
@@ -97,11 +93,7 @@ function VerifyIdentityPage() {
     identityVerificationPasskeyVerificationChallenge,
     verifyingAction,
     operationId,
-    hasPasskeys,
-    userPasswordSet,
-    userEmailAddressSet,
-    userPhoneNumberSet,
-    oauthProviders
+    verificationMethods
   } = Route.useLoaderData()
 
   const { error } = Route.useSearch()
@@ -110,10 +102,6 @@ function VerifyIdentityPage() {
   const navigate = useNavigate()
   const router = useRouter()
   const { pending, run } = useAction()
-
-  const passwordVerificationPath = userPasswordSet
-    ? passwordVerificationPaths[verifyingAction]
-    : undefined
 
   async function handleError(errorCode: string): Promise<string | void> {
     const redirect = getIdentityErrorRedirect(errorCode)
@@ -238,75 +226,95 @@ function VerifyIdentityPage() {
     })
   }
 
+  const { passkey, passwordVerificationPath, totp, emailCode, phoneCode, recoveryCode } =
+    verificationMethods
+
+  const methods: { name: string; label: string; path?: string; verify?: () => void }[] = []
+
+  if (totp) {
+    methods.push({
+      name: "totp",
+      label: "Verify with authenticator app",
+      path: "/verify-identity/verify-totp"
+    })
+  }
+
+  if (passkey && !recoveryCode) {
+    methods.push({
+      name: "passkey",
+      label: "Verify with passkeys",
+      verify: handleVerifyWithPasskey
+    })
+  }
+
+  if (passwordVerificationPath !== undefined) {
+    methods.push({
+      name: "password",
+      label: "Verify with password",
+      path: passwordVerificationPath
+    })
+  }
+
+  for (const provider of verificationMethods.oauthProviders) {
+    methods.push({
+      name: provider,
+      label: `Verify with ${oauthProviderNames[provider]}`,
+      verify: () => handleVerifyWithOAuth(provider)
+    })
+  }
+
+  if (emailCode) {
+    methods.push({
+      name: "email-code",
+      label: "Verify with email code",
+      verify: handleVerifyWithEmailCode
+    })
+  }
+
+  if (phoneCode) {
+    methods.push({
+      name: "phone-code",
+      label: "Verify with text message code",
+      verify: handleVerifyWithPhoneCode
+    })
+  }
+
+  if (recoveryCode) {
+    methods.push({
+      name: "recovery-code",
+      label: "Use a recovery code",
+      path: "/verify-identity/verify-recovery-code"
+    })
+  }
+
   return (
     <>
-      <h1>Verify your identity</h1>
-      <p>Verify your identity to continue.</p>
+      <h1>{recoveryCode ? "Two-step verification" : "Verify your identity"}</h1>
+      <p>
+        {recoveryCode
+          ? "Your password is correct. Complete the second step to continue."
+          : "Verify your identity to continue."}
+      </p>
       <div id="controls">
-        {hasPasskeys ? (
-          <button
-            id="verify-with-passkey-button"
-            className="block-button"
-            disabled={pending !== null}
-            onClick={handleVerifyWithPasskey}
-          >
-            Verify with passkeys
-          </button>
-        ) : null}
-        {passwordVerificationPath === undefined ? null : (
-          <Link
-            id="verify-with-password-link"
-            to={passwordVerificationPath}
-            className={hasPasskeys ? "link-button" : "block-button"}
-          >
-            Verify with password
-          </Link>
-        )}
-        {oauthProviders.map((provider, index) => (
-          <button
-            key={provider}
-            className={
-              hasPasskeys || passwordVerificationPath !== undefined || index > 0
-                ? "link-button"
-                : "block-button"
-            }
-            disabled={pending !== null}
-            onClick={() => handleVerifyWithOAuth(provider)}
-          >
-            Verify with {oauthProviderNames[provider]}
-          </button>
-        ))}
-        {userEmailAddressSet ? (
-          <button
-            id="verify-with-email-code-button"
-            className={
-              hasPasskeys || passwordVerificationPath !== undefined || oauthProviders.length > 0
-                ? "link-button"
-                : "block-button"
-            }
-            disabled={pending !== null}
-            onClick={handleVerifyWithEmailCode}
-          >
-            Verify with email code
-          </button>
-        ) : null}
-        {userPhoneNumberSet ? (
-          <button
-            id="verify-with-phone-code-button"
-            className={
-              hasPasskeys ||
-              passwordVerificationPath !== undefined ||
-              oauthProviders.length > 0 ||
-              userEmailAddressSet
-                ? "link-button"
-                : "block-button"
-            }
-            disabled={pending !== null}
-            onClick={handleVerifyWithPhoneCode}
-          >
-            Verify with text message code
-          </button>
-        ) : null}
+        {methods.map(({ name, label, path, verify }, index) => {
+          const className = index === 0 ? "block-button" : "link-button"
+
+          return path === undefined ? (
+            <button
+              key={name}
+              id={`verify-with-${name}-button`}
+              className={className}
+              disabled={pending !== null}
+              onClick={verify}
+            >
+              {label}
+            </button>
+          ) : (
+            <Link key={name} id={`verify-with-${name}-link`} to={path} className={className}>
+              {label}
+            </Link>
+          )
+        })}
       </div>
       <button
         id="cancel-button"

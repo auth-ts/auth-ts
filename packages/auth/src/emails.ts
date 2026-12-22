@@ -107,7 +107,12 @@ export async function sendIdentityVerificationEmailCode(
   emailAddress: string,
   emailCode: string
 ): Promise<void> {
-  await server.emails.sendIdentityVerificationEmailCode(emailAddress, emailCode)
+  // Apps that only use passwords can leave the first one out.
+  const send =
+    server.emails.sendIdentityVerificationEmailCode ??
+    server.twoFactorSenders.sendTwoFactorEmailCode
+
+  await send(emailAddress, emailCode)
 }
 
 export async function sendEmailAddressUpdatedNotificationEmail(

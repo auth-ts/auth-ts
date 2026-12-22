@@ -11,28 +11,32 @@ For a code or passkey, use `verifiedAction` to resume the pending change. A prov
 
 See [account deletion](/docs/account/delete#verify-with-google) for a provider redirect. Each change has its own start and continuation actions.
 
-| Change                                  | Start with                          | When they're back                                      |
-| --------------------------------------- | ----------------------------------- | ------------------------------------------------------ |
-| Delete the account                      | `start_account_deletion`            | `confirm_account_deletion`                             |
-| Add, change or remove the email address | `start_email_address_update`        | `set_email_address_update_new_email_address`           |
-| Add, change or remove the phone number  | `start_phone_number_update`         | `set_phone_number_update_new_phone_number`             |
-| Change or remove the username           | `start_username_update`             | `set_username_update_new_username`                     |
-| Set a first password                    | `start_password_update`             | `set_password_update_new_password`                     |
-| Add a passkey                           | `start_passkey_registration`        | `set_passkey_registration_passkey_webauthn_credential` |
-| Delete a passkey                        | `start_passkey_deletion`            | `confirm_passkey_deletion`                             |
-| Allow only passkeys, or stop            | `start_passkey_only_update`         | `confirm_passkey_only_update`                          |
-| Generate recovery codes                 | `start_recovery_code_generation`    | `confirm_recovery_code_generation`                     |
-| Connect an account                      | `start_oauth_account_connection`    | `issue_oauth_account_connection_authorization_url`     |
-| Disconnect an account                   | `start_oauth_account_disconnection` | `confirm_oauth_account_disconnection`                  |
-| Sign out other devices                  | `start_auth_session_deletion`       | `confirm_auth_session_deletion`                        |
+| Change                                  | Start with                          | When they're back                                          |
+| --------------------------------------- | ----------------------------------- | ---------------------------------------------------------- |
+| Delete the account                      | `start_account_deletion`            | `confirm_account_deletion`                                 |
+| Add, change or remove the email address | `start_email_address_update`        | `set_email_address_update_new_email_address`               |
+| Add, change or remove the phone number  | `start_phone_number_update`         | `set_phone_number_update_new_phone_number`                 |
+| Change or remove the username           | `start_username_update`             | `set_username_update_new_username`                         |
+| Set a first password                    | `start_password_update`             | `set_password_update_new_password`                         |
+| Add a passkey                           | `start_passkey_registration`        | `set_passkey_registration_passkey_webauthn_credential`     |
+| Delete a passkey                        | `start_passkey_deletion`            | `confirm_passkey_deletion`                                 |
+| Allow only passkeys, or stop            | `start_passkey_only_update`         | `confirm_passkey_only_update`                              |
+| Generate recovery codes                 | `start_recovery_code_generation`    | `confirm_recovery_code_generation`                         |
+| Connect an account                      | `start_oauth_account_connection`    | `issue_oauth_account_connection_authorization_url`         |
+| Disconnect an account                   | `start_oauth_account_disconnection` | `confirm_oauth_account_disconnection`                      |
+| Set up or change two-step verification  | `start_two_factor_registration`     | `issue_two_factor_registration_totp_key` or another method |
+| Turn off two-step verification          | `start_two_factor_deletion`         | `confirm_two_factor_deletion`                              |
+| Sign out other devices                  | `start_auth_session_deletion`       | `confirm_auth_session_deletion`                            |
 
-Allowing only passkeys and recovery codes need [`allowPasskeyOnly`](/docs/account/passkey-only).
+Allowing only passkeys needs [`allowPasskeyOnly`](/docs/account/passkey-only). Recovery codes need that or [`twoFactor`](/docs/account/two-factor).
 
 Three changes need no check: choosing a first username, [renaming a passkey](/docs/account/rename-passkey) and signing out. Changing or removing a password always takes the current one.
 
 Turning passkey-only sign-in on or off takes a passkey. If the account [only allows passkeys](/docs/account/passkey-only), so does everything else here, and the other methods return `passkey_required`.
 
-A password works for changing or removing the email address, phone number and username, signing out other devices and deleting the account. It doesn't work for passkeys, recovery codes and connected accounts. Someone with only a username and password can't do those, so ask them to add an email address or phone number first.
+With [two-step verification](/docs/account/two-factor), people use a passkey, or their password and then their second step. Send the password with `verify_identity_verification_user_password` instead of the action of each change. Everything else returns `two_factor_required`. Changing or removing the password takes both steps, even with a passkey. The session has `userPasswordVerified`, so your page knows which step is next.
+
+For everyone else, a password alone works for changing or removing the email address, phone number and username, signing out other devices and deleting the account. It doesn't work for passkeys, recovery codes, connected accounts and setting up two-step verification. Someone with only a username and password can't do those, so ask them to add an email address or phone number first.
 
 For something your own app does, such as deleting a project, see [Confirm your own actions](/docs/account/application-actions).
 

@@ -18,6 +18,13 @@ import type {
   PhoneNumberOptions,
   SigninPhoneCodeOptions
 } from "./phone_messages"
+import type {
+  TOTPOptions,
+  TwoFactorEmailAndPhoneOptions,
+  TwoFactorEmailOptions,
+  TwoFactorPhoneOptions,
+  TwoFactorSenders
+} from "./two_factor_options"
 import type { LoggingOptions } from "./logging"
 import {
   backgroundJobClearData,
@@ -58,11 +65,23 @@ interface BaseAuthOptions {
 
 type AtLeastOne<A, B> = (A & Partial<B>) | (Partial<A> & B)
 
+interface EmailPassword extends PasswordOptions {
+  twoFactor?: TwoFactorEmailOptions
+}
+
+interface PhonePassword extends PasswordPhoneOptions {
+  twoFactor?: TwoFactorPhoneOptions
+}
+
+type EmailAndPhonePassword = AtLeastOne<PasswordOptions, PasswordPhoneOptions> & {
+  twoFactor?: TwoFactorEmailAndPhoneOptions
+}
+
 export type AuthOptions = BaseAuthOptions &
   (
     | {
         emailAddress: EmailAddressOptions & IdentityVerificationEmailOptions
-        password?: PasswordOptions
+        password?: EmailPassword
         passkey?: PasskeyOptions
         signinCode?: SigninCodeOptions
         oauth?: Record<string, OAuthProvider>
@@ -70,7 +89,7 @@ export type AuthOptions = BaseAuthOptions &
       }
     | {
         emailAddress: EmailAddressOptions & Partial<IdentityVerificationEmailOptions>
-        password: PasswordOptions
+        password: EmailPassword
         passkey?: undefined
         signinCode?: undefined
         oauth?: undefined
@@ -78,7 +97,7 @@ export type AuthOptions = BaseAuthOptions &
       }
     | {
         phoneNumber: PhoneNumberOptions & IdentityVerificationPhoneOptions
-        password?: PasswordPhoneOptions
+        password?: PhonePassword
         passkey?: Pick<PasskeyOptions, "enabled" | "allowPasskeyOnly">
         signinCode?: SigninPhoneCodeOptions
         oauth?: Record<string, OAuthProvider>
@@ -86,7 +105,7 @@ export type AuthOptions = BaseAuthOptions &
       }
     | {
         phoneNumber: PhoneNumberOptions & Partial<IdentityVerificationPhoneOptions>
-        password: PasswordPhoneOptions
+        password: PhonePassword
         passkey?: undefined
         signinCode?: undefined
         oauth?: undefined
@@ -95,7 +114,7 @@ export type AuthOptions = BaseAuthOptions &
     | {
         emailAddress: EmailAddressOptions & IdentityVerificationEmailOptions
         phoneNumber: PhoneNumberOptions & IdentityVerificationPhoneOptions
-        password?: AtLeastOne<PasswordOptions, PasswordPhoneOptions>
+        password?: EmailAndPhonePassword
         passkey?: PasskeyOptions
         signinCode?: AtLeastOne<SigninCodeOptions, SigninPhoneCodeOptions>
         oauth?: Record<string, OAuthProvider>
@@ -103,7 +122,7 @@ export type AuthOptions = BaseAuthOptions &
     | {
         emailAddress: EmailAddressOptions & Partial<IdentityVerificationEmailOptions>
         phoneNumber: PhoneNumberOptions & Partial<IdentityVerificationPhoneOptions>
-        password: AtLeastOne<PasswordOptions, PasswordPhoneOptions>
+        password: EmailAndPhonePassword
         passkey?: undefined
         signinCode?: undefined
         oauth?: undefined
@@ -126,6 +145,9 @@ export interface SharedServer extends Record<ActionOption, boolean> {
   identityVerificationTable: boolean
   passkeyOnlyTables: boolean
   recoveryCodeTables: boolean
+  // Whether people without a password can verify their identity.
+  passwordlessIdentityVerification: boolean
+  totp: TOTPOptions | null
   oauthProviders: Record<string, OAuthProvider>
   applicationActionNames: readonly string[]
   trustedOrigins: string[]
@@ -136,6 +158,7 @@ export interface SharedServer extends Record<ActionOption, boolean> {
   basePath: string
   emails: Emails
   phoneMessages: PhoneMessages
+  twoFactorSenders: TwoFactorSenders
   logging: LoggingOptions
   clientIPAddressHeader: string
   clientIPCountryHeader: string | null
@@ -160,6 +183,13 @@ export interface SharedServer extends Record<ActionOption, boolean> {
   userPhoneMessageIntervalRateLimit: RateLimiter
   phoneMessageClientIPAddressRateLimit: RateLimiter
   recoveryCodeClientIPAddressRateLimit: RateLimiter
+  userRecoveryCodeVerificationRateLimit: RateLimiter
+  userTwoFactorCodeVerificationRateLimit: RateLimiter
+  userTwoFactorEmailCodeVerificationRateLimit: RateLimiter
+  userTwoFactorRegistrationCodeVerificationRateLimit: RateLimiter
+  userTwoFactorEmailRateLimit: RateLimiter
+  userTwoFactorPhoneMessageRateLimit: RateLimiter
+  userTwoFactorPhoneMessageIntervalRateLimit: RateLimiter
   requestRateLimit: RateLimiter
   memoryRateLimits: Limit[]
   rateLimitsInDatabase: boolean
@@ -227,6 +257,56 @@ export function createSharedServer(options: AuthOptions): SharedServer {
   const signinPhoneCode =
     enabledAuthMethods.signinCode && Boolean(phoneMessages.sendSigninPhoneCode)
 
+  const twoFactorOptions:
+    | (TwoFactorSenders & { enabled?: boolean; totp?: TOTPOptions })
+    | undefined = options.password?.twoFactor
+
+  const twoFactor = twoFactorOptions !== undefined
+  const twoFactorEmailCode = Boolean(twoFactorOptions?.sendTwoFactorEmailCode)
+  const twoFactorPhoneCode = Boolean(twoFactorOptions?.sendTwoFactorPhoneCode)
+  const twoFactorTOTP = Boolean(twoFactorOptions?.totp)
+
+  if (twoFactor && !twoFactorEmailCode && !twoFactorPhoneCode && !twoFactorTOTP) {
+    throw new Error("password.twoFactor needs an email, phone or totp method")
+  }
+
+  if ((twoFactorEmailCode && !emailAddress) || (twoFactorPhoneCode && !phoneNumber)) {
+    throw new Error(
+      "password.twoFactor can only send codes with the emailAddress or phoneNumber functions"
+    )
+  }
+
+  checkTOTPEncryptionKey(twoFactorOptions?.totp)
+
+  const twoFactorRegistration =
+    enabledAuthMethods.password && twoFactor && twoFactorOptions.enabled !== false
+
+  const passwordlessIdentityVerification =
+    enabledAuthMethods.passkey || enabledAuthMethods.signinCode || enabledAuthMethods.oauth
+
+  const identityVerificationEmailCode =
+    emailAddress &&
+    (passwordlessIdentityVerification ||
+      (twoFactor && (twoFactorEmailCode || Boolean(emails.sendIdentityVerificationEmailCode))))
+
+  const identityVerificationPhoneCode =
+    phoneNumber &&
+    (passwordlessIdentityVerification ||
+      (twoFactor &&
+        (twoFactorPhoneCode || Boolean(phoneMessages.sendIdentityVerificationPhoneCode))))
+
+  // Otherwise a stolen password would be enough to register an authenticator app and lock out the user.
+  if (
+    twoFactorRegistration &&
+    !passwordlessIdentityVerification &&
+    !identityVerificationEmailCode &&
+    !identityVerificationPhoneCode
+  ) {
+    throw new Error(
+      "password.twoFactor needs sendIdentityVerificationEmailCode or sendIdentityVerificationPhoneCode when totp is the only method"
+    )
+  }
+
   // Nobody can sign up with something they can't sign in with later.
   const passwordOrPasskey = enabledAuthMethods.password || enabledAuthMethods.passkey
 
@@ -286,13 +366,25 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       enabledAuthMethods.password && Boolean(emails.sendPasswordResetEmailCodeEmail),
     passwordResetPhoneCode:
       enabledAuthMethods.password && Boolean(phoneMessages.sendPasswordResetPhoneCode),
-    identityVerification:
-      enabledAuthMethods.passkey || enabledAuthMethods.signinCode || enabledAuthMethods.oauth,
-    identityVerificationTable: passkey || signinCode || oauth,
+    twoFactor,
+    twoFactorEmailCode,
+    twoFactorPhoneCode,
+    twoFactorTOTP,
+    twoFactorRegistration,
+    twoFactorRegistrationEmailCode: twoFactorRegistration && twoFactorEmailCode,
+    twoFactorRegistrationPhoneCode: twoFactorRegistration && twoFactorPhoneCode,
+    twoFactorRegistrationTOTP: twoFactorRegistration && twoFactorTOTP,
+    totp: twoFactorOptions?.totp ?? null,
+    twoFactorSenders: twoFactorOptions ?? {},
+    passwordlessIdentityVerification,
+    identityVerification: passwordlessIdentityVerification || twoFactor,
+    identityVerificationTable: passkey || signinCode || oauth || twoFactor,
+    identityVerificationEmailCode,
+    identityVerificationPhoneCode,
     passkeyOnly: enabledAuthMethods.passkey && passkeyOnly,
     passkeyOnlyTables: passkeyOnly,
-    recoveryCodes: enabledAuthMethods.passkey && passkeyOnly,
-    recoveryCodeTables: passkeyOnly,
+    recoveryCodes: (enabledAuthMethods.passkey && passkeyOnly) || twoFactor,
+    recoveryCodeTables: passkeyOnly || twoFactor,
     oauthProviders,
     trustedOrigins: (options.trustedOrigins ?? []).map(parseOrigin),
     cookieDomain: options.cookieDomain ?? null,
@@ -373,9 +465,52 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       5,
       60 * 1000
     ),
+    userRecoveryCodeVerificationRateLimit: createLimit(
+      "userRecoveryCodeVerificationRateLimit",
+      5,
+      60 * 1000
+    ),
+    // Six digits can be guessed over time, so these refill slowly.
+    userTwoFactorCodeVerificationRateLimit: createLimit(
+      "userTwoFactorCodeVerificationRateLimit",
+      5,
+      30 * 60 * 1000
+    ),
+    userTwoFactorEmailCodeVerificationRateLimit: createLimit(
+      "userTwoFactorEmailCodeVerificationRateLimit",
+      5,
+      60 * 1000
+    ),
+    userTwoFactorRegistrationCodeVerificationRateLimit: createLimit(
+      "userTwoFactorRegistrationCodeVerificationRateLimit",
+      5,
+      60 * 1000
+    ),
+    userTwoFactorEmailRateLimit: createLimit("userTwoFactorEmailRateLimit", 5, 60 * 1000),
+    userTwoFactorPhoneMessageRateLimit: createLimit(
+      "userTwoFactorPhoneMessageRateLimit",
+      5,
+      60 * 1000
+    ),
+    userTwoFactorPhoneMessageIntervalRateLimit: createLimit(
+      "userTwoFactorPhoneMessageIntervalRateLimit",
+      1,
+      30 * 1000
+    ),
     requestRateLimit: options.rateLimit === false ? unlimited : new Limit(10_000, 100, 1000),
     memoryRateLimits,
     rateLimitsInDatabase: (options.rateLimit ?? "database") === "database"
+  }
+}
+
+// A key that isn't there yet, such as during a build, fails when it is first used instead.
+function checkTOTPEncryptionKey(totp: TOTPOptions | undefined): void {
+  const encryptionKeys = Array.isArray(totp?.encryptionKey)
+    ? totp.encryptionKey
+    : [totp?.encryptionKey]
+
+  if (encryptionKeys.some((key) => typeof key === "string" && key.length < 32)) {
+    throw new Error("password.twoFactor.totp.encryptionKey must have at least 32 characters")
   }
 }
 

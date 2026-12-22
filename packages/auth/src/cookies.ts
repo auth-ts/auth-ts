@@ -62,6 +62,8 @@ export function setSessionTokenCookies(
         sessionTokens.set(key, value as string)
       }
     }
+  } else if (result.twoFactorVerificationSessionToken !== undefined) {
+    sessionTokens.set("twoFactorVerificationSessionToken", result.twoFactorVerificationSessionToken)
   }
 
   for (const [key, sessionToken] of sessionTokens) {
@@ -116,12 +118,15 @@ function getEndedSessionTokenKeys(
   result: ActionResult
 ): readonly SessionTokenKey[] {
   if ("values" in result) {
-    return "cancelledAction" in result.values
-      ? [
-          ...sessionsEndedBySuccess[actionName],
-          verifyingActionSessionTokenKeys[result.values.cancelledAction]
-        ]
-      : sessionsEndedBySuccess[actionName]
+    const ended = sessionsEndedBySuccess[actionName]
+
+    if (!("cancelledAction" in result.values) || result.values.cancelledAction === "signin") {
+      return ended
+    }
+
+    return result.values.cancelledAction === "password_reset"
+      ? [...ended, "passwordResetSessionToken"]
+      : [...ended, verifyingActionSessionTokenKeys[result.values.cancelledAction]]
   }
 
   if (result.errorCode === "invalid_auth_session_token") {

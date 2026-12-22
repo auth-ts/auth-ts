@@ -128,6 +128,10 @@ export interface RequestEventTags {
   oauthSigninSessionId?: string
   oauthAccountConnectionSessionId?: string
   oauthAccountDisconnectionSessionId?: string
+  twoFactorVerificationSessionId?: string
+  twoFactorRegistrationSessionId?: string
+  twoFactorDeletionSessionId?: string
+  verificationMethod?: string
   emailAddress?: string
   phoneNumber?: string
   username?: string
@@ -231,6 +235,10 @@ export const emailTypePasswordRemovedNotification = "password_removed_notificati
 export const emailTypePasskeyOnlyUpdatedNotification = "passkey_only_updated_notification"
 export const emailTypeRecoveryCodesGeneratedNotification = "recovery_codes_generated_notification"
 export const emailTypeAccountRecoveredNotification = "account_recovered_notification"
+export const emailTypeTwoFactorEmailCode = "two_factor_email_code"
+export const emailTypeTwoFactorRegisteredNotification = "two_factor_registered_notification"
+export const emailTypeTwoFactorDeletedNotification = "two_factor_deleted_notification"
+export const emailTypeRecoveryCodeUsedNotification = "recovery_code_used_notification"
 
 export function logRequestEmail(
   server: Logger,
@@ -260,6 +268,7 @@ export const phoneMessageTypePhoneNumberUpdateNewPhoneNumberVerificationCode =
   "phone_number_update_new_phone_number_verification_code"
 export const phoneMessageTypeIdentityVerificationPhoneCode = "identity_verification_phone_code"
 export const phoneMessageTypePasswordResetPhoneCode = "password_reset_phone_code"
+export const phoneMessageTypeTwoFactorPhoneCode = "two_factor_phone_code"
 
 export function logRequestPhoneMessage(
   server: Logger,

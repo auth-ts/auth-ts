@@ -17,6 +17,7 @@ import {
   validateErrorSearch
 } from "../lib/oauth"
 import { redirectOnError, requireAuthSession } from "../lib/session"
+import { twoFactorMethodNames } from "../lib/two-factor"
 import { useAction } from "../lib/use-action"
 import stylesheet from "../styles/account.css?url"
 
@@ -50,9 +51,11 @@ const loadPage = createServerFn().handler(async () => {
     userDisplayUsername: user.displayUsername,
     userPasswordSet: user.passwordHash !== null,
     passkeyOnly: user.passkeyOnly,
+    twoFactorMethod: user.twoFactorMethod,
     recoveryCodeCount,
     identityVerificationAvailable:
       methods.passkey ||
+      methods.passwordVerificationPath !== undefined ||
       methods.emailCode ||
       methods.phoneCode ||
       methods.oauthProviders.length > 0,
@@ -85,6 +88,7 @@ function AccountPage() {
     userDisplayUsername,
     userPasswordSet,
     passkeyOnly,
+    twoFactorMethod,
     recoveryCodeCount,
     identityVerificationAvailable,
     passkeys,
@@ -115,6 +119,8 @@ function AccountPage() {
       | "start_passkey_deletion"
       | "start_passkey_only_update"
       | "start_recovery_code_generation"
+      | "start_two_factor_registration"
+      | "start_two_factor_deletion"
       | "start_oauth_account_connection"
       | "start_oauth_account_disconnection"
       | "start_auth_session_deletion"
@@ -228,12 +234,45 @@ function AccountPage() {
                 "update-password",
                 "start_password_update",
                 {},
-                "/update-password/verify-password"
+                twoFactorMethod === null ? "/update-password/verify-password" : "/verify-identity"
               )
             }
           >
             Update password
           </button>
+        </section>
+      ) : null}
+      {userPasswordSet && (!passkeyOnly || twoFactorMethod !== null) ? (
+        <section>
+          <h2>Two-step verification</h2>
+          <p id="two-factor-description">
+            {twoFactorMethod === null
+              ? "After your password, also enter a code from an authenticator app, email or text message."
+              : `On. After your password, we ask for a code. Method: ${twoFactorMethodNames[twoFactorMethod]}.`}{" "}
+            It doesn't change signing in without your password.
+          </p>
+          <div className="controls">
+            {passkeyOnly ? null : (
+              <button
+                id="set-up-two-factor-button"
+                className="block-button"
+                disabled={pending !== null || !identityVerificationAvailable}
+                onClick={() => startFlow("set-up-two-factor", "start_two_factor_registration", {})}
+              >
+                {twoFactorMethod === null ? "Turn on two-step verification" : "Change method"}
+              </button>
+            )}
+            {twoFactorMethod === null ? null : (
+              <button
+                id="turn-off-two-factor-button"
+                className="link-button"
+                disabled={pending !== null}
+                onClick={() => startFlow("turn-off-two-factor", "start_two_factor_deletion", {})}
+              >
+                Turn off
+              </button>
+            )}
+          </div>
         </section>
       ) : null}
       {!userPasswordSet && !passkeyOnly && canSendCodes ? (
@@ -311,8 +350,11 @@ function AccountPage() {
         <p id="recovery-codes-description">
           {recoveryCodeCount > 0
             ? `You have ${recoveryCodeCount} unused recovery ${recoveryCodeCount === 1 ? "code" : "codes"}.`
-            : "You have no recovery codes."}{" "}
-          They get you back into your account if you only allow passkeys and lose them.
+            : twoFactorMethod === null
+              ? "You have no recovery codes."
+              : "You have no recovery codes left. Generate new ones, or you could lose access to your account."}{" "}
+          They get you back into your account if you can't complete two-step verification, or if you
+          only allow passkeys and lose them.
         </p>
         {identityVerificationAvailable ? null : (
           <p className="identity-verification-unavailable">

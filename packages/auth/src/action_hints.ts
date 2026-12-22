@@ -466,4 +466,109 @@ export interface ActionHints<WithUsername extends boolean> {
   set_account_recovery_passkey_name(
     ...args: ArgumentsFor<"set_account_recovery_passkey_name">
   ): ResultFor<"set_account_recovery_passkey_name">
+
+  /** Stop signing in or resetting the password at the second step. */
+  cancel_two_factor_verification(
+    ...args: ArgumentsFor<"cancel_two_factor_verification">
+  ): ResultFor<"cancel_two_factor_verification">
+
+  /** Send or resend the second step by email. Next, call verify_two_factor_verification_email_code. */
+  issue_two_factor_verification_email_code(
+    ...args: ArgumentsFor<"issue_two_factor_verification_email_code">
+  ): ResultFor<"issue_two_factor_verification_email_code">
+
+  /** Send or resend the second step by text. Next, call verify_two_factor_verification_phone_code. */
+  issue_two_factor_verification_phone_code(
+    ...args: ArgumentsFor<"issue_two_factor_verification_phone_code">
+  ): ResultFor<"issue_two_factor_verification_phone_code">
+
+  /** Finish the second step with the emailed code. When resetting a password, next call set_password_reset_new_password. */
+  verify_two_factor_verification_email_code(
+    ...args: ArgumentsFor<"verify_two_factor_verification_email_code">
+  ): ResultFor<"verify_two_factor_verification_email_code">
+
+  /** Finish the second step with the texted code. When resetting a password, next call set_password_reset_new_password. */
+  verify_two_factor_verification_phone_code(
+    ...args: ArgumentsFor<"verify_two_factor_verification_phone_code">
+  ): ResultFor<"verify_two_factor_verification_phone_code">
+
+  /** Finish the second step with a code from the authenticator app. When resetting a password, next call set_password_reset_new_password. */
+  verify_two_factor_verification_totp(
+    ...args: ArgumentsFor<"verify_two_factor_verification_totp">
+  ): ResultFor<"verify_two_factor_verification_totp">
+
+  /** Finish the second step with a recovery code, which then stops working. Two-step verification stays on. */
+  verify_two_factor_verification_recovery_code(
+    ...args: ArgumentsFor<"verify_two_factor_verification_recovery_code">
+  ): ResultFor<"verify_two_factor_verification_recovery_code">
+
+  /** Verify the password of a user with two-step verification. Next, verify their second step or a recovery code. */
+  verify_identity_verification_user_password(
+    ...args: ArgumentsFor<"verify_identity_verification_user_password">
+  ): ResultFor<"verify_identity_verification_user_password">
+
+  /** Verify identity with a code from the authenticator app, after the password. */
+  verify_identity_verification_totp(
+    ...args: ArgumentsFor<"verify_identity_verification_totp">
+  ): ResultFor<"verify_identity_verification_totp">
+
+  /** Verify identity with a recovery code instead of the second step, after the password. The code then stops working. */
+  verify_identity_verification_recovery_code(
+    ...args: ArgumentsFor<"verify_identity_verification_recovery_code">
+  ): ResultFor<"verify_identity_verification_recovery_code">
+
+  /** Begin turning on two-step verification, or changing its method. Verify identity before continuing. */
+  start_two_factor_registration(
+    ...args: ArgumentsFor<"start_two_factor_registration">
+  ): ResultFor<"start_two_factor_registration">
+
+  /** Stop turning on two-step verification. While still confirming identity, use cancel_identity_verification. */
+  cancel_two_factor_registration(
+    ...args: ArgumentsFor<"cancel_two_factor_registration">
+  ): ResultFor<"cancel_two_factor_registration">
+
+  /** Get a new key for an authenticator app. Show it as a QR code and as text. Next, call verify_two_factor_registration_totp. */
+  issue_two_factor_registration_totp_key(
+    ...args: ArgumentsFor<"issue_two_factor_registration_totp_key">
+  ): ResultFor<"issue_two_factor_registration_totp_key">
+
+  /** Send a code to the user's email address. Next, call verify_two_factor_registration_email_code. */
+  issue_two_factor_registration_email_code(
+    ...args: ArgumentsFor<"issue_two_factor_registration_email_code">
+  ): ResultFor<"issue_two_factor_registration_email_code">
+
+  /** Send a code to the user's phone number. Next, call verify_two_factor_registration_phone_code. */
+  issue_two_factor_registration_phone_code(
+    ...args: ArgumentsFor<"issue_two_factor_registration_phone_code">
+  ): ResultFor<"issue_two_factor_registration_phone_code">
+
+  /** Turn on two-step verification with an authenticator app. Show the recovery codes now, since they cannot be read again. */
+  verify_two_factor_registration_totp(
+    ...args: ArgumentsFor<"verify_two_factor_registration_totp">
+  ): ResultFor<"verify_two_factor_registration_totp">
+
+  /** Turn on two-step verification by email. Show the recovery codes now, since they cannot be read again. */
+  verify_two_factor_registration_email_code(
+    ...args: ArgumentsFor<"verify_two_factor_registration_email_code">
+  ): ResultFor<"verify_two_factor_registration_email_code">
+
+  /** Turn on two-step verification by text. Show the recovery codes now, since they cannot be read again. */
+  verify_two_factor_registration_phone_code(
+    ...args: ArgumentsFor<"verify_two_factor_registration_phone_code">
+  ): ResultFor<"verify_two_factor_registration_phone_code">
+
+  /** Begin turning off two-step verification. Verify identity before continuing. */
+  start_two_factor_deletion(
+    ...args: ArgumentsFor<"start_two_factor_deletion">
+  ): ResultFor<"start_two_factor_deletion">
+
+  /** Keep two-step verification on. While still confirming identity, use cancel_identity_verification. */
+  cancel_two_factor_deletion(
+    ...args: ArgumentsFor<"cancel_two_factor_deletion">
+  ): ResultFor<"cancel_two_factor_deletion">
+
+  /** Turn off two-step verification. */
+  confirm_two_factor_deletion(
+    ...args: ArgumentsFor<"confirm_two_factor_deletion">
+  ): ResultFor<"confirm_two_factor_deletion">
 }

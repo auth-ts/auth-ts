@@ -294,6 +294,14 @@ WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = (${complet
             }
           ]
         : []),
+      ...(server.twoFactorEmailCode
+        ? [
+            {
+              statement: `UPDATE two_factor_verification_session SET email_code_hash = NULL, email_code_salt = NULL WHERE user_id = (${completableEmailAddressUpdateSessionUserIdQuery})`,
+              params: [emailAddressUpdateSessionId]
+            }
+          ]
+        : []),
       ...(server.authMethods.signinCode
         ? [
             {
@@ -356,6 +364,7 @@ export async function completeEmailAddressRemoval(
     },
     {
       statement: `UPDATE user SET email_address = NULL WHERE id = ? AND email_address IS NOT NULL
+${server.twoFactor ? "AND (two_factor_method IS NULL OR two_factor_method <> 'email_code')" : ""}
 AND EXISTS (SELECT 1 FROM email_address_update_session WHERE id = ? AND identity_verified = 1 AND new_email_address IS NULL)
 AND ${condition}
 RETURNING id`,

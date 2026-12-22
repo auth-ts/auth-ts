@@ -24,7 +24,7 @@ import {
   InvalidIdentityVerificationSessionTokenError,
   completeIdentityVerification,
   validateIdentityVerificationSessionToken,
-  isIdentityVerificationMethodAllowed,
+  getIdentityVerificationMethodErrorCode,
   identityVerificationSessionVerifyingActionPhoneNumberUpdate
 } from "./identity_verification"
 import {
@@ -57,12 +57,14 @@ import {
   validatePhoneCodeSigninSessionToken
 } from "./phone_code_signin"
 import {
+  consumePhoneMessageRateLimit,
   sendIdentityVerificationPhoneCode,
   sendPasswordResetPhoneCode,
   sendPhoneNumberUpdateNewPhoneNumberVerificationCode,
   sendSigninPhoneCode,
   sendSignupPhoneNumberVerificationCode
 } from "./phone_messages"
+import { startTwoFactorVerification } from "./two_factor_verification_actions"
 import { verifyPhoneNumberPattern } from "./phone_number"
 import {
   InvalidPhoneNumberUpdateSessionTokenError,
@@ -77,7 +79,6 @@ import {
   setPhoneNumberUpdateSessionNewPhoneNumber,
   validatePhoneNumberUpdateSessionToken
 } from "./phone_number_update"
-import { getClientIPAddressRateLimitKey, type RateLimiter } from "./ratelimit"
 import {
   logIdentityVerificationPhoneCodeIssuedRequestEvent,
   logIdentityVerificationPhoneCodeVerificationCompletedRequestEvent,
@@ -138,40 +139,6 @@ export const actionSendPhoneNumberUpdateNewPhoneNumberVerificationCode =
 export const actionVerifyPhoneNumberUpdateNewPhoneNumberVerificationCode =
   "verify_phone_number_update_new_phone_number_verification_code"
 export const actionVerifyPasswordResetPhoneCode = "verify_password_reset_phone_code"
-
-// People pay for texts, so there are limits for the number, the user and the IP address.
-async function consumePhoneMessageRateLimit(
-  server: Server,
-  clientIPAddress: string,
-  intervalRateLimit: RateLimiter,
-  rateLimit: RateLimiter,
-  key: string
-): Promise<boolean> {
-  const clientIPAddressRateLimit = server.phoneMessageClientIPAddressRateLimit
-  const clientIPAddressKey = getClientIPAddressRateLimitKey(clientIPAddress)
-
-  // A blocked IP address can't hold up a number.
-  if (clientIPAddress !== "") {
-    const allowed = clientIPAddressRateLimit.check
-      ? await clientIPAddressRateLimit.check(clientIPAddressKey)
-      : await clientIPAddressRateLimit.consume(clientIPAddressKey)
-
-    if (!allowed) {
-      return false
-    }
-  }
-
-  if (!(await intervalRateLimit.consume(key)) || !(await rateLimit.consume(key))) {
-    return false
-  }
-
-  // A refused text doesn't count for the IP address.
-  return (
-    clientIPAddress === "" ||
-    !clientIPAddressRateLimit.check ||
-    (await clientIPAddressRateLimit.consume(clientIPAddressKey))
-  )
-}
 
 export async function startPhoneNumberSignupAction(
   server: Server,
@@ -556,6 +523,17 @@ export async function signInUserAction(
   if (!constantTimeCompare(user.passwordHash, passwordHash)) {
     logSigninPasswordVerificationFailedRequestEvent(server, requestId, clientIPAddress, user.id)
     return { errorCode: "incorrect_password" }
+  }
+
+  if (user.twoFactorMethod !== null) {
+    return await startTwoFactorVerification(
+      server,
+      requestId,
+      clientIPAddress,
+      actionSignIn,
+      user.id,
+      null
+    )
   }
 
   let authSession
@@ -944,14 +922,15 @@ export async function issueIdentityVerificationPhoneCodeAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (
-    !isIdentityVerificationMethodAllowed(
-      user,
-      identityVerificationSession.verifyingAction,
-      "phone_code"
-    )
-  ) {
-    return { errorCode: "passkey_required" }
+  const methodErrorCode = getIdentityVerificationMethodErrorCode(
+    user,
+    identityVerificationSession.verifyingAction,
+    "phone_code",
+    identityVerificationSession.userPasswordVerified
+  )
+
+  if (methodErrorCode !== null) {
+    return { errorCode: methodErrorCode }
   }
 
   if (user.phoneNumber === null) {
@@ -1192,15 +1171,49 @@ export async function verifyIdentityVerificationPhoneCodeAction(
     return { errorCode: "session_mismatch" }
   }
 
+  let user
+
+  try {
+    user = await getUser(server, authSession.userId)
+  } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionVerifyIdentityVerificationPhoneCode,
+      `failed to get user: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  const methodErrorCode = getIdentityVerificationMethodErrorCode(
+    user,
+    identityVerificationSession.verifyingAction,
+    "phone_code",
+    identityVerificationSession.userPasswordVerified
+  )
+
+  if (methodErrorCode !== null) {
+    return { errorCode: methodErrorCode }
+  }
+
   const { phoneCodeHash, phoneCodeSalt, phoneCodeCreatedAt } = identityVerificationSession
 
   if (phoneCodeHash === null || phoneCodeSalt === null || phoneCodeCreatedAt === null) {
     return { errorCode: "phone_code_not_issued" }
   }
 
-  if (
-    !(await server.userPhoneCodeVerificationAuthenticationRateLimit.consume(authSession.userId))
-  ) {
+  const rateLimit =
+    user.twoFactorMethod === null
+      ? server.userPhoneCodeVerificationAuthenticationRateLimit
+      : server.userTwoFactorCodeVerificationRateLimit
+
+  if (!(await rateLimit.consume(authSession.userId))) {
     return { errorCode: "rate_limited" }
   }
 
@@ -1256,6 +1269,10 @@ export async function verifyIdentityVerificationPhoneCodeAction(
     identityVerificationSession.verifyingActionId,
     userPhoneNumber
   )
+
+  if (user.twoFactorMethod !== null) {
+    await rateLimit.reset?.(authSession.userId)
+  }
 
   return { values: { verifiedAction: identityVerificationSession.verifyingAction } }
 }
@@ -1498,14 +1515,14 @@ export async function verifyPhoneNumberUpdateUserPasswordAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (
-    !isIdentityVerificationMethodAllowed(
-      user,
-      identityVerificationSessionVerifyingActionPhoneNumberUpdate,
-      "password"
-    )
-  ) {
-    return { errorCode: "passkey_required" }
+  const methodErrorCode = getIdentityVerificationMethodErrorCode(
+    user,
+    identityVerificationSessionVerifyingActionPhoneNumberUpdate,
+    "password"
+  )
+
+  if (methodErrorCode !== null) {
+    return { errorCode: methodErrorCode }
   }
 
   if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
@@ -1652,6 +1669,10 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
 
     if (user.phoneNumber === null) {
       return { errorCode: "phone_number_not_set" }
+    }
+
+    if (user.twoFactorMethod === "phone_code") {
+      return { errorCode: "used_for_two_factor" }
     }
 
     let phoneNumber: string
@@ -2271,7 +2292,11 @@ export async function verifyPasswordResetPhoneCodeAction(
   )
 
   try {
-    await setPasswordResetSessionAsUserIdentityVerified(server, passwordResetSession.id)
+    await setPasswordResetSessionAsUserIdentityVerified(
+      server,
+      passwordResetSession.id,
+      "phone_code"
+    )
   } catch (error) {
     logActionInternalError(
       server,
@@ -2282,6 +2307,37 @@ export async function verifyPasswordResetPhoneCodeAction(
     )
 
     return { errorCode: "unexpected_error" }
+  }
+
+  let user
+
+  try {
+    user = await getUser(server, passwordResetSession.userId)
+  } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionVerifyPasswordResetPhoneCode,
+      `failed to get user: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (user.twoFactorMethod !== null && user.twoFactorMethod !== "phone_code") {
+    return await startTwoFactorVerification(
+      server,
+      requestId,
+      clientIPAddress,
+      actionVerifyPasswordResetPhoneCode,
+      user.id,
+      passwordResetSession.id
+    )
   }
 
   return { values: {} }

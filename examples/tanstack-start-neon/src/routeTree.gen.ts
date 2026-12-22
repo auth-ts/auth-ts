@@ -31,6 +31,9 @@ import { Route as ResetPasswordIndexRouteImport } from './routes/reset-password/
 import { Route as ResetPasswordSetNewPasswordRouteImport } from './routes/reset-password/set-new-password'
 import { Route as ResetPasswordVerifyEmailCodeRouteImport } from './routes/reset-password/verify-email-code'
 import { Route as ResetPasswordVerifyPhoneCodeRouteImport } from './routes/reset-password/verify-phone-code'
+import { Route as SetUpTwoFactorIndexRouteImport } from './routes/set-up-two-factor/index'
+import { Route as SetUpTwoFactorVerifyEmailCodeRouteImport } from './routes/set-up-two-factor/verify-email-code'
+import { Route as SetUpTwoFactorVerifyPhoneCodeRouteImport } from './routes/set-up-two-factor/verify-phone-code'
 import { Route as SignInIndexRouteImport } from './routes/sign-in/index'
 import { Route as SignInVerifyEmailCodeRouteImport } from './routes/sign-in/verify-email-code'
 import { Route as SignInVerifyPhoneCodeRouteImport } from './routes/sign-in/verify-phone-code'
@@ -40,6 +43,7 @@ import { Route as SignUpIndexRouteImport } from './routes/sign-up/index'
 import { Route as SignUpSetPasswordRouteImport } from './routes/sign-up/set-password'
 import { Route as SignUpVerifyEmailAddressRouteImport } from './routes/sign-up/verify-email-address'
 import { Route as SignUpVerifyPhoneNumberRouteImport } from './routes/sign-up/verify-phone-number'
+import { Route as TurnOffTwoFactorConfirmRouteImport } from './routes/turn-off-two-factor/confirm'
 import { Route as UpdateEmailAddressSetNewEmailAddressRouteImport } from './routes/update-email-address/set-new-email-address'
 import { Route as UpdateEmailAddressVerifyNewEmailAddressRouteImport } from './routes/update-email-address/verify-new-email-address'
 import { Route as UpdateEmailAddressVerifyPasswordRouteImport } from './routes/update-email-address/verify-password'
@@ -52,7 +56,12 @@ import { Route as UpdateUsernameSetNewUsernameRouteImport } from './routes/updat
 import { Route as UpdateUsernameVerifyPasswordRouteImport } from './routes/update-username/verify-password'
 import { Route as VerifyIdentityIndexRouteImport } from './routes/verify-identity/index'
 import { Route as VerifyIdentityVerifyEmailCodeRouteImport } from './routes/verify-identity/verify-email-code'
+import { Route as VerifyIdentityVerifyPasswordRouteImport } from './routes/verify-identity/verify-password'
 import { Route as VerifyIdentityVerifyPhoneCodeRouteImport } from './routes/verify-identity/verify-phone-code'
+import { Route as VerifyIdentityVerifyRecoveryCodeRouteImport } from './routes/verify-identity/verify-recovery-code'
+import { Route as VerifyIdentityVerifyTotpRouteImport } from './routes/verify-identity/verify-totp'
+import { Route as VerifyTwoFactorIndexRouteImport } from './routes/verify-two-factor/index'
+import { Route as VerifyTwoFactorRecoveryCodeRouteImport } from './routes/verify-two-factor/recovery-code'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as SignUpRegisterPasskeyIndexRouteImport } from './routes/sign-up/register-passkey/index'
 import { Route as SignUpRegisterPasskeySetPasskeyNameRouteImport } from './routes/sign-up/register-passkey/set-passkey-name'
@@ -177,6 +186,23 @@ const ResetPasswordVerifyPhoneCodeRoute =
     path: '/reset-password/verify-phone-code',
     getParentRoute: () => rootRouteImport,
   } as any)
+const SetUpTwoFactorIndexRoute = SetUpTwoFactorIndexRouteImport.update({
+  id: '/set-up-two-factor/',
+  path: '/set-up-two-factor/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SetUpTwoFactorVerifyEmailCodeRoute =
+  SetUpTwoFactorVerifyEmailCodeRouteImport.update({
+    id: '/set-up-two-factor/verify-email-code',
+    path: '/set-up-two-factor/verify-email-code',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const SetUpTwoFactorVerifyPhoneCodeRoute =
+  SetUpTwoFactorVerifyPhoneCodeRouteImport.update({
+    id: '/set-up-two-factor/verify-phone-code',
+    path: '/set-up-two-factor/verify-phone-code',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const SignInIndexRoute = SignInIndexRouteImport.update({
   id: '/sign-in/',
   path: '/sign-in/',
@@ -222,6 +248,11 @@ const SignUpVerifyEmailAddressRoute =
 const SignUpVerifyPhoneNumberRoute = SignUpVerifyPhoneNumberRouteImport.update({
   id: '/sign-up/verify-phone-number',
   path: '/sign-up/verify-phone-number',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TurnOffTwoFactorConfirmRoute = TurnOffTwoFactorConfirmRouteImport.update({
+  id: '/turn-off-two-factor/confirm',
+  path: '/turn-off-two-factor/confirm',
   getParentRoute: () => rootRouteImport,
 } as any)
 const UpdateEmailAddressSetNewEmailAddressRoute =
@@ -295,10 +326,39 @@ const VerifyIdentityVerifyEmailCodeRoute =
     path: '/verify-identity/verify-email-code',
     getParentRoute: () => rootRouteImport,
   } as any)
+const VerifyIdentityVerifyPasswordRoute =
+  VerifyIdentityVerifyPasswordRouteImport.update({
+    id: '/verify-identity/verify-password',
+    path: '/verify-identity/verify-password',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const VerifyIdentityVerifyPhoneCodeRoute =
   VerifyIdentityVerifyPhoneCodeRouteImport.update({
     id: '/verify-identity/verify-phone-code',
     path: '/verify-identity/verify-phone-code',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const VerifyIdentityVerifyRecoveryCodeRoute =
+  VerifyIdentityVerifyRecoveryCodeRouteImport.update({
+    id: '/verify-identity/verify-recovery-code',
+    path: '/verify-identity/verify-recovery-code',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const VerifyIdentityVerifyTotpRoute =
+  VerifyIdentityVerifyTotpRouteImport.update({
+    id: '/verify-identity/verify-totp',
+    path: '/verify-identity/verify-totp',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const VerifyTwoFactorIndexRoute = VerifyTwoFactorIndexRouteImport.update({
+  id: '/verify-two-factor/',
+  path: '/verify-two-factor/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VerifyTwoFactorRecoveryCodeRoute =
+  VerifyTwoFactorRecoveryCodeRouteImport.update({
+    id: '/verify-two-factor/recovery-code',
+    path: '/verify-two-factor/recovery-code',
     getParentRoute: () => rootRouteImport,
   } as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
@@ -340,6 +400,8 @@ export interface FileRoutesByFullPath {
   '/reset-password/set-new-password': typeof ResetPasswordSetNewPasswordRoute
   '/reset-password/verify-email-code': typeof ResetPasswordVerifyEmailCodeRoute
   '/reset-password/verify-phone-code': typeof ResetPasswordVerifyPhoneCodeRoute
+  '/set-up-two-factor/verify-email-code': typeof SetUpTwoFactorVerifyEmailCodeRoute
+  '/set-up-two-factor/verify-phone-code': typeof SetUpTwoFactorVerifyPhoneCodeRoute
   '/sign-in/verify-email-code': typeof SignInVerifyEmailCodeRoute
   '/sign-in/verify-phone-code': typeof SignInVerifyPhoneCodeRoute
   '/sign-out-devices/confirm': typeof SignOutDevicesConfirmRoute
@@ -347,6 +409,7 @@ export interface FileRoutesByFullPath {
   '/sign-up/set-password': typeof SignUpSetPasswordRoute
   '/sign-up/verify-email-address': typeof SignUpVerifyEmailAddressRoute
   '/sign-up/verify-phone-number': typeof SignUpVerifyPhoneNumberRoute
+  '/turn-off-two-factor/confirm': typeof TurnOffTwoFactorConfirmRoute
   '/update-email-address/set-new-email-address': typeof UpdateEmailAddressSetNewEmailAddressRoute
   '/update-email-address/verify-new-email-address': typeof UpdateEmailAddressVerifyNewEmailAddressRoute
   '/update-email-address/verify-password': typeof UpdateEmailAddressVerifyPasswordRoute
@@ -358,12 +421,18 @@ export interface FileRoutesByFullPath {
   '/update-username/set-new-username': typeof UpdateUsernameSetNewUsernameRoute
   '/update-username/verify-password': typeof UpdateUsernameVerifyPasswordRoute
   '/verify-identity/verify-email-code': typeof VerifyIdentityVerifyEmailCodeRoute
+  '/verify-identity/verify-password': typeof VerifyIdentityVerifyPasswordRoute
   '/verify-identity/verify-phone-code': typeof VerifyIdentityVerifyPhoneCodeRoute
+  '/verify-identity/verify-recovery-code': typeof VerifyIdentityVerifyRecoveryCodeRoute
+  '/verify-identity/verify-totp': typeof VerifyIdentityVerifyTotpRoute
+  '/verify-two-factor/recovery-code': typeof VerifyTwoFactorRecoveryCodeRoute
   '/recover-account/': typeof RecoverAccountIndexRoute
   '/reset-password/': typeof ResetPasswordIndexRoute
+  '/set-up-two-factor/': typeof SetUpTwoFactorIndexRoute
   '/sign-in/': typeof SignInIndexRoute
   '/sign-up/': typeof SignUpIndexRoute
   '/verify-identity/': typeof VerifyIdentityIndexRoute
+  '/verify-two-factor/': typeof VerifyTwoFactorIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/sign-up/register-passkey/set-passkey-name': typeof SignUpRegisterPasskeySetPasskeyNameRoute
   '/sign-up/register-passkey/': typeof SignUpRegisterPasskeyIndexRoute
@@ -389,6 +458,8 @@ export interface FileRoutesByTo {
   '/reset-password/set-new-password': typeof ResetPasswordSetNewPasswordRoute
   '/reset-password/verify-email-code': typeof ResetPasswordVerifyEmailCodeRoute
   '/reset-password/verify-phone-code': typeof ResetPasswordVerifyPhoneCodeRoute
+  '/set-up-two-factor/verify-email-code': typeof SetUpTwoFactorVerifyEmailCodeRoute
+  '/set-up-two-factor/verify-phone-code': typeof SetUpTwoFactorVerifyPhoneCodeRoute
   '/sign-in/verify-email-code': typeof SignInVerifyEmailCodeRoute
   '/sign-in/verify-phone-code': typeof SignInVerifyPhoneCodeRoute
   '/sign-out-devices/confirm': typeof SignOutDevicesConfirmRoute
@@ -396,6 +467,7 @@ export interface FileRoutesByTo {
   '/sign-up/set-password': typeof SignUpSetPasswordRoute
   '/sign-up/verify-email-address': typeof SignUpVerifyEmailAddressRoute
   '/sign-up/verify-phone-number': typeof SignUpVerifyPhoneNumberRoute
+  '/turn-off-two-factor/confirm': typeof TurnOffTwoFactorConfirmRoute
   '/update-email-address/set-new-email-address': typeof UpdateEmailAddressSetNewEmailAddressRoute
   '/update-email-address/verify-new-email-address': typeof UpdateEmailAddressVerifyNewEmailAddressRoute
   '/update-email-address/verify-password': typeof UpdateEmailAddressVerifyPasswordRoute
@@ -407,12 +479,18 @@ export interface FileRoutesByTo {
   '/update-username/set-new-username': typeof UpdateUsernameSetNewUsernameRoute
   '/update-username/verify-password': typeof UpdateUsernameVerifyPasswordRoute
   '/verify-identity/verify-email-code': typeof VerifyIdentityVerifyEmailCodeRoute
+  '/verify-identity/verify-password': typeof VerifyIdentityVerifyPasswordRoute
   '/verify-identity/verify-phone-code': typeof VerifyIdentityVerifyPhoneCodeRoute
+  '/verify-identity/verify-recovery-code': typeof VerifyIdentityVerifyRecoveryCodeRoute
+  '/verify-identity/verify-totp': typeof VerifyIdentityVerifyTotpRoute
+  '/verify-two-factor/recovery-code': typeof VerifyTwoFactorRecoveryCodeRoute
   '/recover-account': typeof RecoverAccountIndexRoute
   '/reset-password': typeof ResetPasswordIndexRoute
+  '/set-up-two-factor': typeof SetUpTwoFactorIndexRoute
   '/sign-in': typeof SignInIndexRoute
   '/sign-up': typeof SignUpIndexRoute
   '/verify-identity': typeof VerifyIdentityIndexRoute
+  '/verify-two-factor': typeof VerifyTwoFactorIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/sign-up/register-passkey/set-passkey-name': typeof SignUpRegisterPasskeySetPasskeyNameRoute
   '/sign-up/register-passkey': typeof SignUpRegisterPasskeyIndexRoute
@@ -439,6 +517,8 @@ export interface FileRoutesById {
   '/reset-password/set-new-password': typeof ResetPasswordSetNewPasswordRoute
   '/reset-password/verify-email-code': typeof ResetPasswordVerifyEmailCodeRoute
   '/reset-password/verify-phone-code': typeof ResetPasswordVerifyPhoneCodeRoute
+  '/set-up-two-factor/verify-email-code': typeof SetUpTwoFactorVerifyEmailCodeRoute
+  '/set-up-two-factor/verify-phone-code': typeof SetUpTwoFactorVerifyPhoneCodeRoute
   '/sign-in/verify-email-code': typeof SignInVerifyEmailCodeRoute
   '/sign-in/verify-phone-code': typeof SignInVerifyPhoneCodeRoute
   '/sign-out-devices/confirm': typeof SignOutDevicesConfirmRoute
@@ -446,6 +526,7 @@ export interface FileRoutesById {
   '/sign-up/set-password': typeof SignUpSetPasswordRoute
   '/sign-up/verify-email-address': typeof SignUpVerifyEmailAddressRoute
   '/sign-up/verify-phone-number': typeof SignUpVerifyPhoneNumberRoute
+  '/turn-off-two-factor/confirm': typeof TurnOffTwoFactorConfirmRoute
   '/update-email-address/set-new-email-address': typeof UpdateEmailAddressSetNewEmailAddressRoute
   '/update-email-address/verify-new-email-address': typeof UpdateEmailAddressVerifyNewEmailAddressRoute
   '/update-email-address/verify-password': typeof UpdateEmailAddressVerifyPasswordRoute
@@ -457,12 +538,18 @@ export interface FileRoutesById {
   '/update-username/set-new-username': typeof UpdateUsernameSetNewUsernameRoute
   '/update-username/verify-password': typeof UpdateUsernameVerifyPasswordRoute
   '/verify-identity/verify-email-code': typeof VerifyIdentityVerifyEmailCodeRoute
+  '/verify-identity/verify-password': typeof VerifyIdentityVerifyPasswordRoute
   '/verify-identity/verify-phone-code': typeof VerifyIdentityVerifyPhoneCodeRoute
+  '/verify-identity/verify-recovery-code': typeof VerifyIdentityVerifyRecoveryCodeRoute
+  '/verify-identity/verify-totp': typeof VerifyIdentityVerifyTotpRoute
+  '/verify-two-factor/recovery-code': typeof VerifyTwoFactorRecoveryCodeRoute
   '/recover-account/': typeof RecoverAccountIndexRoute
   '/reset-password/': typeof ResetPasswordIndexRoute
+  '/set-up-two-factor/': typeof SetUpTwoFactorIndexRoute
   '/sign-in/': typeof SignInIndexRoute
   '/sign-up/': typeof SignUpIndexRoute
   '/verify-identity/': typeof VerifyIdentityIndexRoute
+  '/verify-two-factor/': typeof VerifyTwoFactorIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/sign-up/register-passkey/set-passkey-name': typeof SignUpRegisterPasskeySetPasskeyNameRoute
   '/sign-up/register-passkey/': typeof SignUpRegisterPasskeyIndexRoute
@@ -490,6 +577,8 @@ export interface FileRouteTypes {
     | '/reset-password/set-new-password'
     | '/reset-password/verify-email-code'
     | '/reset-password/verify-phone-code'
+    | '/set-up-two-factor/verify-email-code'
+    | '/set-up-two-factor/verify-phone-code'
     | '/sign-in/verify-email-code'
     | '/sign-in/verify-phone-code'
     | '/sign-out-devices/confirm'
@@ -497,6 +586,7 @@ export interface FileRouteTypes {
     | '/sign-up/set-password'
     | '/sign-up/verify-email-address'
     | '/sign-up/verify-phone-number'
+    | '/turn-off-two-factor/confirm'
     | '/update-email-address/set-new-email-address'
     | '/update-email-address/verify-new-email-address'
     | '/update-email-address/verify-password'
@@ -508,12 +598,18 @@ export interface FileRouteTypes {
     | '/update-username/set-new-username'
     | '/update-username/verify-password'
     | '/verify-identity/verify-email-code'
+    | '/verify-identity/verify-password'
     | '/verify-identity/verify-phone-code'
+    | '/verify-identity/verify-recovery-code'
+    | '/verify-identity/verify-totp'
+    | '/verify-two-factor/recovery-code'
     | '/recover-account/'
     | '/reset-password/'
+    | '/set-up-two-factor/'
     | '/sign-in/'
     | '/sign-up/'
     | '/verify-identity/'
+    | '/verify-two-factor/'
     | '/api/auth/$'
     | '/sign-up/register-passkey/set-passkey-name'
     | '/sign-up/register-passkey/'
@@ -539,6 +635,8 @@ export interface FileRouteTypes {
     | '/reset-password/set-new-password'
     | '/reset-password/verify-email-code'
     | '/reset-password/verify-phone-code'
+    | '/set-up-two-factor/verify-email-code'
+    | '/set-up-two-factor/verify-phone-code'
     | '/sign-in/verify-email-code'
     | '/sign-in/verify-phone-code'
     | '/sign-out-devices/confirm'
@@ -546,6 +644,7 @@ export interface FileRouteTypes {
     | '/sign-up/set-password'
     | '/sign-up/verify-email-address'
     | '/sign-up/verify-phone-number'
+    | '/turn-off-two-factor/confirm'
     | '/update-email-address/set-new-email-address'
     | '/update-email-address/verify-new-email-address'
     | '/update-email-address/verify-password'
@@ -557,12 +656,18 @@ export interface FileRouteTypes {
     | '/update-username/set-new-username'
     | '/update-username/verify-password'
     | '/verify-identity/verify-email-code'
+    | '/verify-identity/verify-password'
     | '/verify-identity/verify-phone-code'
+    | '/verify-identity/verify-recovery-code'
+    | '/verify-identity/verify-totp'
+    | '/verify-two-factor/recovery-code'
     | '/recover-account'
     | '/reset-password'
+    | '/set-up-two-factor'
     | '/sign-in'
     | '/sign-up'
     | '/verify-identity'
+    | '/verify-two-factor'
     | '/api/auth/$'
     | '/sign-up/register-passkey/set-passkey-name'
     | '/sign-up/register-passkey'
@@ -588,6 +693,8 @@ export interface FileRouteTypes {
     | '/reset-password/set-new-password'
     | '/reset-password/verify-email-code'
     | '/reset-password/verify-phone-code'
+    | '/set-up-two-factor/verify-email-code'
+    | '/set-up-two-factor/verify-phone-code'
     | '/sign-in/verify-email-code'
     | '/sign-in/verify-phone-code'
     | '/sign-out-devices/confirm'
@@ -595,6 +702,7 @@ export interface FileRouteTypes {
     | '/sign-up/set-password'
     | '/sign-up/verify-email-address'
     | '/sign-up/verify-phone-number'
+    | '/turn-off-two-factor/confirm'
     | '/update-email-address/set-new-email-address'
     | '/update-email-address/verify-new-email-address'
     | '/update-email-address/verify-password'
@@ -606,12 +714,18 @@ export interface FileRouteTypes {
     | '/update-username/set-new-username'
     | '/update-username/verify-password'
     | '/verify-identity/verify-email-code'
+    | '/verify-identity/verify-password'
     | '/verify-identity/verify-phone-code'
+    | '/verify-identity/verify-recovery-code'
+    | '/verify-identity/verify-totp'
+    | '/verify-two-factor/recovery-code'
     | '/recover-account/'
     | '/reset-password/'
+    | '/set-up-two-factor/'
     | '/sign-in/'
     | '/sign-up/'
     | '/verify-identity/'
+    | '/verify-two-factor/'
     | '/api/auth/$'
     | '/sign-up/register-passkey/set-passkey-name'
     | '/sign-up/register-passkey/'
@@ -638,6 +752,8 @@ export interface RootRouteChildren {
   ResetPasswordSetNewPasswordRoute: typeof ResetPasswordSetNewPasswordRoute
   ResetPasswordVerifyEmailCodeRoute: typeof ResetPasswordVerifyEmailCodeRoute
   ResetPasswordVerifyPhoneCodeRoute: typeof ResetPasswordVerifyPhoneCodeRoute
+  SetUpTwoFactorVerifyEmailCodeRoute: typeof SetUpTwoFactorVerifyEmailCodeRoute
+  SetUpTwoFactorVerifyPhoneCodeRoute: typeof SetUpTwoFactorVerifyPhoneCodeRoute
   SignInVerifyEmailCodeRoute: typeof SignInVerifyEmailCodeRoute
   SignInVerifyPhoneCodeRoute: typeof SignInVerifyPhoneCodeRoute
   SignOutDevicesConfirmRoute: typeof SignOutDevicesConfirmRoute
@@ -645,6 +761,7 @@ export interface RootRouteChildren {
   SignUpSetPasswordRoute: typeof SignUpSetPasswordRoute
   SignUpVerifyEmailAddressRoute: typeof SignUpVerifyEmailAddressRoute
   SignUpVerifyPhoneNumberRoute: typeof SignUpVerifyPhoneNumberRoute
+  TurnOffTwoFactorConfirmRoute: typeof TurnOffTwoFactorConfirmRoute
   UpdateEmailAddressSetNewEmailAddressRoute: typeof UpdateEmailAddressSetNewEmailAddressRoute
   UpdateEmailAddressVerifyNewEmailAddressRoute: typeof UpdateEmailAddressVerifyNewEmailAddressRoute
   UpdateEmailAddressVerifyPasswordRoute: typeof UpdateEmailAddressVerifyPasswordRoute
@@ -656,12 +773,18 @@ export interface RootRouteChildren {
   UpdateUsernameSetNewUsernameRoute: typeof UpdateUsernameSetNewUsernameRoute
   UpdateUsernameVerifyPasswordRoute: typeof UpdateUsernameVerifyPasswordRoute
   VerifyIdentityVerifyEmailCodeRoute: typeof VerifyIdentityVerifyEmailCodeRoute
+  VerifyIdentityVerifyPasswordRoute: typeof VerifyIdentityVerifyPasswordRoute
   VerifyIdentityVerifyPhoneCodeRoute: typeof VerifyIdentityVerifyPhoneCodeRoute
+  VerifyIdentityVerifyRecoveryCodeRoute: typeof VerifyIdentityVerifyRecoveryCodeRoute
+  VerifyIdentityVerifyTotpRoute: typeof VerifyIdentityVerifyTotpRoute
+  VerifyTwoFactorRecoveryCodeRoute: typeof VerifyTwoFactorRecoveryCodeRoute
   RecoverAccountIndexRoute: typeof RecoverAccountIndexRoute
   ResetPasswordIndexRoute: typeof ResetPasswordIndexRoute
+  SetUpTwoFactorIndexRoute: typeof SetUpTwoFactorIndexRoute
   SignInIndexRoute: typeof SignInIndexRoute
   SignUpIndexRoute: typeof SignUpIndexRoute
   VerifyIdentityIndexRoute: typeof VerifyIdentityIndexRoute
+  VerifyTwoFactorIndexRoute: typeof VerifyTwoFactorIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   SignUpRegisterPasskeySetPasskeyNameRoute: typeof SignUpRegisterPasskeySetPasskeyNameRoute
   SignUpRegisterPasskeyIndexRoute: typeof SignUpRegisterPasskeyIndexRoute
@@ -823,6 +946,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResetPasswordVerifyPhoneCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/set-up-two-factor/': {
+      id: '/set-up-two-factor/'
+      path: '/set-up-two-factor'
+      fullPath: '/set-up-two-factor/'
+      preLoaderRoute: typeof SetUpTwoFactorIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/set-up-two-factor/verify-email-code': {
+      id: '/set-up-two-factor/verify-email-code'
+      path: '/set-up-two-factor/verify-email-code'
+      fullPath: '/set-up-two-factor/verify-email-code'
+      preLoaderRoute: typeof SetUpTwoFactorVerifyEmailCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/set-up-two-factor/verify-phone-code': {
+      id: '/set-up-two-factor/verify-phone-code'
+      path: '/set-up-two-factor/verify-phone-code'
+      fullPath: '/set-up-two-factor/verify-phone-code'
+      preLoaderRoute: typeof SetUpTwoFactorVerifyPhoneCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sign-in/': {
       id: '/sign-in/'
       path: '/sign-in'
@@ -884,6 +1028,13 @@ declare module '@tanstack/react-router' {
       path: '/sign-up/verify-phone-number'
       fullPath: '/sign-up/verify-phone-number'
       preLoaderRoute: typeof SignUpVerifyPhoneNumberRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/turn-off-two-factor/confirm': {
+      id: '/turn-off-two-factor/confirm'
+      path: '/turn-off-two-factor/confirm'
+      fullPath: '/turn-off-two-factor/confirm'
+      preLoaderRoute: typeof TurnOffTwoFactorConfirmRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/update-email-address/set-new-email-address': {
@@ -970,11 +1121,46 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof VerifyIdentityVerifyEmailCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/verify-identity/verify-password': {
+      id: '/verify-identity/verify-password'
+      path: '/verify-identity/verify-password'
+      fullPath: '/verify-identity/verify-password'
+      preLoaderRoute: typeof VerifyIdentityVerifyPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/verify-identity/verify-phone-code': {
       id: '/verify-identity/verify-phone-code'
       path: '/verify-identity/verify-phone-code'
       fullPath: '/verify-identity/verify-phone-code'
       preLoaderRoute: typeof VerifyIdentityVerifyPhoneCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/verify-identity/verify-recovery-code': {
+      id: '/verify-identity/verify-recovery-code'
+      path: '/verify-identity/verify-recovery-code'
+      fullPath: '/verify-identity/verify-recovery-code'
+      preLoaderRoute: typeof VerifyIdentityVerifyRecoveryCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/verify-identity/verify-totp': {
+      id: '/verify-identity/verify-totp'
+      path: '/verify-identity/verify-totp'
+      fullPath: '/verify-identity/verify-totp'
+      preLoaderRoute: typeof VerifyIdentityVerifyTotpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/verify-two-factor/': {
+      id: '/verify-two-factor/'
+      path: '/verify-two-factor'
+      fullPath: '/verify-two-factor/'
+      preLoaderRoute: typeof VerifyTwoFactorIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/verify-two-factor/recovery-code': {
+      id: '/verify-two-factor/recovery-code'
+      path: '/verify-two-factor/recovery-code'
+      fullPath: '/verify-two-factor/recovery-code'
+      preLoaderRoute: typeof VerifyTwoFactorRecoveryCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/auth/$': {
@@ -1022,6 +1208,8 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordSetNewPasswordRoute: ResetPasswordSetNewPasswordRoute,
   ResetPasswordVerifyEmailCodeRoute: ResetPasswordVerifyEmailCodeRoute,
   ResetPasswordVerifyPhoneCodeRoute: ResetPasswordVerifyPhoneCodeRoute,
+  SetUpTwoFactorVerifyEmailCodeRoute: SetUpTwoFactorVerifyEmailCodeRoute,
+  SetUpTwoFactorVerifyPhoneCodeRoute: SetUpTwoFactorVerifyPhoneCodeRoute,
   SignInVerifyEmailCodeRoute: SignInVerifyEmailCodeRoute,
   SignInVerifyPhoneCodeRoute: SignInVerifyPhoneCodeRoute,
   SignOutDevicesConfirmRoute: SignOutDevicesConfirmRoute,
@@ -1029,6 +1217,7 @@ const rootRouteChildren: RootRouteChildren = {
   SignUpSetPasswordRoute: SignUpSetPasswordRoute,
   SignUpVerifyEmailAddressRoute: SignUpVerifyEmailAddressRoute,
   SignUpVerifyPhoneNumberRoute: SignUpVerifyPhoneNumberRoute,
+  TurnOffTwoFactorConfirmRoute: TurnOffTwoFactorConfirmRoute,
   UpdateEmailAddressSetNewEmailAddressRoute:
     UpdateEmailAddressSetNewEmailAddressRoute,
   UpdateEmailAddressVerifyNewEmailAddressRoute:
@@ -1044,12 +1233,18 @@ const rootRouteChildren: RootRouteChildren = {
   UpdateUsernameSetNewUsernameRoute: UpdateUsernameSetNewUsernameRoute,
   UpdateUsernameVerifyPasswordRoute: UpdateUsernameVerifyPasswordRoute,
   VerifyIdentityVerifyEmailCodeRoute: VerifyIdentityVerifyEmailCodeRoute,
+  VerifyIdentityVerifyPasswordRoute: VerifyIdentityVerifyPasswordRoute,
   VerifyIdentityVerifyPhoneCodeRoute: VerifyIdentityVerifyPhoneCodeRoute,
+  VerifyIdentityVerifyRecoveryCodeRoute: VerifyIdentityVerifyRecoveryCodeRoute,
+  VerifyIdentityVerifyTotpRoute: VerifyIdentityVerifyTotpRoute,
+  VerifyTwoFactorRecoveryCodeRoute: VerifyTwoFactorRecoveryCodeRoute,
   RecoverAccountIndexRoute: RecoverAccountIndexRoute,
   ResetPasswordIndexRoute: ResetPasswordIndexRoute,
+  SetUpTwoFactorIndexRoute: SetUpTwoFactorIndexRoute,
   SignInIndexRoute: SignInIndexRoute,
   SignUpIndexRoute: SignUpIndexRoute,
   VerifyIdentityIndexRoute: VerifyIdentityIndexRoute,
+  VerifyTwoFactorIndexRoute: VerifyTwoFactorIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   SignUpRegisterPasskeySetPasskeyNameRoute:
     SignUpRegisterPasskeySetPasskeyNameRoute,

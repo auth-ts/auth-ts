@@ -1,3 +1,4 @@
+import { openAsBlob } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import { PGlite, types } from "@electric-sql/pglite"
 import { drizzle as drizzleNodeSQLite } from "drizzle-orm/node-sqlite"
@@ -5,6 +6,7 @@ import { drizzle as drizzlePGlite } from "drizzle-orm/pglite"
 import { drizzle as drizzleSQLiteProxy } from "drizzle-orm/sqlite-proxy"
 import { drizzle as drizzleStablePGlite } from "drizzle-orm-stable/pglite"
 import { drizzle as drizzleStableSQLiteProxy } from "drizzle-orm-stable/sqlite-proxy"
+import { inject } from "vitest"
 import { type AuthOptions, createAuthDatabase } from "../../src/index"
 import { type Dialect, toDialectStatement } from "../../src/database_names"
 import { generateSQL, type SchemaOptions } from "../../src/schema"
@@ -184,23 +186,13 @@ export const createDrizzleD1Database: CreateTestDatabase = (config) =>
     return { db: Object.assign(db, { $client }), ...getNames(config) }
   })
 
-let emptyPostgres: Promise<Blob> | null = null
-
-// Loading a copy of an empty database is much faster than creating one.
-async function createEmptyPostgres(): Promise<Blob> {
-  const client = await PGlite.create()
-  const data = await client.dumpDataDir("none")
-  await client.close()
-  return data
-}
-
 async function createPostgres(
   config: SchemaConfig,
   createDatabase: (client: PGlite) => AuthOptions["database"]
 ): Promise<TestDatabase> {
   // Real drivers return bigint columns as strings.
   const client = new PGlite({
-    loadDataDir: await (emptyPostgres ??= createEmptyPostgres()),
+    loadDataDir: await openAsBlob(inject("emptyPostgresFile")),
     parsers: { [types.INT8]: (value) => value }
   })
 

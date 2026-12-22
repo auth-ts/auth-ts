@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from "node:fs"
 import { resolve } from "node:path"
 import { expect, test } from "vitest"
 import { API, ModuleKind, ModuleResolutionKind, ScriptTarget } from "typescript/sync"
@@ -71,6 +71,34 @@ test("passkeys are ordinary unless passkey-only accounts are allowed", () => {
   expect(passkeyOnly.files["src/lib/auth.ts"]).toContain("allowPasskeyOnly: true")
   expect(passkeyOnly.guides).toEqual(expect.arrayContaining(guides))
   expect(configure({ ...initial, allowPasskeyOnly: true })).toEqual(configure(initial))
+})
+
+test("two-step verification needs a password and offers only methods that can reach someone", () => {
+  const methods = { totp: true, email: true, phone: true }
+  const base = { ...initial, twoFactor: true, twoFactorMethods: methods }
+  expect(configure(base)).toEqual(configure(initial))
+
+  const byEmail = configure({ ...base, password: true })
+  const source = byEmail.files["src/lib/auth.ts"]
+  expect(source).toContain("sendTwoFactorEmailCode")
+  expect(source).toContain("encryptionKey: process.env.TOTP_ENCRYPTION_KEY!")
+  expect(source).not.toContain("sendTwoFactorPhoneCode")
+
+  expect(byEmail.guides).toEqual(
+    expect.arrayContaining(["account/two-factor", "sign-in/two-factor", "account/recovery-codes"])
+  )
+
+  // Texts can't reach anyone without a phone number.
+  const none = { totp: false, email: false, phone: true }
+  const missing = configure({ ...base, password: true, twoFactorMethods: none })
+  expect(missing).toMatchObject({ valid: false, secondStepMissing: true, totp: false })
+  expect(missing.files["src/lib/auth.ts"]).not.toContain("totp")
+  expect(configure({ ...base, twoFactorMethods: none })).toEqual(configure(initial))
+
+  const emailOnly = { totp: false, email: true, phone: false }
+  const withoutApp = configure({ ...base, password: true, twoFactorMethods: emailOnly })
+  expect(withoutApp.files["src/lib/auth.ts"]).not.toContain("totp")
+  expect(withoutApp.totp).toBe(false)
 })
 
 test("the session length is only in the settings when it isn't the default", () => {
@@ -149,6 +177,33 @@ test("every step in every branch has a readable label", () => {
   }
 })
 
+test("every identity check can also be done with two-step verification", () => {
+  const twoStep: string[][] = [
+    ["verify_identity_verification_totp"],
+    ["issue_identity_verification_email_code", "verify_identity_verification_email_code"],
+    ["issue_identity_verification_phone_code", "verify_identity_verification_phone_code"],
+    ["verify_identity_verification_recovery_code"]
+  ].map((steps) => ["verify_identity_verification_user_password", ...steps])
+
+  for (const [key, flow] of Object.entries(flows)) {
+    const paths: string[][] = Object.values(flow.paths)
+
+    const checked = paths.some((path) =>
+      path.some((step) => /identity_verification|_user_password$/.test(step))
+    )
+
+    // Only a passkey works for this one.
+    if (!checked || key === "account/passkey-only") continue
+
+    for (const steps of twoStep) {
+      expect(
+        paths.some((path) => path.join().includes(steps.join())),
+        key + ": " + steps.at(-1)
+      ).toBe(true)
+    }
+  }
+})
+
 test("every action has a flow and matching signature help", () => {
   const covered = new Set(
     Object.values(flows).flatMap((flow) => [
@@ -162,6 +217,17 @@ test("every action has a flow and matching signature help", () => {
   for (const [name, action] of Object.entries(actions)) {
     expect(action.description).toBeTruthy()
     for (const sample of action.calls) expect(sample.call).toContain('"' + name + '"')
+  }
+})
+
+// The formatter turns "enabled: false, send" into "enabled: (false, send)".
+test("the formatter hasn't changed what an example means", () => {
+  const pages = readdirSync("content/docs", { recursive: true, encoding: "utf8" })
+    .filter((page) => page.endsWith(".mdx"))
+    .map((page) => "content/docs/" + page)
+
+  for (const page of [...pages, "../../packages/auth/README.md"]) {
+    expect(readFileSync(page, "utf8"), page).not.toMatch(/^ *\w+: \([^()]*, [^()]*\),?$/m)
   }
 })
 
@@ -187,7 +253,14 @@ test("generated server and client compile and filter editor suggestions", () => 
       },
       { allowSignup: false },
       { session: "1 hour", google: true, allowAutomaticLinking: false },
-      { password: true, applicationActions: true }
+      { password: true, applicationActions: true },
+      { password: true, twoFactor: true },
+      {
+        password: true,
+        login: "both",
+        twoFactor: true,
+        twoFactorMethods: { totp: true, email: true, phone: true }
+      }
     ]
 
     const paths: string[] = []
@@ -200,6 +273,27 @@ test("generated server and client compile and filter editor suggestions", () => 
     }
 
     save("database", configure(initial).files["src/lib/database.ts"])
+
+    const guide = readFileSync("content/docs/account/two-factor.mdx", "utf8")
+    const pause = /## Pause it[^]*?```ts\n([^]*?)```/.exec(guide)![1]
+
+    save(
+      "pause",
+      `import { createAuth } from "@auth-ts/auth"
+import { db } from "./database"
+
+createAuth({
+  database: { db },
+  emailAddress: {
+    sendSignupEmailAddressVerificationCodeEmail: async () => {},
+    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: async () => {}
+  },
+  password: {
+    sendPasswordResetEmailCodeEmail: async () => {},
+    ${pause}
+  }
+})`
+    )
 
     configs.forEach((config, index) => {
       const { files } = configure({ ...initial, ...config })
@@ -245,7 +339,17 @@ test("generated server and client compile and filter editor suggestions", () => 
       expect(items?.includes("start_username_update")).toBe(config.username)
       expect(items?.includes("start_passkey_registration")).toBe(config.passkey)
       expect(items?.includes("start_passkey_only_update")).toBe(config.allowPasskeyOnly)
-      expect(items?.includes("start_recovery_code_generation")).toBe(config.allowPasskeyOnly)
+
+      expect(items?.includes("start_recovery_code_generation")).toBe(
+        config.allowPasskeyOnly || config.twoFactor
+      )
+
+      expect(items?.includes("start_two_factor_registration")).toBe(config.twoFactor)
+
+      expect(items?.includes("issue_two_factor_registration_email_code")).toBe(
+        config.twoFactor && config.twoFactorMethods.email
+      )
+
       expect(items?.includes("start_account_recovery")).toBe(config.allowPasskeyOnly)
       expect(items?.includes("cancel_application_action")).toBe(config.applicationActions)
     })

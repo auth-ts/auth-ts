@@ -4,7 +4,7 @@ import { constantTimeCompare } from "./crypto"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
   identityVerificationSessionVerifyingActionUsernameUpdate,
-  isIdentityVerificationMethodAllowed
+  getIdentityVerificationMethodErrorCode
 } from "./identity_verification"
 import { logActionInternalError } from "./logging"
 import { validateActionAuthSession } from "./oauth_actions"
@@ -284,14 +284,14 @@ export async function verifyUsernameUpdateUserPasswordAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (
-    !isIdentityVerificationMethodAllowed(
-      user,
-      identityVerificationSessionVerifyingActionUsernameUpdate,
-      "password"
-    )
-  ) {
-    return { errorCode: "passkey_required" }
+  const methodErrorCode = getIdentityVerificationMethodErrorCode(
+    user,
+    identityVerificationSessionVerifyingActionUsernameUpdate,
+    "password"
+  )
+
+  if (methodErrorCode !== null) {
+    return { errorCode: methodErrorCode }
   }
 
   if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {

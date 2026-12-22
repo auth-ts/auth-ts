@@ -189,7 +189,7 @@ Ours, with [OWASP](https://cheatsheetseries.owasp.org) where it has advice:
 - **While it's on, every other method is refused** with `passkey_required`, including password resets and other identity checks. They are kept for when you turn it off.
 - **If the app sets `enabled: false`** next to `allowPasskeyOnly`, these accounts can't sign in. They never go back to another method by themselves. If `allowPasskeyOnly` is missing while such an account exists, every action is refused and the reason is logged. `generate` doesn't drop the tables unless you pass `--allow-removal`.
 - **There are 10 recovery codes** of 24 characters, with 120 random bits. They're stored as SHA-256 hashes, like his session secrets, because they can't be guessed. Each works once, and generating new ones replaces the whole set.
-- **They only work for passkey-only accounts.** For other accounts the code is refused without using it up.
+- **On their own they only work for passkey-only accounts.** With [two-step verification](#two-step-verification) a code only replaces the second step. For other accounts it's refused without using it up.
 - **A code doesn't sign you in.** It starts a recovery that can only register a passkey. You have to use that passkey once before the old ones are deleted, which his registration doesn't ask for. Then every device is signed out and you get new codes.
 - **There's no waiting period after a recovery.** The app can send a notice.
 - **Losing every passkey and every code locks you out.** There is no way around it.
@@ -203,6 +203,71 @@ Turning it on or off and generating codes take three actions each, and recoverin
 | `recovery_code`                    | The hashes of the unused codes.           |
 | `recovery_code_generation_session` | Generating codes.                         |
 | `account_recovery_session`         | A recovery and its new passkey.           |
+
+## Two-step verification
+
+His book recommends a second step for passwords, but doesn't show how to build one, and neither of his current apps has it. It is an optional extension, off unless the app sets `password: { twoFactor }`. Without that, its 21 actions, tables and columns don't exist.
+
+### What his book recommends
+
+From [authentication methods](https://auth.pilcrowonpaper.com/authentication-methods) and [passkeys](https://auth.pilcrowonpaper.com/passkeys):
+
+- **A second step next to the password,** such as a texted code or a code from an authenticator app.
+- **A password reset should need the second step too.** Ours does, with the exception below.
+- **No emailed codes as the second step if email also resets the password,** because the inbox alone is then enough. We allow them, and the docs mention his advice.
+- **Someone who signs in with a passkey needs nothing else.** Passkeys never lead to a second step.
+
+**The exception:** if the second code would go to the same email address or phone number as the reset code, the reset code is enough. Most people have one email address, so they would need a recovery code for every reset. This means someone in that inbox, or with that phone number, can reset the password, as they can without two-step verification. Authenticator apps don't have this exception, and neither does a method that uses the other channel. Signing in still takes both steps.
+
+### What comes from his current apps
+
+The [passwordless app](https://github.com/pilcrowonpaper/passwordless-example.auth.pilcrowonpaper.com) has the structure we extended:
+
+- **Each flow has its own session,** with a hashed secret and an hour to finish.
+- **Changes need an identity check** that is tied to that one change. Setting two-step verification up and turning it off are two more changes of this kind.
+- **The names of the actions** start with `start_`, `issue_`, `verify_`, `confirm_` and `cancel_`, as his do.
+- **`verifying_action`** says what a session is for, as it does in his `identity_verification_session`.
+- **Emailed codes** are the ones he uses for signing in.
+
+### What comes from his older examples
+
+His older Lucia examples have two-step verification with authenticator apps: [one with only those](https://github.com/lucia-auth/example-nextjs-email-password-2fa) and [one with passkeys](https://github.com/lucia-auth/example-sveltekit-email-password-webauthn). They don't have emailed or texted codes as the second step.
+
+- **`totp_credential`** is a table in the one with passkeys, with one key for each user. We added `created_at` and `last_used_time_step`.
+- **`password_reset_session.two_factor_verified`** is a column in both.
+- **Codes from an app** use SHA-1, 6 digits, 30 seconds and a 20-byte key.
+- **The keys are encrypted** with AES-GCM. His key has 128 bits and ours has 256.
+- **Guessing codes from an app is limited.** His allows 5 tries in 30 minutes. Ours allows 5, then one more every 30 minutes. A correct code resets both.
+- **There is a recovery code.** His is a single code that turns two-step verification off and is then replaced. Ours are ten codes. Each works once, replaces only the second step, and leaves two-step verification on.
+- **Signing in works differently.** His creates the signed-in session after the password, with `two_factor_verified` set to 0, and every page has to check it. Ours creates it after both steps.
+
+### What we decided
+
+- **It only protects the password.** Signing in with a passkey, a code or a provider never asks for a second step. Accounts that only allow passkeys aren't asked either.
+- **There are three new session tables,** for the second step, for setting it up and for turning it off. He has none of them.
+- **A pending sign-in has its own session,** so an app can't take it for a finished one. `sign_in` and the reset code actions return `two_factor_required` as an error, and a cookie holds the pending session. Sign-in and reset share the same seven actions.
+- **`verifying_action` stays on that session,** even though `password_reset_session_id` is only empty for a sign-in. A reset never checked the password. If its ID were ever lost, for example because an app changed the foreign key to `SET NULL`, the reset is refused instead of becoming a sign-in.
+- **One method for each account:** an app, email or text. A new one replaces the old one only after a code from it worked.
+- **Setting it up needs an identity check.** A password alone isn't enough, so a stolen one can't lock the owner out.
+- **Identity checks take the password and the second step, or a passkey.** Without this, someone in your inbox could turn it off. Changing or removing the password always takes both steps.
+- **The email address or phone number that gets the codes can't be removed,** only changed. It returns `used_for_two_factor`. Removing the password turns two-step verification off.
+- **The recovery codes are the ones for passkey-only accounts.** The first set comes with setting it up, if there are none left.
+- **A code from an app works once,** as [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238.html) says, and for up to 30 seconds after the app stops showing it.
+- **`encryptionKey` can be a list,** so you can change it.
+- **Texted codes have the same limit as codes from an app:** 5 tries, then one every 30 minutes. At one a minute, someone with the password could guess 6 digits if they kept trying for a year. Email codes are longer and keep one a minute.
+- **`enabled: false`** stops new setups and nothing else. If a method is left out, its users need a recovery code. If `twoFactor` is missing while someone still uses it, every action is refused and the reason is logged. `generate` doesn't drop the columns and tables unless you pass `--allow-removal`.
+
+| Added                                                  | What it's for                             | Where it comes from |
+| ------------------------------------------------------ | ----------------------------------------- | ------------------- |
+| `totp_credential`                                      | The encrypted keys of authenticator apps. | His older example   |
+| `password_reset_session.two_factor_verified`           | Whether the second step is done.          | His older examples  |
+| `user.two_factor_method`                               | The method, or empty.                     | Ours                |
+| `two_factor_verification_session`                      | The second step of a sign-in or reset.    | Ours                |
+| `two_factor_registration_session`                      | Setting it up or changing the method.     | Ours                |
+| `two_factor_deletion_session`                          | Turning it off.                           | Ours                |
+| `identity_verification_session.user_password_verified` | Whether the password is done.             | Ours                |
+
+Only the columns and tables of the methods an app offers exist. Without authenticator apps there is no `totp_credential`, and the sessions only have the columns of the codes the app sends.
 
 ## Devices
 
@@ -303,7 +368,7 @@ Sign-in and password reset codes have their own limit: 5 emails, then 1 a minute
 
 Texts have the same limits as emails, counted separately. They cost money, so there are two more: one text every 30 seconds to a number, and 10 for each IP address, then 1 every 10 minutes. Codes to confirm it's you have their own 30 seconds, so a stranger can't hold them up.
 
-Attempts with a recovery code are limited to 5 for each IP address, then 1 a minute.
+Recovering an account with a recovery code is limited to 5 attempts for each IP address, then 1 a minute. The limits of the second step are in [Two-step verification](#two-step-verification).
 
 All IP address limits count an IPv6 network (`/64`) as one address, because anyone on it can switch between its addresses. His apps count each address by itself.
 

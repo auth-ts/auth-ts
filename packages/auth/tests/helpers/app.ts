@@ -13,7 +13,8 @@ import {
   type AuthOptions,
   createAuth,
   type OAuthProvider,
-  type OAuthUser
+  type OAuthUser,
+  type TwoFactorMethod
 } from "../../src/index"
 import { type CreateTestDatabase, createSQLiteDatabase, type TestDatabase } from "./databases"
 import { createPasskey, type TestPasskey } from "./passkey"
@@ -23,6 +24,7 @@ export const origin = "https://example.com"
 export const password = "correct horse battery"
 export const newPassword = "another horse battery"
 export const leakedPassword = "password1234"
+export const totpEncryptionKey = "a test key with at least 32 characters"
 
 export interface Email {
   type: string
@@ -48,6 +50,10 @@ export type EmailType =
   | "sendPasskeyDeletedNotificationEmail"
   | "sendOAuthAccountConnectedNotificationEmail"
   | "sendOAuthAccountDisconnectedNotificationEmail"
+  | "sendTwoFactorEmailCode"
+  | "sendTwoFactorRegisteredNotificationEmail"
+  | "sendTwoFactorDeletedNotificationEmail"
+  | "sendRecoveryCodeUsedNotificationEmail"
 
 export interface Text {
   type: string
@@ -61,6 +67,7 @@ export type TextType =
   | "sendIdentityVerificationPhoneCode"
   | "sendSigninPhoneCode"
   | "sendPasswordResetPhoneCode"
+  | "sendTwoFactorPhoneCode"
 
 export interface TestAppOptions extends Pick<
   AuthOptions,
@@ -79,6 +86,7 @@ export interface TestAppOptions extends Pick<
   methods?: AuthMethod[]
   disabledMethods?: Exclude<AuthMethod, "oauth">[]
   allowPasskeyOnly?: boolean
+  twoFactor?: { methods: TwoFactorMethod[]; enabled?: boolean; encryptionKey?: string | string[] }
   // Replaces the test provider, which is called acme.
   oauth?: Record<string, OAuthProvider>
   // Whether the app can send emails.
@@ -165,6 +173,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     methods = allMethods,
     disabledMethods = [],
     allowPasskeyOnly = false,
+    twoFactor,
     oauth,
     emailAddress = true,
     phoneNumber = false,
@@ -186,6 +195,13 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       oauth: configured.includes("oauth")
     },
     passkeyOnly: configured.includes("passkey") && allowPasskeyOnly,
+    twoFactor: configured.includes("password") && twoFactor !== undefined,
+    twoFactorEmailCode:
+      configured.includes("password") && (twoFactor?.methods.includes("email_code") ?? false),
+    twoFactorPhoneCode:
+      configured.includes("password") && (twoFactor?.methods.includes("phone_code") ?? false),
+    twoFactorTOTP:
+      configured.includes("password") && (twoFactor?.methods.includes("totp") ?? false),
     emailAddress,
     phoneNumber,
     username,
@@ -211,7 +227,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       return undefined
     }
 
-    return async (emailAddress: string, ...values: string[]) => {
+    return async (emailAddress: string, ...values: (string | number)[]) => {
       if (failingEmails.has(type)) {
         throw new Error("the email provider is down")
       }
@@ -282,6 +298,27 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       ...(notices && {
         sendPasswordUpdatedEmail: send("sendPasswordUpdatedEmail"),
         sendPasswordRemovedEmail: send("sendPasswordRemovedEmail")
+      }),
+      ...(twoFactor && {
+        twoFactor: {
+          enabled: twoFactor.enabled,
+          ...(twoFactor.methods.includes("email_code") && {
+            sendTwoFactorEmailCode: send("sendTwoFactorEmailCode")
+          }),
+          ...(twoFactor.methods.includes("phone_code") && {
+            sendTwoFactorPhoneCode: sendText("sendTwoFactorPhoneCode")
+          }),
+          ...(twoFactor.methods.includes("totp") && {
+            totp: { issuer: "Example", encryptionKey: twoFactor.encryptionKey ?? totpEncryptionKey }
+          }),
+          ...(notices && {
+            sendTwoFactorRegisteredNotificationEmail: send(
+              "sendTwoFactorRegisteredNotificationEmail"
+            ),
+            sendTwoFactorDeletedNotificationEmail: send("sendTwoFactorDeletedNotificationEmail"),
+            sendRecoveryCodeUsedNotificationEmail: send("sendRecoveryCodeUsedNotificationEmail")
+          })
+        }
       })
     }),
     passkey: getMethod("passkey", {

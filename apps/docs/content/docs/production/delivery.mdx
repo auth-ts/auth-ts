@@ -132,6 +132,54 @@ if (confirm("Do you want to sign out of all devices?")) {
 }
 ```
 
+## Two-step verification
+
+[Two-step verification](/docs/account/two-factor) sends codes with these. Leave out the ones for methods you don't offer. The notices are optional:
+
+```ts
+password: {
+  // your other settings
+  twoFactor: {
+    sendTwoFactorEmailCode: async (emailAddress, emailCode) => {
+      await sendEmail(
+        emailAddress,
+        "Your two-step verification code",
+        `Your two-step verification code is: ${emailCode}\n\nDo not share this code with anyone. If you didn't request this, someone may know your password. Please update it.`
+      )
+    },
+    sendTwoFactorPhoneCode: async (phoneNumber, phoneCode) => {
+      await sendTextMessage(
+        phoneNumber,
+        `Your two-step verification code is: ${phoneCode}. Do not share this code with anyone.`
+      )
+    },
+    sendTwoFactorRegisteredNotificationEmail: async (emailAddress, twoFactorMethod) => {
+      await sendEmail(
+        emailAddress,
+        "Two-step verification was turned on for your account",
+        `Your account now asks for a code after your password. If you did not make this change, please secure your account by resetting your password immediately.`
+      )
+    },
+    sendTwoFactorDeletedNotificationEmail: async (emailAddress) => {
+      await sendEmail(
+        emailAddress,
+        "Two-step verification was turned off for your account",
+        `Your account no longer asks for a code after your password. If you did not make this change, please secure your account by resetting your password immediately.`
+      )
+    },
+    sendRecoveryCodeUsedNotificationEmail: async (emailAddress, remainingCount) => {
+      await sendEmail(
+        emailAddress,
+        "A recovery code was used for your account",
+        `A recovery code was used instead of a two-step verification code. Unused recovery codes: ${remainingCount}. If this wasn't you, please secure your account by resetting your password immediately.`
+      )
+    }
+  }
+}
+```
+
+In an app with only passwords, these codes also confirm it's them before sensitive changes, unless you set `sendIdentityVerificationEmailCode` or `sendIdentityVerificationPhoneCode`.
+
 ## Passkeys
 
 If you've set `emailAddress`, passkeys also need `sendIdentityVerificationEmailCode` in it, from [Email codes](/docs/production/delivery#email-codes).

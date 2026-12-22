@@ -63,6 +63,11 @@ function ResetPasswordVerifyEmailCodePage() {
       return
     }
 
+    if (errorCode === "two_factor_required") {
+      await navigate({ to: "/verify-two-factor" })
+      return
+    }
+
     return getErrorMessage(errorCode)
   }
 

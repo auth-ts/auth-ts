@@ -175,6 +175,11 @@ function SignInPage() {
         password
       })
 
+      if (!result.ok && result.errorCode === "two_factor_required") {
+        await navigate({ to: "/verify-two-factor" })
+        return
+      }
+
       if (!result.ok) {
         return getErrorMessage(result.errorCode)
       }

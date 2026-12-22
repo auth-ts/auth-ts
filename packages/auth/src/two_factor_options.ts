@@ -1,0 +1,61 @@
+export interface TOTPOptions {
+  /** The name of your app, which authenticator apps show next to the account. */
+  issuer: string
+  /**
+   * Encrypts the keys of authenticator apps. At least 32 characters, from `openssl rand -base64 32`.
+   * To change it, pass a list with the new one first.
+   */
+  encryptionKey: string | string[]
+}
+
+interface TwoFactorBaseOptions {
+  /** Set to false to stop new registrations. Accounts that have a second step still need it. */
+  enabled?: boolean
+}
+
+interface TOTPMethod {
+  totp: TOTPOptions
+}
+
+interface EmailCodeMethod {
+  sendTwoFactorEmailCode: (emailAddress: string, emailCode: string) => Promise<void>
+}
+
+interface PhoneCodeMethod {
+  sendTwoFactorPhoneCode: (phoneNumber: string, phoneCode: string) => Promise<void>
+}
+
+export type TwoFactorMethod = "email_code" | "phone_code" | "totp"
+
+interface TwoFactorNotifications {
+  sendTwoFactorRegisteredNotificationEmail?: (
+    emailAddress: string,
+    twoFactorMethod: TwoFactorMethod
+  ) => Promise<void>
+  sendTwoFactorDeletedNotificationEmail?: (emailAddress: string) => Promise<void>
+  sendRecoveryCodeUsedNotificationEmail?: (
+    emailAddress: string,
+    remainingRecoveryCodeCount: number
+  ) => Promise<void>
+}
+
+export type TwoFactorEmailOptions = TwoFactorBaseOptions &
+  TwoFactorNotifications &
+  ((EmailCodeMethod & Partial<TOTPMethod>) | (Partial<EmailCodeMethod> & TOTPMethod)) & {
+    sendTwoFactorPhoneCode?: undefined
+  }
+
+export type TwoFactorPhoneOptions = TwoFactorBaseOptions &
+  ((PhoneCodeMethod & Partial<TOTPMethod>) | (Partial<PhoneCodeMethod> & TOTPMethod)) & {
+    sendTwoFactorEmailCode?: undefined
+  }
+
+export type TwoFactorEmailAndPhoneOptions = TwoFactorBaseOptions &
+  TwoFactorNotifications &
+  (
+    | (EmailCodeMethod & Partial<PhoneCodeMethod & TOTPMethod>)
+    | (PhoneCodeMethod & Partial<EmailCodeMethod & TOTPMethod>)
+    | (TOTPMethod & Partial<EmailCodeMethod & PhoneCodeMethod>)
+  )
+
+export type TwoFactorSenders = Partial<EmailCodeMethod & PhoneCodeMethod> & TwoFactorNotifications

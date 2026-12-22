@@ -62,6 +62,12 @@ If you add your first name to [`applicationActions`](/docs/account/application-a
 
 `passkey: { allowPasskeyOnly: true }` also adds `user.passkey_only`, which is `0` for existing accounts, and tables for [recovery codes](/docs/account/recovery-codes) and [account recovery](/docs/account/recover). If you turn it on later, regenerate the schema and apply the migration first.
 
+## Two-step verification tables
+
+`password: { twoFactor }` adds `user.two_factor_method`, which is empty for existing accounts, and tables for [setting it up, using it and turning it off](/docs/account/two-factor). It also adds the tables for [recovery codes](/docs/account/recovery-codes) and [identity checks](/docs/account/verify), if you don't have them. `totp` adds `totp_credential`, where the keys of authenticator apps are encrypted. Each method also has its own columns, so create the tables again when you add one later.
+
+Regenerate the schema and apply the migration before you deploy the new configuration. `enabled: false` keeps every table.
+
 ## Stop allowing passkey-only accounts
 
 Skip this if you never set `allowPasskeyOnly`. To pause it together with passkeys, set `passkey: { enabled: false, allowPasskeyOnly: true }` and keep the tables. To remove it for good:
@@ -90,6 +96,29 @@ To pause passkeys, set `enabled: false` in `passkey` and keep the tables. To rem
 2. **Check that everyone has another way to sign in.** Someone who only has a passkey can't sign in without it.
 3. **Remove `passkey` from `createAuth` and deploy.**
 4. **Delete the tables** with `--allow-removal` as above. This deletes every passkey.
+
+## Stop using two-step verification
+
+To pause it, set `enabled: false` in `twoFactor`. That stops new setups, and people who use it still need their second step. To remove it for good:
+
+1. **Set `enabled: false` and deploy.** Ask the people who use it to turn it off.
+
+   ```sql
+   SELECT id, two_factor_method FROM "user" WHERE two_factor_method IS NOT NULL
+   ```
+
+2. **Decide about anyone left.** After this, their password is enough to get in, so tell them first:
+
+   ```sql
+   UPDATE "user" SET two_factor_method = NULL
+   ```
+
+3. **Remove `twoFactor` from `createAuth` and deploy.**
+4. **Delete the columns and tables** with `--allow-removal` as above. This deletes every authenticator app, and the recovery codes too unless you allow passkey-only accounts.
+
+If you skip a step, every action returns `unexpected_error` while someone still has two-step verification, and the log says why. Without `--allow-removal`, `generate` refuses to drop `two_factor_method` and `totp_credential`. Neither can help if you write migrations by hand and drop the column first. Then nothing knows who had it, and their password is enough.
+
+Removing only `totp` works the same way with `WHERE two_factor_method = 'totp'`. Until those people choose another method, they need a recovery code.
 
 ## Table and column names
 

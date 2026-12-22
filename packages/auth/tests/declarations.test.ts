@@ -36,7 +36,8 @@ import {
   type AuthDatabase,
   type OAuthProvider,
   type SessionOptions,
-  type SignupInfo
+  type SignupInfo,
+  type TwoFactorMethod
 } from "@auth-ts/auth"
 
 declare const database: AuthDatabase
@@ -58,6 +59,16 @@ export const auth = createAuth({
     sendIdentityVerificationEmailCode: send
   },
   signinCode: { sendSigninEmailCode: send },
+  password: {
+    sendPasswordResetEmailCodeEmail: send,
+    twoFactor: {
+      sendTwoFactorEmailCode: send,
+      totp: { issuer: "Example", encryptionKey: ["a", "b"] },
+      sendTwoFactorRegisteredNotificationEmail: async (emailAddress, twoFactorMethod) => {
+        twoFactorMethod satisfies TwoFactorMethod
+      }
+    }
+  },
   oauth: { google: { ...google, allowAutomaticLinking: false } },
   applicationActions: ["export_data", "delete_project"]
 })
@@ -84,6 +95,9 @@ import type {auth} from "./auth.js"
 export const authClient = createAuthClient()
 export const configuredClient = createAuthClient<typeof auth>()
 const compatible: AuthClient = authClient
+void configuredClient.sendAction("verify_two_factor_verification_totp", { totp: "000000" })
+// @ts-expect-error no text codes
+void configuredClient.sendAction("issue_two_factor_verification_phone_code")
 configuredClient.sendAction("cancel_application_action", { operationId: "a" })
 `
     )
@@ -118,7 +132,7 @@ configuredClient.sendAction("cancel_application_action", { operationId: "a" })
     expect(server).toContain('readonly ["export_data", "delete_project"]')
     expect(client.match(/TypedAuthClient/g)).toHaveLength(2)
     // Avoid expanding the entire set of action overloads into every consumer.
-    expect(client.length).toBeLessThan(2048)
+    expect(client.length).toBeLessThan(4096)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

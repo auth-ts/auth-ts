@@ -1,5 +1,7 @@
+import type { TwoFactorMethod } from "@auth-ts/auth"
 import { sendEmail } from "./email"
 import { oauthProviderNames } from "./oauth"
+import { twoFactorMethodNames } from "./two-factor"
 
 function formatEmailAddressVerificationCode(verificationCode: string): string {
   return verificationCode.slice(0, 4) + "-" + verificationCode.slice(4, 8)
@@ -192,6 +194,49 @@ export async function sendOAuthAccountDisconnectedNotificationEmail(
   const subject = `A ${providerName} account was disconnected from your account`
 
   const body = `The ${providerName} account "${label}" was disconnected from your account. If you did not make this change, please secure your account by signing in to your account immediately.`
+
+  await sendEmail(emailAddress, subject, body)
+}
+
+export async function sendTwoFactorEmailCode(
+  emailAddress: string,
+  emailCode: string
+): Promise<void> {
+  const subject = "Your two-step verification code"
+
+  const body = `Your two-step verification code is: ${formatEmailCode(emailCode)}
+
+Do not share this code with anyone. If you didn't request this, someone may know your password. Please update it.`
+
+  await sendEmail(emailAddress, subject, body)
+}
+
+export async function sendTwoFactorRegisteredNotificationEmail(
+  emailAddress: string,
+  twoFactorMethod: TwoFactorMethod
+): Promise<void> {
+  const subject = "Two-step verification was turned on for your account"
+
+  const body = `After your password, your account now asks for a code from: ${twoFactorMethodNames[twoFactorMethod]}. If you did not make this change, please secure your account by resetting your password immediately.`
+
+  await sendEmail(emailAddress, subject, body)
+}
+
+export async function sendTwoFactorDeletedNotificationEmail(emailAddress: string): Promise<void> {
+  const subject = "Two-step verification was turned off for your account"
+
+  const body = `Your account no longer asks for a code after your password. If you did not make this change, please secure your account by resetting your password immediately.`
+
+  await sendEmail(emailAddress, subject, body)
+}
+
+export async function sendRecoveryCodeUsedNotificationEmail(
+  emailAddress: string,
+  remainingCount: number
+): Promise<void> {
+  const subject = "A recovery code was used for your account"
+
+  const body = `A recovery code was used instead of a two-step verification code. Unused recovery codes: ${remainingCount}. If this wasn't you, please secure your account by resetting your password immediately.`
 
   await sendEmail(emailAddress, subject, body)
 }

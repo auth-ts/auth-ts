@@ -7,6 +7,8 @@ Start a reset with the email address, phone number or username the user enters.
 
 <Walkthrough id="account/reset" />
 
+If the account uses [two-step verification](/docs/account/two-factor), the code returns `two_factor_required`. Ask for [the second step](/docs/sign-in/two-factor#after-a-password-reset-code) before the new password. If the second code would go to the same place, the reset code is enough.
+
 ## Reset by username
 
 With [usernames](/docs/account/username) and passwords enabled, pass just the username to `start_password_reset`. The server uses email if the account has an address and email resets are configured. Otherwise it tries SMS. If neither destination is usable, the action returns `user_not_found`.

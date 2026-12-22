@@ -9,7 +9,7 @@ import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
   InvalidIdentityVerificationSessionTokenError,
   validateIdentityVerificationSessionToken,
-  isIdentityVerificationMethodAllowed
+  getIdentityVerificationMethodErrorCode
 } from "./identity_verification"
 import { issueIdentityVerificationSessionOAuthState } from "./identity_verification_oauth"
 import {
@@ -413,10 +413,14 @@ export async function issueIdentityVerificationOAuthAuthorizationURLAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (
-    !isIdentityVerificationMethodAllowed(user, identityVerificationSession.verifyingAction, "oauth")
-  ) {
-    return { errorCode: "passkey_required" }
+  const methodErrorCode = getIdentityVerificationMethodErrorCode(
+    user,
+    identityVerificationSession.verifyingAction,
+    "oauth"
+  )
+
+  if (methodErrorCode !== null) {
+    return { errorCode: methodErrorCode }
   }
 
   const provider = getOAuthProvider(server, providerName)

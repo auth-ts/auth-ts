@@ -46,3 +46,13 @@ export async function sendPasswordResetPhoneCode(
     `Your auth.ts demo password reset code is: ${phoneCode}. Do not share this code with anyone.`
   )
 }
+
+export async function sendTwoFactorPhoneCode(
+  phoneNumber: string,
+  phoneCode: string
+): Promise<void> {
+  await sendTextMessage(
+    phoneNumber,
+    `Your auth.ts demo two-step verification code is: ${phoneCode}. Do not share this code with anyone.`
+  )
+}

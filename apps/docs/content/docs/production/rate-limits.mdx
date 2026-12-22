@@ -26,13 +26,17 @@ rateLimit: async (key) => {
 
 The key is the name of the limit and who it is for, such as `userPasswordAuthenticationRateLimit:<user id>`. Allow 5 attempts, then 1 more each minute. These keys are different:
 
-| Key starts with                         | Allow                            |
-| --------------------------------------- | -------------------------------- |
-| `unverifiedEmailAddressEmailRateLimit`  | 5, then 1 more every 30 minutes  |
-| `unverifiedPhoneNumberMessageRateLimit` | 5, then 1 more every 30 minutes  |
-| `phoneMessageIntervalRateLimit`         | 1 every 30 seconds               |
-| `userPhoneMessageIntervalRateLimit`     | 1 every 30 seconds               |
-| `phoneMessageClientIPAddressRateLimit`  | 10, then 1 more every 10 minutes |
+| Key starts with                              | Allow                            |
+| -------------------------------------------- | -------------------------------- |
+| `unverifiedEmailAddressEmailRateLimit`       | 5, then 1 more every 30 minutes  |
+| `unverifiedPhoneNumberMessageRateLimit`      | 5, then 1 more every 30 minutes  |
+| `phoneMessageIntervalRateLimit`              | 1 every 30 seconds               |
+| `userPhoneMessageIntervalRateLimit`          | 1 every 30 seconds               |
+| `phoneMessageClientIPAddressRateLimit`       | 10, then 1 more every 10 minutes |
+| `userTwoFactorPhoneMessageIntervalRateLimit` | 1 every 30 seconds               |
+| `userTwoFactorCodeVerificationRateLimit`     | 5, then 1 more every 30 minutes  |
+
+The last one is for texted codes and authenticator apps in [two-step verification](/docs/account/two-factor). Those codes are short, so someone who knows a password could otherwise guess one in time. With the built-in limits, a correct code resets it.
 
 With the built-in limits, a text refused by the number's own limits doesn't count for the IP address. With your own function, it does. A text that your provider fails to send always counts.
 

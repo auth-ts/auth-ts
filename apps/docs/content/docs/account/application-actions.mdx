@@ -240,7 +240,9 @@ Get the `operationId` from `validateRequestApplicationActionSessionToken` when y
 
 If the account [only allows passkeys](/docs/account/passkey-only), only a passkey works. The password action returns `passkey_required`, like the other methods.
 
-If passwords are the only method you've turned on, there is no identity verification session. Send people straight to your password page.
+With [two-step verification](/docs/account/two-factor), the password action returns `two_factor_required`. People use a passkey, or [their password and then their second step](/docs/account/verify), on the same pages as everything else.
+
+If passwords are the only method you've turned on, without two-step verification, there is no identity verification session. Send people straight to your password page.
 
 ## Your app still decides who may do it
 

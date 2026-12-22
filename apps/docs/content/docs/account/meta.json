@@ -8,6 +8,7 @@
     "username",
     "password",
     "reset",
+    "two-factor",
     "remove",
     "add-passkey",
     "rename-passkey",

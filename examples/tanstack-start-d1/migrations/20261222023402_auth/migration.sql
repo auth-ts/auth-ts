@@ -84,6 +84,7 @@ CREATE TABLE `identityVerificationSessions` (
 	`verifyingAction` text NOT NULL,
 	`verifyingActionId` text NOT NULL,
 	`passkeyVerificationChallenge` blob NOT NULL,
+	`userPasswordVerified` integer DEFAULT 0 NOT NULL,
 	`emailCodeHash` blob,
 	`emailCodeSalt` blob,
 	`phoneCodeHash` blob,
@@ -209,6 +210,7 @@ CREATE TABLE `passwordResetSessions` (
 	`phoneCodeSalt` blob,
 	`startedWithUsername` integer DEFAULT 0 NOT NULL,
 	`identityVerified` integer DEFAULT 0 NOT NULL,
+	`twoFactorVerified` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL,
 	CONSTRAINT `fk_passwordResetSessions_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
 );
@@ -285,6 +287,55 @@ CREATE TABLE `signupSessions` (
 	`createdAt` integer NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE `totpCredentials` (
+	`id` text PRIMARY KEY,
+	`userId` text NOT NULL UNIQUE,
+	`encryptedKey` blob NOT NULL,
+	`lastUsedTimeStep` integer NOT NULL,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_totpCredentials_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `twoFactorDeletionSessions` (
+	`id` text PRIMARY KEY,
+	`authSessionId` text NOT NULL,
+	`secretHash` blob NOT NULL,
+	`identityVerified` integer DEFAULT 0 NOT NULL,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_twoFactorDeletionSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `twoFactorRegistrationSessions` (
+	`id` text PRIMARY KEY,
+	`authSessionId` text NOT NULL,
+	`secretHash` blob NOT NULL,
+	`identityVerified` integer DEFAULT 0 NOT NULL,
+	`encryptedTotpKey` blob,
+	`emailCodeHash` blob,
+	`emailCodeSalt` blob,
+	`phoneCodeHash` blob,
+	`phoneCodeSalt` blob,
+	`phoneCodeCreatedAt` integer,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_twoFactorRegistrationSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `twoFactorVerificationSessions` (
+	`id` text PRIMARY KEY,
+	`userId` text NOT NULL,
+	`secretHash` blob NOT NULL,
+	`verifyingAction` text NOT NULL,
+	`passwordResetSessionId` text,
+	`emailCodeHash` blob,
+	`emailCodeSalt` blob,
+	`phoneCodeHash` blob,
+	`phoneCodeSalt` blob,
+	`phoneCodeCreatedAt` integer,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_twoFactorVerificationSessions_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE,
+	CONSTRAINT `fk_twoFactorVerificationSessions_passwordResetSessionId_passwordResetSessions_id_fk` FOREIGN KEY (`passwordResetSessionId`) REFERENCES `passwordResetSessions`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
 CREATE TABLE `usernameUpdateSessions` (
 	`id` text PRIMARY KEY,
 	`authSessionId` text NOT NULL,
@@ -304,6 +355,7 @@ CREATE TABLE `users` (
 	`image` text,
 	`passwordHash` blob,
 	`passwordSalt` blob,
+	`twoFactorMethod` text,
 	`passkeyOnly` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL
 );
@@ -333,4 +385,8 @@ CREATE INDEX `phoneCodeSigninSessionsUserIdIndex` ON `phoneCodeSigninSessions` (
 CREATE INDEX `phoneNumberUpdateSessionsAuthSessionIdIndex` ON `phoneNumberUpdateSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `recoveryCodeGenerationSessionsAuthSessionIdIndex` ON `recoveryCodeGenerationSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `recoveryCodesUserIdIndex` ON `recoveryCodes` (`userId`);--> statement-breakpoint
+CREATE INDEX `twoFactorDeletionSessionsAuthSessionIdIndex` ON `twoFactorDeletionSessions` (`authSessionId`);--> statement-breakpoint
+CREATE INDEX `twoFactorRegistrationSessionsAuthSessionIdIndex` ON `twoFactorRegistrationSessions` (`authSessionId`);--> statement-breakpoint
+CREATE INDEX `twoFactorVerificationSessionsUserIdIndex` ON `twoFactorVerificationSessions` (`userId`);--> statement-breakpoint
+CREATE INDEX `twoFactorVerificationSessionsPasswordResetSessionIdIndex` ON `twoFactorVerificationSessions` (`passwordResetSessionId`);--> statement-breakpoint
 CREATE INDEX `usernameUpdateSessionsAuthSessionIdIndex` ON `usernameUpdateSessions` (`authSessionId`);

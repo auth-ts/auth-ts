@@ -598,12 +598,12 @@ describe.each(
     await app.auth.cleanDatabase()
     expect(app.logs.filter(({ type }) => type.includes("error"))).toEqual([])
 
-    // The config is checked once, not for each request.
+    // Each removable option is checked once, not for each request.
     const checks = queryOne.mock.calls.filter(([statement]) =>
       /PRAGMA_TABLE_INFO|PG_ATTRIBUTE/.test(statement)
     )
 
-    expect(checks).toHaveLength(1)
+    expect(checks).toHaveLength(2)
 
     const statements = [
       ...[...queryOne.mock.calls, ...query.mock.calls].map(([statement]) => statement),
