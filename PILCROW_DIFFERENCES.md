@@ -127,6 +127,16 @@ His two apps only have email addresses, so everything here is an addition. Witho
 
 `user`, `signup_session`, `identity_verification_session` and `password_reset_session` get phone columns next to the email ones. If both options are on, the email columns of `signup_session` and `password_reset_session` can be empty.
 
+## Restricting sign-up
+
+Anyone can sign up in his apps, and his book has nothing about it. `allowSignup` is an addition. Without it, nothing changes.
+
+- **It's `true`, `false` or your own function,** which gets the email address, phone number, or provider and provider user ID. The library has no invitations, waitlist or list of domains.
+- **It's checked** right after the format of the email address or phone number when signing up starts, before a code is sent again, and as the last check before the account is created. His own checks keep their order. With OAuth, it's checked after looking for an account to sign in to or connect to.
+- **`signup_not_allowed` is the only new error code.** If your function throws, it's logged and you get `unexpected_error`. The sign-up can still be cancelled.
+- **Refused attempts to set a password still count towards that limit,** because the limit comes first. When signing up starts or a code is sent again, a refusal doesn't count.
+- **Existing accounts aren't affected.**
+
 ## Usernames
 
 His two apps don't have usernames, and his book has no rules for them. Without the `username` option, none of this exists.
@@ -231,4 +241,5 @@ Expired data is deleted by `auth.cleanDatabase()`, which your host runs every ni
 - **The [live demo](https://demo.authts.dev)** has no email or text message provider, so you sign up with GitHub. You can add a passkey and sign in with it next time.
 - **Entering your password to confirm it's you:** "Cancel" goes back to the other ways to confirm.
 - **Resetting a password with a username** shows "the email address on your account" or "the phone number on your account". For other resets the pages show the address or number you entered.
+- **Naming your passkey while signing up** has a "Cancel" button, in case sign-up has closed by then.
 - **Left out:** the footer, the notices about his demos, and the request ID on the error page.

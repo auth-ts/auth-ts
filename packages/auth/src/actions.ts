@@ -192,6 +192,7 @@ import {
   createSignupSession,
   deleteSignupSession,
   InvalidSignupSessionTokenError,
+  isSignupAllowed,
   setSignupSessionAsEmailAddressVerified,
   setSignupSessionPasskeyWebauthnCredential,
   validateSignupSessionToken
@@ -246,6 +247,26 @@ export async function startSignupAction(
 ): Promise<ActionResult<"start_signup">> {
   if (!verifyAccountIdentifierEmailAddressPattern(emailAddress)) {
     return { errorCode: "invalid_email_address" }
+  }
+
+  let signupAllowed: boolean
+
+  try {
+    signupAllowed = await isSignupAllowed(server, { emailAddress })
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionStartSignup,
+      `failed to check if signup is allowed: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (!signupAllowed) {
+    return { errorCode: "signup_not_allowed" }
   }
 
   let emailAddressAvailable: boolean
@@ -407,6 +428,26 @@ export async function sendSignupEmailAddressVerificationCodeAction(
 
   if (signupSession.emailAddress === null || signupSession.emailAddressVerificationCode === null) {
     return { errorCode: "email_address_not_set" }
+  }
+
+  let signupAllowed: boolean
+
+  try {
+    signupAllowed = await isSignupAllowed(server, signupSession)
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionSendSignupEmailAddressVerificationCode,
+      `failed to check if signup is allowed: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (!signupAllowed) {
+    return { errorCode: "signup_not_allowed" }
   }
 
   if (!(await server.unverifiedEmailAddressEmailRateLimit.consume(signupSession.emailAddress))) {
@@ -611,6 +652,26 @@ export async function setSignupPasswordAction(
     }
   }
 
+  let signupAllowed: boolean
+
+  try {
+    signupAllowed = await isSignupAllowed(server, signupSession)
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionSetSignupPassword,
+      `failed to check if signup is allowed: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (!signupAllowed) {
+    return { errorCode: "signup_not_allowed" }
+  }
+
   let user
   let authSession
   let authSessionSecret: Uint8Array
@@ -717,6 +778,26 @@ export async function completeSignupWithoutPasskeyRegistrationAction(
           ? "email_address_already_used"
           : "phone_number_already_used"
     }
+  }
+
+  let signupAllowed: boolean
+
+  try {
+    signupAllowed = await isSignupAllowed(server, signupSession)
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionCompleteSignupWithoutPasskeyRegistration,
+      `failed to check if signup is allowed: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (!signupAllowed) {
+    return { errorCode: "signup_not_allowed" }
   }
 
   let user
@@ -1007,6 +1088,26 @@ export async function setSignupPasskeyNameAction(
 
   if (!webauthnCredentialIdAvailable) {
     return { errorCode: "webauthn_credential_id_already_used" }
+  }
+
+  let signupAllowed: boolean
+
+  try {
+    signupAllowed = await isSignupAllowed(server, signupSession)
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionSetSignupPasskeyName,
+      `failed to check if signup is allowed: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (!signupAllowed) {
+    return { errorCode: "signup_not_allowed" }
   }
 
   let user

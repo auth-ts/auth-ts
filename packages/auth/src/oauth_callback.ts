@@ -71,6 +71,7 @@ import {
 } from "./request_events"
 import type { Server } from "./server"
 import { createSessionToken, getCookie } from "./session"
+import { isSignupAllowed } from "./signup"
 import { getUser, getUserByEmailAddress, type User } from "./user"
 
 const routeOAuthCallback = "oauth_callback"
@@ -364,10 +365,28 @@ async function signIn(
     return signedIn(authSession, authSessionSecret)
   }
 
+  const verifiedEmailAddress = emailAddressVerified ? usableEmailAddress : null
+  let signupAllowed: boolean
+
+  try {
+    signupAllowed = await isSignupAllowed(server, {
+      emailAddress: verifiedEmailAddress,
+      provider: oauthSigninSession.provider,
+      providerUserId: oauthUser.id
+    })
+  } catch (error) {
+    logCallbackError(context, `failed to check if signup is allowed: ${String(error)}`)
+    throw new OAuthCallbackError("unexpected_error")
+  }
+
+  if (!signupAllowed) {
+    throw new OAuthCallbackError("signup_not_allowed")
+  }
+
   const { oauthAccountId, authSession, authSessionSecret } = await completeOAuthSigninWithSignup(
     server,
     oauthSigninSession,
-    emailAddressVerified ? usableEmailAddress : null,
+    verifiedEmailAddress,
     oauthUser,
     tokens
   )

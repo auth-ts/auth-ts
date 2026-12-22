@@ -7,6 +7,7 @@ import { authClient } from "../../../lib/auth-client"
 import { getErrorMessage } from "../../../lib/messages"
 import { redirectOnError, redirectTo, requireSignedOut } from "../../../lib/session"
 import { useAction } from "../../../lib/use-action"
+import stylesheet from "../../../styles/sign_up_set_passkey_name.css?url"
 
 const loadPage = createServerFn().handler(async () => {
   await requireSignedOut()
@@ -36,7 +37,8 @@ const loadPage = createServerFn().handler(async () => {
 
 export const Route = createFileRoute("/sign-up/register-passkey/set-passkey-name")({
   head: () => ({
-    meta: [{ title: "Name your passkey | auth.ts demo" }]
+    meta: [{ title: "Name your passkey | auth.ts demo" }],
+    links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),
   component: SignUpSetPasskeyNamePage
@@ -79,6 +81,28 @@ function SignUpSetPasskeyNamePage() {
     })
   }
 
+  function handleCancel() {
+    void run("cancel", async () => {
+      const result = await authClient.sendAction("cancel_signup")
+
+      if (!result.ok) {
+        if (result.errorCode === "invalid_signup_session_token") {
+          alert("Your session has expired.")
+          await navigate({ to: "/sign-up" })
+          return
+        }
+
+        return getErrorMessage(result.errorCode)
+      }
+
+      alert(
+        "The passkey you created isn't linked to an account. You can delete it from your device, password manager, or security key."
+      )
+
+      await navigate({ to: "/sign-up" })
+    })
+  }
+
   return (
     <>
       <h1>Name your passkey</h1>
@@ -99,6 +123,14 @@ function SignUpSetPasskeyNamePage() {
           Complete
         </button>
       </form>
+      <button
+        id="cancel-button"
+        className="link-button"
+        disabled={pending !== null}
+        onClick={handleCancel}
+      >
+        Cancel
+      </button>
     </>
   )
 }

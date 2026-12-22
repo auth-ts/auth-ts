@@ -1,0 +1,92 @@
+---
+title: "Restrict sign-up"
+description: "Close registration, or decide who can create an account."
+---
+
+Anyone can sign up by default. To close sign-up, set `allowSignup` to `false` in `createAuth`:
+
+```ts
+allowSignup: false
+```
+
+Or pass a function that returns `true` for the people who can sign up. It can be async.
+
+## An email domain
+
+```ts
+allowSignup: ({ emailAddress }) => emailAddress?.endsWith("@example.com") ?? false
+```
+
+## Invitations or a waitlist
+
+Check your own table. These functions are yours to write:
+
+```ts
+allowSignup: async ({ emailAddress }) => {
+  if (!emailAddress) return false
+
+  return await hasPendingInvitation(emailAddress)
+}
+```
+
+```ts
+allowSignup: async ({ emailAddress }) => {
+  if (!emailAddress) return false
+
+  return await isApprovedOnWaitlist(emailAddress)
+}
+```
+
+Anyone can enter an address and see if it's allowed, because the error comes back before a code is sent.
+
+## One provider
+
+```ts
+allowSignup: ({ provider }) => provider === "google"
+```
+
+## Only phone numbers
+
+```ts
+allowSignup: ({ phoneNumber }) => phoneNumber !== null
+```
+
+## What the function gets
+
+| Sign-up      | `emailAddress`                  | `phoneNumber`        | `provider`                 | `providerUserId`         |
+| ------------ | ------------------------------- | -------------------- | -------------------------- | ------------------------ |
+| Email        | The one they entered            | `null`               | `null`                     | `null`                   |
+| Phone number | `null`                          | The one they entered | `null`                     | `null`                   |
+| OAuth        | The verified address, or `null` | `null`               | Its name, such as `google` | Their ID at the provider |
+
+An email address or phone number they entered isn't verified yet when the function first runs. They still have to verify it before they get an account. With OAuth, the address is `null` if the provider hasn't verified it or if it [can't be used for an account](/docs/sign-in/oauth#add-the-button).
+
+The type is `SignupInfo`, from `@auth-ts/auth`.
+
+## When it runs
+
+The function only runs on your server. It runs when someone starts signing up, before a code is sent again, and right before the account is created. If the answer has changed by then, they don't get an account. With OAuth, it runs once, when they come back from the provider.
+
+So it can run several times for one sign-up. Only read data in it. Don't use up an invitation, add to a count or charge anyone.
+
+Two people can also be checked at the same moment. If an invitation works only once, or you have a fixed number of places, claim it in your own database transaction after they sign up, and don't let them in if that fails.
+
+## Show a message
+
+The sign-up actions return `signup_not_allowed`. OAuth sends people back to your `errorURL` with `?error=signup_not_allowed`.
+
+```ts
+if (!result.ok && result.errorCode === "signup_not_allowed") {
+  alert("Registration is currently unavailable.")
+}
+```
+
+If your function throws, nobody gets an account. The error is logged on your server, and the browser only gets `unexpected_error`.
+
+## Existing accounts
+
+`allowSignup` only decides who can create an account. People who have one can still sign in, reset their password, connect a provider and change their email address, even to another domain.
+
+If only some people can use your app, check that in your app too, for example each time you load the [current user](/docs/sessions/current).
+
+This option is ours. Pilcrow's examples let anyone sign up.

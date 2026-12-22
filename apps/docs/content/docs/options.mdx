@@ -33,6 +33,7 @@ signinCode: {
 | `trustedOrigins`                     | `[]`                    | Which [other apps](/docs/production/several-apps) can call this auth server.                                          |
 | `setCookie`                          | None                    | Your framework's function for setting a cookie. Renews the session cookie.                                            |
 | `cookieDomain`                       | The current domain      | Shares the cookies between subdomains, such as `example.com`.                                                         |
+| `allowSignup`                        | `true`                  | Who can create an account. See [Restrict sign-up](/docs/sign-up/restrict).                                            |
 | `rateLimit`                          | `"database"`            | Where attempts are counted. See [Rate limits](/docs/production/rate-limits).                                          |
 | `clientIPAddressHeader`              | `X-Real-IP`             | The [proxy header](/docs/production/proxy) with the visitor’s IP address.                                             |
 | `clientIPCountryHeader`              | None                    | The [proxy header](/docs/production/proxy) with the visitor’s country, for the [device list](/docs/sessions/devices). |

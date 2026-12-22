@@ -794,6 +794,7 @@ If something goes wrong, they come back to `errorURL` with `?error=` and one of 
 | Error                        | What it means                                                                                                                         |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `email_address_already_used` | The provider hasn't verified the email address, and it has an account. They can sign in to it another way, then connect the provider. |
+| `signup_not_allowed`         | They have no account, and your [`allowSignup` option](#restrict-sign-up) refused a new one.                                           |
 | `access_denied`              | They cancelled.                                                                                                                       |
 | `invalid_state`              | They took too long, or opened an old link. If we can't tell where they started, they come back to `/` instead.                        |
 | Any other                    | Ask them to try again.                                                                                                                |
@@ -1485,6 +1486,7 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 | `trustedOrigins`        | `[]`                    | The addresses of other apps that can call this auth server.                                           |
 | `setCookie`             | None                    | Your framework's function for setting a cookie. Renews the session cookie.                            |
 | `cookieDomain`          | The current domain      | Shares the cookies between subdomains, such as `example.com`.                                         |
+| `allowSignup`           | `true`                  | Who can create an account. See [Restrict sign-up](#restrict-sign-up).                                 |
 | `rateLimit`             | `"database"`            | Where attempts are counted. See [Rate limits](#rate-limits).                                          |
 | `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare.                   |
 | `clientIPCountryHeader` | None                    | The header with the visitor's country, such as `CF-IPCountry` on Cloudflare. See [Devices](#devices). |
@@ -1512,6 +1514,20 @@ export const auth = createAuth({
 | Both        | `authSessions`  | `emailAddress`  |
 
 If you change these, [create the tables](#2-create-the-tables) again.
+
+## Restrict sign-up
+
+Anyone can sign up by default. To close sign-up, set `allowSignup: false`. To choose who can sign up, pass a function that returns `true` or `false`. It can be async:
+
+```ts
+allowSignup: ({ emailAddress }) => emailAddress?.endsWith("@example.com") ?? false
+```
+
+It gets `emailAddress`, `phoneNumber`, `provider` and `providerUserId`, and the ones that don't apply are `null`. When someone signs up with an email address or phone number, the function runs before they verify it and again before the account is created. With OAuth, it runs once, only for new accounts, and `emailAddress` is `null` unless the provider has verified it. Only read data in the function, because it can run several times.
+
+Someone who isn't allowed gets the error `signup_not_allowed`. If your function throws, nobody gets an account.
+
+People who already have an account aren't affected, and can change their email address to any other. [The guide](https://authts.dev/docs/sign-up/restrict) has examples for invitations, a waitlist, one provider and phone numbers.
 
 ## Rate limits
 

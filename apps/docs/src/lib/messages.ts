@@ -66,6 +66,7 @@ export const messages = {
   phone_number_not_verified: "Verify your phone number first.",
   rate_limited: "Too many requests. Wait before trying again.",
   session_mismatch: "Restart this step in the original browser.",
+  signup_not_allowed: "Registration is currently unavailable.",
   unexpected_error: "Something went wrong. Please try again.",
   user_identity_already_verified: "Your identity is already confirmed. Continue.",
   user_identity_not_verified: "Confirm your identity first.",

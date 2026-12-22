@@ -26,6 +26,7 @@ const messages: Record<string, string> = {
   phone_number_not_set: "Your account has no phone number.",
   rate_limited: "Too many attempts. Please try again later.",
   session_mismatch: "Your session has expired.",
+  signup_not_allowed: "Registration is currently unavailable.",
   user_not_found: "No account found with this email address, phone number or username.",
   username_already_used: "This username is already taken.",
   weak_password: "This password is too weak. Please choose a stronger password."
