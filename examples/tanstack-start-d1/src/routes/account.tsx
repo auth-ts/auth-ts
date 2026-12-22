@@ -7,6 +7,7 @@ import { auth } from "../lib/auth"
 import { authClient } from "../lib/auth-client"
 import { AuthSessionDetails, describeAuthSession } from "../lib/auth-sessions"
 import { canSendCodes } from "../lib/codes"
+import { getIdentityVerificationMethods } from "../lib/identity"
 import { getErrorMessage } from "../lib/messages"
 import {
   getEnabledOAuthProviders,
@@ -33,6 +34,14 @@ const loadPage = createServerFn().handler(async () => {
   const recoveryCodeCount = await auth.getUserRecoveryCodeCount(user.id)
   const authSessions = await auth.getUserAuthSessions(user.id)
 
+  const methods = getIdentityVerificationMethods({
+    user,
+    passkeyCount: passkeys.length,
+    oauthAccounts,
+    enabledOAuthProviders: getEnabledOAuthProviders(),
+    canSendCodes
+  })
+
   return {
     userId: user.id,
     userEmailAddress: user.emailAddress,
@@ -41,6 +50,11 @@ const loadPage = createServerFn().handler(async () => {
     userPasswordSet: user.passwordHash !== null,
     passkeyOnly: user.passkeyOnly,
     recoveryCodeCount,
+    identityVerificationAvailable:
+      methods.passkey ||
+      methods.emailCode ||
+      methods.phoneCode ||
+      methods.oauthProviders.length > 0,
     passkeys: passkeys.map((passkey) => ({ id: passkey.id, name: passkey.name })),
     passkeyRegistrationAvailable: passkeys.length < 10,
     oauthAccounts: oauthAccounts.map(({ id, provider, label }) => ({ id, provider, label })),
@@ -71,6 +85,7 @@ function AccountPage() {
     userPasswordSet,
     passkeyOnly,
     recoveryCodeCount,
+    identityVerificationAvailable,
     passkeys,
     passkeyRegistrationAvailable,
     oauthAccounts,
@@ -317,11 +332,17 @@ function AccountPage() {
             ))}
           </ul>
         ) : null}
+        {identityVerificationAvailable ? null : (
+          <p className="identity-verification-unavailable">
+            To register a passkey, first add an email address or phone number. You need one of them
+            to verify your identity.
+          </p>
+        )}
         {passkeyRegistrationAvailable ? (
           <button
             id="register-passkey-button"
             className="block-button"
-            disabled={pending !== null}
+            disabled={pending !== null || !identityVerificationAvailable}
             onClick={() => startFlow("register-passkey", "start_passkey_registration", {})}
           >
             Register passkey
@@ -336,10 +357,16 @@ function AccountPage() {
             : "You have no recovery codes."}{" "}
           They get you back into your account if you only allow passkeys and lose them.
         </p>
+        {identityVerificationAvailable ? null : (
+          <p className="identity-verification-unavailable">
+            To generate recovery codes, first add an email address or phone number. You need one of
+            them to verify your identity.
+          </p>
+        )}
         <button
           id="generate-recovery-codes-button"
           className="block-button"
-          disabled={pending !== null}
+          disabled={pending !== null || !identityVerificationAvailable}
           onClick={() => startFlow("recovery-codes", "start_recovery_code_generation", {})}
         >
           {recoveryCodeCount > 0 ? "Generate new recovery codes" : "Generate recovery codes"}
@@ -386,7 +413,7 @@ function AccountPage() {
                   </p>
                   <button
                     className="link-button"
-                    disabled={pending !== null}
+                    disabled={pending !== null || !identityVerificationAvailable}
                     onClick={() =>
                       startFlow(oauthAccount.id, "start_oauth_account_disconnection", {
                         oauthAccountId: oauthAccount.id
@@ -399,12 +426,18 @@ function AccountPage() {
               ))}
             </ul>
           ) : null}
+          {identityVerificationAvailable ? null : (
+            <p className="identity-verification-unavailable">
+              To connect or disconnect an account, first add an email address or phone number. You
+              need one of them to verify your identity.
+            </p>
+          )}
           <div id="connect-account-controls">
             {oauthProviders.map((provider) => (
               <button
                 key={provider}
                 className="block-button"
-                disabled={pending !== null}
+                disabled={pending !== null || !identityVerificationAvailable}
                 onClick={() =>
                   startFlow(provider, "start_oauth_account_connection", {
                     provider,

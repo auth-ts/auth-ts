@@ -34,6 +34,8 @@ Three changes need no check: choosing a first username, [renaming a passkey](/do
 
 Turning passkey-only sign-in on or off takes a passkey. If the account [only allows passkeys](/docs/account/passkey-only), so does everything else here, and the other methods return `passkey_required`.
 
+A password works for changing or removing the email address, phone number and username, removing the password, signing out other devices and deleting the account. It doesn't work for passkeys, recovery codes and connected accounts. Someone with only a username and password can't do those, so ask them to add an email address or phone number first.
+
 Any account they've connected from that provider works. If they pick one that isn't connected, they come back to `errorURL` with `oauth_account_not_connected` and can try again.
 
 Google may not ask for a password if they're already signed in there. So this shows that they can use the account, not that they just typed its password.

@@ -1,4 +1,6 @@
 import { describe, expect, test } from "vitest"
+import { getIdentityVerificationMethods as getD1Methods } from "../../../examples/tanstack-start-d1/src/lib/identity"
+import { getIdentityVerificationMethods as getNeonMethods } from "../../../examples/tanstack-start-neon/src/lib/identity"
 import {
   allMethodsWithOAuth,
   type Browser,
@@ -6,6 +8,7 @@ import {
   expectOk,
   leakedPassword,
   newPassword,
+  oauthURLs,
   password,
   registerPasskey,
   signInWithOAuth,
@@ -533,4 +536,63 @@ test("passkeys can be renamed by their owner", async () => {
   )
 
   expect((await app.auth.getPasskey(passkeyId)).name).toBe("Laptop")
+})
+
+test("an account with only a username and password has to add an email address before other methods", async () => {
+  const app = await createTestApp(everything)
+  const browser = app.openBrowser()
+  const userId = await signUp(app, browser)
+  await expectOk(browser.run("set_username", { username }))
+  await expectOk(startRemoval(browser, "email_address"))
+  await verifyIdentityWithEmailCode(app, browser)
+  await expectOk(confirmRemoval(browser, "email_address"))
+  await expectOk(browser.run("sign_out"))
+  await expectOk(browser.run("sign_in", { username, password }))
+
+  const getMethods = async () => {
+    const options = {
+      user: await app.auth.getUser(userId),
+      passkeyCount: await app.auth.getUserPasskeyCount(userId),
+      oauthAccounts: await app.auth.getUserOAuthAccounts(userId),
+      enabledOAuthProviders: ["acme"],
+      canSendCodes: true
+    }
+
+    expect(getNeonMethods(options)).toEqual(getD1Methods(options))
+    return getD1Methods(options)
+  }
+
+  const none = { passkey: false, emailCode: false, phoneCode: false, oauthProviders: [] }
+  expect(await getMethods()).toEqual(none)
+
+  for (const start of [
+    () => browser.run("start_passkey_registration"),
+    () => browser.run("start_recovery_code_generation"),
+    () => browser.run("start_oauth_account_connection", { provider: "acme", ...oauthURLs })
+  ]) {
+    await expectOk(start())
+
+    expect(await browser.run("issue_identity_verification_email_code")).toBe(
+      "email_address_not_set"
+    )
+
+    expect(await browser.run("issue_identity_verification_phone_code")).toBe("phone_number_not_set")
+  }
+
+  await expectOk(browser.run("start_email_address_update"))
+  await expectOk(browser.run("verify_email_address_update_user_password", { password }))
+
+  await expectOk(
+    browser.run("set_email_address_update_new_email_address", { newEmailAddress: emailAddress })
+  )
+
+  await expectOk(
+    browser.run("verify_email_address_update_new_email_address_verification_code", {
+      verificationCode: app.lastCode("sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail")
+    })
+  )
+
+  expect(await getMethods()).toEqual({ ...none, emailCode: true })
+  await registerPasskey(app, browser)
+  expect(await getMethods()).toEqual({ ...none, passkey: true, emailCode: true })
 })

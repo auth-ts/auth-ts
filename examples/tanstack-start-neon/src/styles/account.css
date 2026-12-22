@@ -26,7 +26,8 @@ h2 {
 #oauth-accounts-description,
 #auth-sessions-description,
 #recovery-codes-description,
-#passkey-only-description {
+#passkey-only-description,
+.identity-verification-unavailable {
   margin-bottom: 1rem;
 }
 
