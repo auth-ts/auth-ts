@@ -8,12 +8,12 @@ import type {
   Emails,
   IdentityVerificationEmailOptions,
   PasskeyOptions,
-  PasswordOptions,
+  PasswordEmailSenders,
   SigninCodeOptions
 } from "./emails"
 import type {
   IdentityVerificationPhoneOptions,
-  PasswordPhoneOptions,
+  PasswordPhoneSenders,
   PhoneMessages,
   PhoneNumberOptions,
   SigninPhoneCodeOptions
@@ -65,15 +65,18 @@ interface BaseAuthOptions {
 
 type AtLeastOne<A, B> = (A & Partial<B>) | (Partial<A> & B)
 
-interface EmailPassword extends PasswordOptions {
+export interface PasswordOptions extends PasswordEmailSenders {
   twoFactor?: TwoFactorEmailOptions
 }
 
-interface PhonePassword extends PasswordPhoneOptions {
+export interface PasswordPhoneOptions extends PasswordPhoneSenders {
   twoFactor?: TwoFactorPhoneOptions
 }
 
-type EmailAndPhonePassword = AtLeastOne<PasswordOptions, PasswordPhoneOptions> & {
+export type PasswordEmailAndPhoneOptions = AtLeastOne<
+  PasswordEmailSenders,
+  PasswordPhoneSenders
+> & {
   twoFactor?: TwoFactorEmailAndPhoneOptions
 }
 
@@ -81,7 +84,7 @@ export type AuthOptions = BaseAuthOptions &
   (
     | {
         emailAddress: EmailAddressOptions & IdentityVerificationEmailOptions
-        password?: EmailPassword
+        password?: PasswordOptions
         passkey?: PasskeyOptions
         signinCode?: SigninCodeOptions
         oauth?: Record<string, OAuthProvider>
@@ -89,7 +92,7 @@ export type AuthOptions = BaseAuthOptions &
       }
     | {
         emailAddress: EmailAddressOptions & Partial<IdentityVerificationEmailOptions>
-        password: EmailPassword
+        password: PasswordOptions
         passkey?: undefined
         signinCode?: undefined
         oauth?: undefined
@@ -97,7 +100,7 @@ export type AuthOptions = BaseAuthOptions &
       }
     | {
         phoneNumber: PhoneNumberOptions & IdentityVerificationPhoneOptions
-        password?: PhonePassword
+        password?: PasswordPhoneOptions
         passkey?: Pick<PasskeyOptions, "enabled" | "allowPasskeyOnly">
         signinCode?: SigninPhoneCodeOptions
         oauth?: Record<string, OAuthProvider>
@@ -105,7 +108,7 @@ export type AuthOptions = BaseAuthOptions &
       }
     | {
         phoneNumber: PhoneNumberOptions & Partial<IdentityVerificationPhoneOptions>
-        password: PhonePassword
+        password: PasswordPhoneOptions
         passkey?: undefined
         signinCode?: undefined
         oauth?: undefined
@@ -114,7 +117,7 @@ export type AuthOptions = BaseAuthOptions &
     | {
         emailAddress: EmailAddressOptions & IdentityVerificationEmailOptions
         phoneNumber: PhoneNumberOptions & IdentityVerificationPhoneOptions
-        password?: EmailAndPhonePassword
+        password?: PasswordEmailAndPhoneOptions
         passkey?: PasskeyOptions
         signinCode?: AtLeastOne<SigninCodeOptions, SigninPhoneCodeOptions>
         oauth?: Record<string, OAuthProvider>
@@ -122,7 +125,7 @@ export type AuthOptions = BaseAuthOptions &
     | {
         emailAddress: EmailAddressOptions & Partial<IdentityVerificationEmailOptions>
         phoneNumber: PhoneNumberOptions & Partial<IdentityVerificationPhoneOptions>
-        password: EmailAndPhonePassword
+        password: PasswordEmailAndPhoneOptions
         passkey?: undefined
         signinCode?: undefined
         oauth?: undefined
@@ -142,6 +145,11 @@ export interface SharedServer extends Record<ActionOption, boolean> {
   authMethods: Record<AuthMethod, boolean>
   enabledAuthMethods: Record<AuthMethod, boolean>
   identityVerification: boolean
+  // What the database has, even while a method is turned off.
+  signinEmailCodeTable: boolean
+  signinPhoneCodeTable: boolean
+  passwordResetEmailCodeColumns: boolean
+  passwordResetPhoneCodeColumns: boolean
   identityVerificationTable: boolean
   passkeyOnlyTables: boolean
   recoveryCodeTables: boolean
@@ -252,10 +260,13 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   const emailAddress = Boolean(options.emailAddress)
   const phoneNumber = Boolean(options.phoneNumber)
-  const signinEmailCode = enabledAuthMethods.signinCode && Boolean(emails.sendSigninEmailCode)
+  const signinEmailCodeTable = Boolean(emails.sendSigninEmailCode)
+  const signinPhoneCodeTable = Boolean(phoneMessages.sendSigninPhoneCode)
+  const passwordResetEmailCodeColumns = Boolean(emails.sendPasswordResetEmailCodeEmail)
+  const passwordResetPhoneCodeColumns = Boolean(phoneMessages.sendPasswordResetPhoneCode)
+  const signinEmailCode = enabledAuthMethods.signinCode && signinEmailCodeTable
 
-  const signinPhoneCode =
-    enabledAuthMethods.signinCode && Boolean(phoneMessages.sendSigninPhoneCode)
+  const signinPhoneCode = enabledAuthMethods.signinCode && signinPhoneCodeTable
 
   const twoFactorOptions:
     | (TwoFactorSenders & { enabled?: boolean; totp?: TOTPOptions })
@@ -362,10 +373,12 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     signupPhoneNumber: phoneNumber && (passwordOrPasskey || signinPhoneCode),
     signinEmailCode,
     signinPhoneCode,
-    passwordResetEmailCode:
-      enabledAuthMethods.password && Boolean(emails.sendPasswordResetEmailCodeEmail),
-    passwordResetPhoneCode:
-      enabledAuthMethods.password && Boolean(phoneMessages.sendPasswordResetPhoneCode),
+    passwordResetEmailCode: enabledAuthMethods.password && passwordResetEmailCodeColumns,
+    passwordResetPhoneCode: enabledAuthMethods.password && passwordResetPhoneCodeColumns,
+    signinEmailCodeTable,
+    signinPhoneCodeTable,
+    passwordResetEmailCodeColumns,
+    passwordResetPhoneCodeColumns,
     twoFactor,
     twoFactorEmailCode,
     twoFactorPhoneCode,

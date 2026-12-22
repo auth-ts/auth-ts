@@ -1,9 +1,8 @@
 import type { ActionResult } from "./actions"
-import type { AuthSession } from "./auth_session"
+import { type AuthSession, validateActionAuthSession } from "./auth_session"
 import { sendNotificationEmail } from "./emails"
 import { ItemNotFoundError } from "./errors"
 import { emailTypePasskeyOnlyUpdatedNotification, logActionInternalError } from "./logging"
-import { validateActionAuthSession } from "./oauth_actions"
 import { getUserPasskeyCount, setPasskeyName, verifyPasskeyNamePattern } from "./passkey"
 import {
   completePasskeyOnlyUpdate,

@@ -246,7 +246,7 @@ function createPasskeyOnlyCleanupStatements(
   authSessionId: string,
   userId: string
 ): DatabaseStatement[] {
-  const { password, signinCode } = server.authMethods
+  const { password } = server.authMethods
 
   const turnedOnCondition = `EXISTS (SELECT 1 FROM user
 INNER JOIN passkey_only_update_session ON passkey_only_update_session.id = ?
@@ -260,8 +260,8 @@ AND passkey_only_update_session.passkey_only = 1)`
   )
 
   const userTables = [
-    ...(signinCode && server.emailAddress ? ["email_code_signin_session"] : []),
-    ...(signinCode && server.phoneNumber ? ["phone_code_signin_session"] : []),
+    ...(server.signinEmailCodeTable ? ["email_code_signin_session"] : []),
+    ...(server.signinPhoneCodeTable ? ["phone_code_signin_session"] : []),
     ...(server.twoFactor ? ["two_factor_verification_session"] : []),
     ...(password ? ["password_reset_session"] : []),
     "account_recovery_session"

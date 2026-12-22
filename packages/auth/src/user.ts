@@ -1,4 +1,4 @@
-import type { Rows } from "@pilcrowjs/db-query"
+import type { Row, Rows } from "@pilcrowjs/db-query"
 import { sha1 } from "./crypto"
 import { encodeHexLowerCase } from "@oslojs/encoding"
 import { isConstraintError } from "./database"
@@ -114,21 +114,39 @@ export async function checkUserPhoneNumberAvailability(
 }
 
 // Columns only exist for the options that are on.
-function getOptionalUserColumns(server: SharedServer): string {
+function getUserColumns(server: SharedServer): string {
   return [
+    "id, email_address, name, image, created_at",
     server.phoneNumber ? "phone_number" : "NULL AS phone_number",
+    server.username ? "username, display_username" : "NULL AS username, NULL AS display_username",
     server.authMethods.password
       ? "password_hash, password_salt"
       : "NULL AS password_hash, NULL AS password_salt",
-    server.username ? "username, display_username" : "NULL AS username, NULL AS display_username",
     server.passkeyOnlyTables ? "passkey_only" : "0 AS passkey_only",
     server.twoFactor ? "two_factor_method" : "NULL AS two_factor_method"
   ].join(", ")
 }
 
+function mapUserRow(row: Row): User {
+  return {
+    id: row.string(0),
+    emailAddress: row.stringNullable(1),
+    name: row.stringNullable(2),
+    image: row.stringNullable(3),
+    createdAt: fromUnixSeconds(row.number(4)),
+    phoneNumber: row.stringNullable(5),
+    username: row.stringNullable(6),
+    displayUsername: row.stringNullable(7),
+    passwordHash: row.bytesNullable(8),
+    passwordSalt: row.bytesNullable(9),
+    passkeyOnly: Boolean(row.number(10)),
+    twoFactorMethod: row.stringNullable(11) as TwoFactorMethod | null
+  }
+}
+
 export async function getUser(server: SharedServer, userId: string): Promise<User> {
   const row = await server.database.queryOne(
-    `SELECT email_address, created_at, name, image, ${getOptionalUserColumns(server)} FROM user WHERE id = ?`,
+    `SELECT ${getUserColumns(server)} FROM user WHERE id = ?`,
     [userId]
   )
 
@@ -136,20 +154,7 @@ export async function getUser(server: SharedServer, userId: string): Promise<Use
     throw new ItemNotFoundError()
   }
 
-  return {
-    id: userId,
-    emailAddress: row.stringNullable(0),
-    phoneNumber: row.stringNullable(4),
-    name: row.stringNullable(2),
-    image: row.stringNullable(3),
-    passwordHash: row.bytesNullable(5),
-    passwordSalt: row.bytesNullable(6),
-    username: row.stringNullable(7),
-    displayUsername: row.stringNullable(8),
-    passkeyOnly: Boolean(row.number(9)),
-    twoFactorMethod: row.stringNullable(10) as TwoFactorMethod | null,
-    createdAt: fromUnixSeconds(row.number(1))
-  }
+  return mapUserRow(row)
 }
 
 export async function getUserByEmailAddress(
@@ -157,7 +162,7 @@ export async function getUserByEmailAddress(
   emailAddress: string
 ): Promise<User & { emailAddress: string }> {
   const row = await server.database.queryOne(
-    `SELECT id, created_at, name, image, ${getOptionalUserColumns(server)} FROM user WHERE email_address = ?`,
+    `SELECT ${getUserColumns(server)} FROM user WHERE email_address = ?`,
     [emailAddress]
   )
 
@@ -165,20 +170,7 @@ export async function getUserByEmailAddress(
     throw new ItemNotFoundError()
   }
 
-  return {
-    id: row.string(0),
-    emailAddress,
-    phoneNumber: row.stringNullable(4),
-    name: row.stringNullable(2),
-    image: row.stringNullable(3),
-    passwordHash: row.bytesNullable(5),
-    passwordSalt: row.bytesNullable(6),
-    username: row.stringNullable(7),
-    displayUsername: row.stringNullable(8),
-    passkeyOnly: Boolean(row.number(9)),
-    twoFactorMethod: row.stringNullable(10) as TwoFactorMethod | null,
-    createdAt: fromUnixSeconds(row.number(1))
-  }
+  return { ...mapUserRow(row), emailAddress }
 }
 
 export async function getUserByPhoneNumber(
@@ -186,7 +178,7 @@ export async function getUserByPhoneNumber(
   phoneNumber: string
 ): Promise<User & { phoneNumber: string }> {
   const row = await server.database.queryOne(
-    `SELECT id, created_at, name, image, email_address, ${getOptionalUserColumns(server)} FROM user WHERE phone_number = ?`,
+    `SELECT ${getUserColumns(server)} FROM user WHERE phone_number = ?`,
     [phoneNumber]
   )
 
@@ -194,25 +186,12 @@ export async function getUserByPhoneNumber(
     throw new ItemNotFoundError()
   }
 
-  return {
-    id: row.string(0),
-    emailAddress: row.stringNullable(4),
-    phoneNumber,
-    name: row.stringNullable(2),
-    image: row.stringNullable(3),
-    passwordHash: row.bytesNullable(6),
-    passwordSalt: row.bytesNullable(7),
-    username: row.stringNullable(8),
-    displayUsername: row.stringNullable(9),
-    passkeyOnly: Boolean(row.number(10)),
-    twoFactorMethod: row.stringNullable(11) as TwoFactorMethod | null,
-    createdAt: fromUnixSeconds(row.number(1))
-  }
+  return { ...mapUserRow(row), phoneNumber }
 }
 
 export async function getUserByUsername(server: Server, username: string): Promise<User> {
   const row = await server.database.queryOne(
-    `SELECT id, created_at, name, image, email_address, ${getOptionalUserColumns(server)} FROM user WHERE username = ?`,
+    `SELECT ${getUserColumns(server)} FROM user WHERE username = ?`,
     [username.toLowerCase()]
   )
 
@@ -220,20 +199,7 @@ export async function getUserByUsername(server: Server, username: string): Promi
     throw new ItemNotFoundError()
   }
 
-  return {
-    id: row.string(0),
-    emailAddress: row.stringNullable(4),
-    phoneNumber: row.stringNullable(5),
-    name: row.stringNullable(2),
-    image: row.stringNullable(3),
-    passwordHash: row.bytesNullable(6),
-    passwordSalt: row.bytesNullable(7),
-    username: row.stringNullable(8),
-    displayUsername: row.stringNullable(9),
-    passkeyOnly: Boolean(row.number(10)),
-    twoFactorMethod: row.stringNullable(11) as TwoFactorMethod | null,
-    createdAt: fromUnixSeconds(row.number(1))
-  }
+  return mapUserRow(row)
 }
 
 export function verifyUsernamePattern(username: string): boolean {

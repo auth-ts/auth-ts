@@ -21,7 +21,7 @@ export interface SigninPhoneCodeOptions {
   sendSigninPhoneCode: (phoneNumber: string, phoneCode: string) => Promise<void>
 }
 
-export interface PasswordPhoneOptions {
+export interface PasswordPhoneSenders {
   enabled?: boolean
   sendPasswordResetPhoneCode: (phoneNumber: string, phoneCode: string) => Promise<void>
 }
@@ -29,7 +29,7 @@ export interface PasswordPhoneOptions {
 export type PhoneMessages = PhoneNumberOptions &
   IdentityVerificationPhoneOptions &
   SigninPhoneCodeOptions &
-  PasswordPhoneOptions
+  PasswordPhoneSenders
 
 export async function sendSignupPhoneNumberVerificationCode(
   server: Server,

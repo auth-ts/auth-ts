@@ -1,9 +1,5 @@
 import type { ActionResult } from "./actions"
-import {
-  type AuthSession,
-  InvalidAuthSessionTokenError,
-  validateAuthSessionToken
-} from "./auth_session"
+import { type AuthSession, validateActionAuthSession } from "./auth_session"
 import { sendOAuthAccountDisconnectedNotificationEmail } from "./emails"
 import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
@@ -66,38 +62,6 @@ export const actionIssueOAuthAccountConnectionAuthorizationURL =
 export const actionStartOAuthAccountDisconnection = "start_oauth_account_disconnection"
 export const actionCancelOAuthAccountDisconnection = "cancel_oauth_account_disconnection"
 export const actionConfirmOAuthAccountDisconnection = "confirm_oauth_account_disconnection"
-
-export async function validateActionAuthSession(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
-  authSessionToken: string
-): Promise<
-  { authSession: AuthSession } | { errorCode: "invalid_auth_session_token" | "unexpected_error" }
-> {
-  let authSession
-
-  try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
-  } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to validate auth session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  return { authSession }
-}
 
 async function validateActionOAuthAccountConnectionSession(
   server: Server,

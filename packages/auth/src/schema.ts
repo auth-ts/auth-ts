@@ -11,6 +11,10 @@ import {
 type Identifier = "emailAddress" | "phoneNumber" | "username"
 
 type Feature =
+  | "signinEmailCode"
+  | "signinPhoneCode"
+  | "passwordResetEmailCode"
+  | "passwordResetPhoneCode"
   | "passkeyOnly"
   | "twoFactor"
   | "twoFactorEmailCode"
@@ -43,6 +47,10 @@ interface Table {
 export interface SchemaOptions extends AuthDatabaseNames {
   dialect: Dialect
   authMethods: Record<AuthMethod, boolean>
+  signinEmailCode: boolean
+  signinPhoneCode: boolean
+  passwordResetEmailCode: boolean
+  passwordResetPhoneCode: boolean
   passkeyOnly: boolean
   twoFactor: boolean
   twoFactorEmailCode: boolean
@@ -186,7 +194,7 @@ const tables: Table[] = [
   },
   {
     name: "email_code_signin_session",
-    authMethods: ["signinCode"],
+    features: ["signinEmailCode"],
     identifiers: ["emailAddress"],
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
@@ -200,7 +208,7 @@ const tables: Table[] = [
   },
   {
     name: "phone_code_signin_session",
-    authMethods: ["signinCode"],
+    features: ["signinPhoneCode"],
     identifiers: ["phoneNumber"],
     columns: [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
@@ -230,8 +238,8 @@ const tables: Table[] = [
         default: 0,
         features: ["twoFactor"]
       },
-      { name: "email_code_hash", type: "BLOB" },
-      { name: "email_code_salt", type: "BLOB" },
+      { name: "email_code_hash", type: "BLOB", identifier: "emailAddress" },
+      { name: "email_code_salt", type: "BLOB", identifier: "emailAddress" },
       { name: "phone_code_hash", type: "BLOB", identifier: "phoneNumber" },
       { name: "phone_code_salt", type: "BLOB", identifier: "phoneNumber" },
       { name: "phone_code_created_at", type: "TIME", identifier: "phoneNumber" },
@@ -374,10 +382,34 @@ const tables: Table[] = [
       { name: "id", type: "TEXT", notNull: true, primaryKey: true },
       { name: "user_id", type: "TEXT", notNull: true, references: "user" },
       { name: "secret_hash", type: "BLOB", notNull: true },
-      { name: "email_code_hash", type: "BLOB", notNull: true, identifier: "emailAddress" },
-      { name: "email_code_salt", type: "BLOB", notNull: true, identifier: "emailAddress" },
-      { name: "phone_code_hash", type: "BLOB", notNull: true, identifier: "phoneNumber" },
-      { name: "phone_code_salt", type: "BLOB", notNull: true, identifier: "phoneNumber" },
+      {
+        name: "email_code_hash",
+        type: "BLOB",
+        notNull: true,
+        identifier: "emailAddress",
+        features: ["passwordResetEmailCode"]
+      },
+      {
+        name: "email_code_salt",
+        type: "BLOB",
+        notNull: true,
+        identifier: "emailAddress",
+        features: ["passwordResetEmailCode"]
+      },
+      {
+        name: "phone_code_hash",
+        type: "BLOB",
+        notNull: true,
+        identifier: "phoneNumber",
+        features: ["passwordResetPhoneCode"]
+      },
+      {
+        name: "phone_code_salt",
+        type: "BLOB",
+        notNull: true,
+        identifier: "phoneNumber",
+        features: ["passwordResetPhoneCode"]
+      },
       {
         name: "started_with_username",
         type: "INTEGER",

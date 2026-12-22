@@ -316,7 +316,7 @@ WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = (${complet
             }
           ]
         : []),
-      ...(server.authMethods.signinCode
+      ...(server.signinPhoneCodeTable
         ? [
             {
               statement: `DELETE FROM phone_code_signin_session WHERE user_id = (${completablePhoneNumberUpdateSessionUserIdQuery})`,
@@ -324,7 +324,7 @@ WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = (${complet
             }
           ]
         : []),
-      ...(server.authMethods.password
+      ...(server.passwordResetPhoneCodeColumns
         ? [
             {
               statement: `DELETE FROM password_reset_session WHERE user_id = (${completablePhoneNumberUpdateSessionUserIdQuery}) AND identity_verified = 0 AND phone_code_hash IS NOT NULL`,
@@ -390,7 +390,7 @@ WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = ?) AND ${r
           }
         ]
       : []),
-    ...(server.authMethods.signinCode
+    ...(server.signinPhoneCodeTable
       ? [
           {
             statement: `DELETE FROM phone_code_signin_session WHERE user_id = ? AND ${removedCondition}`,
@@ -398,7 +398,7 @@ WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = ?) AND ${r
           }
         ]
       : []),
-    ...(server.authMethods.password
+    ...(server.passwordResetPhoneCodeColumns
       ? [
           {
             statement: `DELETE FROM password_reset_session WHERE user_id = ? AND phone_code_hash IS NOT NULL AND ${removedCondition}`,

@@ -19,7 +19,7 @@ import { getRecoveryCodeUserId, verifyRecoveryCodePattern } from "./recovery_cod
 import {
   logAccountRecoveryCompletedRequestEvent,
   logAccountRecoveryPasskeyWebauthnSignatureVerificationFailedRequestEvent,
-  logAccountRecoveryRecoveryCodeVerificationFailedRequestEvent,
+  logAccountRecoveryCodeVerificationFailedRequestEvent,
   logAccountRecoveryStartedRequestEvent
 } from "./request_events"
 import type { Server } from "./server"
@@ -96,7 +96,7 @@ export async function startAccountRecoveryAction(
   }
 
   if (!verifyRecoveryCodePattern(recoveryCode)) {
-    logAccountRecoveryRecoveryCodeVerificationFailedRequestEvent(server, requestId, clientIPAddress)
+    logAccountRecoveryCodeVerificationFailedRequestEvent(server, requestId, clientIPAddress)
     return { errorCode: "incorrect_recovery_code" }
   }
 
@@ -106,11 +106,7 @@ export async function startAccountRecoveryAction(
     user = await getUser(server, await getRecoveryCodeUserId(server, recoveryCode))
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
-      logAccountRecoveryRecoveryCodeVerificationFailedRequestEvent(
-        server,
-        requestId,
-        clientIPAddress
-      )
+      logAccountRecoveryCodeVerificationFailedRequestEvent(server, requestId, clientIPAddress)
 
       return { errorCode: "incorrect_recovery_code" }
     }

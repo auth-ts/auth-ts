@@ -110,6 +110,38 @@ test("leaves out the tables for emails when the app sends none", async () => {
   expect(schema).not.toMatch(/"(signup|email_address_update)_session"/)
 })
 
+test("only stores the codes the app sends, also while they are turned off", async () => {
+  const phoneNumber = `phoneNumber: {
+    sendSignupPhoneNumberVerificationCode: send,
+    sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send
+  },
+  signinCode: { sendSigninEmailCode: send },
+  password:`
+
+  const both = config.replace("password:", phoneNumber)
+  await write("auth.ts", both)
+  await run("generate")
+  const schema = await read("auth-schema.ts")
+  expect(schema).toContain('sqliteTable("email_code_signin_session"')
+  expect(schema).not.toContain("phone_code_signin_session")
+  const [resetTable] = /"password_reset_session", {[^]*?\n}/.exec(schema)!
+  expect(resetTable).toContain('"email_code_hash"')
+  expect(resetTable).not.toContain("phone_code")
+
+  await write(
+    "auth.ts",
+    both
+      .replace("signinCode: {", "signinCode: { enabled: false,")
+      .replace("password: {", "password: { enabled: false,")
+      .replace("rateLimit:", "oauth: { acme: { getUser: send } }, rateLimit:")
+  )
+
+  await run("generate")
+  const pausedSchema = await read("auth-schema.ts")
+  expect(pausedSchema).toContain('sqliteTable("email_code_signin_session"')
+  expect(pausedSchema).toContain(resetTable!)
+})
+
 test("writes SQL, and never replaces it", async () => {
   await write("auth.ts", config)
   const parameters = ["generate", "--sql", "--output", "migrations/auth.sql"]

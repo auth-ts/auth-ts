@@ -1,5 +1,6 @@
 import type { VerifyingAction } from "./action_definitions"
 import type { ActionResult } from "./actions"
+import { validateActionAuthSession } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
 import { ItemNotFoundError } from "./errors"
 import {
@@ -10,7 +11,6 @@ import {
   validateIdentityVerificationSessionToken
 } from "./identity_verification"
 import { logActionInternalError } from "./logging"
-import { validateActionAuthSession } from "./oauth_actions"
 import {
   logIdentityVerificationTwoFactorRequestEvent,
   requestEventIdentityVerificationRecoveryCodeVerificationCompleted,

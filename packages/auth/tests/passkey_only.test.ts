@@ -649,6 +649,7 @@ test("recovery codes are stored hashed and stay out of the logs", async () => {
 
   expect(written).toContain("recovery_code_generation_completed")
   expect(written).toContain("account_recovery_started")
+  expect(written).toContain('"account_recovery_code_verification_failed"')
   expect(app.emails.at(-1)!.type).toBe("sendRecoveryCodesGeneratedNotificationEmail")
 })
 
