@@ -4,18 +4,22 @@ import { DatabaseSync } from "node:sqlite"
 import { PGlite } from "@electric-sql/pglite"
 import { expect, test } from "vitest"
 import type { Dialect } from "../src/database_names"
-import { generateSQL, type SchemaOptions } from "../src/schema"
+import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "../src/schema"
+import { generateMigrations } from "./helpers/migrations"
 
 const databaseGuide = join(import.meta.dirname, "../../../apps/docs/content/docs/database.mdx")
 
-// The statements people copy from the guide, for tables from before picture and updated_at.
-async function readMigration(dialect: Dialect): Promise<string[]> {
+// What people copy from the guide, for tables from before picture and updated_at.
+async function readGuide(): Promise<{ addition: string; replacement: string }> {
   const [, section] = (await readFile(databaseGuide, "utf8")).split(
     "## Move from `image` to `picture`"
   )
 
-  const [sqlite, postgresql] = [...section!.matchAll(/```sql\n([^`]*)```/g)].map(([, sql]) => sql!)
-  return (dialect === "sqlite" ? sqlite! : postgresql!).split("--> statement-breakpoint")
+  const [addition, replacement] = [...section!.matchAll(/```sql\n([^`]*)```/g)].map(
+    ([, sql]) => sql!
+  )
+
+  return { addition: addition!, replacement: replacement! }
 }
 
 function createOptions(dialect: Dialect): SchemaOptions {
@@ -33,37 +37,30 @@ function createOptions(dialect: Dialect): SchemaOptions {
   }
 }
 
-function generateOldSQL(dialect: Dialect): string {
-  const statements = generateSQL(createOptions(dialect)).split(";")
-
-  // These columns were unique by themselves, without an index of their own.
-  const uniqueColumns = statements.flatMap((statement) => {
-    const [, table, column] = /UNIQUE INDEX \S+ ON (\S+)\((\S+)\)/.exec(statement) ?? []
-    return table === undefined ? [] : [{ table, column: column! }]
-  })
-
-  expect(uniqueColumns).toHaveLength(6)
-
-  const [user, ...rest] = statements
-    .filter((statement) => !statement.includes("UNIQUE INDEX"))
-    .map((statement) =>
-      uniqueColumns
-        .filter(({ table }) => statement.includes(`CREATE TABLE ${table} (`))
-        .reduce(
-          (sql, { column }) =>
-            sql.replace(new RegExp(`(    ${column} \\w+( NOT NULL)?)`), "$1 UNIQUE"),
-          statement
-        )
+// The tables from before, when a unique column had no index of its own. drizzle-kit asks about a
+// rename and can't be answered here, so image has its new name already.
+function generateOldSchema(dialect: Dialect): string {
+  const schema = generateDrizzleSchema(createOptions(dialect))
+    .replace(/ {2}updatedAt: .*default\(0\)\n/, "")
+    .split("export const ")
+    .map((table) =>
+      [...table.matchAll(/ {2}uniqueIndex\(.*table\.(\w+)\),?\n?/g)].reduce(
+        (result, [index, column]) =>
+          result
+            .replace(index, "")
+            .replace(new RegExp(`(  ${column}: .*?)(,?)$`, "m"), "$1.unique()$2"),
+        table
+      )
     )
+    .join("export const ")
 
-  const oldUser = user!.replace("picture", "image").replace(/,\n *"?updated_at"? .*/, "")
-  expect(oldUser).toMatch(/image/)
-  expect(oldUser).not.toMatch(/picture|updated_at/)
-
-  const sql = [oldUser, ...rest].join(";")
-  expect(sql.match(/UNIQUE/g)).toHaveLength(6)
-  return sql
+  expect(schema.match(/\.unique\(\)/g)).toHaveLength(6)
+  expect(schema).not.toMatch(/uniqueIndex\("/)
+  return schema
 }
+
+const rename = 'ALTER TABLE "user" RENAME COLUMN image TO picture;'
+const undoRename = 'ALTER TABLE "user" RENAME COLUMN picture TO image;'
 
 const rows = `INSERT INTO "user" (id, name, image, created_at) VALUES ('a', 'Ada', '/a.png', 100), ('b', NULL, NULL, 200);
 INSERT INTO "session" (id, user_id, secret_hash, created_at, updated_at, expires_at) VALUES ('s', 'a', 'secret', 100, 100, 100);`
@@ -76,11 +73,13 @@ const users = [
 const query = 'SELECT id, name, picture, created_at, updated_at FROM "user" ORDER BY id'
 
 test("the guide keeps pictures, dates and sessions on SQLite", async () => {
+  const [oldTables] = await generateMigrations("sqlite", [generateOldSchema("sqlite")])
   const database = new DatabaseSync(":memory:")
-  database.exec(generateOldSQL("sqlite"))
+  database.exec(oldTables! + undoRename)
   database.exec(rows.replace("'secret'", "X'00'"))
+  const { replacement } = await readGuide()
 
-  for (const statement of await readMigration("sqlite")) {
+  for (const statement of replacement.split("--> statement-breakpoint")) {
     database.exec(statement)
   }
 
@@ -102,15 +101,22 @@ test("the guide keeps pictures, dates and sessions on SQLite", async () => {
 })
 
 test("the guide keeps pictures, dates and sessions on Postgres", async () => {
-  const database = new PGlite()
-  await database.exec(generateOldSQL("postgresql"))
-  await database.exec(rows)
-  const statements = await readMigration("postgresql")
+  const [oldTables, migration] = await generateMigrations("postgresql", [
+    generateOldSchema("postgresql"),
+    generateDrizzleSchema(createOptions("postgresql"))
+  ])
 
-  // drizzle-kit applies a migration in one transaction.
+  const database = new PGlite()
+  await database.exec(oldTables! + undoRename)
+  await database.exec(rows)
+  const { addition } = await readGuide()
+
+  // drizzle-kit applies a migration in one transaction, and can only run one statement at a time.
   await database.transaction(async (transaction) => {
-    for (const statement of statements) {
-      await transaction.exec(statement)
+    await transaction.query(rename)
+
+    for (const statement of (migration! + addition).split("--> statement-breakpoint")) {
+      await transaction.query(statement)
     }
   })
 
@@ -121,5 +127,11 @@ test("the guide keeps pictures, dates and sessions on Postgres", async () => {
     "violates not-null constraint"
   )
 
+  // The same indexes as a new table.
+  const indexes = `SELECT indexname FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1`
+  const newDatabase = new PGlite()
+  await newDatabase.exec(generateSQL(createOptions("postgresql")))
+  expect((await database.query(indexes)).rows).toEqual((await newDatabase.query(indexes)).rows)
+  await newDatabase.close()
   await database.close()
 })

@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import type { OAuthUser } from "../src/index"
 import { completeEmailAddressUpdate } from "../src/email_address_update"
+import { completePasswordReset } from "../src/password_reset"
 import { completePhoneNumberUpdate } from "../src/phone_number_update"
 import { createSharedServer, type Server } from "../src/server"
+import { completeTwoFactorRegistration } from "../src/two_factor_registration"
 import { completeUsernameUpdate } from "../src/username_update"
 import {
   advanceTime,
@@ -86,6 +88,29 @@ describe.each([
   async function expectUnchanged(userId: string, run: () => Promise<unknown>): Promise<void> {
     const { before, after } = await getChange(userId, run)
     expect(after).toEqual(before)
+  }
+
+  // To run one part of an action, with something else in between.
+  function createServer(): Server {
+    const send = async () => {}
+
+    const shared = createSharedServer({
+      database: app.database.database,
+      username: {},
+      emailAddress: {
+        sendSignupEmailAddressVerificationCodeEmail: send,
+        sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
+        sendIdentityVerificationEmailCode: send
+      },
+      phoneNumber: {
+        sendSignupPhoneNumberVerificationCode: send,
+        sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send,
+        sendIdentityVerificationPhoneCode: send
+      },
+      password: { sendPasswordResetEmailCodeEmail: send }
+    })
+
+    return { ...shared, ipAddress: null, ipCountry: null, userAgent: null } as Server
   }
 
   async function startVerified(
@@ -488,26 +513,48 @@ describe.each([
     await expectChanged(userId, () => app.auth.getOAuthUser(account!.id))
   })
 
+  test("doesn't go back when something else changed in the meantime", async () => {
+    const server = createServer()
+    const browser = app.openBrowser()
+    const userId = await signUp(app, browser)
+    await startVerified(browser, "start_two_factor_registration")
+
+    const { twoFactorRegistrationSession } =
+      await app.auth.validateRequestTwoFactorRegistrationSessionToken(browser.openPage())
+
+    const resetBrowser = app.openBrowser()
+    await resetPassword(resetBrowser)
+
+    const { passwordResetSession } = await app.auth.validateRequestPasswordResetToken(
+      resetBrowser.openPage()
+    )
+
+    // Both do something slow first, and time passes during it.
+    await expectChanged(userId, async () => {
+      const registration = completeTwoFactorRegistration(
+        server,
+        twoFactorRegistrationSession.id,
+        userId,
+        "email_code",
+        null
+      )
+
+      advanceTime(minute)
+      await registration
+    })
+
+    await app.database.query("UPDATE user SET two_factor_method = NULL")
+
+    await expectChanged(userId, async () => {
+      const reset = completePasswordReset(server, passwordResetSession.id, userId, newPassword)
+      advanceTime(minute)
+      await reset
+    })
+  })
+
   // The actions check whether the new value is taken, but another request can save it after that.
   test("doesn't change when the same value was saved in the meantime", async () => {
-    const send = async () => {}
-
-    const server = createSharedServer({
-      database: app.database.database,
-      username: {},
-      emailAddress: {
-        sendSignupEmailAddressVerificationCodeEmail: send,
-        sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-        sendIdentityVerificationEmailCode: send
-      },
-      phoneNumber: {
-        sendSignupPhoneNumberVerificationCode: send,
-        sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send,
-        sendIdentityVerificationPhoneCode: send
-      },
-      password: { sendPasswordResetEmailCodeEmail: send }
-    }) as Server
-
+    const server = createServer()
     const browser = app.openBrowser()
     const userId = await signUp(app, browser)
     await expectOk(browser.run("set_username", { username: "ada" }))

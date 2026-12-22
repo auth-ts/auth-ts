@@ -104,7 +104,11 @@ test.each<[Dialect, string]>([
 ])("a user's timestamps are always there and stored the same in %s", (dialect, type) => {
   const sql = generateSQL(createOptions(["password"], { dialect })).replaceAll('"', "")
   const [user] = sql.split(";")
-  expect(user).toContain(`    created_at ${type} NOT NULL,\n    updated_at ${type} NOT NULL\n`)
+
+  expect(user).toContain(
+    `    created_at ${type} NOT NULL,\n    updated_at ${type} NOT NULL DEFAULT 0\n`
+  )
+
   expect(sql).not.toMatch(/INDEX user\w*updated_at/)
 })
 
@@ -287,7 +291,7 @@ test("a user and a session can get new columns without losing anything", () => {
   }
 
   // Don't add to these. A new column has to be optional or have a default. See CONTRIBUTING.md.
-  expect(getRequired("user")).toEqual(["id", "created_at", "updated_at"])
+  expect(getRequired("user")).toEqual(["id", "created_at"])
 
   expect(getRequired("session")).toEqual([
     "id",
@@ -297,6 +301,15 @@ test("a user and a session can get new columns without losing anything", () => {
     "updated_at",
     "expires_at"
   ])
+
+  // SQLite can't drop a column with a foreign key either, so an option can't add one to them.
+  const getReferences = (table: string) =>
+    getDefinitions(table)
+      .filter((line) => line.includes("REFERENCES"))
+      .map((line) => line.split(" ")[0])
+
+  expect(getReferences("user")).toEqual([])
+  expect(getReferences("session")).toEqual(["user_id"])
 })
 
 const cases = (["sqlite", "postgresql"] as Dialect[]).flatMap((dialect) =>

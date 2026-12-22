@@ -72,7 +72,7 @@ CREATE TABLE `users` (
 	`twoFactorMethod` text,
 	`passkeyOnly` integer DEFAULT 0 NOT NULL,
 	`createdAt` integer NOT NULL,
-	`updatedAt` integer NOT NULL
+	`updatedAt` integer DEFAULT 0 NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE `verifications` (

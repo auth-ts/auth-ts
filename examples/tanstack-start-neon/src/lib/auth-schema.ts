@@ -21,7 +21,7 @@ export const user = pgTable(
     twoFactorMethod: text("two_factor_method"),
     passkeyOnly: integer("passkey_only").notNull().default(0),
     createdAt: bigint("created_at", { mode: "number" }).notNull(),
-    updatedAt: bigint("updated_at", { mode: "number" }).notNull()
+    updatedAt: bigint("updated_at", { mode: "number" }).notNull().default(0)
   },
   (table) => [
     uniqueIndex("user_email_address_index").on(table.emailAddress),
