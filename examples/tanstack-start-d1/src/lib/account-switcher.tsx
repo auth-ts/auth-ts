@@ -53,9 +53,14 @@ export function AccountSwitcher({ accounts }: { accounts: DeviceAuthSession[] })
     return null
   }
 
-  function handleSwitch(authSessionId: string) {
+  function handleSwitch(account: DeviceAuthSession) {
+    if (account.current) {
+      menu.current?.hidePopover()
+      return
+    }
+
     void run("switch", async () => {
-      const result = await authClient.sendAction("switch_account", { authSessionId })
+      const result = await authClient.sendAction("switch_account", { authSessionId: account.id })
 
       if (!result.ok) {
         await router.invalidate()
@@ -127,7 +132,7 @@ export function AccountSwitcher({ accounts }: { accounts: DeviceAuthSession[] })
                   className="account-switcher-account"
                   aria-current={account.current ? "true" : undefined}
                   disabled={pending !== null}
-                  onClick={() => handleSwitch(account.id)}
+                  onClick={() => handleSwitch(account)}
                 >
                   <Avatar account={account} />
                   <span className="account-description">

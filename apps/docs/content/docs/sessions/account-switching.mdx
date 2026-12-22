@@ -59,7 +59,7 @@ const result = await authClient.sendAction("switch_account", { authSessionId })
 if (result.ok) window.location.assign("/account")
 ```
 
-Load a new page afterwards, so nothing from the other account stays on the screen or in your app's memory. If that account has expired or was signed out, you get `auth_session_not_found` and the active account doesn't change.
+If they pick the account that's already active, `current` is true, so just close your menu. Otherwise, load a new page after switching, so nothing from the other account stays on the screen or in your app's memory. If that account has expired or was signed out, you get `auth_session_not_found` and the active account doesn't change.
 
 [`allowSignin`](/docs/sign-in/restrict) is asked before switching. If it refuses, you get `signin_not_allowed`, and the active account doesn't change either.
 
