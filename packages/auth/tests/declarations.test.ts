@@ -69,7 +69,7 @@ export const auth = createAuth({
       }
     }
   },
-  oauth: { google: { ...google, allowAutomaticLinking: false } },
+  oauth: { google: { ...google, automaticLinking: false } },
   applicationActions: ["export_data", "delete_project"]
 })
 
