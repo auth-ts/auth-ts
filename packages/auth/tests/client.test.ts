@@ -31,6 +31,20 @@ test("takes baseURL, basePath and fetch", async () => {
   expect(init.body).toBe('{"action":"sign_out","values":{}}')
 })
 
+test("sends the ID of the auth session the page was loaded with", async () => {
+  const fetch = respond({ ok: true, requestId: "a", values: {} })
+  let authSessionId: string | undefined = "a"
+  const client = createAuthClient({ fetch, getAuthSessionId: () => authSessionId })
+  await client.sendAction("sign_out")
+  authSessionId = undefined
+  await client.sendAction("sign_out")
+
+  expect(fetch.mock.calls.map(([, { body }]) => body)).toEqual([
+    '{"action":"sign_out","authSessionId":"a","values":{}}',
+    '{"action":"sign_out","values":{}}'
+  ])
+})
+
 test("returns an error code, and throws when there is none", async () => {
   const failed = respond({ ok: false, requestId: "a", errorCode: "user_not_found" })
   const values = { emailAddress: "user@example.com", password: "" }

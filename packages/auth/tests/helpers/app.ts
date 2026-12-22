@@ -102,6 +102,8 @@ export interface TestAppOptions extends Pick<
 }
 
 export interface BrowserOptions {
+  // The account the page was loaded with.
+  authSessionId?: string
   baseURL?: string
   headers?: Record<string, string>
 }
@@ -337,13 +339,15 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     oauth: configured.includes("oauth") ? (oauth ?? { acme: provider.config }) : undefined
   } as AuthOptions)
 
-  function openBrowser({ baseURL = origin, headers = {} }: BrowserOptions = {}): Browser {
-    const cookies = new Map<string, string>()
-
+  function openBrowser({
+    authSessionId,
+    baseURL = origin,
+    headers = {}
+  }: BrowserOptions = {}): Browser {
     function getHeaders(): Record<string, string> {
       return {
         "Sec-Fetch-Site": "same-origin",
-        Cookie: Array.from(cookies, ([name, value]) => `${name}=${value}`).join("; "),
+        Cookie: Array.from(browser.cookies, ([name, value]) => `${name}=${value}`).join("; "),
         ...headers
       }
     }
@@ -362,9 +366,9 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
         const name = pair!.slice(0, pair!.indexOf("="))
 
         if (cookie.includes("Max-Age=0;")) {
-          cookies.delete(name)
+          browser.cookies.delete(name)
         } else {
-          cookies.set(name, pair!.slice(name.length + 1))
+          browser.cookies.set(name, pair!.slice(name.length + 1))
         }
       }
     }
@@ -372,6 +376,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     const client = createAuthClient({
       baseURL,
       basePath: options.basePath,
+      getAuthSessionId: () => authSessionId,
       fetch: (url, init) =>
         send(
           new Request(url, {
@@ -382,7 +387,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     })
 
     const browser: Browser = {
-      cookies,
+      cookies: new Map(),
       setCookies: [],
       sendAction: (action, ...values) => client.sendAction(action, ...values),
       async run(action, values) {
@@ -718,6 +723,11 @@ export async function startApplicationAction(
   })
 
   browser.saveCookies(headers)
+}
+
+// The auth session of the active account.
+export function getAuthSessionId(browser: Browser): string {
+  return browser.cookies.get("auth_session_token")?.split(".")[0] ?? ""
 }
 
 // Pages get this from validateRequestAuthSessionDeletionSessionToken.

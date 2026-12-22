@@ -1,5 +1,11 @@
 import { expect, expectTypeOf, test } from "vitest"
-import { createAuth, type AuthDatabase, type OAuthProvider, type OAuthUser } from "../src/index"
+import {
+  createAuth,
+  type AuthDatabase,
+  type OAuthProvider,
+  type OAuthUser,
+  type SessionOptions
+} from "../src/index"
 import { createAuthClient } from "../src/client"
 
 test("a typed client suggests only configured actions", () => {
@@ -374,6 +380,63 @@ test("a typed client suggests only the configured second steps", () => {
 
     // @ts-expect-error texts need the phoneNumber functions
     createAuth({ database, emailAddress, password: withTexts })
+  }
+
+  expect(check).toBeTypeOf("function")
+})
+
+test("a typed client only switches accounts when that is configured", () => {
+  const check = async (database: AuthDatabase) => {
+    const send = async () => {}
+
+    const options = {
+      database,
+      emailAddress: {
+        sendSignupEmailAddressVerificationCodeEmail: send,
+        sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send
+      },
+      password: { sendPasswordResetEmailCodeEmail: send }
+    }
+
+    const byDefault = createAuth({ ...options, session: { expiresIn: 60 } })
+    const off = createAuth({ ...options, session: { accountSwitching: false } })
+    const on = createAuth({ ...options, session: { accountSwitching: true } })
+    const withFlag = createAuth({ ...options, session: { accountSwitching: Date.now() > 0 } })
+    const session: SessionOptions = {}
+    const widened = createAuth({ ...options, session })
+
+    const d = createAuthClient<typeof byDefault>()
+    await d.sendAction("sign_out")
+    await d.sendAction("sign_out", {})
+    // @ts-expect-error off by default
+    await d.sendAction("sign_out", { authSessionId: "a" })
+    // @ts-expect-error off by default
+    await d.sendAction("switch_account", { authSessionId: "a" })
+    // @ts-expect-error off by default
+    await d.sendAction("sign_out_all_accounts")
+
+    const o = createAuthClient<typeof off>()
+    await o.sendAction("sign_out")
+    // @ts-expect-error turned off
+    await o.sendAction("sign_out", { authSessionId: "a" })
+    // @ts-expect-error turned off
+    await o.sendAction("switch_account", { authSessionId: "a" })
+
+    const s = createAuthClient<typeof on>()
+    await s.sendAction("sign_out")
+    await s.sendAction("sign_out", { authSessionId: "a" })
+    await s.sendAction("sign_out_all_accounts")
+    // @ts-expect-error choose an account
+    await s.sendAction("switch_account")
+    const result = await s.sendAction("switch_account", { authSessionId: "a" })
+    if (result.ok) expectTypeOf(result.values).toEqualTypeOf<{}>()
+    else result.errorCode satisfies "auth_session_not_found" | "unexpected_error"
+
+    await createAuthClient<typeof withFlag>().sendAction("sign_out_all_accounts")
+    await createAuthClient<typeof widened>().sendAction("sign_out", { authSessionId: "a" })
+    await createAuthClient().sendAction("switch_account", { authSessionId: "a" })
+    // @ts-expect-error the maximum is fixed
+    createAuth({ ...options, session: { accountSwitching: { maximum: 3 } } })
   }
 
   expect(check).toBeTypeOf("function")

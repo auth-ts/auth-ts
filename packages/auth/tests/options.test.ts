@@ -33,7 +33,13 @@ const identifierSets = [
   { emailAddress: true, phoneNumber: false, username: false, applicationActions: [] },
   { emailAddress: false, phoneNumber: true, username: true, allowPasskeyOnly: true },
   { emailAddress: true, phoneNumber: true, username: true, applicationActions: ["export_data"] },
-  { emailAddress: true, phoneNumber: true, username: true, allowPasskeyOnly: true },
+  {
+    emailAddress: true,
+    phoneNumber: true,
+    username: true,
+    allowPasskeyOnly: true,
+    session: { accountSwitching: true }
+  },
   {
     emailAddress: true,
     phoneNumber: true,
@@ -46,6 +52,7 @@ const identifierSets = [
   allowPasskeyOnly: false,
   twoFactor: undefined,
   applicationActions: undefined,
+  session: undefined,
   hasTwoFactor: "twoFactor" in identifiers,
   ...identifiers
 }))
@@ -59,7 +66,7 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
     )
 
     describe.each(identifierSets)(
-      "email addresses: $emailAddress, phone numbers: $phoneNumber, usernames: $username, passkey-only: $allowPasskeyOnly, two-step verification: $hasTwoFactor, application actions: $applicationActions",
+      "email addresses: $emailAddress, phone numbers: $phoneNumber, usernames: $username, passkey-only: $allowPasskeyOnly, two-step verification: $hasTwoFactor, application actions: $applicationActions, session: $session",
       (identifiers) => {
         test.each([
           ["left out", { methods }],
@@ -90,7 +97,9 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
                 )) &&
               (methods.includes("password") || !/two_factor_registration/.test(name)) &&
               (identityVerification || !/identity_verification/.test(name)) &&
-              (identifiers.applicationActions?.length === 1 || !/application_action/.test(name))
+              (identifiers.applicationActions?.length === 1 || !/application_action/.test(name)) &&
+              (identifiers.session?.accountSwitching === true ||
+                !/switch_account|sign_out_all_accounts/.test(name))
 
             const result = identifiers.emailAddress
               ? run(app.openBrowser())
