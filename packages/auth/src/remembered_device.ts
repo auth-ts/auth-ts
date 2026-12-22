@@ -38,11 +38,9 @@ export function createRememberedDevice(
   return {
     rememberedDeviceToken: createSessionToken(rememberedDeviceId, rememberedDeviceSecret),
     statements: [
-      {
-        statement:
-          "DELETE FROM verification WHERE id = ? AND user_id = ? AND action = 'remembered_device' AND EXISTS (SELECT 1 FROM session WHERE id = ?)",
-        params: [getRequestRememberedDeviceId(server, userId), userId, authSessionId]
-      },
+      ...getReplacedCookieNames(server, userId).flatMap((name) =>
+        createReplacedDeviceDeletionStatements(getCookie(server.request, name), authSessionId)
+      ),
       {
         statement: `INSERT INTO verification (id, action, target_id, user_id, secret_hash, created_at, expires_at)
 SELECT ?, 'remembered_device', session.id, session.user_id, ?, ?, ? FROM session WHERE session.id = ?`,
@@ -55,6 +53,41 @@ SELECT ?, 'remembered_device', session.id, session.user_id, ?, ?, ? FROM session
         ]
       }
     ]
+  }
+}
+
+// The user's own cookie, and the ones over the limit. Browsers usually send the oldest first.
+function getReplacedCookieNames(server: Server, userId: string): string[] {
+  const cookieName = rememberedDeviceTokenCookiePrefix + userId
+
+  const otherCookieNames = getCookieNames(server.request).filter(
+    (name) => name.startsWith(rememberedDeviceTokenCookiePrefix) && name !== cookieName
+  )
+
+  return [cookieName, ...otherCookieNames.slice(0, 1 - maxRememberedDeviceCount)]
+}
+
+// The device can belong to another account, so the secret has to match.
+function createReplacedDeviceDeletionStatements(
+  rememberedDeviceToken: string | null,
+  authSessionId: string
+): DatabaseStatement[] {
+  if (rememberedDeviceToken === null) {
+    return []
+  }
+
+  try {
+    const { sessionId, sessionSecret } = parseSessionToken(rememberedDeviceToken)
+
+    return [
+      {
+        statement:
+          "DELETE FROM verification WHERE id = ? AND secret_hash = ? AND action = 'remembered_device' AND EXISTS (SELECT 1 FROM session WHERE id = ?)",
+        params: [sessionId, hashSessionSecret(sessionSecret), authSessionId]
+      }
+    ]
+  } catch {
+    return []
   }
 }
 
@@ -162,18 +195,11 @@ export function setRememberedDeviceTokenCookie(
   userId: string,
   rememberedDeviceToken: string
 ): void {
-  const cookieName = rememberedDeviceTokenCookiePrefix + userId
-
-  const otherCookieNames = getCookieNames(server.request).filter(
-    (name) => name.startsWith(rememberedDeviceTokenCookiePrefix) && name !== cookieName
-  )
-
-  // Browsers send the oldest cookies first.
-  for (const name of otherCookieNames.slice(0, 1 - maxRememberedDeviceCount)) {
+  for (const name of getReplacedCookieNames(server, userId)) {
     server.authSessionCookies.set(name, "")
   }
 
-  server.authSessionCookies.set(cookieName, rememberedDeviceToken)
+  server.authSessionCookies.set(rememberedDeviceTokenCookiePrefix + userId, rememberedDeviceToken)
 }
 
 // The one in this browser, and the ones that belong to the auth sessions.

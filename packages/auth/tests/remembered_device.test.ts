@@ -588,7 +588,59 @@ describe("the token", () => {
     await expectOk(signIn(tab))
   })
 
-  test("a browser keeps the last five", async () => {
+  test.each([
+    createSQLiteDatabase,
+    createSQLiteDatabaseWithoutForeignKeys,
+    createDrizzleD1Database,
+    createDrizzlePostgresDatabase
+  ])("a sixth account replaces another one and its record, %#", async (createDatabase) => {
+    app = await createTestApp({ ...options, createDatabase })
+    const browser = app.openBrowser()
+    const accounts: { account: Account; address: string }[] = []
+
+    for (let index = 0; index < 6; index++) {
+      const address = `user${index}@example.com`
+      const account = await createAccount("totp", address)
+      accounts.push({ account, address })
+      await signInWithSecondStep(browser, account, { address })
+      await expectOk(browser.run("sign_out"))
+    }
+
+    const remembered = (...indexes: number[]) => indexes.map((index) => accounts[index]!.account)
+    const getUserIds = async () => new Set((await getDevices()).map((device) => device.user_id))
+    const getExpected = (kept: Account[]) => new Set(kept.map(({ userId }) => userId))
+    expect(await countDevices()).toBe(5)
+    expect(await getUserIds()).toEqual(getExpected(remembered(1, 2, 3, 4, 5)))
+    expect(browser.cookies.has(getCookieName(accounts[0]!.account))).toBe(false)
+
+    const { account, address } = accounts[0]!
+    await signInWithSecondStep(browser, account, { address })
+    expect(await countDevices()).toBe(5)
+    expect(await getUserIds()).toEqual(getExpected(remembered(0, 2, 3, 4, 5)))
+    await expectOk(signIn(browser, accounts[5]!.address))
+  })
+
+  test("a replaced cookie without the right secret deletes nothing", async () => {
+    app = await createTestApp(options)
+    const other = await createAccount("totp", otherEmailAddress)
+    const otherBrowser = app.openBrowser()
+    await signInWithSecondStep(otherBrowser, other, { address: otherEmailAddress })
+    const [device] = await getDevices()
+    const account = await createAccount()
+    const browser = app.openBrowser()
+    browser.cookies.set("remembered_device_token_other", `${device!.id as string}.AAAA`)
+
+    for (let index = 0; index < 4; index++) {
+      browser.cookies.set(`remembered_device_token_other${index}`, "a.AAAA")
+    }
+
+    await signInWithSecondStep(browser, account)
+    expect(browser.cookies.has("remembered_device_token_other")).toBe(false)
+    expect(await countDevices()).toBe(2)
+    await expectOk(signIn(otherBrowser, otherEmailAddress))
+  })
+
+  test("a browser keeps five", async () => {
     app = await createTestApp(options)
     const account = await createAccount()
     const browser = app.openBrowser()
