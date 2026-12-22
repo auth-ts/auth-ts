@@ -3,7 +3,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
-import { authClient } from "../../lib/auth-client"
+import { authClient, setShownAuthSessionId } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -78,6 +78,9 @@ function ResetPasswordSetNewPasswordPage() {
         return await handleErrorCode(result.errorCode)
       }
 
+      // This signed in to the account whose password was reset.
+      setShownAuthSessionId(undefined)
+
       if (confirm("Do you want to sign out of all devices?")) {
         const signOutResult = await authClient.sendAction("sign_out_all_devices")
 
@@ -89,7 +92,7 @@ function ResetPasswordSetNewPasswordPage() {
         return
       }
 
-      await navigate({ to: "/account" })
+      window.location.assign("/account")
     })
   }
 

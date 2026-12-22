@@ -171,6 +171,7 @@ export const auth = createAuth({
       }
     }
   },
+  session: { accountSwitching: true },
   applicationActions: ["export_data"],
   setCookie,
   clientIPAddressHeader: "CF-Connecting-IP",

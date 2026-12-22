@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react"
 import { authClient } from "../../lib/auth-client"
 import { canSendCodes } from "../../lib/codes"
 import { getErrorMessage } from "../../lib/messages"
-import { getEnabledOAuthProviders, useErrorAlert, validateErrorSearch } from "../../lib/oauth"
+import { getEnabledOAuthProviders, useErrorAlert, validateSigninSearch } from "../../lib/oauth"
 import { OAuthButtons } from "../../lib/oauth-buttons"
 import { getAccountIdentifier } from "../../lib/phone-number"
 import { requireSignedOut } from "../../lib/session"
@@ -13,29 +13,32 @@ import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/sign_in.css?url"
 import { decodeBase64, getAssertionValues, encodeBase64 } from "../../lib/webauthn"
 
-const loadPage = createServerFn().handler(async () => {
-  await requireSignedOut()
-  const passkeySigninAttempt = await auth.createPasskeySigninAttempt()
-  return {
-    passkeySigninAttemptId: passkeySigninAttempt.id,
-    passkeySigninWebauthnChallenge: encodeBase64(passkeySigninAttempt.challenge),
-    oauthProviders: getEnabledOAuthProviders()
-  }
-})
+const loadPage = createServerFn()
+  .validator((search: { addAccount?: true }) => search)
+  .handler(async ({ data }) => {
+    await requireSignedOut(data)
+    const passkeySigninAttempt = await auth.createPasskeySigninAttempt()
+    return {
+      passkeySigninAttemptId: passkeySigninAttempt.id,
+      passkeySigninWebauthnChallenge: encodeBase64(passkeySigninAttempt.challenge),
+      oauthProviders: getEnabledOAuthProviders()
+    }
+  })
 
 export const Route = createFileRoute("/sign-in/")({
   head: () => ({
     meta: [{ title: "Sign in | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
-  validateSearch: validateErrorSearch,
-  loader: () => loadPage(),
+  validateSearch: validateSigninSearch,
+  loaderDeps: ({ search: { addAccount } }) => ({ addAccount }),
+  loader: ({ deps }) => loadPage({ data: deps }),
   component: SignInPage
 })
 
 function SignInPage() {
   const data = Route.useLoaderData()
-  const { error } = Route.useSearch()
+  const { error, addAccount } = Route.useSearch()
   useErrorAlert(error)
   const navigate = useNavigate()
   const { pending, run } = useAction()
@@ -60,7 +63,7 @@ function SignInPage() {
       return getErrorMessage(result.errorCode)
     }
 
-    await navigate({ to: "/account" })
+    window.location.assign("/account")
   }
 
   useEffect(() => {
@@ -184,13 +187,13 @@ function SignInPage() {
         return getErrorMessage(result.errorCode)
       }
 
-      await navigate({ to: "/account" })
+      window.location.assign("/account")
     })
   }
 
   return (
     <>
-      <h1>Sign in</h1>
+      <h1>{addAccount ? "Add another account" : "Sign in"}</h1>
       {canSendCodes ? (
         <form id="sign-in-form" onSubmit={handleSubmit}>
           <label htmlFor="sign-in-form-identifier-input">
@@ -229,11 +232,16 @@ function SignInPage() {
       >
         Sign in with passkeys
       </button>
-      <OAuthButtons providers={data.oauthProviders} />
+      <OAuthButtons providers={data.oauthProviders} addAccount={addAccount} />
       <div id="links">
         {canSendCodes ? (
           <>
-            <Link id="create-account-link" to="/sign-up" className="link-button">
+            <Link
+              id="create-account-link"
+              to="/sign-up"
+              search={{ addAccount }}
+              className="link-button"
+            >
               Create a new account
             </Link>
             <Link id="forgot-password-link" to="/reset-password" className="link-button">
@@ -241,7 +249,12 @@ function SignInPage() {
             </Link>
           </>
         ) : null}
-        <Link id="recover-account-link" to="/recover-account" className="link-button">
+        <Link
+          id="recover-account-link"
+          to="/recover-account"
+          search={{ addAccount }}
+          className="link-button"
+        >
           Lost your passkeys?
         </Link>
       </div>

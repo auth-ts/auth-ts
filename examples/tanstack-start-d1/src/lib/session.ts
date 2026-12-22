@@ -35,12 +35,15 @@ export async function requireAuthSession(): Promise<{
   return await redirectOnError(
     auth.validateRequestAuthSessionToken(getRequest()),
     InvalidAuthSessionTokenError,
-    "/sign-in",
-    "auth_session_token"
+    "/sign-in"
   )
 }
 
-export async function requireSignedOut(): Promise<void> {
+export async function requireSignedOut({ addAccount }: { addAccount?: true }): Promise<void> {
+  if (addAccount) {
+    return
+  }
+
   try {
     await auth.validateRequestAuthSessionToken(getRequest())
   } catch (error) {

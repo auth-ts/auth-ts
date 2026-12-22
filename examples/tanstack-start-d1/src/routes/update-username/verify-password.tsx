@@ -31,7 +31,6 @@ const loadPage = createServerFn().handler(async () => {
     auth.getUser(authSession.userId),
     ItemNotFoundError,
     "/sign-in",
-    "auth_session_token",
     "username_update_session_token"
   )
 

@@ -3,7 +3,13 @@ import { getErrorMessage } from "./messages"
 import { oauthProviderNames } from "./oauth"
 import { useAction } from "./use-action"
 
-export function OAuthButtons({ providers }: { providers: string[] }) {
+export function OAuthButtons({
+  providers,
+  addAccount
+}: {
+  providers: string[]
+  addAccount: true | undefined
+}) {
   const { pending, run } = useAction()
 
   function handleSignIn(provider: string) {
@@ -11,7 +17,7 @@ export function OAuthButtons({ providers }: { providers: string[] }) {
       const result = await authClient.sendAction("start_oauth_signin", {
         provider,
         redirectURL: "/account",
-        errorURL: "/sign-in"
+        errorURL: addAccount ? "/sign-in?addAccount=true" : "/sign-in"
       })
 
       if (!result.ok) {

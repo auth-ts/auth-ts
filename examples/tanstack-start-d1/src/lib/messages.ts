@@ -1,5 +1,7 @@
 const messages: Record<string, string> = {
   access_denied: "Request cancelled. Please try again.",
+  account_limit_reached:
+    "You can be signed in to up to five accounts. Please sign out of one of them first.",
   account_recovery_not_available:
     "Recovery codes only work for accounts that only allow passkeys. Please sign in another way.",
   auth_session_not_found: "This device is already signed out.",

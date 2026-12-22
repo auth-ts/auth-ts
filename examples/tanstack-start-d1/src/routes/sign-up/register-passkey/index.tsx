@@ -5,7 +5,7 @@ import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../../lib/auth"
 import { authClient } from "../../../lib/auth-client"
 import { getErrorMessage } from "../../../lib/messages"
-import { redirectOnError, redirectTo, requireSignedOut } from "../../../lib/session"
+import { redirectOnError, redirectTo } from "../../../lib/session"
 import { useAction } from "../../../lib/use-action"
 import stylesheet from "../../../styles/sign_up_register_passkey.css?url"
 import {
@@ -15,8 +15,6 @@ import {
 } from "../../../lib/webauthn"
 
 const loadPage = createServerFn().handler(async () => {
-  await requireSignedOut()
-
   const { signupSession } = await redirectOnError(
     auth.validateRequestSignupSessionToken(getRequest()),
     InvalidSignupSessionTokenError,
@@ -105,7 +103,7 @@ function SignUpRegisterPasskeyPage() {
         return getErrorMessage(result.errorCode)
       }
 
-      await navigate({ to: "/account" })
+      window.location.assign("/account")
     })
   }
 

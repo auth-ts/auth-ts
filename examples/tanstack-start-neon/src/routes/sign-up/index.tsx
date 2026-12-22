@@ -3,29 +3,35 @@ import { createServerFn } from "@tanstack/react-start"
 import { authClient } from "../../lib/auth-client"
 import { canSendCodes } from "../../lib/codes"
 import { getErrorMessage } from "../../lib/messages"
+import { validateSigninSearch } from "../../lib/oauth"
 import { getUserIdentifier } from "../../lib/phone-number"
 import { redirectTo, requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/sign_up.css?url"
 
-const loadPage = createServerFn().handler(async () => {
-  await requireSignedOut()
+const loadPage = createServerFn()
+  .validator((search: { addAccount?: true }) => search)
+  .handler(async ({ data }) => {
+    await requireSignedOut(data)
 
-  if (!canSendCodes) {
-    redirectTo("/sign-in")
-  }
-})
+    if (!canSendCodes) {
+      redirectTo("/sign-in")
+    }
+  })
 
 export const Route = createFileRoute("/sign-up/")({
   head: () => ({
     meta: [{ title: "Create an account | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
-  loader: () => loadPage(),
+  validateSearch: validateSigninSearch,
+  loaderDeps: ({ search: { addAccount } }) => ({ addAccount }),
+  loader: ({ deps }) => loadPage({ data: deps }),
   component: SignUpPage
 })
 
 function SignUpPage() {
+  const { addAccount } = Route.useSearch()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -66,7 +72,7 @@ function SignUpPage() {
           Continue
         </button>
       </form>
-      <Link id="sign-in-link" to="/sign-in" className="link-button">
+      <Link id="sign-in-link" to="/sign-in" search={{ addAccount }} className="link-button">
         Sign in with an existing account
       </Link>
     </>

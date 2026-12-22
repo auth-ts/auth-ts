@@ -50,6 +50,166 @@ header {
   font-size: 0.85rem;
 }
 
+#header-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.account-avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 1.75rem;
+  height: 1.75rem;
+  overflow: hidden;
+  border-radius: 50%;
+  font-size: 0.8rem;
+  font-weight: bold;
+  color: var(--link-color);
+  background: color-mix(in srgb, var(--link-color) 15%, var(--page-color));
+}
+
+.account-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+#account-switcher-button {
+  anchor-name: --account-switcher;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: calc(2rem + 8px);
+  padding: 0 0.75rem 0 0.35rem;
+  font-size: 0.85rem;
+  background: var(--input-background-color);
+  border: 1px solid color-mix(in srgb, var(--input-border-color) 40%, transparent);
+  border-radius: 2rem;
+  cursor: pointer;
+}
+
+#account-switcher-button > span:last-of-type {
+  max-width: 10rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#account-switcher-menu {
+  position: absolute;
+  inset: 5rem 1rem auto auto;
+  width: min(20rem, calc(100vw - 2rem));
+  padding: 0.35rem;
+  color: var(--text-color);
+  background: var(--page-color);
+  border: 1px solid color-mix(in srgb, var(--input-border-color) 40%, transparent);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px #0003;
+}
+
+@supports (position-area: bottom span-left) {
+  #account-switcher-menu {
+    inset: auto;
+    margin: 0.5rem 0;
+    position-anchor: --account-switcher;
+    position-area: bottom span-left;
+    position-try-fallbacks: --account-switcher-narrow;
+  }
+}
+
+@position-try --account-switcher-narrow {
+  position-area: bottom;
+  justify-self: anchor-center;
+}
+
+#account-switcher-menu li {
+  display: flex;
+  align-items: center;
+}
+
+.account-switcher-account,
+#account-switcher-actions > * {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.5rem;
+  font-size: 0.9rem;
+  text-align: left;
+  border-radius: 6px;
+}
+
+#account-switcher-menu :is(a, button) {
+  cursor: pointer;
+}
+
+#account-switcher-menu :is(a, button):hover {
+  background: var(--input-background-color);
+}
+
+#account-switcher-menu button:disabled {
+  cursor: default;
+}
+
+.account-switcher-account {
+  min-width: 0;
+}
+
+.account-switcher-account > svg {
+  flex-shrink: 0;
+  color: var(--link-color);
+}
+
+.account-description {
+  flex: 1;
+  min-width: 0;
+}
+
+.account-description > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-description > .account-detail,
+#account-switcher-actions > p {
+  font-size: 0.8rem;
+  color: var(--disabled-color);
+}
+
+.account-switcher-sign-out {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 6px;
+  color: var(--disabled-color);
+}
+
+#account-switcher-actions {
+  margin-top: 0.35rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid color-mix(in srgb, var(--input-border-color) 40%, transparent);
+}
+
+#account-switcher-actions svg {
+  width: 1.75rem;
+}
+
+#account-switcher :is(a, button):focus-visible {
+  outline: 2px solid var(--link-color);
+}
+
+@media (max-width: 30rem) {
+  #account-switcher-button > span:last-of-type {
+    display: none;
+  }
+}
+
 .theme-picker {
   display: flex;
   padding: 3px;

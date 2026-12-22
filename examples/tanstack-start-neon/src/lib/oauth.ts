@@ -18,6 +18,13 @@ export function validateErrorSearch(search: Record<string, unknown>): { error?: 
   return typeof search.error === "string" ? { error: search.error } : {}
 }
 
+export function validateSigninSearch(search: Record<string, unknown>): {
+  error?: string
+  addAccount?: true
+} {
+  return { ...validateErrorSearch(search), ...(search.addAccount === true && { addAccount: true }) }
+}
+
 export function useErrorAlert(error: string | undefined): void {
   const navigate = useNavigate()
 
@@ -28,7 +35,12 @@ export function useErrorAlert(error: string | undefined): void {
 
     const timeout = setTimeout(() => {
       alert(getErrorMessage(error))
-      void navigate({ to: ".", search: {}, replace: true })
+
+      void navigate({
+        to: ".",
+        search: (search) => ({ ...search, error: undefined }),
+        replace: true
+      })
     })
 
     return () => clearTimeout(timeout)

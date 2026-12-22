@@ -96,12 +96,12 @@ function VerifyTwoFactorPage() {
         return await handleErrorCode(result.errorCode)
       }
 
-      await navigate({
-        to:
-          result.values.verifiedAction === "signin"
-            ? "/account"
-            : "/reset-password/set-new-password"
-      })
+      if (result.values.verifiedAction === "signin") {
+        window.location.assign("/account")
+        return
+      }
+
+      await navigate({ to: "/reset-password/set-new-password" })
     })
   }
 
