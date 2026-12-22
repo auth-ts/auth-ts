@@ -91,6 +91,21 @@ Regenerate the schema and apply the migration before serving the new configurati
 
 When you remove an option, deploy the new configuration first and apply the migration after it. The old one still uses the column.
 
+Removing an option for good also deletes what your users saved with it, and they can't get it back. `generate` refuses to drop these columns and tables from your Drizzle schema unless you pass `--allow-removal`:
+
+| Option you remove                                          | What `generate` protects                                     | To pause it instead              |
+| ---------------------------------------------------------- | ------------------------------------------------------------ | -------------------------------- |
+| `phoneNumber`                                              | `user.phone_number`                                          |                                  |
+| `username`                                                 | `user.username`, `user.display_username`                     |                                  |
+| `password`                                                 | `user.password_hash`, `user.password_salt`                   | `enabled: false`                 |
+| The last provider in `oauth`                               | `oauth_account`                                              | `enabled: false` in the provider |
+| [`emailAddress`](#stop-using-email-addresses)              | `user.email_address`                                         |                                  |
+| [`passkey`](#stop-using-passkeys)                          | `passkey`                                                    | `enabled: false`                 |
+| [`allowPasskeyOnly`](#stop-allowing-passkey-only-accounts) | `user.passkey_only`, `recovery_code`                         | `enabled: false` in `passkey`    |
+| [`twoFactor`](#stop-using-two-step-verification)           | `user.two_factor_method`, `totp_credential`, `recovery_code` | `enabled: false`                 |
+
+Check that everyone has another way to sign in first. `--sql` never replaces a file, so it doesn't check this.
+
 ## Stop allowing passkey-only accounts
 
 Skip this if you never set `allowPasskeyOnly`. To pause it together with passkeys, set `passkey: { enabled: false, allowPasskeyOnly: true }` and keep the tables. To remove it for good:

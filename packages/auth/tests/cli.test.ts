@@ -254,6 +254,166 @@ test("only removes email addresses when asked", async () => {
   expect(await read("auth-schema.ts")).not.toContain('"email_address"')
 })
 
+const sendsTexts = `phoneNumber: {
+    sendSignupPhoneNumberVerificationCode: send,
+    sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send,
+    sendIdentityVerificationPhoneCode: send
+  },
+  `
+
+// Everything that can be removed, without a password as the only way to sign in.
+const removableConfig = config
+  .replace(
+    "CodeEmail: send\n  },",
+    "CodeEmail: send,\n    sendIdentityVerificationEmailCode: send\n  },"
+  )
+  .replace(
+    "rateLimit:",
+    `${sendsTexts}username: {},
+  oauth: { acme: { getUser: send } },
+  signinCode: { sendSigninEmailCode: send },
+  rateLimit:`
+  )
+
+const removals = [
+  {
+    removed: ["phone_number"],
+    option: sendsTexts,
+    disabled: null,
+    instruction: "To keep it, add phoneNumber back. To delete it"
+  },
+  {
+    removed: ["username", "display_username"],
+    option: "username: {},",
+    disabled: null,
+    instruction: "To keep it, add username back. To delete it"
+  },
+  {
+    removed: ["password_hash", "password_salt"],
+    option: "password: { sendPasswordResetEmailCodeEmail: send },",
+    disabled: "password: { enabled: false, sendPasswordResetEmailCodeEmail: send },",
+    instruction: "To keep it, add password back, with enabled: false to keep it turned off."
+  },
+  {
+    removed: ["oauth_account"],
+    option: "oauth: { acme: { getUser: send } },",
+    disabled: "oauth: { acme: { enabled: false } },",
+    instruction:
+      "To keep it, add an oauth provider back, with enabled: false to keep it turned off."
+  }
+]
+
+test.each(removals)(
+  "only removes $removed when asked",
+  async ({ removed, option, disabled, instruction }) => {
+    expect(removableConfig).toContain(option)
+    await write("auth.ts", removableConfig)
+    expect(await run("generate")).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+    const schema = await read("auth-schema.ts")
+
+    for (const name of removed) {
+      expect(schema).toContain(`"${name}"`)
+    }
+
+    if (disabled !== null) {
+      await write("auth.ts", removableConfig.replace(option, disabled))
+      expect((await run("generate")).code).toBe(0)
+      expect(await read("auth-schema.ts")).toBe(schema)
+    }
+
+    await write("auth.ts", removableConfig.replace(option, ""))
+    const { code, output } = await run("generate")
+    expect(code).toBe(1)
+    expect(output).toContain(`Your config no longer needs ${removed.join(", ")}, and`)
+    expect(output).toContain(instruction)
+    expect(await read("auth-schema.ts")).toBe(schema)
+
+    // SQL goes to a new file, so there is nothing to lose.
+    expect((await run("generate", "--sql")).code).toBe(0)
+    expect(await read("auth-schema.ts")).toBe(schema)
+
+    expect((await run("generate", "--allow-removal")).code).toBe(0)
+    const withoutThem = await read("auth-schema.ts")
+
+    for (const name of removed) {
+      expect(withoutThem).not.toContain(`"${name}"`)
+    }
+
+    // Nothing is left to protect.
+    expect((await run("generate")).code).toBe(0)
+  }
+)
+
+test.each([
+  { plural: false, camelCase: false },
+  { plural: false, camelCase: true },
+  { plural: true, camelCase: false },
+  { plural: true, camelCase: true }
+])("says how to keep everything that would be removed (%j)", async ({ plural, camelCase }) => {
+  const withNames = removableConfig.replace(
+    "createAuthDatabase({",
+    `createAuthDatabase({ plural: ${plural}, camelCase: ${camelCase},`
+  )
+
+  await write("auth.ts", withNames)
+  await run("generate")
+
+  // Formatters break the lines and can change the quotes.
+  const schema = (await read("auth-schema.ts"))
+    .replace(/Table\("(\w+)"/g, 'Table(\n  "$1"')
+    .replaceAll('"', "'")
+
+  expect(schema).toContain(camelCase ? "'displayUsername'" : "'display_username'")
+  expect(schema).toMatch(plural ? /'oauth(_a|A)ccounts'/ : /'oauth(_a|A)ccount'/)
+  await write("auth-schema.ts", schema)
+
+  await write(
+    "auth.ts",
+    removals.reduce((text, { option }) => text.replace(option, ""), withNames)
+  )
+
+  const { code, output } = await run("generate")
+  expect(code).toBe(1)
+
+  expect(output).toContain(
+    "no longer needs phone_number, username, display_username, password_hash, password_salt, oauth_account,"
+  )
+
+  expect(output).toContain(
+    "To keep it, add phoneNumber and username back. Also add an oauth provider and password back, with enabled: false to keep them turned off. To delete it, run this again with --allow-removal."
+  )
+
+  expect(await read("auth-schema.ts")).toBe(schema)
+  expect((await run("generate", "--allow-removal")).code).toBe(0)
+
+  expect(await read("auth-schema.ts")).not.toMatch(
+    /"(phone_?number|(display_?)?username|password_?(hash|salt)|oauth_?accounts?)"/i
+  )
+})
+
+test("a provider keeps email addresses and accounts", async () => {
+  const phoneOnly = (oauth: string) =>
+    config.replace(
+      /  emailAddress: \{[^]*password: .*\n/,
+      `  ${sendsTexts}signinCode: { sendSigninPhoneCode: send },\n  ${oauth}\n`
+    )
+
+  await write("auth.ts", phoneOnly("oauth: { acme: { getUser: send }, other: { getUser: send } },"))
+  expect((await run("generate")).code).toBe(0)
+  const schema = await read("auth-schema.ts")
+
+  // One of two providers.
+  await write("auth.ts", phoneOnly("oauth: { acme: { getUser: send } },"))
+  expect((await run("generate")).code).toBe(0)
+  expect(await read("auth-schema.ts")).toBe(schema)
+
+  await write("auth.ts", phoneOnly(""))
+  const { code, output } = await run("generate")
+  expect(code).toBe(1)
+  expect(output).toContain("no longer needs email_address, oauth_account,")
+  expect(output).toContain("To keep it, add an oauth provider back, with enabled: false")
+})
+
 test("only stores the country with a header for it", async () => {
   await write("auth.ts", config)
   await run("generate")
