@@ -1,0 +1,90 @@
+---
+title: "Run your own code"
+description: "Do something after a sign-up, a sign-in or a deleted account."
+---
+
+Add any of these functions to `createAuth`:
+
+| Option             | Runs after                              | Gets                                                    |
+| ------------------ | --------------------------------------- | ------------------------------------------------------- |
+| `onSignup`         | Someone creates an account              | `userId`, `emailAddress`, `phoneNumber`, `request`      |
+| `onSignin`         | Someone signs in to an existing account | `userId`, `authSessionId`, `clientIPAddress`, `request` |
+| `onAccountDeleted` | Someone deletes their account           | `userId`, `request`                                     |
+
+They can be async. The functions in the examples below are yours to write.
+
+## Welcome new people
+
+```ts
+onSignup: async ({ userId, emailAddress }) => {
+  await createDefaultWorkspace(userId)
+
+  if (emailAddress) {
+    await sendWelcomeEmail(emailAddress)
+  }
+}
+```
+
+`emailAddress` and `phoneNumber` are what was saved on the new account, and either can be `null`. With OAuth, the email address is `null` unless the provider has verified it.
+
+## Record sign-ins
+
+```ts
+onSignin: async ({ userId, authSessionId, clientIPAddress }) => {
+  await recordSignin(userId, authSessionId, clientIPAddress)
+}
+```
+
+`clientIPAddress` comes from your [proxy header](/docs/production/proxy), and is empty if that isn't there. The ["new sign-in" email](/docs/production/delivery) is separate, and still sent.
+
+## Clean up after a deleted account
+
+```ts
+onAccountDeleted: async ({ userId }) => {
+  await enqueueAccountCleanup(userId)
+}
+```
+
+The user is already gone from the database, so you only get their ID. If you need more than that, save it in your own table with the user ID. Deleting a user from the database yourself doesn't call this.
+
+## When they run
+
+| What happened                                                 | `onSignup` | `onSignin` | `onAccountDeleted` |
+| ------------------------------------------------------------- | ---------- | ---------- | ------------------ |
+| Signed up with an email address or phone number               | Yes        | No         | No                 |
+| Signed in with OAuth for the first time, creating an account  | Yes        | No         | No                 |
+| Signed in with a password, code, passkey or connected account | No         | Yes        | No                 |
+| Signed in with OAuth, and it was connected by email address   | No         | Yes        | No                 |
+| Entered the right password, with a second step to go          | No         | No         | No                 |
+| Finished the second step                                      | No         | Yes        | No                 |
+| Saved a new password after a reset                            | No         | Yes        | No                 |
+| Recovered an account                                          | No         | Yes        | No                 |
+| Confirmed it's them, or connected an account while signed in  | No         | No         | No                 |
+| Opened a page, or had their session extended                  | No         | No         | No                 |
+| Deleted their account                                         | No         | No         | Yes                |
+
+A sign-up, sign-in or deletion that fails or is cancelled calls nothing.
+
+## If one fails
+
+The change is already saved when they run. If your function throws, the error is logged on your server and the person still gets their account, session or deletion. It isn't tried again.
+
+The response waits for your function, so keep it short, especially on Cloudflare Workers. Put slow work in a queue.
+
+If your server stops at the wrong moment, a function may never run. For something that must happen, don't rely on these alone. For example, create a missing workspace when the user opens your app, or run a job that looks for data of deleted users.
+
+## The request
+
+`request` is the standard [`Request`](https://developer.mozilla.org/en-US/docs/Web/API/Request) that your auth route got. [`allowSignin`](/docs/sign-in/restrict) gets it too. Use it to read a header:
+
+```ts
+onSignin: async ({ userId, request }) => {
+  await recordSignin(userId, request.headers.get("User-Agent"))
+}
+```
+
+Its body has already been read, so you can't read it again. With OAuth, it's the request that brings people back from the provider. Its headers include the person's cookies, so don't log all of them or send them to another service.
+
+The types are `SignupCompletedInfo`, `SigninCompletedInfo` and `AccountDeletedInfo`, from `@auth-ts/auth`.
+
+These options are ours. In Pilcrow's examples you own the whole app, so you add your code to his functions directly.

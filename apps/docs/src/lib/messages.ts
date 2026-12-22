@@ -85,6 +85,7 @@ export const messages = {
   recovery_code_required: "Use one of your recovery codes.",
   recovery_codes_not_set: "Generate recovery codes first.",
   session_mismatch: "Restart this step in the original browser.",
+  signin_not_allowed: "You can't sign in right now.",
   signup_not_allowed: "Registration is currently unavailable.",
   totp_key_not_issued: "Scan a new QR code first.",
   two_factor_method_mismatch: "Your two-step verification method changed. Try again.",

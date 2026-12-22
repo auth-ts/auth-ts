@@ -18,6 +18,8 @@ It only works for accounts that [only allow passkeys](/docs/account/passkey-only
 
 The last step also deletes the old passkeys, signs out every device and replaces the recovery codes. It returns the new `recoveryCodes`, so [show them](/docs/account/recovery-codes#show-them-once) before you continue. The account still only allows passkeys.
 
+If [`allowSignin`](/docs/sign-in/restrict) refuses the account when they enter the code, it isn't used up. If you refuse it later, they can finish within the hour once you allow it again.
+
 If someone stops halfway, nothing on the account has changed, but they need another code to start again.
 
 Set `sendAccountRecoveredNotificationEmail` to send a notice. Each IP address gets 5 attempts, then one more each minute.
