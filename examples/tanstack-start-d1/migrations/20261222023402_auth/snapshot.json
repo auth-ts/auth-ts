@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "020cddbf-25c7-453c-b35b-22bebf2770c1",
+  "id": "d0defb70-4b6c-4396-a8e3-bbb15bb756a2",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -10,6 +10,10 @@
     },
     {
       "name": "accountRecoverySessions",
+      "entityType": "tables"
+    },
+    {
+      "name": "applicationActionSessions",
       "entityType": "tables"
     },
     {
@@ -256,6 +260,76 @@
     },
     {
       "table": "accountRecoverySessions",
+      "name": "createdAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "applicationActionSessions",
+      "name": "id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "applicationActionSessions",
+      "name": "authSessionId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "applicationActionSessions",
+      "name": "secretHash",
+      "type": "blob",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "applicationActionSessions",
+      "name": "action",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "applicationActionSessions",
+      "name": "operationId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "applicationActionSessions",
+      "name": "identityVerified",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "applicationActionSessions",
       "name": "createdAt",
       "type": "integer",
       "notNull": true,
@@ -2473,6 +2547,20 @@
       "entityType": "indexes"
     },
     {
+      "table": "applicationActionSessions",
+      "name": "applicationActionSessionsAuthSessionIdIndex",
+      "columns": [
+        {
+          "value": "authSessionId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
       "table": "authSessionDeletionSessions",
       "name": "authSessionDeletionSessionsAuthSessionIdIndex",
       "columns": [
@@ -2877,6 +2965,17 @@
       "entityType": "fks"
     },
     {
+      "table": "applicationActionSessions",
+      "name": "fk_applicationActionSessions_authSessionId_authSessions_id_fk",
+      "columns": ["authSessionId"],
+      "tableTo": "authSessions",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
       "table": "authSessionDeletionSessions",
       "name": "fk_authSessionDeletionSessions_authSessionId_authSessions_id_fk",
       "columns": ["authSessionId"],
@@ -3183,6 +3282,13 @@
     {
       "table": "accountRecoverySessions",
       "name": "accountRecoverySessions_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "applicationActionSessions",
+      "name": "applicationActionSessions_pk",
       "columns": ["id"],
       "nameExplicit": false,
       "entityType": "pks"

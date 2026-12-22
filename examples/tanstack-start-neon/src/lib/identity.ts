@@ -14,6 +14,8 @@ export const verifiedActionPaths: Record<string, string> = {
   auth_session_deletion: "/sign-out-devices/confirm",
   two_factor_registration: "/set-up-two-factor",
   two_factor_deletion: "/turn-off-two-factor/confirm",
+  // This app only has one action of its own. With more, each needs its own page.
+  application_action: "/export-data/confirm",
   account_deletion: "/delete-account/confirm"
 }
 
@@ -22,6 +24,7 @@ const passwordVerificationPaths: Record<string, string> = {
   phone_number_update: "/update-phone-number/verify-password",
   username_update: "/update-username/verify-password",
   auth_session_deletion: "/sign-out-devices/verify-password",
+  application_action: "/export-data/verify-password",
   account_deletion: "/delete-account/verify-password"
 }
 
@@ -86,6 +89,7 @@ export function getIdentityErrorRedirect(errorCode: string): string | null {
 
   if (
     errorCode === "invalid_identity_verification_session_token" ||
+    errorCode === "invalid_application_action_session_token" ||
     errorCode === "session_mismatch"
   ) {
     alert("Your session has expired.")

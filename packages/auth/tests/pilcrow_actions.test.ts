@@ -162,13 +162,17 @@ const twoFactorActions = [
   "confirm_two_factor_deletion"
 ]
 
+// And confirming the operations of the app itself.
+const applicationActions = ["cancel_application_action", "verify_application_action_user_password"]
+
 const otherActions = [
   ...phoneNumberActions,
   ...usernameActions,
   ...authSessionDeletionActions,
   ...credentialActions,
   ...passkeyOnlyActions,
-  ...twoFactorActions
+  ...twoFactorActions,
+  ...applicationActions
 ]
 
 function getActions(methods: AuthMethod[]): string[] {
@@ -196,7 +200,7 @@ test("there are no other actions", () => {
   expect(actions.size).toBe(48)
   expect(getActions(["password", "passkey", "signinCode"])).toEqual([...actions].sort())
 
-  expect(Object.keys(actionAuthMethods)).toHaveLength(115)
+  expect(Object.keys(actionAuthMethods)).toHaveLength(117)
 
   expect(getActions(["password", "passkey", "signinCode", "oauth"])).toEqual(
     [...actions, ...oauthActions].sort()

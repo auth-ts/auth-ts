@@ -20,6 +20,17 @@ CREATE TABLE `accountRecoverySessions` (
 	CONSTRAINT `fk_accountRecoverySessions_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
+CREATE TABLE `applicationActionSessions` (
+	`id` text PRIMARY KEY,
+	`authSessionId` text NOT NULL,
+	`secretHash` blob NOT NULL,
+	`action` text NOT NULL,
+	`operationId` text NOT NULL,
+	`identityVerified` integer DEFAULT 0 NOT NULL,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_applicationActionSessions_authSessionId_authSessions_id_fk` FOREIGN KEY (`authSessionId`) REFERENCES `authSessions`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
 CREATE TABLE `authSessionDeletionSessions` (
 	`id` text PRIMARY KEY,
 	`authSessionId` text NOT NULL,
@@ -351,6 +362,7 @@ CREATE TABLE `users` (
 --> statement-breakpoint
 CREATE INDEX `accountDeletionSessionsAuthSessionIdIndex` ON `accountDeletionSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `accountRecoverySessionsUserIdIndex` ON `accountRecoverySessions` (`userId`);--> statement-breakpoint
+CREATE INDEX `applicationActionSessionsAuthSessionIdIndex` ON `applicationActionSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `authSessionDeletionSessionsAuthSessionIdIndex` ON `authSessionDeletionSessions` (`authSessionId`);--> statement-breakpoint
 CREATE INDEX `authSessionDeletionSessionsTargetAuthSessionIdIndex` ON `authSessionDeletionSessions` (`targetAuthSessionId`);--> statement-breakpoint
 CREATE INDEX `authSessionsUserIdIndex` ON `authSessions` (`userId`);--> statement-breakpoint

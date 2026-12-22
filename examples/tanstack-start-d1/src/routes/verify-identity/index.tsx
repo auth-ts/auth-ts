@@ -1,5 +1,8 @@
-import { InvalidIdentityVerificationSessionTokenError } from "@auth-ts/auth"
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
+import {
+  InvalidApplicationActionSessionTokenError,
+  InvalidIdentityVerificationSessionTokenError
+} from "@auth-ts/auth"
+import { Link, createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
@@ -36,6 +39,20 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/account", "identity_verification_session_token")
   }
 
+  let operationId: string | null = null
+
+  if (identityVerificationSession.verifyingAction === "application_action") {
+    const { applicationActionSession } = await redirectOnError(
+      auth.validateRequestApplicationActionSessionToken(getRequest()),
+      InvalidApplicationActionSessionTokenError,
+      "/account",
+      "identity_verification_session_token",
+      "application_action_session_token"
+    )
+
+    operationId = applicationActionSession.operationId
+  }
+
   const user = await auth.getUser(authSession.userId)
   const passkeyCount = await auth.getUserPasskeyCount(authSession.userId)
   const oauthAccounts = await auth.getUserOAuthAccounts(authSession.userId)
@@ -56,6 +73,7 @@ const loadPage = createServerFn().handler(async () => {
       identityVerificationSession.passkeyVerificationChallenge
     ),
     verifyingAction,
+    operationId,
     verificationMethods: methods
   }
 })
@@ -71,13 +89,18 @@ export const Route = createFileRoute("/verify-identity/")({
 })
 
 function VerifyIdentityPage() {
-  const { identityVerificationPasskeyVerificationChallenge, verifyingAction, verificationMethods } =
-    Route.useLoaderData()
+  const {
+    identityVerificationPasskeyVerificationChallenge,
+    verifyingAction,
+    operationId,
+    verificationMethods
+  } = Route.useLoaderData()
 
   const { error } = Route.useSearch()
   useErrorAlert(error)
 
   const navigate = useNavigate()
+  const router = useRouter()
   const { pending, run } = useAction()
 
   async function handleError(errorCode: string): Promise<string | void> {
@@ -90,6 +113,13 @@ function VerifyIdentityPage() {
 
     if (errorCode === "passkey_not_found") {
       return "This passkey has been deleted."
+    }
+
+    // Another tab may have started something else, which this must not cancel.
+    if (errorCode === "conflict") {
+      alert("This request has changed. Please check it again.")
+      await router.invalidate()
+      return
     }
 
     return getErrorMessage(errorCode)
@@ -183,7 +213,10 @@ function VerifyIdentityPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_identity_verification")
+      const result =
+        operationId === null
+          ? await authClient.sendAction("cancel_identity_verification")
+          : await authClient.sendAction("cancel_application_action", { operationId })
 
       if (!result.ok) {
         return await handleError(result.errorCode)

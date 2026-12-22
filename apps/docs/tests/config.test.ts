@@ -92,6 +92,13 @@ test("providers connect accounts by email unless that is turned off", () => {
   ).toHaveLength(2)
 })
 
+test("application actions are off unless they are turned on", () => {
+  expect(configure(initial).files["src/lib/auth.ts"]).not.toContain("applicationActions")
+  const { files, guides } = configure({ ...initial, applicationActions: true })
+  expect(files["src/lib/auth.ts"]).toContain('applicationActions: ["export_data"]')
+  expect(guides).toContain("account/application-actions")
+})
+
 test("each generated call sends only the identifier chosen in the guide", () => {
   expect(actions.start_signup.calls.map((sample) => sample.args)).toEqual([
     ["emailAddress"],
@@ -179,7 +186,8 @@ test("generated server and client compile and filter editor suggestions", () => 
         username: true
       },
       { allowSignup: false },
-      { session: "1 hour", google: true, allowAutomaticLinking: false }
+      { session: "1 hour", google: true, allowAutomaticLinking: false },
+      { password: true, applicationActions: true }
     ]
 
     const paths: string[] = []
@@ -239,6 +247,7 @@ test("generated server and client compile and filter editor suggestions", () => 
       expect(items?.includes("start_passkey_only_update")).toBe(config.allowPasskeyOnly)
       expect(items?.includes("start_recovery_code_generation")).toBe(config.allowPasskeyOnly)
       expect(items?.includes("start_account_recovery")).toBe(config.allowPasskeyOnly)
+      expect(items?.includes("cancel_application_action")).toBe(config.applicationActions)
     })
   } finally {
     api.close()

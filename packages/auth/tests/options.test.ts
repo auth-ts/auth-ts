@@ -30,15 +30,22 @@ const methodSets: AuthMethod[][] = [
 const twoFactor: TestAppOptions["twoFactor"] = { methods: ["email_code", "phone_code", "totp"] }
 
 const identifierSets = [
-  { emailAddress: true, phoneNumber: false, username: false },
+  { emailAddress: true, phoneNumber: false, username: false, applicationActions: [] },
   { emailAddress: false, phoneNumber: true, username: true, allowPasskeyOnly: true },
-  { emailAddress: true, phoneNumber: true, username: true },
+  { emailAddress: true, phoneNumber: true, username: true, applicationActions: ["export_data"] },
   { emailAddress: true, phoneNumber: true, username: true, allowPasskeyOnly: true },
-  { emailAddress: true, phoneNumber: true, username: true, twoFactor },
+  {
+    emailAddress: true,
+    phoneNumber: true,
+    username: true,
+    twoFactor,
+    applicationActions: ["export_data"]
+  },
   { emailAddress: true, phoneNumber: true, username: true, allowPasskeyOnly: true, twoFactor }
 ].map((identifiers) => ({
   allowPasskeyOnly: false,
   twoFactor: undefined,
+  applicationActions: undefined,
   hasTwoFactor: "twoFactor" in identifiers,
   ...identifiers
 }))
@@ -52,7 +59,7 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
     )
 
     describe.each(identifierSets)(
-      "email addresses: $emailAddress, phone numbers: $phoneNumber, usernames: $username, passkey-only: $allowPasskeyOnly, two-step verification: $hasTwoFactor",
+      "email addresses: $emailAddress, phone numbers: $phoneNumber, usernames: $username, passkey-only: $allowPasskeyOnly, two-step verification: $hasTwoFactor, application actions: $applicationActions",
       (identifiers) => {
         test.each([
           ["left out", { methods }],
@@ -82,7 +89,8 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
                   name
                 )) &&
               (methods.includes("password") || !/two_factor_registration/.test(name)) &&
-              (identityVerification || !/identity_verification/.test(name))
+              (identityVerification || !/identity_verification/.test(name)) &&
+              (identifiers.applicationActions?.length === 1 || !/application_action/.test(name))
 
             const result = identifiers.emailAddress
               ? run(app.openBrowser())

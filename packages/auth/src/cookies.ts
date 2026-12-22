@@ -50,6 +50,7 @@ export function setSessionTokenCookies(
       actionName === "cancel_username_update" ||
       actionName === "cancel_password_update" ||
       actionName === "cancel_auth_session_deletion" ||
+      actionName === "cancel_application_action" ||
       actionName === "cancel_account_deletion")
   ) {
     sessionTokens.set("identityVerificationSessionToken", "")
@@ -83,6 +84,28 @@ export async function renewAuthSessionTokenCookie(
   } catch {
     // Some frameworks can't set cookies while rendering. A later request renews it.
   }
+}
+
+// Returns the cookies that setCookie isn't there to set.
+export async function sendSessionTokenCookies(
+  server: Server,
+  sessionTokens: Partial<Record<SessionTokenKey, string>>
+): Promise<Headers> {
+  const headers = new Headers()
+
+  for (const [key, sessionToken] of Object.entries(sessionTokens) as [SessionTokenKey, string][]) {
+    if (server.setCookie === null) {
+      headers.append("Set-Cookie", serializeSessionTokenCookie(server, key, sessionToken))
+    } else {
+      await server.setCookie(
+        sessionTokenCookieNames[key],
+        sessionToken,
+        createCookieOptions(server, getSessionTokenCookieMaxAge(key, sessionToken))
+      )
+    }
+  }
+
+  return headers
 }
 
 export function isSessionTokenKey(key: string): key is SessionTokenKey {
@@ -128,14 +151,19 @@ export function serializeSessionTokenCookie(
   key: SessionTokenKey,
   sessionToken: string
 ): string {
-  const maxAge =
-    key === "authSessionToken" ? authSessionTokenCookieMaxAge : sessionTokenCookieMaxAge
-
-  const options = createCookieOptions(server, sessionToken === "" ? 0 : maxAge)
+  const options = createCookieOptions(server, getSessionTokenCookieMaxAge(key, sessionToken))
   const domain = options.domain === undefined ? "" : `; Domain=${options.domain}`
   const secure = options.secure ? "; Secure" : ""
 
   return `${sessionTokenCookieNames[key]}=${sessionToken}; Max-Age=${options.maxAge}; HttpOnly; SameSite=Lax; Path=/${domain}${secure}`
+}
+
+function getSessionTokenCookieMaxAge(key: SessionTokenKey, sessionToken: string): number {
+  if (sessionToken === "") {
+    return 0
+  }
+
+  return key === "authSessionToken" ? authSessionTokenCookieMaxAge : sessionTokenCookieMaxAge
 }
 
 function createCookieOptions(server: Server, maxAge: number): CookieOptions {

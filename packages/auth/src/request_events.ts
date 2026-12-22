@@ -1,5 +1,6 @@
 import {
   identityVerificationSessionVerifyingActionAccountDeletion,
+  identityVerificationSessionVerifyingActionApplicationAction,
   identityVerificationSessionVerifyingActionAuthSessionDeletion,
   identityVerificationSessionVerifyingActionEmailAddressUpdate,
   identityVerificationSessionVerifyingActionOAuthAccountConnection,
@@ -51,6 +52,12 @@ export const requestEventPasskeyRegistrationStarted = "passkey_registration_star
 export const requestEventPasskeyRegistrationCompleted = "passkey_registration_completed"
 export const requestEventPasskeyDeletionStarted = "passkey_deletion_started"
 export const requestEventPasskeyDeletionCompleted = "passkey_deletion_completed"
+export const requestEventApplicationActionStarted = "application_action_started"
+export const requestEventApplicationActionCompleted = "application_action_completed"
+export const requestEventApplicationActionUserPasswordVerified =
+  "application_action_user_password_verified"
+export const requestEventApplicationActionUserPasswordVerificationFailed =
+  "application_action_user_password_verification_failed"
 export const requestEventAuthSessionDeletionStarted = "auth_session_deletion_started"
 export const requestEventAuthSessionDeletionCompleted = "auth_session_deletion_completed"
 export const requestEventAuthSessionDeletionUserPasswordVerified =
@@ -613,6 +620,84 @@ export function logPasskeyDeletionCompletedRequestEvent(
   logRequestEvent(server, requestEventPasskeyDeletionCompleted, requestId, clientIPAddress, tags)
 }
 
+export function logApplicationActionStartedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  applicationActionSessionId: string,
+  applicationAction: string,
+  identityVerificationSessionId: string | null
+): void {
+  const tags: RequestEventTags = {
+    authSessionId,
+    userId,
+    applicationActionSessionId,
+    applicationAction,
+    identityVerificationSessionId: identityVerificationSessionId ?? undefined
+  }
+
+  logRequestEvent(server, requestEventApplicationActionStarted, requestId, clientIPAddress, tags)
+}
+
+export function logApplicationActionCompletedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  applicationActionSessionId: string,
+  applicationAction: string
+): void {
+  const tags: RequestEventTags = {
+    authSessionId,
+    userId,
+    applicationActionSessionId,
+    applicationAction
+  }
+
+  logRequestEvent(server, requestEventApplicationActionCompleted, requestId, clientIPAddress, tags)
+}
+
+export function logApplicationActionUserPasswordVerifiedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  applicationActionSessionId: string
+): void {
+  const tags: RequestEventTags = { authSessionId, userId, applicationActionSessionId }
+
+  logRequestEvent(
+    server,
+    requestEventApplicationActionUserPasswordVerified,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
+export function logApplicationActionUserPasswordVerificationFailedRequestEvent(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  authSessionId: string,
+  userId: string,
+  applicationActionSessionId: string
+): void {
+  const tags: RequestEventTags = { authSessionId, userId, applicationActionSessionId }
+
+  logRequestEvent(
+    server,
+    requestEventApplicationActionUserPasswordVerificationFailed,
+    requestId,
+    clientIPAddress,
+    tags
+  )
+}
+
 export function logAuthSessionDeletionStartedRequestEvent(
   server: Logger,
   requestId: string,
@@ -1063,6 +1148,8 @@ function setVerifyingActionTag(
     tags.authSessionDeletionSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionAccountDeletion) {
     tags.accountDeletionSessionId = verifyingActionId
+  } else if (verifyingAction === identityVerificationSessionVerifyingActionApplicationAction) {
+    tags.applicationActionSessionId = verifyingActionId
   } else if (verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection) {
     tags.oauthAccountConnectionSessionId = verifyingActionId
   } else if (

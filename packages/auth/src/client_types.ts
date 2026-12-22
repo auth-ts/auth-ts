@@ -83,6 +83,7 @@ type Enabled<C> =
   | AllowsPasskeyOnly<C>
   | TwoFactor<C>
   | IdentityVerification<C>
+  | ([Field<C, "applicationActions">] extends [readonly []] ? never : Has<C, "applicationActions">)
   | Sends<C, "signinCode", "sendSigninEmailCode", "signinEmailCode">
   | Sends<C, "signinCode", "sendSigninPhoneCode", "signinPhoneCode">
   | Sends<C, "password", "sendPasswordResetEmailCodeEmail", "passwordResetEmailCode">

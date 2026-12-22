@@ -44,6 +44,7 @@ export interface SchemaOptions extends AuthDatabaseNames {
   emailAddress: boolean
   phoneNumber: boolean
   username: boolean
+  applicationActions: boolean
   rateLimitsInDatabase: boolean
 }
 
@@ -340,6 +341,14 @@ const tables: Table[] = [
     ]
   }),
   actionSessionTable({
+    name: "application_action_session",
+    columns: [
+      { name: "action", type: "TEXT", notNull: true },
+      { name: "operation_id", type: "TEXT", notNull: true },
+      { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 }
+    ]
+  }),
+  actionSessionTable({
     name: "account_deletion_session",
     columns: [{ name: "identity_verified", type: "INTEGER", notNull: true, default: 0 }]
   }),
@@ -521,6 +530,7 @@ function getTables(options: SchemaOptions): Table[] {
       ({ name, authMethods, features, identifiers }) =>
         (name !== "rate_limit" || options.rateLimitsInDatabase) &&
         isNeeded(options, authMethods, features) &&
+        (name !== "application_action_session" || options.applicationActions) &&
         (identifiers === undefined || identifiers.some((identifier) => options[identifier]))
     )
     .map(({ name, columns, indexes = [] }) => ({

@@ -123,6 +123,17 @@ export function Configurator() {
               Connect accounts by email
             </label>
           )}
+          <label>
+            <input
+              type="checkbox"
+              checked={config.applicationActions}
+              onChange={(e) => set({ ...config, applicationActions: e.target.checked })}
+            />
+            <span>
+              <Check width={14} height={14} />
+            </span>
+            Confirm your own actions
+          </label>
         </fieldset>
         {config.password && config.twoFactor && (
           <fieldset>
@@ -270,6 +281,15 @@ export function Configurator() {
                 Sessions end after {config.session} without use.{" "}
                 <Link {...docsLink("sessions")} hash="change-how-long-sessions-last">
                   Change how often they are extended
+                </Link>
+                .
+              </p>
+            )}
+            {config.applicationActions && (
+              <p>
+                Replace <code>export_data</code> with the names of{" "}
+                <Link {...docsLink("account/application-actions")}>
+                  your actions that need an identity check
                 </Link>
                 .
               </p>

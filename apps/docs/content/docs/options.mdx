@@ -64,6 +64,7 @@ Turning passkeys off never lets them in another way. Read [how to stop allowing 
 | `cookieDomain`                       | The current domain      | Shares the cookies between subdomains, such as `example.com`.                                                         |
 | `allowSignup`                        | `true`                  | Who can create an account. See [Restrict sign-up](/docs/sign-up/restrict).                                            |
 | `session`                            | 7 days, extended hourly | [How long sessions last](/docs/sessions#change-how-long-sessions-last), as `{ expiresIn, updateAge }` in seconds.     |
+| `applicationActions`                 | None                    | Your own actions that need an identity check. See [Confirm your own actions](/docs/account/application-actions).      |
 | `rateLimit`                          | `"database"`            | Where attempts are counted. See [Rate limits](/docs/production/rate-limits).                                          |
 | `clientIPAddressHeader`              | `X-Real-IP`             | The [proxy header](/docs/production/proxy) with the visitor’s IP address.                                             |
 | `clientIPCountryHeader`              | None                    | The [proxy header](/docs/production/proxy) with the visitor’s country, for the [device list](/docs/sessions/devices). |

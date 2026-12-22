@@ -13,6 +13,7 @@ import {
   signInWithOAuth,
   signUp,
   startPasskeyOnlyFlows,
+  startApplicationAction,
   type TestApp,
   type TestAppOptions
 } from "./helpers/app"
@@ -55,6 +56,7 @@ async function startEveryFlow(
   await expectOk(browser.run("start_email_address_update"))
   await expectOk(browser.run("start_phone_number_update"))
   await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+  await startApplicationAction(app, browser, "a")
   await expectOk(browser.run("start_account_deletion"))
   await expectOk(browser.run("start_password_update"))
   await expectOk(browser.run("start_two_factor_registration"))
@@ -79,7 +81,8 @@ describe.each(actions.filter(({ sessions }) => sessions.length > 0))("$name", (a
       allowPasskeyOnly: true,
       phoneNumber: true,
       username: true,
-      twoFactor
+      twoFactor,
+      applicationActions: ["export_data"]
     })
 
     const browser = await startEveryFlow(app, emailAddress)
@@ -120,7 +123,8 @@ test.each(flowActions)("$name refuses another user's session", async ({ sessions
     allowPasskeyOnly: true,
     phoneNumber: true,
     username: true,
-    twoFactor
+    twoFactor,
+    applicationActions: ["export_data"]
   })
 
   const browser = await startEveryFlow(app, emailAddress)
@@ -140,7 +144,8 @@ test.each(actions)(
       allowPasskeyOnly: true,
       phoneNumber: true,
       username: true,
-      twoFactor
+      twoFactor,
+      applicationActions: ["export_data"]
     })
 
     const browser = await startEveryFlow(app, emailAddress)
@@ -170,7 +175,8 @@ test.each(repeatedActions)("$name can be sent four times at once", async ({ run 
     allowPasskeyOnly: true,
     phoneNumber: true,
     username: true,
-    twoFactor
+    twoFactor,
+    applicationActions: ["export_data"]
   })
 
   const browser = await startEveryFlow(app, emailAddress)
@@ -194,7 +200,8 @@ test("the functions for pages refuse a visitor without a session", async () => {
     allowPasskeyOnly: true,
     phoneNumber: true,
     username: true,
-    twoFactor
+    twoFactor,
+    applicationActions: ["export_data"]
   })
 
   const page = new Request("https://example.com/")
@@ -253,6 +260,7 @@ const lastActions = [
   "cancel_passkey_registration",
   "cancel_passkey_deletion",
   "cancel_auth_session_deletion",
+  "cancel_application_action",
   "cancel_account_deletion",
   "confirm_passkey_deletion",
   "confirm_auth_session_deletion",
@@ -288,7 +296,8 @@ test.each(finishingActions)(
       allowPasskeyOnly: true,
       phoneNumber: true,
       username: true,
-      twoFactor
+      twoFactor,
+      applicationActions: ["export_data"]
     })
 
     const browser = await startEveryFlow(app, emailAddress)

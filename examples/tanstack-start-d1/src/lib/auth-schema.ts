@@ -303,6 +303,22 @@ export const authSessionDeletionSessions = sqliteTable(
   ]
 )
 
+export const applicationActionSessions = sqliteTable(
+  "applicationActionSessions",
+  {
+    id: text("id").notNull().primaryKey(),
+    authSessionId: text("authSessionId")
+      .notNull()
+      .references(() => authSessions.id, { onDelete: "cascade" }),
+    secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
+    action: text("action").notNull(),
+    operationId: text("operationId").notNull(),
+    identityVerified: integer("identityVerified").notNull().default(0),
+    createdAt: integer("createdAt").notNull()
+  },
+  (table) => [index("applicationActionSessionsAuthSessionIdIndex").on(table.authSessionId)]
+)
+
 export const accountDeletionSessions = sqliteTable(
   "accountDeletionSessions",
   {

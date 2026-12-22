@@ -17,6 +17,8 @@ import { Route as DeleteAccountConfirmRouteImport } from './routes/delete-accoun
 import { Route as DeleteAccountVerifyPasswordRouteImport } from './routes/delete-account/verify-password'
 import { Route as DeletePasskeyConfirmRouteImport } from './routes/delete-passkey/confirm'
 import { Route as DisconnectAccountConfirmRouteImport } from './routes/disconnect-account/confirm'
+import { Route as ExportDataConfirmRouteImport } from './routes/export-data/confirm'
+import { Route as ExportDataVerifyPasswordRouteImport } from './routes/export-data/verify-password'
 import { Route as PasskeyOnlyConfirmRouteImport } from './routes/passkey-only/confirm'
 import { Route as RecoverAccountIndexRouteImport } from './routes/recover-account/index'
 import { Route as RecoverAccountRegisterPasskeyRouteImport } from './routes/recover-account/register-passkey'
@@ -104,6 +106,17 @@ const DisconnectAccountConfirmRoute =
   DisconnectAccountConfirmRouteImport.update({
     id: '/disconnect-account/confirm',
     path: '/disconnect-account/confirm',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ExportDataConfirmRoute = ExportDataConfirmRouteImport.update({
+  id: '/export-data/confirm',
+  path: '/export-data/confirm',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExportDataVerifyPasswordRoute =
+  ExportDataVerifyPasswordRouteImport.update({
+    id: '/export-data/verify-password',
+    path: '/export-data/verify-password',
     getParentRoute: () => rootRouteImport,
   } as any)
 const PasskeyOnlyConfirmRoute = PasskeyOnlyConfirmRouteImport.update({
@@ -375,6 +388,8 @@ export interface FileRoutesByFullPath {
   '/delete-account/verify-password': typeof DeleteAccountVerifyPasswordRoute
   '/delete-passkey/confirm': typeof DeletePasskeyConfirmRoute
   '/disconnect-account/confirm': typeof DisconnectAccountConfirmRoute
+  '/export-data/confirm': typeof ExportDataConfirmRoute
+  '/export-data/verify-password': typeof ExportDataVerifyPasswordRoute
   '/passkey-only/confirm': typeof PasskeyOnlyConfirmRoute
   '/recover-account/register-passkey': typeof RecoverAccountRegisterPasskeyRoute
   '/recover-account/set-passkey-name': typeof RecoverAccountSetPasskeyNameRoute
@@ -431,6 +446,8 @@ export interface FileRoutesByTo {
   '/delete-account/verify-password': typeof DeleteAccountVerifyPasswordRoute
   '/delete-passkey/confirm': typeof DeletePasskeyConfirmRoute
   '/disconnect-account/confirm': typeof DisconnectAccountConfirmRoute
+  '/export-data/confirm': typeof ExportDataConfirmRoute
+  '/export-data/verify-password': typeof ExportDataVerifyPasswordRoute
   '/passkey-only/confirm': typeof PasskeyOnlyConfirmRoute
   '/recover-account/register-passkey': typeof RecoverAccountRegisterPasskeyRoute
   '/recover-account/set-passkey-name': typeof RecoverAccountSetPasskeyNameRoute
@@ -488,6 +505,8 @@ export interface FileRoutesById {
   '/delete-account/verify-password': typeof DeleteAccountVerifyPasswordRoute
   '/delete-passkey/confirm': typeof DeletePasskeyConfirmRoute
   '/disconnect-account/confirm': typeof DisconnectAccountConfirmRoute
+  '/export-data/confirm': typeof ExportDataConfirmRoute
+  '/export-data/verify-password': typeof ExportDataVerifyPasswordRoute
   '/passkey-only/confirm': typeof PasskeyOnlyConfirmRoute
   '/recover-account/register-passkey': typeof RecoverAccountRegisterPasskeyRoute
   '/recover-account/set-passkey-name': typeof RecoverAccountSetPasskeyNameRoute
@@ -546,6 +565,8 @@ export interface FileRouteTypes {
     | '/delete-account/verify-password'
     | '/delete-passkey/confirm'
     | '/disconnect-account/confirm'
+    | '/export-data/confirm'
+    | '/export-data/verify-password'
     | '/passkey-only/confirm'
     | '/recover-account/register-passkey'
     | '/recover-account/set-passkey-name'
@@ -602,6 +623,8 @@ export interface FileRouteTypes {
     | '/delete-account/verify-password'
     | '/delete-passkey/confirm'
     | '/disconnect-account/confirm'
+    | '/export-data/confirm'
+    | '/export-data/verify-password'
     | '/passkey-only/confirm'
     | '/recover-account/register-passkey'
     | '/recover-account/set-passkey-name'
@@ -658,6 +681,8 @@ export interface FileRouteTypes {
     | '/delete-account/verify-password'
     | '/delete-passkey/confirm'
     | '/disconnect-account/confirm'
+    | '/export-data/confirm'
+    | '/export-data/verify-password'
     | '/passkey-only/confirm'
     | '/recover-account/register-passkey'
     | '/recover-account/set-passkey-name'
@@ -715,6 +740,8 @@ export interface RootRouteChildren {
   DeleteAccountVerifyPasswordRoute: typeof DeleteAccountVerifyPasswordRoute
   DeletePasskeyConfirmRoute: typeof DeletePasskeyConfirmRoute
   DisconnectAccountConfirmRoute: typeof DisconnectAccountConfirmRoute
+  ExportDataConfirmRoute: typeof ExportDataConfirmRoute
+  ExportDataVerifyPasswordRoute: typeof ExportDataVerifyPasswordRoute
   PasskeyOnlyConfirmRoute: typeof PasskeyOnlyConfirmRoute
   RecoverAccountRegisterPasskeyRoute: typeof RecoverAccountRegisterPasskeyRoute
   RecoverAccountSetPasskeyNameRoute: typeof RecoverAccountSetPasskeyNameRoute
@@ -819,6 +846,20 @@ declare module '@tanstack/react-router' {
       path: '/disconnect-account/confirm'
       fullPath: '/disconnect-account/confirm'
       preLoaderRoute: typeof DisconnectAccountConfirmRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/export-data/confirm': {
+      id: '/export-data/confirm'
+      path: '/export-data/confirm'
+      fullPath: '/export-data/confirm'
+      preLoaderRoute: typeof ExportDataConfirmRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/export-data/verify-password': {
+      id: '/export-data/verify-password'
+      path: '/export-data/verify-password'
+      fullPath: '/export-data/verify-password'
+      preLoaderRoute: typeof ExportDataVerifyPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/passkey-only/confirm': {
@@ -1155,6 +1196,8 @@ const rootRouteChildren: RootRouteChildren = {
   DeleteAccountVerifyPasswordRoute: DeleteAccountVerifyPasswordRoute,
   DeletePasskeyConfirmRoute: DeletePasskeyConfirmRoute,
   DisconnectAccountConfirmRoute: DisconnectAccountConfirmRoute,
+  ExportDataConfirmRoute: ExportDataConfirmRoute,
+  ExportDataVerifyPasswordRoute: ExportDataVerifyPasswordRoute,
   PasskeyOnlyConfirmRoute: PasskeyOnlyConfirmRoute,
   RecoverAccountRegisterPasskeyRoute: RecoverAccountRegisterPasskeyRoute,
   RecoverAccountSetPasskeyNameRoute: RecoverAccountSetPasskeyNameRoute,

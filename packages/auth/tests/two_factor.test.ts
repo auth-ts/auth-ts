@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "vitest"
-import type { TwoFactorMethod } from "../src/index"
+import { IdentityNotVerifiedError, type TwoFactorMethod } from "../src/index"
 import {
   advanceTime,
   type Browser,
@@ -14,6 +14,7 @@ import {
   openCallback,
   password,
   registerPasskey,
+  startApplicationAction,
   startOAuthIdentityVerification,
   signInWithOAuth,
   signUp,
@@ -916,6 +917,43 @@ describe("identity checks", () => {
       errorURL: "/"
     })
   }
+
+  test.each(methods)("%s confirms the app's own actions", async (method) => {
+    app = await createTestApp({ ...everything, applicationActions: ["export_data"] })
+    const { browser, recoveryCodes, totpKey } = await createAccount(app, method)
+    const operation = { action: "export_data", operationId: "a" }
+    await startApplicationAction(app, browser, "a")
+
+    expect(
+      await browser.run("verify_application_action_user_password", { operationId: "a", password })
+    ).toBe("two_factor_required")
+
+    expect(await browser.run("issue_identity_verification_email_code")).toBe("two_factor_required")
+    await expectOk(browser.run("verify_identity_verification_user_password", { password }))
+
+    await expect(
+      app.auth.completeApplicationAction(browser.submitPage(), operation)
+    ).rejects.toThrow(IdentityNotVerifiedError)
+
+    // Starting again needs the password again.
+    await startApplicationAction(app, browser, "a")
+
+    expect(
+      await browser.run("verify_identity_verification_recovery_code", {
+        recoveryCode: recoveryCodes[0]!
+      })
+    ).toBe("two_factor_required")
+
+    expect(await verifyIdentity(app, browser, method, totpKey)).toBe("ok")
+    await app.auth.completeApplicationAction(browser.submitPage(), operation)
+    await startApplicationAction(app, browser, "b")
+    await verifyIdentityWithRecoveryCode(browser, recoveryCodes[0]!)
+
+    await app.auth.completeApplicationAction(browser.submitPage(), {
+      ...operation,
+      operationId: "b"
+    })
+  })
 
   test("an OAuth check that started before registration is refused", async () => {
     app = await createTestApp(everything)

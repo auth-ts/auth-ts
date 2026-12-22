@@ -23,6 +23,7 @@ function createOptions(
     emailAddress: true,
     phoneNumber: false,
     username: false,
+    applicationActions: false,
     rateLimitsInDatabase: true,
     twoFactor: false,
     twoFactorTOTP: false,
@@ -146,6 +147,38 @@ test("an app without emails has no tables for them", () => {
   expect(getTables(options).sort()).toEqual(
     everyTable.filter((table) => !missing.includes(table)).sort()
   )
+})
+
+test("application actions add one table", () => {
+  for (const dialect of ["sqlite", "postgresql"] as const) {
+    expect(generateSQL(createOptions(undefined, { dialect }))).not.toMatch(/application|operation/i)
+  }
+
+  const options = createOptions(undefined, { applicationActions: true })
+  expect(getTables(options).sort()).toEqual([...everyTable, "application_action_session"].sort())
+
+  expect(generateSQL(options)).toContain(`CREATE TABLE application_action_session (
+    id TEXT NOT NULL PRIMARY KEY,
+    auth_session_id TEXT NOT NULL REFERENCES auth_session(id) ON DELETE CASCADE,
+    secret_hash BLOB NOT NULL,
+    action TEXT NOT NULL,
+    operation_id TEXT NOT NULL,
+    identity_verified INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX application_action_session_auth_session_id_index ON application_action_session(auth_session_id);
+`)
+
+  const passwordOnly = createOptions(["password"], { applicationActions: true })
+  expect(getTables(passwordOnly)).toContain("application_action_session")
+  expect(getTables(passwordOnly)).not.toContain("identity_verification_session")
+
+  expect(
+    generateDrizzleSchema(
+      createOptions(undefined, { applicationActions: true, plural: true, camelCase: true })
+    )
+  ).toContain('applicationActionSessions = sqliteTable("applicationActionSessions"')
 })
 
 test("username adds its columns", () => {

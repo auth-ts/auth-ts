@@ -120,6 +120,7 @@ export interface RequestEventTags {
   accountRecoverySessionId?: string
   authSessionDeletionSessionId?: string
   targetAuthSessionId?: string
+  applicationActionSessionId?: string
   accountDeletionSessionId?: string
   passwordUpdateSessionId?: string
   passwordResetSessionId?: string
@@ -135,6 +136,7 @@ export interface RequestEventTags {
   phoneNumber?: string
   username?: string
   passkeyOnly?: boolean
+  applicationAction?: string
 }
 
 export function logRequestEvent(

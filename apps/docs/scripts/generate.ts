@@ -107,6 +107,7 @@ const twoFactorEnabled = (option: string) =>
 
 const optionNames: Record<ActionOption, string> = {
   username: "[username](/docs/account/username)",
+  applicationActions: "[applicationActions](/docs/account/application-actions)",
   emailAddress: "emailAddress",
   phoneNumber: "phoneNumber",
   signupEmailAddress: "[email sign-up](/docs/sign-up/email)",
@@ -328,6 +329,7 @@ const serverGroups: Record<string, string[]> = {
   Sessions: [],
   Passkeys: [],
   OAuth: [],
+  "Application actions": [],
   Maintenance: []
 }
 
@@ -349,6 +351,10 @@ for (const m of members("index", "Auth")) {
               "Mount this handler on the auth route for actions and OAuth callbacks. [Installation](/docs/installation)",
             cleanDatabase:
               "Run from a daily scheduler to delete expired rows. A failed run rejects so the host can report it.",
+            startApplicationAction:
+              "Ask the user to confirm one operation of your own. Call it in a POST request, after checking that they may do it. [Confirm your own actions](/docs/account/application-actions)",
+            completeApplicationAction:
+              "Finish a confirmed operation, once. Call it in a POST request right before your own work, with the operation ID the page showed. Handle InvalidApplicationActionSessionTokenError by starting again and IdentityNotVerifiedError by returning to the identity page.",
             getUser:
               "Read a user by ID. Email, phone, username, displayUsername, name and image can be null. passkeyOnly says whether the account [only allows passkeys](/docs/account/passkey-only). twoFactorMethod is email_code, phone_code or totp, or null without [two-step verification](/docs/account/two-factor). [Username fields](/docs/account/username) explain which spelling to display. Only return the fields the UI needs.",
             getUserAuthSessions:
@@ -388,6 +394,7 @@ for (const m of members("index", "Auth")) {
 
   let group = "Users"
   if (name === "handleRequest") group = "Requests"
+  else if (name.includes("ApplicationAction")) group = "Application actions"
   else if (name === "cleanDatabase") group = "Maintenance"
   else if (
     name.startsWith("validateRequest") ||
@@ -450,6 +457,7 @@ const sql = generateSQL({
   passkeyOnly: true,
   twoFactor: true,
   twoFactorTOTP: true,
+  applicationActions: true,
   authMethods: { password: true, passkey: true, signinCode: true, oauth: true },
   rateLimitsInDatabase: true
 })
