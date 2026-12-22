@@ -538,6 +538,70 @@ describe("the second step", () => {
     ).toBe("incorrect_recovery_code")
   })
 
+  test("the codes are sent and logged, and a failed one isn't", async () => {
+    app = await createTestApp({
+      ...everything,
+      logs: { requestEmail: true, requestPhoneMessage: true }
+    })
+
+    const getLogs = () =>
+      app.logs.filter(({ emailType, phoneMessageType }) =>
+        ["two_factor_email_code", "two_factor_phone_code"].includes(emailType ?? phoneMessageType)
+      )
+
+    const { browser } = await createAccount(app, "phone_code")
+
+    expect(getLogs()).toMatchObject([
+      { type: "request_phone_message", phoneNumber, phoneMessageType: "two_factor_phone_code" }
+    ])
+
+    const visitor = app.openBrowser()
+    await visitor.run("sign_in", { emailAddress, password })
+    expect(await verifySecondStep(app, visitor, "phone_code", "")).toBe("ok")
+    expect(getLogs()).toHaveLength(2)
+
+    await expectOk(browser.run("start_two_factor_registration"))
+    expect(await verifyIdentity(app, browser, "phone_code", "")).toBe("ok")
+    app.failingEmails.add("sendTwoFactorEmailCode")
+    expect(await browser.run("issue_two_factor_registration_email_code")).toBe("unexpected_error")
+    expect(getLogs()).toHaveLength(2)
+
+    app.failingEmails.clear()
+    advanceTime(minute)
+    await verifyTwoFactorRegistration(app, browser, "email_code")
+    const nextVisitor = app.openBrowser()
+    await nextVisitor.run("sign_in", { emailAddress, password })
+    expect(await verifySecondStep(app, nextVisitor, "email_code", "")).toBe("ok")
+
+    const emailLog = {
+      type: "request_email",
+      emailAddress,
+      emailType: "two_factor_email_code"
+    }
+
+    expect(getLogs().slice(2)).toMatchObject([emailLog, emailLog])
+    expect(JSON.stringify(app.logs)).not.toContain(app.lastCode("sendTwoFactorEmailCode"))
+    expect(JSON.stringify(app.logs)).not.toContain(app.lastCode("sendTwoFactorPhoneCode"))
+  })
+
+  test("a malformed recovery code is refused", async () => {
+    app = await createTestApp(everything)
+    const { browser } = await createAccount(app, "email_code")
+    const visitor = app.openBrowser()
+    await visitor.run("sign_in", { emailAddress, password })
+    await expectOk(browser.run("start_two_factor_deletion"))
+    await expectOk(browser.run("verify_identity_verification_user_password", { password }))
+    const values = { recoveryCode: "a" }
+
+    expect(await visitor.run("verify_two_factor_verification_recovery_code", values)).toBe(
+      "incorrect_recovery_code"
+    )
+
+    expect(await browser.run("verify_identity_verification_recovery_code", values)).toBe(
+      "incorrect_recovery_code"
+    )
+  })
+
   test("another user's recovery code is refused", async () => {
     app = await createTestApp(everything)
     const { recoveryCodes } = await createAccount(app, "email_code")
@@ -835,6 +899,21 @@ describe("password reset", () => {
       expect(await app.database.count("two_factor_verification_session")).toBe(0)
       advanceTime(minute)
     }
+  })
+
+  test("a reset that lost its session can't sign in", async () => {
+    app = await createTestApp(everything)
+    const { totpKey } = await createAccount(app, "totp")
+    const visitor = await startReset({ emailAddress })
+    const sessions = await app.database.count("auth_session")
+
+    await app.database.query(
+      "UPDATE two_factor_verification_session SET password_reset_session_id = NULL"
+    )
+
+    expect(await verifySecondStep(app, visitor, "totp", totpKey)).toBe("conflict")
+    expect(visitor.cookies.has("auth_session_token")).toBe(false)
+    expect(await app.database.count("auth_session")).toBe(sessions)
   })
 
   test("the second step of a sign-in doesn't count", async () => {
