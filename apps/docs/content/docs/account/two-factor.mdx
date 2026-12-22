@@ -79,10 +79,14 @@ Removing the last one turns two-step verification off. Say so on the page before
 const { twoFactorDeletionSession } =
   await auth.validateRequestTwoFactorDeletionSessionToken(request)
 
-const { id, twoFactorMethod, lastTwoFactorMethod } = twoFactorDeletionSession
+const {
+  id: twoFactorDeletionSessionId,
+  twoFactorMethod,
+  lastTwoFactorMethod
+} = twoFactorDeletionSession
 ```
 
-Send the `id` back when they confirm or cancel. If another tab has started removing something else, you get `conflict` instead of the wrong method being removed, so load the page again:
+Send the ID back when they confirm or cancel. If another tab has started removing something else, you get `conflict` instead of the wrong method being removed, so load the page again:
 
 ```ts
 await authClient.sendAction("confirm_two_factor_deletion", { twoFactorDeletionSessionId })

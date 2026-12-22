@@ -110,10 +110,12 @@ export interface UserVerification {
   target?: { table: "passkey" | "oauth_account" | "session"; id: string } | null
   // Something else the change is about, which has no row to point to.
   identifier?: string
+  // Has to be true for the session when the row is inserted.
+  condition?: { condition: string; params: unknown[] }
   createdAt: Date
 }
 
-// Inserts nothing if the auth session is gone.
+// Inserts nothing if the auth session is gone or the condition isn't met.
 export function createUserVerificationInsertStatement({
   id,
   action,
@@ -121,13 +123,14 @@ export function createUserVerificationInsertStatement({
   secretHash,
   target = null,
   identifier,
+  condition,
   createdAt
 }: UserVerification): DatabaseStatement {
   return {
     statement: `INSERT INTO verification (id, action, target_id, user_id, session_id, secret_hash${identifier === undefined ? "" : ", identifier"}, created_at, expires_at)
 SELECT ?, ?, ${target === null ? "NULL" : "target.id"}, session.user_id, session.id, ?${identifier === undefined ? "" : ", ?"}, ?, ? FROM session
 ${target === null ? "" : `INNER JOIN ${target.table} AS target ON target.id = ? AND target.user_id = session.user_id`}
-WHERE session.id = ?
+WHERE session.id = ? ${condition === undefined ? "" : `AND ${condition.condition}`}
 RETURNING id`,
     params: [
       id,
@@ -137,7 +140,8 @@ RETURNING id`,
       toUnixSeconds(createdAt),
       toUnixSeconds(createVerificationExpiration(createdAt)),
       ...(target === null ? [] : [target.id]),
-      authSessionId
+      authSessionId,
+      ...(condition?.params ?? [])
     ]
   }
 }
@@ -145,12 +149,16 @@ RETURNING id`,
 // The first statement has to return the row it inserted.
 export async function insertUserVerification(
   server: Server,
-  statements: DatabaseStatement[]
+  statements: DatabaseStatement[],
+  // Runs first, when the condition depends on something that another change can remove.
+  lockStatement: DatabaseStatement | null = null
 ): Promise<void> {
   let results
 
   try {
-    results = await server.database.transaction(statements)
+    results = await server.database.transaction(
+      lockStatement === null ? statements : [lockStatement, ...statements]
+    )
   } catch (error) {
     if (isConstraintError(error)) {
       throw new ItemNotFoundError()
@@ -159,7 +167,9 @@ export async function insertUserVerification(
     throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
-  if (results[0] === undefined || results[0].count() < 1) {
+  const insertedRows = results[lockStatement === null ? 0 : 1]
+
+  if (insertedRows === undefined || insertedRows.count() < 1) {
     throw new ItemNotFoundError()
   }
 }

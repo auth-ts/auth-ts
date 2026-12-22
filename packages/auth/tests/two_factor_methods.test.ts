@@ -287,6 +287,33 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
     expect(await app.auth.getUserRecoveryCodeCount(account.userId)).toBe(10)
   })
 
+  test("a removal can't start once its method is gone", async () => {
+    app = await createTestApp({ ...everything, ...options })
+    const account = await createAccount(["email_code", "phone_code"])
+    const { browser } = account
+    const otherBrowser = await signInAgain(account, "email_code")
+    await startDeletion(account, "phone_code", "email_code")
+
+    // The other browser has read the methods, but not saved its removal yet.
+    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: AuthDatabase,
+      statements
+    ) {
+      await expectOk(
+        browser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(browser))
+      )
+
+      return await this.transaction(statements)
+    })
+
+    expect(
+      await otherBrowser.run("start_two_factor_deletion", { twoFactorMethod: "phone_code" })
+    ).toBe("conflict")
+
+    expect(await app.database.countOperations("two_factor_deletion")).toBe(0)
+    expect(await getTwoFactorMethods(app, account.userId)).toEqual(["email_code"])
+  })
+
   test("adding a method while the last one goes", async () => {
     app = await createTestApp({ ...everything, ...options })
     const account = await createAccount(["email_code"])
@@ -745,6 +772,33 @@ describe("the options", () => {
     const { totpKey } = await verifyTwoFactorRegistration(app, browser, "totp")
     advanceTime(minute)
     expect(await verifySecondStep(app, await startSignin(), "totp", totpKey)).toBe("ok")
+  })
+
+  test.each([
+    ["email_code", "email_address"],
+    ["phone_code", "phone_number"]
+  ] as const)("%s needs the contact that was deleted with its column", async (method, column) => {
+    app = await createTestApp(everything)
+    const { recoveryCodes, userId } = await createAccount([method])
+    await app.database.query(`UPDATE user SET ${column} = NULL`)
+    const visitor = app.openBrowser()
+
+    expect(await visitor.run("sign_in", { username: "davey", password })).toBe(
+      "two_factor_required"
+    )
+
+    expect(await getVerificationSession(visitor)).toMatchObject({
+      twoFactorMethods: [],
+      recoveryCodeRequired: true
+    })
+
+    expect(await getTwoFactorMethods(app, userId)).toEqual([method])
+
+    await expectOk(
+      visitor.run("verify_two_factor_verification_recovery_code", {
+        recoveryCode: recoveryCodes[0]!
+      })
+    )
   })
 
   test("a password alone is never enough when the flag has no methods", async () => {

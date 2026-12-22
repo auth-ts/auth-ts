@@ -40,6 +40,7 @@ export interface TwoFactorDeletionSession {
 export async function createTwoFactorDeletionSession(
   server: Server,
   authSessionId: string,
+  userId: string,
   twoFactorMethod: TwoFactorMethod
 ): Promise<{
   twoFactorDeletionSessionId: string
@@ -60,17 +61,28 @@ export async function createTwoFactorDeletionSession(
       now
     )
 
-  await insertUserVerification(server, [
-    createUserVerificationInsertStatement({
-      id: twoFactorDeletionSessionId,
-      action: "two_factor_deletion",
-      authSessionId,
-      secretHash: hashSessionSecret(twoFactorDeletionSessionSecret),
-      identifier: twoFactorMethod,
-      createdAt: now
-    }),
-    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
-  ])
+  // The method can be removed after it was read. Confirming a removal without a method would still end
+  // every other pending change.
+  await insertUserVerification(
+    server,
+    [
+      createUserVerificationInsertStatement({
+        id: twoFactorDeletionSessionId,
+        action: "two_factor_deletion",
+        authSessionId,
+        secretHash: hashSessionSecret(twoFactorDeletionSessionSecret),
+        identifier: twoFactorMethod,
+        condition: {
+          condition:
+            "EXISTS (SELECT 1 FROM two_factor WHERE two_factor.user_id = session.user_id AND two_factor.method = ?)",
+          params: [twoFactorMethod]
+        },
+        createdAt: now
+      }),
+      createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
+    ],
+    createSigninMethodLockStatement(userId)
+  )
 
   return {
     twoFactorDeletionSessionId,

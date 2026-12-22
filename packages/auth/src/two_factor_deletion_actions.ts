@@ -145,7 +145,12 @@ export async function startTwoFactorDeletionAction(
       twoFactorDeletionSessionSecret,
       identityVerificationSession,
       identityVerificationSessionSecret
-    } = await createTwoFactorDeletionSession(server, authSession.id, deletedMethod)
+    } = await createTwoFactorDeletionSession(
+      server,
+      authSession.id,
+      authSession.userId,
+      deletedMethod
+    )
 
     logRequestEvent(server, requestEventTwoFactorDeletionStarted, requestId, clientIPAddress, {
       authSessionId: authSession.id,

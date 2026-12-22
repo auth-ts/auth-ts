@@ -70,25 +70,23 @@ export async function getUserAvailableTwoFactorMethods(
   server: Server,
   userId: string
 ): Promise<TwoFactorMethod[]> {
-  const available = {
-    totp: server.twoFactorTOTP,
-    email_code: server.twoFactorEmailCode,
-    phone_code: server.twoFactorPhoneCode
-  }
-
   if (!server.twoFactor) {
     return []
   }
 
-  // Removing totp from the options and the tables deletes every key. Someone who had an app then has
-  // to set it up again, even if totp comes back.
-  const enrolledMethods = await getEnrolledTwoFactorMethods(
-    server,
-    userId,
-    server.twoFactorTOTP ? "AND (method <> 'totp' OR key IS NOT NULL)" : ""
-  )
+  // Removing an option and its columns deletes what a method needs. Someone who used it has to add
+  // that again, even if the option comes back.
+  const conditions = [
+    ...(server.twoFactorTOTP ? ["(method = 'totp' AND key IS NOT NULL)"] : []),
+    ...(server.twoFactorEmailCode ? [createContactCondition("email_code", "email_address")] : []),
+    ...(server.twoFactorPhoneCode ? [createContactCondition("phone_code", "phone_number")] : [])
+  ]
 
-  return enrolledMethods.filter((method) => available[method])
+  return await getEnrolledTwoFactorMethods(server, userId, `AND (${conditions.join(" OR ")})`)
+}
+
+function createContactCondition(method: TwoFactorMethod, column: string): string {
+  return `(method = '${method}' AND EXISTS (SELECT 1 FROM user WHERE user.id = two_factor.user_id AND user.${column} IS NOT NULL))`
 }
 
 // For a query that reads the user.
