@@ -37,6 +37,7 @@ export const identityVerificationSessionVerifyingActionOAuthAccountConnection =
   "oauth_account_connection"
 export const identityVerificationSessionVerifyingActionOAuthAccountDisconnection =
   "oauth_account_disconnection"
+export const identityVerificationSessionVerifyingActionApplicationAction = "application_action"
 
 export const identityVerificationSessionVerifyingActionUsernameUpdate = "username_update"
 export const identityVerificationSessionVerifyingActionPasswordUpdate = "password_update"
@@ -416,6 +417,7 @@ export async function completeIdentityVerification(
     verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountConnection ||
     verifyingAction === identityVerificationSessionVerifyingActionOAuthAccountDisconnection ||
     verifyingAction === identityVerificationSessionVerifyingActionUsernameUpdate ||
+    verifyingAction === identityVerificationSessionVerifyingActionApplicationAction ||
     verifyingAction === identityVerificationSessionVerifyingActionPasswordUpdate ||
     verifyingAction === identityVerificationSessionVerifyingActionPasskeyOnlyUpdate ||
     verifyingAction === identityVerificationSessionVerifyingActionRecoveryCodeGeneration

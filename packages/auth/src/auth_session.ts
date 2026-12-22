@@ -306,6 +306,7 @@ export function getAuthSessionTables(server: SharedServer): string[] {
 
   return [
     "auth_session_deletion_session",
+    ...(server.applicationActions ? ["application_action_session"] : []),
     ...(server.emailAddress ? ["email_address_update_session"] : []),
     ...(server.phoneNumber ? ["phone_number_update_session"] : []),
     ...(server.username ? ["username_update_session"] : []),

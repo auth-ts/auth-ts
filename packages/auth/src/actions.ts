@@ -1,6 +1,7 @@
 import { deleteRecoveryCodeGenerationSession } from "./recovery_code_generation"
 import { deletePasskeyOnlyUpdateSession } from "./passkey_only_update"
 import { deleteUsernameUpdateSession } from "./username_update"
+import { deleteApplicationActionSession } from "./application_action"
 import {
   completeAccountDeletion,
   createAccountDeletionSession,
@@ -68,6 +69,7 @@ import {
   getIdentityVerificationSessionUserEmailAddress,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionAccountDeletion,
+  identityVerificationSessionVerifyingActionApplicationAction,
   identityVerificationSessionVerifyingActionAuthSessionDeletion,
   identityVerificationSessionVerifyingActionEmailAddressUpdate,
   identityVerificationSessionVerifyingActionOAuthAccountConnection,
@@ -2158,6 +2160,26 @@ export async function cancelIdentityVerificationAction(
           clientIPAddress,
           actionCancelIdentityVerification,
           `failed to delete account deletion session: ${String(error)}`
+        )
+
+        return { errorCode: "unexpected_error" }
+      }
+
+      break
+    case identityVerificationSessionVerifyingActionApplicationAction:
+      try {
+        await deleteApplicationActionSession(server, identityVerificationSession.verifyingActionId)
+      } catch (error) {
+        if (error instanceof ItemNotFoundError) {
+          return { errorCode: "conflict" }
+        }
+
+        logActionInternalError(
+          server,
+          requestId,
+          clientIPAddress,
+          actionCancelIdentityVerification,
+          `failed to delete application action session: ${String(error)}`
         )
 
         return { errorCode: "unexpected_error" }

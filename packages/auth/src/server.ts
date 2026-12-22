@@ -52,6 +52,8 @@ interface BaseAuthOptions {
   clientIPAddressHeader?: string
   clientIPCountryHeader?: string
   username?: Record<string, never>
+  /** Names of your own sensitive operations, for startApplicationAction. */
+  applicationActions?: readonly string[]
 }
 
 type AtLeastOne<A, B> = (A & Partial<B>) | (Partial<A> & B)
@@ -125,6 +127,7 @@ export interface SharedServer extends Record<ActionOption, boolean> {
   passkeyOnlyTables: boolean
   recoveryCodeTables: boolean
   oauthProviders: Record<string, OAuthProvider>
+  applicationActionNames: readonly string[]
   trustedOrigins: string[]
   cookieDomain: string | null
   setCookie: SetCookie | null
@@ -273,6 +276,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     emailAddress,
     phoneNumber,
     username: Boolean(options.username),
+    applicationActions: (options.applicationActions ?? []).length > 0,
+    applicationActionNames: options.applicationActions ?? [],
     signupEmailAddress: emailAddress && (passwordOrPasskey || signinEmailCode),
     signupPhoneNumber: phoneNumber && (passwordOrPasskey || signinPhoneCode),
     signinEmailCode,
@@ -429,6 +434,13 @@ function parseOrigin(value: string): string {
 export function getTrustedOrigin(shared: SharedServer, request: Request): string | null {
   const origin = request.headers.get("Origin")
   return origin !== null && shared.trustedOrigins.includes(origin) ? origin : null
+}
+
+export function isTrustedRequest(shared: SharedServer, request: Request): boolean {
+  return (
+    request.headers.get("Sec-Fetch-Site") === "same-origin" ||
+    getTrustedOrigin(shared, request) !== null
+  )
 }
 
 export function getClientIPAddress(shared: SharedServer, request: Request): string {

@@ -39,6 +39,7 @@ type Enabled<C> =
   | Has<C, "phoneNumber">
   | Has<C, "username">
   | AllowsPasskeyOnly<C>
+  | ([Field<C, "applicationActions">] extends [readonly []] ? never : Has<C, "applicationActions">)
   | Sends<C, "signinCode", "sendSigninEmailCode", "signinEmailCode">
   | Sends<C, "signinCode", "sendSigninPhoneCode", "signinPhoneCode">
   | Sends<C, "password", "sendPasswordResetEmailCodeEmail", "passwordResetEmailCode">

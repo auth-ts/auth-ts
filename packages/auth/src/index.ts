@@ -5,6 +5,17 @@ import {
   validateRequestAccountDeletionSessionToken
 } from "./account_deletion"
 import {
+  type ApplicationActionOperation,
+  type ApplicationActionResult,
+  type ApplicationActionSession,
+  checkApplicationActionRequest,
+  consumeApplicationAction,
+  IdentityNotVerifiedError,
+  InvalidApplicationActionSessionTokenError,
+  startApplicationAction,
+  validateRequestApplicationActionSessionToken
+} from "./application_action"
+import {
   type AuthSession,
   type AuthSessionInfo,
   deleteUserAuthSessions,
@@ -172,6 +183,13 @@ export {
   InvalidAccountDeletionSessionTokenError
 } from "./account_deletion"
 export {
+  type ApplicationActionOperation,
+  type ApplicationActionResult,
+  type ApplicationActionSession,
+  IdentityNotVerifiedError,
+  InvalidApplicationActionSessionTokenError
+} from "./application_action"
+export {
   type AuthSession,
   type AuthSessionInfo,
   InvalidAuthSessionTokenError,
@@ -241,13 +259,27 @@ export {
 } from "./recovery_code_generation"
 export { type SignupInfo, type SignupSession, InvalidSignupSessionTokenError } from "./signup"
 
-export interface Auth<TOAuthUser extends OAuthUser = OAuthUser> {
+type ApplicationActionName<Config> = Config extends { applicationActions?: infer Names }
+  ? Exclude<Names, undefined> extends readonly (infer Name extends string)[]
+    ? Name
+    : never
+  : never
+
+export interface Auth<
+  TOAuthUser extends OAuthUser = OAuthUser,
+  TApplicationAction extends string = string
+> {
   handleRequest(context: { request: Request }): Promise<Response>
   cleanDatabase(): Promise<void>
 
   validateRequestAccountDeletionSessionToken(request: Request): Promise<{
     accountDeletionSession: AccountDeletionSession
     accountDeletionSessionToken: string
+  }>
+  /** Read the operation the user is verifying their identity for. Works during page loads. Check that authSessionId is the current session's. */
+  validateRequestApplicationActionSessionToken(request: Request): Promise<{
+    applicationActionSession: ApplicationActionSession<TApplicationAction>
+    applicationActionSessionToken: string
   }>
   validateRequestAuthSessionDeletionSessionToken(request: Request): Promise<{
     authSessionDeletionSession: AuthSessionDeletionSession
@@ -321,6 +353,17 @@ export interface Auth<TOAuthUser extends OAuthUser = OAuthUser> {
     recoveryCodeGenerationSessionToken: string
   }>
 
+  /** Begin an identity check for one operation of your own. Only in POST requests. Next, send the user to your identity verification page. */
+  startApplicationAction(
+    request: Request,
+    operation: ApplicationActionOperation<TApplicationAction>
+  ): Promise<ApplicationActionResult>
+  /** Use up the identity check for this exact operation. Only in POST requests. Check that the user is allowed to do it first, then do it once this resolves. */
+  consumeApplicationAction(
+    request: Request,
+    operation: ApplicationActionOperation<TApplicationAction>
+  ): Promise<ApplicationActionResult>
+
   getUser(userId: string): Promise<User>
   getUserAuthSessions(userId: string): Promise<AuthSessionInfo[]>
   /** Signs a user out everywhere. Check that the caller is allowed to first. */
@@ -349,7 +392,9 @@ export interface Auth<TOAuthUser extends OAuthUser = OAuthUser> {
 
 const expectedErrors = [
   ItemNotFoundError,
+  IdentityNotVerifiedError,
   InvalidAccountDeletionSessionTokenError,
+  InvalidApplicationActionSessionTokenError,
   InvalidAuthSessionDeletionSessionTokenError,
   InvalidAuthSessionTokenError,
   InvalidEmailAddressUpdateSessionTokenError,
@@ -380,7 +425,10 @@ export function createAuth<
   options: AuthOptions &
     Config &
     Record<Exclude<keyof Config, keyof AuthOptions>, never> & { oauth?: TOAuthProviders }
-): Auth<Awaited<ReturnType<TOAuthProviders[keyof TOAuthProviders]["getUser"]>>> &
+): Auth<
+  Awaited<ReturnType<TOAuthProviders[keyof TOAuthProviders]["getUser"]>>,
+  ApplicationActionName<Config>
+> &
   ClientCapabilities<Config>
 
 // Keep accepting widened options objects and callers that specify the providers explicitly.
@@ -420,12 +468,28 @@ export function createAuth(options: AuthOptions): Auth {
       )
   }
 
+  async function runApplicationAction(
+    name: string,
+    request: Request,
+    operation: ApplicationActionOperation,
+    applicationAction: typeof startApplicationAction
+  ): Promise<ApplicationActionResult> {
+    const server = await createServer(shared, request)
+    // Outside of run, so the message reaches whoever is writing the call.
+    checkApplicationActionRequest(server, request, operation)
+    return await run(name, applicationAction(server, request, operation), request)
+  }
+
   return {
     handleRequest: ({ request }) => handleRequest(shared, request),
     cleanDatabase: () => clearDataBackgroundJob(shared),
     validateRequestAccountDeletionSessionToken: validateRequest(
       "validateRequestAccountDeletionSessionToken",
       validateRequestAccountDeletionSessionToken
+    ),
+    validateRequestApplicationActionSessionToken: validateRequest(
+      "validateRequestApplicationActionSessionToken",
+      validateRequestApplicationActionSessionToken
     ),
     validateRequestAuthSessionDeletionSessionToken: validateRequest(
       "validateRequestAuthSessionDeletionSessionToken",
@@ -503,6 +567,15 @@ export function createAuth(options: AuthOptions): Auth {
       "validateRequestRecoveryCodeGenerationSessionToken",
       validateRequestRecoveryCodeGenerationSessionToken
     ),
+    startApplicationAction: (request, operation) =>
+      runApplicationAction("startApplicationAction", request, operation, startApplicationAction),
+    consumeApplicationAction: (request, operation) =>
+      runApplicationAction(
+        "consumeApplicationAction",
+        request,
+        operation,
+        consumeApplicationAction
+      ),
     getUser: (userId) => run("getUser", getUser(shared, userId)),
     getUserAuthSessions: (userId) =>
       run("getUserAuthSessions", getUserAuthSessions(shared, userId)),

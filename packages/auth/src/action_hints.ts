@@ -276,6 +276,16 @@ export interface ActionHints<WithUsername extends boolean> {
     ...args: ArgumentsFor<"confirm_auth_session_deletion">
   ): ResultFor<"confirm_auth_session_deletion">
 
+  /** Stop the operation your server began with startApplicationAction, before or after verifying identity. Pass the operationId the page shows. */
+  cancel_application_action(
+    ...args: ArgumentsFor<"cancel_application_action">
+  ): ResultFor<"cancel_application_action">
+
+  /** Verify identity with the current password. Pass the operationId the page shows. Next, your server calls consumeApplicationAction. */
+  verify_application_action_user_password(
+    ...args: ArgumentsFor<"verify_application_action_user_password">
+  ): ResultFor<"verify_application_action_user_password">
+
   /** Begin deleting the account. Verify identity before continuing. */
   start_account_deletion(
     ...args: ArgumentsFor<"start_account_deletion">
