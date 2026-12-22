@@ -71,6 +71,7 @@ export type TextType =
 
 export interface TestAppOptions extends Pick<
   AuthOptions,
+  | "allowSignin"
   | "allowSignup"
   | "applicationActions"
   | "basePath"
@@ -78,6 +79,9 @@ export interface TestAppOptions extends Pick<
   | "clientIPCountryHeader"
   | "cookieDomain"
   | "logs"
+  | "onAccountDeleted"
+  | "onSignin"
+  | "onSignup"
   | "rateLimit"
   | "session"
   | "setCookie"
@@ -188,6 +192,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
   } = options
 
   const configured = [...methods, ...disabledMethods]
+  const sends = (type: EmailType | TextType) => !leftOut.includes(type)
 
   const database = await createDatabase({
     authMethods: {
@@ -196,6 +201,11 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       signinCode: configured.includes("signinCode"),
       oauth: configured.includes("oauth")
     },
+    signinEmailCode: configured.includes("signinCode") && sends("sendSigninEmailCode"),
+    signinPhoneCode: configured.includes("signinCode") && sends("sendSigninPhoneCode"),
+    passwordResetEmailCode:
+      configured.includes("password") && sends("sendPasswordResetEmailCodeEmail"),
+    passwordResetPhoneCode: configured.includes("password") && sends("sendPasswordResetPhoneCode"),
     passkeyOnly: configured.includes("passkey") && allowPasskeyOnly,
     twoFactor: configured.includes("password") && twoFactor !== undefined,
     twoFactorEmailCode:

@@ -22,4 +22,4 @@ await auth.deleteUserAuthSessions(userId)
 
 It doesn't check who is calling, so check first that they're allowed to. Never expose it to the browser with a user ID that the browser sends. It also ends the user's unfinished account changes, and does nothing if they aren't signed in anywhere.
 
-The user can still sign in again, and finish a sign-in or password reset they've already started. To keep them out, store that they're suspended in your own table and check it each time you load the [current user](/docs/sessions/current).
+The user can still sign in again, and finish a sign-in or password reset they've already started. To keep them out, [suspend the account](/docs/sign-in/restrict#suspend-an-account) with `allowSignin` first.

@@ -302,7 +302,7 @@ WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = (${complet
             }
           ]
         : []),
-      ...(server.authMethods.signinCode
+      ...(server.signinEmailCodeTable
         ? [
             {
               statement: `DELETE FROM email_code_signin_session WHERE user_id = (${completableEmailAddressUpdateSessionUserIdQuery})`,
@@ -310,7 +310,7 @@ WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = (${complet
             }
           ]
         : []),
-      ...(server.authMethods.password
+      ...(server.passwordResetEmailCodeColumns
         ? [
             {
               statement: `DELETE FROM password_reset_session WHERE user_id = (${completableEmailAddressUpdateSessionUserIdQuery}) AND identity_verified = 0 AND email_code_hash IS NOT NULL`,
@@ -384,7 +384,7 @@ WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = ?) AND ${r
           }
         ]
       : []),
-    ...(server.authMethods.signinCode
+    ...(server.signinEmailCodeTable
       ? [
           {
             statement: `DELETE FROM email_code_signin_session WHERE user_id = ? AND ${removedCondition}`,
@@ -392,7 +392,7 @@ WHERE auth_session_id IN (SELECT id FROM auth_session WHERE user_id = ?) AND ${r
           }
         ]
       : []),
-    ...(server.authMethods.password
+    ...(server.passwordResetEmailCodeColumns
       ? [
           {
             statement: `DELETE FROM password_reset_session WHERE user_id = ? AND email_code_hash IS NOT NULL AND ${removedCondition}`,

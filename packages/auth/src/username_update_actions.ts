@@ -1,5 +1,5 @@
 import type { ActionResult } from "./actions"
-import type { AuthSession } from "./auth_session"
+import { type AuthSession, validateActionAuthSession } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
@@ -7,7 +7,6 @@ import {
   getIdentityVerificationMethodErrorCode
 } from "./identity_verification"
 import { logActionInternalError } from "./logging"
-import { validateActionAuthSession } from "./oauth_actions"
 import {
   logUsernameRemovalCompletedRequestEvent,
   logUsernameUpdateCompletedRequestEvent,

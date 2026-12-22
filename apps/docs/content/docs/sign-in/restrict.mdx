@@ -1,0 +1,86 @@
+---
+title: "Restrict sign-in"
+description: "Suspend an account, or close sign-in for everyone."
+---
+
+Everyone with an account can sign in by default. `allowSignin` in `createAuth` changes that. It's `true`, `false` or a function that returns one of them, and the function can be async.
+
+## Suspend an account
+
+Save who is suspended in your own table, and check it here. `isSuspended` is yours to write:
+
+```ts
+allowSignin: async ({ userId }) => {
+  return !(await isSuspended(userId))
+}
+```
+
+When you suspend someone, save that first. Then sign them out everywhere:
+
+```ts
+await suspendUser(userId)
+await auth.deleteUserAuthSessions(userId)
+```
+
+They can't sign in again until you remove the suspension:
+
+```ts
+await reinstateUser(userId)
+```
+
+`allowSignin` isn't asked again while someone is signed in, or when their session is extended. A sign-in that was already being completed while you suspended them can also still go through. For anything important, check `isSuspended` in your app too, each time you load the [current user](/docs/sessions/current).
+
+auth.ts has no roles, admin pages or suspension columns. Check that whoever suspends an account is allowed to.
+
+## Close sign-in for everyone
+
+```ts
+allowSignin: false
+```
+
+People who are signed in stay signed in. New people can still sign up, and are signed in when they do. To close both, turn off [sign-up](/docs/sign-up/restrict) too:
+
+```ts
+allowSignup: false,
+allowSignin: false
+```
+
+## What the function gets
+
+- **`userId`** is the account they're signing in to.
+- **`request`** is the browser's [request](/docs/callbacks#the-request).
+
+The type is `SigninInfo`, from `@auth-ts/auth`.
+
+## When it runs
+
+It covers every way to sign in to an existing account. It runs after someone has shown it's their account, and before anything is saved:
+
+| Sign-in                                   | When it's checked                                                           |
+| ----------------------------------------- | --------------------------------------------------------------------------- |
+| Password                                  | After the right password, before any second step                            |
+| [Second step](/docs/sign-in/two-factor)   | After the right code, before it's used up                                   |
+| Email code, text code or passkey          | After the right code or passkey                                             |
+| [OAuth](/docs/sign-in/oauth)              | When they come back, before the account is updated or connected             |
+| [Password reset](/docs/account/reset)     | After the second step if there is one, and before the new password is saved |
+| [Account recovery](/docs/account/recover) | Before the recovery code is used up, and before the new passkey is saved    |
+
+Wrong passwords and codes get the same errors as before, and never reach your function. It can run more than once for one sign-in, so only read data in it.
+
+It doesn't run when someone signs up, confirms it's them, or connects an account while signed in.
+
+## Show a message
+
+The actions return `signin_not_allowed`. OAuth sends people back to your `errorURL` with `?error=signin_not_allowed`.
+
+```ts
+if (!result.ok && result.errorCode === "signin_not_allowed") {
+  alert("You can't sign in right now.")
+}
+```
+
+The browser never gets your reason. If you want to explain a suspension, show it in your own message.
+
+If your function throws, nobody signs in. The error is logged on your server, and the browser only gets `unexpected_error`.
+
+This option is ours. Pilcrow's examples let everyone with an account sign in.

@@ -1517,7 +1517,7 @@ If they chose something else in another tab since, confirming returns `conflict`
 await auth.deleteUserAuthSessions(userId)
 ```
 
-It doesn't check who is calling, so check first that they're allowed to. It also ends the user's unfinished account changes. The user can still sign in again. To keep them out, store that they're suspended in your own table and check it each time you load the signed-in user.
+It doesn't check who is calling, so check first that they're allowed to. It also ends the user's unfinished account changes. The user can still sign in again. To keep them out, [suspend them](#restrict-sign-in) first.
 
 ## Switch between accounts
 
@@ -1839,11 +1839,58 @@ Anyone can sign up by default. To close sign-up, set `allowSignup: false`. To ch
 allowSignup: ({ emailAddress }) => emailAddress?.endsWith("@example.com") ?? false
 ```
 
-It gets `emailAddress`, `phoneNumber`, `provider` and `providerUserId`, and the ones that don't apply are `null`. When someone signs up with an email address or phone number, the function runs before they verify it and again before the account is created. With OAuth, it runs once, only for new accounts, and `emailAddress` is `null` unless the provider has verified it. Only read data in the function, because it can run several times.
+It gets `emailAddress`, `phoneNumber`, `provider` and `providerUserId`, and the ones that don't apply are `null`. It also gets the [`request`](#run-your-own-code). When someone signs up with an email address or phone number, the function runs before they verify it and again before the account is created. With OAuth, it runs once, only for new accounts, and `emailAddress` is `null` unless the provider has verified it. Only read data in the function, because it can run several times.
 
 Someone who isn't allowed gets the error `signup_not_allowed`. If your function throws, nobody gets an account.
 
 People who already have an account aren't affected, and can change their email address to any other. [The guide](https://authts.dev/docs/sign-up/restrict) has examples for invitations, a waitlist, one provider and phone numbers.
+
+## Restrict sign-in
+
+Everyone with an account can sign in by default. To suspend someone, save it in your own table and check it in `allowSignin`:
+
+```ts
+allowSignin: async ({ userId }) => !(await isSuspended(userId))
+```
+
+Then sign them out everywhere:
+
+```ts
+await suspendUser(userId)
+await auth.deleteUserAuthSessions(userId)
+```
+
+The function covers every way to sign in, including password resets and account recovery. It runs after someone has shown it's their account, and can run several times, so only read data in it. It isn't asked again while they're signed in, so check `isSuspended` in your app too.
+
+Someone who isn't allowed gets the error `signin_not_allowed`. If your function throws, nobody signs in.
+
+`allowSignin: false` closes sign-in for everyone. New people can still sign up, unless you also set `allowSignup: false`.
+
+## Run your own code
+
+These functions run after someone signs up, signs in to an existing account, or deletes their account. All of them are optional:
+
+```ts
+onSignup: async ({ userId, emailAddress, phoneNumber }) => {
+  await createDefaultWorkspace(userId)
+
+  if (emailAddress) {
+    await sendWelcomeEmail(emailAddress)
+  }
+},
+onSignin: async ({ userId, authSessionId, clientIPAddress }) => {
+  await recordSignin(userId, authSessionId, clientIPAddress)
+},
+onAccountDeleted: async ({ userId }) => {
+  await enqueueAccountCleanup(userId)
+}
+```
+
+They also get `request`, and so do `allowSignup` and `allowSignin`. Use it to read a header, such as `request.headers.get("User-Agent")`. Its body has already been read.
+
+A sign-up never calls `onSignin`. A password reset and account recovery do, because they sign people in. With two-step verification, it runs after the second step.
+
+If one throws, the error is logged and the person still gets their account, session or deletion. It isn't tried again, and it may not run if your server stops. The response waits for it, so put slow work in a queue. [The guide](https://authts.dev/docs/callbacks) has the details.
 
 ## Rate limits
 

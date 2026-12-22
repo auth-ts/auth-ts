@@ -199,7 +199,7 @@ export async function completeAccountDeletion(
   server: Server,
   accountDeletionSessionId: string
 ): Promise<void> {
-  const { password, passkey, signinCode, oauth } = server.authMethods
+  const { password, passkey, oauth } = server.authMethods
 
   const userIdQuery = `SELECT auth_session.user_id FROM account_deletion_session
 INNER JOIN auth_session ON account_deletion_session.auth_session_id = auth_session.id
@@ -214,8 +214,8 @@ AND account_deletion_session.identity_verified = 1`
     ...(passkey ? ["passkey"] : []),
     ...(server.passkeyOnlyTables ? ["account_recovery_session"] : []),
     ...(server.recoveryCodeTables ? ["recovery_code"] : []),
-    ...(signinCode && server.emailAddress ? ["email_code_signin_session"] : []),
-    ...(signinCode && server.phoneNumber ? ["phone_code_signin_session"] : []),
+    ...(server.signinEmailCodeTable ? ["email_code_signin_session"] : []),
+    ...(server.signinPhoneCodeTable ? ["phone_code_signin_session"] : []),
     ...(oauth ? ["oauth_account"] : [])
   ]
 

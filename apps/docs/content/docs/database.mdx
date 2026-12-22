@@ -48,6 +48,10 @@ Run all three again when you turn a sign-in method on or off, or update `@auth-t
 
 Continue to [your first sign-in](/docs/first-sign-in).
 
+## Tables for codes
+
+Your database only stores the codes your app sends. `sendSigninEmailCode` and `sendSigninPhoneCode` each add a table. `sendPasswordResetEmailCodeEmail` and `sendPasswordResetPhoneCode` each add two columns to `password_reset_session`. If you add one of these functions later, regenerate the schema and apply the migration first. `enabled: false` keeps them.
+
 ## Username columns
 
 If you enable [usernames](/docs/account/username), regenerate the schema and apply the migration before serving the new configuration. Existing accounts start with `username` and `display_username` set to `null`. With passwords enabled, `password_reset_session.started_with_username` records which [reset screens](/docs/account/reset#reset-by-username) should hide the destination.

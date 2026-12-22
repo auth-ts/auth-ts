@@ -162,7 +162,13 @@ describe.each([
     const none = { emailAddress: null, phoneNumber: null, provider: null, providerUserId: null }
 
     const getCalls = () => {
-      const calls = allowSignup.mock.calls.map(([info]) => info)
+      const calls = allowSignup.mock.calls.map(([{ request, ...info }]) => {
+        expect(request).toBeInstanceOf(Request)
+        expect(request.headers.get("Sec-Fetch-Site")).not.toBeNull()
+        expect(request.bodyUsed).toBe(request.method === "POST")
+        return info
+      })
+
       allowSignup.mockClear()
       return calls
     }

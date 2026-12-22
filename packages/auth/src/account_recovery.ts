@@ -1,6 +1,6 @@
 import type { Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
-import { type AuthSession, createAuthSessionExpiration, getAuthSessionTables } from "./auth_session"
+import { type AuthSession, generateAuthSession, getAuthSessionTables } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
@@ -230,19 +230,7 @@ export async function completeAccountRecovery(
   const now = getCurrentTimeSecondPrecision()
 
   const passkeyId = generateItemId()
-  const authSessionSecret = generateSessionSecret()
-
-  const authSession: AuthSession = {
-    id: generateItemId(),
-    userId,
-    secretHash: hashSessionSecret(authSessionSecret),
-    createdAt: now,
-    updatedAt: now,
-    expiresAt: createAuthSessionExpiration(server, now),
-    ipAddress: server.ipAddress,
-    ipCountry: server.ipCountry,
-    userAgent: server.userAgent
-  }
+  const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
 
   // Everything after the first insert depends on it.
   const condition = "EXISTS (SELECT 1 FROM passkey WHERE id = ?)"

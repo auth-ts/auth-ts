@@ -150,7 +150,11 @@ export async function getIdentityVerificationSession(
   identityVerificationSessionId: string
 ): Promise<IdentityVerificationSession> {
   const row = await server.database.queryOne(
-    `SELECT auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, email_code_hash, email_code_salt, created_at, ${
+    `SELECT auth_session_id, secret_hash, verifying_action, verifying_action_id, passkey_verification_challenge, created_at, ${
+      server.emailAddress
+        ? "email_code_hash, email_code_salt"
+        : "NULL AS email_code_hash, NULL AS email_code_salt"
+    }, ${
       server.phoneNumber
         ? "phone_code_hash, phone_code_salt, phone_code_created_at"
         : "NULL AS phone_code_hash, NULL AS phone_code_salt, NULL AS phone_code_created_at"
@@ -172,12 +176,12 @@ export async function getIdentityVerificationSession(
     verifyingActionId: row.string(3),
     passkeyVerificationChallenge: row.bytes(4),
     userPasswordVerified: Boolean(row.number(11)),
-    emailCodeHash: row.bytesNullable(5),
-    emailCodeSalt: row.bytesNullable(6),
+    emailCodeHash: row.bytesNullable(6),
+    emailCodeSalt: row.bytesNullable(7),
     phoneCodeHash: row.bytesNullable(8),
     phoneCodeSalt: row.bytesNullable(9),
     phoneCodeCreatedAt: row.get(10) === null ? null : fromUnixSeconds(row.number(10)),
-    createdAt: fromUnixSeconds(row.number(7))
+    createdAt: fromUnixSeconds(row.number(5))
   }
 
   if (Date.now() - identityVerificationSession.createdAt.getTime() >= 60 * 60 * 1000) {

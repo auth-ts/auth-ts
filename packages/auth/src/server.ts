@@ -8,12 +8,12 @@ import type {
   Emails,
   IdentityVerificationEmailOptions,
   PasskeyOptions,
-  PasswordOptions,
+  PasswordEmailSenders,
   SigninCodeOptions
 } from "./emails"
 import type {
   IdentityVerificationPhoneOptions,
-  PasswordPhoneOptions,
+  PasswordPhoneSenders,
   PhoneMessages,
   PhoneNumberOptions,
   SigninPhoneCodeOptions
@@ -25,6 +25,7 @@ import type {
   TwoFactorPhoneOptions,
   TwoFactorSenders
 } from "./two_factor_options"
+import type { AllowSignin, LifecycleOptions } from "./lifecycle"
 import type { LoggingOptions } from "./logging"
 import {
   backgroundJobClearData,
@@ -46,7 +47,7 @@ import { Semaphore } from "./semaphore"
 import type { AllowSignup } from "./signup"
 import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
-interface BaseAuthOptions {
+interface BaseAuthOptions extends LifecycleOptions {
   database: DrizzleDatabaseOptions | AuthDatabase
   trustedOrigins?: string[]
   cookieDomain?: string
@@ -55,6 +56,7 @@ interface BaseAuthOptions {
   basePath?: string
   rateLimit?: RateLimitConfig
   allowSignup?: AllowSignup
+  allowSignin?: AllowSignin
   logs?: Partial<LoggingOptions>
   clientIPAddressHeader?: string
   clientIPCountryHeader?: string
@@ -65,15 +67,18 @@ interface BaseAuthOptions {
 
 type AtLeastOne<A, B> = (A & Partial<B>) | (Partial<A> & B)
 
-interface EmailPassword extends PasswordOptions {
+export interface PasswordOptions extends PasswordEmailSenders {
   twoFactor?: TwoFactorEmailOptions
 }
 
-interface PhonePassword extends PasswordPhoneOptions {
+export interface PasswordPhoneOptions extends PasswordPhoneSenders {
   twoFactor?: TwoFactorPhoneOptions
 }
 
-type EmailAndPhonePassword = AtLeastOne<PasswordOptions, PasswordPhoneOptions> & {
+export type PasswordEmailAndPhoneOptions = AtLeastOne<
+  PasswordEmailSenders,
+  PasswordPhoneSenders
+> & {
   twoFactor?: TwoFactorEmailAndPhoneOptions
 }
 
@@ -81,7 +86,7 @@ export type AuthOptions = BaseAuthOptions &
   (
     | {
         emailAddress: EmailAddressOptions & IdentityVerificationEmailOptions
-        password?: EmailPassword
+        password?: PasswordOptions
         passkey?: PasskeyOptions
         signinCode?: SigninCodeOptions
         oauth?: Record<string, OAuthProvider>
@@ -89,7 +94,7 @@ export type AuthOptions = BaseAuthOptions &
       }
     | {
         emailAddress: EmailAddressOptions & Partial<IdentityVerificationEmailOptions>
-        password: EmailPassword
+        password: PasswordOptions
         passkey?: undefined
         signinCode?: undefined
         oauth?: undefined
@@ -97,7 +102,7 @@ export type AuthOptions = BaseAuthOptions &
       }
     | {
         phoneNumber: PhoneNumberOptions & IdentityVerificationPhoneOptions
-        password?: PhonePassword
+        password?: PasswordPhoneOptions
         passkey?: Pick<PasskeyOptions, "enabled" | "allowPasskeyOnly">
         signinCode?: SigninPhoneCodeOptions
         oauth?: Record<string, OAuthProvider>
@@ -105,7 +110,7 @@ export type AuthOptions = BaseAuthOptions &
       }
     | {
         phoneNumber: PhoneNumberOptions & Partial<IdentityVerificationPhoneOptions>
-        password: PhonePassword
+        password: PasswordPhoneOptions
         passkey?: undefined
         signinCode?: undefined
         oauth?: undefined
@@ -114,7 +119,7 @@ export type AuthOptions = BaseAuthOptions &
     | {
         emailAddress: EmailAddressOptions & IdentityVerificationEmailOptions
         phoneNumber: PhoneNumberOptions & IdentityVerificationPhoneOptions
-        password?: EmailAndPhonePassword
+        password?: PasswordEmailAndPhoneOptions
         passkey?: PasskeyOptions
         signinCode?: AtLeastOne<SigninCodeOptions, SigninPhoneCodeOptions>
         oauth?: Record<string, OAuthProvider>
@@ -122,7 +127,7 @@ export type AuthOptions = BaseAuthOptions &
     | {
         emailAddress: EmailAddressOptions & Partial<IdentityVerificationEmailOptions>
         phoneNumber: PhoneNumberOptions & Partial<IdentityVerificationPhoneOptions>
-        password: EmailAndPhonePassword
+        password: PasswordEmailAndPhoneOptions
         passkey?: undefined
         signinCode?: undefined
         oauth?: undefined
@@ -137,11 +142,16 @@ export type AuthOptions = BaseAuthOptions &
       }
   )
 
-export interface SharedServer extends Record<ActionOption, boolean> {
+export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOptions {
   database: AuthDatabase
   authMethods: Record<AuthMethod, boolean>
   enabledAuthMethods: Record<AuthMethod, boolean>
   identityVerification: boolean
+  // What the database has, even while a method is turned off.
+  signinEmailCodeTable: boolean
+  signinPhoneCodeTable: boolean
+  passwordResetEmailCodeColumns: boolean
+  passwordResetPhoneCodeColumns: boolean
   identityVerificationTable: boolean
   passkeyOnlyTables: boolean
   recoveryCodeTables: boolean
@@ -154,6 +164,7 @@ export interface SharedServer extends Record<ActionOption, boolean> {
   cookieDomain: string | null
   setCookie: SetCookie | null
   allowSignup: AllowSignup
+  allowSignin: AllowSignin
   session: Required<SessionOptions>
   basePath: string
   emails: Emails
@@ -196,10 +207,10 @@ export interface SharedServer extends Record<ActionOption, boolean> {
 }
 
 export interface Server extends SharedServer {
+  request: Request
   origin: string
   requestOrigin: string
   webauthnRelyingPartyId: string
-  request: Request
   extendedAuthSessionToken: string | null
   // Auth session cookies to set, or to delete if the value is empty.
   authSessionCookies: Map<string, string>
@@ -256,10 +267,13 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   const emailAddress = Boolean(options.emailAddress)
   const phoneNumber = Boolean(options.phoneNumber)
-  const signinEmailCode = enabledAuthMethods.signinCode && Boolean(emails.sendSigninEmailCode)
+  const signinEmailCodeTable = Boolean(emails.sendSigninEmailCode)
+  const signinPhoneCodeTable = Boolean(phoneMessages.sendSigninPhoneCode)
+  const passwordResetEmailCodeColumns = Boolean(emails.sendPasswordResetEmailCodeEmail)
+  const passwordResetPhoneCodeColumns = Boolean(phoneMessages.sendPasswordResetPhoneCode)
+  const signinEmailCode = enabledAuthMethods.signinCode && signinEmailCodeTable
 
-  const signinPhoneCode =
-    enabledAuthMethods.signinCode && Boolean(phoneMessages.sendSigninPhoneCode)
+  const signinPhoneCode = enabledAuthMethods.signinCode && signinPhoneCodeTable
 
   const twoFactorOptions:
     | (TwoFactorSenders & { enabled?: boolean; totp?: TOTPOptions })
@@ -367,10 +381,12 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     signupPhoneNumber: phoneNumber && (passwordOrPasskey || signinPhoneCode),
     signinEmailCode,
     signinPhoneCode,
-    passwordResetEmailCode:
-      enabledAuthMethods.password && Boolean(emails.sendPasswordResetEmailCodeEmail),
-    passwordResetPhoneCode:
-      enabledAuthMethods.password && Boolean(phoneMessages.sendPasswordResetPhoneCode),
+    passwordResetEmailCode: enabledAuthMethods.password && passwordResetEmailCodeColumns,
+    passwordResetPhoneCode: enabledAuthMethods.password && passwordResetPhoneCodeColumns,
+    signinEmailCodeTable,
+    signinPhoneCodeTable,
+    passwordResetEmailCodeColumns,
+    passwordResetPhoneCodeColumns,
     twoFactor,
     twoFactorEmailCode,
     twoFactorPhoneCode,
@@ -395,6 +411,10 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     cookieDomain: options.cookieDomain ?? null,
     setCookie: options.setCookie ?? null,
     allowSignup: options.allowSignup ?? true,
+    allowSignin: options.allowSignin ?? true,
+    onSignup: options.onSignup,
+    onSignin: options.onSignin,
+    onAccountDeleted: options.onAccountDeleted,
     session,
     basePath: options.basePath ?? "/api/auth",
     emails,
@@ -533,10 +553,10 @@ export function getWebauthnAuthenticatorName(
 export async function createServer(shared: SharedServer, request: Request): Promise<Server> {
   const origin = getTrustedOrigin(shared, request) ?? getRequestOrigin(request)
   return Object.assign(Object.create(shared) as SharedServer, {
+    request,
     origin,
     requestOrigin: getCallbackOrigin(request),
     webauthnRelyingPartyId: new URL(origin).hostname,
-    request,
     extendedAuthSessionToken: null,
     authSessionCookies: new Map(),
     ipAddress: getAuthSessionIPAddress(shared, request),

@@ -164,7 +164,12 @@ import { getUser, type User } from "./user"
 
 export type { OAuthCallbackErrorCode } from "./action_definitions"
 export type { ClientCapabilities } from "./client_types"
-export type { AuthOptions } from "./server"
+export type {
+  AuthOptions,
+  PasswordEmailAndPhoneOptions,
+  PasswordOptions,
+  PasswordPhoneOptions
+} from "./server"
 export type { CookieOptions, SetCookie } from "./cookies"
 export {
   type AuthDatabase,
@@ -177,15 +182,19 @@ export type {
   EmailAddressOptions,
   IdentityVerificationEmailOptions,
   PasskeyOptions,
-  PasswordOptions,
   SigninCodeOptions
 } from "./emails"
 export type {
   IdentityVerificationPhoneOptions,
-  PasswordPhoneOptions,
   PhoneNumberOptions,
   SigninPhoneCodeOptions
 } from "./phone_messages"
+export type {
+  AccountDeletedInfo,
+  SigninCompletedInfo,
+  SigninInfo,
+  SignupCompletedInfo
+} from "./lifecycle"
 export type { LoggingOptions } from "./logging"
 export type { OAuthProvider, OAuthUser } from "./oauth"
 export { InvalidOAuthAccessTokenError, type OAuthAccount } from "./oauth_account"

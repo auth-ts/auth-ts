@@ -201,7 +201,7 @@ export async function checkColumnExists(
 }
 
 export async function cleanDatabase(server: SharedServer): Promise<void> {
-  const { password, passkey, signinCode, oauth } = server.authMethods
+  const { password, passkey, oauth } = server.authMethods
 
   const sessionTables = [
     ...hourlySessionTables,
@@ -215,8 +215,8 @@ export async function cleanDatabase(server: SharedServer): Promise<void> {
     ...(passkey ? passkeySessionTables : []),
     ...(server.passkeyOnlyTables ? passkeyOnlySessionTables : []),
     ...(server.recoveryCodeTables ? recoveryCodeSessionTables : []),
-    ...(signinCode && server.emailAddress ? emailCodeSessionTables : []),
-    ...(signinCode && server.phoneNumber ? phoneCodeSessionTables : []),
+    ...(server.signinEmailCodeTable ? emailCodeSessionTables : []),
+    ...(server.signinPhoneCodeTable ? phoneCodeSessionTables : []),
     ...(oauth ? oauthSessionTables : []),
     ...(server.identityVerificationTable ? identityVerificationSessionTables : [])
   ]

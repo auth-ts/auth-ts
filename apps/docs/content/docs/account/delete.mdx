@@ -33,3 +33,13 @@ window.location.assign("/")
 ```
 
 Use `cancel_account_deletion` if they back out. See the [confirmation page](https://github.com/auth-ts/auth-ts/blob/main/examples/tanstack-start-d1/src/routes/delete-account/confirm.tsx) for the loader and both buttons.
+
+## Delete your own data
+
+auth.ts deletes the user, their sessions and their ways to sign in. To clean up your own tables and files, use [`onAccountDeleted`](/docs/callbacks#clean-up-after-a-deleted-account):
+
+```ts
+onAccountDeleted: async ({ userId }) => {
+  await enqueueAccountCleanup(userId)
+}
+```

@@ -162,6 +162,7 @@ export interface Actions {
       | "user_not_found"
       | "passkey_required"
       | "unexpected_error"
+      | "signin_not_allowed"
       | "rate_limited"
       | "incorrect_password"
       | "two_factor_required"
@@ -280,6 +281,7 @@ export interface Actions {
     errorCode:
       | "invalid_email_code_signin_session_token"
       | "unexpected_error"
+      | "signin_not_allowed"
       | "conflict"
       | "rate_limited"
       | "incorrect_email_code"
@@ -307,6 +309,7 @@ export interface Actions {
     errorCode:
       | "invalid_phone_code_signin_session_token"
       | "unexpected_error"
+      | "signin_not_allowed"
       | "conflict"
       | "rate_limited"
       | "incorrect_phone_code"
@@ -334,6 +337,7 @@ export interface Actions {
     errorCode:
       | "passkey_signin_attempt_not_found"
       | "unexpected_error"
+      | "signin_not_allowed"
       | "passkey_not_found"
       | "invalid_webauthn_authenticator_data"
       | "invalid_webauthn_client_data_json"
@@ -825,6 +829,7 @@ export interface Actions {
     result: { accountRecoverySessionToken: string }
     errorCode:
       | "unexpected_error"
+      | "signin_not_allowed"
       | "rate_limited"
       | "incorrect_recovery_code"
       | "account_recovery_not_available"
@@ -871,6 +876,7 @@ export interface Actions {
     errorCode:
       | "invalid_account_recovery_session_token"
       | "unexpected_error"
+      | "signin_not_allowed"
       | "passkey_not_verified"
       | "invalid_passkey_name"
       | "webauthn_credential_id_already_used"
@@ -1111,6 +1117,7 @@ export interface Actions {
     errorCode:
       | "invalid_password_reset_session_token"
       | "unexpected_error"
+      | "signin_not_allowed"
       | "verification_code_not_verified"
       | "two_factor_not_verified"
       | "conflict"
@@ -1236,6 +1243,7 @@ export interface Actions {
     errorCode:
       | "invalid_two_factor_verification_session_token"
       | "unexpected_error"
+      | "signin_not_allowed"
       | "recovery_code_required"
       | "two_factor_method_mismatch"
       | "email_code_not_issued"
@@ -1250,6 +1258,7 @@ export interface Actions {
     errorCode:
       | "invalid_two_factor_verification_session_token"
       | "unexpected_error"
+      | "signin_not_allowed"
       | "recovery_code_required"
       | "two_factor_method_mismatch"
       | "phone_code_not_issued"
@@ -1264,6 +1273,7 @@ export interface Actions {
     errorCode:
       | "invalid_two_factor_verification_session_token"
       | "unexpected_error"
+      | "signin_not_allowed"
       | "recovery_code_required"
       | "two_factor_method_mismatch"
       | "rate_limited"
@@ -1277,6 +1287,7 @@ export interface Actions {
     errorCode:
       | "invalid_two_factor_verification_session_token"
       | "unexpected_error"
+      | "signin_not_allowed"
       | "rate_limited"
       | "incorrect_recovery_code"
       | "conflict"
@@ -1474,6 +1485,7 @@ export type OAuthCallbackErrorCode =
   | "conflict"
   | "email_address_already_used"
   | "signup_not_allowed"
+  | "signin_not_allowed"
   | "invalid_auth_session_token"
   | "session_mismatch"
   | "oauth_account_already_used"

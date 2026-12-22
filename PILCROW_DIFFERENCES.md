@@ -1,6 +1,12 @@
 # Differences from Pilcrow's code
 
-`@auth-ts/auth` is a port of [Pilcrow's](https://auth.pilcrowonpaper.com) basic and passwordless example apps. The actions, error codes, function names and order of checks are his. This file lists everything that is different on purpose.
+`@auth-ts/auth` is a port of [Pilcrow's](https://auth.pilcrowonpaper.com) basic and passwordless example apps. For everything those apps do, the actions, error codes, function names and order of checks are his. That's 48 of our 117 actions. The others are additions in his style. This file lists everything that is different on purpose, and where it comes from:
+
+- **His apps** are the two current ones, written in Go: [basic](https://github.com/pilcrowonpaper/basic-example.auth.pilcrowonpaper.com) and [passwordless](https://github.com/pilcrowonpaper/passwordless-example.auth.pilcrowonpaper.com).
+- **His book** is [auth.pilcrowonpaper.com](https://auth.pilcrowonpaper.com).
+- **His older work** is Lucia v3 and its example apps, and Arctic.
+- **Standards** such as RFCs are linked where we follow one.
+- **Ours** is everything else.
 
 Where his apps and his book disagree, we follow the book.
 
@@ -43,12 +49,12 @@ Where his apps and his book disagree, we follow the book.
 | Email domains                | Can contain underscores                             | Can't                                                                |
 | After changing your password | Other devices stay signed in, and you aren't asked. | The example asks if you want to sign out of all devices.             |
 
-The book doesn't give a number of days for sessions. 7 is our choice. It suggests extending them hourly or daily. You can change both with `session: { expiresIn, updateAge }`. `expiresIn` is named after Lucia v3's `sessionExpiresIn`. For a session under 2 hours, `updateAge` is half of it unless you set it, like Lucia's halfway rule.
+The book doesn't give a number of days for sessions. 7 is our choice. It suggests extending them hourly or daily. You can change both with `session: { expiresIn, updateAge }`, which are ours. Better Auth uses the same two names. [Lucia v3](https://v3.lucia-auth.com/basics/sessions) had one option, `sessionExpiresIn`, and extended a session once half of it had passed. We only do that for sessions under 2 hours, unless you set `updateAge`.
 
 ## Different from his book
 
 - **Password hashing can run on the main thread.** His book says to move it off the main thread in JavaScript. Node versions with built-in Argon2 do that. Cloudflare Workers, Bun and older Node versions don't have it, so the hash runs in WebAssembly or JavaScript on the main thread.
-- **Resetting a password takes one code,** by email as in his basic app, or by text. His book says to generally ask for a second factor too.
+- **Resetting a password takes one code** if the account has no two-step verification, by email as in his basic app, or by text. His book says to generally ask for a second factor too. Accounts with two-step verification need both, [with one exception](#two-step-verification).
 
 ## Cookies
 
@@ -61,11 +67,11 @@ The book doesn't give a number of days for sessions. 7 is our choice. It suggest
 
 - **Sign-in methods are options.** `password`, `passkey`, `signinCode` and `oauth` are off until you add them, and `enabled: false` turns one off for a while. At least one of `password`, `signinCode` and an OAuth provider has to be on. His apps each have a fixed set.
 - **One sign-up covers both apps.** After verifying your email address or phone number you can add a passkey or set a password. You can skip both only if you can get a sign-in code at that address or number.
-- **You can confirm it's you** with a passkey, a code by email or text, or a connected account. Your password also works for changing or removing your email address, phone number and username, removing your password and deleting your account.
+- **You can confirm it's you** with a passkey, a code by email or text, or a connected account. Your password also works for changing or removing your email address, phone number and username, removing your password, signing out a device, [your app's own actions](#application-actions) and deleting your account. Accounts with [two-step verification](#two-step-verification) need both steps or a passkey.
 - **The passwordless app's names win** where the two apps use different names or error codes for the same thing.
 - **Emails are functions you pass in,** with his names. His apps have the text built in and send it with Amazon SES. His text is in our examples and README. They are grouped under `emailAddress`, `password`, `passkey` and `signinCode`, and the ones for OAuth are under `emailAddress`. The notices, such as "new sign-in", are optional. His apps always send them.
 - **Accounts can have no password.** Signing in to one with a password returns `incorrect_password`, because he has no error code for it. "Forgot password" adds one, and so does [setting one while signed in](#managing-sign-in-methods).
-- **A password-only app can cancel at any time.** `cancel_email_address_update` and `cancel_account_deletion` work before you enter your password, as in his basic app. So does `cancel_phone_number_update`. With passkeys, sign-in codes or OAuth, they return `identity_not_verified` until you confirm it's you. You can cancel the identity check instead, as in his passwordless app.
+- **A password-only app can cancel at any time.** `cancel_email_address_update` and `cancel_account_deletion` work before you enter your password, as in his basic app. So do `cancel_phone_number_update` and `cancel_auth_session_deletion`. With passkeys, sign-in codes or OAuth, they return `identity_not_verified` until you confirm it's you. You can cancel the identity check instead, as in his passwordless app.
 - **No pages.** His server also renders HTML and redirects. The library exposes the functions his pages call, such as `validateRequestAuthSessionToken` and `getUser`, and your app does the rest. If something unexpected fails, they log it and throw an error with a request ID.
 
 ## OAuth
@@ -87,7 +93,7 @@ These are ours, in the style of his apps:
 - **Connected accounts are found by the provider's user ID.** A new email address at the provider doesn't change the one in your app.
 - **On the first sign-in with a provider account,** we look up its email address if it passes the same checks as at sign-up. If it matches an existing account, we connect the two when the provider has verified the address and refuse the sign-in when it hasn't. `automaticLinking: false` in a provider's settings refuses both. You can then only connect it yourself, after an identity check.
 - **Users can have no email address.** A new account only gets an address if it passes those checks and the provider has verified it. `user.email_address` is empty otherwise, where his is always set. It's still unique. The user can add one later with his email address update if you've set `emailAddress`.
-- **`emailAddress` can be left out.** His email actions are then refused and `email_address_update_session` isn't created. If you leave out `phoneNumber` too, OAuth is the only way to sign up and `signup_session` isn't created either.
+- **`emailAddress` can be left out.** His email actions are then refused, and `email_address_update_session` and the email code columns of `identity_verification_session` aren't created. If you leave out `phoneNumber` too, OAuth is the only way to sign up and `signup_session` isn't created either.
 - **A connected account can confirm it's you.** Any account you've connected from that provider works. It uses his `identity_verification_session`, and the state lasts 10 minutes. The provider may not ask you to sign in again.
 - **The last way to sign in can't be removed.** Removing something returns `last_signin_method` if nothing else is left. See [Managing sign-in methods](#managing-sign-in-methods). His app doesn't need this, because everyone has an email address. It's checked when it's removed, so two removals at once can't both succeed.
 - **Several accounts from one provider** can be connected to one user. `label` tells them apart.
@@ -124,17 +130,38 @@ His two apps only have email addresses, so everything here is an addition. Witho
 | `phone_code_signin_session`   | `email_code_signin_session`    |
 | `phone_number_update_session` | `email_address_update_session` |
 
-`user`, `signup_session`, `identity_verification_session` and `password_reset_session` get phone columns next to the email ones. If both options are on, the email columns of `signup_session` and `password_reset_session` can be empty.
+`user`, `signup_session`, `identity_verification_session` and `password_reset_session` get phone columns next to the email ones. If both options are on, the email columns of `signup_session` and `password_reset_session` can be empty. The tables and columns for sign-in and password reset codes only exist for the functions you pass in.
 
 ## Restricting sign-up
 
 Anyone can sign up in his apps, and his book has nothing about it. `allowSignup` is an addition. Without it, nothing changes.
 
-- **It's `true`, `false` or your own function,** which gets the email address, phone number, or provider and provider user ID. The library has no invitations, waitlist or list of domains.
+- **It's `true`, `false` or your own function,** which gets the email address, phone number, or provider and provider user ID, and the request. The library has no invitations, waitlist or list of domains.
 - **It's checked** right after the format of the email address or phone number when signing up starts, before a code is sent again, and as the last check before the account is created. His own checks keep their order. With OAuth, it's checked after looking for an account to sign in to or connect to.
 - **`signup_not_allowed` is the only new error code.** If your function throws, it's logged and you get `unexpected_error`. The sign-up can still be cancelled.
 - **Refused attempts to set a password still count towards that limit,** because the limit comes first. When signing up starts or a code is sent again, a refusal doesn't count.
 - **Existing accounts aren't affected.**
+
+## Restricting sign-in
+
+Everyone with an account can sign in to his apps, and his book has nothing about suspending one. `allowSignin` is an addition. Without it, nothing changes.
+
+- **It's `true`, `false` or your own function,** which gets the user ID and the request. Your app stores who is suspended and why. There are no new columns, roles or admin actions.
+- **It's checked once someone has proven the account is theirs,** and before anything is saved. His own checks and rate limits come first and keep their order, so a visitor can't use it to find out who is suspended.
+- **It's checked again at each later step that signs in or uses something up:** the second step, the new password in a reset, and the start and end of account recovery. A refusal changes nothing on the account, and doesn't use up the code it came with.
+- **Starting a sign-in or password reset isn't refused.** At that point nobody has proven anything.
+- **`signin_not_allowed` is the only new error code.** If your function throws, it's logged and you get `unexpected_error`.
+- **It doesn't affect signing up, open sessions or identity checks.** `deleteUserAuthSessions` ends the open sessions.
+
+## Callbacks
+
+His examples are whole apps, so you can add your own code to his functions. A library can't be edited like that, so `onSignup`, `onSignin` and `onAccountDeleted` are the places to add it. The names are ours.
+
+- **They're called by name at the end of each flow.** There are no events, plugins or hooks on the database.
+- **They run after the change is saved,** and after the notice emails. An action waits for them.
+- **If one throws, it's logged and the action still succeeds,** like a failed notice email. It isn't tried again.
+- **A new account only calls `onSignup`,** although it also gets a session.
+- **They get IDs, contact details and the request,** never the user row, tokens or codes of the library. The request's body has already been read, but its cookies are there.
 
 ## Usernames
 
@@ -289,7 +316,7 @@ From his book:
 
 Ours:
 
-- **`auth_session` records `updated_at`, `ip_address`, `ip_country` and `user_agent`** when it's created and when it's extended, in the same write. The names follow Lucia v3. `updated_at` decides when to extend it next.
+- **`auth_session` records `updated_at`, `ip_address`, `ip_country` and `user_agent`** when it's created and when it's extended, in the same write. The columns are ours. Lucia v3 has none of them built in, but its docs use `ip_country` as [an example of one you can add](https://v3.lucia-auth.com/basics/sessions). `updated_at` decides when to extend it next.
 - **`updated_at` is only roughly the last activity,** because it changes at most once an hour, or once every `updateAge`. There is no write for each request. When several requests arrive at once, only one of them writes.
 - **The country comes from a header your host sets.** Values that aren't two letters are stored as empty, and so is Cloudflare's `XX`.
 - **Headers are cut or dropped if they're too long:** 512 characters for the user agent and 45 for the IP address.
@@ -347,7 +374,7 @@ Ours:
 
 - **The endpoint is `POST /api/auth/action`.** His is `/action`. `basePath` changes the `/api/auth` part.
 - **`trustedOrigins`** lets apps on other subdomains call one auth server. His apps only accept `Sec-Fetch-Site: same-origin`. We also accept an `Origin` on that list, which is how his book says to do it.
-- **`createAuthClient`** gives you a typed `sendAction` and takes `baseURL`, `basePath` and `fetch`, and `getAuthSessionId` for [account switching](#account-switching). By default your editor suggests every action. With `createAuthClient<typeof auth>()` it only suggests the ones you've set up on the server.
+- **`createAuthClient`** gives you a typed `sendAction` and takes `baseURL`, `basePath` and `fetch`, and `getAuthSessionId` for [account switching](#account-switching). By default your editor suggests every action. With `createAuthClient<typeof auth>()` it only suggests the ones you've set up on the server, and only takes the identifiers you've set up.
 - **The site's address comes from the request.** His passwordless app reads it from an `ORIGIN` setting. It is used to check passkeys.
 - **Request IDs are always random.** His come from Railway's header when there is one.
 - **`clientIPAddressHeader`** changes which header has the visitor's IP address. The default is his, `X-Real-IP`.
@@ -362,10 +389,10 @@ Ours:
 - **Fixed lists of statements** replace his open transactions, because some databases, such as Cloudflare D1, don't have open ones. If Postgres refuses a list because of another one at the same time, or stops it because the two wait for each other, it's tried up to 5 times.
 - **Deleting an account or signing out also deletes everything tied to it directly.** His apps turn on foreign keys for each connection and rely on those. Your database might not have them on.
 - **You create the tables.** `npx @auth-ts/auth generate` writes them for the methods you use. His apps create them on startup, and delete everything when the tables change.
-- **Table and column names are his.** `plural` and `camelCase` change them.
+- **The tables and columns from his apps keep his names,** except for the column and index in the next point. The ones we added have our names, in his style. `plural` and `camelCase` change them all.
 - **`identity_verified` is the name everywhere.** His basic app calls it `user_identity_verified` and his passwordless app `identity_verified`. We also added the missing `_index` to `identity_verification_session_auth_session_id`.
 
-These are in our tables but not in his:
+These are in our tables but not in his. The sections above list the ones for OAuth, phone numbers, usernames, sign-in methods, passkey-only accounts and two-step verification:
 
 | Added                                                               | Why                                                         |
 | ------------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -407,4 +434,5 @@ Expired data is deleted by `auth.cleanDatabase()`, which your host runs every ni
 - **Entering your password to confirm it's you:** "Cancel" goes back to the other ways to confirm.
 - **Resetting a password with a username** shows "the email address on your account" or "the phone number on your account". For other resets the pages show the address or number you entered.
 - **Naming your passkey while signing up** has a "Cancel" button, in case sign-up has closed by then.
+- **Naming your new passkey while recovering an account** has a "Cancel" button, in case sign-in isn't allowed by then.
 - **Left out:** the footer, the notices about his demos, and the request ID on the error page.

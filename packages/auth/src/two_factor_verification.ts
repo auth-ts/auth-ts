@@ -1,6 +1,6 @@
 import type { TwoFactorVerifyingAction } from "./action_definitions"
 import { sessionTokenCookieNames } from "./action_definitions"
-import { type AuthSession, createAuthSessionExpiration } from "./auth_session"
+import { type AuthSession, generateAuthSession } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
 import { isConstraintError } from "./database"
 import { ItemNotFoundError } from "./errors"
@@ -250,19 +250,7 @@ export async function completeTwoFactorVerificationForSignin(
   proof: TwoFactorProof
 ): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
-  const authSessionSecret = generateSessionSecret()
-
-  const authSession: AuthSession = {
-    id: generateItemId(),
-    userId,
-    secretHash: hashSessionSecret(authSessionSecret),
-    createdAt: now,
-    updatedAt: now,
-    expiresAt: createAuthSessionExpiration(server, now),
-    ipAddress: server.ipAddress,
-    ipCountry: server.ipCountry,
-    userAgent: server.userAgent
-  }
+  const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
 
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),

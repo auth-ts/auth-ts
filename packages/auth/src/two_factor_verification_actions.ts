@@ -5,6 +5,7 @@ import { isAccountLimitReached } from "./device_auth_session"
 import { hashEmailCode } from "./email_code"
 import { notifySignedIn, sendNotificationEmail } from "./emails"
 import { ItemNotFoundError } from "./errors"
+import { callOnSignin, isSigninAllowed } from "./lifecycle"
 import {
   emailTypeRecoveryCodeUsedNotification,
   logActionInternalError,
@@ -173,9 +174,29 @@ async function completeTwoFactorVerification(
   proof: TwoFactorProof
 ): Promise<
   | { values: ActionResultValues<"verify_two_factor_verification_totp"> }
-  | { errorCode: "account_limit_reached" | "conflict" | "unexpected_error" }
+  | { errorCode: "account_limit_reached" | "signin_not_allowed" | "conflict" | "unexpected_error" }
 > {
   const { id, verifyingAction, passwordResetSessionId } = twoFactorVerificationSession
+
+  let signinAllowed: boolean
+
+  try {
+    signinAllowed = await isSigninAllowed(server, user.id)
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to check if signin is allowed: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (!signinAllowed) {
+    return { errorCode: "signin_not_allowed" }
+  }
 
   if (await isAccountLimitReached(server, user.id)) {
     return { errorCode: "account_limit_reached" }
@@ -230,6 +251,7 @@ async function completeTwoFactorVerification(
 
   logSignedInRequestEvent(server, requestId, clientIPAddress, user.id, authSession.id)
   await notifySignedIn(server, requestId, clientIPAddress, actionName, user)
+  await callOnSignin(server, requestId, clientIPAddress, actionName, user.id, authSession.id)
 
   return {
     values: {

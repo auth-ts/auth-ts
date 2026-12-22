@@ -72,6 +72,29 @@ function RecoverAccountSetPasskeyNamePage() {
     })
   }
 
+  function handleCancel() {
+    void run("cancel", async () => {
+      const result = await authClient.sendAction("cancel_account_recovery")
+
+      if (!result.ok) {
+        const redirect = getAccountRecoveryErrorRedirect(result.errorCode)
+
+        if (redirect !== null) {
+          await navigate({ to: redirect })
+          return
+        }
+
+        return getErrorMessage(result.errorCode)
+      }
+
+      alert(
+        "The passkey you created isn't linked to an account. You can delete it from your device, password manager, or security key."
+      )
+
+      await navigate({ to: "/sign-in" })
+    })
+  }
+
   if (recoveryCodes.length > 0) {
     return (
       <>
@@ -108,6 +131,14 @@ function RecoverAccountSetPasskeyNamePage() {
           Complete
         </button>
       </form>
+      <button
+        id="cancel-button"
+        className="link-button"
+        disabled={pending !== null}
+        onClick={handleCancel}
+      >
+        Cancel
+      </button>
     </>
   )
 }
