@@ -73,6 +73,31 @@ test("passkeys are ordinary unless passkey-only accounts are allowed", () => {
   expect(configure({ ...initial, allowPasskeyOnly: true })).toEqual(configure(initial))
 })
 
+test("two-step verification needs a password and offers only methods that can reach someone", () => {
+  const methods = { totp: true, email: true, phone: true }
+  const base = { ...initial, twoFactor: true, twoFactorMethods: methods }
+  expect(configure(base)).toEqual(configure(initial))
+
+  const byEmail = configure({ ...base, password: true })
+  const source = byEmail.files["src/lib/auth.ts"]
+  expect(source).toContain("sendTwoFactorEmailCode")
+  expect(source).toContain("encryptionKey: process.env.TOTP_ENCRYPTION_KEY!")
+  expect(source).not.toContain("sendTwoFactorPhoneCode")
+
+  expect(byEmail.guides).toEqual(
+    expect.arrayContaining(["account/two-factor", "sign-in/two-factor", "account/recovery-codes"])
+  )
+
+  const none = { totp: false, email: false, phone: true }
+  const fallback = configure({ ...base, password: true, twoFactorMethods: none })
+  expect(fallback.files["src/lib/auth.ts"]).toContain("totp: {")
+
+  const emailOnly = { totp: false, email: true, phone: false }
+  const withoutApp = configure({ ...base, password: true, twoFactorMethods: emailOnly })
+  expect(withoutApp.files["src/lib/auth.ts"]).not.toContain("totp")
+  expect(withoutApp.totp).toBe(false)
+})
+
 test("the session length is only in the settings when it isn't the default", () => {
   expect(configure(initial).files["src/lib/auth.ts"]).not.toContain("session:")
 
@@ -187,7 +212,14 @@ test("generated server and client compile and filter editor suggestions", () => 
       },
       { allowSignup: false },
       { session: "1 hour", google: true, allowAutomaticLinking: false },
-      { password: true, applicationActions: true }
+      { password: true, applicationActions: true },
+      { password: true, twoFactor: true },
+      {
+        password: true,
+        login: "both",
+        twoFactor: true,
+        twoFactorMethods: { totp: true, email: true, phone: true }
+      }
     ]
 
     const paths: string[] = []
@@ -245,7 +277,17 @@ test("generated server and client compile and filter editor suggestions", () => 
       expect(items?.includes("start_username_update")).toBe(config.username)
       expect(items?.includes("start_passkey_registration")).toBe(config.passkey)
       expect(items?.includes("start_passkey_only_update")).toBe(config.allowPasskeyOnly)
-      expect(items?.includes("start_recovery_code_generation")).toBe(config.allowPasskeyOnly)
+
+      expect(items?.includes("start_recovery_code_generation")).toBe(
+        config.allowPasskeyOnly || config.twoFactor
+      )
+
+      expect(items?.includes("start_two_factor_registration")).toBe(config.twoFactor)
+
+      expect(items?.includes("issue_two_factor_registration_email_code")).toBe(
+        config.twoFactor && config.twoFactorMethods.email
+      )
+
       expect(items?.includes("start_account_recovery")).toBe(config.allowPasskeyOnly)
       expect(items?.includes("cancel_application_action")).toBe(config.applicationActions)
     })

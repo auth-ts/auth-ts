@@ -189,7 +189,7 @@ Ours, with [OWASP](https://cheatsheetseries.owasp.org) where it has advice:
 - **While it's on, every other method is refused** with `passkey_required`, including password resets and other identity checks. They are kept for when you turn it off.
 - **If the app sets `enabled: false`** next to `allowPasskeyOnly`, these accounts can't sign in. They never go back to another method by themselves. If `allowPasskeyOnly` is missing while such an account exists, every action is refused and the reason is logged. `generate` doesn't drop the tables unless you pass `--allow-removal`.
 - **There are 10 recovery codes** of 24 characters, with 120 random bits. They're stored as SHA-256 hashes, like his session secrets, because they can't be guessed. Each works once, and generating new ones replaces the whole set.
-- **They only work for passkey-only accounts.** For other accounts the code is refused without using it up.
+- **On their own they only work for passkey-only accounts.** With [two-step verification](#two-step-verification) a code only replaces the second step. For other accounts it's refused without using it up.
 - **A code doesn't sign you in.** It starts a recovery that can only register a passkey. You have to use that passkey once before the old ones are deleted, which his registration doesn't ask for. Then every device is signed out and you get new codes.
 - **There's no waiting period after a recovery.** The app can send a notice.
 - **Losing every passkey and every code locks you out.** There is no way around it.
@@ -203,6 +203,50 @@ Turning it on or off and generating codes take three actions each, and recoverin
 | `recovery_code`                    | The hashes of the unused codes.           |
 | `recovery_code_generation_session` | Generating codes.                         |
 | `account_recovery_session`         | A recovery and its new passkey.           |
+
+## Two-step verification
+
+His book recommends a second step for passwords, but not how to build it. His two current apps don't have it. It is an optional extension, off unless the app sets `password: { twoFactor }`. Without that, its 21 actions, tables and columns don't exist.
+
+From his book:
+
+- **A password reset needs the second step too.**
+- **Passkeys are enough by themselves,** so they never lead to a second step.
+- **Email is a weak second step if it also resets the password.** He would avoid it. We allow it, but one inbox or phone can't be both steps of a reset.
+
+From his apps, and his older Lucia example with authenticator apps:
+
+- **The flows have his shape:** a session for each one, an identity check tied to it, and an hour to finish.
+- **Authenticator apps** use SHA-1, 6 digits and 30 seconds, with a 20-byte key in `totp_credential`.
+- **There are recovery codes** for when someone loses their app.
+
+From [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238.html) and [OWASP](https://cheatsheetseries.owasp.org):
+
+- **A code from an app works once,** and for up to 30 seconds after the app stops showing it.
+- **The keys are encrypted** with AES-256-GCM and your `encryptionKey`. A list of keys lets you change it.
+
+Ours:
+
+- **It only protects the password.** Signing in with a passkey, a code or a provider never asks for a second step. Accounts that only allow passkeys aren't asked either.
+- **`sign_in` and the reset code actions return `two_factor_required`** as an error, so an app that doesn't know about it can't take it for a finished sign-in. A cookie holds the pending session. Sign-in and reset share the same seven actions.
+- **One method for each account:** an app, email or text. A new one replaces the old one only after a code from it worked.
+- **Setting it up needs an identity check.** A password alone isn't enough, so a stolen one can't lock the owner out.
+- **Identity checks take the password and the second step, or a passkey.** Without this, someone in your inbox could turn it off. Changing or removing the password always takes both steps.
+- **The email address or phone number that gets the codes can't be removed,** only changed. It returns `used_for_two_factor`. Removing the password turns two-step verification off.
+- **If the reset code went where the second code would go,** only a recovery code works. A reset by username goes to the other place when there is one.
+- **The recovery codes are the ones above.** One replaces the second step once and leaves two-step verification on. In his older example it turns it off. The first set comes with setting it up, if there are none left.
+- **Guessing is limited to 5 tries, then one every 30 minutes,** for texted codes and codes from an app. At his usual one a minute, someone with the password could guess 6 digits if they kept trying for a year. A correct code resets it. Email codes are longer and keep one a minute.
+- **`enabled: false`** stops new setups and nothing else. If a method is left out, its users need a recovery code. If `twoFactor` is missing while someone still uses it, every action is refused and the reason is logged. `generate` doesn't drop the columns and tables unless you pass `--allow-removal`.
+
+| Added                                                  | What it's for                             |
+| ------------------------------------------------------ | ----------------------------------------- |
+| `user.two_factor_method`                               | The method, or empty.                     |
+| `totp_credential`                                      | The encrypted keys of authenticator apps. |
+| `two_factor_verification_session`                      | The second step of a sign-in or reset.    |
+| `two_factor_registration_session`                      | Setting it up or changing the method.     |
+| `two_factor_deletion_session`                          | Turning it off.                           |
+| `password_reset_session.two_factor_verified`           | Whether the second step is done.          |
+| `identity_verification_session.user_password_verified` | Whether the password is done.             |
 
 ## Devices
 
@@ -303,7 +347,7 @@ Sign-in and password reset codes have their own limit: 5 emails, then 1 a minute
 
 Texts have the same limits as emails, counted separately. They cost money, so there are two more: one text every 30 seconds to a number, and 10 for each IP address, then 1 every 10 minutes. Codes to confirm it's you have their own 30 seconds, so a stranger can't hold them up.
 
-Attempts with a recovery code are limited to 5 for each IP address, then 1 a minute.
+Recovering an account with a recovery code is limited to 5 attempts for each IP address, then 1 a minute. The limits of the second step are in [Two-step verification](#two-step-verification).
 
 All IP address limits count an IPv6 network (`/64`) as one address, because anyone on it can switch between its addresses. His apps count each address by itself.
 

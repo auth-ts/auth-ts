@@ -103,15 +103,17 @@ function Simulation({
   inputs,
   pending,
   phone,
-  remove
+  remove,
+  expected
 }: {
   name: ActionName
   inputs: string[]
   pending: string
   phone: boolean
   remove: boolean
+  expected: string
 }) {
-  const [outcome, select] = useState("")
+  const [outcome, select] = useState(expected)
   const checkingName = name === "check_username_availability"
   const taken = checkingName && outcome === "taken"
   const error = taken ? "" : outcome
@@ -264,6 +266,12 @@ export function Walkthrough({ id }: { id: FlowKey }) {
               name={name}
               inputs={args}
               pending={pending}
+              expected={
+                path[step + 1]?.includes("two_factor_verification") &&
+                data.errors.includes("two_factor_required")
+                  ? "two_factor_required"
+                  : ""
+              }
             />
           )}
           <div className="walk-actions">
