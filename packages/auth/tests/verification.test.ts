@@ -310,6 +310,57 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     expect(await app.auth.getUserAuthSessions(userId)).toHaveLength(3)
   })
 
+  test("changing or removing a contact ends the codes sent to set up two steps", async () => {
+    const { browser } = await setup({ twoFactor: { methods: ["email_code", "phone_code"] } })
+    await expectOk(browser.run("start_two_factor_registration"))
+    await verifyIdentityWithEmailCode(app, browser)
+    await expectOk(browser.run("issue_two_factor_registration_email_code"))
+    await expectOk(browser.run("issue_two_factor_registration_phone_code"))
+    const emailCode = app.lastCode("sendTwoFactorEmailCode")
+    const phoneCode = app.lastCode("sendTwoFactorPhoneCode")
+
+    await expectOk(browser.run("start_email_address_update"))
+    await verifyIdentityWithEmailCode(app, browser)
+
+    await expectOk(browser.run("set_email_address_update_new_email_address", { newEmailAddress }))
+
+    await expectOk(
+      browser.run("verify_email_address_update_new_email_address_verification_code", {
+        verificationCode: app.lastCode("sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail")
+      })
+    )
+
+    expect(await getActions()).toEqual([
+      "two_factor_registration",
+      "two_factor_registration_phone_code"
+    ])
+
+    expect(await browser.run("verify_two_factor_registration_email_code", { emailCode })).toBe(
+      "email_code_not_issued"
+    )
+
+    await expectOk(browser.run("start_phone_number_update"))
+    await verifyIdentityWithEmailCode(app, browser)
+
+    await expectOk(
+      browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber: null })
+    )
+
+    expect(await getActions()).toEqual(["two_factor_registration"])
+
+    expect(await browser.run("verify_two_factor_registration_phone_code", { phoneCode })).toBe(
+      "phone_code_not_issued"
+    )
+
+    await expectOk(browser.run("issue_two_factor_registration_email_code"))
+
+    await expectOk(
+      browser.run("verify_two_factor_registration_email_code", {
+        emailCode: app.lastCode("sendTwoFactorEmailCode")
+      })
+    )
+  })
+
   test("a reset and its second step end together", async () => {
     await setup({ twoFactor: { methods: ["phone_code"] } })
     await app.database.query("UPDATE user SET two_factor_method = 'phone_code'")

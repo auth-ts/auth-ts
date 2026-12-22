@@ -285,7 +285,7 @@ RETURNING user.id`,
     // Codes sent to the old phone number stop working.
     createVerificationDeletionStatement(
       `verification.user_id = (SELECT verification.user_id FROM verification WHERE ${completable})
-AND (verification.action IN ('identity_verification_phone_code', 'two_factor_verification_phone_code', 'phone_code_signin')
+AND (verification.action IN ('identity_verification_phone_code', 'two_factor_verification_phone_code', 'two_factor_registration_phone_code', 'phone_code_signin')
 OR (verification.action IN ('phone_number_password_reset', 'username_phone_number_password_reset') AND verification.identity_verified = 0))`,
       [phoneNumberUpdateSessionId]
     ),
@@ -347,7 +347,7 @@ RETURNING id`,
       "RETURNING id"
     ),
     createVerificationDeletionStatement(
-      `verification.user_id = ? AND verification.action IN ('identity_verification_phone_code', 'phone_code_signin', 'phone_number_password_reset', 'username_phone_number_password_reset') AND ${removedCondition}`,
+      `verification.user_id = ? AND verification.action IN ('identity_verification_phone_code', 'two_factor_registration_phone_code', 'phone_code_signin', 'phone_number_password_reset', 'username_phone_number_password_reset') AND ${removedCondition}`,
       [userId, userId]
     )
   ])

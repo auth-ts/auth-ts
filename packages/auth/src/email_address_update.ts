@@ -254,7 +254,7 @@ RETURNING user.id`,
     // Codes sent to the old email address stop working.
     createVerificationDeletionStatement(
       `verification.user_id = (SELECT verification.user_id FROM verification WHERE ${completable})
-AND (verification.action IN ('identity_verification_email_code', 'two_factor_verification_email_code', 'email_code_signin')
+AND (verification.action IN ('identity_verification_email_code', 'two_factor_verification_email_code', 'two_factor_registration_email_code', 'email_code_signin')
 OR (verification.action IN ('password_reset', 'username_password_reset') AND verification.identity_verified = 0))`,
       [emailAddressUpdateSessionId]
     ),
@@ -330,7 +330,7 @@ RETURNING id`,
       "RETURNING id"
     ),
     createVerificationDeletionStatement(
-      `verification.user_id = ? AND verification.action IN ('identity_verification_email_code', 'email_code_signin', 'password_reset', 'username_password_reset') AND ${removedCondition}`,
+      `verification.user_id = ? AND verification.action IN ('identity_verification_email_code', 'two_factor_registration_email_code', 'email_code_signin', 'password_reset', 'username_password_reset') AND ${removedCondition}`,
       [userId, userId]
     )
   ])
