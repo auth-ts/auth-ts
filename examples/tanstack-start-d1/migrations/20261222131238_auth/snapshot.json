@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "4405a606-01f5-417c-962a-bf4c8da9557a",
+  "id": "a2b53542-63ae-463c-9ef8-9daf9d91c4e0",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -803,6 +803,20 @@
       "entityType": "indexes"
     },
     {
+      "table": "passkeys",
+      "name": "passkeysWebauthnCredentialIdIndex",
+      "columns": [
+        {
+          "value": "webauthnCredentialId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
       "table": "recoveryCodes",
       "name": "recoveryCodesUserIdIndex",
       "columns": [
@@ -812,6 +826,20 @@
         }
       ],
       "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "recoveryCodes",
+      "name": "recoveryCodesCodeHashIndex",
+      "columns": [
+        {
+          "value": "codeHash",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
       "where": null,
       "origin": "manual",
       "entityType": "indexes"
@@ -840,6 +868,20 @@
         }
       ],
       "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "totpCredentials",
+      "name": "totpCredentialsUserIdIndex",
+      "columns": [
+        {
+          "value": "userId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
       "where": null,
       "origin": "manual",
       "entityType": "indexes"
@@ -1060,27 +1102,6 @@
       "columns": ["id"],
       "nameExplicit": false,
       "entityType": "pks"
-    },
-    {
-      "table": "passkeys",
-      "name": "passkeys_webauthnCredentialId_unique",
-      "columns": ["webauthnCredentialId"],
-      "nameExplicit": false,
-      "entityType": "uniques"
-    },
-    {
-      "table": "recoveryCodes",
-      "name": "recoveryCodes_codeHash_unique",
-      "columns": ["codeHash"],
-      "nameExplicit": false,
-      "entityType": "uniques"
-    },
-    {
-      "table": "totpCredentials",
-      "name": "totpCredentials_userId_unique",
-      "columns": ["userId"],
-      "nameExplicit": false,
-      "entityType": "uniques"
     }
   ],
   "renames": []

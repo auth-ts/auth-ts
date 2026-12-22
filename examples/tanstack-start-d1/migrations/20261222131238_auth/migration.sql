@@ -15,7 +15,7 @@ CREATE TABLE `oauthAccounts` (
 CREATE TABLE `passkeys` (
 	`id` text PRIMARY KEY NOT NULL,
 	`userId` text NOT NULL,
-	`webauthnCredentialId` blob NOT NULL UNIQUE,
+	`webauthnCredentialId` blob NOT NULL,
 	`webauthnAuthenticatorId` blob NOT NULL,
 	`cosePublicKey` blob NOT NULL,
 	`name` text NOT NULL,
@@ -32,7 +32,7 @@ CREATE TABLE `rateLimits` (
 CREATE TABLE `recoveryCodes` (
 	`id` text PRIMARY KEY NOT NULL,
 	`userId` text NOT NULL,
-	`codeHash` blob NOT NULL UNIQUE,
+	`codeHash` blob NOT NULL,
 	`createdAt` integer NOT NULL,
 	CONSTRAINT `fk_recoveryCodes_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
 );
@@ -52,7 +52,7 @@ CREATE TABLE `sessions` (
 --> statement-breakpoint
 CREATE TABLE `totpCredentials` (
 	`id` text PRIMARY KEY NOT NULL,
-	`userId` text NOT NULL UNIQUE,
+	`userId` text NOT NULL,
 	`key` blob NOT NULL,
 	`lastUsedTimeStep` integer NOT NULL,
 	`createdAt` integer NOT NULL,
@@ -104,9 +104,12 @@ CREATE TABLE `verifications` (
 CREATE INDEX `oauthAccountsUserIdIndex` ON `oauthAccounts` (`userId`);--> statement-breakpoint
 CREATE UNIQUE INDEX `oauthAccountsProviderProviderUserIdIndex` ON `oauthAccounts` (`provider`,`providerUserId`);--> statement-breakpoint
 CREATE INDEX `passkeysUserIdIndex` ON `passkeys` (`userId`);--> statement-breakpoint
+CREATE UNIQUE INDEX `passkeysWebauthnCredentialIdIndex` ON `passkeys` (`webauthnCredentialId`);--> statement-breakpoint
 CREATE INDEX `recoveryCodesUserIdIndex` ON `recoveryCodes` (`userId`);--> statement-breakpoint
+CREATE UNIQUE INDEX `recoveryCodesCodeHashIndex` ON `recoveryCodes` (`codeHash`);--> statement-breakpoint
 CREATE INDEX `sessionsUserIdIndex` ON `sessions` (`userId`);--> statement-breakpoint
 CREATE INDEX `sessionsExpiresAtIndex` ON `sessions` (`expiresAt`);--> statement-breakpoint
+CREATE UNIQUE INDEX `totpCredentialsUserIdIndex` ON `totpCredentials` (`userId`);--> statement-breakpoint
 CREATE UNIQUE INDEX `usersEmailAddressIndex` ON `users` (`emailAddress`);--> statement-breakpoint
 CREATE UNIQUE INDEX `usersPhoneNumberIndex` ON `users` (`phoneNumber`);--> statement-breakpoint
 CREATE UNIQUE INDEX `usersUsernameIndex` ON `users` (`username`);--> statement-breakpoint
