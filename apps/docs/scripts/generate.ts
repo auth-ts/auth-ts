@@ -401,7 +401,7 @@ for (const m of members("index", "Auth")) {
             completeApplicationAction:
               "Finish a confirmed operation, once. Call it in a POST request right before your own work, with the operation ID the page showed. Handle InvalidApplicationActionSessionTokenError by starting again and IdentityNotVerifiedError by returning to the identity page.",
             getUser:
-              "Read a user by ID. Email, phone, username, displayUsername, name and image can be null. passkeyOnly says whether the account [only allows passkeys](/docs/account/passkey-only). twoFactorMethod is email_code, phone_code or totp, or null without [two-step verification](/docs/account/two-factor). [Username fields](/docs/account/username) explain which spelling to display. Only return the fields the UI needs.",
+              "Read a user by ID. Email, phone, username, displayUsername, name and picture can be null. createdAt and updatedAt are dates, and [updatedAt](/docs/database#change-users-in-your-own-code) is when the user’s row last changed. passkeyOnly says whether the account [only allows passkeys](/docs/account/passkey-only). twoFactorMethod is email_code, phone_code or totp, or null without [two-step verification](/docs/account/two-factor). [Username fields](/docs/account/username) explain which spelling to display. Only return the fields the UI needs.",
             getUserAuthSessions:
               "List the unexpired sessions of an authenticated user, last used first. It never returns secrets. [List devices](/docs/sessions/devices)",
             getDeviceAuthSessions:

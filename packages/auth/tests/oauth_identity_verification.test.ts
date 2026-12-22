@@ -316,14 +316,14 @@ describe("the callback", () => {
 
       const getRows = () =>
         app.database.query(
-          "SELECT oauth_account.label, oauth_account.access_token, user.name, user.image FROM oauth_account INNER JOIN user ON user.id = oauth_account.user_id"
+          "SELECT oauth_account.label, oauth_account.access_token, user.name, user.picture FROM oauth_account INNER JOIN user ON user.id = oauth_account.user_id"
         )
 
       const rows = await getRows()
       await expectOk(browser.run("start_account_deletion"))
       const authorizationURL = await startOAuthIdentityVerification(browser)
       const held = holdProfileResponse(app.provider)
-      const user = { label: "hubot", name: "Ada", image: "https://acme.test/1.png" }
+      const user = { label: "hubot", name: "Ada", picture: "https://acme.test/1.png" }
       const callback = openCallback(browser, app.provider.authorize(authorizationURL, user))
       await held.started
 

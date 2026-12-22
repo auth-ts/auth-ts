@@ -102,13 +102,13 @@ describe("connecting", () => {
     expect(await app.database.countOperations("oauth_account_connection")).toBe(0)
   })
 
-  test("fills in the user's name and image", async () => {
+  test("fills in the user's name and picture", async () => {
     const { app, browser, userId } = await createSignedInApp()
     expect(await connectOAuthAccount(app, browser, { name: "Ada" })).toBe("ok")
-    expect(await app.auth.getUser(userId)).toMatchObject({ name: "Ada", image: null })
-    const image = "https://acme.test/1.png"
-    expect(await connectOAuthAccount(app, browser, { name: "Grace", image })).toBe("ok")
-    expect(await app.auth.getUser(userId)).toMatchObject({ name: "Ada", image })
+    expect(await app.auth.getUser(userId)).toMatchObject({ name: "Ada", picture: null })
+    const picture = "https://acme.test/1.png"
+    expect(await connectOAuthAccount(app, browser, { name: "Grace", picture })).toBe("ok")
+    expect(await app.auth.getUser(userId)).toMatchObject({ name: "Ada", picture })
   })
 
   test("refuses an account of another user", async () => {
@@ -211,7 +211,7 @@ async function expectNoRefreshLock(app: TestApp): Promise<void> {
 }
 
 describe("cancelling while the provider answers", () => {
-  const profile = { name: "Ada", image: "https://acme.test/1.png" }
+  const profile = { name: "Ada", picture: "https://acme.test/1.png" }
 
   test.each([false, true])("a connection, already connected: %s", async (connected) => {
     const { app, browser, userId } = await createSignedInApp()
@@ -234,7 +234,7 @@ describe("cancelling while the provider answers", () => {
     held.finish()
     expect(await callback).toBe("conflict")
     expect(await app.auth.getUserOAuthAccounts(userId)).toEqual(oauthAccounts)
-    expect(await app.auth.getUser(userId)).toMatchObject({ name: null, image: null })
+    expect(await app.auth.getUser(userId)).toMatchObject({ name: null, picture: null })
   })
 
   test.each([false, true])("a sign-in, already connected: %s", async (connected) => {
@@ -263,7 +263,7 @@ describe("cancelling while the provider answers", () => {
     expect(await app.auth.getUserOAuthAccounts(userId)).toEqual(oauthAccounts)
     expect(await getTokens()).toEqual(storedTokens)
     expect(await app.database.count("session")).toBe(1)
-    expect(await app.auth.getUser(userId)).toMatchObject({ name: null, image: null })
+    expect(await app.auth.getUser(userId)).toMatchObject({ name: null, picture: null })
   })
 })
 
@@ -712,7 +712,7 @@ describe("getOAuthUser", () => {
       label: "old-name"
     })
 
-    expect(await app.auth.getUser(userId)).toMatchObject({ name: "Ada", image: null })
+    expect(await app.auth.getUser(userId)).toMatchObject({ name: "Ada", picture: null })
 
     // The fake provider gives the default user after a refresh.
     advanceTime(hour)

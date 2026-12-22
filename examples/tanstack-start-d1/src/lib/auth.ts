@@ -113,7 +113,7 @@ export const auth = createAuth({
             user.email_verified === true &&
             (user.email?.endsWith("@gmail.com") === true || Boolean(user.hd)),
           name: user.name,
-          image: user.picture
+          picture: user.picture
         }
       }
     },
@@ -167,7 +167,7 @@ export const auth = createAuth({
           emailAddress: primaryEmail?.email ?? null,
           emailAddressVerified: primaryEmail?.verified === true,
           name: user.name,
-          image: user.avatar_url
+          picture: user.avatar_url
         }
       }
     }

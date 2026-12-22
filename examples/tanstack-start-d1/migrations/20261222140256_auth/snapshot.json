@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "a09c76c8-9d07-42f7-885c-75bc9b856711",
+  "id": "f5f71c34-d890-4ff4-8527-adde90aa14a7",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -478,7 +478,7 @@
     },
     {
       "table": "users",
-      "name": "image",
+      "name": "picture",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -529,6 +529,16 @@
     {
       "table": "users",
       "name": "createdAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "users",
+      "name": "updatedAt",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
@@ -793,6 +803,20 @@
       "entityType": "indexes"
     },
     {
+      "table": "passkeys",
+      "name": "passkeysWebauthnCredentialIdIndex",
+      "columns": [
+        {
+          "value": "webauthnCredentialId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
       "table": "recoveryCodes",
       "name": "recoveryCodesUserIdIndex",
       "columns": [
@@ -802,6 +826,20 @@
         }
       ],
       "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "recoveryCodes",
+      "name": "recoveryCodesCodeHashIndex",
+      "columns": [
+        {
+          "value": "codeHash",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
       "where": null,
       "origin": "manual",
       "entityType": "indexes"
@@ -830,6 +868,62 @@
         }
       ],
       "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "totpCredentials",
+      "name": "totpCredentialsUserIdIndex",
+      "columns": [
+        {
+          "value": "userId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "users",
+      "name": "usersEmailAddressIndex",
+      "columns": [
+        {
+          "value": "emailAddress",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "users",
+      "name": "usersPhoneNumberIndex",
+      "columns": [
+        {
+          "value": "phoneNumber",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "users",
+      "name": "usersUsernameIndex",
+      "columns": [
+        {
+          "value": "username",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
       "where": null,
       "origin": "manual",
       "entityType": "indexes"
@@ -1008,48 +1102,6 @@
       "columns": ["id"],
       "nameExplicit": false,
       "entityType": "pks"
-    },
-    {
-      "table": "passkeys",
-      "name": "passkeys_webauthnCredentialId_unique",
-      "columns": ["webauthnCredentialId"],
-      "nameExplicit": false,
-      "entityType": "uniques"
-    },
-    {
-      "table": "recoveryCodes",
-      "name": "recoveryCodes_codeHash_unique",
-      "columns": ["codeHash"],
-      "nameExplicit": false,
-      "entityType": "uniques"
-    },
-    {
-      "table": "totpCredentials",
-      "name": "totpCredentials_userId_unique",
-      "columns": ["userId"],
-      "nameExplicit": false,
-      "entityType": "uniques"
-    },
-    {
-      "table": "users",
-      "name": "users_emailAddress_unique",
-      "columns": ["emailAddress"],
-      "nameExplicit": false,
-      "entityType": "uniques"
-    },
-    {
-      "table": "users",
-      "name": "users_phoneNumber_unique",
-      "columns": ["phoneNumber"],
-      "nameExplicit": false,
-      "entityType": "uniques"
-    },
-    {
-      "table": "users",
-      "name": "users_username_unique",
-      "columns": ["username"],
-      "nameExplicit": false,
-      "entityType": "uniques"
     }
   ],
   "renames": []

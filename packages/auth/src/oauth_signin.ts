@@ -7,7 +7,7 @@ import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateOAuthSecret } from "./oauth"
 import type { OAuthUser } from "./oauth"
 import {
-  createUserNameAndImageStatement,
+  createUserNameAndPictureStatement,
   insertOAuthAccountStatement,
   updateOAuthAccountStatement
 } from "./oauth_account"
@@ -212,7 +212,7 @@ export async function completeOAuthSignin(
         oauthAccountId
       ]
     },
-    createUserNameAndImageStatement(oauthAccountId, oauthUser)
+    createUserNameAndPictureStatement(oauthAccountId, oauthUser)
   ]
 
   // Changes nothing if the sign-in was cancelled.
@@ -256,7 +256,7 @@ export async function completeOAuthSigninWithAccountConnection(
           userId
         ]
       },
-      createUserNameAndImageStatement(oauthAccountId, oauthUser)
+      createUserNameAndPictureStatement(oauthAccountId, oauthUser)
     ]
   )
 
@@ -282,12 +282,13 @@ export async function completeOAuthSigninWithSignup(
     [
       {
         statement:
-          "INSERT INTO user (id, email_address, name, image, created_at) SELECT ?, ?, ?, ?, ? FROM verification WHERE id = ? AND action = 'oauth_signin'",
+          "INSERT INTO user (id, email_address, name, picture, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ? FROM verification WHERE id = ? AND action = 'oauth_signin'",
         params: [
           userId,
           emailAddress,
           oauthUser.name || null,
-          oauthUser.image || null,
+          oauthUser.picture || null,
+          toUnixSeconds(now),
           toUnixSeconds(now),
           oauthSigninSession.id
         ]

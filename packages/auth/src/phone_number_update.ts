@@ -291,11 +291,14 @@ AND ${phoneNumberVerificationCodeCondition}`
 
   return [
     {
-      statement: `UPDATE user SET phone_number = verification.identifier FROM verification
+      // Another session can have saved the same one first.
+      statement: `UPDATE user SET phone_number = verification.identifier,
+updated_at = CASE WHEN user.phone_number = verification.identifier THEN user.updated_at ELSE ? END
+FROM verification
 WHERE user.id = verification.user_id
 AND ${completable}
 RETURNING user.id`,
-      params
+      params: [toUnixSeconds(new Date()), ...params]
     },
     // Codes sent to the old phone number stop working, and so does what they were used for.
     createVerificationDeletionStatement(
@@ -355,12 +358,12 @@ export async function completePhoneNumberRemoval(
       params: [userId]
     },
     {
-      statement: `UPDATE user SET phone_number = NULL WHERE id = ? AND phone_number IS NOT NULL
+      statement: `UPDATE user SET phone_number = NULL, updated_at = ? WHERE id = ? AND phone_number IS NOT NULL
 ${server.twoFactor ? "AND (two_factor_method IS NULL OR two_factor_method <> 'phone_code')" : ""}
 AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'phone_number_update' AND identity_verified = 1 AND identifier IS NULL)
 AND ${condition}
 RETURNING id`,
-      params: [userId, phoneNumberUpdateSessionId, ...params]
+      params: [toUnixSeconds(new Date()), userId, phoneNumberUpdateSessionId, ...params]
     },
     createVerificationDeletionStatement(
       "verification.id = ? AND verification.action = 'phone_number_update' AND verification.identity_verified = 1 AND verification.identifier IS NULL",

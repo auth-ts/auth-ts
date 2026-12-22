@@ -167,7 +167,7 @@ function createRowInserts({ devices, signins, operations }: Distribution): strin
   const createRows = (count: number, createRow: (index: number) => string) =>
     Array.from({ length: count }, (_, index) => createRow(index))
 
-  const users = createRows(100, (index) => `('user${index}', 0)`)
+  const users = createRows(100, (index) => `('user${index}', 0, 0)`)
 
   const sessions = createRows(
     100,
@@ -188,7 +188,7 @@ function createRowInserts({ devices, signins, operations }: Distribution): strin
   ]
 
   return [
-    `INSERT INTO user (id, created_at) VALUES ${users.join(", ")}`,
+    `INSERT INTO user (id, created_at, updated_at) VALUES ${users.join(", ")}`,
     `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at) VALUES ${sessions.join(", ")}`,
     `INSERT INTO verification (id, action, user_id, session_id, created_at, expires_at) VALUES ${verifications.join(", ")}`
   ]

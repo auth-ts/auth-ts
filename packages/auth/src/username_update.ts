@@ -199,10 +199,20 @@ export async function completeUsernameUpdate(
   try {
     results = await server.database.transaction([
       {
-        statement: `UPDATE user SET username = ?, display_username = ? WHERE id = ?
+        statement: `UPDATE user SET username = ?, display_username = ?,
+updated_at = CASE WHEN username = ? AND display_username = ? THEN updated_at ELSE ? END
+WHERE id = ?
 AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'username_update' AND identity_verified = 1)
 RETURNING id`,
-        params: [newUsername.toLowerCase(), newUsername, userId, usernameUpdateSessionId]
+        params: [
+          newUsername.toLowerCase(),
+          newUsername,
+          newUsername.toLowerCase(),
+          newUsername,
+          toUnixSeconds(new Date()),
+          userId,
+          usernameUpdateSessionId
+        ]
       },
       createVerificationDeletionStatement(
         "verification.id = ? AND verification.action = 'username_update' AND verification.identity_verified = 1",
@@ -236,11 +246,11 @@ export async function completeUsernameRemoval(
       params: [userId]
     },
     {
-      statement: `UPDATE user SET username = NULL, display_username = NULL WHERE id = ? AND username IS NOT NULL
+      statement: `UPDATE user SET username = NULL, display_username = NULL, updated_at = ? WHERE id = ? AND username IS NOT NULL
 AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'username_update' AND identity_verified = 1)
 AND ${condition}
 RETURNING id`,
-      params: [userId, usernameUpdateSessionId, ...params]
+      params: [toUnixSeconds(new Date()), userId, usernameUpdateSessionId, ...params]
     },
     createVerificationDeletionStatement(
       "verification.id = ? AND verification.action = 'username_update' AND verification.identity_verified = 1",

@@ -128,28 +128,28 @@ describe("signing in", () => {
     expect(oauthAccount!.label).toBe("hubot")
   })
 
-  test("fills in the user's name and image, but never replaces them", async () => {
+  test("fills in the user's name and picture, but never replaces them", async () => {
     const app = await createApp()
     const browser = app.openBrowser()
     const signIn = (user: Partial<OAuthUser>) => signInWithOAuth(app, browser, user)
-    expect(await signIn({ name: "", image: "" })).toBe("ok")
-    expect(await signIn({ name: "Ada", image: "" })).toBe("ok")
+    expect(await signIn({ name: "", picture: "" })).toBe("ok")
+    expect(await signIn({ name: "Ada", picture: "" })).toBe("ok")
     const userId = await getUserId(app, browser)
-    expect(await app.auth.getUser(userId)).toMatchObject({ name: "Ada", image: null })
-    expect(await signIn({ name: "Grace", image: "https://acme.test/1.png" })).toBe("ok")
-    expect(await signIn({ name: null, image: "https://acme.test/2.png" })).toBe("ok")
+    expect(await app.auth.getUser(userId)).toMatchObject({ name: "Ada", picture: null })
+    expect(await signIn({ name: "Grace", picture: "https://acme.test/1.png" })).toBe("ok")
+    expect(await signIn({ name: null, picture: "https://acme.test/2.png" })).toBe("ok")
     expect(await signIn({})).toBe("ok")
 
     expect(await app.auth.getUser(userId)).toMatchObject({
       name: "Ada",
-      image: "https://acme.test/1.png"
+      picture: "https://acme.test/1.png"
     })
   })
 
-  test("fills in the name and image of an account it connects to", async () => {
+  test("fills in the name and picture of an account it connects to", async () => {
     const app = await createApp()
     const userId = await signUp(app, app.openBrowser())
-    const user = { name: "Ada", image: "https://acme.test/1.png" }
+    const user = { name: "Ada", picture: "https://acme.test/1.png" }
     expect(await signInWithOAuth(app, app.openBrowser(), user)).toBe("ok")
     expect(await app.auth.getUser(userId)).toMatchObject(user)
   })
@@ -415,7 +415,7 @@ describe("provider errors", () => {
     { emailAddress: undefined },
     { emailAddressVerified: "true" },
     { name: 1 },
-    { image: {} }
+    { picture: {} }
   ])("a getUser that returns %j", async (user) => {
     const app = await createApp()
     expect(await signInWithOAuth(app, app.openBrowser(), user as {})).toBe("unexpected_error")

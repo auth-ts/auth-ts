@@ -75,8 +75,8 @@ const flows = [
 
 // Nobody else has two-step verification or only allows passkeys.
 async function createOtherUsers(app: TestApp, count: number) {
-  const values = Array.from({ length: count }, (_, index) => `('other${index}', 0)`).join(", ")
-  await app.database.query(`INSERT INTO user (id, created_at) VALUES ${values}`)
+  const values = Array.from({ length: count }, (_, index) => `('other${index}', 0, 0)`).join(", ")
+  await app.database.query(`INSERT INTO user (id, created_at, updated_at) VALUES ${values}`)
 }
 
 function toLiteral(param: unknown): string {

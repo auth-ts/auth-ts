@@ -142,7 +142,10 @@ describe.each(Object.entries(configurations))("%s", (_, configuration) => {
 
       for (const [table, column, needed] of [
         ["user", "name", true],
-        ["user", "image", true],
+        ["user", "picture", true],
+        ["user", "image", false],
+        ["user", "created_at", true],
+        ["user", "updated_at", true],
         ["user", "email_address", columns.email_address],
         ["session", "ip_address", true],
         ["session", "user_agent", true],
@@ -158,18 +161,19 @@ describe.each(Object.entries(configurations))("%s", (_, configuration) => {
       const emailAddress = renameColumn("email_address", options)
 
       if (columns.email_address) {
-        expect(getSQLTable("user")).toContain(`${emailAddress} TEXT UNIQUE`)
-        expect(getDrizzleTable("user")).toContain(`text("${emailAddress}").unique()`)
+        expect(sql).toContain(
+          `CREATE UNIQUE INDEX ${renameColumn(`${renameTable("user", { ...options, camelCase: false })}_email_address_index`, options)} ON ${renameTable("user", options)}(${emailAddress});`
+        )
       }
     })
   })
 })
 
-test("everything takes 71 columns", () => {
+test("everything takes 72 columns", () => {
   const sql = generateSQL(createSchemaOptions(configurations.everything!, "sqlite"))
   const tables = [...sql.matchAll(/CREATE TABLE "?\w+"? \(\n([^;]*?)\n\)/g)]
   expect(tables).toHaveLength(8)
-  expect(tables.flatMap(([, body]) => body!.split("\n"))).toHaveLength(71)
+  expect(tables.flatMap(([, body]) => body!.split("\n"))).toHaveLength(72)
 })
 
 const databases = [

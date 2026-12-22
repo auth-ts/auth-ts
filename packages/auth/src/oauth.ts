@@ -8,7 +8,7 @@ export interface OAuthUser {
   emailAddress: string | null
   emailAddressVerified: boolean
   name?: string | null
-  image?: string | null
+  picture?: string | null
 }
 
 export interface OAuthProvider {
@@ -196,7 +196,7 @@ export async function getProviderUser(
     emailAddress,
     emailAddressVerified,
     name = null,
-    image = null
+    picture = null
   }: { [K in keyof OAuthUser]: unknown } = user
 
   if (typeof id !== "string" || id === "") {
@@ -219,8 +219,8 @@ export async function getProviderUser(
     throw new Error("getUser must return a name as a string or null")
   }
 
-  if (typeof image !== "string" && image !== null) {
-    throw new Error("getUser must return an image as a string or null")
+  if (typeof picture !== "string" && picture !== null) {
+    throw new Error("getUser must return a picture as a string or null")
   }
 
   return user

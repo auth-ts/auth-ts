@@ -29,7 +29,7 @@ export interface DeviceAuthSession {
   phoneNumber: string | null
   displayUsername: string | null
   name: string | null
-  image: string | null
+  picture: string | null
   current: boolean
 }
 
@@ -87,7 +87,7 @@ async function validateDeviceAuthSessionTokens(
   const rows = await server.database.query(
     `SELECT session.id, session.user_id, session.secret_hash, ${
       server.emailAddressColumn ? "user.email_address" : "NULL AS email_address"
-    }, user.name, user.image, ${
+    }, user.name, user.picture, ${
       server.phoneNumber ? "user.phone_number" : "NULL AS phone_number"
     }, ${server.username ? "user.display_username" : "NULL AS display_username"}
 FROM session
@@ -112,7 +112,7 @@ ORDER BY session.created_at DESC, session.id`,
         phoneNumber: row.stringNullable(6),
         displayUsername: row.stringNullable(7),
         name: row.stringNullable(4),
-        image: row.stringNullable(5),
+        picture: row.stringNullable(5),
         current: id === activeAuthSessionId
       })
     }

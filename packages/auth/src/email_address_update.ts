@@ -285,11 +285,14 @@ AND verification.code_hash = ?`
 
   return [
     {
-      statement: `UPDATE user SET email_address = verification.identifier FROM verification
+      // Another session can have saved the same one first.
+      statement: `UPDATE user SET email_address = verification.identifier,
+updated_at = CASE WHEN user.email_address = verification.identifier THEN user.updated_at ELSE ? END
+FROM verification
 WHERE user.id = verification.user_id
 AND ${completable}
 RETURNING user.id`,
-      params
+      params: [toUnixSeconds(new Date()), ...params]
     },
     // Codes sent to the old email address stop working, and so does what they were used for.
     createVerificationDeletionStatement(
@@ -363,12 +366,12 @@ export async function completeEmailAddressRemoval(
       params: [userId]
     },
     {
-      statement: `UPDATE user SET email_address = NULL WHERE id = ? AND email_address IS NOT NULL
+      statement: `UPDATE user SET email_address = NULL, updated_at = ? WHERE id = ? AND email_address IS NOT NULL
 ${server.twoFactor ? "AND (two_factor_method IS NULL OR two_factor_method <> 'email_code')" : ""}
 AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'email_address_update' AND identity_verified = 1 AND identifier IS NULL)
 AND ${condition}
 RETURNING id`,
-      params: [userId, emailAddressUpdateSessionId, ...params]
+      params: [toUnixSeconds(new Date()), userId, emailAddressUpdateSessionId, ...params]
     },
     createVerificationDeletionStatement(
       "verification.id = ? AND verification.action = 'email_address_update' AND verification.identity_verified = 1 AND verification.identifier IS NULL",

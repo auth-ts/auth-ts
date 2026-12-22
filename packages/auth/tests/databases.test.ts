@@ -202,7 +202,7 @@ describe.each(cases)(
       expect(await app.auth.getUser(oauthUserId)).toMatchObject({
         emailAddress: null,
         name: "false",
-        image: null
+        picture: null
       })
 
       const [onlyOAuthAccount] = await app.auth.getUserOAuthAccounts(oauthUserId)
