@@ -1543,6 +1543,10 @@ export async function verifyPhoneNumberUpdateUserPasswordAction(
   try {
     await setPhoneNumberUpdateAsUserIdentityVerified(server, phoneNumberUpdateSession.id)
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,

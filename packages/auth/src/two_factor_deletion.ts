@@ -15,7 +15,7 @@ import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken 
 import { createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
-  createTwoFactorChangeDeletionStatement,
+  createTwoFactorChangeDeletionStatements,
   createTwoFactorRecoveryCodesDeletionStatements
 } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
@@ -229,10 +229,12 @@ AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'two_factor_del
       lastMethodCondition,
       lastMethodParams
     ),
-    createTwoFactorChangeDeletionStatement(userId, `verification.id <> ? AND ${condition}`, [
+    ...createTwoFactorChangeDeletionStatements(
+      userId,
       twoFactorDeletionSessionId,
-      ...params
-    ]),
+      condition,
+      params
+    ),
     {
       statement: `DELETE FROM two_factor WHERE user_id = ? AND method = ? AND ${condition} RETURNING id`,
       params: [userId, twoFactorMethod, ...params]

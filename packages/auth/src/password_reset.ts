@@ -23,6 +23,7 @@ import {
   createActionCondition,
   createPasswordResetTwoFactorInsertStatement,
   createTwoFactorVerifiedCondition,
+  createUserActionsDeletionStatement,
   createVerificationDeletionStatement,
   createVerificationExpiration,
   deleteVerification,
@@ -446,6 +447,12 @@ ${createVerificationUserNotPasskeyOnlyCondition(server)}`,
       ...createTwoFactorVerificationSessionsDeletionStatements(
         server,
         userId,
+        "EXISTS (SELECT 1 FROM session WHERE id = ?)",
+        [authSession.id]
+      ),
+      createUserActionsDeletionStatement(
+        userId,
+        null,
         "EXISTS (SELECT 1 FROM session WHERE id = ?)",
         [authSession.id]
       ),

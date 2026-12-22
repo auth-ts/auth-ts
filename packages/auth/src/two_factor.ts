@@ -18,6 +18,7 @@ import type { TwoFactorMethod } from "./two_factor_options"
 import {
   createActionCondition,
   createUserActionCondition,
+  createUserActionsDeletionStatement,
   createVerificationDeletionStatement,
   passwordResetActions
 } from "./verification"
@@ -253,31 +254,43 @@ export function createTwoFactorVerificationSessionsDeletionStatements(
 
 // Runs when the enrolled methods change. Everything here was allowed or checked with the methods
 // before that. Another pending change could otherwise add a method without a second step, or remove
-// one that became the last without saying so. Recovery codes replace the second step, so making them
-// takes the methods of now. A password reset whose code was used can't ask for a second
-// step again, so it has to start over.
-export function createTwoFactorChangeDeletionStatement(
+// one that became the last without saying so. A password reset whose code was used can't ask for a
+// second step again, so it has to start over.
+export function createTwoFactorChangeDeletionStatements(
   userId: string,
+  // Stays when a later statement still has to read it.
+  currentId: string | null,
   condition: string,
   conditionParams: unknown[]
-): DatabaseStatement {
-  return createVerificationDeletionStatement(
-    `verification.user_id = ? AND (verification.action IN ('two_factor_verification', 'two_factor_registration', 'two_factor_deletion', 'recovery_code_generation', 'remembered_device')
+): DatabaseStatement[] {
+  return [
+    createVerificationDeletionStatement(
+      `verification.user_id = ? AND (verification.action IN ('two_factor_verification', 'remembered_device')
 OR (${createActionCondition(passwordResetActions)} AND verification.identity_verified = 1)) AND ${condition}`,
-    [userId, ...conditionParams]
-  )
+      [userId, ...conditionParams]
+    ),
+    createUserActionsDeletionStatement(userId, currentId, condition, conditionParams)
+  ]
 }
 
 // Runs before the password is removed, while the condition shows whether that will happen. Afterwards
 // it can't be told from an earlier removal, and this would end what was started since.
-export function createTwoFactorCleanupStatements(
+export function createPasswordRemovalCleanupStatements(
   server: Server,
   userId: string,
+  passwordUpdateSessionId: string,
   condition: string,
   conditionParams: unknown[]
 ): DatabaseStatement[] {
   if (!server.twoFactor) {
-    return []
+    return [
+      createUserActionsDeletionStatement(
+        userId,
+        passwordUpdateSessionId,
+        condition,
+        conditionParams
+      )
+    ]
   }
 
   return [
@@ -286,7 +299,12 @@ export function createTwoFactorCleanupStatements(
       params: [userId, ...conditionParams]
     },
     ...createTwoFactorRecoveryCodesDeletionStatements(server, userId, condition, conditionParams),
-    createTwoFactorChangeDeletionStatement(userId, condition, conditionParams)
+    ...createTwoFactorChangeDeletionStatements(
+      userId,
+      passwordUpdateSessionId,
+      condition,
+      conditionParams
+    )
   ]
 }
 

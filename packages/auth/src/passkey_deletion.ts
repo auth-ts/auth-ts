@@ -13,6 +13,7 @@ import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken 
 import { createOtherSigninMethodCondition, createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
+  createUserActionsDeletionStatement,
   createUserVerificationInsertStatement,
   createVerificationDeletionStatement,
   deleteUserVerification,
@@ -185,6 +186,13 @@ export async function completePasskeyDeletion(
 
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
+    // Before the row is deleted, while this still shows whether it will be.
+    createUserActionsDeletionStatement(
+      userId,
+      passkeyDeletionSessionId,
+      `EXISTS (SELECT 1 FROM passkey WHERE id = (SELECT target_id FROM verification WHERE id = ? AND action = 'passkey_deletion')) AND ${condition}`,
+      [passkeyDeletionSessionId, ...params]
+    ),
     {
       statement: `DELETE FROM passkey WHERE id = (SELECT target_id FROM verification WHERE id = ? AND action = 'passkey_deletion') AND ${condition} RETURNING name`,
       params: [passkeyDeletionSessionId, ...params]
@@ -194,17 +202,16 @@ export async function completePasskeyDeletion(
         "SELECT id FROM passkey WHERE id = (SELECT target_id FROM verification WHERE id = ? AND action = 'passkey_deletion')",
       params: [passkeyDeletionSessionId]
     },
-    // Another session may have started to delete it too.
     createVerificationDeletionStatement(
-      "verification.action = 'passkey_deletion' AND (verification.id = ? OR (verification.target_id = ? AND NOT EXISTS (SELECT 1 FROM passkey WHERE id = ?)))",
-      [passkeyDeletionSessionId, passkeyId, passkeyId]
+      "verification.id = ? AND verification.action = 'passkey_deletion'",
+      [passkeyDeletionSessionId]
     )
   ])
 
-  const [row] = results[1] ?? []
+  const [row] = results[2] ?? []
 
   if (row === undefined) {
-    if (results[2] !== undefined && results[2].count() > 0) {
+    if (results[3] !== undefined && results[3].count() > 0) {
       throw new LastSigninMethodError()
     }
 

@@ -32,6 +32,8 @@ Allowing only passkeys needs [`allowPasskeyOnly`](/docs/account/passkey-only). R
 
 Three changes need no check: choosing a first username, [renaming a passkey](/docs/account/rename-passkey) and signing out. Changing or removing a password always takes the current one.
 
+A change ends after an hour, or when something the user can verify with changes. Changing, resetting or removing a password ends all their other unfinished changes on every device, even if they verified already. So does changing or removing an email address or phone number, deleting a passkey, disconnecting an account, setting up or removing a two-step method, and generating recovery codes while two-step verification is on. The next action then returns an invalid session or `conflict`, and they start again. Adding something new ends nothing, apart from a two-step method.
+
 A passkey signs the `passkeyVerificationChallenge` of the identity check. It's null if passkeys were off when the check started. Then hide that option, or have the user start again.
 
 Turning passkey-only sign-in on or off takes a passkey. If the account [only allows passkeys](/docs/account/passkey-only), so does everything else here, and the other methods return `passkey_required`.

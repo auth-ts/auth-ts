@@ -96,6 +96,26 @@ export function createUserActionCondition(verifyingAction: VerifyingAction): str
   return createActionCondition(userActions[verifyingAction])
 }
 
+export const anyUserActionCondition: string = createActionCondition(
+  Object.values(userActions).flat()
+)
+
+// Runs when something the user can verify their identity with changes or is removed. Whoever had the
+// old one could have used it for these. Unverified ones end too, because a check of the old one can
+// finish at the same moment.
+export function createUserActionsDeletionStatement(
+  userId: string,
+  // Stays when a later statement still has to read it.
+  currentId: string | null,
+  condition: string,
+  conditionParams: unknown[]
+): DatabaseStatement {
+  return createVerificationDeletionStatement(
+    `verification.user_id = ? ${currentId === null ? "" : "AND verification.id <> ?"} AND ${anyUserActionCondition} AND ${condition}`,
+    [userId, ...(currentId === null ? [] : [currentId]), ...conditionParams]
+  )
+}
+
 // What a session started, and what was started to end it. Takes the parameters of the query twice.
 export function createAuthSessionVerificationsCondition(authSessionIds: string): string {
   return `verification.session_id IN (${authSessionIds}) OR (verification.action = 'auth_session_deletion' AND verification.target_id IN (${authSessionIds}))`

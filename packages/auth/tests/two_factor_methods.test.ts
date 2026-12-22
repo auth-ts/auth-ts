@@ -389,7 +389,7 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
 
     // It can't work later either, when the method is back.
     expect(await app.database.countOperations("two_factor_deletion")).toBe(0)
-    await expectOk(visitor.run("set_password_reset_new_password", { newPassword }))
+    await app.auth.validateRequestPasswordResetToken(visitor.openPage())
     await verifyTwoFactorRegistration(app, otherBrowser, "email_code")
     expect(await getTwoFactorMethods(app, userId)).toEqual(["email_code"])
   })

@@ -19,7 +19,7 @@ import { createFirstRecoveryCodes } from "./recovery_code"
 import { generateTOTPKey } from "./totp"
 import { decryptTOTPKey, encryptTOTPKey } from "./totp_key_encryption"
 import {
-  createTwoFactorChangeDeletionStatement,
+  createTwoFactorChangeDeletionStatements,
   createTwoFactorInsertStatements
 } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
@@ -362,7 +362,7 @@ AND EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NOT NULL${conta
       statement: `UPDATE user SET two_factor_enabled = 1, ${updatedAt.assignment} WHERE id = ? AND two_factor_enabled = 0 AND ${condition}`,
       params: [...updatedAt.params, userId, ...conditionParams]
     },
-    createTwoFactorChangeDeletionStatement(userId, condition, conditionParams)
+    ...createTwoFactorChangeDeletionStatements(userId, null, condition, conditionParams)
   ])
 
   const insertedRows = results[2]

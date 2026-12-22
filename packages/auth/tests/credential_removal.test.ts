@@ -282,7 +282,8 @@ describe.each([
       remove(browsers[1]!, "phone_number")
     ])
 
-    expect(results.sort()).toEqual(["last_signin_method", "ok"])
+    // The first one also ends the other removal.
+    expect(results.sort()).toEqual(["conflict", "ok"])
     const user = await app.auth.getUser(userId)
     expect([user.emailAddress, user.phoneNumber].filter((value) => value !== null)).toHaveLength(1)
     await app.database.close()
@@ -335,9 +336,10 @@ test("a first password can't replace one that was set in the meantime", async ()
 
   await expectOk(resetBrowser.run("set_password_reset_new_password", { newPassword: password }))
 
-  // It can't be removed without the current password either.
-  expect(await remove(browser, "password")).toBe("conflict")
-  expect(await browser.run("set_password_update_new_password", { newPassword })).toBe("conflict")
+  expect(await browser.run("set_password_update_new_password", { newPassword })).toBe(
+    "invalid_password_update_session_token"
+  )
+
   await expectOk(app.openBrowser().run("sign_in", { emailAddress, password }))
 })
 

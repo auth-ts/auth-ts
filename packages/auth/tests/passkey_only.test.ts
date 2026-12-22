@@ -610,7 +610,9 @@ describe.each(
       ...transaction.mock.calls.flatMap(([statements]) =>
         statements.map(({ statement }) => statement)
       )
-    ].map((statement) => statement.replace("0 AS passkey_only", ""))
+    ]
+      // Names of actions are only values.
+      .map((statement) => statement.replace("0 AS passkey_only", "").replace(/'[^']*'/g, "''"))
 
     expect(statements.filter((statement) => /passkey_only|recovery/.test(statement))).toEqual([])
     await app.database.close()

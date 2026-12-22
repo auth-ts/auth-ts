@@ -14,6 +14,7 @@ import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken 
 import { createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
+  createUserActionsDeletionStatement,
   createUserVerificationInsertStatement,
   createVerificationDeletionStatement,
   deleteUserVerification,
@@ -212,6 +213,17 @@ export async function completeRecoveryCodeGeneration(
     createSigninMethodLockStatement(userId),
     { statement: `SELECT id FROM user WHERE id = ? AND ${condition}`, params: [userId, ...params] },
     ...statements,
+    // With two-step verification, the old codes could verify the user for other changes.
+    ...(server.twoFactor
+      ? [
+          createUserActionsDeletionStatement(
+            userId,
+            recoveryCodeGenerationSessionId,
+            `EXISTS (SELECT 1 FROM user WHERE id = ? AND two_factor_enabled = 1) AND ${condition}`,
+            [userId, ...params]
+          )
+        ]
+      : []),
     ...(server.passkeyOnlyTables
       ? [
           {

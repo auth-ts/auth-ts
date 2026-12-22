@@ -388,7 +388,7 @@ describe("an account with an email address and a phone number", () => {
     ).toBe("email_address_not_set")
   })
 
-  test("changing one only ends the codes sent to it", async () => {
+  test("changing one keeps the sign-in codes sent to the other", async () => {
     const app = await createTestApp({ phoneNumber: true })
     const browser = app.openBrowser()
     await signUp(app, browser)
@@ -406,7 +406,6 @@ describe("an account with an email address and a phone number", () => {
     await expectOk(identityBrowser.run("sign_in", { phoneNumber, password }))
     await expectOk(identityBrowser.run("start_account_deletion"))
     await expectOk(identityBrowser.run("issue_identity_verification_phone_code"))
-    await expectOk(identityBrowser.run("issue_identity_verification_email_code"))
 
     await addPhoneNumber(app, browser, newPhoneNumber)
 
@@ -424,13 +423,7 @@ describe("an account with an email address and a phone number", () => {
       await identityBrowser.run("verify_identity_verification_phone_code", {
         phoneCode: app.lastCode("sendIdentityVerificationPhoneCode")
       })
-    ).toBe("phone_code_not_issued")
-
-    await expectOk(
-      identityBrowser.run("verify_identity_verification_email_code", {
-        emailCode: app.lastCode("sendIdentityVerificationEmailCode")
-      })
-    )
+    ).toBe("invalid_identity_verification_session_token")
 
     await expectOk(
       emailBrowser.run("verify_password_reset_email_code", {
