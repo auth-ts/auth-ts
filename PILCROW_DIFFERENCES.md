@@ -302,7 +302,7 @@ Ours:
 - **30 days, never extended.** There's no option for it.
 - **A recovery code never remembers a device,** and neither does resetting a password.
 - **It's stored in [`verification`](#one-table-for-temporary-records)** with the action `remembered_device`. `target_id` is the session from the last time it was used, so signing that session out from another device also forgets this one. `session_id` stays empty, because the device outlives its session.
-- **Each account has its own cookie,** `remembered_device_token_` and the user's ID. A browser keeps the newest five.
+- **Each account has its own cookie,** `remembered_device_token_` and the user's ID. A browser keeps five. One more replaces another, usually the oldest, and deletes its record too.
 - **`sign_out` keeps it** unless `forgetDevice` is true. Signing out all other devices keeps only this one.
 - **Everything that changes how the account is protected forgets every device:** signing out everywhere, a new password or second step, account recovery and allowing only passkeys.
 - **Turning the option off stops it right away,** and `cleanDatabase` then deletes the ones that are left.

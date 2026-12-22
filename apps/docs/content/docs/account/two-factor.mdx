@@ -114,20 +114,20 @@ A remembered device isn't a signed-in session. A session signs someone in. A rem
 - **It lasts 30 days** from the sign-in where they chose it. Signing in again doesn't extend it.
 - **It's only for signing in with a password.** Resetting the password and [confirming it's them](/docs/account/verify) still take the second step.
 - **A recovery code never remembers a device,** and neither does resetting the password.
-- **A browser remembers up to five accounts.** One more forgets the oldest.
+- **A browser remembers up to five accounts.** One more forgets one of the others, usually the oldest.
 
 ### When it's forgotten
 
-| What happens                                                                                                 | Remembered devices                      |
-| ------------------------------------------------------------------------------------------------------------ | --------------------------------------- |
-| They sign out, their session expires, or they switch accounts                                                | Kept                                    |
-| They [sign out and forget this device](/docs/sessions/sign-out#forget-this-device)                           | This one is forgotten, for that account |
-| They [sign out another device](/docs/sessions/sign-out-device)                                               | That one is forgotten                   |
-| They [sign out all other devices](/docs/sessions/sign-out-others)                                            | All but this one are forgotten          |
-| They [sign out everywhere](/docs/sessions/everywhere), or your server calls `deleteUserAuthSessions`         | All are forgotten                       |
-| The password is changed, removed or reset                                                                    | All are forgotten                       |
-| The second step is changed or turned off, or the email address or phone number that gets the code is changed | All are forgotten                       |
-| They recover the account or [allow only passkeys](/docs/account/passkey-only)                                | All are forgotten                       |
+| What happens                                                                                                 | Remembered devices                                                    |
+| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| They sign out, their session expires, or they switch accounts                                                | Kept                                                                  |
+| They [sign out and forget this device](/docs/sessions/sign-out#forget-this-device)                           | This one is forgotten, for that account                               |
+| They [sign out another device](/docs/sessions/sign-out-device)                                               | That one is forgotten, if they last signed in there with the password |
+| They [sign out all other devices](/docs/sessions/sign-out-others)                                            | All but this one are forgotten                                        |
+| They [sign out everywhere](/docs/sessions/everywhere), or your server calls `deleteUserAuthSessions`         | All are forgotten                                                     |
+| The password is changed, removed or reset                                                                    | All are forgotten                                                     |
+| The second step is changed or turned off, or the email address or phone number that gets the code is changed | All are forgotten                                                     |
+| They recover the account or [allow only passkeys](/docs/account/passkey-only)                                | All are forgotten                                                     |
 
 ### Before you turn it on
 
