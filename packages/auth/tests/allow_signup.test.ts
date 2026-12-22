@@ -241,7 +241,7 @@ describe.each([
     ])
   })
 
-  test("a refused sign-up doesn't count towards the limits", async () => {
+  test("starting a sign-up that is refused doesn't count towards the limits", async () => {
     let allowed = false
     const app = await createApp({ allowSignup: () => allowed })
 
@@ -254,6 +254,23 @@ describe.each([
     allowed = true
     await expectOk(app.openBrowser().run("start_signup", { emailAddress }))
     await expectOk(app.openBrowser().run("start_signup", { phoneNumber }))
+  })
+
+  test("setting a password that is refused counts towards its limit", async () => {
+    let allowed = true
+    const app = await createApp({ allowSignup: () => allowed })
+    const browser = app.openBrowser()
+    await verifySignupEmailAddress(app, browser, emailAddress)
+    allowed = false
+
+    for (let index = 0; index < 5; index++) {
+      expect(await browser.run("set_signup_password", { password })).toBe("signup_not_allowed")
+    }
+
+    allowed = true
+    expect(await browser.run("set_signup_password", { password })).toBe("rate_limited")
+    advanceTime(minute)
+    await expectOk(browser.run("set_signup_password", { password }))
   })
 
   describe("when signing up closes halfway", () => {

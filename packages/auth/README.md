@@ -1523,7 +1523,7 @@ Anyone can sign up by default. To close sign-up, set `allowSignup: false`. To ch
 allowSignup: ({ emailAddress }) => emailAddress?.endsWith("@example.com") ?? false
 ```
 
-It gets `emailAddress`, `phoneNumber`, `provider` and `providerUserId`, and the ones that don't apply are `null`. An email address or phone number isn't verified yet when the function first runs. The function runs more than once for each sign-up, so only read data in it.
+It gets `emailAddress`, `phoneNumber`, `provider` and `providerUserId`, and the ones that don't apply are `null`. When someone signs up with an email address or phone number, the function runs before they verify it and again before the account is created. With OAuth, it runs once, only for new accounts, and `emailAddress` is `null` unless the provider has verified it. Only read data in the function, because it can run several times.
 
 Someone who isn't allowed gets the error `signup_not_allowed`. If your function throws, nobody gets an account.
 
