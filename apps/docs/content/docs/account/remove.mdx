@@ -37,11 +37,13 @@ People can't remove their last way to sign in. They get `last_signin_method` whe
 
 If the account [only allows passkeys](/docs/account/passkey-only), only a passkey counts.
 
+An email address or phone number that gets [two-step verification](/docs/account/two-factor) codes can't be removed either. That returns `used_for_two_factor`, and the change ends too.
+
 ## What else changes
 
 - **Email address:** codes already sent to it stop working. Set `sendEmailAddressRemovedNotificationEmail` to tell the old address.
 - **Phone number:** codes already sent to it stop working.
 - **Username:** someone else can take it.
-- **Password:** someone who can get a reset code can still set a new one with "Forgot password". Set `sendPasswordRemovedEmail` to send a notice.
+- **Password:** someone who can get a reset code can still set a new one with "Forgot password". Two-step verification is turned off. Set `sendPasswordRemovedEmail` to send a notice.
 
 Removing one person's password isn't the same as turning passwords off for your app. For that, set [`enabled: false`](/docs/options#turn-a-method-off).

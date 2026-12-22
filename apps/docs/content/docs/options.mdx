@@ -43,6 +43,15 @@ Ordinary passkeys need nothing else. Two more rows matter if you let people [all
 
 Turning passkeys off never lets them in another way. Read [how to stop allowing it](/docs/database#stop-allowing-passkey-only-accounts) before you remove `allowPasskeyOnly`.
 
+[Two-step verification](/docs/account/two-factor) is part of `password`:
+
+| `password.twoFactor`       | Tables                                                                      | People who use it                             |
+| -------------------------- | --------------------------------------------------------------------------- | --------------------------------------------- |
+| Never set                  | None                                                                        | None                                          |
+| Set                        | Generated                                                                   | Need their second step                        |
+| Set, with `enabled: false` | Kept                                                                        | Still need it. Nobody new can set it up.      |
+| Removed later              | See [how to stop using it](/docs/database#stop-using-two-step-verification) | Every action is refused until you follow that |
+
 ## Other options
 
 | Option                               | Default                 | What it does                                                                                                          |

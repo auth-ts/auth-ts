@@ -68,7 +68,25 @@ export const stepLabels: Partial<Record<ActionName, string>> = {
   verify_identity_verification_phone_code: "Confirm code",
   get_webauthn_credential_ids: "List credentials",
   verify_identity_verification_passkey_webauthn_signature: "Verify passkey",
-  issue_identity_verification_oauth_authorization_url: "Confirm with provider"
+  issue_identity_verification_oauth_authorization_url: "Confirm with provider",
+  verify_identity_verification_user_password: "Confirm your password",
+  verify_identity_verification_totp: "Enter the app’s code",
+  verify_identity_verification_recovery_code: "Use a recovery code",
+  start_two_factor_registration: "Start setting it up",
+  issue_two_factor_registration_totp_key: "Show the QR code",
+  verify_two_factor_registration_totp: "Check a code from the app",
+  issue_two_factor_registration_email_code: "Send an email code",
+  verify_two_factor_registration_email_code: "Check the email code",
+  issue_two_factor_registration_phone_code: "Send a text",
+  verify_two_factor_registration_phone_code: "Check the text code",
+  start_two_factor_deletion: "Start turning it off",
+  confirm_two_factor_deletion: "Turn it off",
+  verify_two_factor_verification_totp: "Enter the app’s code",
+  issue_two_factor_verification_email_code: "Send the second code",
+  verify_two_factor_verification_email_code: "Check it and finish",
+  issue_two_factor_verification_phone_code: "Send the second code",
+  verify_two_factor_verification_phone_code: "Check it and finish",
+  verify_two_factor_verification_recovery_code: "Use a recovery code"
 }
 
 export interface Flow {
@@ -181,6 +199,11 @@ const signOutDevices = (title: string, identifier: "authSessionId" | "allOtherDe
 
 const emailCheck = checks["Email code"]
 
+const secondStep: ActionName[] = [
+  "verify_identity_verification_user_password",
+  "verify_identity_verification_totp"
+]
+
 const passkeyOnlyUpdate: ActionName[] = [
   "start_passkey_only_update",
   ...checks.Passkey,
@@ -238,6 +261,67 @@ export const flows = {
     paths: { OAuth: ["start_oauth_signin"] },
     related: ["cancel_oauth_signin"],
     files: ["sign-in/index"]
+  },
+  "sign-in/two-factor": {
+    title: "Second step after a password",
+    paths: {
+      "Authenticator app": ["sign_in", "verify_two_factor_verification_totp"],
+      Email: [
+        "sign_in",
+        "issue_two_factor_verification_email_code",
+        "verify_two_factor_verification_email_code"
+      ],
+      "Text message": [
+        "sign_in",
+        "issue_two_factor_verification_phone_code",
+        "verify_two_factor_verification_phone_code"
+      ],
+      "Recovery code": ["sign_in", "verify_two_factor_verification_recovery_code"],
+      "Password reset": [
+        "start_password_reset",
+        "verify_password_reset_email_code",
+        "verify_two_factor_verification_totp",
+        "set_password_reset_new_password"
+      ]
+    },
+    related: ["cancel_two_factor_verification"],
+    files: ["sign-in/index", "verify-two-factor/index", "verify-two-factor/recovery-code"]
+  },
+  "account/two-factor": {
+    title: "Set up two-step verification",
+    paths: {
+      "Authenticator app": [
+        "start_two_factor_registration",
+        ...emailCheck,
+        "issue_two_factor_registration_totp_key",
+        "verify_two_factor_registration_totp"
+      ],
+      Email: [
+        "start_two_factor_registration",
+        ...emailCheck,
+        "issue_two_factor_registration_email_code",
+        "verify_two_factor_registration_email_code"
+      ],
+      "Text message": [
+        "start_two_factor_registration",
+        ...emailCheck,
+        "issue_two_factor_registration_phone_code",
+        "verify_two_factor_registration_phone_code"
+      ],
+      "Turn it off": ["start_two_factor_deletion", ...secondStep, "confirm_two_factor_deletion"]
+    },
+    related: [
+      "cancel_identity_verification",
+      "cancel_two_factor_registration",
+      "cancel_two_factor_deletion"
+    ],
+    files: [
+      "account",
+      "set-up-two-factor/index",
+      "set-up-two-factor/verify-email-code",
+      "set-up-two-factor/verify-phone-code",
+      "turn-off-two-factor/confirm"
+    ]
   },
   "account/username": {
     title: "Choose or change a username",
@@ -302,7 +386,14 @@ export const flows = {
   },
   "account/verify": {
     title: "Verify identity",
-    paths: checks,
+    paths: {
+      ...checks,
+      "Two-step verification": secondStep,
+      "Recovery code": [
+        "verify_identity_verification_user_password",
+        "verify_identity_verification_recovery_code"
+      ]
+    },
     related: [
       "cancel_identity_verification",
       "revoke_identity_verification_email_code",
@@ -311,7 +402,10 @@ export const flows = {
     files: [
       "verify-identity/index",
       "verify-identity/verify-email-code",
-      "verify-identity/verify-phone-code"
+      "verify-identity/verify-phone-code",
+      "verify-identity/verify-password",
+      "verify-identity/verify-totp",
+      "verify-identity/verify-recovery-code"
     ]
   },
   "account/email": change(

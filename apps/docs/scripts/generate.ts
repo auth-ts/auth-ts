@@ -99,6 +99,12 @@ const hints = new Map(
 const actionLink = (a: string) => "[" + inline(a) + "](" + actionRoot + a + ")"
 const guideEntries: [string, Flow][] = Object.entries(flows)
 
+const twoFactorEnabled = (option: string) =>
+  inline(option) +
+  ", unless " +
+  inline("enabled: false") +
+  " [pauses it](/docs/account/two-factor#pause-it)"
+
 const optionNames: Record<ActionOption, string> = {
   username: "[username](/docs/account/username)",
   emailAddress: "emailAddress",
@@ -109,8 +115,20 @@ const optionNames: Record<ActionOption, string> = {
   signinPhoneCode: inline("signinCode.sendSigninPhoneCode"),
   passwordResetEmailCode: inline("password.sendPasswordResetEmailCodeEmail"),
   passkeyOnly: "[passkey.allowPasskeyOnly](/docs/account/passkey-only)",
-  recoveryCodes: "[passkey.allowPasskeyOnly](/docs/account/passkey-only)",
-  passwordResetPhoneCode: inline("password.sendPasswordResetPhoneCode")
+  recoveryCodes:
+    "[passkey.allowPasskeyOnly](/docs/account/passkey-only) or [password.twoFactor](/docs/account/two-factor)",
+  passwordResetPhoneCode: inline("password.sendPasswordResetPhoneCode"),
+  identityVerification: "[identity checks](/docs/account/verify)",
+  identityVerificationEmailCode: "[identity checks by email](/docs/account/verify)",
+  identityVerificationPhoneCode: "[identity checks by text](/docs/account/verify)",
+  twoFactor: "[password.twoFactor](/docs/account/two-factor)",
+  twoFactorEmailCode: inline("password.twoFactor.sendTwoFactorEmailCode"),
+  twoFactorPhoneCode: inline("password.twoFactor.sendTwoFactorPhoneCode"),
+  twoFactorTOTP: inline("password.twoFactor.totp"),
+  twoFactorRegistration: twoFactorEnabled("password.twoFactor"),
+  twoFactorRegistrationEmailCode: twoFactorEnabled("password.twoFactor.sendTwoFactorEmailCode"),
+  twoFactorRegistrationPhoneCode: twoFactorEnabled("password.twoFactor.sendTwoFactorPhoneCode"),
+  twoFactorRegistrationTOTP: twoFactorEnabled("password.twoFactor.totp")
 }
 
 const identifierLabels: Record<string, string> = {
@@ -332,7 +350,7 @@ for (const m of members("index", "Auth")) {
             cleanDatabase:
               "Run from a daily scheduler to delete expired rows. A failed run rejects so the host can report it.",
             getUser:
-              "Read a user by ID. Email, phone, username, displayUsername, name and image can be null. passkeyOnly says whether the account [only allows passkeys](/docs/account/passkey-only). [Username fields](/docs/account/username) explain which spelling to display. Only return the fields the UI needs.",
+              "Read a user by ID. Email, phone, username, displayUsername, name and image can be null. passkeyOnly says whether the account [only allows passkeys](/docs/account/passkey-only). twoFactorMethod is email_code, phone_code or totp, or null without [two-step verification](/docs/account/two-factor). [Username fields](/docs/account/username) explain which spelling to display. Only return the fields the UI needs.",
             getUserAuthSessions:
               "List the unexpired sessions of an authenticated user, last used first. It never returns secrets. [List devices](/docs/sessions/devices)",
             deleteUserAuthSessions:
@@ -340,7 +358,7 @@ for (const m of members("index", "Auth")) {
             getUserPasskeys:
               "List registered passkeys for an authenticated user. Return only the IDs and names to the UI.",
             getUserRecoveryCodeCount:
-              "Count the unused recovery codes. Show a warning when few are left. The codes themselves can’t be read. Needs [allowPasskeyOnly](/docs/account/passkey-only). [Recovery codes](/docs/account/recovery-codes)",
+              "Count the unused recovery codes. Show a warning when few are left. The codes themselves can’t be read. Needs [allowPasskeyOnly](/docs/account/passkey-only) or [twoFactor](/docs/account/two-factor). [Recovery codes](/docs/account/recovery-codes)",
             getUserPasskeyCount:
               "Check the number of registered passkeys before displaying the add button.",
             getPasskey:
@@ -430,6 +448,8 @@ const sql = generateSQL({
   phoneNumber: true,
   username: true,
   passkeyOnly: true,
+  twoFactor: true,
+  twoFactorTOTP: true,
   authMethods: { password: true, passkey: true, signinCode: true, oauth: true },
   rateLimitsInDatabase: true
 })

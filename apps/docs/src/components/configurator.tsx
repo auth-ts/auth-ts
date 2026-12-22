@@ -2,14 +2,22 @@ import { docsLink } from "~/lib/links"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 import { Check, ArrowRotateLeft } from "@gravity-ui/icons"
-import { configure, databases, methods, initial, sessionLengths, type Config } from "../lib/config"
+import {
+  configure,
+  databases,
+  methods,
+  initial,
+  sessionLengths,
+  twoFactorMethods,
+  type Config
+} from "../lib/config"
 import { flows } from "../lib/flows"
 import { Code } from "./code"
 
 export function Configurator() {
   const [config, set] = useState(initial)
   const [active, select] = useState("src/lib/auth.ts")
-  const { files, guides, install, migrate, valid, delivery } = configure(config)
+  const { files, guides, install, migrate, valid, delivery, totp } = configure(config)
   const file = Object.hasOwn(files, active) ? active : "src/lib/auth.ts"
   return (
     <div className="configurator not-prose">
@@ -76,6 +84,19 @@ export function Configurator() {
             </span>
             Allow sign-up
           </label>
+          {config.password && (
+            <label>
+              <input
+                type="checkbox"
+                checked={config.twoFactor}
+                onChange={(e) => set({ ...config, twoFactor: e.target.checked })}
+              />
+              <span>
+                <Check width={14} height={14} />
+              </span>
+              Two-step verification
+            </label>
+          )}
           {config.passkey && (
             <label>
               <input
@@ -103,6 +124,33 @@ export function Configurator() {
             </label>
           )}
         </fieldset>
+        {config.password && config.twoFactor && (
+          <fieldset>
+            <legend>Second step</legend>
+            {(Object.keys(twoFactorMethods) as (keyof typeof twoFactorMethods)[])
+              .filter(
+                (k) => k === "totp" || config[k] || config.login === "both" || config.login === k
+              )
+              .map((k) => (
+                <label key={k}>
+                  <input
+                    type="checkbox"
+                    checked={config.twoFactorMethods[k]}
+                    onChange={(e) =>
+                      set({
+                        ...config,
+                        twoFactorMethods: { ...config.twoFactorMethods, [k]: e.target.checked }
+                      })
+                    }
+                  />
+                  <span>
+                    <Check width={14} height={14} />
+                  </span>
+                  {twoFactorMethods[k]}
+                </label>
+              ))}
+          </fieldset>
+        )}
         <label>
           Stay signed in for
           <select
@@ -180,6 +228,24 @@ export function Configurator() {
                 ) : (
                   "Enable Password to accept a username at sign-in."
                 )}
+              </p>
+            )}
+            {config.password && config.twoFactor && (
+              <p>
+                People can turn on{" "}
+                <Link {...docsLink("account/two-factor")}>two-step verification</Link>. It only
+                protects passwords.{" "}
+                {totp && (
+                  <>
+                    Set TOTP_ENCRYPTION_KEY to the output of <code>openssl rand -base64 32</code>
+                    .{" "}
+                  </>
+                )}
+                Read{" "}
+                <Link {...docsLink("database")} hash="stop-using-two-step-verification">
+                  how to stop using it
+                </Link>{" "}
+                before you remove it later.
               </p>
             )}
             {config.passkey && config.allowPasskeyOnly && (

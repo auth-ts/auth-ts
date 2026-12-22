@@ -84,6 +84,7 @@ const samples: Record<string, string | boolean> = {
   newPhoneNumber: "+14155550124",
   emailCode: "NK4T82VW",
   phoneCode: "426193",
+  totp: "492039",
   verificationCode: "426193",
   password: "••••••••",
   newPassword: "••••••••",
@@ -129,6 +130,9 @@ function Simulation({
   const returned: Record<string, unknown> = {
     available: !taken,
     verifiedAction: pending,
+    totpKey: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+    totpKeyURI:
+      "otpauth://totp/Example:ada%40example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example&algorithm=SHA1&digits=6&period=30",
     authorizationURL: "https://provider.example/authorize",
     webauthnCredentialIds: ["example"],
     recoveryCodes: ["K7QWM3XPV9RTB2HNJ6DFY8GC", "…"]
@@ -251,7 +255,11 @@ export function Walkthrough({ id }: { id: FlowKey }) {
               remove={remove}
               name={name}
               inputs={args}
-              pending={id === "account/verify" ? "account_deletion" : path[0].replace("start_", "")}
+              pending={
+                id === "account/verify"
+                  ? "account_deletion"
+                  : path[0].replace("start_", "").replace("sign_in", "signin")
+              }
             />
           )}
           <div className="walk-actions">

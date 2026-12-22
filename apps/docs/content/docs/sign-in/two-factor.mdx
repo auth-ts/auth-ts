@@ -1,0 +1,47 @@
+---
+title: "Enter the second step"
+description: "Finish a password sign-in or reset with a second code."
+---
+
+For accounts with [two-step verification](/docs/account/two-factor), a correct password returns `two_factor_required`. Nobody is signed in yet.
+
+<Walkthrough id="sign-in/two-factor" />
+
+```ts
+const result = await authClient.sendAction("sign_in", { emailAddress, password })
+
+if (!result.ok && result.errorCode === "two_factor_required") {
+  window.location.assign("/verify-two-factor")
+  return
+}
+```
+
+## Show the right form
+
+The server set a cookie for the pending sign-in. Read it in a server loader to find out which code to ask for:
+
+```ts
+const { twoFactorVerificationSession } =
+  await auth.validateRequestTwoFactorVerificationSessionToken(request)
+
+const { verifyingAction, twoFactorMethod, recoveryCodeRequired } = twoFactorVerificationSession
+return { verifyingAction, twoFactorMethod, recoveryCodeRequired }
+```
+
+- `totp`: ask for the code from their app.
+- `email_code` or `phone_code`: send the code first, then ask for it.
+- `recoveryCodeRequired`: only a recovery code works.
+
+Always offer a recovery code too. The pending sign-in lasts an hour, and ends when the password or the method changes. The "new sign-in" email is sent once both steps are done.
+
+## After a password reset code
+
+The reset code is the first step, so it returns `two_factor_required` as well. Send people to the same page. When they finish, `verifiedAction` is `"password_reset"` instead of `"signin"`, and they can choose a new password.
+
+One inbox or phone can't be both steps. If the reset code went to the place that gets the second code, `recoveryCodeRequired` is `true`. A [reset by username](/docs/account/reset#reset-by-username) goes to the other place when there is one.
+
+If you only use email addresses and offer only email codes, a forgotten password always takes a recovery code. Offer an authenticator app as well.
+
+## Limits
+
+People get 5 tries for texted codes and codes from an app, then one more every 30 minutes. Getting it right resets the count. [Rate limits](/docs/production/rate-limits) has the rest.
