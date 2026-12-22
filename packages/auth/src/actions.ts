@@ -6136,6 +6136,7 @@ export async function verifyPasswordResetEmailCodeAction(
     ;({ twoFactorVerified } = await setPasswordResetSessionAsUserIdentityVerified(
       server,
       passwordResetSession.id,
+      passwordResetSession.userId,
       "email_code"
     ))
   } catch (error) {

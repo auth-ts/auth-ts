@@ -2271,6 +2271,7 @@ export async function verifyPasswordResetPhoneCodeAction(
     ;({ twoFactorVerified } = await setPasswordResetSessionAsUserIdentityVerified(
       server,
       passwordResetSession.id,
+      passwordResetSession.userId,
       "phone_code"
     ))
   } catch (error) {
