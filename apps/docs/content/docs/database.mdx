@@ -77,7 +77,7 @@ It also returns two dates:
 - **`createdAt`** is when the account was created. It never changes.
 - **`updatedAt`** is when the user's row last changed. It starts out the same as `createdAt`.
 
-auth.ts updates `updated_at` when it changes the email address, phone number, username, password, two-step verification method or passkey-only sign-in, and when a provider fills in a name or picture. Signing in doesn't change it, and neither does adding a passkey, connecting an account or saving the same value again.
+auth.ts updates `updated_at` when it changes the email address, phone number, username, password, two-step verification method or passkey-only sign-in, and when a provider fills in a name or picture. Nothing else changes it, such as signing in, adding a passkey or saving the same value again.
 
 There's no trigger, so set it yourself when your own code changes a user. Do it in the same query, and leave `created_at` alone:
 
@@ -236,33 +236,40 @@ Tables from before `user.updated_at` also have `user.image`, which is now `user.
    ```sql
    ALTER TABLE "user" RENAME COLUMN image TO picture;--> statement-breakpoint
    ALTER TABLE "user" ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;--> statement-breakpoint
-   UPDATE "user" SET updated_at = created_at;--> statement-breakpoint
    CREATE UNIQUE INDEX user_email_address_index ON "user" (email_address);--> statement-breakpoint
    CREATE UNIQUE INDEX user_phone_number_index ON "user" (phone_number);--> statement-breakpoint
    CREATE UNIQUE INDEX user_username_index ON "user" (username);--> statement-breakpoint
    CREATE UNIQUE INDEX passkey_webauthn_credential_id_index ON passkey (webauthn_credential_id);--> statement-breakpoint
    CREATE UNIQUE INDEX totp_credential_user_id_index ON totp_credential (user_id);--> statement-breakpoint
-   CREATE UNIQUE INDEX recovery_code_code_hash_index ON recovery_code (code_hash);
+   CREATE UNIQUE INDEX recovery_code_code_hash_index ON recovery_code (code_hash);--> statement-breakpoint
+   UPDATE "user" SET updated_at = created_at;
    ```
 
    Use your own names if you set `plural` or `camelCase`, such as `"users"`, `"updatedAt"` and `"usersEmailAddressIndex"`. `auth-schema.ts` has them all.
 
-   Without Drizzle, run those statements on SQLite. On Postgres, only the first three are needed, with `BIGINT` instead of `INTEGER`.
+   Without Drizzle, run those statements on SQLite. On Postgres, only the first two and the last are needed, with `BIGINT` instead of `INTEGER`.
 
-5. **Apply the migration and deploy right after it.** The old version reads `image` and the new one reads `picture`, so auth.ts returns `unexpected_error` in between.
+   If a table of your own has a foreign key to a unique column here, such as `email_address`, drop that key at the start of the file and add it again at the end.
+
+5. **Apply the migration and deploy right after it.** The old version reads `image` and the new one reads `picture`, so auth.ts returns `unexpected_error` in between. A sign-up can still finish on the old one, without an `updated_at`. Once the old version has stopped everywhere, give those people one too:
+
+   ```sql
+   UPDATE "user" SET updated_at = created_at WHERE updated_at = 0
+   ```
+
 6. **Update your own code.** `getUser` in your providers returns `picture` instead of `image`, and so do `auth.getUser` and `auth.getDeviceAuthSessions`.
 
 This is only needed once, and later migrations need no changes on Postgres or on SQLite tables from Drizzle 0.45.
 
 On SQLite and D1 tables from Drizzle 1.0 or `--sql`, `email_address`, `phone_number` and `username` stay unique columns, and SQLite refuses to drop those:
 
-- **If you remove one of these options later,** take the `DROP COLUMN` for that column out of the migration. For `username`, do the same for `display_username`. They stay in the table with everything in them.
+- **If you remove one of these options later,** take the `DROP COLUMN` for that column out of the migration. For `username`, do the same for `display_username`. They stay in the table with everything in them. If the file now ends with `--> statement-breakpoint`, delete that too.
 - **If you add the option back after that,** take the same columns out of that migration too. The old values are there again.
 - **Keep using migrations.** `drizzle-kit push` would create the `user` table again.
 
 ## Upgrade from Drizzle 0.45 to 1.0
 
-Do this in a migration of its own. `drizzle-kit up` moves each migration to a folder, so its name changes.
+Do this in a migration of its own. `drizzle-kit up` moves each migration to a folder, so its name changes. Check that the folders are in the same order as the migrations were. Ones you generated within the same second can swap places.
 
 D1 remembers migrations by name, and would run them all again. Before you apply the next one, change each name in the `d1_migrations` table to the new folder and file:
 

@@ -10,28 +10,28 @@ import { generateMigrations } from "./helpers/migrations"
 const databaseGuide = join(import.meta.dirname, "../../../apps/docs/content/docs/database.mdx")
 
 // What people copy from the guide, for tables from before picture and updated_at.
-async function readGuide(): Promise<{ addition: string; replacement: string }> {
+async function readGuide() {
   const [, section] = (await readFile(databaseGuide, "utf8")).split(
     "## Move from `image` to `picture`"
   )
 
-  const [addition, replacement] = [...section!.matchAll(/```sql\n([^`]*)```/g)].map(
+  const [addition, replacement, correction] = [...section!.matchAll(/```sql\n([^`]*)```/g)].map(
     ([, sql]) => sql!
   )
 
-  return { addition: addition!, replacement: replacement! }
+  return { addition: addition!, replacement: replacement!, correction: correction! }
 }
 
-function createOptions(dialect: Dialect): SchemaOptions {
+function createOptions(dialect: Dialect, hasEveryUniqueColumn = true): SchemaOptions {
   return {
     dialect,
     authMethods: { password: true, passkey: true, signinCode: false, oauth: false },
     passkeyOnly: false,
-    twoFactor: true,
-    twoFactorTOTP: true,
+    twoFactor: hasEveryUniqueColumn,
+    twoFactorTOTP: hasEveryUniqueColumn,
     emailAddress: true,
-    phoneNumber: true,
-    username: true,
+    phoneNumber: hasEveryUniqueColumn,
+    username: hasEveryUniqueColumn,
     ipCountry: false,
     rateLimitsInDatabase: false
   }
@@ -39,8 +39,8 @@ function createOptions(dialect: Dialect): SchemaOptions {
 
 // The tables from before, when a unique column had no index of its own. drizzle-kit asks about a
 // rename and can't be answered here, so image has its new name already.
-function generateOldSchema(dialect: Dialect): string {
-  const schema = generateDrizzleSchema(createOptions(dialect))
+function generateOldSchema(options: SchemaOptions): string {
+  const schema = generateDrizzleSchema(options)
     .replace(/ {2}updatedAt: .*default\(0\)\n/, "")
     .split("export const ")
     .map((table) =>
@@ -54,7 +54,7 @@ function generateOldSchema(dialect: Dialect): string {
     )
     .join("export const ")
 
-  expect(schema.match(/\.unique\(\)/g)).toHaveLength(6)
+  expect(schema.match(/\.unique\(\)/g)).toHaveLength(options.username ? 6 : 2)
   expect(schema).not.toMatch(/uniqueIndex\("/)
   return schema
 }
@@ -72,24 +72,50 @@ const users = [
 
 const query = 'SELECT id, name, picture, created_at, updated_at FROM "user" ORDER BY id'
 
-test("the guide keeps pictures, dates and sessions on SQLite", async () => {
-  const [oldTables] = await generateMigrations("sqlite", [generateOldSchema("sqlite")])
+test.each([
+  ["every unique column", true],
+  ["only some of them", false]
+])("the guide keeps pictures, dates and sessions on SQLite with %s", async (_, hasAll) => {
+  const options = createOptions("sqlite", hasAll)
+  const [oldTables] = await generateMigrations("sqlite", [generateOldSchema(options)])
   const database = new DatabaseSync(":memory:")
   database.exec(oldTables! + undoRename)
   database.exec(rows.replace("'secret'", "X'00'"))
-  const { replacement } = await readGuide()
+  const { replacement, correction } = await readGuide()
+  const newTables = generateSQL(options)
 
-  for (const statement of replacement.split("--> statement-breakpoint")) {
-    database.exec(statement)
+  // Without the indexes they don't have, as the guide says.
+  const migration = replacement
+    .split("\n")
+    .filter((line) => {
+      const [, index] = /CREATE UNIQUE INDEX (\w+)/.exec(line) ?? []
+      return index === undefined || newTables.includes(index)
+    })
+    .join("\n")
+
+  // The migrator prepares every statement, so an empty one after the last breakpoint fails.
+  for (const statement of migration.split("--> statement-breakpoint")) {
+    database.prepare(statement).run()
   }
 
   expect(database.prepare(query).all()).toEqual(users)
+
+  // The old version can finish a sign-up until the new one runs.
+  database.exec("INSERT INTO user (id, created_at) VALUES ('c', 300)")
+  database.exec(correction)
+
+  expect(database.prepare("SELECT id, updated_at FROM user ORDER BY id").all()).toEqual([
+    { id: "a", updated_at: 100 },
+    { id: "b", updated_at: 200 },
+    { id: "c", updated_at: 300 }
+  ])
+
   expect(database.prepare('SELECT id FROM "session"').all()).toHaveLength(1)
 
   // A new table has these indexes too.
   const indexes = "SELECT name FROM sqlite_master WHERE name LIKE '%_index' ORDER BY name"
   const newDatabase = new DatabaseSync(":memory:")
-  newDatabase.exec(generateSQL(createOptions("sqlite")))
+  newDatabase.exec(newTables)
   expect(database.prepare(indexes).all()).toEqual(newDatabase.prepare(indexes).all())
   newDatabase.close()
 
@@ -102,7 +128,7 @@ test("the guide keeps pictures, dates and sessions on SQLite", async () => {
 
 test("the guide keeps pictures, dates and sessions on Postgres", async () => {
   const [oldTables, migration] = await generateMigrations("postgresql", [
-    generateOldSchema("postgresql"),
+    generateOldSchema(createOptions("postgresql")),
     generateDrizzleSchema(createOptions("postgresql"))
   ])
 
