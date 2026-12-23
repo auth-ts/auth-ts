@@ -1,0 +1,49 @@
+import { execFile } from "node:child_process"
+import { join, resolve } from "node:path"
+
+const packageDirectory = resolve(import.meta.dirname, "../..")
+
+// After writing a schema for the first time.
+export const foundNothing =
+  "\nFound no earlier version of these tables. If your database already has them, read the next migration before you apply it."
+
+export function runCLI(
+  directory: string,
+  ...parameters: string[]
+): Promise<{ code: number; output: string }> {
+  const jiti = join(packageDirectory, "node_modules/jiti/lib/jiti-cli.mjs")
+  const cli = join(packageDirectory, "src/cli.ts")
+
+  return new Promise((resolve) => {
+    execFile(
+      process.execPath,
+      [jiti, cli, ...parameters],
+      {
+        cwd: directory,
+        env: { ...process.env, DATABASE_URL: "postgresql://user:password@localhost/db" }
+      },
+      (error, stdout, stderr) =>
+        resolve({ code: Number(error?.code ?? 0), output: `${stdout}${stderr}`.trim() })
+    )
+  })
+}
+
+export const config = `import { env } from "cloudflare:workers"
+import { createAuth, createAuthDatabase } from "@auth-ts/auth"
+
+const send = async () => {}
+
+export const auth = createAuth({
+  database: createAuthDatabase({
+    query: env.DB.query,
+    execute: env.DB.execute,
+    transaction: env.DB.transaction
+  }),
+  emailAddress: {
+    sendSignupEmailAddressVerificationCodeEmail: send,
+    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send
+  },
+  password: { sendPasswordResetEmailCodeEmail: send },
+  rateLimit: "memory"
+})
+`

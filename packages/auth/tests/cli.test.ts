@@ -1,11 +1,10 @@
-import { execFile } from "node:child_process"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { expect, test as baseTest } from "vitest"
+import { config, foundNothing, runCLI } from "./helpers/cli"
 
-const packageDirectory = resolve(import.meta.dirname, "..")
-const examplesDirectory = resolve(packageDirectory, "../../examples")
+const examplesDirectory = resolve(import.meta.dirname, "../../../examples")
 
 interface Fixtures {
   directory: string
@@ -22,7 +21,7 @@ const test = baseTest.extend<Fixtures>({
     await use(directory)
     await rm(directory, { recursive: true })
   },
-  run: ({ directory }, use) => use((...parameters) => runCLI(directory, parameters)),
+  run: ({ directory }, use) => use((...parameters) => runCLI(directory, ...parameters)),
   read: ({ directory }, use) => use((file) => readFile(join(directory, file), "utf8")),
   write: ({ directory }, use) =>
     use(async (file, content) => {
@@ -30,47 +29,6 @@ const test = baseTest.extend<Fixtures>({
       await writeFile(join(directory, file), content)
     })
 }).concurrent
-
-function runCLI(
-  directory: string,
-  parameters: string[]
-): Promise<{ code: number; output: string }> {
-  const jiti = join(packageDirectory, "node_modules/jiti/lib/jiti-cli.mjs")
-  const cli = join(packageDirectory, "src/cli.ts")
-
-  return new Promise((resolve) => {
-    execFile(
-      process.execPath,
-      [jiti, cli, ...parameters],
-      {
-        cwd: directory,
-        env: { ...process.env, DATABASE_URL: "postgresql://user:password@localhost/db" }
-      },
-      (error, stdout, stderr) =>
-        resolve({ code: Number(error?.code ?? 0), output: `${stdout}${stderr}`.trim() })
-    )
-  })
-}
-
-const config = `import { env } from "cloudflare:workers"
-import { createAuth, createAuthDatabase } from "@auth-ts/auth"
-
-const send = async () => {}
-
-export const auth = createAuth({
-  database: createAuthDatabase({
-    query: env.DB.query,
-    execute: env.DB.execute,
-    transaction: env.DB.transaction
-  }),
-  emailAddress: {
-    sendSignupEmailAddressVerificationCodeEmail: send,
-    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send
-  },
-  password: { sendPasswordResetEmailCodeEmail: send },
-  rateLimit: "memory"
-})
-`
 
 const getTableNames = (schema: string) =>
   [...schema.matchAll(/sqliteTable\("(\w+)"/g)].map(([, name]) => name)
@@ -92,7 +50,12 @@ test("finds auth.ts and writes the tables it needs", async ({ run, read, write }
   await write("src/lib/auth.ts", config)
   await write("node_modules/other/auth.ts", config)
   await write("src/auth.ts", "export const auth = null")
-  expect(await run("generate")).toEqual({ code: 0, output: "Wrote src/lib/auth-schema.ts" })
+
+  expect(await run("generate")).toEqual({
+    code: 0,
+    output: `Wrote src/lib/auth-schema.ts${foundNothing}`
+  })
+
   const schema = await read("src/lib/auth-schema.ts")
   expect(getTableNames(schema)).toEqual(["user", "session", "verification"])
 
@@ -115,7 +78,7 @@ test("leaves out the columns for codes when the app sends none", async ({ run, r
     config.replace(/  emailAddress: \{[^]*password: .*\n/, `  oauth: { acme: ${provider} },\n`)
   )
 
-  expect(await run("generate")).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+  expect(await run("generate")).toEqual({ code: 0, output: `Wrote auth-schema.ts${foundNothing}` })
   const schema = await read("auth-schema.ts")
   expect(getTableNames(schema)).toEqual(["user", "session", "verification", "oauth_account"])
   expect(schema).not.toMatch(/"code(_hash|_salt)?"/)
@@ -319,7 +282,12 @@ test.for(removals)(
   async ({ removed, option, disabled, instruction }, { run, read, write }) => {
     expect(removableConfig).toContain(option)
     await write("auth.ts", removableConfig)
-    expect(await run("generate")).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+
+    expect(await run("generate")).toEqual({
+      code: 0,
+      output: `Wrote auth-schema.ts${foundNothing}`
+    })
+
     const schema = await read("auth-schema.ts")
 
     for (const name of removed) {
@@ -485,7 +453,12 @@ test.for([
       config.replace(sendsEmails, "").replace(passwordOption, options.join(""))
 
     await write("auth.ts", getConfig(before))
-    expect(await run("generate")).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+
+    expect(await run("generate")).toEqual({
+      code: 0,
+      output: `Wrote auth-schema.ts${foundNothing}`
+    })
+
     const schema = await read("auth-schema.ts")
 
     await write("auth.ts", getConfig(after))

@@ -34,6 +34,8 @@ if (!result.ok) {
 
 Someone can sign in with their username and password, so a different name needs an [identity check](/docs/account/verify). Start with `start_username_update`, then send `set_username_update_new_username`. To remove the name, send `null` instead. See [Remove a sign-in method](/docs/account/remove).
 
+Removing only removes the username they had when they started. If they saved another one since, for example on their phone, it returns `conflict` and the new one stays. The same goes for other capitals. They have to start again to remove the new one.
+
 Use the [error messages](/docs/reference/errors#message-dictionary) for invalid names, conflicts and rate limits. The default limit allows five attempts with valid names, until there were none for 5 minutes.
 
 ## Display the name
