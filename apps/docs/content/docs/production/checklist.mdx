@@ -8,7 +8,7 @@ Check these items before deploying your app.
 ## Delivery and enabled methods
 
 - **Replace every `console.log` sender** with your real email or SMS provider. See [Deliver codes and notices](/docs/production/delivery).
-- **Leave unused methods out of `createAuth`** (or pause them with `enabled: false` to keep existing data). Don't rely on hiding buttons in your UI — the server still accepts actions for any sign-in or delivery method that is enabled. See [Server and client options](/docs/options).
+- **Leave unused methods out of `createAuth`.** For sign-in methods that support it (`password`, `signinCode`, `passkey`, and individual OAuth providers), `enabled: false` pauses them while keeping existing data (`password.twoFactor.enabled: false` only pauses new setups and still requires existing users' second step; `emailAddress` and `phoneNumber` have no `enabled` flag). Don't rely on hiding buttons in your UI — the server still accepts actions for any sign-in or delivery method that is active. See [Server and client options](/docs/options).
 
 ## Reverse proxy headers
 
