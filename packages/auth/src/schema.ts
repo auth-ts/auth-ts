@@ -239,7 +239,7 @@ export const tables: Table[] = [
       { name: "key", type: "TEXT", notNull: true, primaryKey: true },
       { name: "count", type: "INTEGER", notNull: true },
       // In milliseconds, unlike the other times.
-      { name: "last_request", type: "TIME", notNull: true }
+      { name: "reset_at", type: "TIME", notNull: true }
     ]
   }
 ]

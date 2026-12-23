@@ -144,10 +144,9 @@ export async function cleanDatabase({
   await database.transaction(createCleanupSteps(allowRememberDevice, toUnixSeconds(new Date())))
 }
 
-// Longer than any limit lasts.
 export async function cleanRateLimits(database: DatabaseAdapter): Promise<void> {
   await database.delete("rateLimit", {
-    where: { lastRequest: { lte: Date.now() - 24 * 60 * 60 * 1000 } },
+    where: { resetAt: { lte: Date.now() } },
     cleanup: true
   })
 }

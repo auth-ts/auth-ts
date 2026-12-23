@@ -263,29 +263,42 @@ test("leaves out what another request is using on Postgres", async () => {
   await app.database.close()
 })
 
-test("deletes old rate limits from the database", async () => {
-  const app = await createTestApp()
-  await signUp(app, app.openBrowser())
-  await app.auth.cleanDatabase()
-  expect(await app.database.count("rate_limit")).toBeGreaterThan(0)
-  advanceTime(day)
-  await app.auth.cleanDatabase()
-  expect(await app.database.count("rate_limit")).toBe(0)
-})
-
-test("only deletes the limit for a new address once all its emails are back", async () => {
-  const app = await createTestApp()
+test.each([
+  { name: "SQLite", createDatabase: createSQLiteDatabase },
+  { name: "Postgres", createDatabase: createDrizzlePostgresDatabase }
+])("only deletes rate limits that are over on $name", async ({ createDatabase }) => {
+  advanceTime(0)
+  const app = await createTestApp({ createDatabase })
   const browser = app.openBrowser()
+  const newEmailAddress = { emailAddress: "new@example.com" }
+  const wrongPassword = { emailAddress, password: "wrong password" }
 
-  for (let index = 0; index < 5; index++) {
-    await expectOk(browser.run("start_signup", { emailAddress }))
+  const countAfterCleanup = async () => {
+    await app.auth.cleanDatabase()
+    return await app.database.count("rate_limit")
   }
 
-  await app.auth.cleanDatabase()
-  expect(await browser.run("start_signup", { emailAddress })).toBe("rate_limited")
-  advanceTime(day + 2 * hour)
-  await app.auth.cleanDatabase()
-  expect(await app.database.count("rate_limit")).toBe(0)
+  await signUp(app, browser)
+  advanceTime(hour)
+  expect(await countAfterCleanup()).toBe(0)
+
+  for (let index = 0; index < 5; index++) {
+    await expectOk(browser.run("start_signup", newEmailAddress))
+    expect(await browser.run("sign_in", wrongPassword)).toBe("incorrect_password")
+  }
+
+  advanceTime(5 * minute - 1)
+  expect(await countAfterCleanup()).toBe(2)
+  expect(await browser.run("sign_in", wrongPassword)).toBe("rate_limited")
+  expect(await browser.run("start_signup", newEmailAddress)).toBe("rate_limited")
+  advanceTime(1)
+  expect(await countAfterCleanup()).toBe(1)
+  expect(await browser.run("start_signup", newEmailAddress)).toBe("rate_limited")
+  advanceTime(145 * minute - 1)
+  expect(await countAfterCleanup()).toBe(1)
+  advanceTime(1)
+  expect(await countAfterCleanup()).toBe(0)
+  await app.database.close()
 })
 
 test("clears rate limits in memory", async () => {
