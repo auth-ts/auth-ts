@@ -84,8 +84,20 @@ async function generateMigration(
       : []
 
   const applied = await list()
-  await execDrizzleKit(version, directory, ["generate", "--out=./migrations", ...parameters])
+
+  const output = await execDrizzleKit(version, directory, [
+    "generate",
+    "--out=./migrations",
+    ...parameters
+  ])
+
   const created = (await list()).filter((name) => !applied.includes(name))
+
+  // Version 0.31 can fail without an exit code.
+  if (created.length === 0 && !output.includes("No schema changes")) {
+    throw new Error(`drizzle-kit created no migration: ${output}`)
+  }
+
   const files = created.map((name) => readFile(join(migrations, name), "utf8"))
   return (await Promise.all(files)).join("\n")
 }
