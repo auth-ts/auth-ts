@@ -67,7 +67,8 @@ const normalizeIndex = (definition: string) =>
     .toLowerCase()
     .replace(/["`\\]/g, "")
     .replace(/\w+\./g, "")
-    .replace(/[\s()]/g, "")
+    .replace(/[\s(),[\]{}]+/g, " ")
+    .trim()
 
 async function planPush(database: MigratedDatabase, change: Case) {
   const plan = await pushSQLiteSchema(
@@ -92,7 +93,7 @@ async function planPush(database: MigratedDatabase, change: Case) {
 
   // It makes the partial indexes again each time.
   const droppedIndexes = statements.filter((statement, position) => {
-    const name = /^DROP INDEX `?(\w+)/.exec(statement)?.[1]
+    const name = /^DROP INDEX `(\w+)`$/.exec(statement)?.[1]
     const definition = normalizeIndex(String(indexes.find((index) => index.name === name)?.sql))
 
     return (
@@ -108,7 +109,7 @@ async function planPush(database: MigratedDatabase, change: Case) {
     // Everything that does more than add something.
     others: statements.filter(
       (statement) =>
-        !/^(|CREATE TABLE .*|CREATE (UNIQUE )?INDEX .*|DROP INDEX \S+|ALTER TABLE \S+ ADD .*)$/s.test(
+        !/^(|CREATE TABLE .*|CREATE (UNIQUE )?INDEX .*|DROP INDEX `\w+`|ALTER TABLE \S+ ADD .*)$/s.test(
           statement
         )
     )
