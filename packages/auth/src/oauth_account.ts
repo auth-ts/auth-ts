@@ -302,7 +302,11 @@ async function decryptStoredOAuthToken(
   try {
     return await decryptOAuthToken(provider, encryptedToken, additionalData)
   } catch {
-    throw new InvalidOAuthAccessTokenError("the client secret has changed")
+    throw new InvalidOAuthAccessTokenError(
+      provider.tokenEncryptionKey !== undefined
+        ? "the token encryption key has changed"
+        : "the client secret has changed"
+    )
   }
 }
 
@@ -340,7 +344,12 @@ async function refreshLockedOAuthAccount(
     throw new Error(`failed to refresh oauth access token: ${String(error)}`)
   }
 
-  const encryptedTokens = await encryptOAuthTokens(provider, tokens, additionalData)
+  // Re-encrypt a retained refresh token under the current primary key so key rotation completes on refresh.
+  const encryptedTokens = await encryptOAuthTokens(
+    provider,
+    { ...tokens, refreshToken: tokens.refreshToken ?? refreshToken },
+    additionalData
+  )
 
   // Keeps the tokens of a sign-in that finished first.
   await server.database.update("oauthAccount", {

@@ -20,7 +20,7 @@ export const auth = createAuth({
 })
 ```
 
-When `origin` is set, passkeys, OAuth callback URLs, redirects and `Secure` cookies use it instead of reading the request's host and protocol headers. Requests from an origin listed in `trustedOrigins` still use that caller's origin.
+When `origin` is set, it determines the OAuth callback URL, `Secure` cookies and the fallback origin instead of reading `Host` and `X-Forwarded-Proto`. When a request comes from an origin listed in `trustedOrigins`, that trusted caller's origin still determines the WebAuthn origin and relative redirects while the configured `origin` still determines the OAuth callback URL.
 
 Set `clientIPAddressHeader` to the header your proxy supplies, such as `CF-Connecting-IP` on Cloudflare. The [IP limit for texts](/docs/production/rate-limits#limits) needs that address, and the [device list](/docs/sessions/devices) shows it.
 

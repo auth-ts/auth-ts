@@ -38,7 +38,7 @@ Check these items before deploying your app.
 ## OAuth token encryption key
 
 - **Set `tokenEncryptionKey`** on OAuth providers (at least 32 characters, generated with `openssl rand -base64 32`) if you want to encrypt and rotate stored OAuth tokens independently of `clientSecret`.
-- **Pass an array with the newest key first** when rotating so previously encrypted tokens remain readable. See [Call the provider's API](/docs/sign-in/oauth#call-the-providers-api).
+- **Pass an array with the newest key first** when rotating and keep older keys until affected accounts have refreshed their tokens or signed in again (refreshing re-encrypts both the access token and any retained refresh token under the primary key). See [Call the provider's API](/docs/sign-in/oauth#call-the-providers-api).
 
 ## Cloudflare Workers CPU budget
 
