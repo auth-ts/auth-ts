@@ -149,15 +149,11 @@ The migration can also reach your own tables. If one refers to a table it drops,
 
 ### If auth-schema.ts is old
 
-`generate` also compares your config with your Drizzle migrations. If you restored an older config and an older `auth-schema.ts`, but your migrations are newer, it changes nothing and names the `snapshot.json` that has more. To fix it, restore the newest config, or add the option back, and run `generate` again.
+`generate` also compares your config with your Drizzle migrations. If you restored an older config and an older `auth-schema.ts`, but your migrations are newer, it changes nothing and names the `snapshot.json` that has more. To fix it, restore the newest version of both files and run `generate` again. If you can't restore `auth-schema.ts`, delete it. `generate` then compares your config with the migrations.
 
-It uses the first of these that has the auth.ts tables:
+It checks the `drizzle` folder, every folder in a plain `out` in your code, and any other migrations in your package. It ignores a backup if another folder has all of its migrations and newer ones. If it stops at other migrations you don't use anymore, move them out of your package.
 
-1. The folders in `out` in your Drizzle config, if that's a plain string.
-2. The `drizzle` folder.
-3. Any other migrations in your package.
-
-If it stops at an old copy, put the folder you use in `out`. After you removed something with `--allow-removal`, run `npx drizzle-kit generate` next. Until then, `generate` keeps asking for the flag.
+After you removed something with `--allow-removal`, run `npx drizzle-kit generate` next. Until then, `generate` keeps asking for the flag.
 
 If it finds no migrations, it only compares with `auth-schema.ts` and doesn't say so. It doesn't look in other packages of a monorepo, except the ones of your config and `--output` and the folder you run it in.
 
