@@ -151,9 +151,12 @@ The migration can also reach your own tables. If one refers to a table it drops,
 
 `generate` also compares your config with your Drizzle migrations. If you restored an older config and an older `auth-schema.ts`, but your migrations are newer, it changes nothing and names the `snapshot.json` that has more. To fix it, restore the newest version of both files and run `generate` again. If you can't restore `auth-schema.ts`, delete it. `generate` then compares your config with the migrations.
 
-It checks the `drizzle` folder, every folder in a plain `out` in your code, and any other migrations in your package. It ignores a backup if `drizzle` or the folder in `out` has all of its migrations and newer ones. It never ignores those two. If you have a folder for each environment, write each `out` as a plain string, and run `generate` in the folder you run drizzle-kit in. Otherwise it can take one environment for a backup of another. If it stops at other migrations you don't use anymore, move them out of your package.
+It checks the `drizzle` folder, every folder in a plain `out` in your code, and any other migrations in your package. If one of them has something your config would remove, it stops, even if the others don't:
 
-After you removed something with `--allow-removal`, run `npx drizzle-kit generate` next. Until then, `generate` keeps asking for the flag.
+- **You don't use those migrations anymore.** An old backup looks the same as the migrations of a database that is behind, so `generate` can't tell. Move the backup out of your package.
+- **They're for another environment, such as production.** To keep the data, add the option back. To remove it there too, use `--allow-removal`, and run drizzle-kit for each environment.
+
+After you removed something with `--allow-removal`, run `npx drizzle-kit generate` next. Until every folder has that migration, `generate` keeps asking for the flag.
 
 If it finds no migrations, it only compares with `auth-schema.ts` and doesn't say so. It doesn't look in other packages of a monorepo, except the ones of your config and `--output` and the folder you run it in. It skips folders that start with a dot, except `.config`, unless an `out` it finds points to them. It only reads a JSON config if its name or its folder's name has `drizzle` or `config` in it.
 
