@@ -205,9 +205,9 @@ describe.each(cases)("a database with integer flags and $name", ({ options, flag
     const convert = (table: string, columns: string[]) =>
       `ALTER TABLE "${table}"\n${columns
         .flatMap((column) => [
-          `  ALTER COLUMN ${column} DROP DEFAULT`,
-          `  ALTER COLUMN ${column} TYPE boolean USING ${column} <> 0`,
-          `  ALTER COLUMN ${column} SET DEFAULT false`
+          `  ALTER COLUMN "${column}" DROP DEFAULT`,
+          `  ALTER COLUMN "${column}" TYPE boolean USING "${column}" <> 0`,
+          `  ALTER COLUMN "${column}" SET DEFAULT false`
         ])
         .join(",\n")};`
 

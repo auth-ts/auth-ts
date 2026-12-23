@@ -351,7 +351,9 @@ test("a flag is never read as false by accident", async () => {
     expect(await read(value)).toBe(false)
   }
 
-  for (const value of ["0", "1", "t", "f", "true", "false", "", 2, undefined]) {
+  const invalid = ["0", "1", "t", "f", "true", "false", "", 2, undefined, [0], new ArrayBuffer(1)]
+
+  for (const value of invalid) {
     await expect(read(value)).rejects.toThrow("the field 'twoFactorEnabled' is not a boolean")
   }
 })
