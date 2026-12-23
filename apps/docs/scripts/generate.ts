@@ -1,6 +1,13 @@
 import { mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from "node:fs"
 import { resolve } from "node:path"
-import { API, isUnionType, type Type, type StringLiteralType } from "typescript/sync"
+import {
+  API,
+  isUnionType,
+  SymbolFlags,
+  type Type,
+  TypeFormatFlags,
+  type StringLiteralType
+} from "typescript/sync"
 import {
   isFunctionDeclaration,
   isInterfaceDeclaration,
@@ -174,9 +181,18 @@ const actions = Object.fromEntries(
     const outputs = checker
       .getPropertiesOfType(output)
       .filter((p) => !tokens.has(p.name))
-      .map(
-        (p) => p.name + ": " + checker.typeToString(checker.getTypeOfSymbolAtLocation(p, member))
-      )
+      .map((p) => {
+        // Readers can't import the package's own names for unions, so this writes the values.
+        const type = checker.typeToString(
+          checker.getTypeOfSymbolAtLocation(p, member),
+          member,
+          TypeFormatFlags.InTypeAlias | TypeFormatFlags.NoTruncation
+        )
+
+        return p.flags & SymbolFlags.Optional
+          ? p.name + "?: " + type.replace(/ \| undefined$/, "")
+          : p.name + ": " + type
+      })
 
     const error = prop("errorCode")
 
@@ -340,9 +356,15 @@ const actions = Object.fromEntries(
             " after checking " +
             inline("result.ok") +
             "." +
-            fence("type Values = { " + outputs.join("; ") + " }")
+            fence(
+              outputs.join().length < 80
+                ? "type Values = { " + outputs.join("; ") + " }"
+                : "type Values = {\n  " +
+                    outputs.join("\n  ").replaceAll(/(?: \|)? "/g, '\n    | "') +
+                    "\n}"
+            )
           : "The action returns " +
-            inline("{ ok: true, values: {} }") +
+            inline("{ ok: true, requestId: string, values: {} }") +
             ". No extra fields are needed.") +
         (writes.length
           ? "\n\nThe server manages " +
@@ -409,16 +431,17 @@ for (const m of members("index", "Auth")) {
             deleteUserAuthSessions:
               "Sign a user out on every device and forget their [remembered devices](/docs/account/two-factor#remember-a-device). Check that the caller is allowed to first. The user can sign in again. [Sign out everywhere](/docs/sessions/everywhere#from-your-server)",
             getUserPasskeys:
-              "List registered passkeys for an authenticated user. Return only the IDs and names to the UI.",
+              "List registered passkeys for an authenticated user. Return only the IDs and names to the UI. It’s empty if you never turned on passkeys.",
             getUserTwoFactorMethods:
               "List the methods an authenticated user set up for [two-step verification](/docs/account/two-factor#show-whats-set-up): totp, email_code or phone_code. It includes ones you no longer offer. Never show it before the password is right.",
             getUserRecoveryCodeCount:
-              "Count the unused recovery codes. Show a warning when few are left. The codes themselves can’t be read. Needs [allowPasskeyOnly](/docs/account/passkey-only) or [twoFactor](/docs/account/two-factor). [Recovery codes](/docs/account/recovery-codes)",
+              "Count the unused recovery codes. Show a warning when few are left. The codes themselves can’t be read. It’s 0 without [allowPasskeyOnly](/docs/account/passkey-only) or [twoFactor](/docs/account/two-factor). [Recovery codes](/docs/account/recovery-codes)",
             getUserPasskeyCount:
-              "Check the number of registered passkeys before displaying the add button.",
+              "Check the number of registered passkeys before displaying the add button. It’s 0 if you never turned on passkeys.",
             getPasskey:
               "Read a passkey by ID. Check its user ID against the current user before displaying it.",
-            getUserOAuthAccounts: "List the current user’s provider accounts and stored labels.",
+            getUserOAuthAccounts:
+              "List the current user’s provider accounts and stored labels. It’s empty if you never added a provider.",
             getOAuthAccount:
               "Return one connection’s metadata. Check ownership before displaying it.",
             getOAuthAccessToken:
@@ -428,7 +451,7 @@ for (const m of members("index", "Auth")) {
             getWebauthnAuthenticatorName:
               "Suggest a label from an authenticator ID. Returns null if unrecognized.",
             createPasskeySigninAttempt:
-              "Create a passkey sign-in attempt and challenge on the server. Each call writes a database row without per-IP rate limiting, so prefer calling " +
+              "Create a passkey sign-in attempt and challenge on the server. It throws without the [passkey](/docs/sign-in/passkey) option. Each call writes a database row without per-IP rate limiting, so prefer calling " +
               inline("start_passkey_signin") +
               " lazily on the client rather than calling this in an unauthenticated GET loader. [Passkey sign-in](/docs/sign-in/passkey)"
           } as Record<string, string>
@@ -471,7 +494,11 @@ mdx(
   "server",
   "Server functions",
   "Methods on the auth object returned by createAuth.",
-  "Call these functions in server code. Signatures below show parameters and return types. [Read the current user](/docs/sessions/current) for a complete loader.\n\n" +
+  "Call these functions in server code. Signatures below show parameters and return types. [Read the current user](/docs/sessions/current) for a complete loader.\n\nA function for a feature you never turned on acts as if there is nothing saved: lists are empty, counts are 0, looking something up by ID throws " +
+    inline("ItemNotFoundError") +
+    " and reading a cookie throws its usual error. With " +
+    inline("enabled: false") +
+    ", you still get what’s in the database.\n\n" +
     Object.entries(serverGroups)
       .map(([group, methods]) => "## " + group + "\n\n" + methods.join(""))
       .join("")
@@ -485,7 +512,9 @@ mdx(
     inline("result.ok") +
     " before reading " +
     inline("result.values") +
-    ". A normal rejection gives you a typed " +
+    ". Either way, " +
+    inline("result.requestId") +
+    " is the ID your server [logs](/docs/options) for that request. A normal rejection gives you a typed " +
     inline("errorCode") +
     ". Network failures and non-2xx responses throw, including a disabled action (400) and the HTTP request limit (429). OAuth callbacks return redirect errors instead.\n\n## Handle both cases" +
     fence(

@@ -46,6 +46,10 @@ export async function getOAuthAccount(
   server: SharedServer,
   oauthAccountId: string
 ): Promise<OAuthAccount> {
+  if (!server.authMethods.oauth) {
+    throw new ItemNotFoundError()
+  }
+
   const record = await server.database.findOne("oauthAccount", {
     where: { id: oauthAccountId },
     select: oauthAccountFields
@@ -79,6 +83,10 @@ export async function getUserOAuthAccounts(
   server: SharedServer,
   userId: string
 ): Promise<OAuthAccount[]> {
+  if (!server.authMethods.oauth) {
+    return []
+  }
+
   const records = await server.database.findMany("oauthAccount", {
     where: { userId },
     select: oauthAccountFields
@@ -217,6 +225,10 @@ export async function getOAuthAccessToken(
   server: SharedServer,
   oauthAccountId: string
 ): Promise<string> {
+  if (!server.authMethods.oauth) {
+    throw new ItemNotFoundError()
+  }
+
   let firstAccessToken: string | null = null
   let delay = 100
   let waited = 0

@@ -1,5 +1,6 @@
 import { afterEach, expect, expectTypeOf, test, vi } from "vitest"
 import { createAuthClient } from "../src/client"
+import { createTestApp } from "./helpers/app"
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -49,14 +50,32 @@ test("returns an error code, and throws when there is none", async () => {
   const failed = respond({ ok: false, requestId: "a", errorCode: "user_not_found" })
   const values = { emailAddress: "user@example.com", password: "" }
 
-  expect(await createAuthClient({ fetch: failed }).sendAction("sign_in", values)).toMatchObject({
+  expect(await createAuthClient({ fetch: failed }).sendAction("sign_in", values)).toEqual({
     ok: false,
+    requestId: "a",
     errorCode: "user_not_found"
   })
 
   await expect(
     createAuthClient({ fetch: respond({}, 429) }).sendAction("sign_in", values)
   ).rejects.toThrow("Unexpected response status code 429")
+})
+
+test("returns the request ID that the server logged", async () => {
+  const app = await createTestApp({ logs: { actionResult: true } })
+  const browser = app.openBrowser()
+
+  const results = [
+    await browser.sendAction("start_passkey_signin"),
+    await browser.sendAction("start_signup", { emailAddress: "a" })
+  ]
+
+  expect(results.map(({ ok }) => ok)).toEqual([true, false])
+  expect(results[0]!.requestId).toMatch(/^[a-z0-9]{32}$/)
+
+  expect(results.map(({ requestId }) => requestId)).toEqual(
+    app.logs.map(({ requestId }) => requestId)
+  )
 })
 
 test("types each action", () => {
@@ -70,6 +89,7 @@ test("types each action", () => {
     await client.sendAction("signout")
 
     const result = await client.sendAction("start_passkey_signin")
+    expectTypeOf(result.requestId).toEqualTypeOf<string>()
 
     if (result.ok) {
       expectTypeOf(result.values.webauthnChallenge).toEqualTypeOf<string>()

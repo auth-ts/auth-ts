@@ -1,6 +1,7 @@
 import type {
   ActionName,
   ActionInput,
+  ActionInputKey,
   AvailableActions,
   AuthMethod,
   ActionOption
@@ -101,6 +102,26 @@ type Enabled<C> =
   | Sends<C, "password", "sendPasswordResetEmailCodeEmail", "passwordResetEmailCode">
   | Sends<C, "password", "sendPasswordResetPhoneCode", "passwordResetPhoneCode">
 
+// createSharedServer throws these too, for settings that are only known when the app runs.
+interface NeedsSigninMethod {
+  "add password, signinCode or an oauth provider": never
+}
+
+interface NeedsIdentityVerification {
+  "add sendIdentityVerificationEmailCode or sendIdentityVerificationPhoneCode when totp is the only second step": never
+}
+
+/** `never` unless a setup can't work whatever its dynamic settings turn out to be. */
+export type ConfigurationProblem<C> =
+  | ([Has<C, "password"> | Has<C, "signinCode"> | OAuth<C>] extends [never]
+      ? NeedsSigninMethod
+      : never)
+  | ("twoFactorRegistration" extends TwoFactor<C>
+      ? [Extract<IdentityVerification<C>, `identityVerification${string}Code`>] extends [never]
+        ? NeedsIdentityVerification
+        : never
+      : never)
+
 type Signup<E> =
   | ("emailAddress" extends E
       ? Extract<E, "password" | "passkey" | "signinEmailCode"> extends never
@@ -139,6 +160,18 @@ interface ActionIdentifiers {
   }
 }
 
+type Values<Input> = {} extends Input ? [values?: Input] : [values: Input]
+
+type ValuesForAll<Boxed> = Intersect<Boxed> extends { input: infer Input } ? Values<Input> : never
+
+// An action that can be one of several needs values that all of them accept. The functions compare
+// equal when A is a type parameter, so that a function can be generic over the action.
+export type InputParameter<A extends ActionName, Inputs extends Record<A, unknown>> = {
+  [K in A]: (() => A) extends () => K
+    ? Values<Inputs[K]>
+    : ValuesForAll<{ [N in A]: { input: Inputs[N] } }[A]>
+}[A]
+
 type SignOutInput<Available> = [
   Extract<Available, "accountSwitching" | "allowRememberDevice">
 ] extends [never]
@@ -149,24 +182,24 @@ type SignOutInput<Available> = [
       | ("allowRememberDevice" extends Available ? never : "forgetDevice")
     >
 
+type InputFor<
+  A extends ActionName,
+  Available extends Capability
+> = A extends keyof ActionIdentifiers
+  ? Extract<ActionInput<A>, ActionIdentifiers[A][Available & keyof ActionIdentifiers[A]]>
+  : A extends "sign_out"
+    ? SignOutInput<Available>
+    : "rememberDevice" extends ActionInputKey<A>
+      ? "allowRememberDevice" extends Available
+        ? ActionInput<A>
+        : Omit<ActionInput<A>, "rememberDevice">
+      : ActionInput<A>
+
 type ParametersFor<A extends ActionName, Available extends Capability> = [Capability] extends [
   Available
 ]
   ? ActionInputParameter<A>
-  : A extends keyof ActionIdentifiers
-    ? [
-        values: Extract<
-          ActionInput<A>,
-          ActionIdentifiers[A][Available & keyof ActionIdentifiers[A]]
-        >
-      ]
-    : A extends "sign_out"
-      ? [values?: SignOutInput<Available>]
-      : "allowRememberDevice" extends Available
-        ? ActionInputParameter<A>
-        : "rememberDevice" extends keyof ActionInput<A>
-          ? [values: Omit<ActionInput<A>, "rememberDevice">]
-          : ActionInputParameter<A>
+  : InputParameter<A, { [K in A]: InputFor<K, Available> }>
 
 export type ArgumentsFor<A extends ActionName, Available extends Capability = Capability> = [
   action: A,

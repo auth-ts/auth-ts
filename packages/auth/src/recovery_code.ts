@@ -113,5 +113,7 @@ export async function getUserRecoveryCodeCount(
   server: SharedServer,
   userId: string
 ): Promise<number> {
-  return await server.database.count("recoveryCode", { where: { userId } })
+  return server.recoveryCodeTables
+    ? await server.database.count("recoveryCode", { where: { userId } })
+    : 0
 }

@@ -182,7 +182,8 @@ export async function validateRequestOAuthSigninSessionToken(
 ): Promise<{ oauthSigninSession: OAuthSigninSession; oauthSigninSessionToken: string }> {
   const oauthSigninSessionToken = getCookie(request, oauthSigninSessionTokenCookieName)
 
-  if (oauthSigninSessionToken === null) {
+  // The columns only exist with the option.
+  if (oauthSigninSessionToken === null || !server.authMethods.oauth) {
     throw new InvalidOAuthSigninSessionTokenError()
   }
 

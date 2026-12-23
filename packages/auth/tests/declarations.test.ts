@@ -127,7 +127,12 @@ configuredClient.sendAction("cancel_application_action", { operationId: "a" })
     )
 
     // The package's own typecheck compiles the same files against the source.
-    const files = ["typed_identifiers.ts", "typed_password_options.ts"]
+    const files = [
+      "typed_actions.ts",
+      "typed_identifiers.ts",
+      "typed_options.ts",
+      "typed_password_options.ts"
+    ]
 
     for (const file of files) {
       const source = await readFile(join(root, "tests/helpers", file), "utf8")

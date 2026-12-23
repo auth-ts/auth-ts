@@ -1,14 +1,17 @@
-import type { TypedClient } from "./client_types"
+import type { InputParameter, TypedClient } from "./client_types"
 import type { ActionErrorCode, ActionInput, ActionName, ActionOutput } from "./action_definitions"
 
 export type { ActionErrorCode, ActionInput, ActionName, ActionOutput } from "./action_definitions"
 
+/** `requestId` is also in the server's logs for this request. */
 export type ActionResult<A extends ActionName> =
-  | { ok: true; values: ActionOutput<A> }
-  | { ok: false; errorCode: ActionErrorCode<A> }
+  | { ok: true; requestId: string; values: ActionOutput<A> }
+  | { ok: false; requestId: string; errorCode: ActionErrorCode<A> }
 
-export type ActionInputParameter<A extends ActionName> =
-  {} extends ActionInput<A> ? [values?: ActionInput<A>] : [values: ActionInput<A>]
+export type ActionInputParameter<A extends ActionName> = InputParameter<
+  A,
+  { [K in A]: ActionInput<K> }
+>
 
 export interface AuthClient {
   sendAction<A extends ActionName>(
@@ -26,7 +29,12 @@ export interface AuthClientOptions {
   baseURL?: string
   basePath?: string
   fetch?: (url: string, init: RequestInit) => Promise<Response>
-  /** The auth session ID the page was loaded with. Actions fail with invalid_auth_session_token if another account is active by then. */
+  /**
+   * For account switching: the ID of the auth session the page shows. If another account is active by
+   * then, actions that read the current auth session change nothing and return
+   * invalid_auth_session_token. Actions that don't read it ignore this, such as sign_in,
+   * switch_account and sign_out with an authSessionId.
+   */
   getAuthSessionId?: () => string | undefined
 }
 

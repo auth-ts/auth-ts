@@ -13,7 +13,13 @@ export async function getIdentityVerificationSessionUserPhoneNumber(
   const record = await server.database.findOne("verification", {
     where: { id: identityVerificationSessionId, action: "identity_verification" },
     select: ["id"],
-    include: { user: { table: "user", where: { id: parent("userId") }, select: ["phoneNumber"] } }
+    include: {
+      user: {
+        table: "user",
+        where: { id: parent("userId") },
+        select: server.phoneNumber ? ["phoneNumber"] : []
+      }
+    }
   })
 
   const phoneNumber = record?.user?.phoneNumber ?? null
