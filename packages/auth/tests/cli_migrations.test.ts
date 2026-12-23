@@ -419,6 +419,14 @@ test.each<{ name: string; file: string; prepare: () => Promise<void>; parameters
     }
   },
   {
+    name: "in a hidden folder of a config in .config",
+    file: ".database/history/",
+    async prepare() {
+      await copyHistory(".database/history")
+      await write(".config/drizzle.ts", 'export default { out: "./.database/history" }')
+    }
+  },
+  {
     name: "in a hidden folder that comes after comments",
     file: ".database/history/",
     async prepare() {
@@ -778,6 +786,49 @@ describe.each(["sqlite", "postgresql"] as const)("with other migrations on %s", 
     expect(await read("auth-schema.ts")).toBe(oldSchema)
   })
 
+  // Only the newer copy has the removal, so the next migration of the other one would do it too.
+  test.each([
+    {
+      name: "both are configured",
+      older: "production",
+      newer: "staging",
+      configs: {
+        "drizzle.config.ts": 'export default { out: "./production" }',
+        "drizzle.staging.config.ts": 'export default { out: "./staging" }'
+      }
+    },
+    {
+      name: "the folder is computed",
+      older: "database/production",
+      newer: "database/staging",
+      configs: { "drizzle.config.ts": "export default { out: `./database/${process.env.STAGE}` }" }
+    },
+    {
+      name: "the newer one was set aside",
+      older: "drizzle",
+      newer: "discarded",
+      configs: { "drizzle.config.ts": "export default {}" }
+    }
+  ])("a newer copy doesn't hide migrations when $name", async ({ older, newer, configs }) => {
+    await write("package.json", "{}")
+    await write("auth.ts", withPasskeys("{}", dialect))
+    expect((await run()).code).toBe(0)
+    await runDrizzleKit(directory, dialect, "auth")
+    await cp(join(directory, "migrations"), join(directory, older), { recursive: true })
+    await write("auth.ts", withoutPasskeys(dialect))
+    expect((await run("--allow-removal")).code).toBe(0)
+    expect(await runDrizzleKit(directory, dialect, "removal")).toContain("DROP TABLE")
+    await rename(join(directory, "migrations"), join(directory, newer))
+
+    for (const [file, config] of Object.entries(configs)) {
+      await write(file, config)
+    }
+
+    const { code, output } = await run()
+    expect(code).toBe(1)
+    expect(output).toMatch(new RegExp(`^${older}/\\d+_auth/snapshot\\.json has tables or columns`))
+  })
+
   test("a backup from before a removal doesn't stop updates", async () => {
     await write("package.json", "{}")
     await write("drizzle.config.ts", 'export default { out: "./drizzle" }')
@@ -805,17 +856,17 @@ describe.each(["sqlite", "postgresql"] as const)("with other migrations on %s", 
 })
 
 test("says what to do with migrations that aren't used anymore", async () => {
-  await write("package.json", "{}")
-  await write("auth.ts", withoutPasskeys())
-  expect((await run()).code).toBe(0)
-  await runDrizzleKit(directory, "sqlite", "auth")
-  await copyHistory("old/migrations")
-  const { code, output } = await run()
+  const runInApp = () => runCLI(join(directory, "app"), "generate")
+  await write("app/package.json", "{}")
+  await write("app/auth.ts", withoutPasskeys())
+  expect((await runInApp()).code).toBe(0)
+  await copyHistory("app/old")
+  const { code, output } = await runInApp()
   expect(code).toBe(1)
-  expect(output).toMatch(/^old\/migrations\/\w+\/snapshot\.json has tables or columns/)
-  expect(output).toContain("If this app doesn't use that file, move it to another folder")
-  await rename(join(directory, "old"), join(directory, ".old"))
-  expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+  expect(output).toMatch(/^old\/\w+\/snapshot\.json has tables or columns/)
+  expect(output).toContain("If this app doesn't use that file, move it out of your package")
+  await rename(join(directory, "app/old"), join(directory, "old"))
+  expect(await runInApp()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
 })
 
 test("other packages don't stop an app that has no migrations", async () => {

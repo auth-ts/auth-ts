@@ -73,7 +73,7 @@ function findFiles(directory: string, otherPackages = true): string[] {
 
     if (entry.isDirectory()) {
       const skip =
-        entry.name.startsWith(".") ||
+        (entry.name.startsWith(".") && entry.name !== ".config") ||
         ["node_modules", "dist", "build"].includes(entry.name) ||
         (!otherPackages && existsSync(join(path, "package.json")))
 
@@ -261,7 +261,7 @@ function findSnapshotFiles(migrations: string): string[] {
 }
 
 const otherApp =
-  "If this app doesn't use that file, move it to another folder, run this in your app's folder, or use --allow-removal."
+  "If this app doesn't use that file, move it out of your package, run this in your app's folder, or use --allow-removal."
 
 // Other tools have files with this name too.
 function isSnapshot(value: unknown): value is Snapshot {
@@ -467,7 +467,8 @@ function findEarlierSchemas(
   const files = [...new Set(directories.flatMap((path) => findFiles(path, isMissing)))]
   const generated: { file: string; schema: string }[] = []
   // Where drizzle-kit writes without an out in its config.
-  const migrations = directories.map((directory) => join(directory, "drizzle"))
+  const used = directories.map((directory) => join(directory, "drizzle"))
+  const nested: string[] = []
 
   for (const file of files) {
     if (!/\.[cm]?[jt]sx?$|(drizzle|config).*\.json$/i.test(basename(file))) {
@@ -484,34 +485,45 @@ function findEarlierSchemas(
     for (const [, out] of text.matchAll(
       /\bout["']?\s*:\s*(?:(?:\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/.*[\r\n])\s*)*["'`]([^"'`]+)["'`]/g
     )) {
-      migrations.push(
-        ...[...directories, dirname(file)].map((directory) => resolve(directory, out!))
-      )
+      used.push(...directories.map((directory) => resolve(directory, out!)))
+      nested.push(resolve(dirname(file), out!))
     }
   }
 
   const histories = [
     ...Map.groupBy(
-      new Set([...files.filter(isSnapshotFile), ...migrations.flatMap(findSnapshotFiles)]),
+      new Set([
+        ...files.filter(isSnapshotFile),
+        ...[...used, ...nested].flatMap(findSnapshotFiles)
+      ]),
       (file) => dirname(dirname(file))
-    ).values()
-  ].map((files) => files.toSorted().flatMap(readMigration))
-
-  const ids = histories.map((history) => new Set(history.map(({ id }) => id)))
-
-  const migrated = histories.flatMap((history, index) => {
-    // A backup shouldn't stop every update. Another folder has all of its migrations and newer ones.
-    const isBackup = ids.some(
-      (other) => other.size > ids[index]!.size && history.every(({ id }) => other.has(id))
     )
+  ].map(([directory, files]) => {
+    const migrations = files.toSorted().flatMap(readMigration)
+
+    return {
+      migrations,
+      ids: new Set(migrations.map(({ id }) => id)),
+      isUsed: used.includes(directory)
+    }
+  })
+
+  const migrated = histories.flatMap(({ migrations, ids, isUsed }) => {
+    // A backup shouldn't stop every update. The migrations in use have all of it and newer ones.
+    const isBackup =
+      !isUsed &&
+      histories.some(
+        (other) =>
+          other.isUsed && other.ids.size > ids.size && [...ids].every((id) => other.ids.has(id))
+      )
 
     if (!isMissing && isBackup) {
       return []
     }
 
-    const migrations = getMigratedColumns(history)
-    const schema = migrations && getColumnsSchema(migrations.columns)
-    return schema === undefined ? [] : [{ file: migrations!.file, schema }]
+    const migrated = getMigratedColumns(migrations)
+    const schema = migrated && getColumnsSchema(migrated.columns)
+    return schema === undefined ? [] : [{ file: migrated!.file, schema }]
   })
 
   // Other schemas are only needed instead of the missing one.
