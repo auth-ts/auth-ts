@@ -30,7 +30,12 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/sign-up/register-passkey/set-passkey-name")
   }
 
+  if (signupSession.passkeyRegistrationChallenge === null) {
+    redirectTo("/sign-up", "signup_session_token")
+  }
+
   return {
+    passkeyRegistrationChallenge: encodeBase64(signupSession.passkeyRegistrationChallenge),
     signupTargetUserId: signupSession.targetUserId,
     username: signupSession.emailAddress ?? signupSession.phoneNumber ?? ""
   }
@@ -46,7 +51,7 @@ export const Route = createFileRoute("/sign-up/register-passkey/")({
 })
 
 function SignUpRegisterPasskeyPage() {
-  const { signupTargetUserId, username } = Route.useLoaderData()
+  const { passkeyRegistrationChallenge, signupTargetUserId, username } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -60,7 +65,12 @@ function SignUpRegisterPasskeyPage() {
       let credential: PublicKeyCredential
 
       try {
-        credential = await createPasskeyCredential(signupTargetUserId, username, [])
+        credential = await createPasskeyCredential(
+          passkeyRegistrationChallenge,
+          signupTargetUserId,
+          username,
+          []
+        )
       } catch (error) {
         return getCredentialErrorMessage(error)
       }
@@ -68,7 +78,8 @@ function SignUpRegisterPasskeyPage() {
       const response = credential.response as AuthenticatorAttestationResponse
 
       const result = await authClient.sendAction("set_signup_passkey_webauthn_credential", {
-        webauthnAuthenticatorData: encodeBase64(response.getAuthenticatorData())
+        webauthnAuthenticatorData: encodeBase64(response.getAuthenticatorData()),
+        webauthnClientDataJSON: encodeBase64(response.clientDataJSON)
       })
 
       if (!result.ok) {

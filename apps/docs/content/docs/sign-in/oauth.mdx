@@ -241,7 +241,25 @@ Google only gives a refresh token if you add this to `google`:
 authorizationParams: { access_type: "offline", prompt: "consent" }
 ```
 
-The tokens are encrypted with a key made from `clientSecret`. If you change the secret, everyone can still sign in, but their stored tokens can't be read until they do.
+By default, tokens are encrypted with a key made from `clientSecret`. To encrypt and rotate stored tokens independently of `clientSecret`, set `tokenEncryptionKey` on the provider (at least 32 characters; generate one with `openssl rand -base64 32`):
+
+```ts
+google: {
+  // your other settings
+  tokenEncryptionKey: process.env.GOOGLE_TOKEN_ENCRYPTION_KEY!
+}
+```
+
+To rotate the key without invalidating existing tokens, pass an array with the newest key first. Older keys and `clientSecret` are still tried when decrypting, and tokens (including retained refresh tokens) are re-encrypted with the primary key on sign-in or token refresh. Keep older keys in the array until affected accounts have refreshed their tokens or signed in again:
+
+```ts
+tokenEncryptionKey: [
+  process.env.GOOGLE_TOKEN_ENCRYPTION_KEY!,
+  process.env.OLD_GOOGLE_TOKEN_ENCRYPTION_KEY!
+]
+```
+
+Without `tokenEncryptionKey`, changing `clientSecret` still lets everyone sign in, but their stored tokens can't be read until they do.
 
 ## Add your own provider
 
@@ -300,4 +318,5 @@ These settings are optional:
 | `automaticLinking`        | `false` stops connecting [by email address](#dont-connect-accounts-automatically).                                                                                                        |
 | `authorizationParams`     | Extra parameters for `authorizationURL`.                                                                                                                                                  |
 | `tokenEndpointAuthMethod` | `"client_secret_basic"` sends the client secret in a header. By default it goes in the body.                                                                                              |
+| `tokenEncryptionKey`      | Key or array of keys (at least 32 characters each, newest first) used to encrypt and rotate stored OAuth tokens independently of `clientSecret`.                                          |
 | `callbackURL`             | The full URL the provider sends people to, not where they end up in your app. Set it if your proxy doesn't send `X-Forwarded-Proto`, so the provider would get `http` instead of `https`. |

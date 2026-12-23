@@ -160,6 +160,7 @@ import {
   setPasswordUpdateSessionAsUserIdentityVerified,
   validatePasswordUpdateSessionToken
 } from "./password_update"
+import { getClientIPAddressRateLimitKey } from "./ratelimit"
 import { type RememberedDevice, validateRequestRememberedDeviceToken } from "./remembered_device"
 import {
   logAccountDeletionCompletedRequestEvent,
@@ -232,6 +233,7 @@ import {
 } from "./user"
 import {
   validatePasskeyRegistrationWebauthnAuthenticator,
+  validatePasskeyRegistrationWebauthnClient,
   validatePasskeyVerificationWebauthnAuthenticator,
   validatePasskeyVerificationWebauthnClient
 } from "./webauthn"
@@ -943,7 +945,8 @@ export async function setSignupPasskeyWebauthnCredentialAction(
   requestId: string,
   clientIPAddress: string,
   signupSessionToken: string,
-  webauthnAuthenticatorData: Uint8Array
+  webauthnAuthenticatorData: Uint8Array,
+  webauthnClientDataJSON: Uint8Array
 ): Promise<ActionResult<"set_signup_passkey_webauthn_credential">> {
   let signupSession
 
@@ -1018,6 +1021,28 @@ export async function setSignupPasskeyWebauthnCredentialAction(
     validatePasskeyRegistrationWebauthnAuthenticator(server, webauthnAuthenticator)
   } catch {
     return { errorCode: "invalid_webauthn_authenticator_data" }
+  }
+
+  let webauthnClient
+
+  try {
+    webauthnClient = parseClientDataJSON(webauthnClientDataJSON)
+  } catch {
+    return { errorCode: "invalid_webauthn_client_data_json" }
+  }
+
+  if (signupSession.passkeyRegistrationChallenge === null) {
+    return { errorCode: "invalid_webauthn_client_data_json" }
+  }
+
+  try {
+    validatePasskeyRegistrationWebauthnClient(
+      server,
+      webauthnClient,
+      signupSession.passkeyRegistrationChallenge
+    )
+  } catch {
+    return { errorCode: "invalid_webauthn_client_data_json" }
   }
 
   const attestedCredential = webauthnAuthenticator.attestedCredential!
@@ -1516,6 +1541,15 @@ export async function startPasskeySigninAction(
   requestId: string,
   clientIPAddress: string
 ): Promise<ActionResult<"start_passkey_signin">> {
+  if (
+    clientIPAddress !== "" &&
+    !(await server.passkeySigninClientIPAddressRateLimit.consume(
+      getClientIPAddressRateLimitKey(clientIPAddress)
+    ))
+  ) {
+    return { errorCode: "rate_limited" }
+  }
+
   let passkeySigninAttempt
 
   try {
@@ -3180,7 +3214,17 @@ export async function verifyIdentityVerificationEmailCodeAction(
     await completeIdentityVerification(
       server,
       identityVerificationSession.id,
-      identityVerificationSession.verifyingAction
+      identityVerificationSession.verifyingAction,
+      [
+        {
+          exists: "verification",
+          where: {
+            targetId: identityVerificationSession.id,
+            action: "identity_verification_email_code",
+            codeHash: emailCodeHash
+          }
+        }
+      ]
     )
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
@@ -4256,7 +4300,8 @@ export async function setPasskeyRegistrationPasskeyWebauthnCredentialAction(
   clientIPAddress: string,
   authSessionToken: string,
   passkeyRegistrationSessionToken: string,
-  webauthnAuthenticatorData: Uint8Array
+  webauthnAuthenticatorData: Uint8Array,
+  webauthnClientDataJSON: Uint8Array
 ): Promise<ActionResult<"set_passkey_registration_passkey_webauthn_credential">> {
   let authSession
 
@@ -4329,6 +4374,28 @@ export async function setPasskeyRegistrationPasskeyWebauthnCredentialAction(
     validatePasskeyRegistrationWebauthnAuthenticator(server, webauthnAuthenticator)
   } catch {
     return { errorCode: "invalid_webauthn_authenticator_data" }
+  }
+
+  let webauthnClient
+
+  try {
+    webauthnClient = parseClientDataJSON(webauthnClientDataJSON)
+  } catch {
+    return { errorCode: "invalid_webauthn_client_data_json" }
+  }
+
+  if (passkeyRegistrationSession.passkeyRegistrationChallenge === null) {
+    return { errorCode: "invalid_webauthn_client_data_json" }
+  }
+
+  try {
+    validatePasskeyRegistrationWebauthnClient(
+      server,
+      webauthnClient,
+      passkeyRegistrationSession.passkeyRegistrationChallenge
+    )
+  } catch {
+    return { errorCode: "invalid_webauthn_client_data_json" }
   }
 
   const attestedCredential = webauthnAuthenticator.attestedCredential!

@@ -12,7 +12,7 @@ Check these items before deploying your app.
 
 ## Reverse proxy headers
 
-- **Forward `Host` and `X-Forwarded-Proto`** from your proxy so cookies and passkeys see the public origin.
+- **Forward `Host` and `X-Forwarded-Proto`** from your proxy so cookies and passkeys see the public origin — or set a static `origin: "https://example.com"` in `createAuth` if you don't want to derive the public origin from request headers.
 - **Set `clientIPAddressHeader`** (and `clientIPCountryHeader`, if you show countries) to the header your proxy supplies, such as `CF-Connecting-IP` and `CF-IPCountry` on Cloudflare.
 - **Strip or overwrite client-supplied copies** of those headers at the proxy so visitors can't forge them. See [Behind a proxy](/docs/production/proxy).
 
@@ -34,6 +34,11 @@ Check these items before deploying your app.
 
 - **Generate `TOTP_ENCRYPTION_KEY` once** with `openssl rand -base64 32` and store it with your secrets if you offer authenticator apps.
 - **Plan for rotation.** Pass an array with the new key first and keep older keys until affected accounts have verified a code from their authenticator app (signing in another way does not re-encrypt the stored key). See [Change the encryption key](/docs/account/two-factor#change-the-encryption-key).
+
+## OAuth token encryption key
+
+- **Set `tokenEncryptionKey`** on OAuth providers (at least 32 characters, generated with `openssl rand -base64 32`) if you want to encrypt and rotate stored OAuth tokens independently of `clientSecret`.
+- **Pass an array with the newest key first** when rotating and keep older keys until affected accounts have refreshed their tokens or signed in again (refreshing re-encrypts both the access token and any retained refresh token under the primary key). See [Call the provider's API](/docs/sign-in/oauth#call-the-providers-api).
 
 ## Cloudflare Workers CPU budget
 

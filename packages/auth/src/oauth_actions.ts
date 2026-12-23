@@ -37,6 +37,7 @@ import {
   InvalidOAuthSigninSessionTokenError,
   validateOAuthSigninSessionToken
 } from "./oauth_signin"
+import { getClientIPAddressRateLimitKey } from "./ratelimit"
 import {
   logOAuthAccountConnectionStartedRequestEvent,
   logOAuthAccountDisconnectionCompletedRequestEvent,
@@ -219,6 +220,15 @@ export async function startOAuthSigninAction(
 
   if (resolvedErrorURL === null) {
     return { errorCode: "invalid_error_url" }
+  }
+
+  if (
+    clientIPAddress !== "" &&
+    !(await server.oauthSigninClientIPAddressRateLimit.consume(
+      getClientIPAddressRateLimitKey(clientIPAddress)
+    ))
+  ) {
+    return { errorCode: "rate_limited" }
   }
 
   let oauthSigninSession

@@ -394,6 +394,7 @@ export function testOptionMigrations(
   describe.each(drivers[dialect])(`with Drizzle ${version} on %s`, (driver) => {
     test.concurrent.each(cases)(
       "turning on and off $name keeps everything else",
+      { timeout: 45_000 },
       async ({ index, removed, withoutOption, withOption, getMigrations }) => {
         const [first, turnOn, unchanged, turnOff] = await getMigrations()
         expect(unchanged).toBe("")

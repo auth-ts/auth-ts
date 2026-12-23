@@ -6,6 +6,7 @@ import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "../src/s
 import {
   advanceTime,
   type Browser,
+  createSignupPasskeyCredential,
   createTestApp,
   day,
   expectOk,
@@ -230,7 +231,10 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
 
       if (passkey !== undefined) {
         await expectOk(
-          browser.run("set_signup_passkey_webauthn_credential", passkey.createCredential())
+          browser.run(
+            "set_signup_passkey_webauthn_credential",
+            await createSignupPasskeyCredential(app, browser, passkey)
+          )
         )
 
         await expectOk(browser.run("set_signup_passkey_name", { passkeyName: "Laptop" }))
@@ -479,7 +483,10 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
     await verifySignupEmailAddress(app, browser, "user@example.com")
 
     await expectOk(
-      browser.run("set_signup_passkey_webauthn_credential", passkey.createCredential())
+      browser.run(
+        "set_signup_passkey_webauthn_credential",
+        await createSignupPasskeyCredential(app, browser, passkey)
+      )
     )
 
     await expectOk(browser.run("set_signup_passkey_name", { passkeyName: "Laptop" }))

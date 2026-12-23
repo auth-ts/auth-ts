@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { dirname, resolve } from "node:path"
 import { afterEach, describe, expect, test, vi } from "vitest"
@@ -121,6 +122,7 @@ async function loadTotpKey(
 }
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
 
   for (const example of examples) {
@@ -132,12 +134,14 @@ afterEach(() => {
 })
 
 describe.each(examples)("%s server security headers and scheduled cleanup", (example) => {
-  test("always sets no-store Cache-Control and omits CSP in development", async () => {
+  test("always sets no-store Cache-Control, nosniff, Referrer-Policy and omits CSP in development", async () => {
     const { server, handlerFetch } = await loadServer(example, { prod: false })
     const request = new Request("https://example.com/")
     const response = await server.fetch(request)
 
     expect(response.headers.get("Cache-Control")).toBe("no-cache, no-store, must-revalidate")
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff")
+    expect(response.headers.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin")
     expect(response.headers.get("Content-Security-Policy")).toBeNull()
     expect(handlerFetch).toHaveBeenCalledTimes(1)
 
@@ -146,7 +150,7 @@ describe.each(examples)("%s server security headers and scheduled cleanup", (exa
     expect(init?.context?.nonce).toBeTruthy()
   })
 
-  test("sets Cache-Control and strict per-request nonce CSP in production", async () => {
+  test("sets Cache-Control, nosniff, Referrer-Policy and strict per-request nonce CSP in production", async () => {
     const { server, handlerFetch } = await loadServer(example, { prod: true })
     const firstResponse = await server.fetch(new Request("https://example.com/first"))
     const secondResponse = await server.fetch(new Request("https://example.com/second"))
@@ -167,6 +171,8 @@ describe.each(examples)("%s server security headers and scheduled cleanup", (exa
       [secondResponse, secondNonce!]
     ] as const) {
       expect(response.headers.get("Cache-Control")).toBe("no-cache, no-store, must-revalidate")
+      expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff")
+      expect(response.headers.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin")
 
       const csp = response.headers.get("Content-Security-Policy")
       expect(csp).not.toBeNull()
@@ -185,6 +191,42 @@ describe.each(examples)("%s server security headers and scheduled cleanup", (exa
     expect(server.scheduled).toBeTypeOf("function")
     await server.scheduled!()
     expect(cleanDatabase).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe.each(examples)("%s demo-mode gating and sign-in GET safety", (example) => {
+  test("sendEmail and sendTextMessage throw without logging in demo mode", async () => {
+    vi.resetModules()
+    vi.stubEnv("MODE", "demo")
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {})
+
+    const emailModule = (await import(resolve(examplesDirectory, example, "src/lib/email.ts"))) as {
+      sendEmail: (to: string, subject: string, body: string) => Promise<void>
+    }
+
+    const textModule = (await import(
+      resolve(examplesDirectory, example, "src/lib/text-message.ts")
+    )) as { sendTextMessage: (to: string, body: string) => Promise<void> }
+
+    await expect(emailModule.sendEmail("user@example.com", "Code", "12345678")).rejects.toThrow(
+      "Email sending is disabled in demo mode"
+    )
+
+    await expect(textModule.sendTextMessage("+14155550123", "123456")).rejects.toThrow(
+      "Text message sending is disabled in demo mode"
+    )
+
+    expect(logSpy).not.toHaveBeenCalled()
+  })
+
+  test("sign-in page loader does not call createPasskeySigninAttempt on GET", async () => {
+    const signInSource = await readFile(
+      resolve(examplesDirectory, example, "src/routes/sign-in/index.tsx"),
+      "utf8"
+    )
+
+    expect(signInSource).not.toContain("createPasskeySigninAttempt")
+    expect(signInSource).toContain('sendAction("start_passkey_signin")')
   })
 })
 

@@ -26,18 +26,26 @@ rateLimit: async (key) => {
 
 The key is the name of the limit and who it is for, such as `userPasswordAuthenticationRateLimit:<user id>`. Allow 5 attempts, and start again once there were none for 5 minutes. An attempt that is refused doesn't count as one. These keys are different:
 
-| Key starts with                              | Allow | Start again after |
-| -------------------------------------------- | ----- | ----------------- |
-| `unverifiedPhoneNumberMessageRateLimit`      | 3     | 60 minutes        |
-| `phoneMessageIntervalRateLimit`              | 1     | 30 seconds        |
-| `userPhoneMessageIntervalRateLimit`          | 1     | 30 seconds        |
-| `phoneMessageClientIPAddressRateLimit`       | 6     | 45 minutes        |
-| `userTwoFactorPhoneMessageIntervalRateLimit` | 1     | 30 seconds        |
-| `userTwoFactorCodeVerificationRateLimit`     | 3     | 60 minutes        |
+| Key starts with                                      | Allow | Start again after |
+| ---------------------------------------------------- | ----- | ----------------- |
+| `unverifiedPhoneNumberMessageRateLimit`              | 3     | 60 minutes        |
+| `phoneMessageIntervalRateLimit`                      | 1     | 30 seconds        |
+| `userPhoneMessageIntervalRateLimit`                  | 1     | 30 seconds        |
+| `phoneMessageClientIPAddressRateLimit`               | 6     | 45 minutes        |
+| `phoneNumberVerificationRateLimit`                   | 3     | 60 minutes        |
+| `userPhoneCodeVerificationAuthenticationRateLimit`   | 3     | 60 minutes        |
+| `userPasswordResetPhoneCodeVerificationRateLimit`    | 3     | 60 minutes        |
+| `userTwoFactorPhoneMessageIntervalRateLimit`         | 1     | 30 seconds        |
+| `userTwoFactorCodeVerificationRateLimit`             | 3     | 60 minutes        |
+| `userTwoFactorRegistrationCodeVerificationRateLimit` | 3     | 60 minutes        |
+| `passkeySigninClientIPAddressRateLimit`              | 20    | 5 minutes         |
+| `oauthSigninClientIPAddressRateLimit`                | 20    | 5 minutes         |
 
 `unverifiedEmailAddressEmailRateLimit` is for codes sent to a new email address, and gives back one at a time. Allow 5, then 1 more every 30 minutes, and never more than 5 at once.
 
-`userTwoFactorCodeVerificationRateLimit` is for texted codes and authenticator apps in [two-step verification](/docs/account/two-factor). Those codes are short, so someone who knows a password could otherwise guess one in time. With the built-in limits, a correct code resets it.
+The 6-digit verification code limits — `phoneNumberVerificationRateLimit`, `userPhoneCodeVerificationAuthenticationRateLimit`, `userPasswordResetPhoneCodeVerificationRateLimit`, `userTwoFactorCodeVerificationRateLimit` and `userTwoFactorRegistrationCodeVerificationRateLimit` — cover texted codes and authenticator apps. Those codes are short, so they allow 3 attempts per 60 minutes. With the built-in limits, a correct code resets them. Eight-character emailed two-step codes (`userTwoFactorEmailCodeVerificationRateLimit` and `userTwoFactorRegistrationEmailCodeVerificationRateLimit`) stay on the default 5 attempts and 5-minute window.
+
+`passkeySigninClientIPAddressRateLimit` and `oauthSigninClientIPAddressRateLimit` limit `start_passkey_signin` and `start_oauth_signin` to 20 attempts per 5 minutes per IP address.
 
 For every key except `unverifiedEmailAddressEmailRateLimit`, the time runs from the last attempt that was allowed. Five wrong passwords, each 4 minutes after the one before, also reach the limit.
 

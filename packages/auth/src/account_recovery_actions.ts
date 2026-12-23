@@ -29,6 +29,7 @@ import { createSessionToken } from "./session"
 import { getUser } from "./user"
 import {
   validatePasskeyRegistrationWebauthnAuthenticator,
+  validatePasskeyRegistrationWebauthnClient,
   validatePasskeyVerificationWebauthnAuthenticator,
   validatePasskeyVerificationWebauthnClient
 } from "./webauthn"
@@ -242,7 +243,8 @@ export async function setAccountRecoveryPasskeyWebauthnCredentialAction(
   requestId: string,
   clientIPAddress: string,
   accountRecoverySessionToken: string,
-  webauthnAuthenticatorData: Uint8Array
+  webauthnAuthenticatorData: Uint8Array,
+  webauthnClientDataJSON: Uint8Array
 ): Promise<ActionResult<"set_account_recovery_passkey_webauthn_credential">> {
   const validated = await validateActionAccountRecoverySession(
     server,
@@ -280,6 +282,28 @@ export async function setAccountRecoveryPasskeyWebauthnCredentialAction(
     return { errorCode: "invalid_webauthn_authenticator_data" }
   }
 
+  let webauthnClient
+
+  try {
+    webauthnClient = parseClientDataJSON(webauthnClientDataJSON)
+  } catch {
+    return { errorCode: "invalid_webauthn_client_data_json" }
+  }
+
+  if (accountRecoverySession.passkeyRegistrationChallenge === null) {
+    return { errorCode: "invalid_webauthn_client_data_json" }
+  }
+
+  try {
+    validatePasskeyRegistrationWebauthnClient(
+      server,
+      webauthnClient,
+      accountRecoverySession.passkeyRegistrationChallenge
+    )
+  } catch {
+    return { errorCode: "invalid_webauthn_client_data_json" }
+  }
+
   const attestedCredential = webauthnAuthenticator.attestedCredential!
 
   let webauthnCredentialIdAvailable: boolean
@@ -309,6 +333,7 @@ export async function setAccountRecoveryPasskeyWebauthnCredentialAction(
     await setAccountRecoverySessionPasskeyWebauthnCredential(
       server,
       accountRecoverySession.id,
+      accountRecoverySession.passkeyRegistrationChallenge,
       attestedCredential.credentialId,
       attestedCredential.cosePublicKey,
       attestedCredential.aaguid

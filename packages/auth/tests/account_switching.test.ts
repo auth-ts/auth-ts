@@ -11,6 +11,7 @@ import {
   advanceTime,
   allMethodsWithOAuth,
   type Browser,
+  createSignupPasskeyCredential,
   createTestApp,
   day,
   expectOk,
@@ -835,7 +836,10 @@ describe("the limit of five accounts", () => {
     expect(await browser.run("complete_signup_without_passkey_registration")).toBe(limit)
 
     await expectOk(
-      browser.run("set_signup_passkey_webauthn_credential", createPasskey().createCredential())
+      browser.run(
+        "set_signup_passkey_webauthn_credential",
+        await createSignupPasskeyCredential(app, browser)
+      )
     )
 
     expect(await browser.run("set_signup_passkey_name", { passkeyName: "A" })).toBe(limit)

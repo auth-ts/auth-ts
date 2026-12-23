@@ -74,7 +74,7 @@ test("types each action", () => {
     if (result.ok) {
       expectTypeOf(result.values.webauthnChallenge).toEqualTypeOf<string>()
     } else {
-      expectTypeOf(result.errorCode).toEqualTypeOf<"unexpected_error">()
+      expectTypeOf(result.errorCode).toEqualTypeOf<"rate_limited" | "unexpected_error">()
     }
   }
 

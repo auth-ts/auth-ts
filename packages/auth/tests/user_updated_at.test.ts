@@ -261,7 +261,7 @@ describe.each([
   })
 
   test("changes with the password", async () => {
-    const browser = app.openBrowser()
+    let browser = app.openBrowser()
     const userId = await signUp(app, browser)
 
     await expectChanged(userId, async () => {
@@ -275,6 +275,8 @@ describe.each([
     await expectChanged(userId, () =>
       expectOk(resetBrowser.run("set_password_reset_new_password", { newPassword: password }))
     )
+
+    browser = resetBrowser
 
     await expectChanged(userId, async () => {
       await startVerified(browser, "start_password_update")
@@ -359,7 +361,7 @@ describe.each([
   })
 
   test("changes with passkey-only sign-in, but not with passkeys or recovery codes", async () => {
-    const browser = app.openBrowser()
+    let browser = app.openBrowser()
     const userId = await signUp(app, browser)
     const passkey = createPasskey()
     let passkeyId = ""
@@ -573,7 +575,7 @@ describe.each([
       expect(savedLater).toBe(true)
     }
 
-    const browser = app.openBrowser()
+    let browser = app.openBrowser()
     const userId = await signUp(app, browser)
     const passkey = createPasskey()
     await registerPasskey(app, browser, passkey)
@@ -631,6 +633,8 @@ describe.each([
         await expectLaterTime(userId, () =>
           expectOk(resetBrowser.run("set_password_reset_new_password", { newPassword: password }))
         )
+
+        browser = resetBrowser
       }
     }
 

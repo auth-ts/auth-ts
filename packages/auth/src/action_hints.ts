@@ -46,7 +46,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"complete_signup_without_passkey_registration">
   ): ResultFor<"complete_signup_without_passkey_registration">
 
-  /** Save the registration response for this sign-up. Next, call set_signup_passkey_name. */
+  /** Save the registration response (authenticator data and clientDataJSON for passkeyRegistrationChallenge) for this sign-up. Next, call set_signup_passkey_name. */
   set_signup_passkey_webauthn_credential(
     ...args: ArgumentsFor<"set_signup_passkey_webauthn_credential">
   ): ResultFor<"set_signup_passkey_webauthn_credential">
@@ -240,7 +240,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"cancel_passkey_registration">
   ): ResultFor<"cancel_passkey_registration">
 
-  /** Store the new credential after identity verification. Next, call set_passkey_registration_passkey_name. */
+  /** Store the new credential (authenticator data and clientDataJSON for passkeyRegistrationChallenge) after identity verification. Next, call set_passkey_registration_passkey_name. */
   set_passkey_registration_passkey_webauthn_credential(
     ...args: ArgumentsFor<"set_passkey_registration_passkey_webauthn_credential">
   ): ResultFor<"set_passkey_registration_passkey_webauthn_credential">
@@ -461,7 +461,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"cancel_account_recovery">
   ): ResultFor<"cancel_account_recovery">
 
-  /** Save the registration response for the new passkey. Next, call verify_account_recovery_passkey_webauthn_signature. */
+  /** Save the registration response (authenticator data and clientDataJSON for passkeyRegistrationChallenge) for the new passkey. Reload the rotated passkeyVerificationChallenge before calling verify_account_recovery_passkey_webauthn_signature. */
   set_account_recovery_passkey_webauthn_credential(
     ...args: ArgumentsFor<"set_account_recovery_passkey_webauthn_credential">
   ): ResultFor<"set_account_recovery_passkey_webauthn_credential">

@@ -1,6 +1,5 @@
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
-import { auth } from "../../lib/auth"
 import { useEffect, useRef, useState } from "react"
 import { authClient } from "../../lib/auth-client"
 import { canSendCodes } from "../../lib/codes"
@@ -11,16 +10,13 @@ import { getAccountIdentifier } from "../../lib/phone-number"
 import { requireSignedOut } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/sign_in.css?url"
-import { decodeBase64, getAssertionValues, encodeBase64 } from "../../lib/webauthn"
+import { decodeBase64, getAssertionValues } from "../../lib/webauthn"
 
 const loadPage = createServerFn()
   .validator((search: { addAccount?: true }) => search)
   .handler(async ({ data }) => {
     await requireSignedOut(data)
-    const passkeySigninAttempt = await auth.createPasskeySigninAttempt()
     return {
-      passkeySigninAttemptId: passkeySigninAttempt.id,
-      passkeySigninWebauthnChallenge: encodeBase64(passkeySigninAttempt.challenge),
       oauthProviders: getEnabledOAuthProviders()
     }
   })
@@ -45,17 +41,20 @@ function SignInPage() {
   const [identifier, setIdentifier] = useState("")
   const [password, setPassword] = useState("")
 
-  const attempt = useRef({
-    id: data.passkeySigninAttemptId,
-    challenge: data.passkeySigninWebauthnChallenge,
-    refreshAt: Date.now() + 50 * 60 * 1000
-  })
+  const attempt = useRef<{
+    id: string
+    challenge: string
+    refreshAt: number
+  } | null>(null)
 
   const conditionalRequest = useRef<AbortController>(null)
 
-  async function completePasskeySignin(credential: PublicKeyCredential): Promise<string | void> {
+  async function completePasskeySignin(
+    passkeySigninAttemptId: string,
+    credential: PublicKeyCredential
+  ): Promise<string | void> {
     const result = await authClient.sendAction("verify_passkey_signin_webauthn_signature", {
-      passkeySigninAttemptId: attempt.current.id,
+      passkeySigninAttemptId,
       ...getAssertionValues(credential)
     })
 
@@ -72,16 +71,47 @@ function SignInPage() {
     const timeout = setTimeout(() => controller.abort(), 60 * 60 * 1000)
 
     void (async () => {
-      if (!(await PublicKeyCredential.isConditionalMediationAvailable())) {
+      let available = false
+
+      try {
+        available =
+          typeof PublicKeyCredential !== "undefined" &&
+          typeof PublicKeyCredential.isConditionalMediationAvailable === "function" &&
+          (await PublicKeyCredential.isConditionalMediationAvailable())
+      } catch {
         return
       }
+
+      if (!available || controller.signal.aborted) {
+        return
+      }
+
+      let result
+
+      try {
+        result = await authClient.sendAction("start_passkey_signin")
+      } catch {
+        return
+      }
+
+      if (!result.ok || controller.signal.aborted) {
+        return
+      }
+
+      const passkeyAttempt = {
+        id: result.values.passkeySigninAttemptId,
+        challenge: result.values.webauthnChallenge,
+        refreshAt: Date.now() + 50 * 60 * 1000
+      }
+
+      attempt.current = passkeyAttempt
 
       let credential: PublicKeyCredential
 
       try {
         credential = (await navigator.credentials.get({
           publicKey: {
-            challenge: decodeBase64(attempt.current.challenge),
+            challenge: decodeBase64(passkeyAttempt.challenge),
             userVerification: "required"
           },
           mediation: "conditional",
@@ -91,7 +121,7 @@ function SignInPage() {
         return
       }
 
-      await run("passkey", () => completePasskeySignin(credential))
+      await run("passkey", () => completePasskeySignin(passkeyAttempt.id, credential))
     })()
 
     return () => {
@@ -102,7 +132,9 @@ function SignInPage() {
 
   function handlePasskeySignIn() {
     void run("passkey", async () => {
-      if (Date.now() >= attempt.current.refreshAt) {
+      conditionalRequest.current?.abort()
+
+      if (attempt.current === null || Date.now() >= attempt.current.refreshAt) {
         const result = await authClient.sendAction("start_passkey_signin")
 
         if (!result.ok) {
@@ -116,13 +148,13 @@ function SignInPage() {
         }
       }
 
-      conditionalRequest.current?.abort()
+      const currentAttempt = attempt.current
       let credential: PublicKeyCredential
 
       try {
         credential = (await navigator.credentials.get({
           publicKey: {
-            challenge: decodeBase64(attempt.current.challenge),
+            challenge: decodeBase64(currentAttempt.challenge),
             userVerification: "required",
             timeout: 5 * 60 * 1000
           }
@@ -132,7 +164,7 @@ function SignInPage() {
         return
       }
 
-      return await completePasskeySignin(credential)
+      return await completePasskeySignin(currentAttempt.id, credential)
     })
   }
 
