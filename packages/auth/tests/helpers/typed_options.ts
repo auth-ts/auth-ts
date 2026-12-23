@@ -85,6 +85,28 @@ export const dynamicSettings = (options: AuthOptions, code?: SigninCodeOptions):
   createAuth(withOtherProperties)
 }
 
+export const providerUnion = (
+  providers: { acme: OAuthProvider } | { other: OAuthProvider },
+  maybeNone: { acme: OAuthProvider } | {}
+): void => {
+  const auth = createAuth({ database, oauth: providers })
+  void createAuthClient<typeof auth>().sendAction("start_oauth_signin", { provider: "acme" })
+  createAuth({ database, oauth: maybeNone })
+}
+
+// What these get is only known where they are called.
+export const wrapper = <Options extends AuthOptions>(options: Options): void => {
+  createAuth(options)
+  createAuth({ ...options, basePath: "/auth" })
+}
+
+export const providersWrapper = <Providers extends Record<string, OAuthProvider>>(
+  providers: Providers
+): void => {
+  createAuth({ database, oauth: providers })
+  createAuth({ database, emailAddress, passkey: {}, oauth: providers })
+}
+
 export const secondSteps = (): void => {
   // @ts-expect-error a stolen password could add an authenticator app
   createAuth({
@@ -107,6 +129,42 @@ export const secondSteps = (): void => {
     phoneNumber: phoneWithoutIdentity,
     password: { ...password, twoFactor: { enabled: true, totp } }
   })
+
+  const variable = {
+    database,
+    emailAddress: withoutIdentity,
+    password: { ...password, twoFactor: { totp } }
+  }
+
+  // @ts-expect-error a variable is no different
+  createAuth(variable)
+
+  // It might be off, so only createSharedServer can tell.
+  createAuth({
+    database,
+    emailAddress: withoutIdentity,
+    password: { ...password, twoFactor: { enabled: flag, totp } }
+  })
+
+  createAuth({
+    database,
+    emailAddress: withoutIdentity,
+    password: { ...password, twoFactor: flag ? { totp } : undefined }
+  })
+
+  createAuth({
+    database,
+    emailAddress: withoutIdentity,
+    password: { ...password, enabled: flag, twoFactor: { totp } }
+  })
+
+  const widened = {
+    database,
+    emailAddress: withoutIdentity,
+    password: { ...password, twoFactor: { enabled: false, totp } }
+  }
+
+  createAuth(widened)
 
   createAuth({ database, emailAddress, password: { ...password, twoFactor: { totp } } })
 

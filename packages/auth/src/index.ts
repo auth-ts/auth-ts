@@ -1,4 +1,4 @@
-import type { ClientCapabilities, ConfigurationProblem } from "./client_types"
+import type { CheckConfiguration, ClientCapabilities, ConfigurationProblem } from "./client_types"
 import {
   type AccountDeletionSession,
   InvalidAccountDeletionSessionTokenError,
@@ -496,7 +496,7 @@ export function createAuth<
     Config &
     Record<Exclude<keyof Config, keyof AuthOptions>, never> & {
       oauth?: TOAuthProviders
-    } & ([ConfigurationProblem<Config>] extends [never] ? unknown : ConfigurationProblem<Config>)
+    } & CheckConfiguration<Config>
 ): Auth<
   Awaited<ReturnType<TOAuthProviders[keyof TOAuthProviders]["getUser"]>>,
   ApplicationActionName<Config>
@@ -509,7 +509,7 @@ export function createAuth<
   Config extends AuthOptions = AuthOptions
 >(
   // Config is only in the branch for an error, so options it doesn't know are still refused.
-  options: [ConfigurationProblem<Config>] extends [never]
+  options: unknown extends CheckConfiguration<Config>
     ? AuthOptions & { oauth?: TOAuthProviders }
     : Config & ConfigurationProblem<Config>
 ): Auth<Awaited<ReturnType<TOAuthProviders[keyof TOAuthProviders]["getUser"]>>>

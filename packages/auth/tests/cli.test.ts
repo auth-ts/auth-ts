@@ -67,15 +67,20 @@ test.for([
   "<typeof providers>",
   " <Record<string, OAuthProvider>> ",
   "<\n  Record<string, { getUser: (token: string) => Promise<OAuthUser> }>\n>",
-  " "
+  " ",
+  "<typeof providers> /* a > b */ ",
+  '<Record<"(" | ">", OAuthProvider>> // the "config\n'
 ])("finds createAuth%s()", async (typeArguments, { run, read, write }) => {
   await write("src/lib/auth.ts", config.replace("createAuth({", `createAuth${typeArguments}({`))
 
-  // These name it without calling it.
+  // These mention it without calling it.
   for (const [index, source] of [
     "export type Auth = ReturnType<typeof createAuth>\n;(() => {})()",
     "export type Auth = ReturnType<typeof createAuth<Providers>>\n;(() => {})()",
-    "export { createAuth }"
+    "export { createAuth }",
+    "// createAuth<typeof providers>({})\n/* createAuth({}) */",
+    "export const example = `\n  createAuth({})`",
+    `export const example = "it's createAuth<Providers>({})"`
   ].entries()) {
     await write(`src/${index}/auth.ts`, `import { createAuth } from "@auth-ts/auth"\n${source}`)
   }

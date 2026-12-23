@@ -57,7 +57,8 @@ type AllowsRememberDevice<C, T = Field<Field<C, "password">, "twoFactor">> = [
   ? never
   : Has<T, "allowRememberDevice">
 
-type OAuth<C> = [keyof Field<C, "oauth">] extends [never] ? never : Has<C, "oauth">
+type KeyOfUnion<T> = T extends unknown ? keyof T : never
+type OAuth<C> = [KeyOfUnion<Field<C, "oauth">>] extends [never] ? never : Has<C, "oauth">
 
 type IdentityCode<
   C,
@@ -111,16 +112,35 @@ interface NeedsIdentityVerification {
   "add sendIdentityVerificationEmailCode or sendIdentityVerificationPhoneCode when totp is the only second step": never
 }
 
+interface AlwaysOffersTOTP {
+  password: { enabled?: true; twoFactor: { enabled?: true; totp: object } }
+}
+
 /** `never` unless a setup can't work whatever its dynamic settings turn out to be. */
-export type ConfigurationProblem<C> =
-  | ([Has<C, "password"> | Has<C, "signinCode"> | OAuth<C>] extends [never]
-      ? NeedsSigninMethod
-      : never)
-  | ("twoFactorRegistration" extends TwoFactor<C>
-      ? [Extract<IdentityVerification<C>, `identityVerification${string}Code`>] extends [never]
-        ? NeedsIdentityVerification
-        : never
-      : never)
+export type ConfigurationProblem<C> = 0 extends 1 & C
+  ? never // C is any.
+  : | ([Has<C, "password"> | Has<C, "signinCode"> | OAuth<C>] extends [never]
+        ? NeedsSigninMethod
+        : never)
+    | ([C] extends [AlwaysOffersTOTP]
+        ? [Extract<IdentityVerification<C>, `identityVerification${string}Code`>] extends [never]
+          ? NeedsIdentityVerification
+          : never
+        : never)
+
+type ProblemKey<C> = [ConfigurationProblem<C>] extends [never]
+  ? "options" | "valid"
+  : "options" | "invalid"
+
+// The functions compare equal when the options depend on a type parameter, which leaves the check to
+// createSharedServer.
+export type CheckConfiguration<C> = {
+  [K in ProblemKey<C>]: (() => ProblemKey<C>) extends () => K
+    ? unknown
+    : [ConfigurationProblem<C>] extends [never]
+      ? unknown
+      : ConfigurationProblem<C>
+}[ProblemKey<C>]
 
 type Signup<E> =
   | ("emailAddress" extends E
