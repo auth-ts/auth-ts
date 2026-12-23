@@ -87,7 +87,14 @@ const bytes = (...values: number[]) => new Uint8Array(values)
 test("refuses what an adapter doesn't have to support", async () => {
   const user = { table: "user", where: { id: "b" }, select: ["name"] } as const
 
+  const changedUser = { id: "b", name: "Grace" }
+  const changedLimit = { key: "b", count: 1 }
+
   const steps: Step[] = [
+    // @ts-expect-error also when it isn't written here
+    { update: "user", where: { id: "a" }, set: changedUser },
+    // @ts-expect-error or in a conflict
+    { insert: "rateLimit", values: { key: "a" }, onConflict: [{ set: changedLimit }] },
     // @ts-expect-error an ID never changes
     { update: "user", where: { id: "a" }, set: { id: "b" } },
     // @ts-expect-error neither does the key of a limit
@@ -107,7 +114,7 @@ test("refuses what an adapter doesn't have to support", async () => {
     { update: "twoFactor", where: { id: "a" }, set: { key: null } }
   ]
 
-  expect(steps).toHaveLength(6)
+  expect(steps).toHaveLength(8)
 
   const { database, close } = await createSQLiteDatabase(everything)
 
