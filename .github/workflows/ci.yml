@@ -35,6 +35,13 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
+    outputs:
+      shard-1: ${{ steps.passed.outputs.shard-1 }}
+      shard-2: ${{ steps.passed.outputs.shard-2 }}
+      shard-3: ${{ steps.passed.outputs.shard-3 }}
+      shard-4: ${{ steps.passed.outputs.shard-4 }}
+      shard-5: ${{ steps.passed.outputs.shard-5 }}
+      shard-6: ${{ steps.passed.outputs.shard-6 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,13 +53,20 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @auth-ts/auth test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - id: passed
+        run: echo "shard-${{ matrix.shard }}=${{ strategy.job-total }}" >> "$GITHUB_OUTPUT"
 
   # The required check. GitHub counts a skipped one as passed, so this always runs.
+  # It also calls the tests a success when a job found no runner, so each one reports the total.
   check:
     if: always()
     needs: [lint, test]
     runs-on: ubuntu-latest
     steps:
-      - run: jq --exit-status 'all(.result == "success")' <<< "$NEEDS"
+      - run: |
+          jq --exit-status '
+            all(.result == "success") and
+            (.test.outputs | length as $count | $count > 0 and all(. == "\($count)"))
+          ' <<< "$NEEDS"
         env:
           NEEDS: ${{ toJSON(needs) }}
