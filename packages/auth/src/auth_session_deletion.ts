@@ -1,9 +1,10 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
+import type { Check } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
   createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStatement,
+  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionAuthSessionDeletion
 } from "./identity_verification"
@@ -11,16 +12,15 @@ import { generateItemId } from "./random"
 import { getRequestRememberedDeviceId } from "./remembered_device"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
-import { createSigninMethodLockStatement } from "./signin_method"
+import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
-  createAuthSessionVerificationsCondition,
-  createUserActionCondition,
-  setUserIdentityVerified,
-  createUserVerificationInsertStatement,
-  createVerificationDeletionStatement,
+  createUserVerificationInsertStep,
+  createVerificationDeletionStep,
   deleteUserVerification,
-  insertUserVerification
+  getUserActions,
+  insertUserVerification,
+  setUserIdentityVerified
 } from "./verification"
 
 export interface AuthSessionDeletionSession {
@@ -75,7 +75,7 @@ export async function createAuthSessionDeletionSession(
     )
 
   await insertUserVerification(server, authSessionId, [
-    createUserVerificationInsertStatement({
+    createUserVerificationInsertStep({
       id: authSessionDeletionSession.id,
       action:
         targetAuthSessionId === null ? "other_auth_sessions_deletion" : "auth_session_deletion",
@@ -85,7 +85,7 @@ export async function createAuthSessionDeletionSession(
       createdAt: now
     }),
     ...(server.identityVerification
-      ? [createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)]
+      ? [createIdentityVerificationSessionInsertStep(server, identityVerificationSession)]
       : [])
   ])
 
@@ -101,23 +101,27 @@ export async function getAuthSessionDeletionSession(
   server: Server,
   authSessionDeletionSessionId: string
 ): Promise<AuthSessionDeletionSession> {
-  const row = await server.database.queryOne(
-    "SELECT session_id, secret_hash, target_id, action, identity_verified, created_at FROM verification WHERE id = ? AND action IN ('auth_session_deletion', 'other_auth_sessions_deletion') AND expires_at > ?",
-    [authSessionDeletionSessionId, toUnixSeconds(new Date())]
-  )
+  const record = await server.database.findOne("verification", {
+    where: {
+      id: authSessionDeletionSessionId,
+      action: { in: getUserActions("auth_session_deletion") },
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    select: ["sessionId", "secretHash", "targetId", "action", "identityVerified", "createdAt"]
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
   const authSessionDeletionSession: AuthSessionDeletionSession = {
     id: authSessionDeletionSessionId,
-    authSessionId: row.string(0),
-    secretHash: row.bytes(1),
-    targetAuthSessionId: row.stringNullable(2),
-    allOtherDevices: row.string(3) === "other_auth_sessions_deletion",
-    identityVerified: Boolean(row.number(4)),
-    createdAt: fromUnixSeconds(row.number(5))
+    authSessionId: record.sessionId!,
+    secretHash: record.secretHash!,
+    targetAuthSessionId: record.targetId,
+    allOtherDevices: record.action === "other_auth_sessions_deletion",
+    identityVerified: Boolean(record.identityVerified),
+    createdAt: fromUnixSeconds(record.createdAt)
   }
 
   return authSessionDeletionSession
@@ -201,58 +205,61 @@ export async function setAuthSessionDeletionSessionAsUserIdentityVerified(
 
 export async function completeAuthSessionDeletion(
   server: Server,
-  authSessionDeletionSessionId: string,
+  { id, authSessionId, targetAuthSessionId }: AuthSessionDeletionSession,
   userId: string
 ): Promise<void> {
-  const authSessionIdsQuery = `SELECT session.id FROM verification AS deletion
-INNER JOIN session ON session.user_id = deletion.user_id
-WHERE deletion.id = ?
-AND deletion.user_id = ?
-AND deletion.identity_verified = 1
-AND session.id <> deletion.session_id
-AND (deletion.action = 'other_auth_sessions_deletion' OR (deletion.action = 'auth_session_deletion' AND session.id = deletion.target_id))`
+  // Never the session that asks for it.
+  const ended = targetAuthSessionId ?? { not: authSessionId }
 
-  const params = [authSessionDeletionSessionId, userId]
+  const verified = {
+    id,
+    userId,
+    identityVerified: 1,
+    ...(targetAuthSessionId === null
+      ? { action: "other_auth_sessions_deletion", sessionId: authSessionId }
+      : {
+          action: "auth_session_deletion",
+          sessionId: { not: targetAuthSessionId },
+          targetId: targetAuthSessionId
+        })
+  }
+
+  const when: Check[] = [{ exists: "verification", where: verified }]
 
   const results = await server.database.transaction([
     // First, like every change that ends what the user has started. In another order, each could wait
     // for what the other has.
-    createSigninMethodLockStatement(userId),
-    // The queries read this verification, so it is deleted last.
-    createVerificationDeletionStatement(
-      `verification.id <> ? AND (${createAuthSessionVerificationsCondition(authSessionIdsQuery)})`,
-      [authSessionDeletionSessionId, ...params, ...params]
+    createSigninMethodLockStep(userId),
+    // The other steps read this verification, so it is deleted last.
+    createVerificationDeletionStep(
+      {
+        userId,
+        id: { not: id },
+        or: [{ sessionId: ended }, { action: "auth_session_deletion", targetId: ended }]
+      },
+      when
     ),
     // This browser stays remembered, also after signing in without a password.
     {
-      statement: `DELETE FROM verification WHERE user_id = ? AND action = 'remembered_device'
-AND EXISTS (SELECT 1 FROM verification AS deletion
-WHERE deletion.id = ?
-AND deletion.user_id = verification.user_id
-AND deletion.identity_verified = 1
-AND ((deletion.action = 'auth_session_deletion' AND verification.target_id = deletion.target_id)
-OR (deletion.action = 'other_auth_sessions_deletion' AND verification.target_id <> deletion.session_id AND verification.id <> ?)))`,
-      params: [userId, authSessionDeletionSessionId, getRequestRememberedDeviceId(server, userId)]
+      delete: "verification",
+      where: {
+        userId,
+        action: "remembered_device",
+        targetId: ended,
+        ...(targetAuthSessionId === null && {
+          id: { not: getRequestRememberedDeviceId(server, userId) }
+        })
+      },
+      when
     },
-    {
-      statement: `DELETE FROM session WHERE id IN (${authSessionIdsQuery}) RETURNING id`,
-      params
-    },
-    createVerificationDeletionStatement(
-      `verification.id = ? AND ${createUserActionCondition("auth_session_deletion")} AND verification.identity_verified = 1`,
-      [authSessionDeletionSessionId],
-      "RETURNING action"
-    )
+    { delete: "session", where: { id: ended, userId }, when, result: "count" },
+    { ...createVerificationDeletionStep(verified), result: "count" }
   ])
 
-  const [, , , authSessionRows, verificationRows = []] = results
-
-  const allOtherDevices = Array.from(verificationRows).some(
-    (row) => row.string(0) === "other_auth_sessions_deletion"
-  )
+  const [, , , authSessionCount, verificationCount] = results
 
   // There may be no other devices left, but a single session has to be there.
-  if ((authSessionRows === undefined || authSessionRows.count() < 1) && !allOtherDevices) {
+  if (authSessionCount < 1 && (targetAuthSessionId !== null || verificationCount < 1)) {
     throw new ItemNotFoundError()
   }
 }

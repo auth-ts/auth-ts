@@ -1,5 +1,5 @@
 import { sha256 } from "./crypto"
-import type { DatabaseStatement } from "./database"
+import type { Check, InsertStep, WriteStep } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import { encodeBase32, generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
@@ -23,100 +23,95 @@ export function verifyRecoveryCodePattern(recoveryCode: string): boolean {
   return /^[A-HJ-NP-Z2-9]{24}$/.test(recoveryCode)
 }
 
-// Replaces every code of the user when the condition holds. The codes can't be read again later.
+// Replaces every code of the user when the checks pass. The codes can't be read again later.
 export function createRecoveryCodes(
   userId: string,
-  condition: string,
-  conditionParams: unknown[],
+  when: Check[],
   now: Date
-): { recoveryCodes: string[]; statements: DatabaseStatement[] } {
+): { recoveryCodes: string[]; steps: WriteStep[] } {
   const recoveryCodes = Array.from({ length: recoveryCodeCount }, generateRecoveryCode)
 
   return {
     recoveryCodes,
-    statements: [
-      {
-        statement: `DELETE FROM recovery_code WHERE user_id = ? AND ${condition}`,
-        params: [userId, ...conditionParams]
-      },
-      ...recoveryCodes.map((recoveryCode) => ({
-        statement: `INSERT INTO recovery_code (id, user_id, code_hash, created_at)
-SELECT ?, id, ?, ? FROM user WHERE id = ? AND ${condition}`,
-        params: [
-          generateItemId(),
-          hashRecoveryCode(recoveryCode),
-          toUnixSeconds(now),
-          userId,
-          ...conditionParams
-        ]
-      }))
+    steps: [
+      { delete: "recoveryCode", where: { userId }, when },
+      ...recoveryCodes.map((recoveryCode) =>
+        createRecoveryCodeInsertStep(generateItemId(), userId, recoveryCode, when, now)
+      )
     ]
   }
 }
 
-// Only saves them if the user has none. Then the first statement returns a row, and the codes have to
-// be shown. That can't be known before, since another request can save some until the last moment.
+// Only saves them if the user has none. Then the first step inserts one, and the codes have to be
+// shown. That can't be known before, since another request can save some until the last moment.
 export function createFirstRecoveryCodes(
   userId: string,
-  condition: string,
-  conditionParams: unknown[],
+  when: Check[],
   now: Date
-): { recoveryCodes: string[]; statements: DatabaseStatement[] } {
+): { recoveryCodes: string[]; steps: WriteStep[] } {
   const recoveryCodes = Array.from({ length: recoveryCodeCount }, generateRecoveryCode)
   const firstId = generateItemId()
 
   return {
     recoveryCodes,
-    statements: recoveryCodes.map((recoveryCode, index) => ({
-      statement: `INSERT INTO recovery_code (id, user_id, code_hash, created_at)
-SELECT ?, id, ?, ? FROM user WHERE id = ? AND ${
-        index === 0
-          ? `NOT EXISTS (SELECT 1 FROM recovery_code WHERE user_id = ?) AND ${condition}`
-          : "EXISTS (SELECT 1 FROM recovery_code WHERE id = ?)"
-      }
-RETURNING id`,
-      params: [
-        index === 0 ? firstId : generateItemId(),
-        hashRecoveryCode(recoveryCode),
-        toUnixSeconds(now),
-        userId,
-        ...(index === 0 ? [userId, ...conditionParams] : [firstId])
-      ]
-    }))
+    steps: recoveryCodes.map((recoveryCode, index) =>
+      index === 0
+        ? {
+            ...createRecoveryCodeInsertStep(
+              firstId,
+              userId,
+              recoveryCode,
+              [{ missing: "recoveryCode", where: { userId } }, ...when],
+              now
+            ),
+            result: "count"
+          }
+        : createRecoveryCodeInsertStep(
+            generateItemId(),
+            userId,
+            recoveryCode,
+            [{ exists: "recoveryCode", where: { id: firstId } }],
+            now
+          )
+    )
   }
 }
 
-export function createRecoveryCodeDeletionStatement(
+function createRecoveryCodeInsertStep(
+  id: string,
   userId: string,
-  recoveryCode: string
-): DatabaseStatement {
+  recoveryCode: string,
+  when: Check[],
+  now: Date
+): InsertStep<"recoveryCode"> {
   return {
-    statement: "DELETE FROM recovery_code WHERE user_id = ? AND code_hash = ? RETURNING id",
-    params: [userId, hashRecoveryCode(recoveryCode)]
+    insert: "recoveryCode",
+    from: { table: "user", where: { id: userId } },
+    values: { id, userId, codeHash: hashRecoveryCode(recoveryCode), createdAt: toUnixSeconds(now) },
+    when
   }
+}
+
+export function createRecoveryCodeDeletionStep(userId: string, recoveryCode: string): WriteStep {
+  return { delete: "recoveryCode", where: { userId, codeHash: hashRecoveryCode(recoveryCode) } }
 }
 
 export async function getRecoveryCodeUserId(server: Server, recoveryCode: string): Promise<string> {
-  const row = await server.database.queryOne(
-    "SELECT user_id FROM recovery_code WHERE code_hash = ?",
-    [hashRecoveryCode(recoveryCode)]
-  )
+  const record = await server.database.findOne("recoveryCode", {
+    where: { codeHash: hashRecoveryCode(recoveryCode) },
+    select: ["userId"]
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
-  return row.string(0)
+  return record.userId
 }
 
 export async function getUserRecoveryCodeCount(
   server: SharedServer,
   userId: string
 ): Promise<number> {
-  const row = await server.database.queryOneOrThrow(
-    "SELECT count(*) FROM recovery_code WHERE user_id = ?",
-    [userId]
-  )
-
-  return row.number(0)
+  return await server.database.count("recoveryCode", { where: { userId } })
 }

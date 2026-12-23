@@ -11,7 +11,7 @@ proxy_set_header X-Forwarded-Proto $scheme;
 proxy_set_header X-Real-IP $remote_addr;
 ```
 
-Set `clientIPAddressHeader` to the header your proxy supplies, such as `CF-Connecting-IP` on Cloudflare. The [IP limit for texts](/docs/production/rate-limits#refill-intervals) needs that address, and the [device list](/docs/sessions/devices) shows it.
+Set `clientIPAddressHeader` to the header your proxy supplies, such as `CF-Connecting-IP` on Cloudflare. The [IP limit for texts](/docs/production/rate-limits#limits) needs that address, and the [device list](/docs/sessions/devices) shows it.
 
 Set `clientIPCountryHeader` to the header with the visitor's two-letter country code, such as `CF-IPCountry` on Cloudflare. For that one, turn on **IP Geolocation** under **Network** in the Cloudflare dashboard. The country is null when the header is missing or isn't a country, such as Cloudflare's `XX` for unknown and `T1` for Tor. This adds a column, so [update your tables](/docs/database#add-a-method-later) before you deploy it.
 

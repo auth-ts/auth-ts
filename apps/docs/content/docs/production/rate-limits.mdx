@@ -1,6 +1,6 @@
 ---
 title: "Rate limits"
-description: "Choose where to count attempts and how quickly limits refill."
+description: "Choose where to count attempts and what each limit allows."
 ---
 
 By default, all servers share one set of counters in your database. They cover password attempts, code attempts and message delivery.
@@ -22,21 +22,23 @@ rateLimit: async (key) => {
 }
 ```
 
-## Refill intervals
+## Limits
 
-The key is the name of the limit and who it is for, such as `userPasswordAuthenticationRateLimit:<user id>`. Allow 5 attempts, then 1 more each minute. These keys are different:
+The key is the name of the limit and who it is for, such as `userPasswordAuthenticationRateLimit:<user id>`. Allow 5 attempts, and start again once there were none for 5 minutes. An attempt that is refused doesn't count as one. These keys are different:
 
-| Key starts with                              | Allow                            |
-| -------------------------------------------- | -------------------------------- |
-| `unverifiedEmailAddressEmailRateLimit`       | 5, then 1 more every 30 minutes  |
-| `unverifiedPhoneNumberMessageRateLimit`      | 5, then 1 more every 30 minutes  |
-| `phoneMessageIntervalRateLimit`              | 1 every 30 seconds               |
-| `userPhoneMessageIntervalRateLimit`          | 1 every 30 seconds               |
-| `phoneMessageClientIPAddressRateLimit`       | 10, then 1 more every 10 minutes |
-| `userTwoFactorPhoneMessageIntervalRateLimit` | 1 every 30 seconds               |
-| `userTwoFactorCodeVerificationRateLimit`     | 5, then 1 more every 30 minutes  |
+| Key starts with                              | Allow | Start again after |
+| -------------------------------------------- | ----- | ----------------- |
+| `unverifiedEmailAddressEmailRateLimit`       | 3     | 60 minutes        |
+| `unverifiedPhoneNumberMessageRateLimit`      | 3     | 60 minutes        |
+| `phoneMessageIntervalRateLimit`              | 1     | 30 seconds        |
+| `userPhoneMessageIntervalRateLimit`          | 1     | 30 seconds        |
+| `phoneMessageClientIPAddressRateLimit`       | 6     | 45 minutes        |
+| `userTwoFactorPhoneMessageIntervalRateLimit` | 1     | 30 seconds        |
+| `userTwoFactorCodeVerificationRateLimit`     | 3     | 60 minutes        |
 
 The last one is for texted codes and authenticator apps in [two-step verification](/docs/account/two-factor). Those codes are short, so someone who knows a password could otherwise guess one in time. With the built-in limits, a correct code resets it.
+
+The time runs from the last attempt that was allowed. Five wrong passwords, each 4 minutes after the one before, also reach the limit.
 
 With the built-in limits, a text refused by the number's own limits doesn't count for the IP address. With your own function, it does. A text that your provider fails to send always counts.
 

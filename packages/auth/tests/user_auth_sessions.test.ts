@@ -1,10 +1,5 @@
 import { describe, expect, test, vi } from "vitest"
-import {
-  type AuthDatabase,
-  InvalidAuthSessionTokenError,
-  type SessionOptions,
-  type SetCookie
-} from "../src/index"
+import { InvalidAuthSessionTokenError, type SessionOptions, type SetCookie } from "../src/index"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -23,6 +18,7 @@ import {
 } from "./helpers/app"
 import { createDrizzlePostgresDatabase, createSQLiteDatabase } from "./helpers/databases"
 import { createPasskey } from "./helpers/passkey"
+import { isWrite, runBefore } from "./helpers/steps"
 
 const emailAddress = "user@example.com"
 const phoneNumber = "+14155550123"
@@ -262,16 +258,11 @@ describe("extending a session", () => {
     const browser = app.openBrowser()
     await signUp(app, browser)
     advanceTime(hour)
-    const database = app.database.database as AuthDatabase
-    const query = database.query.bind(database)
 
-    vi.spyOn(database, "query").mockImplementation(async (statement, params) => {
-      if (statement.startsWith("UPDATE session")) {
-        await app.database.query("DELETE FROM session")
-      }
-
-      return await query(statement, params)
-    })
+    runBefore(
+      (step) => isWrite(step, "session"),
+      () => app.database.query("DELETE FROM session")
+    )
 
     await expect(getCurrentAuthSession(app, browser)).rejects.toThrow(InvalidAuthSessionTokenError)
   })

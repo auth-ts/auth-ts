@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "vitest"
 import { IdentityNotVerifiedError, type TwoFactorMethod } from "../src/index"
+import { getAuthDatabase } from "../src/server"
 import {
   advanceTime,
   type Browser,
@@ -34,6 +35,7 @@ import {
   createSQLiteDatabase,
   createSQLiteDatabaseWithoutForeignKeys
 } from "./helpers/databases"
+import { createDocumentDatabase } from "./helpers/document_database"
 import { createPasskey } from "./helpers/passkey"
 import {
   getTOTP,
@@ -66,7 +68,7 @@ interface Account extends TwoFactorAccount {
 async function createUser(app: TestApp): Promise<{ browser: Browser; userId: string }> {
   const browser = app.openBrowser()
   const userId = await signUp(app, browser)
-  await app.database.query(`UPDATE user SET phone_number = '${phoneNumber}'`)
+  await getAuthDatabase(app.database).update("user", { where: {}, set: { phoneNumber } })
   await expectOk(browser.run("set_username", { username: "Davey" }))
   return { browser, userId }
 }
@@ -119,7 +121,8 @@ const databases = {
   "Postgres with other names": {
     createDatabase: createDrizzleStablePostgresDatabase,
     names: { plural: true, camelCase: true }
-  }
+  },
+  "documents in memory": { createDatabase: createDocumentDatabase }
 }
 
 describe.each(
@@ -137,7 +140,7 @@ describe.each(
 
     // Signs in with each identifier.
     for (const identifier of [{ emailAddress }, { phoneNumber }, { username: "davey" }]) {
-      advanceTime(minute)
+      advanceTime(5 * minute)
       const visitor = app.openBrowser()
       app.emails.length = 0
       expect(await visitor.run("sign_in", { ...identifier, password })).toBe("two_factor_required")
@@ -158,7 +161,7 @@ describe.each(
     expect(await getTwoFactorMethods(app, userId)).toEqual([method])
 
     // Resets the password with the address or number that isn't the second step.
-    advanceTime(minute)
+    advanceTime(5 * minute)
     const resetBrowser = app.openBrowser()
 
     if (method === "email_code") {
@@ -191,7 +194,7 @@ describe.each(
     expect([...resetBrowser.cookies.keys()]).toEqual(["auth_session_token"])
 
     // Changes the password back.
-    advanceTime(minute)
+    advanceTime(5 * minute)
     await expectOk(resetBrowser.run("start_password_update"))
 
     expect(await resetBrowser.run("verify_password_update_user_password", { password })).toBe(
@@ -203,7 +206,7 @@ describe.each(
     await expectOk(resetBrowser.run("set_password_update_new_password", { newPassword: password }))
 
     // Turns it off.
-    advanceTime(minute)
+    advanceTime(5 * minute)
     await expectOk(resetBrowser.run("start_two_factor_deletion", { twoFactorMethod: method }))
     expect(await verifyIdentity(app, resetBrowser, method, totpKey)).toBe("ok")
 
@@ -217,14 +220,14 @@ describe.each(
     expect(await app.openBrowser().run("sign_in", { emailAddress, password })).toBe("ok")
 
     // Turns it on again, and deletes the account.
-    advanceTime(minute)
+    advanceTime(5 * minute)
     await expectOk(resetBrowser.run("start_two_factor_registration"))
     await verifyIdentityWithEmailCode(app, resetBrowser)
     const later = await verifyTwoFactorRegistration(app, resetBrowser, method)
     // Passkey-only accounts could still use the first ones.
     expect(later.recoveryCodes).toBeUndefined()
     await app.openBrowser().run("sign_in", { emailAddress, password })
-    advanceTime(minute)
+    advanceTime(5 * minute)
     await expectOk(resetBrowser.run("start_account_deletion"))
 
     expect(await resetBrowser.run("verify_account_deletion_user_password", { password })).toBe(
@@ -716,10 +719,10 @@ describe("the second step", () => {
       return visitor
     }
 
-    const visitor = await guess(4)
+    const visitor = await guess(2)
     expect(await verifySecondStep(app, visitor, "totp", totpKey)).toBe("ok")
     advanceTime(minute)
-    const nextVisitor = await guess(5)
+    const nextVisitor = await guess(3)
 
     expect(
       await nextVisitor.run("verify_two_factor_verification_totp", { totp: getTOTP(totpKey) })
@@ -734,8 +737,8 @@ describe("the second step", () => {
     // Identity checks share the limit.
     await expectOk(browser.run("start_two_factor_deletion", { twoFactorMethod: "totp" }))
     expect(await verifyIdentity(app, browser, "totp", totpKey)).toBe("rate_limited")
-    advanceTime(20 * minute)
-    expect(await verifySecondStep(app, nextVisitor, "totp", totpKey)).toBe("ok")
+    advanceTime(50 * minute)
+    expect(await verifySecondStep(app, await guess(0), "totp", totpKey)).toBe("ok")
   })
 
   test("emails before signing in don't use up the limit of the account settings", async () => {
@@ -970,7 +973,7 @@ describe("identity checks", () => {
     ] as const
 
     for (const [index, [start, cancel]] of flows.entries()) {
-      advanceTime(minute)
+      advanceTime(5 * minute)
 
       await expectOk(
         start === "start_two_factor_deletion"

@@ -1,8 +1,13 @@
-import type { Row, Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
-import { type AuthSession, createAuthSessionExpiration } from "./auth_session"
+import { type AuthSession, createAuthSessionInsertInput, generateAuthSession } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
-import { isConstraintError } from "./database"
+import {
+  type Check,
+  DatabaseConstraintError,
+  parent,
+  type Where,
+  type InsertStep
+} from "./database_adapter"
 import { hashEmailCode } from "./email_code"
 import { generateEmailAddressVerificationCode } from "./email_address_verification"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
@@ -20,12 +25,11 @@ import {
   hashUserPassword
 } from "./user"
 import {
-  createActionCondition,
-  createPhoneNumberVerificationCodeInsertStatement,
-  createVerificationDeletionStatement,
+  createPhoneNumberVerificationCodeCheck,
+  createPhoneNumberVerificationCodeInsertStep,
+  createVerificationDeletionStep,
   createVerificationExpiration,
-  deleteVerification,
-  phoneNumberVerificationCodeCondition
+  deleteVerification
 } from "./verification"
 
 export interface SignupInfo {
@@ -125,21 +129,21 @@ export async function createSignupSession(
   }
 
   try {
-    await server.database.execute(
-      "INSERT INTO verification (id, action, target_id, secret_hash, identifier, code_hash, code_salt, created_at, expires_at) VALUES (?, 'signup', ?, ?, ?, ?, ?, ?, ?)",
-      [
-        signupSession.id,
-        signupSession.targetUserId,
-        signupSession.secretHash,
-        signupSession.emailAddress,
-        emailAddressVerificationCodeHash,
-        emailAddressVerificationCodeSalt,
-        toUnixSeconds(signupSession.createdAt),
-        toUnixSeconds(createVerificationExpiration(signupSession.createdAt))
-      ]
-    )
+    await server.database.insert("verification", {
+      values: {
+        id: signupSession.id,
+        action: "signup",
+        targetId: signupSession.targetUserId,
+        secretHash: signupSession.secretHash,
+        identifier: signupSession.emailAddress,
+        codeHash: emailAddressVerificationCodeHash,
+        codeSalt: emailAddressVerificationCodeSalt,
+        createdAt: toUnixSeconds(signupSession.createdAt),
+        expiresAt: toUnixSeconds(createVerificationExpiration(signupSession.createdAt))
+      }
+    })
   } catch (error) {
-    if (isConstraintError(error)) {
+    if (error instanceof DatabaseConstraintError) {
       throw new ItemConflictError()
     }
 
@@ -194,18 +198,18 @@ export async function createPhoneNumberSignupSession(
   try {
     await server.database.transaction([
       {
-        statement:
-          "INSERT INTO verification (id, action, target_id, secret_hash, identifier, created_at, expires_at) VALUES (?, 'phone_number_signup', ?, ?, ?, ?, ?)",
-        params: [
-          signupSession.id,
-          signupSession.targetUserId,
-          signupSession.secretHash,
-          signupSession.phoneNumber,
-          toUnixSeconds(signupSession.createdAt),
-          toUnixSeconds(createVerificationExpiration(signupSession.createdAt))
-        ]
+        insert: "verification",
+        values: {
+          id: signupSession.id,
+          action: "phone_number_signup",
+          targetId: signupSession.targetUserId,
+          secretHash: signupSession.secretHash,
+          identifier: signupSession.phoneNumber,
+          createdAt: toUnixSeconds(signupSession.createdAt),
+          expiresAt: toUnixSeconds(createVerificationExpiration(signupSession.createdAt))
+        }
       },
-      createPhoneNumberVerificationCodeInsertStatement(
+      createPhoneNumberVerificationCodeInsertStep(
         signupSession.id,
         "phone_number_signup",
         phoneNumberVerificationCodeHash,
@@ -214,7 +218,7 @@ export async function createPhoneNumberSignupSession(
       )
     ])
   } catch (error) {
-    if (isConstraintError(error)) {
+    if (error instanceof DatabaseConstraintError) {
       throw new ItemConflictError()
     }
 
@@ -224,53 +228,71 @@ export async function createPhoneNumberSignupSession(
   return { signupSession, signupSessionSecret: secret, phoneNumberVerificationCode }
 }
 
-function createSignupActionCondition(server: Server): string {
-  return createActionCondition([
-    ...(server.emailAddress ? ["signup" as const] : []),
-    ...(server.phoneNumber ? ["phone_number_signup" as const] : [])
-  ])
+function getSignupActions(server: Server): ("signup" | "phone_number_signup")[] {
+  return [
+    ...(server.emailAddress ? (["signup"] as const) : []),
+    ...(server.phoneNumber ? (["phone_number_signup"] as const) : [])
+  ]
 }
 
 export async function getSignupSession(
   server: Server,
   signupSessionId: string
 ): Promise<SignupSession> {
-  const passkeyColumns = server.authMethods.passkey
-    ? "verification.webauthn_credential_id, verification.cose_public_key, verification.webauthn_authenticator_id"
-    : "NULL AS webauthn_credential_id, NULL AS cose_public_key, NULL AS webauthn_authenticator_id"
+  const record = await server.database.findOne("verification", {
+    where: {
+      id: signupSessionId,
+      action: { in: getSignupActions(server) },
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    select: [
+      "secretHash",
+      "targetId",
+      "createdAt",
+      "action",
+      "identifier",
+      "codeHash",
+      "codeSalt",
+      "identityVerified",
+      ...(server.authMethods.passkey
+        ? (["webauthnCredentialId", "cosePublicKey", "webauthnAuthenticatorId"] as const)
+        : [])
+    ],
+    include: {
+      phoneCode: {
+        table: "verification",
+        where: { targetId: parent("id"), action: "phone_number_verification_code" },
+        select: ["codeHash", "codeSalt", "createdAt"]
+      }
+    }
+  })
 
-  const row = await server.database.queryOne(
-    `SELECT verification.secret_hash, verification.target_id, verification.created_at, verification.action, verification.identifier, verification.code_hash, verification.code_salt, verification.identity_verified, ${passkeyColumns}, phone_code.code_hash AS phone_code_hash, phone_code.code_salt AS phone_code_salt, phone_code.created_at AS phone_code_created_at FROM verification
-LEFT JOIN verification AS phone_code ON phone_code.target_id = verification.id AND phone_code.action = 'phone_number_verification_code'
-WHERE verification.id = ? AND ${createSignupActionCondition(server)} AND verification.expires_at > ?`,
-    [signupSessionId, toUnixSeconds(new Date())]
-  )
-
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
-  const phoneNumberSignup = row.string(3) === "phone_number_signup"
-  const verified = Boolean(row.number(7))
+  const { phoneCode } = record
+  const phoneNumberSignup = record.action === "phone_number_signup"
+  const verified = Boolean(record.identityVerified)
 
   const signupSession: SignupSession = {
     id: signupSessionId,
-    secretHash: row.bytes(0),
-    targetUserId: row.string(1),
-    emailAddress: phoneNumberSignup ? null : row.string(4),
-    emailAddressVerificationCodeHash: row.bytesNullable(5),
-    emailAddressVerificationCodeSalt: row.bytesNullable(6),
+    secretHash: record.secretHash!,
+    targetUserId: record.targetId!,
+    emailAddress: phoneNumberSignup ? null : record.identifier,
+    emailAddressVerificationCodeHash: record.codeHash,
+    emailAddressVerificationCodeSalt: record.codeSalt,
     emailAddressVerified: !phoneNumberSignup && verified,
-    phoneNumber: phoneNumberSignup ? row.string(4) : null,
-    phoneNumberVerificationCodeHash: row.bytesNullable(11),
-    phoneNumberVerificationCodeSalt: row.bytesNullable(12),
+    phoneNumber: phoneNumberSignup ? record.identifier : null,
+    phoneNumberVerificationCodeHash: phoneCode?.codeHash ?? null,
+    phoneNumberVerificationCodeSalt: phoneCode?.codeSalt ?? null,
     phoneNumberVerificationCodeCreatedAt:
-      row.get(13) === null ? null : fromUnixSeconds(row.number(13)),
+      phoneCode === null ? null : fromUnixSeconds(phoneCode.createdAt),
     phoneNumberVerified: phoneNumberSignup && verified,
-    passkeyWebauthnCredentialId: row.bytesNullable(8),
-    passkeyCOSEPublicKey: row.bytesNullable(9),
-    passkeyWebauthnAuthenticatorId: row.bytesNullable(10),
-    createdAt: fromUnixSeconds(row.number(2))
+    passkeyWebauthnCredentialId: record.webauthnCredentialId ?? null,
+    passkeyCOSEPublicKey: record.cosePublicKey ?? null,
+    passkeyWebauthnAuthenticatorId: record.webauthnAuthenticatorId ?? null,
+    createdAt: fromUnixSeconds(record.createdAt)
   }
 
   return signupSession
@@ -344,12 +366,15 @@ export async function replaceSignupSessionEmailAddressVerificationCode(
     emailAddressVerificationCodeSalt
   )
 
-  const result = await server.database.query(
-    "UPDATE verification SET code_hash = ?, code_salt = ? WHERE id = ? AND action = 'signup' AND identity_verified = 0 RETURNING id",
-    [emailAddressVerificationCodeHash, emailAddressVerificationCodeSalt, signupSessionId]
-  )
+  const count = await server.database.update("verification", {
+    where: { id: signupSessionId, action: "signup", identityVerified: 0 },
+    set: {
+      codeHash: emailAddressVerificationCodeHash,
+      codeSalt: emailAddressVerificationCodeSalt
+    }
+  })
 
-  if (result.count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 
@@ -361,12 +386,17 @@ export async function setSignupSessionAsEmailAddressVerified(
   signupSessionId: string,
   emailAddressVerificationCodeHash: Uint8Array
 ): Promise<void> {
-  const result = await server.database.query(
-    "UPDATE verification SET identity_verified = 1 WHERE id = ? AND action = 'signup' AND identity_verified = 0 AND code_hash = ? RETURNING id",
-    [signupSessionId, emailAddressVerificationCodeHash]
-  )
+  const count = await server.database.update("verification", {
+    where: {
+      id: signupSessionId,
+      action: "signup",
+      identityVerified: 0,
+      codeHash: emailAddressVerificationCodeHash
+    },
+    set: { identityVerified: 1 }
+  })
 
-  if (result.count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 }
@@ -384,18 +414,21 @@ export async function replaceSignupSessionPhoneNumberVerificationCode(
     phoneNumberVerificationCodeSalt
   )
 
-  const { statement, params } = createPhoneNumberVerificationCodeInsertStatement(
-    signupSessionId,
-    "phone_number_signup",
-    phoneNumberVerificationCodeHash,
-    phoneNumberVerificationCodeSalt,
-    new Date(),
-    "AND verification.identity_verified = 0"
-  )
+  const [count] = await server.database.transaction([
+    {
+      ...createPhoneNumberVerificationCodeInsertStep(
+        signupSessionId,
+        "phone_number_signup",
+        phoneNumberVerificationCodeHash,
+        phoneNumberVerificationCodeSalt,
+        new Date(),
+        { identityVerified: 0 }
+      ),
+      result: "count"
+    }
+  ])
 
-  const result = await server.database.query(statement, params)
-
-  if (result.count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 
@@ -407,36 +440,16 @@ export async function setSignupSessionAsPhoneNumberVerified(
   signupSessionId: string,
   phoneNumberVerificationCodeHash: Uint8Array
 ): Promise<void> {
-  const result = await server.database.query(
-    `UPDATE verification SET identity_verified = 1 WHERE id = ? AND action = 'phone_number_signup' AND identity_verified = 0 AND ${phoneNumberVerificationCodeCondition} RETURNING id`,
-    [signupSessionId, phoneNumberVerificationCodeHash]
-  )
+  const count = await server.database.update("verification", {
+    where: { id: signupSessionId, action: "phone_number_signup", identityVerified: 0 },
+    when: [
+      createPhoneNumberVerificationCodeCheck(signupSessionId, phoneNumberVerificationCodeHash)
+    ],
+    set: { identityVerified: 1 }
+  })
 
-  if (result.count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
-  }
-}
-
-// A user gets the email address or phone number that was verified.
-function createSignupUserColumns(server: Server): {
-  columns: string
-  values: string
-  returning: string
-} {
-  return {
-    columns: [
-      ...(server.emailAddressColumn ? ["email_address"] : []),
-      ...(server.phoneNumber ? ["phone_number"] : [])
-    ].join(", "),
-    values: [
-      ...(server.emailAddressColumn ? ["CASE WHEN action = 'signup' THEN identifier END"] : []),
-      ...(server.phoneNumber
-        ? ["CASE WHEN action = 'phone_number_signup' THEN identifier END"]
-        : [])
-    ].join(", "),
-    returning: `${server.emailAddressColumn ? "email_address" : "NULL AS email_address"}, ${
-      server.phoneNumber ? "phone_number" : "NULL AS phone_number"
-    }`
   }
 }
 
@@ -447,17 +460,20 @@ export async function setSignupSessionPasskeyWebauthnCredential(
   passkeyCOSEPublicKey: Uint8Array,
   passkeyWebauthnAuthenticatorId: Uint8Array
 ): Promise<void> {
-  const result = await server.database.query(
-    `UPDATE verification SET webauthn_credential_id = ?, cose_public_key = ?, webauthn_authenticator_id = ? WHERE id = ? AND ${createSignupActionCondition(server)} AND webauthn_credential_id IS NULL RETURNING id`,
-    [
-      passkeyWebauthnCredentialId,
-      passkeyCOSEPublicKey,
-      passkeyWebauthnAuthenticatorId,
-      signupSessionId
-    ]
-  )
+  const count = await server.database.update("verification", {
+    where: {
+      id: signupSessionId,
+      action: { in: getSignupActions(server) },
+      webauthnCredentialId: null
+    },
+    set: {
+      webauthnCredentialId: passkeyWebauthnCredentialId,
+      cosePublicKey: passkeyCOSEPublicKey,
+      webauthnAuthenticatorId: passkeyWebauthnAuthenticatorId
+    }
+  })
 
-  if (result.count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 }
@@ -474,9 +490,55 @@ export async function checkSignupSessionIdentifierAvailability(
   )
 }
 
+// The user gets the email address or phone number that was verified.
+function createSignupUserInsertStep(
+  server: Server,
+  signupSession: SignupSession,
+  user: User
+): InsertStep<"user"> {
+  const { emailAddress, phoneNumber, passkeyWebauthnCredentialId } = signupSession
+
+  return {
+    insert: "user",
+    from: {
+      table: "verification",
+      where: {
+        ...createSignupSessionCondition(signupSession),
+        identityVerified: 1,
+        ...(server.authMethods.passkey && { webauthnCredentialId: passkeyWebauthnCredentialId })
+      }
+    },
+    values: {
+      id: user.id,
+      ...(server.emailAddressColumn && { emailAddress }),
+      ...(server.phoneNumber && { phoneNumber }),
+      ...(server.authMethods.password && {
+        passwordHash: user.passwordHash,
+        passwordSalt: user.passwordSalt
+      }),
+      createdAt: toUnixSeconds(user.createdAt),
+      updatedAt: toUnixSeconds(user.updatedAt)
+    }
+  }
+}
+
+function createSignupSessionCondition({
+  id,
+  targetUserId,
+  emailAddress,
+  phoneNumber
+}: SignupSession): Where<"verification", never> & { id: string } {
+  return {
+    id,
+    action: emailAddress === null ? "phone_number_signup" : "signup",
+    targetId: targetUserId,
+    identifier: emailAddress ?? phoneNumber
+  }
+}
+
 export async function completeSignupWithoutPasskeyRegistration(
   server: Server,
-  signupSessionId: string,
+  signupSession: SignupSession,
   userPassword: string | null
 ): Promise<{ user: User; authSession: AuthSession; authSessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
@@ -489,75 +551,10 @@ export async function completeSignupWithoutPasskeyRegistration(
     userPasswordHash = await hashUserPassword(server, userPassword, userPasswordSalt)
   }
 
-  const authSessionId = generateItemId()
-  const authSessionSecret = generateSessionSecret()
-  const authSessionSecretHash = hashSessionSecret(authSessionSecret)
-  const { columns, values, returning } = createSignupUserColumns(server)
-
-  let results: Rows[]
-
-  try {
-    results = await server.database.transaction([
-      {
-        statement: `INSERT INTO user (id, ${columns}, created_at, updated_at${server.authMethods.password ? ", password_hash, password_salt" : ""})
-SELECT target_id, ${values}, ?, ?${server.authMethods.password ? ", ?, ?" : ""} FROM verification
-WHERE id = ?
-AND ${createSignupActionCondition(server)}
-AND identity_verified = 1
-${server.authMethods.passkey ? "AND webauthn_credential_id IS NULL" : ""}
-RETURNING id, ${returning}`,
-        params: [
-          toUnixSeconds(now),
-          toUnixSeconds(now),
-          ...(server.authMethods.password ? [userPasswordHash, userPasswordSalt] : []),
-          signupSessionId
-        ]
-      },
-      {
-        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})
-SELECT ?, user.id, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} FROM user
-INNER JOIN verification ON verification.target_id = user.id
-WHERE verification.id = ?
-AND ${createSignupActionCondition(server)}`,
-        params: [
-          authSessionId,
-          authSessionSecretHash,
-          toUnixSeconds(now),
-          toUnixSeconds(now),
-          toUnixSeconds(createAuthSessionExpiration(server, now)),
-          server.ipAddress,
-          server.userAgent,
-          ...(server.clientIPCountryHeader ? [server.ipCountry] : []),
-          signupSessionId
-        ]
-      },
-      createVerificationDeletionStatement(
-        `verification.id = ? AND ${createSignupActionCondition(server)} AND EXISTS (SELECT 1 FROM user WHERE user.id = verification.target_id)`,
-        [signupSessionId]
-      )
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemConflictError()
-    }
-
-    throw new Error(`failed to complete signup: ${String(error)}`)
-  }
-
-  let userRow: Row | null = null
-
-  for (const row of results[0] ?? []) {
-    userRow = row
-  }
-
-  if (userRow === null) {
-    throw new ItemNotFoundError()
-  }
-
   const user: User = {
-    id: userRow.string(0),
-    emailAddress: userRow.stringNullable(1),
-    phoneNumber: userRow.stringNullable(2),
+    id: signupSession.targetUserId,
+    emailAddress: signupSession.emailAddress,
+    phoneNumber: signupSession.phoneNumber,
     username: null,
     displayUsername: null,
     name: null,
@@ -570,16 +567,35 @@ AND ${createSignupActionCondition(server)}`,
     updatedAt: now
   }
 
-  const authSession: AuthSession = {
-    id: authSessionId,
-    userId: user.id,
-    secretHash: authSessionSecretHash,
-    createdAt: now,
-    updatedAt: now,
-    expiresAt: createAuthSessionExpiration(server, now),
-    ipAddress: server.ipAddress,
-    ipCountry: server.ipCountry,
-    userAgent: server.userAgent
+  const { authSession, authSessionSecret } = generateAuthSession(server, user.id, now)
+  const signupCondition = createSignupSessionCondition(signupSession)
+  const when: Check[] = [{ exists: "verification", where: signupCondition }]
+
+  let count
+
+  try {
+    ;[count] = await server.database.transaction([
+      {
+        ...createSignupUserInsertStep(
+          server,
+          { ...signupSession, passkeyWebauthnCredentialId: null },
+          user
+        ),
+        result: "count"
+      },
+      { insert: "session", ...createAuthSessionInsertInput(server, authSession, when) },
+      createVerificationDeletionStep(signupCondition, [{ exists: "user", where: { id: user.id } }])
+    ])
+  } catch (error) {
+    if (error instanceof DatabaseConstraintError) {
+      throw new ItemConflictError()
+    }
+
+    throw new Error(`failed to complete signup: ${String(error)}`)
+  }
+
+  if (count < 1) {
+    throw new ItemNotFoundError()
   }
 
   return { user, authSession, authSessionSecret }
@@ -587,7 +603,7 @@ AND ${createSignupActionCondition(server)}`,
 
 export async function completeSignupWithPasskeyRegistration(
   server: Server,
-  signupSessionId: string,
+  signupSession: SignupSession,
   passkeyName: string
 ): Promise<{
   user: User
@@ -595,89 +611,22 @@ export async function completeSignupWithPasskeyRegistration(
   authSession: AuthSession
   authSessionSecret: Uint8Array
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const {
+    passkeyWebauthnCredentialId: webauthnCredentialId,
+    passkeyCOSEPublicKey: cosePublicKey,
+    passkeyWebauthnAuthenticatorId: webauthnAuthenticatorId
+  } = signupSession
 
-  const passkeyId = generateItemId()
-
-  const authSessionId = generateItemId()
-  const authSessionSecret = generateSessionSecret()
-  const authSessionSecretHash = hashSessionSecret(authSessionSecret)
-  const { columns, values, returning } = createSignupUserColumns(server)
-
-  let results: Rows[]
-
-  try {
-    results = await server.database.transaction([
-      {
-        statement: `INSERT INTO user (id, ${columns}, created_at, updated_at)
-SELECT target_id, ${values}, ?, ? FROM verification
-WHERE id = ?
-AND ${createSignupActionCondition(server)}
-AND identity_verified = 1
-AND webauthn_credential_id IS NOT NULL
-RETURNING id, ${returning}`,
-        params: [toUnixSeconds(now), toUnixSeconds(now), signupSessionId]
-      },
-      {
-        statement: `INSERT INTO passkey (id, user_id, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name, created_at)
-SELECT ?, user.id, verification.webauthn_credential_id, verification.cose_public_key, verification.webauthn_authenticator_id, ?, ? FROM verification
-INNER JOIN user ON user.id = verification.target_id
-WHERE verification.id = ?
-AND ${createSignupActionCondition(server)}
-RETURNING webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name`,
-        params: [passkeyId, passkeyName, toUnixSeconds(now), signupSessionId]
-      },
-      {
-        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})
-SELECT ?, user.id, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} FROM user
-INNER JOIN verification ON verification.target_id = user.id
-WHERE verification.id = ?
-AND ${createSignupActionCondition(server)}`,
-        params: [
-          authSessionId,
-          authSessionSecretHash,
-          toUnixSeconds(now),
-          toUnixSeconds(now),
-          toUnixSeconds(createAuthSessionExpiration(server, now)),
-          server.ipAddress,
-          server.userAgent,
-          ...(server.clientIPCountryHeader ? [server.ipCountry] : []),
-          signupSessionId
-        ]
-      },
-      createVerificationDeletionStatement(
-        `verification.id = ? AND ${createSignupActionCondition(server)} AND EXISTS (SELECT 1 FROM user WHERE user.id = verification.target_id)`,
-        [signupSessionId]
-      )
-    ])
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemConflictError()
-    }
-
-    throw new Error(`failed to complete signup with passkey registration: ${String(error)}`)
-  }
-
-  let userRow: Row | null = null
-
-  for (const row of results[0] ?? []) {
-    userRow = row
-  }
-
-  let passkeyRow: Row | null = null
-
-  for (const row of results[1] ?? []) {
-    passkeyRow = row
-  }
-
-  if (userRow === null || passkeyRow === null) {
+  if (webauthnCredentialId === null || cosePublicKey === null || webauthnAuthenticatorId === null) {
     throw new ItemNotFoundError()
   }
 
+  const now = getCurrentTimeSecondPrecision()
+
   const user: User = {
-    id: userRow.string(0),
-    emailAddress: userRow.stringNullable(1),
-    phoneNumber: userRow.stringNullable(2),
+    id: signupSession.targetUserId,
+    emailAddress: signupSession.emailAddress,
+    phoneNumber: signupSession.phoneNumber,
     username: null,
     displayUsername: null,
     name: null,
@@ -691,25 +640,43 @@ AND ${createSignupActionCondition(server)}`,
   }
 
   const passkey: Passkey = {
-    id: passkeyId,
+    id: generateItemId(),
     userId: user.id,
-    webauthnCredentialId: passkeyRow.bytes(0),
-    cosePublicKey: passkeyRow.bytes(1),
-    webauthnAuthenticatorId: passkeyRow.bytes(2),
-    name: passkeyRow.string(3),
+    webauthnCredentialId,
+    cosePublicKey,
+    webauthnAuthenticatorId,
+    name: passkeyName,
     createdAt: now
   }
 
-  const authSession: AuthSession = {
-    id: authSessionId,
-    userId: user.id,
-    secretHash: authSessionSecretHash,
-    createdAt: now,
-    updatedAt: now,
-    expiresAt: createAuthSessionExpiration(server, now),
-    ipAddress: server.ipAddress,
-    ipCountry: server.ipCountry,
-    userAgent: server.userAgent
+  const { authSession, authSessionSecret } = generateAuthSession(server, user.id, now)
+  const signupCondition = createSignupSessionCondition(signupSession)
+  const when: Check[] = [{ exists: "verification", where: signupCondition }]
+
+  let count
+
+  try {
+    ;[count] = await server.database.transaction([
+      { ...createSignupUserInsertStep(server, signupSession, user), result: "count" },
+      {
+        insert: "passkey",
+        from: { table: "user", where: { id: user.id } },
+        values: { ...passkey, createdAt: toUnixSeconds(now) },
+        when
+      },
+      { insert: "session", ...createAuthSessionInsertInput(server, authSession, when) },
+      createVerificationDeletionStep(signupCondition, [{ exists: "user", where: { id: user.id } }])
+    ])
+  } catch (error) {
+    if (error instanceof DatabaseConstraintError) {
+      throw new ItemConflictError()
+    }
+
+    throw new Error(`failed to complete signup with passkey registration: ${String(error)}`)
+  }
+
+  if (count < 1) {
+    throw new ItemNotFoundError()
   }
 
   return { user, passkey, authSession, authSessionSecret }

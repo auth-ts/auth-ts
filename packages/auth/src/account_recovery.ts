@@ -1,18 +1,17 @@
-import type { Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
-import { type AuthSession, generateAuthSession } from "./auth_session"
+import { type AuthSession, createAuthSessionInsertInput, generateAuthSession } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
-import { isConstraintError } from "./database"
+import { type Check, DatabaseConstraintError, parent } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateItemId } from "./random"
 import {
-  createRecoveryCodeDeletionStatement,
+  createRecoveryCodeDeletionStep,
   createRecoveryCodes,
   hashRecoveryCode
 } from "./recovery_code"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
-import { createSigninMethodLockStatement } from "./signin_method"
+import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createVerificationExpiration, deleteVerification } from "./verification"
 import { generateChallenge } from "./webauthn/parse"
@@ -59,31 +58,30 @@ export async function createAccountRecoverySession(
     createdAt: getCurrentTimeSecondPrecision()
   }
 
-  const results = await server.database.transaction([
+  const [, count] = await server.database.transaction([
     // Replacing the recovery codes ends what was started with the old ones, so it has to see this one.
-    createSigninMethodLockStatement(userId),
+    createSigninMethodLockStep(userId),
     {
-      statement: `INSERT INTO verification (id, action, user_id, secret_hash, passkey_verification_challenge, created_at, expires_at)
-SELECT ?, 'account_recovery', user.id, ?, ?, ?, ? FROM user
-INNER JOIN recovery_code ON recovery_code.user_id = user.id
-WHERE user.id = ?
-AND user.passkey_only = 1
-AND recovery_code.code_hash = ?
-RETURNING id`,
-      params: [
-        accountRecoverySession.id,
-        accountRecoverySession.secretHash,
-        accountRecoverySession.passkeyVerificationChallenge,
-        toUnixSeconds(accountRecoverySession.createdAt),
-        toUnixSeconds(createVerificationExpiration(accountRecoverySession.createdAt)),
-        accountRecoverySession.userId,
-        hashRecoveryCode(recoveryCode)
-      ]
+      insert: "verification",
+      from: { table: "user", where: { id: userId, passkeyOnly: 1 } },
+      values: {
+        id: accountRecoverySession.id,
+        action: "account_recovery",
+        userId,
+        secretHash: accountRecoverySession.secretHash,
+        passkeyVerificationChallenge: accountRecoverySession.passkeyVerificationChallenge,
+        createdAt: toUnixSeconds(accountRecoverySession.createdAt),
+        expiresAt: toUnixSeconds(createVerificationExpiration(accountRecoverySession.createdAt))
+      },
+      when: [
+        { exists: "recoveryCode", where: { userId, codeHash: hashRecoveryCode(recoveryCode) } }
+      ],
+      result: "count"
     },
-    createRecoveryCodeDeletionStatement(userId, recoveryCode)
+    createRecoveryCodeDeletionStep(userId, recoveryCode)
   ])
 
-  if (results[1] === undefined || results[1].count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 
@@ -94,25 +92,38 @@ export async function getAccountRecoverySession(
   server: Server,
   accountRecoverySessionId: string
 ): Promise<AccountRecoverySession> {
-  const row = await server.database.queryOne(
-    "SELECT user_id, secret_hash, passkey_verification_challenge, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, identity_verified, created_at FROM verification WHERE id = ? AND action = 'account_recovery' AND expires_at > ?",
-    [accountRecoverySessionId, toUnixSeconds(new Date())]
-  )
+  const record = await server.database.findOne("verification", {
+    where: {
+      id: accountRecoverySessionId,
+      action: "account_recovery",
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    select: [
+      "userId",
+      "secretHash",
+      "passkeyVerificationChallenge",
+      "webauthnCredentialId",
+      "cosePublicKey",
+      "webauthnAuthenticatorId",
+      "identityVerified",
+      "createdAt"
+    ]
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
   const accountRecoverySession: AccountRecoverySession = {
     id: accountRecoverySessionId,
-    userId: row.string(0),
-    secretHash: row.bytes(1),
-    passkeyVerificationChallenge: row.bytes(2),
-    passkeyWebauthnCredentialId: row.bytesNullable(3),
-    passkeyCOSEPublicKey: row.bytesNullable(4),
-    passkeyWebauthnAuthenticatorId: row.bytesNullable(5),
-    passkeyVerified: Boolean(row.number(6)),
-    createdAt: fromUnixSeconds(row.number(7))
+    userId: record.userId!,
+    secretHash: record.secretHash!,
+    passkeyVerificationChallenge: record.passkeyVerificationChallenge!,
+    passkeyWebauthnCredentialId: record.webauthnCredentialId,
+    passkeyCOSEPublicKey: record.cosePublicKey,
+    passkeyWebauthnAuthenticatorId: record.webauthnAuthenticatorId,
+    passkeyVerified: Boolean(record.identityVerified),
+    createdAt: fromUnixSeconds(record.createdAt)
   }
 
   return accountRecoverySession
@@ -189,14 +200,12 @@ export async function setAccountRecoverySessionPasskeyWebauthnCredential(
   cosePublicKey: Uint8Array,
   webauthnAuthenticatorId: Uint8Array
 ): Promise<void> {
-  const result = await server.database.query(
-    `UPDATE verification
-SET cose_public_key = ?, webauthn_credential_id = ?, webauthn_authenticator_id = ?
-WHERE id = ? AND action = 'account_recovery' AND identity_verified = 0 RETURNING id`,
-    [cosePublicKey, webauthnCredentialId, webauthnAuthenticatorId, accountRecoverySessionId]
-  )
+  const count = await server.database.update("verification", {
+    where: { id: accountRecoverySessionId, action: "account_recovery", identityVerified: 0 },
+    set: { cosePublicKey, webauthnCredentialId, webauthnAuthenticatorId }
+  })
 
-  if (result.count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 }
@@ -206,12 +215,17 @@ export async function setAccountRecoverySessionPasskeyAsVerified(
   accountRecoverySessionId: string,
   webauthnCredentialId: Uint8Array
 ): Promise<void> {
-  const result = await server.database.query(
-    "UPDATE verification SET identity_verified = 1 WHERE id = ? AND action = 'account_recovery' AND webauthn_credential_id = ? AND identity_verified = 0 RETURNING id",
-    [accountRecoverySessionId, webauthnCredentialId]
-  )
+  const count = await server.database.update("verification", {
+    where: {
+      id: accountRecoverySessionId,
+      action: "account_recovery",
+      webauthnCredentialId,
+      identityVerified: 0
+    },
+    set: { identityVerified: 1 }
+  })
 
-  if (result.count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 }
@@ -233,65 +247,62 @@ export async function completeAccountRecovery(
   const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
 
   // Everything after the first insert depends on it.
-  const condition = "EXISTS (SELECT 1 FROM passkey WHERE id = ?)"
-  const { recoveryCodes, statements } = createRecoveryCodes(userId, condition, [passkeyId], now)
+  const when: Check[] = [{ exists: "passkey", where: { id: passkeyId } }]
+  const { recoveryCodes, steps } = createRecoveryCodes(userId, when, now)
 
-  let results: Rows[]
+  let count
 
   try {
-    results = await server.database.transaction([
-      createSigninMethodLockStatement(userId),
+    ;[, count] = await server.database.transaction([
+      createSigninMethodLockStep(userId),
       {
-        statement: `INSERT INTO passkey (id, user_id, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name, created_at)
-SELECT ?, user.id, verification.webauthn_credential_id, verification.cose_public_key, verification.webauthn_authenticator_id, ?, ? FROM verification
-INNER JOIN user ON user.id = verification.user_id
-WHERE verification.id = ?
-AND verification.action = 'account_recovery'
-AND verification.identity_verified = 1
-AND user.id = ?
-AND user.passkey_only = 1
-RETURNING id`,
-        params: [passkeyId, passkeyName, toUnixSeconds(now), accountRecoverySessionId, userId]
+        insert: "passkey",
+        from: {
+          table: "verification",
+          where: {
+            id: accountRecoverySessionId,
+            action: "account_recovery",
+            userId,
+            identityVerified: 1
+          }
+        },
+        values: {
+          id: passkeyId,
+          userId,
+          webauthnCredentialId: parent("webauthnCredentialId"),
+          cosePublicKey: parent("cosePublicKey"),
+          webauthnAuthenticatorId: parent("webauthnAuthenticatorId"),
+          name: passkeyName,
+          createdAt: toUnixSeconds(now)
+        },
+        when: [{ exists: "user", where: { id: userId, passkeyOnly: 1 } }],
+        result: "count"
       },
       {
-        statement: `DELETE FROM verification WHERE user_id = ? AND (session_id IS NOT NULL OR action IN ('account_recovery', 'remembered_device')) AND ${condition}`,
-        params: [userId, passkeyId]
+        delete: "verification",
+        where: {
+          userId,
+          or: [
+            { sessionId: { not: null } },
+            { action: { in: ["account_recovery", "remembered_device"] } }
+          ]
+        },
+        when
       },
-      {
-        statement: `DELETE FROM session WHERE user_id = ? AND ${condition}`,
-        params: [userId, passkeyId]
-      },
-      {
-        statement: `DELETE FROM passkey WHERE user_id = ? AND id <> ? AND ${condition}`,
-        params: [userId, passkeyId, passkeyId]
-      },
-      ...statements,
-      {
-        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})
-SELECT ?, id, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} FROM user WHERE id = ? AND ${condition}`,
-        params: [
-          authSession.id,
-          authSession.secretHash,
-          toUnixSeconds(authSession.createdAt),
-          toUnixSeconds(authSession.updatedAt),
-          toUnixSeconds(authSession.expiresAt),
-          authSession.ipAddress,
-          authSession.userAgent,
-          ...(server.clientIPCountryHeader ? [authSession.ipCountry] : []),
-          authSession.userId,
-          passkeyId
-        ]
-      }
+      { delete: "session", where: { userId }, when },
+      { delete: "passkey", where: { userId, id: { not: passkeyId } }, when },
+      ...steps,
+      { insert: "session", ...createAuthSessionInsertInput(server, authSession, when) }
     ])
   } catch (error) {
-    if (isConstraintError(error)) {
+    if (error instanceof DatabaseConstraintError) {
       throw new ItemConflictError()
     }
 
     throw new Error(`failed to complete account recovery: ${String(error)}`)
   }
 
-  if (results[1] === undefined || results[1].count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 

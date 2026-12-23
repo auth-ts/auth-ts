@@ -30,4 +30,18 @@ If `pnpm dev` says a table already exists in the D1 example, someone replaced th
 rm -rf examples/tanstack-start-d1/.cloudflare/state/v3/d1
 ```
 
-https://demo.authts.dev runs the D1 example with its own database, `auth-ts-demo`. After the migration is replaced, its deploy fails until you empty that database.
+## Deploying
+
+Merging to `main` deploys https://authts.dev and https://demo.authts.dev.
+
+The demo runs the D1 example with its own database, `auth-ts-demo`. If the migration was replaced, drop every table in that database right before you merge, including `d1_migrations`. The deploy fails otherwise.
+
+## Counting database work
+
+After you change how something is saved, compare this with `main`:
+
+```bash
+pnpm --filter @auth-ts/auth benchmark
+```
+
+It runs the common steps on a local Cloudflare D1, and shows the round trips, statements, and rows read and written of each. It doesn't measure time.

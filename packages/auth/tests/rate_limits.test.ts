@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest"
-import { getClientIPAddressRateLimitKey, Limit } from "../src/ratelimit"
+import { getClientIPAddressRateLimitKey, MemoryLimit } from "../src/ratelimit"
+import { createSharedServer } from "../src/server"
 import {
   advanceTime,
   type Browser,
@@ -13,25 +14,27 @@ import {
   type TestApp,
   verifySignupEmailAddress
 } from "./helpers/app"
+import { DocumentDatabase } from "./helpers/document_database"
 
 const emailAddress = "user@example.com"
 type Attempt = () => Promise<string>
 
 interface LimitCase {
   name: string
-  refill: number
+  count?: number
+  quiet?: number
   prepare: (app: TestApp, browser: Browser) => Promise<Attempt>
 }
 
 const cases: LimitCase[] = [
   {
     name: "sign-up codes, per email address",
-    refill: 30 * minute,
+    count: 3,
+    quiet: 60 * minute,
     prepare: async (_, browser) => () => browser.run("start_signup", { emailAddress })
   },
   {
     name: "sign-up code attempts",
-    refill: minute,
     async prepare(_, browser) {
       await expectOk(browser.run("start_signup", { emailAddress }))
       return () =>
@@ -40,7 +43,6 @@ const cases: LimitCase[] = [
   },
   {
     name: "password attempts",
-    refill: minute,
     async prepare(app, browser) {
       await signUp(app, browser)
       return () => browser.run("sign_in", { emailAddress, password: "wrong password" })
@@ -48,7 +50,6 @@ const cases: LimitCase[] = [
   },
   {
     name: "sign-in codes",
-    refill: minute,
     async prepare(app, browser) {
       await signUp(app, browser)
       return () => app.openBrowser().run("start_email_code_signin", { emailAddress })
@@ -56,7 +57,6 @@ const cases: LimitCase[] = [
   },
   {
     name: "sign-in code attempts",
-    refill: minute,
     async prepare(app, browser) {
       await signUp(app, browser)
       await expectOk(browser.run("start_email_code_signin", { emailAddress }))
@@ -65,7 +65,6 @@ const cases: LimitCase[] = [
   },
   {
     name: "password reset codes",
-    refill: minute,
     async prepare(app, browser) {
       await signUp(app, browser)
       return () => app.openBrowser().run("start_password_reset", { emailAddress })
@@ -73,7 +72,6 @@ const cases: LimitCase[] = [
   },
   {
     name: "password reset code attempts",
-    refill: minute,
     async prepare(app, browser) {
       await signUp(app, browser)
       await expectOk(browser.run("start_password_reset", { emailAddress }))
@@ -82,7 +80,6 @@ const cases: LimitCase[] = [
   },
   {
     name: "codes to confirm it's you",
-    refill: minute,
     async prepare(app, browser) {
       await signUp(app, browser)
       await expectOk(browser.run("start_account_deletion"))
@@ -91,7 +88,6 @@ const cases: LimitCase[] = [
   },
   {
     name: "attempts to confirm it's you",
-    refill: minute,
     async prepare(app, browser) {
       await signUp(app, browser)
       await expectOk(browser.run("start_account_deletion"))
@@ -101,23 +97,30 @@ const cases: LimitCase[] = [
   }
 ]
 
-describe.each(cases)("$name", ({ refill, prepare }) => {
-  test.each(["database", "memory"] as const)("allows 5, then refills (%s)", async (rateLimit) => {
-    advanceTime(0)
-    const app = await createTestApp({ rateLimit })
-    const attempt = await prepare(app, app.openBrowser())
+describe.each(cases)("$name", ({ count = 5, quiet = 5 * minute, prepare }) => {
+  test.each(["database", "memory"] as const)(
+    "are refused at the limit, until there were none for a while (%s)",
+    async (rateLimit) => {
+      advanceTime(0)
+      const app = await createTestApp({ rateLimit })
+      const attempt = await prepare(app, app.openBrowser())
 
-    for (let index = 0; index < 5; index++) {
-      expect(await attempt()).not.toBe("rate_limited")
+      for (let index = 0; index < count; index++) {
+        expect(await attempt()).not.toBe("rate_limited")
+      }
+
+      expect(await attempt()).toBe("rate_limited")
+      advanceTime(quiet - 1000)
+      expect(await attempt()).toBe("rate_limited")
+      advanceTime(1000)
+
+      for (let index = 0; index < count; index++) {
+        expect(await attempt()).not.toBe("rate_limited")
+      }
+
+      expect(await attempt()).toBe("rate_limited")
     }
-
-    expect(await attempt()).toBe("rate_limited")
-    advanceTime(refill - 1000)
-    expect(await attempt()).toBe("rate_limited")
-    advanceTime(1000)
-    expect(await attempt()).not.toBe("rate_limited")
-    expect(await attempt()).toBe("rate_limited")
-  })
+  )
 })
 
 test("limits how often a password can be set", async () => {
@@ -312,7 +315,7 @@ test.each([
   expect(getClientIPAddressRateLimitKey(clientIPAddress)).toBe(key)
 })
 
-test("never refills past the maximum", async () => {
+test("a long time without attempts doesn't allow more", async () => {
   const app = await createTestApp()
   const browser = app.openBrowser()
   await signUp(app, browser)
@@ -328,12 +331,89 @@ test("never refills past the maximum", async () => {
   expect(await browser.run("sign_in", { emailAddress, password })).toBe("rate_limited")
 })
 
+test("a limit in memory keeps the latest time", () => {
+  advanceTime(0)
+  const limit = new MemoryLimit(1, 2, minute)
+  expect(limit.consume("a")).toBe(true)
+  advanceTime(-1)
+  expect(limit.check("a")).toBe(true)
+  expect(limit.consume("a")).toBe(true)
+  advanceTime(minute)
+  expect(limit.consume("a")).toBe(false)
+  advanceTime(1)
+  expect(limit.consume("a")).toBe(true)
+})
+
 test("the memory limit forgets the least recently used keys", () => {
-  const limit = new Limit(2, 1, minute)
+  const limit = new MemoryLimit(2, 1, minute)
   expect(limit.consume("a")).toBe(true)
   expect(limit.consume("b")).toBe(true)
   expect(limit.consume("a")).toBe(false)
   expect(limit.consume("c")).toBe(true)
   expect(limit.consume("a")).toBe(false)
   expect(limit.consume("b")).toBe(true)
+})
+
+test("has these limits", () => {
+  advanceTime(0)
+  const send = async () => {}
+
+  const server = createSharedServer({
+    database: new DocumentDatabase(),
+    rateLimit: "memory",
+    emailAddress: {
+      sendSignupEmailAddressVerificationCodeEmail: send,
+      sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
+      sendIdentityVerificationEmailCode: send
+    },
+    signinCode: { sendSigninEmailCode: send }
+  })
+
+  const limits = Object.entries(server).filter(([, value]) => value instanceof MemoryLimit)
+
+  const found = limits.map(([name, limit]) => {
+    let count = 0
+
+    while (limit.consume("a")) {
+      count++
+    }
+
+    const isQuiet = (milliseconds: number) => {
+      const now = Date.now()
+      advanceTime(milliseconds)
+      const allowed = limit.check("a")
+      vi.setSystemTime(now)
+      return allowed
+    }
+
+    const quiet = [minute / 2, 5 * minute, 45 * minute, 60 * minute].find(isQuiet)!
+    expect(isQuiet(quiet - 1)).toBe(false)
+    return [name, count, quiet / minute]
+  })
+
+  const spacing = [
+    "phoneMessageIntervalRateLimit",
+    "userPhoneMessageIntervalRateLimit",
+    "userTwoFactorPhoneMessageIntervalRateLimit"
+  ]
+
+  const strict = [
+    "unverifiedEmailAddressEmailRateLimit",
+    "unverifiedPhoneNumberMessageRateLimit",
+    "userTwoFactorCodeVerificationRateLimit"
+  ]
+
+  expect(found).toHaveLength(25)
+
+  expect(found).toEqual(
+    limits.map(([name]) =>
+      spacing.includes(name)
+        ? [name, 1, 0.5]
+        : strict.includes(name)
+          ? [name, 3, 60]
+          : name === "phoneMessageClientIPAddressRateLimit"
+            ? [name, 6, 45]
+            : [name, 5, 5]
+    )
+  )
 })

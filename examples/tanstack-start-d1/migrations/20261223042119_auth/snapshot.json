@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "a4c2e8b7-726b-49ae-a02d-d21fcdfb11a8",
+  "id": "baee2946-0e9c-4fc1-8af0-823943614835",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -218,7 +218,7 @@
     },
     {
       "table": "rateLimits",
-      "name": "tokenCount",
+      "name": "count",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
@@ -228,7 +228,7 @@
     },
     {
       "table": "rateLimits",
-      "name": "lastRefilledAt",
+      "name": "lastRequest",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,

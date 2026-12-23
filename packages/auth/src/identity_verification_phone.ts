@@ -1,24 +1,22 @@
-import type { Rows } from "@pilcrowjs/db-query"
+import { parent } from "./database_adapter"
 import { ItemNotFoundError, PhoneNumberNotSetError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import { revokeIdentityVerificationSessionCode } from "./identity_verification"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import type { Server, SharedServer } from "./server"
-import { createCodeInsertStatement, createVerificationUserLockStatement } from "./verification"
-
-const identityVerificationSessionUserPhoneNumberQuery = `SELECT user.phone_number FROM verification
-INNER JOIN user ON verification.user_id = user.id
-WHERE verification.id = ? AND verification.action = 'identity_verification'`
+import { createCodeInsertStep, createVerificationUserLockStep } from "./verification"
 
 export async function getIdentityVerificationSessionUserPhoneNumber(
   server: SharedServer,
   identityVerificationSessionId: string
 ): Promise<string> {
-  const row = await server.database.queryOne(identityVerificationSessionUserPhoneNumberQuery, [
-    identityVerificationSessionId
-  ])
+  const record = await server.database.findOne("verification", {
+    where: { id: identityVerificationSessionId, action: "identity_verification" },
+    select: ["id"],
+    include: { user: { table: "user", where: { id: parent("userId") }, select: ["phoneNumber"] } }
+  })
 
-  const phoneNumber = row?.stringNullable(0) ?? null
+  const phoneNumber = record?.user?.phoneNumber ?? null
 
   if (phoneNumber === null) {
     throw new ItemNotFoundError()
@@ -35,35 +33,37 @@ export async function issueIdentityVerificationSessionPhoneCode(
   const phoneCodeSalt = generateHashingSalt()
   const phoneCodeHash = await hashPhoneCode(server, phoneCode, phoneCodeSalt)
 
-  let results: Rows[]
+  let record
 
   try {
-    results = await server.database.transaction([
-      createVerificationUserLockStatement(identityVerificationSessionId),
+    ;[, record] = await server.database.transaction([
+      createVerificationUserLockStep(identityVerificationSessionId),
       {
-        statement: identityVerificationSessionUserPhoneNumberQuery,
-        params: [identityVerificationSessionId]
+        findOne: "verification",
+        where: { id: identityVerificationSessionId, action: "identity_verification" },
+        select: ["id"],
+        include: {
+          user: { table: "user", where: { id: parent("userId") }, select: ["phoneNumber"] }
+        }
       },
-      createCodeInsertStatement(
+      createCodeInsertStep(
         identityVerificationSessionId,
         "identity_verification",
         "phone_code",
         phoneCodeHash,
         phoneCodeSalt,
-        "AND EXISTS (SELECT 1 FROM user WHERE user.id = verification.user_id AND user.phone_number IS NOT NULL)"
+        { phoneNumber: { not: null } }
       )
     ])
   } catch (error) {
     throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
-  const [row] = results[1] ?? []
-
-  if (row === undefined) {
+  if (record === null || record.user === null) {
     throw new ItemNotFoundError()
   }
 
-  const phoneNumber = row.stringNullable(0)
+  const { phoneNumber } = record.user
 
   if (phoneNumber === null) {
     throw new PhoneNumberNotSetError()

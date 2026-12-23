@@ -40,6 +40,7 @@ import {
   createSQLiteDatabase,
   createSQLiteDatabaseWithoutForeignKeys
 } from "./helpers/databases"
+import { singleSteps } from "./helpers/steps"
 import { createPasskey } from "./helpers/passkey"
 
 const emailAddress = "user@example.com"
@@ -377,17 +378,17 @@ test("the database checks the time again when it is completed", async () => {
   const { app, browser } = await setup()
   await startApplicationAction(app, browser, "a")
   await verifyIdentityWithEmailCode(app, browser)
-  const database = app.database.database as AuthDatabase
-  const query = database.query.bind(database)
+  const { run } = singleSteps
 
-  vi.spyOn(database, "query").mockImplementation(async (statement, params) => {
-    if (statement.includes("DELETE FROM verification")) {
+  vi.spyOn(singleSteps, "run").mockImplementation(async function (this: AuthDatabase, step) {
+    if ("delete" in step && step.delete === "verification") {
+      expect(step.where.expiresAt).toEqual({ gt: Math.floor(Date.now() / 1000) })
       advanceTime(hour)
-      const time = Math.floor(Date.now() / 1000)
-      return await query(statement, [...params.slice(0, -1), time])
+      const expiresAt = { gt: Math.floor(Date.now() / 1000) }
+      return await run.call(this as never, { ...step, where: { ...step.where, expiresAt } })
     }
 
-    return await query(statement, params)
+    return await run.call(this as never, step)
   })
 
   await expect(complete(app, browser, "a")).rejects.toThrow(invalid)

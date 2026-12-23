@@ -175,7 +175,7 @@ test("signing in with one shares the password limit and sends the notice", async
   expect(await browser.run("sign_in", { username, password })).toBe("rate_limited")
 })
 
-test("can be changed 5 times, then once a minute", async () => {
+test("can be changed 5 times, until there were 5 minutes without a change", async () => {
   advanceTime(0)
   const app = await createTestApp({ username: true })
   const browser = app.openBrowser()
@@ -195,7 +195,7 @@ test("can be changed 5 times, then once a minute", async () => {
   )
 
   expect(await browser.run("set_username", { username: "NAME-3" })).toBe("rate_limited")
-  advanceTime(minute)
+  advanceTime(5 * minute)
   await expectOk(browser.run("set_username_update_new_username", { newUsername: "last" }))
 })
 

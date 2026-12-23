@@ -1,21 +1,22 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
+import type { Check } from "./database_adapter"
 import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
   createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStatement,
+  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionOAuthAccountDisconnection
 } from "./identity_verification"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
-import { createOtherSigninMethodCondition, createSigninMethodLockStatement } from "./signin_method"
+import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
-  createUserActionsDeletionStatement,
-  createUserVerificationInsertStatement,
-  createVerificationDeletionStatement,
+  createUserActionsDeletionStep,
+  createUserVerificationInsertStep,
+  createVerificationDeletionStep,
   deleteUserVerification,
   insertUserVerification
 } from "./verification"
@@ -69,15 +70,15 @@ export async function createOAuthAccountDisconnectionSession(
     )
 
   await insertUserVerification(server, authSessionId, [
-    createUserVerificationInsertStatement({
+    createUserVerificationInsertStep({
       id: oauthAccountDisconnectionSession.id,
       action: "oauth_account_disconnection",
       authSessionId,
       secretHash: oauthAccountDisconnectionSession.secretHash,
-      target: { table: "oauth_account", id: oauthAccountId },
+      target: { table: "oauthAccount", id: oauthAccountId },
       createdAt: now
     }),
-    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
+    createIdentityVerificationSessionInsertStep(server, identityVerificationSession)
   ])
 
   return {
@@ -92,22 +93,26 @@ export async function getOAuthAccountDisconnectionSession(
   server: Server,
   oauthAccountDisconnectionSessionId: string
 ): Promise<OAuthAccountDisconnectionSession> {
-  const row = await server.database.queryOne(
-    "SELECT session_id, secret_hash, target_id, identity_verified, created_at FROM verification WHERE id = ? AND action = 'oauth_account_disconnection' AND expires_at > ?",
-    [oauthAccountDisconnectionSessionId, toUnixSeconds(new Date())]
-  )
+  const record = await server.database.findOne("verification", {
+    where: {
+      id: oauthAccountDisconnectionSessionId,
+      action: "oauth_account_disconnection",
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    select: ["sessionId", "secretHash", "targetId", "identityVerified", "createdAt"]
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
   const oauthAccountDisconnectionSession: OAuthAccountDisconnectionSession = {
     id: oauthAccountDisconnectionSessionId,
-    authSessionId: row.string(0),
-    secretHash: row.bytes(1),
-    oauthAccountId: row.string(2),
-    identityVerified: Boolean(row.number(3)),
-    createdAt: fromUnixSeconds(row.number(4))
+    authSessionId: record.sessionId!,
+    secretHash: record.secretHash!,
+    oauthAccountId: record.targetId!,
+    identityVerified: Boolean(record.identityVerified),
+    createdAt: fromUnixSeconds(record.createdAt)
   }
 
   return oauthAccountDisconnectionSession
@@ -195,43 +200,48 @@ export async function completeOAuthAccountDisconnection(
   userId: string,
   oauthAccountId: string
 ): Promise<{ provider: string; label: string }> {
-  const { condition, params } = createOtherSigninMethodCondition(server, userId, { oauthAccountId })
+  const session = {
+    id: oauthAccountDisconnectionSessionId,
+    action: "oauth_account_disconnection",
+    userId,
+    targetId: oauthAccountId
+  }
 
-  const results = await server.database.transaction([
-    createSigninMethodLockStatement(userId),
-    // Before the row is deleted, while this still shows whether it will be.
-    createUserActionsDeletionStatement(
-      userId,
-      oauthAccountDisconnectionSessionId,
-      `EXISTS (SELECT 1 FROM oauth_account WHERE id = (SELECT target_id FROM verification WHERE id = ? AND action = 'oauth_account_disconnection')) AND ${condition}`,
-      [oauthAccountDisconnectionSessionId, ...params]
-    ),
+  const sessionExists: Check = { exists: "verification", where: session }
+  const otherSigninMethod = createOtherSigninMethodCheck(server, userId, { oauthAccountId })
+
+  const [, , oauthAccount, count] = await server.database.transaction([
+    createSigninMethodLockStep(userId),
+    // Before the record is deleted, while this still shows whether it will be.
+    createUserActionsDeletionStep(userId, oauthAccountDisconnectionSessionId, [
+      { exists: "oauthAccount", where: { id: oauthAccountId, userId } },
+      sessionExists,
+      otherSigninMethod
+    ]),
     {
-      statement: `DELETE FROM oauth_account WHERE id = (SELECT target_id FROM verification WHERE id = ? AND action = 'oauth_account_disconnection') AND ${condition} RETURNING provider, label`,
-      params: [oauthAccountDisconnectionSessionId, ...params]
+      findOne: "oauthAccount",
+      where: { id: oauthAccountId, userId },
+      when: [sessionExists],
+      select: ["provider", "label"]
     },
     {
-      statement:
-        "SELECT id FROM oauth_account WHERE id = (SELECT target_id FROM verification WHERE id = ? AND action = 'oauth_account_disconnection')",
-      params: [oauthAccountDisconnectionSessionId]
+      delete: "oauthAccount",
+      where: { id: oauthAccountId, userId },
+      when: [sessionExists, otherSigninMethod],
+      result: "count"
     },
-    createVerificationDeletionStatement(
-      "verification.id = ? AND verification.action = 'oauth_account_disconnection'",
-      [oauthAccountDisconnectionSessionId]
-    )
+    createVerificationDeletionStep(session)
   ])
 
-  const [row] = results[2] ?? []
-
-  if (row === undefined) {
-    if (results[3] !== undefined && results[3].count() > 0) {
-      throw new LastSigninMethodError()
-    }
-
+  if (oauthAccount === null) {
     throw new ItemNotFoundError()
   }
 
-  return { provider: row.string(0), label: row.string(1) }
+  if (count < 1) {
+    throw new LastSigninMethodError()
+  }
+
+  return oauthAccount
 }
 
 export async function deleteOAuthAccountDisconnectionSession(

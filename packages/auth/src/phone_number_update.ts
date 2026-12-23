@@ -1,12 +1,11 @@
-import type { Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-import { type DatabaseStatement, isConstraintError } from "./database"
+import { type Check, DatabaseConstraintError, parent } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import {
   createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStatement,
+  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionPhoneNumberUpdate
 } from "./identity_verification"
@@ -14,20 +13,18 @@ import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
-import { createOtherSigninMethodCondition, createSigninMethodLockStatement } from "./signin_method"
+import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
-import { createUserTwoFactorMethodCondition } from "./two_factor"
-import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
-  anyUserActionCondition,
-  createPhoneNumberVerificationCodeInsertStatement,
-  createUserVerificationInsertStatement,
-  createVerificationDeletionStatement,
-  createVerificationUserLockStatement,
+  anyUserActions,
+  createPhoneNumberVerificationCodeCheck,
+  createPhoneNumberVerificationCodeInsertStep,
+  createUserVerificationInsertStep,
+  createVerificationDeletionStep,
+  createVerificationUserLockStep,
   deleteUserVerification,
   insertRelatedVerification,
   insertUserVerification,
-  phoneNumberVerificationCodeCondition,
   setUserIdentityVerified
 } from "./verification"
 
@@ -85,7 +82,7 @@ export async function createPhoneNumberUpdateSession(
     )
 
   await insertUserVerification(server, authSessionId, [
-    createUserVerificationInsertStatement({
+    createUserVerificationInsertStep({
       id: phoneNumberUpdateSession.id,
       action: "phone_number_update",
       authSessionId,
@@ -93,7 +90,7 @@ export async function createPhoneNumberUpdateSession(
       createdAt: now
     }),
     ...(server.identityVerification
-      ? [createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)]
+      ? [createIdentityVerificationSessionInsertStep(server, identityVerificationSession)]
       : [])
   ])
 
@@ -109,28 +106,37 @@ export async function getPhoneNumberUpdateSession(
   server: Server,
   phoneNumberUpdateSessionId: string
 ): Promise<PhoneNumberUpdateSession> {
-  const row = await server.database.queryOne(
-    `SELECT verification.session_id, verification.secret_hash, verification.identity_verified, verification.identifier, phone_code.code_hash, phone_code.code_salt, phone_code.created_at AS phone_code_created_at, verification.created_at FROM verification
-LEFT JOIN verification AS phone_code ON phone_code.target_id = verification.id AND phone_code.action = 'phone_number_verification_code'
-WHERE verification.id = ? AND verification.action = 'phone_number_update' AND verification.expires_at > ?`,
-    [phoneNumberUpdateSessionId, toUnixSeconds(new Date())]
-  )
+  const record = await server.database.findOne("verification", {
+    where: {
+      id: phoneNumberUpdateSessionId,
+      action: "phone_number_update",
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    select: ["sessionId", "secretHash", "identityVerified", "identifier", "createdAt"],
+    include: {
+      phoneCode: {
+        table: "verification",
+        where: { targetId: parent("id"), action: "phone_number_verification_code" },
+        select: ["codeHash", "codeSalt", "createdAt"]
+      }
+    }
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
   const phoneNumberUpdateSession: PhoneNumberUpdateSession = {
     id: phoneNumberUpdateSessionId,
-    authSessionId: row.string(0),
-    secretHash: row.bytes(1),
-    identityVerified: Boolean(row.number(2)),
-    newPhoneNumber: row.stringNullable(3),
-    newPhoneNumberVerificationCodeHash: row.bytesNullable(4),
-    newPhoneNumberVerificationCodeSalt: row.bytesNullable(5),
+    authSessionId: record.sessionId!,
+    secretHash: record.secretHash!,
+    identityVerified: Boolean(record.identityVerified),
+    newPhoneNumber: record.identifier,
+    newPhoneNumberVerificationCodeHash: record.phoneCode?.codeHash ?? null,
+    newPhoneNumberVerificationCodeSalt: record.phoneCode?.codeSalt ?? null,
     newPhoneNumberVerificationCodeCreatedAt:
-      row.get(6) === null ? null : fromUnixSeconds(row.number(6)),
-    createdAt: fromUnixSeconds(row.number(7))
+      record.phoneCode === null ? null : fromUnixSeconds(record.phoneCode.createdAt),
+    createdAt: fromUnixSeconds(record.createdAt)
   }
 
   return phoneNumberUpdateSession
@@ -220,25 +226,35 @@ export async function setPhoneNumberUpdateSessionNewPhoneNumber(
     newPhoneNumberVerificationCodeSalt
   )
 
-  const results = await server.database.transaction([
-    createVerificationUserLockStatement(phoneNumberUpdateSessionId),
+  const [, count] = await server.database.transaction([
+    createVerificationUserLockStep(phoneNumberUpdateSessionId),
     {
-      statement:
-        "UPDATE verification SET identifier = ? WHERE id = ? AND action = 'phone_number_update' AND identifier IS NULL RETURNING id",
-      params: [newPhoneNumber, phoneNumberUpdateSessionId]
+      update: "verification",
+      where: { id: phoneNumberUpdateSessionId, action: "phone_number_update", identifier: null },
+      set: { identifier: newPhoneNumber },
+      result: "count"
     },
     // Another request may have set a different number first.
-    createPhoneNumberVerificationCodeInsertStatement(
+    createPhoneNumberVerificationCodeInsertStep(
       phoneNumberUpdateSessionId,
       "phone_number_update",
       newPhoneNumberVerificationCodeHash,
       newPhoneNumberVerificationCodeSalt,
       new Date(),
-      "AND NOT EXISTS (SELECT 1 FROM verification AS code WHERE code.target_id = verification.id AND code.action = 'phone_number_verification_code')"
+      {},
+      [
+        {
+          missing: "verification",
+          where: {
+            targetId: phoneNumberUpdateSessionId,
+            action: "phone_number_verification_code"
+          }
+        }
+      ]
     )
   ])
 
-  if (results[1] === undefined || results[1].count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 
@@ -261,93 +277,104 @@ export async function replacePhoneNumberUpdateSessionNewPhoneNumberVerificationC
   await insertRelatedVerification(
     server,
     phoneNumberUpdateSessionId,
-    createPhoneNumberVerificationCodeInsertStatement(
+    createPhoneNumberVerificationCodeInsertStep(
       phoneNumberUpdateSessionId,
       "phone_number_update",
       newPhoneNumberVerificationCodeHash,
       newPhoneNumberVerificationCodeSalt,
       new Date(),
-      "AND verification.identifier IS NOT NULL"
+      { identifier: { not: null } }
     )
   )
 
   return newPhoneNumberVerificationCode
 }
 
-function createCompletionStatements(
-  server: Server,
-  phoneNumberUpdateSessionId: string,
-  newPhoneNumberVerificationCodeHash: Uint8Array
-): DatabaseStatement[] {
-  const completable = `verification.id = ?
-AND verification.action = 'phone_number_update'
-AND verification.identifier IS NOT NULL
-AND verification.identity_verified = 1
-AND ${phoneNumberVerificationCodeCondition}`
-
-  const params = [phoneNumberUpdateSessionId, newPhoneNumberVerificationCodeHash]
-
-  // Another session can have saved the same one first.
-  const updatedAt = createUserUpdatedAtAssignment(new Date(), {
-    condition: "user.phone_number = verification.identifier",
-    params: []
-  })
-
-  return [
-    // Codes sent to the old phone number stop working, and so does what they were used for. This is
-    // before the update, while it still shows whether anything changes. If another request saved the
-    // same one already, sign-ins with that one have to stay.
-    createVerificationDeletionStatement(
-      `verification.user_id = (SELECT verification.user_id FROM verification
-INNER JOIN user ON user.id = verification.user_id
-WHERE ${completable} AND user.phone_number <> verification.identifier)
-AND verification.id <> ?
-AND (${anyUserActionCondition}
-OR verification.action IN ('two_factor_verification_phone_code', 'phone_code_signin', 'phone_number_password_reset', 'username_phone_number_password_reset')
-${server.twoFactor ? "OR (verification.action = 'remembered_device' AND EXISTS (SELECT 1 FROM two_factor WHERE two_factor.user_id = verification.user_id AND two_factor.method = 'phone_code'))" : ""})`,
-      [...params, phoneNumberUpdateSessionId]
-    ),
-    {
-      statement: `UPDATE user SET phone_number = verification.identifier,
-${updatedAt.assignment}
-FROM verification
-WHERE user.id = verification.user_id
-AND ${completable}
-RETURNING user.id`,
-      params: [...updatedAt.params, ...params]
-    },
-    createVerificationDeletionStatement(completable, params)
-  ]
-}
-
 export async function completePhoneNumberUpdate(
   server: Server,
-  phoneNumberUpdateSessionId: string,
+  phoneNumberUpdateSession: PhoneNumberUpdateSession,
   userId: string,
   newPhoneNumberVerificationCodeHash: Uint8Array
 ): Promise<void> {
-  let results: Rows[]
+  const { id, newPhoneNumber } = phoneNumberUpdateSession
+
+  if (newPhoneNumber === null) {
+    throw new ItemNotFoundError()
+  }
+
+  const completable = {
+    id,
+    action: "phone_number_update",
+    userId,
+    identifier: newPhoneNumber,
+    identityVerified: 1
+  }
+
+  const verified: Check[] = [
+    { exists: "verification", where: completable },
+    createPhoneNumberVerificationCodeCheck(id, newPhoneNumberVerificationCodeHash)
+  ]
+
+  const when: Check[] = [
+    { exists: "user", where: { id: userId, phoneNumber: { not: newPhoneNumber } } },
+    ...verified
+  ]
+
+  let user
 
   try {
-    results = await server.database.transaction([
+    ;[, user] = await server.database.transaction([
       // First, like every change of the two-step methods. Both end remembered devices, and in another
       // order each could wait for what the other has.
-      createSigninMethodLockStatement(userId),
-      ...createCompletionStatements(
-        server,
-        phoneNumberUpdateSessionId,
-        newPhoneNumberVerificationCodeHash
-      )
+      createSigninMethodLockStep(userId),
+      { findOne: "user", where: { id: userId }, when: verified, select: ["id"] },
+      // Codes sent to the old phone number stop working, and so does what they were used for. This is
+      // before the update, while it still shows whether anything changes. If another request saved the
+      // same one already, sign-ins with that one have to stay.
+      createVerificationDeletionStep(
+        {
+          userId,
+          id: { not: id },
+          action: {
+            in: [
+              ...anyUserActions,
+              "two_factor_verification_phone_code",
+              "phone_code_signin",
+              "phone_number_password_reset",
+              "username_phone_number_password_reset"
+            ]
+          }
+        },
+        when
+      ),
+      ...(server.twoFactor
+        ? [
+            createVerificationDeletionStep({ userId, action: "remembered_device" }, [
+              ...when,
+              { exists: "twoFactor", where: { userId, method: "phone_code" } }
+            ])
+          ]
+        : []),
+      {
+        update: "user",
+        where: {
+          id: userId,
+          or: [{ phoneNumber: null }, { phoneNumber: { not: newPhoneNumber } }]
+        },
+        when: verified,
+        set: { phoneNumber: newPhoneNumber, updatedAt: { max: toUnixSeconds(new Date()) } }
+      },
+      createVerificationDeletionStep(completable, verified)
     ])
   } catch (error) {
-    if (isConstraintError(error)) {
+    if (error instanceof DatabaseConstraintError) {
       throw new ItemConflictError()
     }
 
     throw new Error(`failed to complete phone number update: ${String(error)}`)
   }
 
-  if (results[2] === undefined || results[2].count() < 1) {
+  if (user === null) {
     throw new ItemNotFoundError()
   }
 }
@@ -357,54 +384,61 @@ export async function completePhoneNumberRemoval(
   phoneNumberUpdateSessionId: string,
   userId: string
 ): Promise<string> {
-  const { condition, params } = createOtherSigninMethodCondition(server, userId, {
-    phoneNumber: true
-  })
+  const removable = {
+    id: phoneNumberUpdateSessionId,
+    action: "phone_number_update",
+    userId,
+    identifier: null,
+    identityVerified: 1
+  }
 
-  const updatedAt = createUserUpdatedAtAssignment(new Date())
+  const when: Check[] = [
+    { exists: "user", where: { id: userId, phoneNumber: { not: null } } },
+    ...(server.twoFactor
+      ? [{ missing: "twoFactor", where: { userId, method: "phone_code" } } as const]
+      : []),
+    { exists: "verification", where: removable },
+    createOtherSigninMethodCheck(server, userId, { phoneNumber: true })
+  ]
 
-  const removable = `EXISTS (SELECT 1 FROM user WHERE id = ? AND phone_number IS NOT NULL
-${server.twoFactor ? `AND NOT ${createUserTwoFactorMethodCondition("phone_code")}` : ""})
-AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'phone_number_update' AND identity_verified = 1 AND identifier IS NULL)
-AND ${condition}`
-
-  const removableParams = [userId, phoneNumberUpdateSessionId, ...params]
-
-  const results = await server.database.transaction([
-    createSigninMethodLockStatement(userId),
-    {
-      statement: "SELECT phone_number FROM user WHERE id = ? AND phone_number IS NOT NULL",
-      params: [userId]
-    },
+  const [, user, , removedCount, verificationCount] = await server.database.transaction([
+    createSigninMethodLockStep(userId),
+    { findOne: "user", where: { id: userId }, select: ["phoneNumber"] },
     // Before the update, while this still shows whether anything will be removed.
-    createVerificationDeletionStatement(
-      `verification.user_id = ? AND verification.id <> ? AND (${anyUserActionCondition} OR verification.action IN ('phone_code_signin', 'phone_number_password_reset', 'username_phone_number_password_reset')) AND ${removable}`,
-      [userId, phoneNumberUpdateSessionId, ...removableParams]
+    createVerificationDeletionStep(
+      {
+        userId,
+        id: { not: phoneNumberUpdateSessionId },
+        action: {
+          in: [
+            ...anyUserActions,
+            "phone_code_signin",
+            "phone_number_password_reset",
+            "username_phone_number_password_reset"
+          ]
+        }
+      },
+      when
     ),
     {
-      statement: `UPDATE user SET phone_number = NULL, ${updatedAt.assignment} WHERE id = ? AND ${removable} RETURNING id`,
-      params: [...updatedAt.params, userId, ...removableParams]
+      update: "user",
+      where: { id: userId },
+      when,
+      set: { phoneNumber: null, updatedAt: { max: toUnixSeconds(new Date()) } },
+      result: "count"
     },
-    createVerificationDeletionStatement(
-      "verification.id = ? AND verification.action = 'phone_number_update' AND verification.identity_verified = 1 AND verification.identifier IS NULL",
-      [phoneNumberUpdateSessionId],
-      "RETURNING id"
-    )
+    { ...createVerificationDeletionStep(removable), result: "count" }
   ])
 
-  const [row] = results[1] ?? []
-  const [updatedRow] = results[3] ?? []
-  const [sessionRow] = results[4] ?? []
-
-  if (row === undefined || sessionRow === undefined) {
+  if (user === null || user.phoneNumber === null || verificationCount < 1) {
     throw new ItemNotFoundError()
   }
 
-  if (updatedRow === undefined) {
+  if (removedCount < 1) {
     throw new LastSigninMethodError()
   }
 
-  return row.string(0)
+  return user.phoneNumber
 }
 
 export async function deletePhoneNumberUpdateSession(

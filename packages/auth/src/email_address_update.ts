@@ -1,31 +1,28 @@
-import type { Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-import { type DatabaseStatement, isConstraintError } from "./database"
+import { type Check, DatabaseConstraintError, parent } from "./database_adapter"
 import { generateEmailAddressVerificationCode } from "./email_address_verification"
 import { hashEmailCode } from "./email_code"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import {
   createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStatement,
+  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionEmailAddressUpdate
 } from "./identity_verification"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
-import { createOtherSigninMethodCondition, createSigninMethodLockStatement } from "./signin_method"
+import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
-import { createUserTwoFactorMethodCondition } from "./two_factor"
-import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
-  anyUserActionCondition,
-  setUserIdentityVerified,
-  createUserVerificationInsertStatement,
-  createVerificationDeletionStatement,
+  anyUserActions,
+  createUserVerificationInsertStep,
+  createVerificationDeletionStep,
   deleteUserVerification,
-  insertUserVerification
+  insertUserVerification,
+  setUserIdentityVerified
 } from "./verification"
 
 export interface EmailAddressUpdateSession {
@@ -37,6 +34,11 @@ export interface EmailAddressUpdateSession {
   newEmailAddressVerificationCodeHash: Uint8Array | null
   newEmailAddressVerificationCodeSalt: Uint8Array | null
   createdAt: Date
+}
+
+// Only looked up for the action that finishes the change.
+interface EmailAddressAvailability {
+  newEmailAddressAvailable?: boolean
 }
 
 function compareSecretAgainstHash(
@@ -80,7 +82,7 @@ export async function createEmailAddressUpdateSession(
     )
 
   await insertUserVerification(server, authSessionId, [
-    createUserVerificationInsertStatement({
+    createUserVerificationInsertStep({
       id: emailAddressUpdateSession.id,
       action: "email_address_update",
       authSessionId,
@@ -88,7 +90,7 @@ export async function createEmailAddressUpdateSession(
       createdAt: now
     }),
     ...(server.identityVerification
-      ? [createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)]
+      ? [createIdentityVerificationSessionInsertStep(server, identityVerificationSession)]
       : [])
   ])
 
@@ -102,29 +104,50 @@ export async function createEmailAddressUpdateSession(
 
 export async function getEmailAddressUpdateSession(
   server: Server,
-  emailAddressUpdateSessionId: string
-): Promise<EmailAddressUpdateSession> {
-  const row = await server.database.queryOne(
-    "SELECT session_id, secret_hash, identity_verified, identifier, code_hash, code_salt, created_at FROM verification WHERE id = ? AND action = 'email_address_update' AND expires_at > ?",
-    [emailAddressUpdateSessionId, toUnixSeconds(new Date())]
-  )
+  emailAddressUpdateSessionId: string,
+  withAvailability = false
+): Promise<EmailAddressUpdateSession & EmailAddressAvailability> {
+  const record = await server.database.findOne("verification", {
+    where: {
+      id: emailAddressUpdateSessionId,
+      action: "email_address_update",
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    select: [
+      "sessionId",
+      "secretHash",
+      "identityVerified",
+      "identifier",
+      "codeHash",
+      "codeSalt",
+      "createdAt"
+    ],
+    include: {
+      ...(withAvailability && {
+        newEmailAddressUser: {
+          table: "user",
+          where: { emailAddress: parent("identifier") },
+          select: []
+        }
+      })
+    }
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
-  const emailAddressUpdateSession: EmailAddressUpdateSession = {
+  return {
     id: emailAddressUpdateSessionId,
-    authSessionId: row.string(0),
-    secretHash: row.bytes(1),
-    identityVerified: Boolean(row.number(2)),
-    newEmailAddress: row.stringNullable(3),
-    newEmailAddressVerificationCodeHash: row.bytesNullable(4),
-    newEmailAddressVerificationCodeSalt: row.bytesNullable(5),
-    createdAt: fromUnixSeconds(row.number(6))
+    authSessionId: record.sessionId!,
+    secretHash: record.secretHash!,
+    identityVerified: Boolean(record.identityVerified),
+    newEmailAddress: record.identifier,
+    newEmailAddressVerificationCodeHash: record.codeHash,
+    newEmailAddressVerificationCodeSalt: record.codeSalt,
+    createdAt: fromUnixSeconds(record.createdAt),
+    ...(withAvailability && { newEmailAddressAvailable: record.newEmailAddressUser === null })
   }
-
-  return emailAddressUpdateSession
 }
 
 export class InvalidEmailAddressUpdateSessionTokenError extends Error {
@@ -135,8 +158,9 @@ export class InvalidEmailAddressUpdateSessionTokenError extends Error {
 
 export async function validateEmailAddressUpdateSessionToken(
   server: Server,
-  emailAddressUpdateSessionToken: string
-): Promise<EmailAddressUpdateSession> {
+  emailAddressUpdateSessionToken: string,
+  withAvailability = false
+): Promise<EmailAddressUpdateSession & EmailAddressAvailability> {
   let emailAddressUpdateSessionId: string
   let emailAddressUpdateSessionSecret: Uint8Array
 
@@ -147,12 +171,13 @@ export async function validateEmailAddressUpdateSessionToken(
     throw new InvalidEmailAddressUpdateSessionTokenError()
   }
 
-  let emailAddressUpdateSession: EmailAddressUpdateSession
+  let emailAddressUpdateSession
 
   try {
     emailAddressUpdateSession = await getEmailAddressUpdateSession(
       server,
-      emailAddressUpdateSessionId
+      emailAddressUpdateSessionId,
+      withAvailability
     )
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
@@ -217,17 +242,16 @@ export async function setEmailAddressUpdateSessionNewEmailAddress(
     newEmailAddressVerificationCodeSalt
   )
 
-  const result = await server.database.query(
-    "UPDATE verification SET identifier = ?, code_hash = ?, code_salt = ? WHERE id = ? AND action = 'email_address_update' AND identifier IS NULL RETURNING id",
-    [
-      newEmailAddress,
-      newEmailAddressVerificationCodeHash,
-      newEmailAddressVerificationCodeSalt,
-      emailAddressUpdateSessionId
-    ]
-  )
+  const count = await server.database.update("verification", {
+    where: { id: emailAddressUpdateSessionId, action: "email_address_update", identifier: null },
+    set: {
+      identifier: newEmailAddress,
+      codeHash: newEmailAddressVerificationCodeHash,
+      codeSalt: newEmailAddressVerificationCodeSalt
+    }
+  })
 
-  if (result.count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 
@@ -247,112 +271,112 @@ export async function replaceEmailAddressUpdateSessionNewEmailAddressVerificatio
     newEmailAddressVerificationCodeSalt
   )
 
-  const result = await server.database.query(
-    "UPDATE verification SET code_hash = ?, code_salt = ? WHERE id = ? AND action = 'email_address_update' AND identifier IS NOT NULL RETURNING id",
-    [
-      newEmailAddressVerificationCodeHash,
-      newEmailAddressVerificationCodeSalt,
-      emailAddressUpdateSessionId
-    ]
-  )
+  const count = await server.database.update("verification", {
+    where: {
+      id: emailAddressUpdateSessionId,
+      action: "email_address_update",
+      identifier: { not: null }
+    },
+    set: {
+      codeHash: newEmailAddressVerificationCodeHash,
+      codeSalt: newEmailAddressVerificationCodeSalt
+    }
+  })
 
-  if (result.count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 
   return newEmailAddressVerificationCode
 }
 
-function createCompletionStatements(
-  server: Server,
-  emailAddressUpdateSessionId: string,
-  newEmailAddressVerificationCodeHash: Uint8Array
-): DatabaseStatement[] {
-  const completable = `verification.id = ?
-AND verification.action = 'email_address_update'
-AND verification.identifier IS NOT NULL
-AND verification.identity_verified = 1
-AND verification.code_hash = ?`
-
-  const params = [emailAddressUpdateSessionId, newEmailAddressVerificationCodeHash]
-
-  // Another session can have saved the same one first.
-  const updatedAt = createUserUpdatedAtAssignment(new Date(), {
-    condition: "user.email_address = verification.identifier",
-    params: []
-  })
-
-  return [
-    // Codes sent to the old email address stop working, and so does what they were used for. This is
-    // before the update, while it still shows whether anything changes. If another request saved the
-    // same one already, sign-ins with that one have to stay.
-    createVerificationDeletionStatement(
-      `verification.user_id = (SELECT verification.user_id FROM verification
-INNER JOIN user ON user.id = verification.user_id
-WHERE ${completable} AND user.email_address <> verification.identifier)
-AND verification.id <> ?
-AND (${anyUserActionCondition}
-OR verification.action IN ('two_factor_verification_email_code', 'email_code_signin', 'password_reset', 'username_password_reset')
-${server.twoFactor ? "OR (verification.action = 'remembered_device' AND EXISTS (SELECT 1 FROM two_factor WHERE two_factor.user_id = verification.user_id AND two_factor.method = 'email_code'))" : ""})`,
-      [...params, emailAddressUpdateSessionId]
-    ),
-    {
-      statement: `UPDATE user SET email_address = verification.identifier,
-${updatedAt.assignment}
-FROM verification
-WHERE user.id = verification.user_id
-AND ${completable}
-RETURNING user.id`,
-      params: [...updatedAt.params, ...params]
-    },
-    createVerificationDeletionStatement(completable, params)
-  ]
-}
-
 export async function completeEmailAddressUpdate(
   server: Server,
-  emailAddressUpdateSessionId: string,
+  emailAddressUpdateSession: EmailAddressUpdateSession,
   userId: string,
   newEmailAddressVerificationCodeHash: Uint8Array
 ): Promise<string | null> {
-  let results: Rows[]
+  const { id, newEmailAddress } = emailAddressUpdateSession
+
+  if (newEmailAddress === null) {
+    throw new ItemNotFoundError()
+  }
+
+  const completable = {
+    id,
+    action: "email_address_update",
+    userId,
+    identifier: newEmailAddress,
+    identityVerified: 1,
+    codeHash: newEmailAddressVerificationCodeHash
+  }
+
+  const verified: Check[] = [{ exists: "verification", where: completable }]
+
+  const when: Check[] = [
+    { exists: "user", where: { id: userId, emailAddress: { not: newEmailAddress } } },
+    ...verified
+  ]
+
+  let user
 
   try {
-    results = await server.database.transaction([
+    ;[, user] = await server.database.transaction([
       // First, like every change of the two-step methods. Both end remembered devices, and in another
       // order each could wait for what the other has.
-      createSigninMethodLockStatement(userId),
+      createSigninMethodLockStep(userId),
+      { findOne: "user", where: { id: userId }, when: verified, select: ["emailAddress"] },
+      // Codes sent to the old email address stop working, and so does what they were used for. This is
+      // before the update, while it still shows whether anything changes. If another request saved the
+      // same one already, sign-ins with that one have to stay.
+      createVerificationDeletionStep(
+        {
+          userId,
+          id: { not: id },
+          action: {
+            in: [
+              ...anyUserActions,
+              "two_factor_verification_email_code",
+              "email_code_signin",
+              "password_reset",
+              "username_password_reset"
+            ]
+          }
+        },
+        when
+      ),
+      ...(server.twoFactor
+        ? [
+            createVerificationDeletionStep({ userId, action: "remembered_device" }, [
+              ...when,
+              { exists: "twoFactor", where: { userId, method: "email_code" } }
+            ])
+          ]
+        : []),
       {
-        statement: `SELECT user.email_address FROM verification
-INNER JOIN user ON verification.user_id = user.id
-WHERE verification.id = ? AND verification.action = 'email_address_update'`,
-        params: [emailAddressUpdateSessionId]
+        update: "user",
+        where: {
+          id: userId,
+          or: [{ emailAddress: null }, { emailAddress: { not: newEmailAddress } }]
+        },
+        when: verified,
+        set: { emailAddress: newEmailAddress, updatedAt: { max: toUnixSeconds(new Date()) } }
       },
-      ...createCompletionStatements(
-        server,
-        emailAddressUpdateSessionId,
-        newEmailAddressVerificationCodeHash
-      )
+      createVerificationDeletionStep(completable, verified)
     ])
   } catch (error) {
-    if (isConstraintError(error)) {
+    if (error instanceof DatabaseConstraintError) {
       throw new ItemConflictError()
     }
 
     throw new Error(`failed to complete email address update: ${String(error)}`)
   }
 
-  const [oldEmailAddressRow] = results[1] ?? []
-
-  if (oldEmailAddressRow === undefined) {
+  if (user === null) {
     throw new ItemNotFoundError()
   }
 
-  if (results[3] === undefined || results[3].count() < 1) {
-    throw new ItemNotFoundError()
-  }
-
-  return oldEmailAddressRow.stringNullable(0)
+  return user.emailAddress
 }
 
 export async function completeEmailAddressRemoval(
@@ -360,54 +384,56 @@ export async function completeEmailAddressRemoval(
   emailAddressUpdateSessionId: string,
   userId: string
 ): Promise<string> {
-  const { condition, params } = createOtherSigninMethodCondition(server, userId, {
-    emailAddress: true
-  })
+  const removable = {
+    id: emailAddressUpdateSessionId,
+    action: "email_address_update",
+    userId,
+    identifier: null,
+    identityVerified: 1
+  }
 
-  const updatedAt = createUserUpdatedAtAssignment(new Date())
+  const when: Check[] = [
+    { exists: "user", where: { id: userId, emailAddress: { not: null } } },
+    ...(server.twoFactor
+      ? [{ missing: "twoFactor", where: { userId, method: "email_code" } } as const]
+      : []),
+    { exists: "verification", where: removable },
+    createOtherSigninMethodCheck(server, userId, { emailAddress: true })
+  ]
 
-  const removable = `EXISTS (SELECT 1 FROM user WHERE id = ? AND email_address IS NOT NULL
-${server.twoFactor ? `AND NOT ${createUserTwoFactorMethodCondition("email_code")}` : ""})
-AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'email_address_update' AND identity_verified = 1 AND identifier IS NULL)
-AND ${condition}`
-
-  const removableParams = [userId, emailAddressUpdateSessionId, ...params]
-
-  const results = await server.database.transaction([
-    createSigninMethodLockStatement(userId),
-    {
-      statement: "SELECT email_address FROM user WHERE id = ? AND email_address IS NOT NULL",
-      params: [userId]
-    },
+  const [, user, , removedCount, verificationCount] = await server.database.transaction([
+    createSigninMethodLockStep(userId),
+    { findOne: "user", where: { id: userId }, select: ["emailAddress"] },
     // Before the update, while this still shows whether anything will be removed.
-    createVerificationDeletionStatement(
-      `verification.user_id = ? AND verification.id <> ? AND (${anyUserActionCondition} OR verification.action IN ('email_code_signin', 'password_reset', 'username_password_reset')) AND ${removable}`,
-      [userId, emailAddressUpdateSessionId, ...removableParams]
+    createVerificationDeletionStep(
+      {
+        userId,
+        id: { not: emailAddressUpdateSessionId },
+        action: {
+          in: [...anyUserActions, "email_code_signin", "password_reset", "username_password_reset"]
+        }
+      },
+      when
     ),
     {
-      statement: `UPDATE user SET email_address = NULL, ${updatedAt.assignment} WHERE id = ? AND ${removable} RETURNING id`,
-      params: [...updatedAt.params, userId, ...removableParams]
+      update: "user",
+      where: { id: userId },
+      when,
+      set: { emailAddress: null, updatedAt: { max: toUnixSeconds(new Date()) } },
+      result: "count"
     },
-    createVerificationDeletionStatement(
-      "verification.id = ? AND verification.action = 'email_address_update' AND verification.identity_verified = 1 AND verification.identifier IS NULL",
-      [emailAddressUpdateSessionId],
-      "RETURNING id"
-    )
+    { ...createVerificationDeletionStep(removable), result: "count" }
   ])
 
-  const [row] = results[1] ?? []
-  const [updatedRow] = results[3] ?? []
-  const [sessionRow] = results[4] ?? []
-
-  if (row === undefined || sessionRow === undefined) {
+  if (user === null || user.emailAddress === null || verificationCount < 1) {
     throw new ItemNotFoundError()
   }
 
-  if (updatedRow === undefined) {
+  if (removedCount < 1) {
     throw new LastSigninMethodError()
   }
 
-  return row.string(0)
+  return user.emailAddress
 }
 
 export async function deleteEmailAddressUpdateSession(

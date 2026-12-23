@@ -521,7 +521,7 @@ await authClient.sendAction("verify_phone_number_update_new_phone_number_verific
 
 Texted codes are six digits and last 10 minutes. Sending one again makes a new code, and the last one stops working. This is the same for emailed codes.
 
-Texts cost money, so there are extra limits. A number gets one text every 30 seconds. Codes to [confirm it's them](#confirm-its-them) have their own 30 seconds, so a stranger who asks for sign-in codes can't hold them up. An IP address can ask for 10 texts, then one every 10 minutes. The limit for IP addresses only works if your app gets the visitor's IP address, so check `clientIPAddressHeader` in the [options](#options).
+Texts cost money, so there are extra limits. A number gets one text every 30 seconds. Codes to [confirm it's them](#confirm-its-them) have their own 30 seconds, so a stranger who asks for sign-in codes can't hold them up. An IP address can ask for 6 texts, until there were none for 45 minutes. The limit for IP addresses only works if your app gets the visitor's IP address, so check `clientIPAddressHeader` in the [options](#options).
 
 ### Before you go live
 
@@ -1958,15 +1958,17 @@ rateLimit: async (key) => {
 }
 ```
 
-The key is the name of the limit and who it is for, such as `userPasswordAuthenticationRateLimit:<user id>`. Allow 5 attempts, then 1 more each minute. These keys are different:
+The key is the name of the limit and who it is for, such as `userPasswordAuthenticationRateLimit:<user id>`. Allow 5 attempts, and start again once there were none for 5 minutes. An attempt that is refused doesn't count as one. These keys are different:
 
-| Key starts with                         | Allow                            |
-| --------------------------------------- | -------------------------------- |
-| `unverifiedEmailAddressEmailRateLimit`  | 5, then 1 more every 30 minutes  |
-| `unverifiedPhoneNumberMessageRateLimit` | 5, then 1 more every 30 minutes  |
-| `phoneMessageIntervalRateLimit`         | 1 every 30 seconds               |
-| `userPhoneMessageIntervalRateLimit`     | 1 every 30 seconds               |
-| `phoneMessageClientIPAddressRateLimit`  | 10, then 1 more every 10 minutes |
+| Key starts with                              | Allow | Start again after |
+| -------------------------------------------- | ----- | ----------------- |
+| `unverifiedEmailAddressEmailRateLimit`       | 3     | 60 minutes        |
+| `unverifiedPhoneNumberMessageRateLimit`      | 3     | 60 minutes        |
+| `phoneMessageIntervalRateLimit`              | 1     | 30 seconds        |
+| `userPhoneMessageIntervalRateLimit`          | 1     | 30 seconds        |
+| `phoneMessageClientIPAddressRateLimit`       | 6     | 45 minutes        |
+| `userTwoFactorPhoneMessageIntervalRateLimit` | 1     | 30 seconds        |
+| `userTwoFactorCodeVerificationRateLimit`     | 3     | 60 minutes        |
 
 With the built-in limits, a text refused by the number's own limits doesn't count for the IP address. With your own function, it does. A text that your provider fails to send always counts.
 
@@ -1976,7 +1978,7 @@ To turn off every limit, such as in automated tests, set `rateLimit: false`. Don
 
 ## Without Drizzle
 
-`createAuthDatabase` takes three functions that run SQL. This one uses Cloudflare D1:
+`createAuthDatabase` takes two functions that run SQL. This one uses Cloudflare D1:
 
 ```ts
 import { createAuthDatabase } from "@auth-ts/auth"
@@ -1987,10 +1989,6 @@ export const authDatabase = createAuthDatabase({
     env.DB.prepare(statement)
       .bind(...params)
       .raw(),
-  execute: (statement, params) =>
-    env.DB.prepare(statement)
-      .bind(...params)
-      .run(),
   async transaction(statements) {
     const results = await env.DB.batch(
       statements.map(({ statement, params }) => env.DB.prepare(statement).bind(...params))
@@ -2010,6 +2008,8 @@ npx @auth-ts/auth generate --sql --output migrations/0001_auth.sql
 ```
 
 It writes every table each time, so add new ones to a later migration yourself.
+
+`database` also takes your own `DatabaseAdapter`, for a database without SQL. [The guide](https://authts.dev/docs/database#without-sql) says what it has to do.
 
 ## Several apps, one set of accounts
 

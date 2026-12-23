@@ -41,5 +41,8 @@ export default defineConfig(({ command }) => ({
       }
     }
   },
-  server: { port: 3018 }
+  server: { port: 3018 },
+  // Prerendering starts this server. `localhost` can be two addresses, and a busy computer may try
+  // the wrong one.
+  preview: { host: "127.0.0.1" }
 }))

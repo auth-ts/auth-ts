@@ -2,7 +2,7 @@ import { ItemNotFoundError } from "./errors"
 import { generateOAuthSecret } from "./oauth"
 import type { Server } from "./server"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
-import { insertRelatedVerification } from "./verification"
+import { createRelatedVerificationValues, insertRelatedVerification } from "./verification"
 
 export interface IdentityVerificationOAuthAttempt {
   provider: string
@@ -23,23 +23,30 @@ export async function issueIdentityVerificationSessionOAuthState(
   const state = generateOAuthSecret()
   const codeVerifier = generateOAuthSecret()
 
+  const attempt = {
+    identifier: provider,
+    state,
+    codeVerifier,
+    redirectUrl: redirectURL,
+    errorUrl: errorURL,
+    createdAt: toUnixSeconds(getCurrentTimeSecondPrecision())
+  }
+
   // A new attempt replaces the last one.
   await insertRelatedVerification(server, identityVerificationSessionId, {
-    statement: `INSERT INTO verification (id, action, target_id, user_id, session_id, identifier, state, code_verifier, redirect_url, error_url, created_at, expires_at)
-SELECT ?, 'identity_verification_oauth', id, user_id, session_id, ?, ?, ?, ?, ?, ?, expires_at FROM verification
-WHERE id = ? AND action = 'identity_verification'
-ON CONFLICT (id) DO UPDATE SET identifier = excluded.identifier, state = excluded.state, code_verifier = excluded.code_verifier, redirect_url = excluded.redirect_url, error_url = excluded.error_url, created_at = excluded.created_at
-RETURNING id`,
-    params: [
-      `${identityVerificationSessionId}_identity_verification_oauth`,
-      provider,
-      state,
-      codeVerifier,
-      redirectURL,
-      errorURL,
-      toUnixSeconds(getCurrentTimeSecondPrecision()),
-      identityVerificationSessionId
-    ]
+    insert: "verification",
+    from: {
+      table: "verification",
+      where: { id: identityVerificationSessionId, action: "identity_verification" }
+    },
+    values: {
+      ...createRelatedVerificationValues(
+        identityVerificationSessionId,
+        "identity_verification_oauth"
+      ),
+      ...attempt
+    },
+    onConflict: [{ set: attempt }]
   })
 
   return { state, codeVerifier }
@@ -49,22 +56,22 @@ export async function getIdentityVerificationSessionOAuthAttempt(
   server: Server,
   identityVerificationSessionId: string
 ): Promise<IdentityVerificationOAuthAttempt> {
-  const row = await server.database.queryOne(
-    "SELECT identifier, state, code_verifier, redirect_url, error_url, created_at FROM verification WHERE target_id = ? AND action = 'identity_verification_oauth'",
-    [identityVerificationSessionId]
-  )
+  const record = await server.database.findOne("verification", {
+    where: { targetId: identityVerificationSessionId, action: "identity_verification_oauth" },
+    select: ["identifier", "state", "codeVerifier", "redirectUrl", "errorUrl", "createdAt"]
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
   return {
-    provider: row.string(0),
-    state: row.string(1),
-    codeVerifier: row.string(2),
-    redirectURL: row.string(3),
-    errorURL: row.string(4),
-    startedAt: fromUnixSeconds(row.number(5))
+    provider: record.identifier!,
+    state: record.state!,
+    codeVerifier: record.codeVerifier!,
+    redirectURL: record.redirectUrl!,
+    errorURL: record.errorUrl!,
+    startedAt: fromUnixSeconds(record.createdAt)
   }
 }
 
@@ -79,12 +86,15 @@ export async function consumeIdentityVerificationSessionOAuthState(
   identityVerificationSessionId: string,
   state: string
 ): Promise<void> {
-  const result = await server.database.query(
-    "DELETE FROM verification WHERE target_id = ? AND action = 'identity_verification_oauth' AND state = ? RETURNING id",
-    [identityVerificationSessionId, state]
-  )
+  const count = await server.database.delete("verification", {
+    where: {
+      targetId: identityVerificationSessionId,
+      action: "identity_verification_oauth",
+      state
+    }
+  })
 
-  if (result.count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 }

@@ -1,8 +1,19 @@
 import type { VerifyingAction } from "./action_definitions"
-import { type DatabaseStatement, isConstraintError } from "./database"
-import type { Dialect } from "./database_names"
-import { ItemNotFoundError } from "./errors"
+import {
+  type Check,
+  DatabaseConstraintError,
+  type DeleteStep,
+  type InsertStep,
+  parent,
+  type relatedVerificationActions,
+  type UpdateStep,
+  type Values,
+  type Where,
+  type WriteStep
+} from "./database_adapter"
+import { ItemConflictError, ItemNotFoundError } from "./errors"
 import type { Server } from "./server"
+import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
 import { toUnixSeconds } from "./time"
 
 type SignupAction = "signup" | "phone_number_signup"
@@ -51,23 +62,7 @@ const userActions: Record<VerifyingAction, readonly UserAction[]> = {
   application_action: ["application"]
 }
 
-// Their target_id is the verification they belong to.
-const relatedActions = [
-  "identity_verification",
-  "identity_verification_user_password",
-  "identity_verification_email_code",
-  "identity_verification_phone_code",
-  "identity_verification_oauth",
-  "phone_number_verification_code",
-  "password_reset_two_factor",
-  "two_factor_verification",
-  "two_factor_verification_email_code",
-  "two_factor_verification_phone_code",
-  "two_factor_registration_email_code",
-  "two_factor_registration_phone_code"
-] as const
-
-type RelatedAction = (typeof relatedActions)[number]
+type RelatedAction = (typeof relatedVerificationActions)[number]
 
 type CodeOwnerAction =
   | "identity_verification"
@@ -89,37 +84,41 @@ export function createVerificationExpiration(createdAt: Date): Date {
   return new Date(createdAt.getTime() + verificationDurationSeconds * 1000)
 }
 
-export function createActionCondition(actions: readonly VerificationAction[]): string {
-  return `verification.action IN (${actions.map((action) => `'${action}'`).join(", ")})`
+export function getUserActions(verifyingAction: VerifyingAction): readonly UserAction[] {
+  return userActions[verifyingAction]
 }
 
-export function createUserActionCondition(verifyingAction: VerifyingAction): string {
-  return createActionCondition(userActions[verifyingAction])
-}
-
-export const anyUserActionCondition: string = createActionCondition(
-  Object.values(userActions).flat()
-)
+export const anyUserActions: readonly UserAction[] = Object.values(userActions).flat()
 
 // Runs when something the user can verify their identity with changes or is removed. Whoever had the
 // old one could have used it for these. Unverified ones end too, because a check of the old one can
 // finish at the same moment.
-export function createUserActionsDeletionStatement(
+export function createUserActionsDeletionStep(
   userId: string,
-  // Stays when a later statement still has to read it.
+  // Stays when a later step still has to read it.
   currentId: string | null,
-  condition: string,
-  conditionParams: unknown[]
-): DatabaseStatement {
-  return createVerificationDeletionStatement(
-    `verification.user_id = ? ${currentId === null ? "" : "AND verification.id <> ?"} AND ${anyUserActionCondition} AND ${condition}`,
-    [userId, ...(currentId === null ? [] : [currentId]), ...conditionParams]
+  when: Check[]
+): WriteStep {
+  return createVerificationDeletionStep(
+    {
+      userId,
+      action: { in: anyUserActions },
+      ...(currentId !== null && { id: { not: currentId } })
+    },
+    when
   )
 }
 
-// What a session started, and what was started to end it. Takes the parameters of the query twice.
-export function createAuthSessionVerificationsCondition(authSessionIds: string): string {
-  return `verification.session_id IN (${authSessionIds}) OR (verification.action = 'auth_session_deletion' AND verification.target_id IN (${authSessionIds}))`
+// What the sessions started, and what was started to end them.
+export function createAuthSessionVerificationsCondition(
+  authSessionIds: string[]
+): Where<"verification"> {
+  return {
+    or: [
+      { sessionId: { in: authSessionIds } },
+      { action: "auth_session_deletion", targetId: { in: authSessionIds } }
+    ]
+  }
 }
 
 export interface UserVerification {
@@ -128,137 +127,164 @@ export interface UserVerification {
   authSessionId: string
   secretHash: Uint8Array
   // Has to belong to the same user.
-  target?: { table: "passkey" | "oauth_account" | "session"; id: string } | null
-  // Something else the change is about, which has no row to point to.
+  target?: { table: "passkey" | "oauthAccount" | "session"; id: string } | null
+  // Something else the change is about, which has no record to point to.
   identifier?: string
-  // Has to be true for the session when the row is inserted.
-  condition?: { condition: string; params: unknown[] }
+  // Has to pass for the session when the record is inserted.
+  check?: Check
   createdAt: Date
 }
 
-// Inserts nothing if the auth session is gone or the condition isn't met.
-export function createUserVerificationInsertStatement({
+// Inserts nothing if the auth session is gone or the check doesn't pass.
+export function createUserVerificationInsertStep({
   id,
   action,
   authSessionId,
   secretHash,
   target = null,
   identifier,
-  condition,
+  check,
   createdAt
-}: UserVerification): DatabaseStatement {
+}: UserVerification): InsertStep<"verification"> {
   return {
-    statement: `INSERT INTO verification (id, action, target_id, user_id, session_id, secret_hash${identifier === undefined ? "" : ", identifier"}, created_at, expires_at)
-SELECT ?, ?, ${target === null ? "NULL" : "target.id"}, session.user_id, session.id, ?${identifier === undefined ? "" : ", ?"}, ?, ? FROM session
-${target === null ? "" : `INNER JOIN ${target.table} AS target ON target.id = ? AND target.user_id = session.user_id`}
-WHERE session.id = ? ${condition === undefined ? "" : `AND ${condition.condition}`}
-RETURNING id`,
-    params: [
+    insert: "verification",
+    from: { table: "session", where: { id: authSessionId } },
+    values: {
       id,
       action,
+      targetId: target?.id ?? null,
+      userId: parent("userId"),
+      sessionId: authSessionId,
       secretHash,
-      ...(identifier === undefined ? [] : [identifier]),
-      toUnixSeconds(createdAt),
-      toUnixSeconds(createVerificationExpiration(createdAt)),
-      ...(target === null ? [] : [target.id]),
-      authSessionId,
-      ...(condition?.params ?? [])
+      ...(identifier !== undefined && { identifier }),
+      createdAt: toUnixSeconds(createdAt),
+      expiresAt: toUnixSeconds(createVerificationExpiration(createdAt))
+    },
+    when: [
+      ...(target === null
+        ? []
+        : [{ exists: target.table, where: { id: target.id, userId: parent("userId") } }]),
+      ...(check === undefined ? [] : [check])
     ]
   }
 }
 
-// Changes nothing. See createVerificationUserLockStatement.
-export function createAuthSessionUserLockStatement(authSessionId: string): DatabaseStatement {
+// Changes nothing. See createVerificationUserLockStep.
+export function createAuthSessionUserLockStep(authSessionId: string): UpdateStep<"user"> {
   return {
-    statement:
-      "UPDATE user SET created_at = created_at WHERE id = (SELECT user_id FROM session WHERE id = ?)",
-    params: [authSessionId]
+    update: "user",
+    from: { table: "session", where: { id: authSessionId } },
+    where: { id: parent("userId") },
+    set: {}
   }
 }
 
-// The first statement has to return the row it inserted. A change that ends the unfinished ones locks
-// the user too. On Postgres it could otherwise miss one that is being started.
+// For a code sent to the user's address or number, which can be another one by now.
+export async function insertUserCodeVerification(
+  server: Server,
+  userId: string,
+  contact: Pick<Where<"user", never>, "emailAddress" | "phoneNumber">,
+  values: Values<"verification">
+): Promise<void> {
+  let count
+
+  try {
+    ;[, count] = await server.database.transaction([
+      createSigninMethodLockStep(userId),
+      {
+        insert: "verification",
+        from: {
+          table: "user",
+          where: { id: userId, ...contact, ...createNotPasskeyOnlyCondition(server) }
+        },
+        values: { ...values, userId },
+        result: "count"
+      }
+    ])
+  } catch (error) {
+    if (error instanceof DatabaseConstraintError) {
+      throw new ItemConflictError()
+    }
+
+    throw new Error(`failed to insert into verification table: ${String(error)}`)
+  }
+
+  if (count < 1) {
+    throw new ItemNotFoundError()
+  }
+}
+
+// The first step has to insert the verification. A change that ends the unfinished ones locks the
+// user too. On Postgres it could otherwise miss one that is being started.
 export async function insertUserVerification(
   server: Server,
   authSessionId: string,
-  statements: DatabaseStatement[]
+  [insertStep, ...steps]: [InsertStep<"verification"> | UpdateStep<"session">, ...WriteStep[]]
 ): Promise<void> {
-  let results
+  let count
 
   try {
-    results = await server.database.transaction([
-      createAuthSessionUserLockStatement(authSessionId),
-      ...statements
+    ;[, count] = await server.database.transaction([
+      createAuthSessionUserLockStep(authSessionId),
+      { ...insertStep, result: "count" },
+      ...steps
     ])
   } catch (error) {
-    if (isConstraintError(error)) {
+    if (error instanceof DatabaseConstraintError) {
       throw new ItemNotFoundError()
     }
 
     throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
-  if (results[1] === undefined || results[1].count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 }
 
-// Also deletes everything that belongs to the rows. The other uses of target_id are never followed.
-// SQLite keeps the order of a CROSS JOIN, so it always looks up the related rows with the index.
-export function createVerificationDeletionStatement(
-  condition: string,
-  params: unknown[],
-  returning: "" | "RETURNING id" | "RETURNING action" = ""
-): DatabaseStatement {
-  return {
-    statement: `WITH RECURSIVE ended AS (
-SELECT verification.id FROM verification WHERE ${condition}
-UNION
-SELECT verification.id FROM ended CROSS JOIN verification
-WHERE verification.target_id = ended.id AND ${createActionCondition(relatedActions)}
-)
-DELETE FROM verification WHERE id IN (SELECT id FROM ended) ${returning}`,
-    params
-  }
+// Also deletes everything that belongs to them.
+export function createVerificationDeletionStep(
+  where: Where<"verification">,
+  when: Check[] = []
+): DeleteStep<"verification"> & { cascade: true } {
+  return { delete: "verification", where, when, cascade: true }
 }
 
 // A request can still extend a session that expired while it ran. After this long none is left, and
 // everything the session started has expired too.
 const authSessionCleanupDelaySeconds = 2 * verificationDurationSeconds
 
-// For rows of many users at once, which can't all be locked. On Postgres it leaves out what another
-// request is using, so it never waits for one that waits for this. The next cleanup finds those.
-// Whatever belongs to a verification expires with it.
-export function createCleanupStatements(
-  dialect: Dialect,
-  allowRememberDevice: boolean,
-  now: number
-): DatabaseStatement[] {
-  const lock = dialect === "postgresql" ? "FOR UPDATE SKIP LOCKED" : ""
-
+// For records of many users at once, which can't all be locked. The next cleanup finds the ones that
+// another request is using. Whatever belongs to a verification expires with it.
+export function createCleanupSteps(allowRememberDevice: boolean, now: number): WriteStep[] {
   return [
     {
+      delete: "verification",
       // Turning allowRememberDevice off and on again shouldn't bring them back.
-      statement: `DELETE FROM verification WHERE id IN (SELECT id FROM verification
-WHERE (expires_at <= ? ${allowRememberDevice ? "" : "OR action = 'remembered_device'"}) ${lock})`,
-      params: [now]
+      where: allowRememberDevice
+        ? { expiresAt: { lte: now } }
+        : { or: [{ expiresAt: { lte: now } }, { action: "remembered_device" }] },
+      cleanup: true
     },
     // Deleting a session also deletes its verifications, and would wait for the ones left out above.
     {
-      statement: `DELETE FROM session WHERE id IN (SELECT id FROM session
-WHERE expires_at <= ? AND NOT EXISTS (SELECT 1 FROM verification WHERE verification.session_id = session.id) ${lock})`,
-      params: [now - authSessionCleanupDelaySeconds]
+      delete: "session",
+      where: { expiresAt: { lte: now - authSessionCleanupDelaySeconds } },
+      when: [{ missing: "verification", where: { sessionId: parent("id") } }],
+      cleanup: true
     }
   ]
 }
 
-// Runs first when several rows of a user change or end. Ending unfinished changes does the same, and
-// on Postgres each could otherwise have rows that the other one waits for. Does nothing without a user.
-export function createVerificationUserLockStatement(id: string): DatabaseStatement {
+// Runs first when several records of a user change or end. Ending unfinished changes does the same,
+// and on Postgres each could otherwise have rows that the other one waits for. Does nothing without
+// a user.
+export function createVerificationUserLockStep(id: string): UpdateStep<"user"> {
   return {
-    statement:
-      "UPDATE user SET created_at = created_at WHERE id = (SELECT user_id FROM verification WHERE id = ?)",
-    params: [id]
+    update: "user",
+    from: { table: "verification", where: { id } },
+    where: { id: parent("userId") },
+    set: {}
   }
 }
 
@@ -267,16 +293,12 @@ export async function deleteVerification(
   id: string,
   actions: readonly VerificationAction[]
 ): Promise<void> {
-  const results = await server.database.transaction([
-    createVerificationUserLockStatement(id),
-    createVerificationDeletionStatement(
-      `verification.id = ? AND ${createActionCondition(actions)}`,
-      [id],
-      "RETURNING id"
-    )
+  const [, count] = await server.database.transaction([
+    createVerificationUserLockStep(id),
+    { ...createVerificationDeletionStep({ id, action: { in: actions } }), result: "count" }
   ])
 
-  if (results[1] === undefined || results[1].count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 }
@@ -295,150 +317,164 @@ export async function setUserIdentityVerified(
   id: string,
   verifyingAction: VerifyingAction
 ): Promise<void> {
-  const results = await server.database.transaction([
-    createVerificationUserLockStatement(id),
+  const [, count] = await server.database.transaction([
+    createVerificationUserLockStep(id),
     {
-      statement: `UPDATE verification SET identity_verified = 1 WHERE id = ? AND ${createUserActionCondition(verifyingAction)} RETURNING id`,
-      params: [id]
+      update: "verification",
+      where: { id, action: { in: userActions[verifyingAction] } },
+      set: { identityVerified: 1 },
+      result: "count"
     },
     ...(server.identityVerification
-      ? [
-          createVerificationDeletionStatement(
-            "verification.target_id = ? AND verification.action = 'identity_verification'",
-            [id]
-          )
-        ]
+      ? [createVerificationDeletionStep({ targetId: id, action: "identity_verification" })]
       : [])
   ])
 
-  if (results[1] === undefined || results[1].count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 }
 
-// The statement has to return the row it inserted for the owner. On Postgres, ending the owner at the
-// same moment would otherwise miss that row.
+// On Postgres, ending the owner at the same moment would otherwise miss the new row.
 export async function insertRelatedVerification(
   server: Server,
   ownerId: string,
-  statement: DatabaseStatement
+  step: InsertStep<"verification">
 ): Promise<void> {
-  const results = await server.database.transaction([
-    createVerificationUserLockStatement(ownerId),
-    statement
+  const [, count] = await server.database.transaction([
+    createVerificationUserLockStep(ownerId),
+    { ...step, result: "count" }
   ])
 
-  if (results[1] === undefined || results[1].count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 }
 
-// The code is sent to the address or number that was read before. By now it can be another one.
-export function createContactCondition(column: "email_address" | "phone_number"): string {
-  return `AND EXISTS (SELECT 1 FROM user WHERE user.id = verification.user_id AND user.${column} = ?)`
+// What everything that belongs to a verification has in common with it.
+export function createRelatedVerificationValues(
+  ownerId: string,
+  action: RelatedAction
+): Values<"verification"> {
+  return {
+    id: `${ownerId}_${action}`,
+    action,
+    targetId: ownerId,
+    userId: parent("userId"),
+    sessionId: parent("sessionId"),
+    expiresAt: parent("expiresAt")
+  }
 }
 
-// Emailed and texted codes are independent, so each has its own row. A new one replaces it.
-export function createCodeInsertStatement(
+// Emailed and texted codes are independent, so each has its own record. A new one replaces it.
+export function createCodeInsertStep(
   ownerId: string,
   owner: CodeOwnerAction,
   type: "email_code" | "phone_code",
   codeHash: Uint8Array,
   codeSalt: Uint8Array,
-  condition = "",
-  conditionParams: unknown[] = []
-): DatabaseStatement {
-  const action: RelatedAction = `${owner}_${type}`
+  // The user's address or number has to be this one. The code is sent to the one that was read
+  // before, and by now it can be another one.
+  contact: Pick<Where<"user">, "emailAddress" | "phoneNumber">,
+  ownerCondition: Where<"verification", never> = {}
+): InsertStep<"verification"> {
+  const code = { codeHash, codeSalt, createdAt: toUnixSeconds(new Date()) }
 
   return {
-    statement: `INSERT INTO verification (id, action, target_id, user_id, session_id, code_hash, code_salt, created_at, expires_at)
-SELECT ?, '${action}', verification.id, verification.user_id, verification.session_id, ?, ?, ?, verification.expires_at FROM verification
-WHERE verification.id = ? AND verification.action = '${owner}' ${condition}
-ON CONFLICT (id) DO UPDATE SET code_hash = excluded.code_hash, code_salt = excluded.code_salt, created_at = excluded.created_at
-RETURNING id`,
-    params: [
-      `${ownerId}_${action}`,
-      codeHash,
-      codeSalt,
-      toUnixSeconds(new Date()),
-      ownerId,
-      ...conditionParams
-    ]
+    insert: "verification",
+    from: { table: "verification", where: { ...ownerCondition, id: ownerId, action: owner } },
+    values: { ...createRelatedVerificationValues(ownerId, `${owner}_${type}`), ...code },
+    when: [{ exists: "user", where: { id: parent("userId"), ...contact } }],
+    onConflict: [{ set: code }]
   }
 }
 
-// The columns only exist for the codes an app has.
-export function createCodeQuery(
+interface CodeInclude {
+  table: "verification"
+  where: Where<"verification">
+  select: readonly ["codeHash", "codeSalt", "createdAt"]
+}
+
+// The fields only exist for the codes an app has.
+export function createCodeIncludes(
   owner: CodeOwnerAction,
   emailCode: boolean,
   phoneCode: boolean
-): { columns: string; joins: string } {
-  const columns = [
-    emailCode
-      ? "email_code.code_hash AS email_code_hash, email_code.code_salt AS email_code_salt"
-      : "NULL AS email_code_hash, NULL AS email_code_salt",
-    phoneCode
-      ? "phone_code.code_hash AS phone_code_hash, phone_code.code_salt AS phone_code_salt, phone_code.created_at AS phone_code_created_at"
-      : "NULL AS phone_code_hash, NULL AS phone_code_salt, NULL AS phone_code_created_at"
-  ]
+): { emailCode?: CodeInclude; phoneCode?: CodeInclude } {
+  const createInclude = (type: "email_code" | "phone_code"): CodeInclude => ({
+    table: "verification",
+    where: { targetId: parent("id"), action: `${owner}_${type}` },
+    select: ["codeHash", "codeSalt", "createdAt"]
+  })
 
-  const joins = [...(emailCode ? ["email_code"] : []), ...(phoneCode ? ["phone_code"] : [])].map(
-    (type) =>
-      `LEFT JOIN verification AS ${type} ON ${type}.target_id = verification.id AND ${type}.action = '${owner}_${type}'`
-  )
-
-  return { columns: columns.join(", "), joins: joins.join("\n") }
+  return {
+    ...(emailCode && { emailCode: createInclude("email_code") }),
+    ...(phoneCode && { phoneCode: createInclude("phone_code") })
+  }
 }
 
-export function createPhoneNumberVerificationCodeInsertStatement(
+export function createPhoneNumberVerificationCodeInsertStep(
   ownerId: string,
   owner: "phone_number_signup" | "phone_number_update",
   codeHash: Uint8Array,
   codeSalt: Uint8Array,
   createdAt: Date,
-  condition = ""
-): DatabaseStatement {
+  ownerCondition: Where<"verification", never> = {},
+  when: Check[] = []
+): InsertStep<"verification"> {
+  const code = { codeHash, codeSalt, createdAt: toUnixSeconds(createdAt) }
+
   return {
-    statement: `INSERT INTO verification (id, action, target_id, user_id, session_id, code_hash, code_salt, created_at, expires_at)
-SELECT ?, 'phone_number_verification_code', verification.id, verification.user_id, verification.session_id, ?, ?, ?, verification.expires_at FROM verification
-WHERE verification.id = ? AND verification.action = '${owner}' ${condition}
-ON CONFLICT (id) DO UPDATE SET code_hash = excluded.code_hash, code_salt = excluded.code_salt, created_at = excluded.created_at
-RETURNING id`,
-    params: [
-      `${ownerId}_phone_number_verification_code`,
-      codeHash,
-      codeSalt,
-      toUnixSeconds(createdAt),
-      ownerId
-    ]
+    insert: "verification",
+    from: { table: "verification", where: { ...ownerCondition, id: ownerId, action: owner } },
+    values: {
+      ...createRelatedVerificationValues(ownerId, "phone_number_verification_code"),
+      ...code
+    },
+    when,
+    onConflict: [{ set: code }]
   }
 }
 
-// Sending another code while one is being checked makes the first one useless. Takes its hash.
-export const phoneNumberVerificationCodeCondition =
-  "EXISTS (SELECT 1 FROM verification AS phone_code WHERE phone_code.target_id = verification.id AND phone_code.action = 'phone_number_verification_code' AND phone_code.code_hash = ?)"
+// Sending another code while one is being checked makes the first one useless.
+export function createPhoneNumberVerificationCodeCheck(
+  ownerId: string,
+  codeHash: Uint8Array
+): Check {
+  return {
+    exists: "verification",
+    where: { targetId: ownerId, action: "phone_number_verification_code", codeHash }
+  }
+}
 
 // The second step of a password reset is verified separately from the first.
-export function createPasswordResetTwoFactorInsertStatement(
+export function createPasswordResetTwoFactorInsertStep(
   passwordResetSessionId: string,
-  condition: string,
-  params: unknown[]
-): DatabaseStatement {
+  condition: Where<"verification", never>,
+  when: Check[]
+): InsertStep<"verification"> {
   return {
-    statement: `INSERT INTO verification (id, action, target_id, user_id, identity_verified, created_at, expires_at)
-SELECT ?, 'password_reset_two_factor', verification.id, verification.user_id, 1, ?, verification.expires_at FROM verification
-WHERE verification.id = ? AND ${createActionCondition(passwordResetActions)} AND ${condition}
-ON CONFLICT (id) DO UPDATE SET identity_verified = 1
-RETURNING id`,
-    params: [
-      `${passwordResetSessionId}_password_reset_two_factor`,
-      toUnixSeconds(new Date()),
-      passwordResetSessionId,
-      ...params
-    ]
+    insert: "verification",
+    from: {
+      table: "verification",
+      where: { ...condition, id: passwordResetSessionId, action: { in: passwordResetActions } }
+    },
+    values: {
+      ...createRelatedVerificationValues(passwordResetSessionId, "password_reset_two_factor"),
+      identityVerified: 1,
+      createdAt: toUnixSeconds(new Date())
+    },
+    when,
+    onConflict: [{ set: { identityVerified: 1 } }]
   }
 }
 
-export function createTwoFactorVerifiedCondition(): string {
-  return "EXISTS (SELECT 1 FROM verification AS second_step WHERE second_step.target_id = verification.id AND second_step.action = 'password_reset_two_factor' AND second_step.identity_verified = 1)"
+export function createTwoFactorVerifiedCondition(
+  passwordResetSessionId: string
+): Where<"verification"> {
+  return {
+    targetId: passwordResetSessionId,
+    action: "password_reset_two_factor",
+    identityVerified: 1
+  }
 }

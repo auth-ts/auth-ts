@@ -223,12 +223,11 @@ import { drizzle } from "drizzle-orm/d1"
 
 export const db = drizzle(env.DB)`
         : `import { createAuthDatabase } from "@auth-ts/auth"
-import { query, execute, transaction } from "./adapter"
+import { query, transaction } from "./adapter"
 
 export const authDatabase = createAuthDatabase({
   dialect: "sqlite",
   query,
-  execute,
   transaction
 })`
 

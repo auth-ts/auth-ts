@@ -548,9 +548,11 @@ describe.each([
     // Every change of the user has to wait for another one, which starts and finishes after it.
     const spy = vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementation(async function (
       this: AuthDatabase,
-      statements
+      steps
     ) {
-      if (statements.some(({ statement }) => /^UPDATE user SET .*updated_at = /s.test(statement))) {
+      if (
+        steps.some((step) => "update" in step && step.update === "user" && "updatedAt" in step.set)
+      ) {
         advanceTime(minute)
 
         await app.database.query(
@@ -560,7 +562,7 @@ describe.each([
         savedLater = true
       }
 
-      return await transaction.call(this, statements)
+      return await transaction.call(this, steps)
     })
 
     onTestFinished(() => spy.mockRestore())
@@ -682,7 +684,7 @@ describe.each([
 
       await completeEmailAddressUpdate(
         server,
-        emailAddressUpdateSession.id,
+        emailAddressUpdateSession,
         userId,
         emailAddressUpdateSession.newEmailAddressVerificationCodeHash!
       )
@@ -694,7 +696,7 @@ describe.each([
 
       await completePhoneNumberUpdate(
         server,
-        phoneNumberUpdateSession.id,
+        phoneNumberUpdateSession,
         userId,
         phoneNumberUpdateSession.newPhoneNumberVerificationCodeHash!
       )
