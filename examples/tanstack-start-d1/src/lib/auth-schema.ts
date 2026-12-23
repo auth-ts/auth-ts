@@ -22,8 +22,12 @@ export const users = sqliteTable(
     picture: text("picture"),
     passwordHash: blob("passwordHash", { mode: "buffer" }),
     passwordSalt: blob("passwordSalt", { mode: "buffer" }),
-    twoFactorEnabled: integer("twoFactorEnabled").notNull().default(0),
-    passkeyOnly: integer("passkeyOnly").notNull().default(0),
+    twoFactorEnabled: integer("twoFactorEnabled", { mode: "boolean" })
+      .notNull()
+      .default(0 as never),
+    passkeyOnly: integer("passkeyOnly", { mode: "boolean" })
+      .notNull()
+      .default(0 as never),
     createdAt: integer("createdAt").notNull(),
     updatedAt: integer("updatedAt").notNull()
   },
@@ -68,7 +72,9 @@ export const verifications = sqliteTable(
     secretHash: blob("secretHash", { mode: "buffer" }),
     createdAt: integer("createdAt").notNull(),
     expiresAt: integer("expiresAt").notNull(),
-    identityVerified: integer("identityVerified").notNull().default(0),
+    identityVerified: integer("identityVerified", { mode: "boolean" })
+      .notNull()
+      .default(0 as never),
     identifier: text("identifier"),
     codeHash: blob("codeHash", { mode: "buffer" }),
     codeSalt: blob("codeSalt", { mode: "buffer" }),

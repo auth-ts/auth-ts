@@ -111,7 +111,7 @@ export async function getOAuthAccountDisconnectionSession(
     authSessionId: record.sessionId!,
     secretHash: record.secretHash!,
     oauthAccountId: record.targetId!,
-    identityVerified: Boolean(record.identityVerified),
+    identityVerified: record.identityVerified,
     createdAt: fromUnixSeconds(record.createdAt)
   }
 

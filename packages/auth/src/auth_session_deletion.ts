@@ -120,7 +120,7 @@ export async function getAuthSessionDeletionSession(
     secretHash: record.secretHash!,
     targetAuthSessionId: record.targetId,
     allOtherDevices: record.action === "other_auth_sessions_deletion",
-    identityVerified: Boolean(record.identityVerified),
+    identityVerified: record.identityVerified,
     createdAt: fromUnixSeconds(record.createdAt)
   }
 
@@ -214,7 +214,7 @@ export async function completeAuthSessionDeletion(
   const verified = {
     id,
     userId,
-    identityVerified: 1,
+    identityVerified: true,
     ...(targetAuthSessionId === null
       ? { action: "other_auth_sessions_deletion", sessionId: authSessionId }
       : {

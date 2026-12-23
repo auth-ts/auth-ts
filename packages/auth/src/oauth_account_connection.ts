@@ -147,7 +147,7 @@ export async function getOAuthAccountConnectionSession(
     authSessionId: record.sessionId!,
     secretHash: record.secretHash!,
     provider: record.identifier!,
-    identityVerified: Boolean(record.identityVerified),
+    identityVerified: record.identityVerified,
     state: record.state,
     codeVerifier: record.codeVerifier,
     redirectURL: record.redirectUrl!,
@@ -242,7 +242,7 @@ export async function issueOAuthAccountConnectionSessionState(
     where: {
       id: oauthAccountConnectionSessionId,
       action: "oauth_account_connection",
-      identityVerified: 1
+      identityVerified: true
     },
     set: { state, codeVerifier }
   })
@@ -298,7 +298,7 @@ export async function completeOAuthAccountConnection(
       createSigninMethodLockStep(userId),
       {
         ...createOAuthAccountInsertStep(oauthAccount, tokens, [
-          { exists: "verification", where: { ...session, identityVerified: 1 } }
+          { exists: "verification", where: { ...session, identityVerified: true } }
         ]),
         result: "count"
       },

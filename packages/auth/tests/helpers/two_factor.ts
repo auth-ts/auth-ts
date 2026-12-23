@@ -40,7 +40,9 @@ export async function setTwoFactorMethods(app: TestApp, methods: TwoFactorMethod
     )
   }
 
-  await app.database.query(`UPDATE user SET two_factor_enabled = ${methods.length > 0 ? 1 : 0}`)
+  await app.database.query(
+    `UPDATE user SET two_factor_enabled = ${methods.length > 0 ? "TRUE" : "FALSE"}`
+  )
 }
 
 // What the user set up. The stored flag always has to agree with it.

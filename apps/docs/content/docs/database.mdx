@@ -68,7 +68,7 @@ Use the [server functions](/docs/reference/server) to read a pending operation i
 
 [Every table](/docs/reference/database) is in the reference.
 
-`two_factor` has one row for each method someone [set up](/docs/account/two-factor), and `user.two_factor_enabled` is `1` while there is at least one. Signing in with a password only reads the user, so keep the two in agreement if you ever change them yourself.
+`two_factor` has one row for each method someone [set up](/docs/account/two-factor), and `user.two_factor_enabled` is true while there is at least one. Signing in with a password only reads the user, so keep the two in agreement if you ever change them yourself.
 
 ## Change users in your own code
 
@@ -124,7 +124,7 @@ This is what each option adds:
 | `oauth`                                           | `oauth_account`               | The state, PKCE secret and URLs in `verification`                           |
 | [`clientIPCountryHeader`](/docs/sessions/devices) |                               | `session.ip_country`                                                        |
 
-`verification` also gets `code_hash` and `code_salt` with `emailAddress` or `phoneNumber`. `user.name`, `user.picture`, `user.created_at` and `user.updated_at` are always there. New columns of `user` are empty for existing accounts, and `passkey_only` and `two_factor_enabled` are `0`.
+`verification` also gets `code_hash` and `code_salt` with `emailAddress` or `phoneNumber`. `user.name`, `user.picture`, `user.created_at` and `user.updated_at` are always there. New columns of `user` are empty for existing accounts, and `passkey_only` and `two_factor_enabled` are false.
 
 `enabled: false` keeps every table and column. Names in [`applicationActions`](/docs/account/application-actions) need no migration.
 
@@ -152,10 +152,10 @@ Skip this if you never set `allowPasskeyOnly`. To pause it together with passkey
 1. **Find who needs a passkey.** Keep `allowPasskeyOnly: true` for now. In your account settings, stop offering to turn on [passkey-only sign-in](/docs/account/passkey-only), and ask the people who use it to turn it off.
 
    ```sql
-   SELECT id FROM "user" WHERE passkey_only = 1
+   SELECT id FROM "user" WHERE passkey_only = true
    ```
 
-2. **Decide about anyone left.** Setting their `passkey_only` to `0` lets in whoever has their password, inbox or phone, so check that it's them first. [Set `updated_at`](#change-users-in-your-own-code) in the same query. They also need another way to sign in if you're removing passkeys too.
+2. **Decide about anyone left.** Setting their `passkey_only` to `false` lets in whoever has their password, inbox or phone, so check that it's them first. [Set `updated_at`](#change-users-in-your-own-code) in the same query. They also need another way to sign in if you're removing passkeys too.
 3. **Run the query again.** Once it finds nobody, remove `allowPasskeyOnly` from `createAuth` and deploy.
 4. **Delete the column and table.** Generate the schema, then create and apply the migration as above. This deletes every recovery code, unless you also use two-step verification.
 
@@ -195,13 +195,13 @@ To pause it, set `enabled: false` in `twoFactor`. That stops new setups, and peo
 1. **Set `enabled: false` and deploy.** Ask the people who use it to turn it off.
 
    ```sql
-   SELECT id FROM "user" WHERE two_factor_enabled = 1
+   SELECT id FROM "user" WHERE two_factor_enabled = true
    ```
 
 2. **Decide about anyone left.** After this, their password is enough to get in, so tell them first. Run both together:
 
    ```sql
-   UPDATE "user" SET two_factor_enabled = 0, updated_at = unixepoch() WHERE two_factor_enabled = 1;
+   UPDATE "user" SET two_factor_enabled = false, updated_at = unixepoch() WHERE two_factor_enabled = true;
    DELETE FROM two_factor;
    ```
 
@@ -330,7 +330,7 @@ const [, deleted] = await database.transaction([
 ])
 ```
 
-`DatabaseRecords` has the type of every record. You decide how to store and name them.
+`DatabaseRecords` has the type of every record. You decide how to store and name them. Flags such as `passkeyOnly` are always `true` or `false`, in what you get and in what you return.
 
 The library never sends a function to run inside a transaction, so a database that takes a list of statements works too. Every condition is in the input:
 
@@ -345,7 +345,7 @@ The types in your editor describe the rest. These rules keep accounts safe:
 - **Undo a transaction if any part fails.** A step that matches nothing isn't a failure, and the ones after it still run.
 - **Make transactions that write the same record wait for each other,** also for an `update` with an empty `set`. The later one has to see everything the earlier one changed. If your database refuses one of them instead, run it again.
 - **Keep unique values unique,** and throw `DatabaseConstraintError` when one is taken: every `id` and rate limit `key`, the user's `emailAddress`, `phoneNumber` and `username`, the passkey's `webauthnCredentialId`, `provider` with `providerUserId`, a two-step method's `userId` with `method`, and the recovery code's `codeHash`. Any number of records can have `null`.
-- **Use these defaults** when a value is left out: `0` for `twoFactorEnabled`, `passkeyOnly` and `identityVerified`, and `null` for the others.
+- **Use these defaults** when a value is left out: `false` for `twoFactorEnabled`, `passkeyOnly` and `identityVerified`, and `null` for the others.
 - **Follow `cascade` when you delete a verification.** It also deletes the ones whose `targetId` is its ID and whose `action` is in `relatedVerificationActions`, and what belongs to those.
 
 There's no schema to generate, so `auth-ts generate` only works with Drizzle and `createAuthDatabase`.

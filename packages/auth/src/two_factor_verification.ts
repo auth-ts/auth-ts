@@ -127,7 +127,7 @@ export async function getTwoFactorVerificationSession(
       action: "two_factor_verification",
       expiresAt: { gt: toUnixSeconds(new Date()) }
     },
-    when: [{ exists: "user", where: { id: parent("userId"), twoFactorEnabled: 1 } }],
+    when: [{ exists: "user", where: { id: parent("userId"), twoFactorEnabled: true } }],
     select: ["userId", "secretHash", "identifier", "targetId", "createdAt"],
     include: {
       ...createCodeIncludes(
@@ -366,7 +366,7 @@ export async function completeTwoFactorVerificationForPasswordReset(
     {
       ...createPasswordResetTwoFactorInsertStep(
         passwordResetSessionId,
-        { userId, identityVerified: 1 },
+        { userId, identityVerified: true },
         [sessionExists, ...proof.when]
       ),
       result: "count"

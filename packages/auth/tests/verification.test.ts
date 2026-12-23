@@ -167,7 +167,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       "SELECT identity_verified FROM verification WHERE action = 'email_address_update' ORDER BY identity_verified"
     )
 
-    expect(rows.map(({ identity_verified }) => identity_verified)).toEqual([0, 1])
+    expect(rows.map(({ identity_verified }) => Number(identity_verified))).toEqual([0, 1])
 
     const newValue = { newEmailAddress }
 
@@ -200,7 +200,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     // Confirming one of them leaves the other alone.
     browser.cookies.set("identity_verification_session_token", applicationIdentityCookie)
     await verifyIdentityWithEmailCode(app, browser)
-    expect(await getActions("identity_verified = 1")).toEqual(["application"])
+    expect(await getActions("identity_verified = TRUE")).toEqual(["application"])
 
     browser.cookies.set("identity_verification_session_token", identityCookie)
     await expectOk(browser.run("cancel_identity_verification"))
@@ -275,7 +275,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       })
     ).toBe("two_factor_required")
 
-    expect(await getActions("identity_verified = 1")).toEqual(["password_reset"])
+    expect(await getActions("identity_verified = TRUE")).toEqual(["password_reset"])
     await expectOk(visitor.run("issue_two_factor_verification_phone_code"))
 
     expect(await getActions()).toEqual([
@@ -288,7 +288,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       phoneCode: app.lastCode("sendTwoFactorPhoneCode")
     })
 
-    expect(await getActions("identity_verified = 1")).toEqual([
+    expect(await getActions("identity_verified = TRUE")).toEqual([
       "password_reset",
       "password_reset_two_factor"
     ])
