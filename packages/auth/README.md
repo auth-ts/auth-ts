@@ -1962,13 +1962,14 @@ The key is the name of the limit and who it is for, such as `userPasswordAuthent
 
 | Key starts with                              | Allow | Start again after |
 | -------------------------------------------- | ----- | ----------------- |
-| `unverifiedEmailAddressEmailRateLimit`       | 3     | 60 minutes        |
 | `unverifiedPhoneNumberMessageRateLimit`      | 3     | 60 minutes        |
 | `phoneMessageIntervalRateLimit`              | 1     | 30 seconds        |
 | `userPhoneMessageIntervalRateLimit`          | 1     | 30 seconds        |
 | `phoneMessageClientIPAddressRateLimit`       | 6     | 45 minutes        |
 | `userTwoFactorPhoneMessageIntervalRateLimit` | 1     | 30 seconds        |
 | `userTwoFactorCodeVerificationRateLimit`     | 3     | 60 minutes        |
+
+`unverifiedEmailAddressEmailRateLimit` is for codes sent to a new email address, and gives back one at a time. Allow 5, then 1 more every 30 minutes, and never more than 5 at once.
 
 With the built-in limits, a text refused by the number's own limits doesn't count for the IP address. With your own function, it does. A text that your provider fails to send always counts.
 

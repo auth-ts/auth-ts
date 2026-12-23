@@ -129,6 +129,12 @@ export class Limit {
     node.tokenCount--
     return true
   }
+
+  clear(): void {
+    this.nodes = new Map()
+    this.newestNode = null
+    this.oldestNode = null
+  }
 }
 
 // Counts requests until there were none for the whole window. Refused ones don't extend it.
@@ -244,6 +250,47 @@ export class DatabaseLimit {
 
   async reset(key: string): Promise<void> {
     await this.database.delete("rateLimit", { where: { key: `${this.name}:${key}` } })
+  }
+}
+
+// Gives back one request at a time like Limit, in one conditional write. `lastRequest` is when the
+// last request would have been if they were one interval apart, so it can be in the future.
+export class DatabaseRefillLimit {
+  private database: DatabaseAdapter
+  private name: string
+  private maxCount: number
+  private refillIntervalMilliseconds: number
+
+  constructor(
+    database: DatabaseAdapter,
+    name: string,
+    maxCount: number,
+    refillIntervalMilliseconds: number
+  ) {
+    this.database = database
+    this.name = name
+    this.maxCount = maxCount
+    this.refillIntervalMilliseconds = refillIntervalMilliseconds
+  }
+
+  async consume(key: string): Promise<boolean> {
+    const now = Date.now()
+    const interval = this.refillIntervalMilliseconds
+
+    const count = await this.database.insert("rateLimit", {
+      // DatabaseLimit can have a row for the same key, with a real time in it.
+      values: { key: `${this.name}:refill:${key}`, count: 1, lastRequest: now },
+      onConflict: [
+        // Every request was given back.
+        { where: { lastRequest: { lte: now - interval } }, set: { count: 1, lastRequest: now } },
+        {
+          where: { lastRequest: { lte: now + (this.maxCount - 2) * interval } },
+          set: { count: { increment: 1 }, lastRequest: { increment: interval } }
+        }
+      ]
+    })
+
+    return count > 0
   }
 }
 

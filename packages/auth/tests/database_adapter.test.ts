@@ -10,7 +10,7 @@ import {
   type Values,
   type WriteStep
 } from "../src/index"
-import { DatabaseLimit } from "../src/ratelimit"
+import { DatabaseLimit, DatabaseRefillLimit, Limit } from "../src/ratelimit"
 import { getAuthDatabase } from "../src/server"
 import {
   type CreateTestDatabase,
@@ -947,6 +947,56 @@ describe.each(cases)("$name", ({ open }) => {
       const limit = new DatabaseLimit(database, "test", 5, minute)
       const results = await Promise.all(Array.from({ length: 20 }, () => limit.consume("a")))
       expect(results.filter(Boolean)).toHaveLength(5)
+    }))
+
+  test("gives back one request at a time, exactly like his limit", () =>
+    use(async (database) => {
+      advanceTime(0)
+      const limit = new DatabaseRefillLimit(database, "test", 5, 30 * minute)
+      const his = new Limit(10, 5, 30 * minute)
+      const results: boolean[] = []
+
+      // Never waits until all are back, which would be different.
+      for (const wait of [0, 7, 29, 1, 0, 13, 0, 0, 11, 6, 0, 23, 0, 29, 29, 0, 2, 28, 0, 17, 0]) {
+        advanceTime(wait * minute)
+
+        for (const key of ["a", "b"]) {
+          const allowed = await limit.consume(key)
+          expect(allowed).toBe(his.consume(key))
+          results.push(allowed)
+        }
+      }
+
+      expect(new Set(results)).toEqual(new Set([true, false]))
+    }))
+
+  test("a limit that gives back requests keeps when the last one would have been", () =>
+    use(async (database) => {
+      advanceTime(0)
+      const start = Date.now()
+      // A row of the other kind of limit.
+      await new DatabaseLimit(database, "test", 1, minute).consume("a")
+      const limit = new DatabaseRefillLimit(database, "test", 3, minute)
+
+      const getRecord = () =>
+        database.findOne("rateLimit", {
+          where: { key: "test:refill:a" },
+          select: ["count", "lastRequest"]
+        })
+
+      const results = await Promise.all(Array.from({ length: 9 }, () => limit.consume("a")))
+      expect(results.filter(Boolean)).toHaveLength(3)
+      const full = { count: 3, lastRequest: start + 2 * minute }
+      expect(await getRecord()).toEqual(full)
+      advanceTime(minute - 1)
+      expect(await limit.consume("a")).toBe(false)
+      expect(await getRecord()).toEqual(full)
+      advanceTime(1)
+      expect(await limit.consume("a")).toBe(true)
+      expect(await getRecord()).toEqual({ count: 4, lastRequest: start + 3 * minute })
+      advanceTime(3 * minute)
+      expect(await limit.consume("a")).toBe(true)
+      expect(await getRecord()).toEqual({ count: 1, lastRequest: Date.now() })
     }))
 
   test("a limit starts again after its quiet time", () =>

@@ -39,6 +39,7 @@ import type { OAuthProvider } from "./oauth"
 import { generateLongItemId } from "./random"
 import {
   DatabaseLimit,
+  DatabaseRefillLimit,
   Limit,
   MemoryLimit,
   type RateLimitConfig,
@@ -200,7 +201,7 @@ export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOp
   userTwoFactorPhoneMessageRateLimit: RateLimiter
   userTwoFactorPhoneMessageIntervalRateLimit: RateLimiter
   requestRateLimit: RateLimiter
-  memoryRateLimits: MemoryLimit[]
+  memoryRateLimits: (Limit | MemoryLimit)[]
   rateLimitsInDatabase: boolean
 }
 
@@ -327,9 +328,14 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   const database = getAuthDatabase(options)
 
-  const memoryRateLimits: MemoryLimit[] = []
+  const memoryRateLimits: (Limit | MemoryLimit)[] = []
 
-  function createLimit(name: string, maxCount: number, windowMilliseconds: number): RateLimiter {
+  function createLimit(
+    name: string,
+    maxCount: number,
+    milliseconds: number,
+    refills = false
+  ): RateLimiter {
     const { rateLimit = "database" } = options
 
     if (rateLimit === false) {
@@ -337,11 +343,16 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     }
 
     if (rateLimit === "database") {
-      return new DatabaseLimit(database, name, maxCount, windowMilliseconds)
+      return refills
+        ? new DatabaseRefillLimit(database, name, maxCount, milliseconds)
+        : new DatabaseLimit(database, name, maxCount, milliseconds)
     }
 
     if (rateLimit === "memory") {
-      const limit = new MemoryLimit(1_000, maxCount, windowMilliseconds)
+      const limit = refills
+        ? new Limit(1_000, maxCount, milliseconds)
+        : new MemoryLimit(1_000, maxCount, milliseconds)
+
       memoryRateLimits.push(limit)
       return limit
     }
@@ -436,8 +447,9 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     ),
     unverifiedEmailAddressEmailRateLimit: createLimit(
       "unverifiedEmailAddressEmailRateLimit",
-      3,
-      60 * 60 * 1000
+      5,
+      30 * 60 * 1000,
+      true
     ),
     userEmailRateLimit: createLimit("userEmailRateLimit", 5, 5 * 60 * 1000),
     userEmailCodeRateLimit: createLimit("userEmailCodeRateLimit", 5, 5 * 60 * 1000),

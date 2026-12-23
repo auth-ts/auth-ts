@@ -1,5 +1,10 @@
 import { describe, expect, test, vi } from "vitest"
-import { getClientIPAddressRateLimitKey, MemoryLimit } from "../src/ratelimit"
+import {
+  DatabaseRefillLimit,
+  getClientIPAddressRateLimitKey,
+  Limit,
+  MemoryLimit
+} from "../src/ratelimit"
 import { createSharedServer } from "../src/server"
 import {
   advanceTime,
@@ -21,18 +26,10 @@ type Attempt = () => Promise<string>
 
 interface LimitCase {
   name: string
-  count?: number
-  quiet?: number
   prepare: (app: TestApp, browser: Browser) => Promise<Attempt>
 }
 
 const cases: LimitCase[] = [
-  {
-    name: "sign-up codes, per email address",
-    count: 3,
-    quiet: 60 * minute,
-    prepare: async (_, browser) => () => browser.run("start_signup", { emailAddress })
-  },
   {
     name: "sign-up code attempts",
     async prepare(_, browser) {
@@ -97,7 +94,10 @@ const cases: LimitCase[] = [
   }
 ]
 
-describe.each(cases)("$name", ({ count = 5, quiet = 5 * minute, prepare }) => {
+describe.each(cases)("$name", ({ prepare }) => {
+  const count = 5
+  const quiet = 5 * minute
+
   test.each(["database", "memory"] as const)(
     "are refused at the limit, until there were none for a while (%s)",
     async (rateLimit) => {
@@ -121,6 +121,101 @@ describe.each(cases)("$name", ({ count = 5, quiet = 5 * minute, prepare }) => {
       expect(await attempt()).toBe("rate_limited")
     }
   )
+})
+
+describe.each(["database", "memory"] as const)("emails to a new address (%s)", (rateLimit) => {
+  async function send(browser: Browser, address = emailAddress) {
+    return (await browser.run("start_signup", { emailAddress: address })) === "ok"
+  }
+
+  async function countAllowed(browser: Browser, address?: string) {
+    let count = 0
+
+    while (await send(browser, address)) {
+      count++
+    }
+
+    return count
+  }
+
+  test("allows 5, then gives back 1 every 30 minutes", async () => {
+    advanceTime(0)
+    const browser = (await createTestApp({ rateLimit })).openBrowser()
+    expect(await countAllowed(browser)).toBe(5)
+    advanceTime(30 * minute - 1)
+    expect(await countAllowed(browser)).toBe(0)
+    advanceTime(1)
+    expect(await countAllowed(browser)).toBe(1)
+    advanceTime(75 * minute)
+    expect(await countAllowed(browser)).toBe(2)
+    advanceTime(15 * minute)
+    expect(await countAllowed(browser)).toBe(1)
+    advanceTime(150 * minute - 1)
+    expect(await countAllowed(browser)).toBe(4)
+    advanceTime(1)
+    expect(await countAllowed(browser)).toBe(1)
+    advanceTime(day)
+    expect(await countAllowed(browser)).toBe(5)
+  })
+
+  test("a refused one doesn't make the wait longer", async () => {
+    advanceTime(0)
+    const browser = (await createTestApp({ rateLimit })).openBrowser()
+    expect(await countAllowed(browser)).toBe(5)
+
+    for (let passed = 1; passed < 30; passed++) {
+      advanceTime(minute)
+      expect(await send(browser)).toBe(false)
+    }
+
+    advanceTime(minute)
+    expect(await countAllowed(browser)).toBe(1)
+  })
+
+  test("counts each address by itself, also when they arrive together", async () => {
+    const browser = (await createTestApp({ rateLimit })).openBrowser()
+    const results = await Promise.all(Array.from({ length: 12 }, () => send(browser)))
+    expect(results.filter(Boolean)).toHaveLength(5)
+    expect(await countAllowed(browser, "other@example.com")).toBe(5)
+  })
+
+  test("sign-up, a new email address and sending again share it", async () => {
+    const newEmailAddress = "new@example.com"
+    const app = await createTestApp({ rateLimit })
+    const browser = app.openBrowser()
+    await signUp(app, browser)
+    const other = app.openBrowser()
+    await expectOk(other.run("start_signup", { emailAddress: newEmailAddress }))
+    await expectOk(other.run("send_signup_email_address_verification_code"))
+    await expectOk(browser.run("start_email_address_update"))
+    await expectOk(browser.run("verify_email_address_update_user_password", { password }))
+    await expectOk(browser.run("set_email_address_update_new_email_address", { newEmailAddress }))
+    const resend = "send_email_address_update_new_email_address_verification_code"
+    await expectOk(browser.run(resend))
+    await expectOk(browser.run(resend))
+    expect(await browser.run(resend)).toBe("rate_limited")
+    expect(await other.run("send_signup_email_address_verification_code")).toBe("rate_limited")
+    expect(await send(app.openBrowser(), newEmailAddress)).toBe(false)
+  })
+})
+
+test("after all 5 are back, the database waits 30 minutes from the next one", async () => {
+  advanceTime(0)
+  const database = new DatabaseRefillLimit(new DocumentDatabase(), "test", 5, 30 * minute)
+  const memory = new Limit(1, 5, 30 * minute)
+  const consume = async () => [await database.consume("a"), memory.consume("a")]
+  await consume()
+  advanceTime(40 * minute)
+
+  for (let index = 0; index < 5; index++) {
+    expect(await consume()).toEqual([true, true])
+  }
+
+  // His next one is 60 minutes after the first.
+  advanceTime(20 * minute)
+  expect(await consume()).toEqual([false, true])
+  advanceTime(10 * minute)
+  expect(await consume()).toEqual([true, false])
 })
 
 test("limits how often a password can be set", async () => {
@@ -397,13 +492,10 @@ test("has these limits", () => {
     "userTwoFactorPhoneMessageIntervalRateLimit"
   ]
 
-  const strict = [
-    "unverifiedEmailAddressEmailRateLimit",
-    "unverifiedPhoneNumberMessageRateLimit",
-    "userTwoFactorCodeVerificationRateLimit"
-  ]
+  const strict = ["unverifiedPhoneNumberMessageRateLimit", "userTwoFactorCodeVerificationRateLimit"]
 
-  expect(found).toHaveLength(25)
+  expect(server.unverifiedEmailAddressEmailRateLimit).toBeInstanceOf(Limit)
+  expect(found).toHaveLength(24)
 
   expect(found).toEqual(
     limits.map(([name]) =>
