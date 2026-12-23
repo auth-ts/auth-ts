@@ -30,7 +30,11 @@ If `pnpm dev` says a table already exists in the D1 example, someone replaced th
 rm -rf examples/tanstack-start-d1/.cloudflare/state/v3/d1
 ```
 
-https://demo.authts.dev runs the D1 example with its own database, `auth-ts-demo`. After the migration is replaced, its deploy fails until you empty that database.
+## Deploying
+
+Merging to `main` deploys https://authts.dev and https://demo.authts.dev.
+
+The demo runs the D1 example with its own database, `auth-ts-demo`. If the migration was replaced, drop every table in that database right before you merge, including `d1_migrations`. The deploy fails otherwise.
 
 ## Counting database work
 
