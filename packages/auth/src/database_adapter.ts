@@ -87,7 +87,7 @@ export interface DatabaseRecords {
   rateLimit: {
     key: string
     count: number
-    /** Unix milliseconds. */
+    /** Unix milliseconds. It can be in the future for a limit that gives back one at a time. */
     lastRequest: number
   }
 }

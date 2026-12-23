@@ -282,9 +282,17 @@ test("clears rate limits in memory", async () => {
     await browser.run("sign_in", { emailAddress, password: "wrong password" })
   }
 
+  const newEmailAddress = { emailAddress: "new@example.com" }
+
+  for (let index = 0; index < 5; index++) {
+    await expectOk(browser.run("start_signup", newEmailAddress))
+  }
+
   expect(await browser.run("sign_in", { emailAddress, password })).toBe("rate_limited")
+  expect(await browser.run("start_signup", newEmailAddress)).toBe("rate_limited")
   await app.auth.cleanDatabase()
   expect(await browser.run("sign_in", { emailAddress, password })).toBe("ok")
+  await expectOk(browser.run("start_signup", newEmailAddress))
 })
 
 test("cleans up after a method that is turned off", async () => {
