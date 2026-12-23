@@ -149,6 +149,32 @@ Removing an option for good also deletes what your users saved with it, and they
 
 Check that everyone has another way to sign in first, and that nobody still gets their [second step](#remove-only-one-method) by the email address or phone number you're removing. `--sql` never replaces a file, so it doesn't check this.
 
+The migration can also reach your own tables. If one refers to a table it drops, such as `passkey`, with `ON DELETE CASCADE`, SQLite and D1 delete those rows too. Postgres refuses `DROP TABLE` until you drop the foreign key. With `DROP TABLE ... CASCADE`, which Drizzle 0.45 writes, Postgres drops the foreign key itself and keeps your rows. Read the SQL before you apply it.
+
+### If auth-schema.ts is old
+
+`generate` also compares your config with your Drizzle migrations. If you restored an older config and an older `auth-schema.ts`, but your migrations are newer, it changes nothing and names the `snapshot.json` that has more. To fix it, restore the newest version of both files and run `generate` again. If you can't restore `auth-schema.ts`, delete it. `generate` then compares your config with the migrations.
+
+It checks the `drizzle` folder, every folder in a plain `out` in your code, and any other migrations in your package. If one of them has something your config would remove, it stops, even if the others don't. `--allow-removal` skips this check for all of them, so read every file the error names first:
+
+- **You don't use those migrations anymore.** An old backup looks the same as the migrations of a database that is behind, so `generate` can't tell. Move the backup out of your package.
+- **They're for another environment, such as production.** To keep the data, add the option back. To remove it there too, use `--allow-removal`, and run drizzle-kit for each environment.
+
+After you removed something with `--allow-removal`, run `npx drizzle-kit generate` next. Until every folder has that migration, `generate` keeps asking for the flag.
+
+If it finds no migrations, it only compares with `auth-schema.ts` and doesn't say so. It doesn't look in other packages of a monorepo, except the ones of your config and `--output` and the folder you run it in. It skips folders that start with a dot, except `.config`, unless an `out` it finds points to them. It only reads a JSON config if its name or its folder's name has `drizzle` or `config` in it.
+
+### If auth-schema.ts is missing
+
+Keep `auth-schema.ts` in Git. If you moved or deleted it, `generate` compares your config with these instead, and refuses in the same way:
+
+- **Your Drizzle migrations.** It reads the `snapshot.json` files in the folder you run it in and in the packages of your config and `--output`. It also follows `out` in a Drizzle config there, if that's a plain string.
+- **A schema it wrote somewhere else** in those folders.
+
+To keep the data, restore the file or add the option back. Migrations of your own tables don't matter, unless one has the name of an auth.ts table, such as `passkey`. If you know that nothing in the files it names would be lost, use `--allow-removal`. In a monorepo, run it in the folder of your app, so another app's migrations don't stop you.
+
+It never connects to your database, so it can't know about tables that none of these have. That can happen if you use `drizzle-kit push`, delete `snapshot.json`, or keep migrations in another package that no Drizzle config it finds points to. If `auth-schema.ts` is missing and you don't use `--allow-removal`, it always says which file it compared with, or that it found no earlier version, which is expected the first time. If your database already has the tables, read the next migration, or what `push` is about to do, before you apply it.
+
 ## Stop allowing passkey-only accounts
 
 Skip this if you never set `allowPasskeyOnly`. To pause it together with passkeys, set `passkey: { enabled: false, allowPasskeyOnly: true }` and keep the tables. To remove it for good:

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process"
+import { existsSync } from "node:fs"
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
@@ -68,37 +69,67 @@ export async function importSchema(
   })
 }
 
-// One migration for each schema, in order. It's empty if drizzle-kit found no changes.
+// Returns the SQL of the new migrations. It's empty if drizzle-kit found no changes.
+async function generateMigration(
+  version: DrizzleVersion,
+  directory: string,
+  parameters: string[]
+): Promise<string> {
+  const migrations = join(directory, "migrations")
+
+  // Drizzle 1.0 has a folder for each migration.
+  const list = async () =>
+    existsSync(migrations)
+      ? (await readdir(migrations, { recursive: true })).filter((name) => name.endsWith(".sql"))
+      : []
+
+  const applied = await list()
+  await execDrizzleKit(version, directory, ["generate", "--out=./migrations", ...parameters])
+  const created = (await list()).filter((name) => !applied.includes(name))
+  const files = created.map((name) => readFile(join(migrations, name), "utf8"))
+  return (await Promise.all(files)).join("\n")
+}
+
+// Runs the drizzle-kit of the example. It's only found in a directory with a link to it.
+export async function runDrizzleKit(
+  directory: string,
+  dialect: Dialect,
+  name: string,
+  schema = "./auth-schema.ts",
+  ...parameters: string[]
+): Promise<string> {
+  return await generateMigration("1.0", directory, [
+    `--dialect=${dialect}`,
+    `--schema=${schema}`,
+    `--name=${name}`,
+    ...parameters
+  ])
+}
+
+export async function linkDrizzle(directory: string): Promise<void> {
+  await symlink(exampleModules, join(directory, "node_modules"), "dir")
+}
+
+// One migration for each schema, in order.
 export async function generateMigrations(
   dialect: Dialect,
   schemas: string[],
   version: DrizzleVersion = "1.0"
 ): Promise<string[]> {
   return await inApp(version, async (directory) => {
-    const migrations = join(directory, "migrations")
-    const applied: string[] = []
     const statements: string[] = []
 
     for (const [index, schema] of schemas.entries()) {
       await writeFile(join(directory, "auth-schema.ts"), schema)
 
-      await execDrizzleKit(version, directory, [
-        "generate",
-        `--dialect=${dialect}`,
-        "--schema=./auth-schema.ts",
-        "--out=./migrations",
-        // The time in front of it is in seconds, and drizzle-kit continues from the last one.
-        `--name=${index}`
-      ])
-
-      // Drizzle 1.0 has a folder for each migration.
-      const created = (await readdir(migrations, { recursive: true })).filter(
-        (name) => name.endsWith(".sql") && !applied.includes(name)
+      statements.push(
+        await generateMigration(version, directory, [
+          `--dialect=${dialect}`,
+          "--schema=./auth-schema.ts",
+          // The time in front of it is in seconds, and drizzle-kit continues from the last one.
+          `--name=${index}`
+        ])
       )
-
-      applied.push(...created)
-      const files = created.map((name) => readFile(join(migrations, name), "utf8"))
-      statements.push((await Promise.all(files)).join("\n"))
     }
 
     return statements
