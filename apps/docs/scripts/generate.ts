@@ -395,7 +395,7 @@ for (const m of members("index", "Auth")) {
             handleRequest:
               "Mount this handler on the auth route for actions and OAuth callbacks. [Installation](/docs/installation)",
             cleanDatabase:
-              "Run from a daily scheduler to delete expired rows. Sessions stay for two hours after they expire, because a request that is still running can extend them. A failed run rejects so the host can report it.",
+              "Run from a daily scheduler to delete expired rows. Sessions can be deleted two hours after they expire, because a request that is still running can extend them. A failed run rejects so the host can report it.",
             startApplicationAction:
               "Ask the user to confirm one operation of your own. Call it in a POST request, after checking that they may do it. Leave out operationId to get a new one, or pass the ID of the details you saved. The operation ID is returned either way. [Confirm your own actions](/docs/account/application-actions)",
             completeApplicationAction:

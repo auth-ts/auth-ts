@@ -414,7 +414,11 @@ export async function completePasswordReset(
   passwordResetSessionId: string,
   userId: string,
   newUserPassword: string
-): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
+): Promise<{
+  authSession: AuthSession
+  authSessionSecret: Uint8Array
+  userEmailAddress: string | null
+}> {
   const newUserPasswordSalt = generateHashingSalt()
   const newUserPasswordHash = await hashUserPassword(server, newUserPassword, newUserPasswordSalt)
 
@@ -439,7 +443,7 @@ AND ${createActionCondition(passwordResetActions)}
 AND verification.identity_verified = 1
 ${createTwoFactorCondition("user.two_factor_enabled = 0")}
 ${createNotPasskeyOnlyCondition(server)}
-RETURNING user.id`,
+RETURNING ${server.emailAddressColumn ? "user.email_address" : "NULL AS email_address"}`,
         params: [
           newUserPasswordHash,
           newUserPasswordSalt,
@@ -498,7 +502,7 @@ ${createVerificationUserNotPasskeyOnlyCondition(server)}`,
     throw new ItemNotFoundError()
   }
 
-  return { authSession, authSessionSecret }
+  return { authSession, authSessionSecret, userEmailAddress: row.stringNullable(0) }
 }
 
 export async function deletePasswordResetSession(

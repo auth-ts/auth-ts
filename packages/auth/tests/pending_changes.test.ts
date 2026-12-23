@@ -675,7 +675,9 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
         statements
       ) {
         await app.database.query(
-          "UPDATE user SET email_address = 'new@example.com', phone_number = '+14155550199'"
+          type === "email"
+            ? "UPDATE user SET email_address = 'new@example.com'"
+            : "UPDATE user SET phone_number = '+14155550199'"
         )
 
         return await transaction.call(this, statements)
@@ -694,6 +696,33 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       await expectOk(run())
     }
   )
+
+  test("a reset by phone tells the new email address about the password", async () => {
+    await createAccount()
+    const visitor = app.openBrowser()
+    await expectOk(visitor.run("start_password_reset", { phoneNumber }))
+    const phoneCode = app.lastCode("sendPasswordResetPhoneCode")
+    await expectOk(visitor.run("verify_password_reset_phone_code", { phoneCode }))
+    const transaction = AuthDatabase.prototype.transaction
+
+    // The action has read the user by now.
+    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: AuthDatabase,
+      statements
+    ) {
+      await app.database.query("UPDATE user SET email_address = 'new@example.com'")
+      return await transaction.call(this, statements)
+    })
+
+    await expectOk(visitor.run("set_password_reset_new_password", { newPassword }))
+    vi.restoreAllMocks()
+
+    expect(
+      app.emails
+        .filter(({ type }) => type === "sendPasswordUpdatedEmail")
+        .map((email) => email.emailAddress)
+    ).toEqual(["new@example.com"])
+  })
 
   test("finishing one second step of a reset ends the others", async () => {
     await createAccount()
