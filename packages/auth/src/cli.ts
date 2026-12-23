@@ -90,11 +90,16 @@ function findConfigFiles(directory: string): string[] {
   )
 }
 
+const commentsAndStrings =
+  /\/\*[\s\S]*?\*\/|\/\/.*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`/g
+
 function callsCreateAuth(source: string): boolean {
+  const code = source.replace(commentsAndStrings, " ")
+
   return (
     /from\s*["']@auth-ts\/auth["']/.test(source) &&
-    Array.from(source.matchAll(/\bcreateAuth\s*(?=[<(])/g)).some(({ 0: name, index }) =>
-      isCall(source.slice(index + name.length))
+    Array.from(code.matchAll(/\bcreateAuth\s*(?=[<(])/g)).some(({ 0: name, index }) =>
+      isCall(code.slice(index + name.length))
     )
   )
 }
