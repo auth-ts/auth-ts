@@ -34,9 +34,9 @@ rm -rf examples/tanstack-start-d1/.cloudflare/state/v3/d1
 
 ## Deploying
 
-Merging to `main` deploys https://authts.dev and https://demo.authts.dev.
+Merging to `main` deploys https://authts.dev and https://demo.authts.dev through external deployment hooks outside `.github/workflows/`.
 
-The demo runs the D1 example with its own database, `auth-ts-demo`. If the migration was replaced, drop every table in that database right before you merge, including `d1_migrations`. The deploy fails otherwise.
+The demo runs the D1 example with its own database, `auth-ts-demo`. If the migration in `examples/tanstack-start-d1/migrations` was replaced, drop every table in that database right before you merge, including `d1_migrations`. The deploy fails otherwise.
 
 ## Counting database work
 

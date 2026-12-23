@@ -1,4 +1,13 @@
 {
   "title": "Production",
-  "pages": ["delivery", "rate-limits", "cleanup", "several-apps", "proxy", "workers", "native"]
+  "pages": [
+    "checklist",
+    "delivery",
+    "rate-limits",
+    "cleanup",
+    "several-apps",
+    "proxy",
+    "workers",
+    "native"
+  ]
 }

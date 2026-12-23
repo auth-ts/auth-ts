@@ -368,8 +368,9 @@ export function Configurator() {
               ))}
             </ul>
             <p>
-              Finish with <Link {...docsLink("sessions/current")}>a session loader</Link> and{" "}
-              <Link {...docsLink("production/cleanup")}>nightly cleanup</Link>.
+              Finish with <Link {...docsLink("sessions/current")}>a session loader</Link>,{" "}
+              <Link {...docsLink("production/cleanup")}>nightly cleanup</Link>, and the{" "}
+              <Link {...docsLink("production/checklist")}>production checklist</Link>.
             </p>
           </>
         )}
