@@ -110,7 +110,7 @@ export async function getPasskeyOnlyUpdateSession(
     authSessionId: record.sessionId!,
     secretHash: record.secretHash!,
     passkeyOnly: record.action === "passkey_only_update",
-    identityVerified: Boolean(record.identityVerified),
+    identityVerified: record.identityVerified,
     createdAt: fromUnixSeconds(record.createdAt)
   }
 
@@ -193,14 +193,14 @@ export async function completePasskeyOnlyUpdate(
       id: passkeyOnlyUpdateSessionId,
       action: passkeyOnly ? "passkey_only_update" : "passkey_only_removal",
       userId,
-      identityVerified: 1
+      identityVerified: true
     }
   }
 
   const [count] = await server.database.transaction([
     {
       update: "user",
-      where: { id: userId, passkeyOnly: passkeyOnly ? 0 : 1 },
+      where: { id: userId, passkeyOnly: !passkeyOnly },
       when: [
         verified,
         ...(passkeyOnly
@@ -210,19 +210,19 @@ export async function completePasskeyOnlyUpdate(
             ] as const)
           : [])
       ],
-      set: { passkeyOnly: passkeyOnly ? 1 : 0, updatedAt: { max: toUnixSeconds(new Date()) } },
+      set: { passkeyOnly, updatedAt: { max: toUnixSeconds(new Date()) } },
       result: "count"
     },
     ...(passkeyOnly
       ? createPasskeyOnlyCleanupSteps(passkeyOnlyUpdateSessionId, authSessionId, userId, [
           verified,
-          { exists: "user", where: { id: userId, passkeyOnly: 1 } }
+          { exists: "user", where: { id: userId, passkeyOnly: true } }
         ])
       : [
           {
             delete: "verification",
             where: { userId, action: "account_recovery" },
-            when: [{ exists: "user", where: { id: userId, passkeyOnly: 0 } }]
+            when: [{ exists: "user", where: { id: userId, passkeyOnly: false } }]
           } as const
         ]),
     createVerificationDeletionStep({

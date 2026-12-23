@@ -336,7 +336,7 @@ async function createOAuthSigninAuthSession(
             {
               delete: "verification",
               where: session,
-              when: [{ exists: "user", where: { id: userId, passkeyOnly: 1 } }]
+              when: [{ exists: "user", where: { id: userId, passkeyOnly: true } }]
             } as const
           ]
         : []),

@@ -1,4 +1,4 @@
-/** Every record the library stores. Times are Unix seconds, except in `rateLimit`. Flags are 0 or 1. */
+/** Every record the library stores. Times are Unix seconds, except in `rateLimit`. */
 export interface DatabaseRecords {
   user: {
     id: string
@@ -10,8 +10,8 @@ export interface DatabaseRecords {
     picture: string | null
     passwordHash: Uint8Array | null
     passwordSalt: Uint8Array | null
-    twoFactorEnabled: number
-    passkeyOnly: number
+    twoFactorEnabled: boolean
+    passkeyOnly: boolean
     createdAt: number
     updatedAt: number
   }
@@ -35,7 +35,7 @@ export interface DatabaseRecords {
     secretHash: Uint8Array | null
     createdAt: number
     expiresAt: number
-    identityVerified: number
+    identityVerified: boolean
     identifier: string | null
     codeHash: Uint8Array | null
     codeSalt: Uint8Array | null

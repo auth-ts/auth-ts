@@ -380,7 +380,7 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
       await startDeletion(account, "email_code", "email_code")
 
       // Someone turned it off in the database.
-      await app.database.query("UPDATE user SET two_factor_enabled = 0")
+      await app.database.query("UPDATE user SET two_factor_enabled = FALSE")
       await app.database.query("DELETE FROM two_factor")
       await app.database.query("DELETE FROM recovery_code")
 

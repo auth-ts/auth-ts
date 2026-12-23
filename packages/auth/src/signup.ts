@@ -273,7 +273,7 @@ export async function getSignupSession(
 
   const { phoneCode } = record
   const phoneNumberSignup = record.action === "phone_number_signup"
-  const verified = Boolean(record.identityVerified)
+  const verified = record.identityVerified
 
   const signupSession: SignupSession = {
     id: signupSessionId,
@@ -367,7 +367,7 @@ export async function replaceSignupSessionEmailAddressVerificationCode(
   )
 
   const count = await server.database.update("verification", {
-    where: { id: signupSessionId, action: "signup", identityVerified: 0 },
+    where: { id: signupSessionId, action: "signup", identityVerified: false },
     set: {
       codeHash: emailAddressVerificationCodeHash,
       codeSalt: emailAddressVerificationCodeSalt
@@ -390,10 +390,10 @@ export async function setSignupSessionAsEmailAddressVerified(
     where: {
       id: signupSessionId,
       action: "signup",
-      identityVerified: 0,
+      identityVerified: false,
       codeHash: emailAddressVerificationCodeHash
     },
-    set: { identityVerified: 1 }
+    set: { identityVerified: true }
   })
 
   if (count < 1) {
@@ -422,7 +422,7 @@ export async function replaceSignupSessionPhoneNumberVerificationCode(
         phoneNumberVerificationCodeHash,
         phoneNumberVerificationCodeSalt,
         new Date(),
-        { identityVerified: 0 }
+        { identityVerified: false }
       ),
       result: "count"
     }
@@ -441,11 +441,11 @@ export async function setSignupSessionAsPhoneNumberVerified(
   phoneNumberVerificationCodeHash: Uint8Array
 ): Promise<void> {
   const count = await server.database.update("verification", {
-    where: { id: signupSessionId, action: "phone_number_signup", identityVerified: 0 },
+    where: { id: signupSessionId, action: "phone_number_signup", identityVerified: false },
     when: [
       createPhoneNumberVerificationCodeCheck(signupSessionId, phoneNumberVerificationCodeHash)
     ],
-    set: { identityVerified: 1 }
+    set: { identityVerified: true }
   })
 
   if (count < 1) {
@@ -504,7 +504,7 @@ function createSignupUserInsertStep(
       table: "verification",
       where: {
         ...createSignupSessionCondition(signupSession),
-        identityVerified: 1,
+        identityVerified: true,
         ...(server.authMethods.passkey && { webauthnCredentialId: passkeyWebauthnCredentialId })
       }
     },

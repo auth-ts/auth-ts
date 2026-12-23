@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
+import { type Dialect } from "../src/database_names"
+import { compileStep } from "../src/database_statements"
 import {
+  type Check,
+  createAuthDatabase,
   type DatabaseAdapter,
   DatabaseConstraintError,
   type DeleteStep,
@@ -8,6 +12,7 @@ import {
   parent,
   type Step,
   type Values,
+  type Where,
   type WriteStep
 } from "../src/index"
 import { DatabaseLimit, DatabaseRefillLimit, Limit } from "../src/ratelimit"
@@ -116,7 +121,17 @@ test("refuses what an adapter doesn't have to support", async () => {
       set: {}
     },
     // @ts-expect-error looking for the column takes another request
-    { findOne: "user", where: { passkeyOnly: 1 }, select: ["id"], optional: ["passkeyOnly"] },
+    { findOne: "user", where: { passkeyOnly: true }, select: ["id"], optional: ["passkeyOnly"] },
+    // @ts-expect-error a flag isn't a number
+    { update: "user", where: { id: "a" }, set: { passkeyOnly: 1 } },
+    // @ts-expect-error also in a condition
+    { count: "verification", where: { identityVerified: 0 } },
+    // @ts-expect-error or in a list
+    { count: "user", where: { twoFactorEnabled: { in: [0, 1] } } },
+    // @ts-expect-error and it can't be compared
+    { count: "user", where: { twoFactorEnabled: { gt: 0 } } },
+    // @ts-expect-error or added to
+    { update: "user", where: { id: "a" }, set: { twoFactorEnabled: { increment: 1 } } },
     // The key of an authenticator app isn't the key of its record.
     { update: "twoFactor", where: { id: "a" }, set: { key: null } },
     // @ts-expect-error a cleanup leaves some out, so there is nothing to count
@@ -125,7 +140,7 @@ test("refuses what an adapter doesn't have to support", async () => {
     { delete: "session", where: {}, result: "records" }
   ]
 
-  expect(steps).toHaveLength(10)
+  expect(steps).toHaveLength(15)
 
   const { database, close } = await createSQLiteDatabase(everything)
 
@@ -301,6 +316,48 @@ test("only returns rows that are counted", () => {
   }
 })
 
+test("only Postgres gets flags as booleans", () => {
+  const step: Step = {
+    insert: "verification",
+    from: { table: "user", where: { id: "a", passkeyOnly: { not: true } } },
+    values: { id: "x", identityVerified: false },
+    when: [{ exists: "user", where: { twoFactorEnabled: { in: [true, false] } } }],
+    onConflict: [{ where: { identityVerified: false }, set: { identityVerified: true } }]
+  }
+
+  const flags = (dialect: Dialect) =>
+    compileStep(step, dialect).params.filter((param) => typeof param !== "string")
+
+  expect(flags("postgresql")).toEqual([false, true, true, false, true, false])
+  expect(flags("sqlite")).toEqual([0, 1, 1, 0, 1, 0])
+})
+
+test("a flag is never read as false by accident", async () => {
+  const read = async (value: unknown) => {
+    const database = createAuthDatabase({
+      query: async () => [[value]],
+      transaction: async () => []
+    })
+
+    const user = await database.findOne("user", { where: {}, select: ["twoFactorEnabled"] })
+    return user!.twoFactorEnabled
+  }
+
+  for (const value of [true, 1, 1n]) {
+    expect(await read(value)).toBe(true)
+  }
+
+  for (const value of [false, 0, 0n]) {
+    expect(await read(value)).toBe(false)
+  }
+
+  const invalid = ["0", "1", "t", "f", "true", "false", "", 2, undefined, [0], new ArrayBuffer(1)]
+
+  for (const value of invalid) {
+    await expect(read(value)).rejects.toThrow("the field 'twoFactorEnabled' is not a boolean")
+  }
+})
+
 describe.each(cases)("$name", ({ open }) => {
   async function use(run: (database: DatabaseAdapter) => Promise<void>): Promise<void> {
     const { database, close } = await open()
@@ -392,8 +449,8 @@ describe.each(cases)("$name", ({ open }) => {
       expect(user).toEqual({
         passwordHash: bytes(0, 255, 1),
         passwordSalt: null,
-        twoFactorEnabled: 0,
-        passkeyOnly: 0
+        twoFactorEnabled: false,
+        passkeyOnly: false
       })
 
       expect(user!.passwordHash).toBeInstanceOf(Uint8Array)
@@ -438,6 +495,133 @@ describe.each(cases)("$name", ({ open }) => {
       expect(await find({ or: [] })).toBe("")
       expect(await database.count("user", { where: { name: { not: null } } })).toBe(2)
       expect(await database.count("user", { where: { id: "d" } })).toBe(0)
+    }))
+
+  test("flags are booleans everywhere", () =>
+    use(async (database) => {
+      await database.transaction([
+        createUser("a", { twoFactorEnabled: true, passkeyOnly: false }),
+        createUser("b", { twoFactorEnabled: false, passkeyOnly: true }),
+        createUser("c"),
+        createSession("1", "a"),
+        createVerification("x", "account_deletion", { userId: "a", identityVerified: true }),
+        createVerification("y", "account_deletion", { userId: "b", identityVerified: false }),
+        createVerification("z", "account_deletion", { userId: "c" })
+      ])
+
+      const find = async (where: Where<"user">, when: readonly Check[] = []) =>
+        (await database.findMany("user", { where, when, select: ["id"], orderBy: [["id", "asc"]] }))
+          .map(({ id }) => id)
+          .join("")
+
+      expect(await find({ twoFactorEnabled: true })).toBe("a")
+      expect(await find({ twoFactorEnabled: false })).toBe("bc")
+      expect(await find({ twoFactorEnabled: { not: true } })).toBe("bc")
+      expect(await find({ twoFactorEnabled: { not: false } })).toBe("a")
+      expect(await find({ passkeyOnly: { in: [true] } })).toBe("b")
+      expect(await find({ passkeyOnly: { in: [false, true] } })).toBe("abc")
+      expect(await find({ or: [{ twoFactorEnabled: true }, { passkeyOnly: true }] })).toBe("ab")
+      expect(await find({ twoFactorEnabled: parent("passkeyOnly") })).toBe("c")
+      expect(await find({ twoFactorEnabled: { not: parent("passkeyOnly") } })).toBe("ab")
+      expect(await database.count("user", { where: { passkeyOnly: false } })).toBe(2)
+
+      const verified = { userId: parent("id"), identityVerified: true }
+      expect(await find({}, [{ exists: "verification", where: verified }])).toBe("a")
+      expect(await find({}, [{ missing: "verification", where: verified }])).toBe("bc")
+
+      expect(
+        await database.findMany("verification", {
+          where: {},
+          select: ["identityVerified"],
+          include: {
+            user: {
+              table: "user",
+              where: { id: parent("userId"), passkeyOnly: false },
+              select: ["twoFactorEnabled", "passkeyOnly"]
+            }
+          },
+          orderBy: [
+            ["identityVerified", "desc"],
+            ["id", "asc"]
+          ]
+        })
+      ).toStrictEqual([
+        { identityVerified: true, user: { twoFactorEnabled: true, passkeyOnly: false } },
+        { identityVerified: false, user: null },
+        { identityVerified: false, user: { twoFactorEnabled: false, passkeyOnly: false } }
+      ])
+
+      const from = { table: "user", where: { id: "b", passkeyOnly: true } } as const
+      const values = { id: "y", action: "account_deletion", createdAt: 1, expiresAt: 100 }
+
+      const results = await database.transaction([
+        {
+          insert: "verification",
+          from,
+          values: { ...values, id: "copy", identityVerified: parent("passkeyOnly") },
+          when: [{ exists: "user", where: { id: parent("id"), twoFactorEnabled: false } }],
+          result: "count"
+        },
+        {
+          insert: "verification",
+          values: { ...values, identityVerified: false },
+          onConflict: [
+            { where: { identityVerified: true }, set: { identityVerified: false } },
+            { where: { identityVerified: false }, set: { identityVerified: true, expiresAt: 5 } }
+          ],
+          result: "count"
+        },
+        {
+          findMany: "verification",
+          where: { identityVerified: true },
+          select: ["id", "identityVerified"],
+          orderBy: [["id", "asc"]]
+        },
+        {
+          update: "user",
+          where: { id: "a", twoFactorEnabled: true },
+          set: { twoFactorEnabled: false, passkeyOnly: true },
+          result: "count"
+        },
+        {
+          update: "user",
+          where: { id: "a", twoFactorEnabled: true },
+          set: { passkeyOnly: false },
+          result: "count"
+        },
+        {
+          findOne: "user",
+          where: { id: "a" },
+          select: ["twoFactorEnabled", "passkeyOnly"],
+          include: {
+            session: { table: "session", where: { userId: parent("id") }, select: ["id"] }
+          }
+        },
+        { delete: "verification", where: { identityVerified: false }, result: "count" }
+      ])
+
+      expect(results).toStrictEqual([
+        1,
+        1,
+        [
+          { id: "copy", identityVerified: true },
+          { id: "x", identityVerified: true },
+          { id: "y", identityVerified: true }
+        ],
+        1,
+        0,
+        { twoFactorEnabled: false, passkeyOnly: true, session: { id: "1" } },
+        1
+      ])
+
+      const user = await database.findOne("user", {
+        where: { passkeyOnly: true, twoFactorEnabled: false, id: "a" },
+        select: ["passkeyOnly"],
+        optional: ["passkeyOnly"]
+      })
+
+      const passkeyOnly: boolean = user!.passkeyOnly
+      expect(passkeyOnly).toBe(true)
     }))
 
   test("sorts, and finds related records", () =>
@@ -622,7 +806,7 @@ describe.each(cases)("$name", ({ open }) => {
           where: {},
           select: ["id", "userId", "expiresAt", "identityVerified", "targetId"]
         })
-      ).toEqual([{ id: "x", userId: "a", expiresAt: 50, identityVerified: 0, targetId: null }])
+      ).toEqual([{ id: "x", userId: "a", expiresAt: 50, identityVerified: false, targetId: null }])
     }))
 
   test("changes a record that already exists when it is inserted", () =>

@@ -162,7 +162,7 @@ export async function getApplicationActionSession(
     secretHash: record.secretHash!,
     action: record.identifier!,
     operationId: record.targetId!,
-    identityVerified: Boolean(record.identityVerified),
+    identityVerified: record.identityVerified,
     createdAt: fromUnixSeconds(record.createdAt)
   }
 
@@ -260,7 +260,7 @@ export async function completeApplicationActionSession(
       sessionId: applicationActionSession.authSessionId,
       identifier: applicationActionSession.action,
       targetId: applicationActionSession.operationId,
-      identityVerified: 1,
+      identityVerified: true,
       expiresAt: { gt: toUnixSeconds(new Date()) }
     },
     cascade: true

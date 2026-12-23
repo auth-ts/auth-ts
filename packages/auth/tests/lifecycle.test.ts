@@ -666,7 +666,7 @@ test("a suspended account keeps its recovery codes", async () => {
 
   expect(await app.database.countOperations("two_factor_verification")).toBe(1)
   await expectOk(browser.run("cancel_two_factor_verification"))
-  await app.database.query(`UPDATE user SET passkey_only = 1 WHERE id = '${userId}'`)
+  await app.database.query(`UPDATE user SET passkey_only = TRUE WHERE id = '${userId}'`)
 
   expect(await browser.run("start_account_recovery", { recoveryCode })).toBe("signin_not_allowed")
   expect(await count()).toBe(10)

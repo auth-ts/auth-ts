@@ -10,11 +10,11 @@ import {
 
 interface Column {
   name: string
-  type: "TEXT" | "BLOB" | "INTEGER" | "TIME"
+  type: "TEXT" | "BLOB" | "INTEGER" | "BOOLEAN" | "TIME"
   notNull?: boolean
   primaryKey?: boolean
   references?: string
-  default?: number
+  default?: boolean
   isNeeded?: (options: SchemaOptions) => boolean
 }
 
@@ -71,16 +71,16 @@ export const tables: Table[] = [
       { name: "password_salt", type: "BLOB", isNeeded: hasPassword },
       {
         name: "two_factor_enabled",
-        type: "INTEGER",
+        type: "BOOLEAN",
         notNull: true,
-        default: 0,
+        default: false,
         isNeeded: ({ twoFactor }) => twoFactor
       },
       {
         name: "passkey_only",
-        type: "INTEGER",
+        type: "BOOLEAN",
         notNull: true,
-        default: 0,
+        default: false,
         isNeeded: ({ passkeyOnly }) => passkeyOnly
       },
       { name: "created_at", type: "TIME", notNull: true },
@@ -123,7 +123,7 @@ export const tables: Table[] = [
       { name: "secret_hash", type: "BLOB" },
       { name: "created_at", type: "TIME", notNull: true },
       { name: "expires_at", type: "TIME", notNull: true },
-      { name: "identity_verified", type: "INTEGER", notNull: true, default: 0 },
+      { name: "identity_verified", type: "BOOLEAN", notNull: true, default: false },
       { name: "identifier", type: "TEXT" },
       { name: "code_hash", type: "BLOB", isNeeded: hasCode },
       { name: "code_salt", type: "BLOB", isNeeded: hasCode },
@@ -281,8 +281,14 @@ function getTables(options: SchemaOptions): Table[] {
 }
 
 const sqlColumnTypes: Record<Dialect, Record<Column["type"], string>> = {
-  sqlite: { TEXT: "TEXT", BLOB: "BLOB", INTEGER: "INTEGER", TIME: "INTEGER" },
-  postgresql: { TEXT: "TEXT", BLOB: "BYTEA", INTEGER: "INTEGER", TIME: "BIGINT" }
+  sqlite: { TEXT: "TEXT", BLOB: "BLOB", INTEGER: "INTEGER", BOOLEAN: "INTEGER", TIME: "INTEGER" },
+  postgresql: {
+    TEXT: "TEXT",
+    BLOB: "BYTEA",
+    INTEGER: "INTEGER",
+    BOOLEAN: "BOOLEAN",
+    TIME: "BIGINT"
+  }
 }
 
 export function generateSQL(options: SchemaOptions): string {
@@ -332,12 +338,13 @@ const drizzleDialects: Record<
       TEXT: (name) => `text("${name}")`,
       BLOB: (name) => `blob("${name}", { mode: "buffer" })`,
       INTEGER: (name) => `integer("${name}")`,
+      BOOLEAN: (name) => `integer("${name}", { mode: "boolean" })`,
       TIME: (name) => `integer("${name}")`
     }
   },
   postgresql: {
     header: (names) =>
-      `import { ${["bigint", "customType", "index", "integer", "pgTable", "text", ...names].join(", ")} } from "drizzle-orm/pg-core"
+      `import { ${["bigint", "boolean", "customType", "index", "integer", "pgTable", "text", ...names].join(", ")} } from "drizzle-orm/pg-core"
 
 const bytea = customType<{ data: Uint8Array }>({
   dataType: () => "bytea"
@@ -349,6 +356,7 @@ const bytea = customType<{ data: Uint8Array }>({
       TEXT: (name) => `text("${name}")`,
       BLOB: (name) => `bytea("${name}")`,
       INTEGER: (name) => `integer("${name}")`,
+      BOOLEAN: (name) => `boolean("${name}")`,
       TIME: (name) => `bigint("${name}", { mode: "number" })`
     }
   }

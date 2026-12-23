@@ -111,7 +111,7 @@ export async function getUsernameUpdateSession(
     id: usernameUpdateSessionId,
     authSessionId: record.sessionId!,
     secretHash: record.secretHash!,
-    identityVerified: Boolean(record.identityVerified),
+    identityVerified: record.identityVerified,
     createdAt: fromUnixSeconds(record.createdAt)
   }
 
@@ -284,7 +284,7 @@ function createVerifiedCondition(
   usernameUpdateSessionId: string,
   userId: string
 ): Where<"verification", never> & { id: string } {
-  return { id: usernameUpdateSessionId, action: "username_update", userId, identityVerified: 1 }
+  return { id: usernameUpdateSessionId, action: "username_update", userId, identityVerified: true }
 }
 
 export async function deleteUsernameUpdateSession(
