@@ -489,10 +489,23 @@ describe("1. 6-digit SMS/TOTP rate limits (3 / 60 min + reset on success)", () =
           })
         ).toBe("rate_limited")
 
-        // At exactly 5 minutes, email registration resets to 5 fresh attempts while TOTP stays blocked.
+        // At exactly 5 minutes, email registration resets while TOTP stays blocked.
         advanceTime(1)
 
-        // Advance to 59 minutes so we can exhaust email right before TOTP unlocks at 60 minutes.
+        expect(
+          await browser.run("verify_two_factor_registration_email_code", {
+            emailCode: "WRONG000"
+          })
+        ).toBe("incorrect_email_code")
+
+        expect(
+          await browser.run("verify_two_factor_registration_totp", {
+            totp: getTOTP(secondTotpKey)
+          })
+        ).toBe("rate_limited")
+
+        // Advance to 59 minutes so email resets again, then exhaust all 5 attempts right before
+        // TOTP unlocks at 60 minutes.
         advanceTime(54 * minute)
 
         for (let i = 0; i < 5; i++) {
