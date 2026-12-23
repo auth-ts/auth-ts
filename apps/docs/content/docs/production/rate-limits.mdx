@@ -39,7 +39,7 @@ The key is the name of the limit and who it is for, such as `userPasswordAuthent
 
 `userTwoFactorCodeVerificationRateLimit` is for texted codes and authenticator apps in [two-step verification](/docs/account/two-factor). Those codes are short, so someone who knows a password could otherwise guess one in time. With the built-in limits, a correct code resets it.
 
-For the limits in the table and the ones that allow 5, the time runs from the last attempt that was allowed. Five wrong passwords, each 4 minutes after the one before, also reach the limit.
+For every key except `unverifiedEmailAddressEmailRateLimit`, the time runs from the last attempt that was allowed. Five wrong passwords, each 4 minutes after the one before, also reach the limit.
 
 With the built-in limits, a text refused by the number's own limits doesn't count for the IP address. With your own function, it does. A text that your provider fails to send always counts.
 
