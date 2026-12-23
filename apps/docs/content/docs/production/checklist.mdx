@@ -1,0 +1,55 @@
+---
+title: "Production checklist"
+description: "Verify delivery, proxies, rate limits, cleanup, secrets and response headers before you go live."
+---
+
+Check these items before deploying your app.
+
+## Delivery and enabled methods
+
+- **Replace every `console.log` sender** with your real email or SMS provider. See [Deliver codes and notices](/docs/production/delivery).
+- **Leave unused methods out of `createAuth`.** For sign-in methods that support it (`password`, `signinCode`, `passkey`, and individual OAuth providers), `enabled: false` pauses them while keeping existing data (`password.twoFactor.enabled: false` only pauses new setups and still requires existing users' second step; `emailAddress` and `phoneNumber` have no `enabled` flag). Don't rely on hiding buttons in your UI — the server still accepts actions for any sign-in or delivery method that is active. See [Server and client options](/docs/options).
+
+## Reverse proxy headers
+
+- **Forward `Host` and `X-Forwarded-Proto`** from your proxy so cookies and passkeys see the public origin.
+- **Set `clientIPAddressHeader`** (and `clientIPCountryHeader`, if you show countries) to the header your proxy supplies, such as `CF-Connecting-IP` and `CF-IPCountry` on Cloudflare.
+- **Strip or overwrite client-supplied copies** of those headers at the proxy so visitors can't forge them. See [Behind a proxy](/docs/production/proxy).
+
+## Rate limits
+
+- **Keep `rateLimit: "database"`** (the default) so action counters — password attempts, verification attempts and message delivery — hold across servers and restarts, or pass your own shared rate limiter.
+- **Account for the per-instance request limit.** When a client IP address is available from `clientIPAddressHeader`, the auth endpoint's general per-IP request limiter (100 requests, refilling 1 per second) always runs in memory per running instance, even with `"database"` or a custom function.
+- **Never deploy with `rateLimit: false`.** It disables both action counters and the per-IP request limiter. See [Rate limits](/docs/production/rate-limits).
+
+## Nightly cleanup
+
+- **Schedule `auth.cleanDatabase()` every night** to delete expired sessions, unfinished sign-ups and expired remembered devices. See [Clean up expired sessions](/docs/production/cleanup).
+
+## SMS provider guardrails
+
+- **Set a spending cap** at your text message provider and allow only the countries your users are in. See [Before you go live](/docs/production/delivery#before-you-go-live).
+
+## TOTP encryption key
+
+- **Generate `TOTP_ENCRYPTION_KEY` once** with `openssl rand -base64 32` and store it with your secrets if you offer authenticator apps.
+- **Plan for rotation.** Pass an array with the new key first and keep older keys until affected accounts have verified a code from their authenticator app (signing in another way does not re-encrypt the stored key). See [Change the encryption key](/docs/account/two-factor#change-the-encryption-key).
+
+## Cloudflare Workers CPU budget
+
+- **Use the Workers Paid plan** if people sign in with passwords or codes, or verify an email address or phone number. Argon2id hashing can exceed the Free plan's 10 ms CPU limit. See [Cloudflare Workers](/docs/production/workers).
+
+## Response headers
+
+- **Prevent caching** of auth and signed-in responses with `Cache-Control: no-cache, no-store, must-revalidate`.
+- **Add a nonce-based `Content-Security-Policy`** on HTML responses to reduce script injection and clickjacking risk, as in the example apps' `src/server.ts`:
+
+```ts title="src/server.ts"
+response.headers.set("Cache-Control", "no-cache, no-store, must-revalidate")
+response.headers.set(
+  "Content-Security-Policy",
+  `default-src 'none'; script-src 'self' 'nonce-${nonce}'; base-uri 'none'; img-src 'self'; connect-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'none'`
+)
+```
+
+Expand `img-src` or other directives for external assets your app loads, such as OAuth profile pictures.
