@@ -248,41 +248,35 @@ function compileStep(step: Step, index: number, addParam: (value: unknown) => st
 LET $result${index} = IF ${source} = NONE { 0 } ELSE { array::len((UPDATE ${table} SET ${set_} WHERE ${compileConditions(where, when, source)} RETURN VALUE uid)) };`
   }
 
-  if ("delete" in step) {
-    const { delete: table, where, when, cascade, cleanup } = step
-    const key = table === "rateLimit" ? "key" : "uid"
+  const { delete: table, where, when, cascade, cleanup } = step
+  const key = table === "rateLimit" ? "key" : "uid"
 
-    const lines = [
-      `LET $ended${index}_0 = (SELECT VALUE ${key} FROM ${table} WHERE ${compileConditions(where, when)});`
-    ]
+  const lines = [
+    `LET $ended${index}_0 = (SELECT VALUE ${key} FROM ${table} WHERE ${compileConditions(where, when)});`
+  ]
 
-    // A change has an identity check, which has codes.
-    const depth = cascade === true ? 3 : 0
-    const actions = depth > 0 ? addParam(relatedVerificationActions) : ""
+  // A change has an identity check, which has codes.
+  const depth = cascade === true ? 3 : 0
+  const actions = depth > 0 ? addParam(relatedVerificationActions) : ""
 
-    for (let level = 1; level <= depth; level++) {
-      lines.push(
-        `LET $ended${index}_${level} = (SELECT VALUE uid FROM verification WHERE targetId IN $ended${index}_${level - 1} AND action IN ${actions});`
-      )
-    }
-
-    for (let level = 0; level <= depth; level++) {
-      lines.push(`DELETE ${table} WHERE ${key} IN $ended${index}_${level};`)
-    }
-
-    const counts = Array.from(
-      { length: depth + 1 },
-      (_, level) => `array::len($ended${index}_${level})`
-    )
-
-    return [...lines, `LET $result${index} = ${cleanup === true ? "0" : counts.join(" + ")};`].join(
-      "\n"
+  for (let level = 1; level <= depth; level++) {
+    lines.push(
+      `LET $ended${index}_${level} = (SELECT VALUE uid FROM verification WHERE targetId IN $ended${index}_${level - 1} AND action IN ${actions});`
     )
   }
 
-  const { increment: table, where, when, field, by, set } = step
-  const assignments = compileSet({ ...set, [field]: { increment: by } })
-  return `LET $result${index} = (UPDATE ${table} SET ${assignments} WHERE ${compileConditions(where, when)} RETURN VALUE ${field})[0];`
+  for (let level = 0; level <= depth; level++) {
+    lines.push(`DELETE ${table} WHERE ${key} IN $ended${index}_${level};`)
+  }
+
+  const counts = Array.from(
+    { length: depth + 1 },
+    (_, level) => `array::len($ended${index}_${level})`
+  )
+
+  return [...lines, `LET $result${index} = ${cleanup === true ? "0" : counts.join(" + ")};`].join(
+    "\n"
+  )
 }
 
 function readResult(step: Step, result: any): unknown {
@@ -336,9 +330,6 @@ export class SurrealDatabase implements DatabaseAdapter {
 
   public delete: DatabaseAdapter["delete"] = (table, input) =>
     this.run({ delete: table, ...input } as Step)
-
-  public increment: DatabaseAdapter["increment"] = (table, input) =>
-    this.run({ increment: table, ...input } as Step)
 
   public transaction: DatabaseAdapter["transaction"] = async (steps) => {
     const params: Record<string, unknown> = {}

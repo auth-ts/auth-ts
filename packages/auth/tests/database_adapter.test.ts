@@ -286,6 +286,33 @@ describe.each(cases)("$name", ({ open }) => {
       ])
     }))
 
+  test("related records can have any name", () =>
+    use(async (database) => {
+      await database.transaction([
+        createUser("a", { name: "Ada" }),
+        createUser("b", { name: "Grace" }),
+        createSession("1", "a")
+      ])
+
+      const user = { table: "user", where: { id: "b" }, select: ["name"] } as const
+      const session = { table: "session", where: { userId: parent("id") }, select: ["id"] } as const
+
+      expect(
+        await database.findOne("user", {
+          where: { id: "a" },
+          when: [{ exists: "session", where: { userId: parent("id") } }],
+          select: ["name"],
+          include: { user, order: user, someUser: session, some_user: user }
+        })
+      ).toEqual({
+        name: "Ada",
+        user: { name: "Grace" },
+        order: { name: "Grace" },
+        someUser: { id: "1" },
+        some_user: { name: "Grace" }
+      })
+    }))
+
   test("matches long lists", () =>
     use(async (database) => {
       await database.transaction([createUser("7"), createUser(`"x"`), createUser("no")])
@@ -492,21 +519,19 @@ describe.each(cases)("$name", ({ open }) => {
       expect((await getUsers()).map(({ name }) => name)).toEqual(["x", "y"])
     }))
 
-  test("increments", () =>
+  test("adds to a number", () =>
     use(async (database) => {
       await database.insert("rateLimit", { values: { key: "a", count: 5, lastRequest: 1 } })
 
       const increment = (by: number, set = {}) =>
-        database.increment("rateLimit", {
+        database.update("rateLimit", {
           where: { key: "a", count: { gt: 2 } },
-          field: "count",
-          by,
-          set
+          set: { count: { increment: by }, ...set }
         })
 
-      expect(await increment(1)).toBe(6)
-      expect(await increment(-4, { lastRequest: 2 ** 41 })).toBe(2)
-      expect(await increment(1, { lastRequest: 0 })).toBeNull()
+      expect(await increment(1)).toBe(1)
+      expect(await increment(-4, { lastRequest: 2 ** 41 })).toBe(1)
+      expect(await increment(1, { lastRequest: 0 })).toBe(0)
 
       expect(
         await database.findOne("rateLimit", {
@@ -549,7 +574,7 @@ describe.each(cases)("$name", ({ open }) => {
 
   test("a transaction runs its steps in order", () =>
     use(async (database) => {
-      const [inserted, changed, none, user, users, count, lastRequest, deleted] =
+      const [inserted, changed, none, user, users, count, added, deleted] =
         await database.transaction([
           createUser("a"),
           { update: "user", where: { id: "a" }, set: { name: "Ada" } },
@@ -557,11 +582,11 @@ describe.each(cases)("$name", ({ open }) => {
           { findOne: "user", where: { name: "Ada" }, select: ["id", "name"] },
           { findMany: "user", where: {}, select: ["id"] },
           { count: "user", where: {} },
-          { increment: "user", where: { id: "a" }, field: "updatedAt", by: 2 },
+          { update: "user", where: { id: "a" }, set: { updatedAt: { increment: 2 } } },
           { delete: "user", where: { updatedAt: 3 } }
         ])
 
-      expect([inserted, changed, none, count, lastRequest, deleted]).toEqual([1, 1, 0, 1, 3, 1])
+      expect([inserted, changed, none, count, added, deleted]).toEqual([1, 1, 0, 1, 1, 1])
       expect(user).toEqual({ id: "a", name: "Ada" })
       expect(users).toEqual([{ id: "a" }])
       expect(await getIds(database, "user")).toEqual([])

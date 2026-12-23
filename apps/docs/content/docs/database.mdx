@@ -310,7 +310,7 @@ On Postgres, put `user` in double quotes. On SQLite, don't create the `user` or 
 
 ## Without SQL
 
-`database` also takes your own `DatabaseAdapter`, for a database without SQL or an SQL database with different needs. It has eight methods:
+`database` also takes your own `DatabaseAdapter`, for a database without SQL or an SQL database with different needs. It has seven methods:
 
 | Method                | What it does                                                                     | Returns                                         |
 | --------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------- |
@@ -319,7 +319,6 @@ On Postgres, put `user` in double quotes. On SQLite, don't create the `user` or 
 | `insert`              | Adds one record. With `onConflict`, it changes the one that already has this ID. | `1`, or `0` if nothing was saved                |
 | `update`              | Changes every record that matches.                                               | How many matched                                |
 | `delete`              | Deletes every record that matches.                                               | How many it deleted                             |
-| `increment`           | Adds a number to a field of one record. It can be negative.                      | The new value, or `null`                        |
 | `transaction`         | Runs a list of the calls above in order.                                         | The result of each                              |
 
 `DatabaseRecords` has the type of every record. You decide how to store and name them.

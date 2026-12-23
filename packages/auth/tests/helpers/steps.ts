@@ -67,7 +67,6 @@ export function isWrite(step: Step, table: TableName): boolean {
   return (
     ("insert" in step && step.insert === table) ||
     ("update" in step && step.update === table) ||
-    ("delete" in step && step.delete === table) ||
-    ("increment" in step && step.increment === table)
+    ("delete" in step && step.delete === table)
   )
 }
