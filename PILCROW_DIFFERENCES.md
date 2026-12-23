@@ -178,6 +178,7 @@ His two apps don't have usernames, and his book has no rules for them. Without t
 - **`user` gets two columns:** `username`, which is lowercase and unique, and `display_username`, which is what the user typed.
 - **No sign-in codes by username.** Those pages show the email address or phone number, so anyone could look it up.
 - **Changing or removing it** needs an identity check, because you can sign in with it. The four actions are copies of his for an email address, without the code: `start_username_update`, `cancel_username_update`, `verify_username_update_user_password` and `set_username_update_new_username`. Changing only the capitals, or choosing a first one, needs no check.
+- **Removing it only removes the one you had when you started.** If you saved another one since, on any device, you get `conflict` and keep the new one. The name is in `identifier` of the `verification` row. A change of username doesn't end your other unfinished ones, so an older removal could otherwise delete the new name.
 - **Saving a username** is limited to 5 times, until there were none for 5 minutes, like setting a password.
 
 ## Managing sign-in methods
@@ -421,6 +422,7 @@ Ours:
 - **You create the tables.** `npx @auth-ts/auth generate` writes them for the methods you use. His apps create them on startup, and delete everything when the tables change.
 - **Columns keep his names where we have the same one.** The exceptions are below. The ones we added are in his style. `plural` and `camelCase` change them all.
 - **`identity_verified` is the name everywhere.** His basic app calls it `user_identity_verified` and his passwordless app `identity_verified`.
+- **Flags are `BOOLEAN` on Postgres.** On SQLite they are `0` or `1`, as in his apps. He reads them with `ColumnBool`. Here the adapter turns them into `true` and `false`, so no function sees the numbers.
 - **`session` is the table of signed-in sessions.** His current apps call it `auth_session`. Lucia v3 and its examples call it `session`. The functions, cookies and error codes still say `auth_session`, as his do.
 
 | Added                                                          | Why                                                                                                                                                                                                |

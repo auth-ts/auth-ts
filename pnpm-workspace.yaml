@@ -11,3 +11,8 @@ minimumReleaseAgeExclude:
   - fumadocs-core@17.0.3
   - fumadocs-ui@17.0.3
   - vite@8.4.5
+# It uses whichever drizzle-orm it finds, and doesn't say that it needs one.
+packageExtensions:
+  drizzle-kit@0.31.11:
+    dependencies:
+      drizzle-orm: 0.45.4

@@ -232,7 +232,12 @@ describe.each<Dialect>(["sqlite", "postgresql"])("verifications in the %s schema
     expect(sql).toMatch(/ user_id TEXT REFERENCES user\w*\(id\) ON DELETE CASCADE/)
     expect(sql).toMatch(/ session_id TEXT REFERENCES session\w*\(id\) ON DELETE CASCADE/)
     expect(sql).toMatch(/ target_id TEXT,/)
-    expect(sql).toMatch(/ identity_verified INTEGER NOT NULL DEFAULT 0/)
+
+    expect(sql).toContain(
+      dialect === "sqlite"
+        ? " identity_verified INTEGER NOT NULL DEFAULT false"
+        : " identity_verified BOOLEAN NOT NULL DEFAULT false"
+    )
 
     for (const column of ["target_id", "user_id", "session_id"]) {
       expect(sql).toContain(
@@ -246,7 +251,7 @@ test("names can be plural and in camel case", () => {
   const schema = generateDrizzleSchema(createOptions(undefined, { plural: true, camelCase: true }))
   expect(schema).toContain('verifications = sqliteTable("verifications"')
   expect(schema).toContain('sessions = sqliteTable("sessions"')
-  expect(schema).toContain('identityVerified: integer("identityVerified")')
+  expect(schema).toContain('identityVerified: integer("identityVerified", { mode: "boolean" })')
 
   for (const [index, column] of [
     ["verificationsTargetIdIndex", "targetId"],
@@ -421,8 +426,18 @@ describe.each(cases)("$dialect, plural: $plural, camelCase: $camelCase", (names)
 describe.each<Dialect>(["sqlite", "postgresql"])("passkeys in the %s schema", (dialect) => {
   test("add everything about passkey-only accounts and recovery codes when they are on", () => {
     const options = createOptions(["passkey", "signinCode"], { dialect })
-    expect(generateSQL(options).replaceAll('"', "")).toMatch(/ passkey_only \w+ NOT NULL DEFAULT 0/)
-    expect(generateDrizzleSchema(options)).toContain('integer("passkey_only").notNull().default(0)')
+
+    expect(generateSQL(options).replaceAll('"', "")).toContain(
+      dialect === "sqlite"
+        ? " passkey_only INTEGER NOT NULL DEFAULT false"
+        : " passkey_only BOOLEAN NOT NULL DEFAULT false"
+    )
+
+    expect(generateDrizzleSchema(options)).toContain(
+      dialect === "sqlite"
+        ? 'integer("passkey_only", { mode: "boolean" }).notNull().default(false)'
+        : 'boolean("passkey_only").notNull().default(false)'
+    )
 
     const withoutPasskeyOnly = { ...options, passkeyOnly: false }
     expect(generateSQL(withoutPasskeyOnly)).not.toMatch(/passkey_only|recovery/)
@@ -508,7 +523,9 @@ type ColumnType<V> = null extends V
     ? "TEXT"
     : V extends number
       ? "INTEGER"
-      : "BLOB"
+      : V extends boolean
+        ? "BOOLEAN"
+        : "BLOB"
 
 // TypeScript checks that these are the fields of the records.
 const fields: {
@@ -524,8 +541,8 @@ const fields: {
     picture: "TEXT NULL",
     passwordHash: "BLOB NULL",
     passwordSalt: "BLOB NULL",
-    twoFactorEnabled: "INTEGER",
-    passkeyOnly: "INTEGER",
+    twoFactorEnabled: "BOOLEAN",
+    passkeyOnly: "BOOLEAN",
     createdAt: "INTEGER",
     updatedAt: "INTEGER"
   },
@@ -549,7 +566,7 @@ const fields: {
     secretHash: "BLOB NULL",
     createdAt: "INTEGER",
     expiresAt: "INTEGER",
-    identityVerified: "INTEGER",
+    identityVerified: "BOOLEAN",
     identifier: "TEXT NULL",
     codeHash: "BLOB NULL",
     codeSalt: "BLOB NULL",

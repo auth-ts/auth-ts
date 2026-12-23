@@ -144,8 +144,8 @@ async function findUser(server: SharedServer, where: Where<"user">): Promise<Use
     picture: user.picture,
     passwordHash: user.passwordHash ?? null,
     passwordSalt: user.passwordSalt ?? null,
-    passkeyOnly: Boolean(user.passkeyOnly),
-    twoFactorEnabled: Boolean(user.twoFactorEnabled),
+    passkeyOnly: user.passkeyOnly ?? false,
+    twoFactorEnabled: user.twoFactorEnabled ?? false,
     createdAt: fromUnixSeconds(user.createdAt),
     updatedAt: fromUnixSeconds(user.updatedAt)
   }

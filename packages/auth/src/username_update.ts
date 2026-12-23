@@ -1,6 +1,6 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-import { DatabaseConstraintError, type Where } from "./database_adapter"
+import { DatabaseConstraintError, parent, type Source, type Where } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
   createIdentityVerificationSession,
@@ -38,7 +38,8 @@ function compareSecretAgainstHash(
 
 export async function createUsernameUpdateSession(
   server: Server,
-  authSessionId: string
+  authSessionId: string,
+  currentUsername: string
 ): Promise<{
   usernameUpdateSession: UsernameUpdateSession
   usernameUpdateSessionSecret: Uint8Array
@@ -72,6 +73,8 @@ export async function createUsernameUpdateSession(
       action: "username_update",
       authSessionId,
       secretHash: usernameUpdateSession.secretHash,
+      // The one a removal is for.
+      identifier: currentUsername,
       createdAt: now
     }),
     ...(server.identityVerification
@@ -108,7 +111,7 @@ export async function getUsernameUpdateSession(
     id: usernameUpdateSessionId,
     authSessionId: record.sessionId!,
     secretHash: record.secretHash!,
-    identityVerified: Boolean(record.identityVerified),
+    identityVerified: record.identityVerified,
     createdAt: fromUnixSeconds(record.createdAt)
   }
 
@@ -238,17 +241,26 @@ export async function completeUsernameRemoval(
   userId: string
 ): Promise<void> {
   const verified = createVerifiedCondition(usernameUpdateSessionId, userId)
+  const from: Source = { table: "verification", where: verified }
+
+  // Another device can have saved a new one since the removal started.
+  const unchanged: Where<"user"> = {
+    id: userId,
+    username: { not: null },
+    or: [
+      { displayUsername: parent("identifier") },
+      { displayUsername: null, username: parent("identifier") }
+    ]
+  }
 
   const [, usernameCount, removedCount, verificationCount] = await server.database.transaction([
     createSigninMethodLockStep(userId),
-    { count: "user", where: { id: userId, username: { not: null } } },
+    { update: "user", from, where: unchanged, set: {}, result: "count" },
     {
       update: "user",
-      where: { id: userId, username: { not: null } },
-      when: [
-        { exists: "verification", where: verified },
-        createOtherSigninMethodCheck(server, userId, { username: true })
-      ],
+      from,
+      where: unchanged,
+      when: [createOtherSigninMethodCheck(server, userId, { username: true })],
       set: {
         username: null,
         displayUsername: null,
@@ -271,8 +283,8 @@ export async function completeUsernameRemoval(
 function createVerifiedCondition(
   usernameUpdateSessionId: string,
   userId: string
-): Where<"verification"> {
-  return { id: usernameUpdateSessionId, action: "username_update", userId, identityVerified: 1 }
+): Where<"verification", never> & { id: string } {
+  return { id: usernameUpdateSessionId, action: "username_update", userId, identityVerified: true }
 }
 
 export async function deleteUsernameUpdateSession(

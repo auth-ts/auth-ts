@@ -126,7 +126,7 @@ npx cf d1 migrations apply <DATABASE_ID> --local --dir migrations --pattern 'mig
 
 Leave out `--local` for the deployed database. On Drizzle 0.45, leave out `--dir` and `--pattern`.
 
-Run all three again when you turn a sign-in method on or off, or update `@auth-ts/auth`. The first one replaces `auth-schema.ts`, so keep your own tables in another file. If your config isn't in a file named `auth.ts`, pass it with `--config`.
+Run all three again when you turn a sign-in method on or off, or update `@auth-ts/auth`. The first one replaces `auth-schema.ts`, so keep your own tables in another file. Keep `auth-schema.ts` in Git: it's how `generate` knows [what you would lose](https://authts.dev/docs/database#if-auth-schemats-is-missing). If your config isn't in a file named `auth.ts`, pass it with `--config`.
 
 You can change `name` and `picture` in the `user` table yourself. Set `updated_at` in the same query, because there's no trigger that does it. [The guide](https://authts.dev/docs/database#change-users-in-your-own-code) has an example.
 
@@ -570,6 +570,8 @@ To require one, check `user.username` in your pages and send people without one 
 ```ts
 await authClient.sendAction("set_username_update_new_username", { newUsername })
 ```
+
+Removing a username only removes the one they had when they started. If they saved another one since, also just other capitals, it returns `conflict` and the new one stays.
 
 ### Check a username while they type
 

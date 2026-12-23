@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
-import { dirname, join, relative, resolve } from "node:path"
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { basename, dirname, join, relative, resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { createJiti } from "jiti"
 import { AuthDatabase } from "./database"
 import * as library from "./index"
-import { renameColumn, renameTable } from "./database_names"
+import { type AuthDatabaseNames, renameColumn, renameTable } from "./database_names"
 import { getAuthDatabase } from "./server"
-import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "./schema"
+import { generateDrizzleSchema, generateSQL, type SchemaOptions, tables } from "./schema"
 
 const usage = `Usage: npx @auth-ts/auth generate [options]
 
@@ -53,19 +53,41 @@ function hasOtherNames(schema: string, options: SchemaOptions): boolean {
   )
 }
 
-function findConfigFiles(directory: string): string[] {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+// Only the database may be able to read its own folder, for example.
+function ignoreErrors<T>(read: () => T): T | undefined {
+  try {
+    return read()
+  } catch {
+    return undefined
+  }
+}
+
+// Links can lead to nothing, to themselves or to a folder.
+const isFile = (path: string): boolean => ignoreErrors(() => statSync(path).isFile()) ?? false
+
+function findFiles(directory: string, otherPackages = true): string[] {
+  const entries = ignoreErrors(() => readdirSync(directory, { withFileTypes: true })) ?? []
+
+  return entries.flatMap((entry) => {
     const path = join(directory, entry.name)
 
     if (entry.isDirectory()) {
       const skip =
-        entry.name.startsWith(".") || ["node_modules", "dist", "build"].includes(entry.name)
+        (entry.name.startsWith(".") && entry.name !== ".config") ||
+        ["node_modules", "dist", "build"].includes(entry.name) ||
+        (!otherPackages && existsSync(join(path, "package.json")))
 
-      return skip ? [] : findConfigFiles(path)
+      return skip ? [] : findFiles(path, otherPackages)
     }
 
-    return entry.name === "auth.ts" && callsCreateAuth(readFileSync(path, "utf8")) ? [path] : []
+    return isFile(path) ? [path] : []
   })
+}
+
+function findConfigFiles(directory: string): string[] {
+  return findFiles(directory).filter(
+    (path) => basename(path) === "auth.ts" && callsCreateAuth(readFileSync(path, "utf8"))
+  )
 }
 
 function callsCreateAuth(source: string): boolean {
@@ -184,6 +206,400 @@ async function readConfig(file: string): Promise<SchemaOptions> {
   }
 }
 
+function findPackageDirectory(file: string): string {
+  const fileDirectory = dirname(resolve(file))
+  let directory = fileDirectory
+
+  while (!existsSync(join(directory, "package.json"))) {
+    if (directory === dirname(directory)) {
+      return fileDirectory
+    }
+
+    directory = dirname(directory)
+  }
+
+  return directory
+}
+
+interface Snapshot {
+  id: string
+  prevId?: string
+  prevIds?: string[]
+  // Drizzle 1.0
+  ddl?: SnapshotEntity[]
+  // Drizzle 1.0 on Postgres, for every migration after the first one.
+  deltas?: (
+    | { op: "create"; row: SnapshotEntity }
+    | { op: "drop"; key: string }
+    | { op: "rename" | "alter"; key: string; set: { name?: string } }
+  )[]
+  // Drizzle 0.45
+  tables?: Record<
+    string,
+    { name: string; schema?: string; columns: Record<string, { name: string }> }
+  >
+}
+
+interface SnapshotEntity {
+  entityType: string
+  schema?: string
+  table?: string
+  name: string
+}
+
+const isSnapshotFile = (file: string): boolean => /^(\d+_)?snapshot\.json$/.test(basename(file))
+
+// Follows links, unlike findFiles, and doesn't look any deeper than drizzle-kit does.
+function findSnapshotFiles(migrations: string): string[] {
+  const list = (directory: string) => ignoreErrors(() => readdirSync(directory)) ?? []
+
+  return list(migrations)
+    .flatMap((folder) =>
+      list(join(migrations, folder)).map((name) => join(migrations, folder, name))
+    )
+    .filter((file) => isSnapshotFile(file) && isFile(file))
+}
+
+const otherApp =
+  "If this app doesn't use the file, move it out of your package or run this in your app's folder."
+
+// Other tools have files with this name too.
+function isSnapshot(value: unknown): value is Snapshot {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    typeof value.id === "string" &&
+    "dialect" in value &&
+    typeof value.dialect === "string" &&
+    /^(sqlite|postgres)/.test(value.dialect)
+  )
+}
+
+const noMigration = "00000000-0000-0000-0000-000000000000"
+
+interface Migration extends Snapshot {
+  file: string
+  previousIds: string[]
+}
+
+function readMigration(file: string): Migration[] {
+  const text = ignoreErrors(() => readFileSync(file, "utf8"))
+  const name = relative(process.cwd(), file)
+
+  if (text === undefined) {
+    throw new CLIError(
+      `${name} can't be read, so this can't tell what the next migration would delete. ${otherApp}`
+    )
+  }
+
+  try {
+    const snapshot: unknown = JSON.parse(text)
+
+    if (!isSnapshot(snapshot)) {
+      return []
+    }
+
+    // Throws if it has something else in it.
+    applyDeltas(getSnapshotColumns(snapshot), snapshot.deltas ?? [])
+
+    const previousIds = (snapshot.prevIds ?? [snapshot.prevId ?? noMigration]).filter(
+      (id) => id !== noMigration
+    )
+
+    return [{ ...snapshot, file, previousIds }]
+  } catch {
+    if (/identity(_v|V)erified|"deltas"/.test(text)) {
+      throw new CLIError(
+        `${name} is broken, so this can't tell what the next migration would delete. Fix it first. ${otherApp}`
+      )
+    }
+
+    return []
+  }
+}
+
+const isPublic = ({ schema }: { schema?: string }): boolean => (schema || "public") === "public"
+
+// Written as `table.column`.
+const getColumnName = ({ table, name }: SnapshotEntity): string => `${table}.${name}`
+
+function getSnapshotColumns({ ddl = [], tables = {} }: Snapshot): string[] {
+  return [
+    ...ddl
+      .filter((entity) => entity.entityType === "columns" && isPublic(entity))
+      .map(getColumnName),
+    ...Object.values(tables)
+      .filter(isPublic)
+      .flatMap(({ name, columns }) =>
+        Object.values(columns).map((column) => `${name}.${column.name}`)
+      )
+  ]
+}
+
+function applyDeltas(columns: string[], deltas: NonNullable<Snapshot["deltas"]>): string[] {
+  for (const delta of deltas) {
+    if (delta.op === "create") {
+      if (delta.row.entityType === "columns" && isPublic(delta.row)) {
+        columns = [...columns, getColumnName(delta.row)]
+      }
+
+      continue
+    }
+
+    const [entityType, key] = delta.key.split("\0")
+
+    if (entityType !== "tables" && entityType !== "columns") {
+      continue
+    }
+
+    // A change to a table is also one to its columns.
+    const [schema, ...path] = JSON.parse(key!) as string[]
+    const name = path.join(".")
+    const isChanged = (column: string) => column === name || column.startsWith(`${name}.`)
+
+    if (schema !== "public") {
+      continue
+    }
+
+    if (delta.op === "drop") {
+      columns = columns.filter((column) => !isChanged(column))
+    } else if (delta.set.name !== undefined) {
+      const newName = [...path.slice(0, -1), delta.set.name].join(".")
+
+      columns = columns.map((column) =>
+        isChanged(column) ? `${newName}${column.slice(name.length)}` : column
+      )
+    }
+  }
+
+  return columns
+}
+
+// What the next migration starts from.
+function getMigratedColumns(snapshots: Migration[]): { file: string; columns: string[] }[] {
+  // Git branches can each have a last one.
+  const last = snapshots.filter(
+    ({ id }) => !snapshots.some(({ previousIds }) => previousIds.includes(id))
+  )
+
+  const file = last.at(-1)?.file
+
+  if (file === undefined) {
+    return []
+  }
+
+  if (snapshots.every(({ deltas }) => deltas === undefined)) {
+    return last.map((snapshot) => ({
+      file: snapshot.file,
+      columns: getSnapshotColumns(snapshot)
+    }))
+  }
+
+  const applied = new Set<string>()
+  let columns: string[] = []
+
+  function apply(snapshot: Migration): void {
+    if (applied.has(snapshot.id)) {
+      return
+    }
+
+    applied.add(snapshot.id)
+
+    for (const id of snapshot.previousIds) {
+      const previous = snapshots.find((snapshot) => snapshot.id === id)
+
+      if (previous === undefined) {
+        throw new CLIError(
+          `${relative(process.cwd(), snapshot.file)} continues from a migration that is missing, so this can't tell what the next one would delete. Restore the missing one first. ${otherApp}`
+        )
+      }
+
+      apply(previous)
+    }
+
+    columns = applyDeltas([...columns, ...getSnapshotColumns(snapshot)], snapshot.deltas ?? [])
+  }
+
+  snapshots.forEach(apply)
+  return [{ file, columns }]
+}
+
+// The library's tables, written like the ones in a Drizzle schema. An app can have others.
+function getColumnsSchema(columns: string[]): string | undefined {
+  const names = [false, true]
+    .flatMap((plural) =>
+      [false, true].map((camelCase): AuthDatabaseNames => ({ plural, camelCase }))
+    )
+    .find((names) =>
+      // Other libraries have a table with this name too.
+      columns.includes(
+        `${renameTable("verification", names)}.${renameColumn("identity_verified", names)}`
+      )
+    )
+
+  return (
+    names &&
+    tables
+      .map(({ name }) => renameTable(name, names))
+      .map((table) => ({
+        table,
+        columns: columns
+          .filter((column) => column.startsWith(`${table}.`))
+          .map((column) => column.slice(table.length + 1))
+      }))
+      .filter(({ columns }) => columns.length > 0)
+      .map(({ table, columns }) => `Table("${table}", ${JSON.stringify(columns)})`)
+      .join("\n")
+  )
+}
+
+// The last output can be missing or older than the migrations, and drizzle-kit would then drop
+// everything the config doesn't have. These still know about it.
+function findEarlierSchemas(
+  configFile: string,
+  output: string
+): { file: string; schema: string }[] {
+  const directories = [
+    ...new Set([process.cwd(), findPackageDirectory(configFile), findPackageDirectory(output)])
+  ]
+
+  const isMissing = !existsSync(output)
+  const files = [...new Set(directories.flatMap((path) => findFiles(path, isMissing)))]
+  const generated: { file: string; schema: string }[] = []
+  // Where drizzle-kit writes without an out in its config.
+  const migrations = directories.map((directory) => join(directory, "drizzle"))
+
+  for (const file of files) {
+    const name = join(basename(dirname(file)), basename(file))
+
+    if (!/\.[cm]?[jt]sx?$|(drizzle|config).*\.json$/i.test(name)) {
+      continue
+    }
+
+    const text = ignoreErrors(() => readFileSync(file, "utf8")) ?? ""
+
+    // Only needed instead of the missing one.
+    if (isMissing && new RegExp(`^// ${generatedBy}`, "m").test(text)) {
+      generated.push({ file, schema: text })
+    }
+
+    // Migrations can be outside the package, or in a folder that is skipped otherwise.
+    for (const [, out] of text.matchAll(
+      /\bout["']?\s*:\s*(?:(?:\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/.*[\r\n])\s*)*["'`]([^"'`]+)["'`]/g
+    )) {
+      migrations.push(
+        ...[...directories, dirname(file)].map((directory) => resolve(directory, out!))
+      )
+    }
+  }
+
+  const snapshotFiles = Map.groupBy(
+    new Set([...files.filter(isSnapshotFile), ...migrations.flatMap(findSnapshotFiles)]),
+    (file) => dirname(dirname(file))
+  )
+
+  // An old copy looks the same as the migrations of a database that is behind, so all of them count.
+  const migrated = [...snapshotFiles.values()]
+    .flatMap((files) => getMigratedColumns(files.toSorted().flatMap(readMigration)))
+    .flatMap(({ file, columns }) => {
+      const schema = getColumnsSchema(columns)
+      return schema === undefined ? [] : [{ file, schema }]
+    })
+
+  return [...migrated, ...generated]
+}
+
+// Why the next migration would delete something users can't get back, if it would.
+function getRemovalError(
+  current: string,
+  schema: string,
+  options: SchemaOptions
+): string | undefined {
+  // drizzle-kit takes these for new tables, unless someone answers dozens of questions correctly.
+  if (hasOtherNames(current, options)) {
+    return "Your config gives the tables or columns other names, and the next migration would replace them with empty ones. To keep everyone's accounts, change plural and camelCase in database back. If you want empty ones, run this again with --allow-removal."
+  }
+
+  const removed = Object.entries(userData)
+    .filter(([, pattern]) => pattern.test(current) && !pattern.test(schema))
+    .map(([name]) => name)
+
+  if (removed.length > 0) {
+    const twoFactor = removed.includes("two_factor_enabled")
+    const passkeyOnly = removed.includes("passkey_only")
+
+    const password = removed.includes("password_hash") || removed.includes("password_salt")
+    const oauth = removed.includes("oauth_account")
+
+    const passwordOption = twoFactor ? ["password: { twoFactor }"] : password ? ["password"] : []
+
+    const passkeyOption = passkeyOnly
+      ? ["passkey: { allowPasskeyOnly: true }"]
+      : removed.includes("passkey") || (removed.includes("recovery_code") && !twoFactor)
+        ? ["passkey"]
+        : []
+
+    // These can be turned off without removing them.
+    const methodOptions = [
+      ...(oauth ? ["an oauth provider"] : []),
+      ...passwordOption,
+      ...passkeyOption
+    ]
+
+    // A provider keeps the email addresses too, so the password may have used emailAddress even if
+    // they aren't being removed. Without phoneNumber it must have.
+    const emailAddressRemoved = removed.includes("email_address") && !oauth
+
+    const passwordEmailAddress =
+      passwordOption.length > 0 && !options.emailAddress && userData.email_address.test(current)
+
+    const emailAddressOption =
+      passwordEmailAddress &&
+      (emailAddressRemoved || !(options.phoneNumber || removed.includes("phone_number")))
+        ? ["emailAddress"]
+        : passwordEmailAddress
+          ? ["emailAddress (if you had it)"]
+          : emailAddressRemoved
+            ? ["emailAddress or an oauth provider"]
+            : []
+
+    const identifierOptions = [
+      ...emailAddressOption,
+      ...(removed.includes("phone_number") ? ["phoneNumber"] : []),
+      ...(removed.includes("username") || removed.includes("display_username") ? ["username"] : []),
+      // It can't be turned off on its own.
+      ...(removed.includes("two_factor.key") && !twoFactor
+        ? ["password: { twoFactor: { totp } }"]
+        : [])
+    ]
+
+    const instructions = [
+      ...(identifierOptions.length > 0 ? [`add ${identifierOptions.join(" and ")} back`] : []),
+      ...(methodOptions.length > 0
+        ? [
+            `add ${methodOptions.join(" and ")} back, with enabled: false to keep ${methodOptions.length > 1 ? "them" : "it"} turned off`
+          ]
+        : [])
+    ]
+
+    const warnings = [
+      ...(passkeyOnly
+        ? [
+            " Accounts that only allow passkeys could then be opened with their other sign-in methods."
+          ]
+        : []),
+      ...(twoFactor && !password
+        ? [" Accounts with two-step verification could then be opened with only a password."]
+        : [])
+    ]
+
+    return `Your config no longer needs ${removed.join(", ")}, and the next migration would delete that data. To keep it, ${instructions.join(". Also ")}. To delete it, run this again with --allow-removal.${warnings.join("")}`
+  }
+
+  return undefined
+}
+
 async function generate(options: {
   config?: string
   output?: string
@@ -197,10 +613,16 @@ async function generate(options: {
   const output =
     options.output ?? join(dirname(configFile), sql ? "auth-schema.sql" : "auth-schema.ts")
 
+  const allowRemoval = options["allow-removal"] ?? false
+  let message = ""
+  let currentError: string | undefined
+
   const name = relative(process.cwd(), resolve(output))
   const schema = sql ? generateSQL(schemaOptions) : generateDrizzleSchema(schemaOptions)
 
-  if (existsSync(output)) {
+  const exists = existsSync(output)
+
+  if (exists) {
     if (sql) {
       throw new CLIError(`${name} already exists. Delete it or choose another file with --output.`)
     }
@@ -213,93 +635,54 @@ async function generate(options: {
       )
     }
 
-    // drizzle-kit takes these for new tables, unless someone answers dozens of questions correctly.
-    if (hasOtherNames(current, schemaOptions) && options["allow-removal"] !== true) {
-      throw new CLIError(
-        "Your config gives the tables or columns other names, and the next migration would replace them with empty ones. To keep everyone's accounts, change plural and camelCase in database back. To start again without them, run this again with --allow-removal."
-      )
+    currentError = getRemovalError(current, schema, schemaOptions)
+  }
+
+  if (!sql && !allowRemoval) {
+    const earlierSchemas = findEarlierSchemas(configFile, output)
+
+    const conflicts = new Map<string, string[]>()
+
+    for (const earlier of earlierSchemas) {
+      const error = getRemovalError(earlier.schema, schema, schemaOptions)
+
+      if (error !== undefined && error !== currentError) {
+        conflicts.set(error, [
+          ...(conflicts.get(error) ?? []),
+          relative(process.cwd(), earlier.file)
+        ])
+      }
     }
 
-    const removed = Object.entries(userData)
-      .filter(([, pattern]) => pattern.test(current) && !pattern.test(schema))
-      .map(([name]) => name)
+    // --allow-removal skips all of them, so this has to name all of them.
+    const errors = [
+      ...(currentError === undefined ? [] : [currentError]),
+      ...[...conflicts].map(([error, files]) => {
+        const verb = files.length > 1 ? "have" : "has"
 
-    if (removed.length > 0 && options["allow-removal"] !== true) {
-      const twoFactor = removed.includes("two_factor_enabled")
-      const passkeyOnly = removed.includes("passkey_only")
+        return exists
+          ? `${files.join(" and ")} ${verb} tables or columns that your config doesn't. ${error}`
+          : `${name} doesn't exist, but ${files.join(" and ")} ${verb} the tables from before. ${error}`
+      }),
+      ...(exists && currentError === undefined && conflicts.size > 0
+        ? [
+            `If ${name} is an old version, restore the newest one or delete it, and restore your config too.`
+          ]
+        : []),
+      ...(conflicts.size > 0 ? [otherApp] : [])
+    ]
 
-      const password = removed.includes("password_hash") || removed.includes("password_salt")
-      const oauth = removed.includes("oauth_account")
+    if (errors.length > 0) {
+      throw new CLIError(errors.join("\n"))
+    }
 
-      const passwordOption = twoFactor ? ["password: { twoFactor }"] : password ? ["password"] : []
+    const files = earlierSchemas.map(({ file }) => relative(process.cwd(), file)).join(", ")
 
-      const passkeyOption = passkeyOnly
-        ? ["passkey: { allowPasskeyOnly: true }"]
-        : removed.includes("passkey") || (removed.includes("recovery_code") && !twoFactor)
-          ? ["passkey"]
-          : []
-
-      // These can be turned off without removing them.
-      const methodOptions = [
-        ...(oauth ? ["an oauth provider"] : []),
-        ...passwordOption,
-        ...passkeyOption
-      ]
-
-      // A provider keeps the email addresses too, so the password may have used emailAddress even if
-      // they aren't being removed. Without phoneNumber it must have.
-      const emailAddressRemoved = removed.includes("email_address") && !oauth
-
-      const passwordEmailAddress =
-        passwordOption.length > 0 &&
-        !schemaOptions.emailAddress &&
-        userData.email_address.test(current)
-
-      const emailAddressOption =
-        passwordEmailAddress &&
-        (emailAddressRemoved || !(schemaOptions.phoneNumber || removed.includes("phone_number")))
-          ? ["emailAddress"]
-          : passwordEmailAddress
-            ? ["emailAddress (if you had it)"]
-            : emailAddressRemoved
-              ? ["emailAddress or an oauth provider"]
-              : []
-
-      const identifierOptions = [
-        ...emailAddressOption,
-        ...(removed.includes("phone_number") ? ["phoneNumber"] : []),
-        ...(removed.includes("username") || removed.includes("display_username")
-          ? ["username"]
-          : []),
-        // It can't be turned off on its own.
-        ...(removed.includes("two_factor.key") && !twoFactor
-          ? ["password: { twoFactor: { totp } }"]
-          : [])
-      ]
-
-      const instructions = [
-        ...(identifierOptions.length > 0 ? [`add ${identifierOptions.join(" and ")} back`] : []),
-        ...(methodOptions.length > 0
-          ? [
-              `add ${methodOptions.join(" and ")} back, with enabled: false to keep ${methodOptions.length > 1 ? "them" : "it"} turned off`
-            ]
-          : [])
-      ]
-
-      const warnings = [
-        ...(passkeyOnly
-          ? [
-              " Accounts that only allow passkeys could then be opened with their other sign-in methods."
-            ]
-          : []),
-        ...(twoFactor && !password
-          ? [" Accounts with two-step verification could then be opened with only a password."]
-          : [])
-      ]
-
-      throw new CLIError(
-        `Your config no longer needs ${removed.join(", ")}, and the next migration would delete that data. To keep it, ${instructions.join(". Also ")}. To delete it, run this again with --allow-removal.${warnings.join("")}`
-      )
+    if (!exists) {
+      message =
+        files === ""
+          ? "\nFound no earlier version of these tables. If your database already has them, read the next migration before you apply it."
+          : `\nIt didn't exist, so your config was compared with ${files}. If your database has other tables, read the next migration before you apply it.`
     }
   }
 
@@ -310,7 +693,7 @@ async function generate(options: {
     sql ? schema : `// ${generatedBy}. Run \`npx @auth-ts/auth generate\` to update it.\n${schema}`
   )
 
-  console.log(`Wrote ${name}`)
+  console.log(`Wrote ${name}${message}`)
 }
 
 try {

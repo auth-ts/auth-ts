@@ -112,8 +112,8 @@ export function createSigninMethodLockStep(userId: string): UpdateStep<"user"> {
 }
 
 // These add nothing without allowPasskeyOnly. The field is there even while passkeys are off.
-export function createNotPasskeyOnlyCondition(server: Server): { passkeyOnly?: 0 } {
-  return server.passkeyOnlyTables ? { passkeyOnly: 0 } : {}
+export function createNotPasskeyOnlyCondition(server: Server): { passkeyOnly?: false } {
+  return server.passkeyOnlyTables ? { passkeyOnly: false } : {}
 }
 
 // Sign-in has to wait for a change to passkey-only sign-in.

@@ -87,8 +87,9 @@ function toLiteral(param: unknown): string {
     return "NULL"
   }
 
-  if (typeof param === "number") {
-    return String(param)
+  if (typeof param === "number" || typeof param === "boolean") {
+    // In capitals, because it isn't a name to convert.
+    return String(param).toUpperCase()
   }
 
   // The plan doesn't depend on the bytes of a hash.
@@ -167,11 +168,11 @@ describe.each([
     await createOtherUsers(app, 10)
     const sessionCount = await app.database.count("session")
 
-    await app.database.query(`UPDATE user SET passkey_only = 1 WHERE id = '${userId}'`)
+    await app.database.query(`UPDATE user SET passkey_only = TRUE WHERE id = '${userId}'`)
     expect(await complete()).toBe("conflict")
     expect(await app.database.count("session")).toBe(sessionCount)
 
-    await app.database.query("UPDATE user SET passkey_only = 0")
+    await app.database.query("UPDATE user SET passkey_only = FALSE")
 
     if (flow.options.twoFactor !== undefined) {
       await setTwoFactorMethods(app, [])
@@ -194,7 +195,7 @@ describe.each([
       this: AuthDatabase,
       statements
     ) {
-      await app.database.query(`UPDATE user SET two_factor_enabled = 1 WHERE id = '${userId}'`)
+      await app.database.query(`UPDATE user SET two_factor_enabled = TRUE WHERE id = '${userId}'`)
 
       return this.transaction(statements)
     })
