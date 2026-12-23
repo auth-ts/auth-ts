@@ -8,7 +8,7 @@ Check these items before deploying your app.
 ## Delivery and enabled methods
 
 - **Replace every `console.log` sender** with your real email or SMS provider. See [Deliver codes and notices](/docs/production/delivery).
-- **Leave unused methods out of `createAuth`.** Don't rely on hiding buttons in your UI — the server still accepts actions for any sign-in or delivery method you configure. See [Server and client options](/docs/options).
+- **Leave unused methods out of `createAuth`** (or pause them with `enabled: false` to keep existing data). Don't rely on hiding buttons in your UI — the server still accepts actions for any sign-in or delivery method that is enabled. See [Server and client options](/docs/options).
 
 ## Reverse proxy headers
 
@@ -32,7 +32,7 @@ Check these items before deploying your app.
 ## TOTP encryption key
 
 - **Generate `TOTP_ENCRYPTION_KEY` once** with `openssl rand -base64 32` and store it with your secrets if you offer authenticator apps.
-- **Plan for rotation.** Pass an array with the new key first and keep older keys until existing users sign in. See [Change the encryption key](/docs/account/two-factor#change-the-encryption-key).
+- **Plan for rotation.** Pass an array with the new key first and keep older keys until affected accounts have verified a code from their authenticator app (signing in another way does not re-encrypt the stored key). See [Change the encryption key](/docs/account/two-factor#change-the-encryption-key).
 
 ## Cloudflare Workers CPU budget
 

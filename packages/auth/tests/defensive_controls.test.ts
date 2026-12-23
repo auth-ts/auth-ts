@@ -203,7 +203,7 @@ describe("Drizzle error parameter redaction", () => {
     expect(serializeError(txError)).not.toContain(sentinel)
   })
 
-  test("strips Drizzle error wrapper and parameter text on Postgres (PGlite)", async () => {
+  test("unwraps DrizzleQueryError so formatted error text omits bound parameters on Postgres (PGlite)", async () => {
     const sentinel = "postgres-sentinel-secret@example.com"
 
     const client = new PGlite({
@@ -237,12 +237,16 @@ describe("Drizzle error parameter redaction", () => {
       .findOne("user", { where: { emailAddress: sentinel }, select: ["id"] })
       .catch((error: unknown) => error)
 
+    // withDriverError unwraps DrizzleQueryError so String(error) (used by logging.ts) omits the
+    // sentinel. PGlite's underlying DatabaseError still retains its own params property on the
+    // object itself; log redaction relies on String(error), not JSON.stringify(error).
     expect(queryError).toBeInstanceOf(Error)
     expect((queryError as Error).name).not.toBe("DrizzleQueryError")
     expect((queryError as Error).message).not.toContain(sentinel)
     expect(String(queryError)).not.toContain(sentinel)
     expect((queryError as Error).stack ?? "").not.toContain(sentinel)
     expect((queryError as { cause?: unknown }).cause).toBeUndefined()
+    expect(JSON.stringify(queryError)).toContain(sentinel)
 
     const txError = await adapter
       .transaction([{ findOne: "user", where: { emailAddress: sentinel }, select: ["id"] }])
@@ -254,6 +258,7 @@ describe("Drizzle error parameter redaction", () => {
     expect(String(txError)).not.toContain(sentinel)
     expect((txError as Error).stack ?? "").not.toContain(sentinel)
     expect((txError as { cause?: unknown }).cause).toBeUndefined()
+    expect(JSON.stringify(txError)).toContain(sentinel)
   })
 
   describe.each<{
@@ -375,6 +380,17 @@ describe("TOTP encryption key startup check", () => {
     expect(() => createAuth(createTOTPAuthOptions(new DocumentDatabase(), keys))).toThrow(
       "password.twoFactor.totp.encryptionKey must have at least 32 characters"
     )
+  })
+
+  test("accepts an encryptionKey string or rotation array of exactly 32 characters", () => {
+    const exactKey = "a".repeat(32)
+    const olderExactKey = "b".repeat(32)
+
+    expect(() => createAuth(createTOTPAuthOptions(new DocumentDatabase(), exactKey))).not.toThrow()
+
+    expect(() =>
+      createAuth(createTOTPAuthOptions(new DocumentDatabase(), [exactKey, olderExactKey]))
+    ).not.toThrow()
   })
 
   test("defers failure when encryptionKey is undefined until first TOTP encryption use", async () => {
