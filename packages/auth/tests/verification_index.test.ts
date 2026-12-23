@@ -1,7 +1,5 @@
-import { openAsBlob } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
-import { PGlite } from "@electric-sql/pglite"
-import { describe, expect, inject, test } from "vitest"
+import { describe, expect, test } from "vitest"
 import { type Dialect, renameColumn, renameTable, toDialectStatement } from "../src/database_names"
 import { compileStep } from "../src/database_statements"
 import { generateSQL, type SchemaOptions } from "../src/schema"
@@ -9,6 +7,7 @@ import {
   createAuthSessionVerificationsCondition,
   createVerificationDeletionStep
 } from "../src/verification"
+import { openPostgres } from "./helpers/postgres"
 
 const now = 1000
 
@@ -127,7 +126,7 @@ describe.each(names)("plural: $plural, camelCase: $camelCase", ({ plural, camelC
 
 test("the index works on Postgres", async () => {
   const options = createOptions("postgresql", false, false)
-  const client = new PGlite()
+  const { client, close } = await openPostgres()
   await client.exec(generateSQL(options))
   await client.exec(createInsert([...createOperations(1000), ...createRelated(100)]))
   await client.exec("ANALYZE; SET enable_seqscan = off")
@@ -152,7 +151,7 @@ test("the index works on Postgres", async () => {
     await explain("SELECT id FROM verification WHERE target_id IN (?, ?)", ["a", "b"])
   ).toContain("verification_target_id_index")
 
-  await client.close()
+  await close()
 })
 
 const rowCount = 10_000
@@ -289,7 +288,7 @@ describe.each(names)("plural: $plural, camelCase: $camelCase", ({ plural, camelC
     async (distribution) => {
       const options = createOptions("postgresql", plural, camelCase)
       const toStatement = (sql: string) => toDialectStatement(sql, "postgresql", options)
-      const client = new PGlite({ loadDataDir: await openAsBlob(inject("emptyPostgresFile")) })
+      const { client, close } = await openPostgres()
       await client.exec(generateSQL(options))
 
       for (const statement of createRowInserts(distribution)) {
@@ -328,7 +327,7 @@ UNION ALL SELECT 'table', seq_scan::int FROM pg_stat_user_tables WHERE relname =
         expect(after.table, statement).toBe(before.table)
       }
 
-      await client.close()
+      await close()
     }
   )
 })
