@@ -283,7 +283,7 @@ test("a related record that may not be asked for may not be there", async () => 
 })
 
 test("only returns rows that are counted", () => {
-  const values = { key: "a", count: 1, lastRequest: 1 }
+  const values = { key: "a", count: 1, resetAt: 1 }
   const when = [{ missing: "user", where: {} }] as const
 
   const steps: WriteStep[] = [
@@ -480,7 +480,7 @@ describe.each(cases)("$name", ({ open }) => {
 
       expect(missing).toEqual({ id: "a", verification: null })
 
-      await database.insert("rateLimit", { values: { key: "a", count: 2, lastRequest: 1 } })
+      await database.insert("rateLimit", { values: { key: "a", count: 2, resetAt: 1 } })
 
       expect(
         await database.findMany("user", {
@@ -627,15 +627,15 @@ describe.each(cases)("$name", ({ open }) => {
 
   test("changes a record that already exists when it is inserted", () =>
     use(async (database) => {
-      const insert = (lastRequest: number) =>
+      const insert = (resetAt: number) =>
         database.insert("rateLimit", {
-          values: { key: "a", count: 1, lastRequest },
+          values: { key: "a", count: 1, resetAt },
           onConflict: [
-            { where: { lastRequest: { lt: 10 } }, set: { lastRequest } },
+            { where: { resetAt: { lt: 10 } }, set: { resetAt } },
             // Both match when it is lower than 10.
             {
-              where: { lastRequest: { lt: 20 }, count: { lt: 3 } },
-              set: { count: { increment: 1 }, lastRequest: { max: 15 } }
+              where: { resetAt: { lt: 20 }, count: { lt: 3 } },
+              set: { count: { increment: 1 }, resetAt: { max: 15 } }
             }
           ]
         })
@@ -643,10 +643,10 @@ describe.each(cases)("$name", ({ open }) => {
       const get = async () => {
         const [record] = await database.findMany("rateLimit", {
           where: {},
-          select: ["key", "count", "lastRequest"]
+          select: ["key", "count", "resetAt"]
         })
 
-        return [record!.count, record!.lastRequest]
+        return [record!.count, record!.resetAt]
       }
 
       expect(await insert(5)).toBe(1)
@@ -761,7 +761,7 @@ describe.each(cases)("$name", ({ open }) => {
 
   test("adds to a number", () =>
     use(async (database) => {
-      await database.insert("rateLimit", { values: { key: "a", count: 5, lastRequest: 1 } })
+      await database.insert("rateLimit", { values: { key: "a", count: 5, resetAt: 1 } })
 
       const increment = (by: number, set = {}) =>
         database.update("rateLimit", {
@@ -770,15 +770,15 @@ describe.each(cases)("$name", ({ open }) => {
         })
 
       expect(await increment(1)).toBe(1)
-      expect(await increment(-4, { lastRequest: 2 ** 41 })).toBe(1)
-      expect(await increment(1, { lastRequest: 0 })).toBe(0)
+      expect(await increment(-4, { resetAt: 2 ** 41 })).toBe(1)
+      expect(await increment(1, { resetAt: 0 })).toBe(0)
 
       expect(
         await database.findOne("rateLimit", {
           where: { key: "a" },
-          select: ["count", "lastRequest"]
+          select: ["count", "resetAt"]
         })
-      ).toEqual({ count: 2, lastRequest: 2 ** 41 })
+      ).toEqual({ count: 2, resetAt: 2 ** 41 })
     }))
 
   test("deletes what belongs to a verification, and nothing else", () =>
@@ -970,33 +970,35 @@ describe.each(cases)("$name", ({ open }) => {
       expect(new Set(results)).toEqual(new Set([true, false]))
     }))
 
-  test("a limit that gives back requests keeps when the last one would have been", () =>
+  test("a limit that gives back requests keeps when all of them are back", () =>
     use(async (database) => {
       advanceTime(0)
       const start = Date.now()
-      // A row of the other kind of limit.
-      await new DatabaseLimit(database, "test", 1, minute).consume("a")
       const limit = new DatabaseRefillLimit(database, "test", 3, minute)
 
       const getRecord = () =>
         database.findOne("rateLimit", {
-          where: { key: "test:refill:a" },
-          select: ["count", "lastRequest"]
+          where: { key: "test:a" },
+          select: ["count", "resetAt"]
         })
 
       const results = await Promise.all(Array.from({ length: 9 }, () => limit.consume("a")))
       expect(results.filter(Boolean)).toHaveLength(3)
-      const full = { count: 3, lastRequest: start + 2 * minute }
+      const full = { count: 3, resetAt: start + 3 * minute }
       expect(await getRecord()).toEqual(full)
       advanceTime(minute - 1)
       expect(await limit.consume("a")).toBe(false)
       expect(await getRecord()).toEqual(full)
       advanceTime(1)
       expect(await limit.consume("a")).toBe(true)
-      expect(await getRecord()).toEqual({ count: 4, lastRequest: start + 3 * minute })
-      advanceTime(3 * minute)
+      expect(await getRecord()).toEqual({ count: 4, resetAt: start + 4 * minute })
+      advanceTime(3 * minute - 1)
       expect(await limit.consume("a")).toBe(true)
-      expect(await getRecord()).toEqual({ count: 1, lastRequest: Date.now() })
+      expect(await getRecord()).toEqual({ count: 5, resetAt: start + 5 * minute })
+      advanceTime(minute + 1)
+      expect(Date.now()).toBe(start + 5 * minute)
+      expect(await limit.consume("a")).toBe(true)
+      expect(await getRecord()).toEqual({ count: 1, resetAt: start + 6 * minute })
     }))
 
   test("a limit starts again after its quiet time", () =>
@@ -1007,7 +1009,7 @@ describe.each(cases)("$name", ({ open }) => {
       const getRecord = () =>
         database.findOne("rateLimit", {
           where: { key: "test:a" },
-          select: ["count", "lastRequest"]
+          select: ["count", "resetAt"]
         })
 
       expect(await limit.check("a")).toBe(true)
@@ -1015,27 +1017,27 @@ describe.each(cases)("$name", ({ open }) => {
       expect(await limit.consume("a")).toBe(true)
       expect(await limit.check("a")).toBe(true)
       advanceTime(minute - 1)
-      const lastRequest = Date.now()
+      const resetAt = Date.now() + minute
       expect(await limit.consume("a")).toBe(true)
-      expect(await getRecord()).toEqual({ count: 2, lastRequest })
+      expect(await getRecord()).toEqual({ count: 2, resetAt })
       expect(await limit.consume("b")).toBe(true)
 
       // Refused ones change nothing, so they don't make it last longer.
       advanceTime(minute - 1)
       expect(await limit.check("a")).toBe(false)
       expect(await limit.consume("a")).toBe(false)
-      expect(await getRecord()).toEqual({ count: 2, lastRequest })
+      expect(await getRecord()).toEqual({ count: 2, resetAt })
 
       advanceTime(1)
       expect(await limit.check("a")).toBe(true)
       expect(await limit.consume("a")).toBe(true)
-      expect(await getRecord()).toEqual({ count: 1, lastRequest: Date.now() })
+      expect(await getRecord()).toEqual({ count: 1, resetAt: Date.now() + minute })
 
       // Another server's clock can be ahead.
       advanceTime(-1)
       expect(await limit.check("a")).toBe(true)
       expect(await limit.consume("a")).toBe(true)
-      expect(await getRecord()).toEqual({ count: 2, lastRequest: Date.now() + 1 })
+      expect(await getRecord()).toEqual({ count: 2, resetAt: Date.now() + 1 + minute })
       expect(await limit.check("a")).toBe(false)
       expect(await limit.consume("a")).toBe(false)
 
