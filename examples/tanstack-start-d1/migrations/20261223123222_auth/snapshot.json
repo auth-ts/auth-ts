@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "c958d580-fe67-4887-93ac-88113bee7cba",
+  "id": "57478f7b-0731-409a-858e-cb1bc0dc70e2",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -522,7 +522,7 @@
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
-      "default": "0",
+      "default": "false",
       "generated": null,
       "entityType": "columns"
     },
@@ -532,7 +532,7 @@
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
-      "default": "0",
+      "default": "false",
       "generated": null,
       "entityType": "columns"
     },
@@ -642,7 +642,7 @@
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
-      "default": "0",
+      "default": "false",
       "generated": null,
       "entityType": "columns"
     },
