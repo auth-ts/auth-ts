@@ -1,6 +1,6 @@
 import { sessionTokenCookieNames, type VerifyingAction } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-import { type InsertStep, parent } from "./database_adapter"
+import { type Check, type InsertStep, parent } from "./database_adapter"
 import { generateEmailCode, hashEmailCode } from "./email_code"
 import { EmailAddressNotSetError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
@@ -450,7 +450,8 @@ export async function setIdentityVerificationSessionUserPasswordAsVerified(
 export async function completeIdentityVerification(
   server: Server,
   identityVerificationSessionId: string,
-  verifyingAction: VerifyingAction
+  verifyingAction: VerifyingAction,
+  when: readonly Check[] = []
 ): Promise<void> {
   const where = {
     id: identityVerificationSessionId,
@@ -467,11 +468,12 @@ export async function completeIdentityVerification(
         update: "verification",
         from: { table: "verification", where },
         where: { id: parent("targetId"), action: { in: getUserActions(verifyingAction) } },
+        when: [...when],
         set: { identityVerified: 1 },
         result: "count"
       },
       createVerificationDeletionStep(where, [
-        { exists: "verification", where: { id: parent("targetId") } }
+        { exists: "verification", where: { id: parent("targetId"), identityVerified: 1 } }
       ])
     ])
   } catch (error) {

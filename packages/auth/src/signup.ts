@@ -31,6 +31,7 @@ import {
   createVerificationExpiration,
   deleteVerification
 } from "./verification"
+import { generateChallenge } from "./webauthn/parse"
 
 export interface SignupInfo {
   /** Not verified yet when sign-up starts. */
@@ -76,6 +77,7 @@ export interface SignupSession {
   phoneNumberVerificationCodeSalt: Uint8Array | null
   phoneNumberVerificationCodeCreatedAt: Date | null
   phoneNumberVerified: boolean
+  passkeyRegistrationChallenge: Uint8Array | null
   passkeyWebauthnCredentialId: Uint8Array | null
   passkeyCOSEPublicKey: Uint8Array | null
   passkeyWebauthnAuthenticatorId: Uint8Array | null
@@ -109,6 +111,8 @@ export async function createSignupSession(
     emailAddressVerificationCodeSalt
   )
 
+  const passkeyRegistrationChallenge = server.authMethods.passkey ? generateChallenge() : null
+
   const signupSession = {
     id,
     secretHash,
@@ -122,6 +126,7 @@ export async function createSignupSession(
     phoneNumberVerificationCodeSalt: null,
     phoneNumberVerificationCodeCreatedAt: null,
     phoneNumberVerified: false,
+    passkeyRegistrationChallenge,
     passkeyWebauthnCredentialId: null,
     passkeyCOSEPublicKey: null,
     passkeyWebauthnAuthenticatorId: null,
@@ -138,6 +143,9 @@ export async function createSignupSession(
         identifier: signupSession.emailAddress,
         codeHash: emailAddressVerificationCodeHash,
         codeSalt: emailAddressVerificationCodeSalt,
+        ...(server.authMethods.passkey && {
+          passkeyVerificationChallenge: signupSession.passkeyRegistrationChallenge
+        }),
         createdAt: toUnixSeconds(signupSession.createdAt),
         expiresAt: toUnixSeconds(createVerificationExpiration(signupSession.createdAt))
       }
@@ -176,6 +184,8 @@ export async function createPhoneNumberSignupSession(
     phoneNumberVerificationCodeSalt
   )
 
+  const passkeyRegistrationChallenge = server.authMethods.passkey ? generateChallenge() : null
+
   const signupSession = {
     id,
     secretHash,
@@ -189,6 +199,7 @@ export async function createPhoneNumberSignupSession(
     phoneNumberVerificationCodeSalt,
     phoneNumberVerificationCodeCreatedAt: now,
     phoneNumberVerified: false,
+    passkeyRegistrationChallenge,
     passkeyWebauthnCredentialId: null,
     passkeyCOSEPublicKey: null,
     passkeyWebauthnAuthenticatorId: null,
@@ -205,6 +216,9 @@ export async function createPhoneNumberSignupSession(
           targetId: signupSession.targetUserId,
           secretHash: signupSession.secretHash,
           identifier: signupSession.phoneNumber,
+          ...(server.authMethods.passkey && {
+            passkeyVerificationChallenge: signupSession.passkeyRegistrationChallenge
+          }),
           createdAt: toUnixSeconds(signupSession.createdAt),
           expiresAt: toUnixSeconds(createVerificationExpiration(signupSession.createdAt))
         }
@@ -255,7 +269,12 @@ export async function getSignupSession(
       "codeSalt",
       "identityVerified",
       ...(server.authMethods.passkey
-        ? (["webauthnCredentialId", "cosePublicKey", "webauthnAuthenticatorId"] as const)
+        ? ([
+            "passkeyVerificationChallenge",
+            "webauthnCredentialId",
+            "cosePublicKey",
+            "webauthnAuthenticatorId"
+          ] as const)
         : [])
     ],
     include: {
@@ -289,6 +308,7 @@ export async function getSignupSession(
     phoneNumberVerificationCodeCreatedAt:
       phoneCode === null ? null : fromUnixSeconds(phoneCode.createdAt),
     phoneNumberVerified: phoneNumberSignup && verified,
+    passkeyRegistrationChallenge: record.passkeyVerificationChallenge ?? null,
     passkeyWebauthnCredentialId: record.webauthnCredentialId ?? null,
     passkeyCOSEPublicKey: record.cosePublicKey ?? null,
     passkeyWebauthnAuthenticatorId: record.webauthnAuthenticatorId ?? null,

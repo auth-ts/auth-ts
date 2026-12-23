@@ -11,6 +11,7 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   setUserIdentityVerified,
@@ -203,18 +204,22 @@ export async function completeAccountDeletion(
   ]
 
   // Some databases don't enforce foreign keys, so the user's records are deleted here too. The
-  // checks read this verification, so that table is last.
-  const [count] = await server.database.transaction([
-    { delete: "user", where: { id: userId }, when, result: "count" },
+  // checks read this verification, so session (which cascades to verification) and verification
+  // are deleted after user.
+  const results = await server.database.transaction([
+    createSigninMethodLockStep(userId),
     ...(server.twoFactor ? [{ delete: "twoFactor", where: { userId }, when } as const] : []),
     ...(passkey ? [{ delete: "passkey", where: { userId }, when } as const] : []),
     ...(server.recoveryCodeTables
       ? [{ delete: "recoveryCode", where: { userId }, when } as const]
       : []),
     ...(oauth ? [{ delete: "oauthAccount", where: { userId }, when } as const] : []),
+    { delete: "user", where: { id: userId }, when, result: "count" },
     { delete: "session", where: { userId }, when },
     { delete: "verification", where: { userId }, when }
   ])
+
+  const count = results.at(-3) as number
 
   if (count < 1) {
     throw new ItemNotFoundError()

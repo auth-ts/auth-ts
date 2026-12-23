@@ -17,6 +17,8 @@ export interface OAuthProvider {
   automaticLinking?: boolean
   clientId: string
   clientSecret: string
+  /** Key(s) used to encrypt stored OAuth tokens, falling back to `clientSecret`. Put the newest key first when rotating. */
+  tokenEncryptionKey?: string | string[]
   authorizationURL: string
   tokenURL: string
   scopes: string[]

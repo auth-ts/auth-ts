@@ -469,6 +469,8 @@ export async function verifySignupPhoneNumberVerificationCodeAction(
     signupSession.phoneNumber
   )
 
+  await server.phoneNumberVerificationRateLimit.reset?.(signupSession.phoneNumber)
+
   return { values: {} }
 }
 
@@ -801,6 +803,10 @@ export async function verifyPhoneCodeSigninPhoneCodeAction(
     phoneCodeSigninSession.userId,
     user.phoneNumber,
     authSession.id
+  )
+
+  await server.userPhoneCodeVerificationAuthenticationRateLimit.reset?.(
+    phoneCodeSigninSession.userId
   )
 
   await notifySignedIn(
@@ -1191,9 +1197,11 @@ export async function verifyIdentityVerificationPhoneCodeAction(
     return { errorCode: "rate_limited" }
   }
 
+  const computedPhoneCodeHash = await hashPhoneCode(server, phoneCode, phoneCodeSalt)
+
   if (
     isPhoneCodeExpired(phoneCodeCreatedAt) ||
-    !constantTimeCompare(phoneCodeHash, await hashPhoneCode(server, phoneCode, phoneCodeSalt))
+    !constantTimeCompare(phoneCodeHash, computedPhoneCodeHash)
   ) {
     logIdentityVerificationPhoneCodeVerificationFailedRequestEvent(
       server,
@@ -1214,7 +1222,17 @@ export async function verifyIdentityVerificationPhoneCodeAction(
     await completeIdentityVerification(
       server,
       identityVerificationSession.id,
-      identityVerificationSession.verifyingAction
+      identityVerificationSession.verifyingAction,
+      [
+        {
+          exists: "verification",
+          where: {
+            targetId: identityVerificationSession.id,
+            action: "identity_verification_phone_code",
+            codeHash: phoneCodeHash
+          }
+        }
+      ]
     )
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
@@ -1244,9 +1262,7 @@ export async function verifyIdentityVerificationPhoneCodeAction(
     userPhoneNumber
   )
 
-  if (user.twoFactorEnabled) {
-    await rateLimit.reset?.(authSession.userId)
-  }
+  await rateLimit.reset?.(authSession.userId)
 
   return { values: { verifiedAction: identityVerificationSession.verifyingAction } }
 }
@@ -2082,6 +2098,8 @@ export async function verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeActio
     phoneNumberUpdateSession.newPhoneNumber
   )
 
+  await server.phoneNumberVerificationRateLimit.reset?.(phoneNumberUpdateSession.newPhoneNumber)
+
   return { values: {} }
 }
 
@@ -2255,7 +2273,9 @@ export async function verifyPasswordResetPhoneCodeAction(
   }
 
   if (
-    !(await server.userPasswordResetCodeVerificationRateLimit.consume(passwordResetSession.userId))
+    !(await server.userPasswordResetPhoneCodeVerificationRateLimit.consume(
+      passwordResetSession.userId
+    ))
   ) {
     return { errorCode: "rate_limited" }
   }
@@ -2311,6 +2331,8 @@ export async function verifyPasswordResetPhoneCodeAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  await server.userPasswordResetPhoneCodeVerificationRateLimit.reset?.(passwordResetSession.userId)
 
   let user
 

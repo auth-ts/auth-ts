@@ -4,6 +4,7 @@ import {
   advanceTime,
   allMethodsWithOAuth,
   connectOAuthAccount,
+  createPasskeyRegistrationCredential,
   createTestApp,
   expectOk,
   generateRecoveryCodes,
@@ -265,7 +266,7 @@ describe.each(cases)(
       await expectOk(
         oauthBrowser.run(
           "set_passkey_registration_passkey_webauthn_credential",
-          createPasskey().createCredential()
+          await createPasskeyRegistrationCredential(app, oauthBrowser)
         )
       )
 

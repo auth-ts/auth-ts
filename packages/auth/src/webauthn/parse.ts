@@ -31,6 +31,269 @@ export class InvalidOrUnknownCOSEPublicKeyError extends Error {
   }
 }
 
+const maxCborDepth = 8
+const utf8FatalDecoder = new TextDecoder("utf-8", { fatal: true })
+
+interface CborCursor {
+  bytes: Uint8Array
+  view: DataView
+  offset: number
+}
+
+type CborValue =
+  | { type: "uint"; value: bigint }
+  | { type: "text"; value: string }
+  | { type: "other" }
+
+function readCborArgument(cursor: CborCursor, additionalInfo: number): bigint {
+  if (additionalInfo < 24) {
+    return BigInt(additionalInfo)
+  }
+
+  if (additionalInfo === 24) {
+    if (cursor.offset + 1 > cursor.bytes.length) {
+      throw new Error("truncated cbor item")
+    }
+
+    const value = cursor.view.getUint8(cursor.offset)
+    cursor.offset += 1
+    return BigInt(value)
+  }
+
+  if (additionalInfo === 25) {
+    if (cursor.offset + 2 > cursor.bytes.length) {
+      throw new Error("truncated cbor item")
+    }
+
+    const value = cursor.view.getUint16(cursor.offset, false)
+    cursor.offset += 2
+    return BigInt(value)
+  }
+
+  if (additionalInfo === 26) {
+    if (cursor.offset + 4 > cursor.bytes.length) {
+      throw new Error("truncated cbor item")
+    }
+
+    const value = cursor.view.getUint32(cursor.offset, false)
+    cursor.offset += 4
+    return BigInt(value)
+  }
+
+  if (additionalInfo === 27) {
+    if (cursor.offset + 8 > cursor.bytes.length) {
+      throw new Error("truncated cbor item")
+    }
+
+    const value = cursor.view.getBigUint64(cursor.offset, false)
+    cursor.offset += 8
+    return value
+  }
+
+  throw new Error("unsupported or invalid cbor additional info")
+}
+
+function readCborItem(cursor: CborCursor, depth: number): CborValue {
+  if (depth > maxCborDepth) {
+    throw new Error("cbor nesting depth exceeded")
+  }
+
+  if (cursor.offset >= cursor.bytes.length) {
+    throw new Error("truncated cbor item")
+  }
+
+  const initialByte = cursor.bytes[cursor.offset]!
+  cursor.offset += 1
+
+  const majorType = initialByte >> 5
+  const additionalInfo = initialByte & 0x1f
+
+  if (majorType === 0) {
+    return { type: "uint", value: readCborArgument(cursor, additionalInfo) }
+  }
+
+  if (majorType === 1) {
+    readCborArgument(cursor, additionalInfo)
+    return { type: "other" }
+  }
+
+  if (majorType === 2 || majorType === 3) {
+    const length = readCborArgument(cursor, additionalInfo)
+    const remaining = BigInt(cursor.bytes.length - cursor.offset)
+
+    if (length > remaining) {
+      throw new Error("truncated cbor string")
+    }
+
+    const byteLength = Number(length)
+    const start = cursor.offset
+    cursor.offset += byteLength
+
+    if (majorType === 3) {
+      let text: string
+
+      try {
+        text = utf8FatalDecoder.decode(cursor.bytes.subarray(start, start + byteLength))
+      } catch {
+        throw new Error("invalid utf-8 in cbor text string")
+      }
+
+      return { type: "text", value: text }
+    }
+
+    return { type: "other" }
+  }
+
+  if (majorType === 4) {
+    const length = readCborArgument(cursor, additionalInfo)
+    const remaining = BigInt(cursor.bytes.length - cursor.offset)
+
+    if (length > remaining) {
+      throw new Error("truncated cbor array")
+    }
+
+    const count = Number(length)
+
+    for (let i = 0; i < count; i++) {
+      readCborItem(cursor, depth + 1)
+    }
+
+    return { type: "other" }
+  }
+
+  if (majorType === 5) {
+    const length = readCborArgument(cursor, additionalInfo)
+    const remaining = BigInt(cursor.bytes.length - cursor.offset)
+
+    if (length * 2n > remaining) {
+      throw new Error("truncated cbor map")
+    }
+
+    const count = Number(length)
+
+    for (let i = 0; i < count; i++) {
+      readCborItem(cursor, depth + 1)
+      readCborItem(cursor, depth + 1)
+    }
+
+    return { type: "other" }
+  }
+
+  if (majorType === 6) {
+    readCborArgument(cursor, additionalInfo)
+    readCborItem(cursor, depth + 1)
+    return { type: "other" }
+  }
+
+  if (additionalInfo < 24) {
+    return { type: "other" }
+  }
+
+  if (additionalInfo === 24) {
+    if (cursor.offset + 1 > cursor.bytes.length) {
+      throw new Error("truncated cbor simple value")
+    }
+
+    const simpleValue = cursor.bytes[cursor.offset]!
+    cursor.offset += 1
+
+    if (simpleValue < 32) {
+      throw new Error("invalid cbor simple value")
+    }
+
+    return { type: "other" }
+  }
+
+  if (additionalInfo === 25) {
+    if (cursor.offset + 2 > cursor.bytes.length) {
+      throw new Error("truncated cbor float")
+    }
+
+    cursor.offset += 2
+    return { type: "other" }
+  }
+
+  if (additionalInfo === 26) {
+    if (cursor.offset + 4 > cursor.bytes.length) {
+      throw new Error("truncated cbor float")
+    }
+
+    cursor.offset += 4
+    return { type: "other" }
+  }
+
+  if (additionalInfo === 27) {
+    if (cursor.offset + 8 > cursor.bytes.length) {
+      throw new Error("truncated cbor float")
+    }
+
+    cursor.offset += 8
+    return { type: "other" }
+  }
+
+  throw new Error("unsupported or invalid cbor additional info")
+}
+
+function parseAuthenticatorExtensions(extensions: Uint8Array): number {
+  if (extensions.length < 1) {
+    throw new Error("invalid extensions cbor map")
+  }
+
+  const cursor: CborCursor = {
+    bytes: extensions,
+    view: new DataView(extensions.buffer, extensions.byteOffset, extensions.byteLength),
+    offset: 0
+  }
+
+  const initialByte = cursor.bytes[cursor.offset]!
+  cursor.offset += 1
+
+  if (initialByte >> 5 !== 5) {
+    throw new Error("expected map major type")
+  }
+
+  const length = readCborArgument(cursor, initialByte & 0x1f)
+  const remaining = BigInt(cursor.bytes.length - cursor.offset)
+
+  if (length * 2n > remaining) {
+    throw new Error("truncated cbor map")
+  }
+
+  const mapSize = Number(length)
+  let credentialProtectionPolicy = credentialProtectionPolicyUndefined
+  let credProtectSeen = false
+
+  for (let i = 0; i < mapSize; i++) {
+    const key = readCborItem(cursor, 1)
+    const value = readCborItem(cursor, 1)
+
+    if (key.type === "text" && key.value === "credProtect") {
+      if (credProtectSeen) {
+        throw new Error("duplicate credProtect extension")
+      }
+
+      credProtectSeen = true
+
+      if (value.type === "uint" && value.value === 1n) {
+        credentialProtectionPolicy = credentialProtectionPolicyUserVerificationOptional
+      } else if (value.type === "uint" && value.value === 2n) {
+        credentialProtectionPolicy =
+          credentialProtectionPolicyUserVerificationOptionalWithCredentialIDList
+      } else if (value.type === "uint" && value.value === 3n) {
+        credentialProtectionPolicy = credentialProtectionPolicyUserVerificationRequired
+      } else {
+        throw new Error("invalid or unknown credProtect value")
+      }
+    }
+  }
+
+  if (cursor.offset !== extensions.length) {
+    throw new Error("left over bytes")
+  }
+
+  return credentialProtectionPolicy
+}
+
 export function parseAuthenticatorData(authenticatorDataBytes: Uint8Array): Authenticator {
   if (authenticatorDataBytes.length < 32) {
     throw new Error("invalid relying party id")
@@ -82,7 +345,7 @@ export function parseAuthenticatorData(authenticatorDataBytes: Uint8Array): Auth
       throw new Error("invalid credential id")
     }
 
-    if (credentialIdLength > 1023) {
+    if (credentialIdLength < 1 || credentialIdLength > 1023) {
       throw new Error("invalid credential id size")
     }
 
@@ -112,43 +375,7 @@ export function parseAuthenticatorData(authenticatorDataBytes: Uint8Array): Auth
 
   if (extensionDataIncluded) {
     const extensions = authenticatorDataBytes.slice(37 + attestedCredentialDataSize)
-
-    if (extensions.length < 1) {
-      throw new Error("invalid extensions cbor map")
-    }
-
-    if (extensions[0]! >> 5 !== 5) {
-      throw new Error("expected map major type")
-    }
-
-    if ((extensions[0]! & 0x1f) >= 24) {
-      throw new Error("cbor map too large")
-    }
-
-    const mapSize = extensions[0]! & 0x1f
-
-    if (mapSize !== 1) {
-      throw new Error("invalid map size")
-    }
-
-    if (
-      extensions.length < 13 ||
-      extensions[1] !== 0x6b ||
-      new TextDecoder().decode(extensions.slice(2, 13)) !== "credProtect"
-    ) {
-      throw new Error("unknown or invalid field")
-    }
-
-    if (extensions.length === 14 && extensions[13] === 0x01) {
-      credentialProtectionPolicy = credentialProtectionPolicyUserVerificationOptional
-    } else if (extensions.length === 14 && extensions[13] === 0x02) {
-      credentialProtectionPolicy =
-        credentialProtectionPolicyUserVerificationOptionalWithCredentialIDList
-    } else if (extensions.length === 14 && extensions[13] === 0x03) {
-      credentialProtectionPolicy = credentialProtectionPolicyUserVerificationRequired
-    } else {
-      throw new Error("invalid or unknown credProtect value")
-    }
+    credentialProtectionPolicy = parseAuthenticatorExtensions(extensions)
   } else if (authenticatorDataBytes.length !== 37 + attestedCredentialDataSize) {
     throw new Error("left over bytes")
   }

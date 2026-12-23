@@ -12,7 +12,7 @@ It only works for accounts that [only allow passkeys](/docs/account/passkey-only
 ## Steps
 
 1. **Enter a code.** It is used up right away, and starts a recovery that lasts an hour. Nobody is signed in yet.
-2. **Create a passkey** as on [the registration page](/docs/account/add-passkey#exclude-existing-credentials), and save it. Load the recovery on the server with `auth.validateRequestAccountRecoverySessionToken(request)`.
+2. **Create a passkey** as on [the registration page](/docs/account/add-passkey#exclude-existing-credentials) using the recovery's `passkeyRegistrationChallenge`, and save it with both `webauthnAuthenticatorData` and `webauthnClientDataJSON`. Load the recovery on the server with `auth.validateRequestAccountRecoverySessionToken(request)` and reload it after saving, because the challenge rotates.
 3. **Use the new passkey once,** with the recovery's `passkeyVerificationChallenge`. This proves it works before the old ones are deleted.
 4. **Name it.** The user is signed in.
 

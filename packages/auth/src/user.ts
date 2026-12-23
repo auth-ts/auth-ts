@@ -51,9 +51,12 @@ export async function verifyUserPasswordStrength(password: string): Promise<bool
   let response: Response
 
   try {
-    response = await fetch(url)
+    response = await fetch(url, {
+      headers: { "Add-Padding": "true" },
+      signal: AbortSignal.timeout(10_000)
+    })
   } catch (error) {
-    throw new Error(`failed to send post request to ${url}: ${String(error)}`)
+    throw new Error(`failed to send request to ${url}: ${String(error)}`)
   }
 
   if (response.status !== 200) {
@@ -64,9 +67,11 @@ export async function verifyUserPasswordStrength(password: string): Promise<bool
   const text = await response.text()
 
   for (const line of text.split("\n")) {
-    const hashSuffix = line.slice(0, 35).toLowerCase()
+    const [rawHashSuffix = "", rawCount = "0"] = line.trim().split(":")
+    const hashSuffix = rawHashSuffix.trim().toLowerCase()
+    const count = Number(rawCount.trim())
 
-    if (passwordHash === hashPrefix + hashSuffix) {
+    if (count > 0 && passwordHash === hashPrefix + hashSuffix) {
       return false
     }
   }

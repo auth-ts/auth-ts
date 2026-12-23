@@ -571,7 +571,7 @@ export async function verifyTwoFactorRegistrationTOTPAction(
     return { errorCode: "incorrect_totp" }
   }
 
-  return await completeRegistration(
+  const result = await completeRegistration(
     server,
     requestId,
     clientIPAddress,
@@ -582,6 +582,12 @@ export async function verifyTwoFactorRegistrationTOTPAction(
     "totp",
     { totpKey, timeStep }
   )
+
+  if ("values" in result) {
+    await server.userTwoFactorRegistrationCodeVerificationRateLimit.reset?.(user.id)
+  }
+
+  return result
 }
 
 export async function verifyTwoFactorRegistrationEmailCodeAction(
@@ -629,7 +635,7 @@ export async function verifyTwoFactorRegistrationEmailCodeAction(
     return { errorCode: "incorrect_email_code" }
   }
 
-  return await completeRegistration(
+  const result = await completeRegistration(
     server,
     requestId,
     clientIPAddress,
@@ -640,6 +646,12 @@ export async function verifyTwoFactorRegistrationEmailCodeAction(
     "email_code",
     null
   )
+
+  if ("values" in result) {
+    await server.userTwoFactorRegistrationCodeVerificationRateLimit.reset?.(user.id)
+  }
+
+  return result
 }
 
 export async function verifyTwoFactorRegistrationPhoneCodeAction(
@@ -690,7 +702,7 @@ export async function verifyTwoFactorRegistrationPhoneCodeAction(
     return { errorCode: "incorrect_phone_code" }
   }
 
-  return await completeRegistration(
+  const result = await completeRegistration(
     server,
     requestId,
     clientIPAddress,
@@ -701,4 +713,10 @@ export async function verifyTwoFactorRegistrationPhoneCodeAction(
     "phone_code",
     null
   )
+
+  if ("values" in result) {
+    await server.userTwoFactorRegistrationCodeVerificationRateLimit.reset?.(user.id)
+  }
+
+  return result
 }

@@ -106,8 +106,94 @@ async function withDriverError<T>(result: Promise<T>): Promise<T> {
   try {
     return await result
   } catch (error) {
-    throw error instanceof Error && "params" in error ? error.cause : error
+    const unwrapped =
+      error instanceof Error && "params" in error && error.cause !== undefined ? error.cause : error
+
+    throw stripErrorParams(unwrapped)
   }
+}
+
+function stripErrorParams(error: unknown, seen = new Set<unknown>()): unknown {
+  if (typeof error !== "object" || error === null || seen.has(error)) {
+    return error
+  }
+
+  seen.add(error)
+
+  let sanitizedCause: unknown
+  let causeReplaced = false
+
+  if ("cause" in error && error.cause !== undefined) {
+    sanitizedCause = stripErrorParams(error.cause, seen)
+
+    if (sanitizedCause !== error.cause) {
+      const causeDescriptor = Object.getOwnPropertyDescriptor(error, "cause")
+
+      if (causeDescriptor?.writable) {
+        ;(error as { cause?: unknown }).cause = sanitizedCause
+      } else {
+        causeReplaced = true
+      }
+    }
+  }
+
+  if ("params" in error) {
+    const descriptor = Object.getOwnPropertyDescriptor(error, "params")
+
+    if (descriptor?.configurable) {
+      delete (error as { params?: unknown }).params
+    }
+  }
+
+  if (!("params" in error) && !causeReplaced) {
+    return error
+  }
+
+  if (error instanceof Error) {
+    const sanitized = new Error(
+      error.message,
+      causeReplaced ? { cause: sanitizedCause } : undefined
+    )
+
+    sanitized.name = error.name
+
+    if (error.stack !== undefined) {
+      sanitized.stack = error.stack
+    }
+
+    for (const key of Object.keys(error)) {
+      if (key !== "params" && !(causeReplaced && key === "cause")) {
+        ;(sanitized as unknown as Record<string, unknown>)[key] = (
+          error as unknown as Record<string, unknown>
+        )[key]
+      }
+    }
+
+    if ("code" in error && !("code" in sanitized)) {
+      ;(sanitized as unknown as Record<string, unknown>).code = (
+        error as unknown as Record<string, unknown>
+      ).code
+    }
+
+    if ("errno" in error && !("errno" in sanitized)) {
+      ;(sanitized as unknown as Record<string, unknown>).errno = (
+        error as unknown as Record<string, unknown>
+      ).errno
+    }
+
+    return sanitized
+  }
+
+  const sanitized: Record<string, unknown> = {}
+
+  for (const key of Object.keys(error)) {
+    if (key !== "params") {
+      sanitized[key] =
+        causeReplaced && key === "cause" ? sanitizedCause : (error as Record<string, unknown>)[key]
+    }
+  }
+
+  return sanitized
 }
 
 function hasBatch<T extends object>(db: T): db is T & Batch {

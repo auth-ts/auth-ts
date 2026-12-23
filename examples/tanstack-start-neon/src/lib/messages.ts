@@ -19,6 +19,7 @@ const messages: Record<string, string> = {
   invalid_or_unsupported_public_key: "This device is not supported.",
   invalid_passkey_name: "Please enter a valid passkey name.",
   invalid_password: "Invalid password.",
+  invalid_webauthn_client_data_json: "Start the passkey request again.",
   invalid_webauthn_signature: "Please try again.",
   invalid_phone_number: "Please enter a valid phone number, including your country code.",
   invalid_state: "Your session has expired. Please try again.",

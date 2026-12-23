@@ -1,6 +1,7 @@
 import { expect, test } from "vitest"
 import {
   allMethodsWithOAuth,
+  createSignupPasskeyCredential,
   createTestApp,
   expectOk,
   hour,
@@ -137,7 +138,10 @@ test("needs a verified email address before a password, passkey or neither", asy
   )
 
   expect(
-    await browser.run("set_signup_passkey_webauthn_credential", createPasskey().createCredential())
+    await browser.run(
+      "set_signup_passkey_webauthn_credential",
+      await createSignupPasskeyCredential(app, browser)
+    )
   ).toBe("email_address_not_verified")
 
   expect(await browser.run("set_signup_passkey_name", { passkeyName: "My passkey" })).toBe(
@@ -167,7 +171,7 @@ test("needs a passkey before its name, and takes only one", async () => {
     "passkey_webauthn_credential_not_set"
   )
 
-  const credential = createPasskey().createCredential()
+  const credential = await createSignupPasskeyCredential(app, browser)
   await expectOk(browser.run("set_signup_passkey_webauthn_credential", credential))
 
   expect(await browser.run("set_signup_passkey_webauthn_credential", credential)).toBe(
@@ -191,7 +195,10 @@ test("refuses a passkey that another account has", async () => {
   await verifySignupEmailAddress(app, browser, "other@example.com")
 
   expect(
-    await browser.run("set_signup_passkey_webauthn_credential", passkey.createCredential())
+    await browser.run(
+      "set_signup_passkey_webauthn_credential",
+      await createSignupPasskeyCredential(app, browser, passkey)
+    )
   ).toBe("webauthn_credential_id_already_used")
 })
 
@@ -236,16 +243,27 @@ test("refuses passkey data that isn't valid", async () => {
   const passkey = createPasskey()
   const action = "set_signup_passkey_webauthn_credential"
 
-  expect(await browser.run(action, passkey.createCredential({ relyingPartyId: "evil.com" }))).toBe(
-    "invalid_webauthn_authenticator_data"
+  expect(
+    await browser.run(
+      action,
+      await createSignupPasskeyCredential(app, browser, passkey, { relyingPartyId: "evil.com" })
+    )
+  ).toBe("invalid_webauthn_authenticator_data")
+
+  const { webauthnAuthenticatorData, webauthnClientDataJSON } = await createSignupPasskeyCredential(
+    app,
+    browser,
+    passkey
   )
 
-  const { webauthnAuthenticatorData } = passkey.createCredential()
   const unsupportedKey = Buffer.from(webauthnAuthenticatorData, "base64")
   unsupportedKey[75] = 0x25
 
   expect(
-    await browser.run(action, { webauthnAuthenticatorData: unsupportedKey.toString("base64") })
+    await browser.run(action, {
+      webauthnAuthenticatorData: unsupportedKey.toString("base64"),
+      webauthnClientDataJSON
+    })
   ).toBe("invalid_or_unsupported_public_key")
 })
 
@@ -270,14 +288,17 @@ test("checks the email address and the passkey again when the account is made", 
 
   const passkeyBrowser = app.openBrowser()
   await verifySignupEmailAddress(app, passkeyBrowser, emailAddress)
-  const credential = createPasskey().createCredential()
+  const credential = await createSignupPasskeyCredential(app, passkeyBrowser)
   await expectOk(passkeyBrowser.run("set_signup_passkey_webauthn_credential", credential))
 
   const samePasskeyBrowser = app.openBrowser()
   await verifySignupEmailAddress(app, samePasskeyBrowser, "other@example.com")
 
   await expectOk(
-    samePasskeyBrowser.run("set_signup_passkey_webauthn_credential", passkey.createCredential())
+    samePasskeyBrowser.run(
+      "set_signup_passkey_webauthn_credential",
+      await createSignupPasskeyCredential(app, samePasskeyBrowser, passkey)
+    )
   )
 
   await signUp(app, app.openBrowser(), { emailAddress, passkey })

@@ -203,7 +203,7 @@ describe("Drizzle error parameter redaction", () => {
     expect(serializeError(txError)).not.toContain(sentinel)
   })
 
-  test("unwraps DrizzleQueryError so formatted error text omits bound parameters on Postgres (PGlite)", async () => {
+  test("strips bound parameters from Drizzle and PGlite errors on Postgres (PGlite)", async () => {
     const sentinel = "postgres-sentinel-secret@example.com"
 
     const client = new PGlite({
@@ -237,13 +237,14 @@ describe("Drizzle error parameter redaction", () => {
       .findOne("user", { where: { emailAddress: sentinel }, select: ["id"] })
       .catch((error: unknown) => error)
 
-    // withDriverError unwraps DrizzleQueryError so formatted error text (String(error), used by
-    // logging.ts) omits bound parameters. Underlying driver error objects are not guaranteed to be
-    // sanitized when serialized as JSON; log redaction is verified end-to-end below.
     expect(queryError).toBeInstanceOf(Error)
     expect((queryError as Error).name).not.toBe("DrizzleQueryError")
+    expect("params" in (queryError as object)).toBe(false)
+    expect(Object.getOwnPropertyNames(queryError as object)).not.toContain("params")
     expect((queryError as Error).message).not.toContain(sentinel)
     expect(String(queryError)).not.toContain(sentinel)
+    expect(JSON.stringify(queryError)).not.toContain(sentinel)
+    expect(serializeError(queryError)).not.toContain(sentinel)
     expect((queryError as Error).stack ?? "").not.toContain(sentinel)
     expect((queryError as { cause?: unknown }).cause).toBeUndefined()
 
@@ -253,8 +254,12 @@ describe("Drizzle error parameter redaction", () => {
 
     expect(txError).toBeInstanceOf(Error)
     expect((txError as Error).name).not.toBe("DrizzleQueryError")
+    expect("params" in (txError as object)).toBe(false)
+    expect(Object.getOwnPropertyNames(txError as object)).not.toContain("params")
     expect((txError as Error).message).not.toContain(sentinel)
     expect(String(txError)).not.toContain(sentinel)
+    expect(JSON.stringify(txError)).not.toContain(sentinel)
+    expect(serializeError(txError)).not.toContain(sentinel)
     expect((txError as Error).stack ?? "").not.toContain(sentinel)
     expect((txError as { cause?: unknown }).cause).toBeUndefined()
   })

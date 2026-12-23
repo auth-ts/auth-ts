@@ -9,7 +9,7 @@ Offer a passkey after the user verifies their email address or phone number.
 
 ## Create the credential
 
-Enable `passkey: {}` alongside a method for creating accounts. Use `signupSession.targetUserId` as the user ID and the verified address or number as the label. A new account has no existing credentials to exclude.
+Enable `passkey: {}` alongside a method for creating accounts. Pass the server-issued `signupSession.passkeyRegistrationChallenge` (Base64-encoded from your server loader; redirect to sign-up if it is `null`), `signupSession.targetUserId` as the user ID, and the verified address or number as the label. A new account has no existing credentials to exclude.
 
 Replace `"My app"` in `rp.name` with the name you want people to see in their passkey manager.
 
@@ -22,10 +22,16 @@ The passkey code uses `toBase64` and `fromBase64`. If TypeScript doesn't recogni
 Call the helper from the registration button. If the user dismisses the prompt, let them try again.
 
 ```ts
-const credential = await createPasskeyCredential(signupTargetUserId, label, [])
+const credential = await createPasskeyCredential(
+  passkeyRegistrationChallenge,
+  signupTargetUserId,
+  label,
+  []
+)
 const response = credential.response as AuthenticatorAttestationResponse
 const result = await authClient.sendAction("set_signup_passkey_webauthn_credential", {
-  webauthnAuthenticatorData: new Uint8Array(response.getAuthenticatorData()).toBase64()
+  webauthnAuthenticatorData: new Uint8Array(response.getAuthenticatorData()).toBase64(),
+  webauthnClientDataJSON: new Uint8Array(response.clientDataJSON).toBase64()
 })
 ```
 
