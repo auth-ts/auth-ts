@@ -122,15 +122,15 @@ export async function getEmailAddressUpdateSession(
       "codeSalt",
       "createdAt"
     ],
-    include: withAvailability
-      ? {
-          newEmailAddressUser: {
-            table: "user",
-            where: { emailAddress: parent("identifier") },
-            select: []
-          }
+    include: {
+      ...(withAvailability && {
+        newEmailAddressUser: {
+          table: "user",
+          where: { emailAddress: parent("identifier") },
+          select: []
         }
-      : undefined
+      })
+    }
   })
 
   if (record === null) {

@@ -4,6 +4,7 @@ import {
   DatabaseConstraintError,
   type DeleteStep,
   type FieldName,
+  type FindOneInput,
   parent,
   type Step,
   type Values,
@@ -143,7 +144,10 @@ test("a count that may not be asked for may not be there", async () => {
   const database: DatabaseAdapter = new DocumentDatabase()
 
   const run = async (result?: "count") => {
-    const [count] = await database.transaction([{ delete: "session", where: {}, result }])
+    const [count] = await database.transaction([
+      { delete: "session", where: {}, ...(result && { result }) }
+    ])
+
     // @ts-expect-error it can be undefined
     const number: number = count
     return number
@@ -242,6 +246,30 @@ test("a field that may not be selected may not be there", async () => {
     const related: ({ id: string } | null)[] = [user.user, first!.user]
     expect(related).toEqual(withUser ? [{ id: "a" }, { id: "a" }] : [missing, missing])
   }
+})
+
+test("a related record that may not be asked for may not be there", async () => {
+  const { database, close } = await createSQLiteDatabase(everything)
+  const adapter = getAuthDatabase({ database })
+  await adapter.insert("user", { values: { id: "a", createdAt: 1, updatedAt: 1 } })
+  const where = { id: "a" }
+  const include = { user: { table: "user", where, select: ["id"] } } as const
+
+  const read = (input: FindOneInput<"user", readonly ["id"], typeof include>) =>
+    adapter.findOne("user", input)
+
+  const user: { id: string } | null = (await read({ where, select: ["id"], include }))!.user
+  expect(user).toEqual({ id: "a" })
+  // @ts-expect-error the result would promise it
+  expect(await read({ where, select: ["id"] })).toEqual({ id: "a" })
+
+  const options = { where, select: ["id"], include: undefined } as const
+  const one = await adapter.findOne("user", options)
+  const [first] = await adapter.findMany("user", options)
+  const [step] = await adapter.transaction([{ findOne: "user", ...options }])
+  const ids: string[] = [one!.id, first!.id, step!.id]
+  expect(ids).toEqual(["a", "a", "a"])
+  await close()
 })
 
 test("only returns rows that are counted", () => {
