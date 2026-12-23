@@ -261,7 +261,7 @@ function findSnapshotFiles(migrations: string): string[] {
 }
 
 const otherApp =
-  "If this app doesn't use that file, move it out of your package, run this in your app's folder, or use --allow-removal."
+  "If this app doesn't use the file, move it out of your package or run this in your app's folder."
 
 // Other tools have files with this name too.
 function isSnapshot(value: unknown): value is Snapshot {
@@ -377,9 +377,7 @@ function applyDeltas(columns: string[], deltas: NonNullable<Snapshot["deltas"]>)
 }
 
 // What the next migration starts from.
-function getMigratedColumns(
-  snapshots: Migration[]
-): { file: string; columns: string[] } | undefined {
+function getMigratedColumns(snapshots: Migration[]): { file: string; columns: string[] }[] {
   // Git branches can each have a last one.
   const last = snapshots.filter(
     ({ id }) => !snapshots.some(({ previousIds }) => previousIds.includes(id))
@@ -388,11 +386,14 @@ function getMigratedColumns(
   const file = last.at(-1)?.file
 
   if (file === undefined) {
-    return undefined
+    return []
   }
 
   if (snapshots.every(({ deltas }) => deltas === undefined)) {
-    return { file, columns: last.flatMap(getSnapshotColumns) }
+    return last.map((snapshot) => ({
+      file: snapshot.file,
+      columns: getSnapshotColumns(snapshot)
+    }))
   }
 
   const applied = new Set<string>()
@@ -421,7 +422,7 @@ function getMigratedColumns(
   }
 
   snapshots.forEach(apply)
-  return { file, columns }
+  return [{ file, columns }]
 }
 
 // The library's tables, written like the ones in a Drizzle schema. An app can have others.
@@ -478,7 +479,8 @@ function findEarlierSchemas(
 
     const text = ignoreErrors(() => readFileSync(file, "utf8")) ?? ""
 
-    if (new RegExp(`^// ${generatedBy}`, "m").test(text)) {
+    // Only needed instead of the missing one.
+    if (isMissing && new RegExp(`^// ${generatedBy}`, "m").test(text)) {
       generated.push({ file, schema: text })
     }
 
@@ -498,14 +500,14 @@ function findEarlierSchemas(
   )
 
   // An old copy looks the same as the migrations of a database that is behind, so all of them count.
-  const migrated = [...snapshotFiles.values()].flatMap((files) => {
-    const migrations = getMigratedColumns(files.toSorted().flatMap(readMigration))
-    const schema = migrations && getColumnsSchema(migrations.columns)
-    return schema === undefined ? [] : [{ file: migrations!.file, schema }]
-  })
+  const migrated = [...snapshotFiles.values()]
+    .flatMap((files) => getMigratedColumns(files.toSorted().flatMap(readMigration)))
+    .flatMap(({ file, columns }) => {
+      const schema = getColumnsSchema(columns)
+      return schema === undefined ? [] : [{ file, schema }]
+    })
 
-  // Other schemas are only needed instead of the missing one.
-  return isMissing ? [...migrated, ...generated] : migrated
+  return [...migrated, ...generated]
 }
 
 // Why the next migration would delete something users can't get back, if it would.
@@ -613,6 +615,7 @@ async function generate(options: {
 
   const allowRemoval = options["allow-removal"] ?? false
   let message = ""
+  let currentError: string | undefined
 
   const name = relative(process.cwd(), resolve(output))
   const schema = sql ? generateSQL(schemaOptions) : generateDrizzleSchema(schemaOptions)
@@ -632,26 +635,45 @@ async function generate(options: {
       )
     }
 
-    const error = getRemovalError(current, schema, schemaOptions)
-
-    if (error !== undefined && !allowRemoval) {
-      throw new CLIError(error)
-    }
+    currentError = getRemovalError(current, schema, schemaOptions)
   }
 
   if (!sql && !allowRemoval) {
     const earlierSchemas = findEarlierSchemas(configFile, output)
 
+    const conflicts = new Map<string, string[]>()
+
     for (const earlier of earlierSchemas) {
       const error = getRemovalError(earlier.schema, schema, schemaOptions)
 
-      if (error !== undefined) {
-        const file = relative(process.cwd(), earlier.file)
-
-        throw new CLIError(
-          `${exists ? `${file} has tables or columns that ${name} doesn't. If ${name} is an old version, restore the newest one or delete it, and restore your config too.` : `${name} doesn't exist, but ${file} has the tables from before.`} ${error} ${otherApp}`
-        )
+      if (error !== undefined && error !== currentError) {
+        conflicts.set(error, [
+          ...(conflicts.get(error) ?? []),
+          relative(process.cwd(), earlier.file)
+        ])
       }
+    }
+
+    // --allow-removal skips all of them, so this has to name all of them.
+    const errors = [
+      ...(currentError === undefined ? [] : [currentError]),
+      ...[...conflicts].map(([error, files]) => {
+        const verb = files.length > 1 ? "have" : "has"
+
+        return exists
+          ? `${files.join(" and ")} ${verb} tables or columns that your config doesn't. ${error}`
+          : `${name} doesn't exist, but ${files.join(" and ")} ${verb} the tables from before. ${error}`
+      }),
+      ...(exists && currentError === undefined && conflicts.size > 0
+        ? [
+            `If ${name} is an old version, restore the newest one or delete it, and restore your config too.`
+          ]
+        : []),
+      ...(conflicts.size > 0 ? [otherApp] : [])
+    ]
+
+    if (errors.length > 0) {
+      throw new CLIError(errors.join("\n"))
     }
 
     const files = earlierSchemas.map(({ file }) => relative(process.cwd(), file)).join(", ")
