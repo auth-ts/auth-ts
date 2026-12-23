@@ -358,7 +358,7 @@ test.each<{ name: string; file: string; prepare: () => Promise<void>; parameters
 
       await write(
         "production.ts",
-        'import common from "./common"\nexport default { ...common, out: "./.database/history" }'
+        'import common from "./common"\nexport default { ...common, out: /* hidden */ "./.database/history" }'
       )
     }
   },
@@ -676,11 +676,18 @@ export const verification = sqliteTable("verification", { id: text("id").primary
   await write("other/snapshot.json", "null")
   await write("stats/snapshot.json", '{ "tables": ["stats"] }')
   await write("report/snapshot.json", '{ "id": "a", "dialect": "mysql", "tables": ["stats"] }')
-  await write("report/a/snapshot.json", '{ "id": "a", "dialect": "sqlite", "tables": ["stats"] }')
+
+  await write(
+    "report/a/snapshot.json",
+    '{ "id": "a", "dialect": "sqlite", "tables": ["stats", null] }'
+  )
+
   await symlink("loop", join(directory, "loop"))
   await symlink("loop.ts", join(directory, "loop.ts"))
   await mkdir(join(directory, "links"))
   await symlink("snapshot.json", join(directory, "links/snapshot.json"))
+  await mkdir(join(directory, "drizzle/links"), { recursive: true })
+  await symlink("snapshot.json", join(directory, "drizzle/links/snapshot.json"))
   await symlink("auth.ts", join(directory, "links/auth.ts"))
   await mkdir(join(directory, ".archive"))
   await copyHistory(".archive/project/migrations")
