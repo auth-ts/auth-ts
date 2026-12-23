@@ -145,6 +145,19 @@ Removing an option for good also deletes what your users saved with it, and they
 
 Check that everyone has another way to sign in first, and that nobody still gets their [second step](#remove-only-one-method) by the email address or phone number you're removing. `--sql` never replaces a file, so it doesn't check this.
 
+The migration can also reach your own tables. If one refers to a table it drops, such as `passkey`, with `ON DELETE CASCADE`, SQLite and D1 delete those rows too. Postgres refuses the migration until you drop the foreign key. Read the SQL before you apply it.
+
+### If auth-schema.ts is missing
+
+Keep `auth-schema.ts` in Git. `generate` compares your config with it to see what you would lose. If you moved or deleted it, `generate` compares with these instead, and refuses in the same way:
+
+- **Your Drizzle migrations.** It reads the `snapshot.json` files in the folder you run it in and in the packages of your config and `--output`. It also follows `out` in files with `drizzle` in their name, if that's a plain string.
+- **A schema it wrote somewhere else** in those folders.
+
+To keep the data, restore the file or add the option back. Migrations of other tables don't matter. In a monorepo, run it in the folder of your app, so another app's migrations don't stop you.
+
+It never connects to your database, so it can't know about tables that none of these have. That can happen if you use `drizzle-kit push`, delete `snapshot.json`, or keep migrations in another package that no Drizzle config it finds points to. It then says that it found no earlier version. That's expected the first time. If your database already has the tables, read the next migration, or what `push` is about to do, before you apply it.
+
 ## Stop allowing passkey-only accounts
 
 Skip this if you never set `allowPasskeyOnly`. To pause it together with passkeys, set `passkey: { enabled: false, allowPasskeyOnly: true }` and keep the tables. To remove it for good:
