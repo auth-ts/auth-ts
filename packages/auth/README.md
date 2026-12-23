@@ -1937,7 +1937,7 @@ onAccountDeleted: async ({ userId }) => {
 
 They also get `request`, and so do `allowSignup` and `allowSignin`. Use it to read a header, such as `request.headers.get("User-Agent")`. Its body has already been read.
 
-A sign-up never calls `onSignin`. A password reset and account recovery do, because they sign people in (and sign out all existing sessions on other devices). With two-step verification, it runs after the second step.
+A sign-up never calls `onSignin`. A password reset and account recovery do, because they sign people in. With two-step verification, it runs after the second step.
 
 If one throws, the error is logged and the person still gets their account, session or deletion. It isn't tried again, and it may not run if your server stops. The response waits for it, so put slow work in a queue. [The guide](https://authts.dev/docs/callbacks) has the details.
 
