@@ -467,8 +467,7 @@ function findEarlierSchemas(
   const files = [...new Set(directories.flatMap((path) => findFiles(path, isMissing)))]
   const generated: { file: string; schema: string }[] = []
   // Where drizzle-kit writes without an out in its config.
-  const used = new Set(directories.map((directory) => join(directory, "drizzle")))
-  const nested: string[] = []
+  const migrations = directories.map((directory) => join(directory, "drizzle"))
 
   for (const file of files) {
     const name = join(basename(dirname(file)), basename(file))
@@ -487,45 +486,22 @@ function findEarlierSchemas(
     for (const [, out] of text.matchAll(
       /\bout["']?\s*:\s*(?:(?:\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/.*[\r\n])\s*)*["'`]([^"'`]+)["'`]/g
     )) {
-      directories.forEach((directory) => used.add(resolve(directory, out!)))
-      nested.push(resolve(dirname(file), out!))
+      migrations.push(
+        ...[...directories, dirname(file)].map((directory) => resolve(directory, out!))
+      )
     }
   }
 
-  const histories = [
-    ...Map.groupBy(
-      new Set([
-        ...files.filter(isSnapshotFile),
-        ...[...used, ...nested].flatMap(findSnapshotFiles)
-      ]),
-      (file) => dirname(dirname(file))
-    )
-  ].map(([directory, files]) => {
-    const migrations = files.toSorted().flatMap(readMigration)
+  const snapshotFiles = Map.groupBy(
+    new Set([...files.filter(isSnapshotFile), ...migrations.flatMap(findSnapshotFiles)]),
+    (file) => dirname(dirname(file))
+  )
 
-    return {
-      migrations,
-      ids: new Set(migrations.map(({ id }) => id)),
-      isUsed: used.has(directory)
-    }
-  })
-
-  const migrated = histories.flatMap(({ migrations, ids, isUsed }) => {
-    // A backup shouldn't stop every update. The migrations in use have all of it and newer ones.
-    const isBackup =
-      !isUsed &&
-      histories.some(
-        (other) =>
-          other.isUsed && other.ids.size > ids.size && [...ids].every((id) => other.ids.has(id))
-      )
-
-    if (!isMissing && isBackup) {
-      return []
-    }
-
-    const migrated = getMigratedColumns(migrations)
-    const schema = migrated && getColumnsSchema(migrated.columns)
-    return schema === undefined ? [] : [{ file: migrated!.file, schema }]
+  // An old copy looks the same as the migrations of a database that is behind, so all of them count.
+  const migrated = [...snapshotFiles.values()].flatMap((files) => {
+    const migrations = getMigratedColumns(files.toSorted().flatMap(readMigration))
+    const schema = migrations && getColumnsSchema(migrations.columns)
+    return schema === undefined ? [] : [{ file: migrations!.file, schema }]
   })
 
   // Other schemas are only needed instead of the missing one.

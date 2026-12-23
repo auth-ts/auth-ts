@@ -238,6 +238,64 @@ describe.each(databases)("on $name", ({ dialect, tables, create }) => {
     }
   })
 
+  test("staging doesn't hide that production still has passkeys", async () => {
+    const database = await create()
+
+    try {
+      await write("package.json", "{}")
+      await write("staging.config.ts", 'export default { out: "./staging" }')
+
+      await write(
+        "production.config.ts",
+        'const folder = "./production"\nexport default { out: folder }'
+      )
+
+      await write("auth.ts", withPasskeys("{}", dialect))
+      expect((await run()).code).toBe(0)
+      const schema = await read("auth-schema.ts")
+      await database.run(await runDrizzleKit(directory, dialect, "auth"))
+      await database.run(getRows(dialect))
+      const before = await readEverything(database, tables)
+      expect(before).toMatchObject(allRows)
+      await cp(join(directory, "migrations"), join(directory, "production"), { recursive: true })
+
+      // On purpose, but only staging has a migration for it.
+      await write("auth.ts", withoutPasskeys(dialect))
+      expect((await run("--allow-removal")).code).toBe(0)
+      expect(await runDrizzleKit(directory, dialect, "removal")).toMatch(/DROP TABLE .passkey./)
+      await rename(join(directory, "migrations"), join(directory, "staging"))
+
+      const listFiles = () =>
+        Promise.all([".", "production", "staging"].map((path) => readdir(join(directory, path))))
+
+      const files = await listFiles()
+      const withoutSchema = await read("auth-schema.ts")
+
+      const { code, output } = await run()
+      expect(code).toBe(1)
+      expect(output).toMatch(/^production\/\d+_auth\/snapshot\.json has tables or columns/)
+      expect(output).toContain("Your config no longer needs passkey,")
+      expect(await read("auth-schema.ts")).toBe(withoutSchema)
+      expect(await listFiles()).toEqual(files)
+
+      // Keeps them.
+      await write("auth.ts", withPasskeys("{ enabled: false }", dialect))
+      expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+      expect(await read("auth-schema.ts")).toBe(schema)
+      await rename(join(directory, "production"), join(directory, "migrations"))
+      expect(await runDrizzleKit(directory, dialect, "nothing")).toBe("")
+      expect(await readEverything(database, tables)).toEqual(before)
+
+      // Removes them in production too.
+      await write("auth.ts", withoutPasskeys(dialect))
+      expect(await run("--allow-removal")).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+      expect(await runDrizzleKit(directory, dialect, "removal")).toMatch(/DROP TABLE .passkey./)
+      expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+    } finally {
+      await database.close()
+    }
+  })
+
   test("a missing schema doesn't delete passkeys or what refers to them", async () => {
     const database = await create()
 
@@ -812,6 +870,24 @@ describe.each(["sqlite", "postgresql"] as const)("with other migrations on %s", 
       configs: { "drizzle.config.ts": "export default { out: `./database/${process.env.STAGE}` }" }
     },
     {
+      name: "only the newer one is a plain string",
+      older: "production",
+      newer: "staging",
+      configs: {
+        "production.config.ts": 'const folder = "./production"\nexport default { out: folder }',
+        "staging.config.ts": 'export default { out: "./staging" }'
+      }
+    },
+    {
+      name: "the older one has its config in another folder",
+      older: "database/production",
+      newer: "staging",
+      configs: {
+        "database/drizzle.config.ts": 'export default { out: "./production" }',
+        "drizzle.config.ts": 'export default { out: "./staging" }'
+      }
+    },
+    {
       name: "the newer one was set aside",
       older: "drizzle",
       newer: "discarded",
@@ -837,29 +913,34 @@ describe.each(["sqlite", "postgresql"] as const)("with other migrations on %s", 
     expect(output).toMatch(new RegExp(`^${older}/\\d+_auth/snapshot\\.json has tables or columns`))
   })
 
-  test("a backup from before a removal doesn't stop updates", async () => {
+  // It could also be the migrations of another database.
+  test("a backup only stops updates that remove something it has", async () => {
+    const withUsernames = (config: string) =>
+      config.replace("rateLimit:", "username: {},\n  rateLimit:")
+
     await write("package.json", "{}")
     await write("drizzle.config.ts", 'export default { out: "./drizzle" }')
     await write("auth.ts", withPasskeys("{}", dialect))
     expect((await run()).code).toBe(0)
     await runDrizzleKit(directory, dialect, "auth")
-    await write("backup/drizzle.config.ts", await read("drizzle.config.ts"))
     await write("backup/auth-schema.ts", await read("auth-schema.ts"))
     await cp(join(directory, "migrations"), join(directory, "backup/drizzle"), { recursive: true })
+    await write("auth.ts", withUsernames(withPasskeys("{}", dialect)))
+    expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+    await runDrizzleKit(directory, dialect, "usernames")
 
-    await write("auth.ts", withoutPasskeys(dialect))
+    await write("auth.ts", withUsernames(withoutPasskeys(dialect)))
     expect((await run("--allow-removal")).code).toBe(0)
     expect(await runDrizzleKit(directory, dialect, "removal")).toContain("DROP TABLE")
     await rename(join(directory, "migrations"), join(directory, "drizzle"))
-    expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+    const { code, output } = await run()
+    expect(code).toBe(1)
+    expect(output).toMatch(/^backup\/drizzle\/\d+_auth\/snapshot\.json has tables or columns/)
+    expect(output).toContain("If this app doesn't use that file, move it out of your package")
 
-    await write(
-      "auth.ts",
-      withoutPasskeys(dialect).replace("rateLimit:", "username: {},\n  rateLimit:")
-    )
-
+    // The other files in it don't matter.
+    await rm(join(directory, "backup/drizzle"), { recursive: true })
     expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
-    expect(await read("auth-schema.ts")).toContain('"username"')
   })
 })
 
