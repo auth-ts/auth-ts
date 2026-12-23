@@ -521,7 +521,7 @@ await authClient.sendAction("verify_phone_number_update_new_phone_number_verific
 
 Texted codes are six digits and last 10 minutes. Sending one again makes a new code, and the last one stops working. This is the same for emailed codes.
 
-Texts cost money, so there are extra limits. A number gets one text every 30 seconds. Codes to [confirm it's them](#confirm-its-them) have their own 30 seconds, so a stranger who asks for sign-in codes can't hold them up. An IP address can ask for 3 texts, until there were none for 30 minutes. The limit for IP addresses only works if your app gets the visitor's IP address, so check `clientIPAddressHeader` in the [options](#options).
+Texts cost money, so there are extra limits. A number gets one text every 30 seconds. Codes to [confirm it's them](#confirm-its-them) have their own 30 seconds, so a stranger who asks for sign-in codes can't hold them up. An IP address can ask for 6 texts, until there were none for 45 minutes. The limit for IP addresses only works if your app gets the visitor's IP address, so check `clientIPAddressHeader` in the [options](#options).
 
 ### Before you go live
 
@@ -1962,13 +1962,13 @@ The key is the name of the limit and who it is for, such as `userPasswordAuthent
 
 | Key starts with                              | Allow | Start again after |
 | -------------------------------------------- | ----- | ----------------- |
-| `unverifiedEmailAddressEmailRateLimit`       | 2     | 60 minutes        |
-| `unverifiedPhoneNumberMessageRateLimit`      | 2     | 60 minutes        |
+| `unverifiedEmailAddressEmailRateLimit`       | 3     | 60 minutes        |
+| `unverifiedPhoneNumberMessageRateLimit`      | 3     | 60 minutes        |
 | `phoneMessageIntervalRateLimit`              | 1     | 30 seconds        |
 | `userPhoneMessageIntervalRateLimit`          | 1     | 30 seconds        |
-| `phoneMessageClientIPAddressRateLimit`       | 3     | 30 minutes        |
+| `phoneMessageClientIPAddressRateLimit`       | 6     | 45 minutes        |
 | `userTwoFactorPhoneMessageIntervalRateLimit` | 1     | 30 seconds        |
-| `userTwoFactorCodeVerificationRateLimit`     | 2     | 60 minutes        |
+| `userTwoFactorCodeVerificationRateLimit`     | 3     | 60 minutes        |
 
 With the built-in limits, a text refused by the number's own limits doesn't count for the IP address. With your own function, it does. A text that your provider fails to send always counts.
 

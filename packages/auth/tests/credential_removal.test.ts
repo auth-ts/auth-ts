@@ -21,6 +21,7 @@ import {
   verifySignupPhoneNumber
 } from "./helpers/app"
 import { createDrizzlePostgresDatabase, createSQLiteDatabase } from "./helpers/databases"
+import { createProviderServer } from "./helpers/provider"
 
 const emailAddress = "user@example.com"
 const phoneNumber = "+14155550123"
@@ -847,4 +848,21 @@ test("an account with only a username and password has to add an email address b
   expect(await getMethods()).toEqual({ ...none, emailCode: true })
   await registerPasskey(app, browser)
   expect(await getMethods()).toEqual({ ...none, passkey: true, emailCode: true })
+})
+
+test("an app with 100 providers can still remove an email address", async () => {
+  const app = await createTestApp({
+    ...everything,
+    allowPasskeyOnly: true,
+    twoFactor: { methods: ["totp", "email_code", "phone_code"] },
+    oauth: Object.fromEntries(
+      Array.from({ length: 100 }, (_, index) => [`acme${index}`, createProviderServer().config])
+    )
+  })
+
+  const browser = app.openBrowser()
+  const userId = await createFullAccount(app, browser)
+  await startVerifiedUpdate(app, browser, "email_address")
+  await expectOk(remove(browser, "email_address"))
+  expect((await app.auth.getUser(userId)).emailAddress).toBeNull()
 })

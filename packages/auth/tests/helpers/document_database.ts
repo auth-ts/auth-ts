@@ -33,46 +33,49 @@ export const defaultValues: Partial<Record<TableName, Document>> = {
 
 // Keeps documents in memory, without any SQL.
 export class DocumentDatabase implements DatabaseAdapter {
-  private tables = new Map<TableName, Documents>()
+  private db = new Map<TableName, Documents>()
 
-  public findOne: DatabaseAdapter["findOne"] = async (table, input) =>
-    this.run({ findOne: table, ...input } as Step) as never
+  public findOne: DatabaseAdapter["findOne"] = (table, input) =>
+    this.runAlone({ findOne: table, ...input } as Step)
 
-  public findMany: DatabaseAdapter["findMany"] = async (table, input) =>
-    this.run({ findMany: table, ...input } as Step) as never
+  public findMany: DatabaseAdapter["findMany"] = (table, input) =>
+    this.runAlone({ findMany: table, ...input } as Step)
 
-  public count: DatabaseAdapter["count"] = async (table, input) =>
-    this.run({ count: table, ...input } as Step) as number
+  public count: DatabaseAdapter["count"] = (table, input) =>
+    this.runAlone({ count: table, ...input } as Step)
 
-  public insert: DatabaseAdapter["insert"] = async (table, input) =>
-    this.run({ insert: table, ...input } as Step) as number
+  public insert: DatabaseAdapter["insert"] = (table, input) =>
+    this.runAlone({ insert: table, ...input } as Step)
 
-  public update: DatabaseAdapter["update"] = async (table, input) =>
-    this.run({ update: table, ...input } as Step) as number
+  public update: DatabaseAdapter["update"] = (table, input) =>
+    this.runAlone({ update: table, ...input } as Step)
 
-  public delete: DatabaseAdapter["delete"] = async (table, input) =>
-    this.run({ delete: table, ...input } as Step) as number
+  public delete: DatabaseAdapter["delete"] = (table, input) =>
+    this.runAlone({ delete: table, ...input } as Step)
 
-  public increment: DatabaseAdapter["increment"] = async (table, input) =>
-    this.run({ increment: table, ...input } as Step) as number | null
+  public increment: DatabaseAdapter["increment"] = (table, input) =>
+    this.runAlone({ increment: table, ...input } as Step)
 
   // Nothing here waits, so no other call can run in between.
   public transaction: DatabaseAdapter["transaction"] = async (steps) => {
-    const before = new Map(
-      Array.from(this.tables, ([table, documents]) => [table, new Map(documents)])
-    )
+    const before = new Map(Array.from(this.db, ([table, documents]) => [table, new Map(documents)]))
 
     try {
       return steps.map((step) => this.run(step)) as never
     } catch (error) {
-      this.tables = before
+      this.db = before
       throw error
     }
   }
 
+  private async runAlone(step: Step): Promise<any> {
+    const [result] = await this.transaction([step])
+    return result
+  }
+
   private getDocuments(table: TableName): Documents {
-    const documents = this.tables.get(table) ?? new Map<string, Document>()
-    this.tables.set(table, documents)
+    const documents = this.db.get(table) ?? new Map<string, Document>()
+    this.db.set(table, documents)
     return documents
   }
 
@@ -286,11 +289,14 @@ function matchesCondition(value: unknown, condition: unknown, parent: Document):
 
   if ("not" in condition) {
     const other = getValue(condition.not)
-    return other === null ? condition.not === null : !isEqual(value, other)
+
+    if (other === null ? condition.not !== null : isEqual(value, other)) {
+      return false
+    }
   }
 
-  if ("in" in condition) {
-    return (condition.in as unknown[]).some((item) => isEqual(value, item))
+  if ("in" in condition && !(condition.in as unknown[]).some((item) => isEqual(value, item))) {
+    return false
   }
 
   const number = value as number

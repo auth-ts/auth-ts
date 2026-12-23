@@ -719,10 +719,10 @@ describe("the second step", () => {
       return visitor
     }
 
-    const visitor = await guess(1)
+    const visitor = await guess(2)
     expect(await verifySecondStep(app, visitor, "totp", totpKey)).toBe("ok")
     advanceTime(minute)
-    const nextVisitor = await guess(2)
+    const nextVisitor = await guess(3)
 
     expect(
       await nextVisitor.run("verify_two_factor_verification_totp", { totp: getTOTP(totpKey) })

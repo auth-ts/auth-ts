@@ -136,7 +136,7 @@ describe.each(cases)("$name", ({ open }) => {
         userId: "user",
         provider: "acme",
         providerUserId: "1",
-        label: "Élodie 'x' ?",
+        label: "bytes:4142 'x' ?",
         accessToken: "",
         refreshToken: null,
         accessTokenExpiresAt,
@@ -212,6 +212,8 @@ describe.each(cases)("$name", ({ open }) => {
       expect(await find({ createdAt: { gt: 2 } })).toBe("c")
       expect(await find({ createdAt: { gte: 2 } })).toBe("bc")
       expect(await find({ passwordHash: bytes(2) })).toBe("b")
+      expect(await find({ createdAt: { gt: 1, lt: 3 } })).toBe("b")
+      expect(await find({ createdAt: { not: 2, in: [1, 2, 4] } })).toBe("a")
       expect(await find({ createdAt: { gt: 1 }, name: { not: null } })).toBe("b")
       expect(await find({ or: [{ name: "Ada" }, { name: null }] })).toBe("ac")
       expect(await find({ createdAt: { gt: 1 }, or: [{ name: "Ada" }, { name: null }] })).toBe("c")
@@ -241,7 +243,7 @@ describe.each(cases)("$name", ({ open }) => {
             ["id", "asc"]
           ]
         })
-      ).toMatchObject([
+      ).toEqual([
         { id: "2", expiresAt: 9, user: { name: null } },
         { id: "3", expiresAt: 9, user: { name: "Ada" } },
         { id: "1", expiresAt: 5, user: { name: "Ada" } }
@@ -259,7 +261,38 @@ describe.each(cases)("$name", ({ open }) => {
         }
       })
 
-      expect(missing).toMatchObject({ id: "a", verification: null })
+      expect(missing).toEqual({ id: "a", verification: null })
+
+      await database.insert("rateLimit", { values: { key: "a", count: 2, lastRequest: 1 } })
+
+      expect(
+        await database.findMany("user", {
+          where: {},
+          select: [],
+          include: {
+            rateLimit: { table: "rateLimit", where: { key: parent("id") }, select: ["count"] },
+            session: { table: "session", where: { userId: parent("id"), id: "2" }, select: [] }
+          },
+          orderBy: [["id", "asc"]]
+        })
+      ).toEqual([
+        { rateLimit: { count: 2 }, session: null },
+        { rateLimit: null, session: {} }
+      ])
+
+      expect(await database.findMany("user", { where: {}, select: [], orderBy: [] })).toEqual([
+        {},
+        {}
+      ])
+    }))
+
+  test("matches long lists", () =>
+    use(async (database) => {
+      await database.transaction([createUser("7"), createUser(`"x"`), createUser("no")])
+      const ids = [...Array.from({ length: 150 }, (_, index) => String(index)), `"x"`]
+      expect(await database.count("user", { where: { id: { in: ids } } })).toBe(2)
+      expect(await database.delete("user", { where: { id: { in: ids } } })).toBe(2)
+      expect(await getIds(database, "user")).toEqual(["no"])
     }))
 
   test("checks other records", () =>
@@ -393,6 +426,13 @@ describe.each(cases)("$name", ({ open }) => {
       await expect(
         database.update("user", { where: { id: "b" }, set: { username: "ada" } })
       ).rejects.toThrow(DatabaseConstraintError)
+
+      // It changes neither of them.
+      await expect(
+        database.update("user", { where: {}, set: { username: "grace" } })
+      ).rejects.toThrow(DatabaseConstraintError)
+
+      expect(await database.count("user", { where: { username: "grace" } })).toBe(0)
 
       // Any number can have none.
       expect(await database.update("user", { where: { id: "a" }, set: { username: null } })).toBe(1)

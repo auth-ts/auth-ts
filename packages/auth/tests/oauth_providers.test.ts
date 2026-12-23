@@ -1,13 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { createJiti } from "jiti"
 import { beforeEach, describe, expect, expectTypeOf, test, vi } from "vitest"
-import {
-  type Auth,
-  type AuthDatabase,
-  createAuth,
-  type OAuthProvider,
-  type OAuthUser
-} from "../src/index"
+import { type Auth, createAuth, type OAuthProvider, type OAuthUser } from "../src/index"
 import {
   allMethodsWithOAuth,
   openCallback,
@@ -15,6 +9,7 @@ import {
   createTestApp,
   type TestApp
 } from "./helpers/app"
+import { DocumentDatabase } from "./helpers/document_database"
 
 // Runs the Google and GitHub settings from the README and the examples.
 
@@ -196,7 +191,7 @@ test("the examples run without credentials", async () => {
 })
 
 const options = {
-  database: {} as AuthDatabase,
+  database: new DocumentDatabase(),
   emailAddress: {
     async sendSignupEmailAddressVerificationCodeEmail() {},
     async sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail() {},
