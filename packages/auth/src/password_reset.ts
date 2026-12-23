@@ -42,6 +42,11 @@ export interface PasswordResetSession {
   createdAt: Date
 }
 
+// Only looked up for the action that saves the new password. Null if the user is gone.
+interface PasswordResetUser {
+  user?: { twoFactorEnabled?: number } | null
+}
+
 function compareSecretAgainstHash(
   passwordResetSession: PasswordResetSession,
   secret: Uint8Array
@@ -177,8 +182,9 @@ export async function createPasswordResetFromUserPhoneNumber(
 
 export async function getPasswordReset(
   server: Server,
-  passwordResetSessionId: string
-): Promise<PasswordResetSession> {
+  passwordResetSessionId: string,
+  withUser = false
+): Promise<PasswordResetSession & PasswordResetUser> {
   const record = await server.database.findOne("verification", {
     where: {
       id: passwordResetSessionId,
@@ -199,7 +205,14 @@ export async function getPasswordReset(
         table: "verification",
         where: createTwoFactorVerifiedCondition(passwordResetSessionId),
         select: ["id"]
-      }
+      },
+      ...(withUser && {
+        user: {
+          table: "user",
+          where: { id: parent("userId") },
+          select: server.twoFactor ? ["twoFactorEnabled"] : []
+        }
+      })
     }
   })
 
@@ -214,7 +227,7 @@ export async function getPasswordReset(
 
   const sentByEmail = getPasswordResetMethod(action) === "email_code"
 
-  const passwordResetSession: PasswordResetSession = {
+  return {
     id: passwordResetSessionId,
     userId: record.userId!,
     secretHash: record.secretHash!,
@@ -225,10 +238,9 @@ export async function getPasswordReset(
     startedWithUsername,
     identityVerified: Boolean(record.identityVerified),
     twoFactorVerified: server.twoFactor && record.twoFactor !== null,
-    createdAt: fromUnixSeconds(record.createdAt)
+    createdAt: fromUnixSeconds(record.createdAt),
+    ...(withUser && { user: record.user })
   }
-
-  return passwordResetSession
 }
 
 export async function getPasswordResetUserEmailAddress(
@@ -285,8 +297,9 @@ export class InvalidPasswordResetTokenError extends Error {
 
 export async function validatePasswordResetToken(
   server: Server,
-  passwordResetSessionToken: string
-): Promise<PasswordResetSession> {
+  passwordResetSessionToken: string,
+  withUser = false
+): Promise<PasswordResetSession & PasswordResetUser> {
   let passwordResetSessionId: string
   let passwordResetSessionSecret: Uint8Array
 
@@ -297,10 +310,10 @@ export async function validatePasswordResetToken(
     throw new InvalidPasswordResetTokenError()
   }
 
-  let passwordResetSession: PasswordResetSession
+  let passwordResetSession
 
   try {
-    passwordResetSession = await getPasswordReset(server, passwordResetSessionId)
+    passwordResetSession = await getPasswordReset(server, passwordResetSessionId, withUser)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       throw new InvalidPasswordResetTokenError()

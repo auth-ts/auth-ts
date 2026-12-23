@@ -1,6 +1,6 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-import { type Check, DatabaseConstraintError } from "./database_adapter"
+import { type Check, DatabaseConstraintError, parent } from "./database_adapter"
 import { generateEmailAddressVerificationCode } from "./email_address_verification"
 import { hashEmailCode } from "./email_code"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
@@ -34,6 +34,11 @@ export interface EmailAddressUpdateSession {
   newEmailAddressVerificationCodeHash: Uint8Array | null
   newEmailAddressVerificationCodeSalt: Uint8Array | null
   createdAt: Date
+}
+
+// Only looked up for the action that finishes the change.
+interface EmailAddressAvailability {
+  newEmailAddressAvailable?: boolean
 }
 
 function compareSecretAgainstHash(
@@ -99,8 +104,9 @@ export async function createEmailAddressUpdateSession(
 
 export async function getEmailAddressUpdateSession(
   server: Server,
-  emailAddressUpdateSessionId: string
-): Promise<EmailAddressUpdateSession> {
+  emailAddressUpdateSessionId: string,
+  withAvailability = false
+): Promise<EmailAddressUpdateSession & EmailAddressAvailability> {
   const record = await server.database.findOne("verification", {
     where: {
       id: emailAddressUpdateSessionId,
@@ -115,14 +121,23 @@ export async function getEmailAddressUpdateSession(
       "codeHash",
       "codeSalt",
       "createdAt"
-    ]
+    ],
+    include: withAvailability
+      ? {
+          newEmailAddressUser: {
+            table: "user",
+            where: { emailAddress: parent("identifier") },
+            select: []
+          }
+        }
+      : undefined
   })
 
   if (record === null) {
     throw new ItemNotFoundError()
   }
 
-  const emailAddressUpdateSession: EmailAddressUpdateSession = {
+  return {
     id: emailAddressUpdateSessionId,
     authSessionId: record.sessionId!,
     secretHash: record.secretHash!,
@@ -130,10 +145,9 @@ export async function getEmailAddressUpdateSession(
     newEmailAddress: record.identifier,
     newEmailAddressVerificationCodeHash: record.codeHash,
     newEmailAddressVerificationCodeSalt: record.codeSalt,
-    createdAt: fromUnixSeconds(record.createdAt)
+    createdAt: fromUnixSeconds(record.createdAt),
+    ...(withAvailability && { newEmailAddressAvailable: record.newEmailAddressUser === null })
   }
-
-  return emailAddressUpdateSession
 }
 
 export class InvalidEmailAddressUpdateSessionTokenError extends Error {
@@ -144,8 +158,9 @@ export class InvalidEmailAddressUpdateSessionTokenError extends Error {
 
 export async function validateEmailAddressUpdateSessionToken(
   server: Server,
-  emailAddressUpdateSessionToken: string
-): Promise<EmailAddressUpdateSession> {
+  emailAddressUpdateSessionToken: string,
+  withAvailability = false
+): Promise<EmailAddressUpdateSession & EmailAddressAvailability> {
   let emailAddressUpdateSessionId: string
   let emailAddressUpdateSessionSecret: Uint8Array
 
@@ -156,12 +171,13 @@ export async function validateEmailAddressUpdateSessionToken(
     throw new InvalidEmailAddressUpdateSessionTokenError()
   }
 
-  let emailAddressUpdateSession: EmailAddressUpdateSession
+  let emailAddressUpdateSession
 
   try {
     emailAddressUpdateSession = await getEmailAddressUpdateSession(
       server,
-      emailAddressUpdateSessionId
+      emailAddressUpdateSessionId,
+      withAvailability
     )
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
