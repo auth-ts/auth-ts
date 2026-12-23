@@ -45,4 +45,6 @@ With the built-in limits, a text refused by the number's own limits doesn't coun
 
 IPv6 addresses are counted by network, so the key ends in something like `2001:db8:1:2::/64`. Otherwise one person could switch between the addresses on their network and never reach the limit.
 
+When a client IP address is available from `clientIPAddressHeader`, the auth endpoint also applies a separate per-IP request limit of 100 requests, refilling 1 per second. It is always counted in memory per running instance, even with `"database"` or your own function.
+
 To turn off every limit, such as in automated tests, set `rateLimit: false`. Don't do this on a live site: the limits stop people from guessing passwords and codes.

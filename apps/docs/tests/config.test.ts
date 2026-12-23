@@ -368,3 +368,15 @@ test("account switching is off unless it is turned on", () => {
   const only = configure({ ...initial, accountSwitching: true }).files["src/lib/auth.ts"]
   expect(only).toContain("session: {\n    accountSwitching: true\n  }")
 })
+
+test("Cloudflare proxy headers are only added for Cloudflare D1", () => {
+  const d1 = configure({ ...initial, database: "Cloudflare D1" }).files["src/lib/auth.ts"]
+  expect(d1).toContain('clientIPAddressHeader: "CF-Connecting-IP"')
+  expect(d1).toContain('clientIPCountryHeader: "CF-IPCountry"')
+
+  for (const database of ["SQLite", "Postgres", "Custom adapter"] as const) {
+    const source = configure({ ...initial, database }).files["src/lib/auth.ts"]
+    expect(source, database).not.toContain("clientIPAddressHeader")
+    expect(source, database).not.toContain("clientIPCountryHeader")
+  }
+})
