@@ -342,6 +342,18 @@ test.each<{ name: string; file: string; prepare: () => Promise<void>; parameters
     }
   },
   {
+    name: "in a hidden folder of a config that gets the rest from another file",
+    file: ".database/history/",
+    async prepare() {
+      await copyHistory(".database/history")
+
+      await write(
+        "production.ts",
+        'import common from "./common"\nexport default { ...common, out: "./.database/history" }'
+      )
+    }
+  },
+  {
     name: "of Drizzle 0.45",
     file: "drizzle/meta/0001_snapshot.json",
     prepare: () => writeStableHistory("drizzle", "sqlite")
@@ -502,10 +514,12 @@ test.each(["sqlite", "postgresql"] as const)(
       "DROP TABLE"
     )
 
-    // Not merged yet, so the tables of the first one are still there too.
+    // Not merged yet, so the tables of the first one are still there too. A migration on SQLite says
+    // what there is and not what it changed, so one branch still has the passkeys.
     await rename(join(directory, notes!), join(migrations, notes!))
     await write("app-schema.ts", notesSchema(dialect, "notes", "posts"))
-    expect(await generateAgain()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+    expect((await generateAgain()).code).toBe(dialect === "sqlite" ? 1 : 0)
+    expect((await run("--allow-removal")).code).toBe(0)
 
     const merge = await runDrizzleKit(directory, dialect, "merge", "./*-schema.ts")
     expect(merge).toContain("posts")
@@ -524,6 +538,42 @@ test.each(["sqlite", "postgresql"] as const)(
     const { code, output } = await generateAgain()
     expect(code).toBe(1)
     expect(output).toContain("Your config no longer needs password_hash, password_salt,")
+  }
+)
+
+test.each(["sqlite", "postgresql"] as const)(
+  "finds passkeys that came back when branches were merged on %s",
+  async (dialect) => {
+    const migrations = join(directory, "migrations")
+    await copyHistory("migrations", dialect)
+
+    await write("auth.ts", withPasskeys("{}", dialect))
+    expect((await run()).code).toBe(0)
+    await write("app-schema.ts", notesSchema(dialect, "notes"))
+    await runDrizzleKit(directory, dialect, "notes", "./*-schema.ts")
+    const [, notes] = (await readdir(migrations)).sort()
+    await rename(join(migrations, notes!), join(directory, notes!))
+
+    await rm(join(directory, "app-schema.ts"))
+    await write("auth.ts", withoutPasskeys(dialect))
+    expect((await run("--allow-removal")).code).toBe(0)
+    await runDrizzleKit(directory, dialect, "removal", "./*-schema.ts")
+
+    await rename(join(directory, notes!), join(migrations, notes!))
+    await write("app-schema.ts", notesSchema(dialect, "notes"))
+    await write("auth.ts", withPasskeys("{}", dialect))
+    expect((await run()).code).toBe(0)
+
+    expect(await runDrizzleKit(directory, dialect, "merge", "./*-schema.ts")).toMatch(
+      /CREATE TABLE .passkey./
+    )
+
+    await rm(join(directory, "auth-schema.ts"))
+    await write("auth.ts", withoutPasskeys(dialect))
+    const { code, output } = await run()
+    expect(code).toBe(1)
+    expect(output).toMatch(/migrations\/\d+_merge\/snapshot\.json/)
+    expect(output).toContain("Your config no longer needs passkey,")
   }
 )
 
@@ -583,7 +633,16 @@ export const verification = sqliteTable("verification", { id: text("id").primary
   await write("fixtures/snapshot.json", "not JSON")
   await write("other/snapshot.json", "null")
   await write("stats/snapshot.json", '{ "tables": ["stats"] }')
+  await write("report/snapshot.json", '{ "id": "a", "dialect": "mysql", "tables": ["stats"] }')
+  await write("report/a/snapshot.json", '{ "id": "a", "dialect": "sqlite", "tables": ["stats"] }')
   await symlink("loop", join(directory, "loop"))
+  await symlink("loop.ts", join(directory, "loop.ts"))
+  await mkdir(join(directory, ".archive"))
+  await copyHistory(".archive/project/migrations")
+  await symlink(".archive", join(directory, "photos"), "dir")
+  await write("report.ts", '// Not for Drizzle.\nexport const report = { out: ".archive" }')
+  await write("private.ts", "")
+  await chmod(join(directory, "private.ts"), 0)
   await symlink("missing.ts", join(directory, ".#app.ts"))
   await symlink(".", join(directory, "itself"), "dir")
   await write("data/postgres/file", "")
@@ -626,7 +685,7 @@ test("a first install next to another app's migrations works in its own folder",
   await copyHistory("one/migrations")
   const fromRoot = await run()
   expect(fromRoot.code).toBe(1)
-  expect(fromRoot.output).toContain("run this in the folder of yours")
+  expect(fromRoot.output).toContain("run this in your app's folder")
 
   expect(await runCLI(join(directory, "two"), "generate")).toEqual({
     code: 0,
