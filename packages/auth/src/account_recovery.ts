@@ -75,7 +75,8 @@ export async function createAccountRecoverySession(
       },
       when: [
         { exists: "recoveryCode", where: { userId, codeHash: hashRecoveryCode(recoveryCode) } }
-      ]
+      ],
+      result: "count"
     },
     createRecoveryCodeDeletionStep(userId, recoveryCode)
   ])
@@ -274,7 +275,8 @@ export async function completeAccountRecovery(
           name: passkeyName,
           createdAt: toUnixSeconds(now)
         },
-        when: [{ exists: "user", where: { id: userId, passkeyOnly: 1 } }]
+        when: [{ exists: "user", where: { id: userId, passkeyOnly: 1 } }],
+        result: "count"
       },
       {
         delete: "verification",

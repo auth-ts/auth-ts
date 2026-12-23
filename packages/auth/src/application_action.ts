@@ -2,7 +2,7 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import { InvalidAuthSessionTokenError, validateRequestAuthSessionToken } from "./auth_session"
 import { sendSessionTokenCookies, serializeCookie } from "./cookies"
 import { constantTimeCompare } from "./crypto"
-import { parent, type WriteStep } from "./database_adapter"
+import { parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
   createIdentityVerificationSession,
@@ -106,7 +106,7 @@ export async function createApplicationActionSession(
       now
     )
 
-  const steps: [WriteStep, ...WriteStep[]] = [
+  await insertUserVerification(server, authSessionId, [
     // Changes nothing, but another start or a sign-out has to wait until this one is finished.
     { update: "session", where: { id: authSessionId }, set: {} },
     // The cookies only hold one operation, so the newest one ends the others.
@@ -129,9 +129,7 @@ export async function createApplicationActionSession(
     ...(server.identityVerification
       ? [createIdentityVerificationSessionInsertStep(server, identityVerificationSession)]
       : [])
-  ]
-
-  await insertUserVerification(server, authSessionId, steps)
+  ])
 
   return {
     applicationActionSession,

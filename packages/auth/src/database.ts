@@ -82,15 +82,15 @@ export class AuthDatabase implements DatabaseAdapter {
   }
 
   public async insert<K extends TableName>(table: K, input: InsertInput<K>): Promise<number> {
-    return (await this.run({ insert: table, ...input } as Step)) as number
+    return (await this.run({ insert: table, ...input, result: "count" } as Step)) as number
   }
 
   public async update<K extends TableName>(table: K, input: UpdateInput<K>): Promise<number> {
-    return (await this.run({ update: table, ...input } as Step)) as number
+    return (await this.run({ update: table, ...input, result: "count" } as Step)) as number
   }
 
   public async delete<K extends TableName>(table: K, input: DeleteInput<K>): Promise<number> {
-    return (await this.run({ delete: table, ...input } as Step)) as number
+    return (await this.run({ delete: table, ...input, result: "count" } as Step)) as number
   }
 
   public async transaction<const S extends readonly Step[]>(steps: S): Promise<StepResults<S>> {

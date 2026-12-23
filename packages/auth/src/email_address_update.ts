@@ -403,9 +403,10 @@ export async function completeEmailAddressRemoval(
       update: "user",
       where: { id: userId },
       when,
-      set: { emailAddress: null, updatedAt: { max: toUnixSeconds(new Date()) } }
+      set: { emailAddress: null, updatedAt: { max: toUnixSeconds(new Date()) } },
+      result: "count"
     },
-    createVerificationDeletionStep(removable)
+    { ...createVerificationDeletionStep(removable), result: "count" }
   ])
 
   if (user === null || user.emailAddress === null || verificationCount < 1) {

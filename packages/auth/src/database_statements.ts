@@ -70,6 +70,9 @@ function noParent(field: string): string {
 
 // Statements only have positional parameters, so everything is added in the order it is written.
 export function compileStep(step: Step, dialect: Dialect): CompiledStep {
+  const isCounted = "result" in step && step.result === "count"
+  // SQLite reads a row again to return something for it.
+  const returning = isCounted ? " RETURNING 1" : ""
   const params: unknown[] = []
 
   function addParam(value: unknown): string {
@@ -306,7 +309,7 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
         : `SELECT ${list}${source === null ? "" : ` FROM ${source}`} WHERE ${conditions.join(" AND ")}`
 
     const conflict = onConflict === undefined ? "" : ` ${compileConflict(table, onConflict)}`
-    return `INSERT INTO ${name} (${names.join(", ")}) ${rows}${conflict} RETURNING 1`
+    return `INSERT INTO ${name} (${names.join(", ")}) ${rows}${conflict}${returning}`
   }
 
   function compileConflict(
@@ -388,7 +391,7 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
         ? ""
         : ` AND EXISTS ${compileSourceQuery(from, "1")}`
 
-    return `UPDATE ${name} SET ${assignments.join(", ")} WHERE ${conditions}${source} RETURNING 1`
+    return `UPDATE ${name} SET ${assignments.join(", ")} WHERE ${conditions}${source}${returning}`
   }
 
   function compileDelete(step: Extract<Step, { delete: TableName }>): string {
@@ -396,7 +399,6 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
     const name = getTableName(table)
     const getParent = (field: string) => `${name}.${getColumnName(table, field)}`
     const conditions = compileConditions(table, where, when, getParent)
-    const returning = cleanup === true ? "" : " RETURNING 1"
 
     if (cascade === true) {
       // SQLite keeps the order of a CROSS JOIN, so it always looks up the related rows with the index.
@@ -408,10 +410,10 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
       return `DELETE FROM ${name} WHERE ${key} IN (SELECT ${name}.${key} FROM ${name} WHERE ${conditions} FOR UPDATE SKIP LOCKED)`
     }
 
-    return `DELETE FROM ${name} WHERE ${conditions}${returning}`
+    return `DELETE FROM ${name} WHERE ${conditions}${cleanup === true ? "" : returning}`
   }
 
-  const countRows = (rows: unknown[][]) => rows.length
+  const readCount = (rows: unknown[][]) => (isCounted ? rows.length : undefined)
 
   if ("findOne" in step) {
     return compileFind(step.findOne, step)
@@ -432,16 +434,16 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
   }
 
   if ("insert" in step) {
-    return { statement: compileInsert(step), params, readResult: countRows }
+    return { statement: compileInsert(step), params, readResult: readCount }
   }
 
   if ("update" in step) {
     const { update: table, where, when, set, from } = step
     const statement = compileUpdate(table, where, when, set, from)
-    return { statement, params, readResult: countRows }
+    return { statement, params, readResult: readCount }
   }
 
-  return { statement: compileDelete(step), params, readResult: countRows }
+  return { statement: compileDelete(step), params, readResult: readCount }
 }
 
 function isOperator(value: unknown): value is Record<string, unknown> {

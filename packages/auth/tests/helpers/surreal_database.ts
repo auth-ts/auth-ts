@@ -12,7 +12,13 @@ import {
 import { toCamelCase } from "../../src/database_names"
 import { tables } from "../../src/schema"
 import { createDocumentTestDatabase, type TestDatabase } from "./databases"
-import { defaultValues, isObject, isParentField, uniqueFields } from "./document_database"
+import {
+  defaultValues,
+  hasResult,
+  isObject,
+  isParentField,
+  uniqueFields
+} from "./document_database"
 
 type Where = Record<string, unknown> & { or?: readonly Where[] }
 type Row = Record<string, unknown>
@@ -281,7 +287,7 @@ LET $result${index} = IF ${source} = NONE { 0 } ELSE { array::len((UPDATE ${tabl
 
 function readResult(step: Step, result: any): unknown {
   if (!("findOne" in step || "findMany" in step)) {
-    return result ?? null
+    return hasResult(step) ? result : undefined
   }
 
   const readFields = (table: TableName, row: Row, fields: readonly string[]) =>
@@ -323,13 +329,13 @@ export class SurrealDatabase implements DatabaseAdapter {
     this.run({ count: table, ...input } as Step)
 
   public insert: DatabaseAdapter["insert"] = (table, input) =>
-    this.run({ insert: table, ...input } as Step)
+    this.run({ insert: table, ...input, result: "count" } as Step)
 
   public update: DatabaseAdapter["update"] = (table, input) =>
-    this.run({ update: table, ...input } as Step)
+    this.run({ update: table, ...input, result: "count" } as Step)
 
   public delete: DatabaseAdapter["delete"] = (table, input) =>
-    this.run({ delete: table, ...input } as Step)
+    this.run({ delete: table, ...input, result: "count" } as Step)
 
   public transaction: DatabaseAdapter["transaction"] = async (steps) => {
     const params: Record<string, unknown> = {}

@@ -1,4 +1,4 @@
-import type { Check, WriteStep } from "./database_adapter"
+import type { Check, UpdateStep } from "./database_adapter"
 import { getOAuthProvider } from "./oauth"
 import type { Server } from "./server"
 
@@ -107,7 +107,7 @@ export async function checkOtherSigninMethod(
 }
 
 // Changes nothing, but another change that depends on it has to wait until this one is finished.
-export function createSigninMethodLockStep(userId: string): WriteStep {
+export function createSigninMethodLockStep(userId: string): UpdateStep<"user"> {
   return { update: "user", where: { id: userId }, set: {} }
 }
 
@@ -117,6 +117,6 @@ export function createNotPasskeyOnlyCondition(server: Server): { passkeyOnly?: 0
 }
 
 // Sign-in has to wait for a change to passkey-only sign-in.
-export function createPasskeyOnlyLockSteps(server: Server, userId: string): WriteStep[] {
+export function createPasskeyOnlyLockSteps(server: Server, userId: string): UpdateStep<"user">[] {
   return server.passkeyOnlyTables ? [createSigninMethodLockStep(userId)] : []
 }

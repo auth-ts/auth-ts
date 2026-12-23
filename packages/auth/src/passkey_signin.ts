@@ -99,7 +99,8 @@ export async function completePasskeySignin(
         ...createAuthSessionInsertInput(server, authSession, [
           { exists: "verification", where: attempt },
           { exists: "passkey", where: { id: passkeyId, userId } }
-        ])
+        ]),
+        result: "count"
       },
       { delete: "verification", where: attempt }
     ])

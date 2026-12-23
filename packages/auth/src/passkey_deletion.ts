@@ -214,7 +214,8 @@ export async function completePasskeyDeletion(
     {
       delete: "passkey",
       where: { id: passkeyId, userId },
-      when: [sessionExists, otherSigninMethod]
+      when: [sessionExists, otherSigninMethod],
+      result: "count"
     },
     createVerificationDeletionStep(session)
   ])

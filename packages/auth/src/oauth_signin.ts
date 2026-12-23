@@ -325,10 +325,10 @@ async function createOAuthSigninAuthSession(
 
   const session = { id: oauthSigninSessionId, action: "oauth_signin" }
 
-  let results: number[]
+  let count: number | undefined
 
   try {
-    results = await server.database.transaction([
+    const results = await server.database.transaction([
       createSigninMethodLockStep(userId),
       // Without the session, the steps below change nothing.
       ...(server.passkeyOnlyTables
@@ -345,10 +345,13 @@ async function createOAuthSigninAuthSession(
         insert: "session",
         ...createAuthSessionInsertInput(server, authSession, [
           createOAuthSigninSessionCheck(oauthSigninSessionId)
-        ])
+        ]),
+        result: "count"
       },
       { delete: "verification", where: session }
     ])
+
+    count = results.at(-2)
   } catch (error) {
     if (error instanceof DatabaseConstraintError) {
       throw new ItemConflictError()
@@ -356,8 +359,6 @@ async function createOAuthSigninAuthSession(
 
     throw new Error(`failed to complete oauth signin: ${String(error)}`)
   }
-
-  const count = results.at(-2)
 
   if (count === undefined || count < 1) {
     throw new ItemNotFoundError()

@@ -231,7 +231,8 @@ export async function setPhoneNumberUpdateSessionNewPhoneNumber(
     {
       update: "verification",
       where: { id: phoneNumberUpdateSessionId, action: "phone_number_update", identifier: null },
-      set: { identifier: newPhoneNumber }
+      set: { identifier: newPhoneNumber },
+      result: "count"
     },
     // Another request may have set a different number first.
     createPhoneNumberVerificationCodeInsertStep(
@@ -423,9 +424,10 @@ export async function completePhoneNumberRemoval(
       update: "user",
       where: { id: userId },
       when,
-      set: { phoneNumber: null, updatedAt: { max: toUnixSeconds(new Date()) } }
+      set: { phoneNumber: null, updatedAt: { max: toUnixSeconds(new Date()) } },
+      result: "count"
     },
-    createVerificationDeletionStep(removable)
+    { ...createVerificationDeletionStep(removable), result: "count" }
   ])
 
   if (user === null || user.phoneNumber === null || verificationCount < 1) {

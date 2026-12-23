@@ -227,7 +227,8 @@ export async function completeOAuthAccountDisconnection(
     {
       delete: "oauthAccount",
       where: { id: oauthAccountId, userId },
-      when: [sessionExists, otherSigninMethod]
+      when: [sessionExists, otherSigninMethod],
+      result: "count"
     },
     createVerificationDeletionStep(session)
   ])

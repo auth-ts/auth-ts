@@ -366,7 +366,7 @@ export async function setPasswordResetSessionAsUserIdentityVerified(
         { missing: "twoFactor", where: { userId, method: { not: verificationMethod } } }
       ]
     ),
-    { update: "verification", where, set },
+    { update: "verification", where, set, result: "count" },
     {
       count: "verification",
       where: { targetId: passwordResetSessionId, action: "password_reset_two_factor" }
@@ -440,7 +440,8 @@ export async function completePasswordReset(
           passwordHash: newUserPasswordHash,
           passwordSalt: newUserPasswordSalt,
           updatedAt: { max: toUnixSeconds(now) }
-        }
+        },
+        result: "count"
       },
       {
         findOne: "user",

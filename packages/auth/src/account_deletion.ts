@@ -205,7 +205,7 @@ export async function completeAccountDeletion(
   // Some databases don't enforce foreign keys, so the user's records are deleted here too. The
   // checks read this verification, so that table is last.
   const [count] = await server.database.transaction([
-    { delete: "user", where: { id: userId }, when },
+    { delete: "user", where: { id: userId }, when, result: "count" },
     ...(server.twoFactor ? [{ delete: "twoFactor", where: { userId }, when } as const] : []),
     ...(passkey ? [{ delete: "passkey", where: { userId }, when } as const] : []),
     ...(server.recoveryCodeTables

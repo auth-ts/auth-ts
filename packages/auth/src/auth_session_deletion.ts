@@ -252,8 +252,8 @@ export async function completeAuthSessionDeletion(
       },
       when
     },
-    { delete: "session", where: { id: ended, userId }, when },
-    createVerificationDeletionStep(verified)
+    { delete: "session", where: { id: ended, userId }, when, result: "count" },
+    { ...createVerificationDeletionStep(verified), result: "count" }
   ])
 
   const [, , , authSessionCount, verificationCount] = results

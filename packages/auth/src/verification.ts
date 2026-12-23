@@ -2,8 +2,11 @@ import type { VerifyingAction } from "./action_definitions"
 import {
   type Check,
   DatabaseConstraintError,
+  type DeleteStep,
+  type InsertStep,
   parent,
   type relatedVerificationActions,
+  type UpdateStep,
   type Values,
   type Where,
   type WriteStep
@@ -142,7 +145,7 @@ export function createUserVerificationInsertStep({
   identifier,
   check,
   createdAt
-}: UserVerification): WriteStep {
+}: UserVerification): InsertStep<"verification"> {
   return {
     insert: "verification",
     from: { table: "session", where: { id: authSessionId } },
@@ -167,7 +170,7 @@ export function createUserVerificationInsertStep({
 }
 
 // Changes nothing. See createVerificationUserLockStep.
-export function createAuthSessionUserLockStep(authSessionId: string): WriteStep {
+export function createAuthSessionUserLockStep(authSessionId: string): UpdateStep<"user"> {
   return {
     update: "user",
     from: { table: "session", where: { id: authSessionId } },
@@ -194,7 +197,8 @@ export async function insertUserCodeVerification(
           table: "user",
           where: { id: userId, ...contact, ...createNotPasskeyOnlyCondition(server) }
         },
-        values: { ...values, userId }
+        values: { ...values, userId },
+        result: "count"
       }
     ])
   } catch (error) {
@@ -215,14 +219,14 @@ export async function insertUserCodeVerification(
 export async function insertUserVerification(
   server: Server,
   authSessionId: string,
-  [insertStep, ...steps]: [WriteStep, ...WriteStep[]]
+  [insertStep, ...steps]: [InsertStep<"verification"> | UpdateStep<"session">, ...WriteStep[]]
 ): Promise<void> {
   let count
 
   try {
     ;[, count] = await server.database.transaction([
       createAuthSessionUserLockStep(authSessionId),
-      insertStep,
+      { ...insertStep, result: "count" },
       ...steps
     ])
   } catch (error) {
@@ -242,7 +246,7 @@ export async function insertUserVerification(
 export function createVerificationDeletionStep(
   where: Where<"verification">,
   when: Check[] = []
-): WriteStep {
+): DeleteStep<"verification"> & { cascade: true } {
   return { delete: "verification", where, when, cascade: true }
 }
 
@@ -275,7 +279,7 @@ export function createCleanupSteps(allowRememberDevice: boolean, now: number): W
 // Runs first when several records of a user change or end. Ending unfinished changes does the same,
 // and on Postgres each could otherwise have rows that the other one waits for. Does nothing without
 // a user.
-export function createVerificationUserLockStep(id: string): WriteStep {
+export function createVerificationUserLockStep(id: string): UpdateStep<"user"> {
   return {
     update: "user",
     from: { table: "verification", where: { id } },
@@ -291,7 +295,7 @@ export async function deleteVerification(
 ): Promise<void> {
   const [, count] = await server.database.transaction([
     createVerificationUserLockStep(id),
-    createVerificationDeletionStep({ id, action: { in: actions } })
+    { ...createVerificationDeletionStep({ id, action: { in: actions } }), result: "count" }
   ])
 
   if (count < 1) {
@@ -318,7 +322,8 @@ export async function setUserIdentityVerified(
     {
       update: "verification",
       where: { id, action: { in: userActions[verifyingAction] } },
-      set: { identityVerified: 1 }
+      set: { identityVerified: 1 },
+      result: "count"
     },
     ...(server.identityVerification
       ? [createVerificationDeletionStep({ targetId: id, action: "identity_verification" })]
@@ -334,11 +339,11 @@ export async function setUserIdentityVerified(
 export async function insertRelatedVerification(
   server: Server,
   ownerId: string,
-  step: WriteStep
+  step: InsertStep<"verification">
 ): Promise<void> {
   const [, count] = await server.database.transaction([
     createVerificationUserLockStep(ownerId),
-    step
+    { ...step, result: "count" }
   ])
 
   if (count < 1) {
@@ -372,7 +377,7 @@ export function createCodeInsertStep(
   // before, and by now it can be another one.
   contact: Pick<Where<"user">, "emailAddress" | "phoneNumber">,
   ownerCondition: Where<"verification", never> = {}
-): WriteStep {
+): InsertStep<"verification"> {
   const code = { codeHash, codeSalt, createdAt: toUnixSeconds(new Date()) }
 
   return {
@@ -416,7 +421,7 @@ export function createPhoneNumberVerificationCodeInsertStep(
   createdAt: Date,
   ownerCondition: Where<"verification", never> = {},
   when: Check[] = []
-): WriteStep {
+): InsertStep<"verification"> {
   const code = { codeHash, codeSalt, createdAt: toUnixSeconds(createdAt) }
 
   return {
@@ -447,7 +452,7 @@ export function createPasswordResetTwoFactorInsertStep(
   passwordResetSessionId: string,
   condition: Where<"verification", never>,
   when: Check[]
-): WriteStep {
+): InsertStep<"verification"> {
   return {
     insert: "verification",
     from: {
