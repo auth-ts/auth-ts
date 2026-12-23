@@ -26,7 +26,7 @@ CREATE TABLE `passkeys` (
 CREATE TABLE `rateLimits` (
 	`key` text PRIMARY KEY NOT NULL,
 	`count` integer NOT NULL,
-	`lastRequest` integer NOT NULL
+	`resetAt` integer NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE `recoveryCodes` (

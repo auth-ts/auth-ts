@@ -173,7 +173,7 @@ export const rateLimits = sqliteTable(
   {
     key: text("key").notNull(),
     count: integer("count").notNull(),
-    lastRequest: integer("lastRequest").notNull()
+    resetAt: integer("resetAt").notNull()
   },
   (table) => [primaryKey({ columns: [table.key] })]
 )

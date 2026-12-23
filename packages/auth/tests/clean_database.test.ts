@@ -263,14 +263,47 @@ test("leaves out what another request is using on Postgres", async () => {
   await app.database.close()
 })
 
-test("deletes old rate limits from the database", async () => {
-  const app = await createTestApp()
-  await signUp(app, app.openBrowser())
-  await app.auth.cleanDatabase()
-  expect(await app.database.count("rate_limit")).toBeGreaterThan(0)
+test.each([
+  { name: "SQLite", createDatabase: createSQLiteDatabase },
+  { name: "Postgres", createDatabase: createDrizzlePostgresDatabase }
+])("deletes rate limits a day after they are over on $name", async ({ createDatabase }) => {
+  advanceTime(0)
+  const app = await createTestApp({ createDatabase })
+  const browser = app.openBrowser()
+  const newEmailAddress = { emailAddress: "new@example.com" }
+  const wrongPassword = { emailAddress, password: "wrong password" }
+
+  const countAfterCleanup = async () => {
+    await app.auth.cleanDatabase()
+    return await app.database.count("rate_limit")
+  }
+
+  await signUp(app, browser)
+  advanceTime(day + hour)
+  expect(await countAfterCleanup()).toBe(0)
+
+  for (let index = 0; index < 5; index++) {
+    await expectOk(browser.run("start_signup", newEmailAddress))
+    expect(await browser.run("sign_in", wrongPassword)).toBe("incorrect_password")
+  }
+
+  advanceTime(5 * minute)
+  expect(await countAfterCleanup()).toBe(2)
+
+  // Another server's clock can be behind.
+  advanceTime(-1)
+  expect(await browser.run("sign_in", wrongPassword)).toBe("rate_limited")
+  expect(await browser.run("start_signup", newEmailAddress)).toBe("rate_limited")
+
   advanceTime(day)
-  await app.auth.cleanDatabase()
-  expect(await app.database.count("rate_limit")).toBe(0)
+  expect(await countAfterCleanup()).toBe(2)
+  advanceTime(1)
+  expect(await countAfterCleanup()).toBe(1)
+  advanceTime(145 * minute - 1)
+  expect(await countAfterCleanup()).toBe(1)
+  advanceTime(1)
+  expect(await countAfterCleanup()).toBe(0)
+  await app.database.close()
 })
 
 test("clears rate limits in memory", async () => {
@@ -282,9 +315,17 @@ test("clears rate limits in memory", async () => {
     await browser.run("sign_in", { emailAddress, password: "wrong password" })
   }
 
+  const newEmailAddress = { emailAddress: "new@example.com" }
+
+  for (let index = 0; index < 5; index++) {
+    await expectOk(browser.run("start_signup", newEmailAddress))
+  }
+
   expect(await browser.run("sign_in", { emailAddress, password })).toBe("rate_limited")
+  expect(await browser.run("start_signup", newEmailAddress)).toBe("rate_limited")
   await app.auth.cleanDatabase()
   expect(await browser.run("sign_in", { emailAddress, password })).toBe("ok")
+  await expectOk(browser.run("start_signup", newEmailAddress))
 })
 
 test("cleans up after a method that is turned off", async () => {

@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "baee2946-0e9c-4fc1-8af0-823943614835",
+  "id": "c958d580-fe67-4887-93ac-88113bee7cba",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -228,7 +228,7 @@
     },
     {
       "table": "rateLimits",
-      "name": "lastRequest",
+      "name": "resetAt",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,

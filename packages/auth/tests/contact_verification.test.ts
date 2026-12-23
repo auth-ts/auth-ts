@@ -315,13 +315,19 @@ describe.each(cases)("$text", ({ createDatabase, names, flow, both }) => {
 
     advanceTime(minute / 2)
     await expectOk(browser.run(flow.send))
+
+    if (!flow.phone) {
+      await expectOk(browser.run(flow.send))
+      await expectOk(browser.run(flow.send))
+    }
+
     advanceTime(5 * minute)
     hash.mockClear()
     const { hash: lastHash } = await getRow(flow.codeAction)
     expect(await browser.run(flow.send)).toBe("rate_limited")
     expect(hash).not.toHaveBeenCalled()
     expect((await getRow(flow.codeAction)).hash).toEqual(lastHash)
-    expect(getMessages()).toHaveLength(3)
+    expect(getMessages()).toHaveLength(flow.phone ? 3 : 5)
     await expectOk(verify(app.lastCode(flow.type)))
   })
 
