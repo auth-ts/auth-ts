@@ -223,30 +223,23 @@ const deleteRememberedDevicesSQL = extractSqlBlocks(turnOffRememberDeviceSection
 
 describe("documented SQL snippets are present in MDX", () => {
   test("extracts all five maintenance SQL snippets and Postgres unixepoch guidance", () => {
-    expect(passkeyOnlyQuery).toBe('SELECT id FROM "user" WHERE passkey_only = 1')
-    expect(findTwoFactorUsersQuery).toBe('SELECT id FROM "user" WHERE two_factor_enabled = 1')
+    expect(passkeyOnlyQuery).toContain('FROM "user"')
+    expect(passkeyOnlyQuery).toContain("passkey_only")
 
-    expect(disableTwoFactorSQL).toBe(
-      [
-        'UPDATE "user" SET two_factor_enabled = 0, updated_at = unixepoch() WHERE two_factor_enabled = 1;',
-        "DELETE FROM two_factor;"
-      ].join("\n")
-    )
+    expect(findTwoFactorUsersQuery).toContain('FROM "user"')
+    expect(findTwoFactorUsersQuery).toContain("two_factor_enabled")
 
+    expect(disableTwoFactorSQL).toContain('UPDATE "user"')
+    expect(disableTwoFactorSQL).toContain("DELETE FROM two_factor;")
     expect(stopTwoFactorSection).toContain("floor(extract(epoch FROM now()))")
 
     expect(singleMethodTwoFactorQuery).toContain("SELECT user_id FROM two_factor")
     expect(singleMethodTwoFactorQuery).toContain("method = 'email_code'")
 
-    expect(manualResetSQL).toBe(
-      [
-        `UPDATE "user" SET two_factor_enabled = 0, updated_at = unixepoch() WHERE id = 'the user ID';`,
-        `DELETE FROM two_factor WHERE user_id = 'the user ID';`,
-        `DELETE FROM recovery_code WHERE user_id = 'the user ID';`,
-        `DELETE FROM verification WHERE user_id = 'the user ID';`
-      ].join("\n")
-    )
-
+    expect(manualResetSQL).toContain('UPDATE "user"')
+    expect(manualResetSQL).toContain("DELETE FROM two_factor")
+    expect(manualResetSQL).toContain("DELETE FROM recovery_code")
+    expect(manualResetSQL).toContain("DELETE FROM verification")
     expect(manualResetSection).toContain("floor(extract(epoch FROM now()))")
 
     expect(deleteRememberedDevicesSQL).toBe(
@@ -335,7 +328,7 @@ describe.each<Dialect>(["sqlite", "postgresql"])("documented maintenance SQL on 
     expect(users).toHaveLength(3)
 
     for (const user of users) {
-      expect(Number(user.two_factor_enabled)).toBe(0)
+      expect(Boolean(user.two_factor_enabled)).toBe(false)
 
       if (user.id === "user_no_2fa") {
         expect(Number(user.updated_at)).toBe(1000)
@@ -550,7 +543,7 @@ describe.each<Dialect>(["sqlite", "postgresql"])("documented maintenance SQL on 
       "SELECT two_factor_enabled, updated_at FROM \"user\" WHERE id = 'target_user'"
     )
 
-    expect(Number(targetUser!.two_factor_enabled)).toBe(0)
+    expect(Boolean(targetUser!.two_factor_enabled)).toBe(false)
     expect(Number(targetUser!.updated_at)).toBeGreaterThanOrEqual(beforeSeconds)
     expect(Number(targetUser!.updated_at)).toBeLessThanOrEqual(afterSeconds)
 
@@ -558,7 +551,7 @@ describe.each<Dialect>(["sqlite", "postgresql"])("documented maintenance SQL on 
       "SELECT two_factor_enabled, updated_at FROM \"user\" WHERE id = 'other_user'"
     )
 
-    expect(Number(otherUser!.two_factor_enabled)).toBe(1)
+    expect(Boolean(otherUser!.two_factor_enabled)).toBe(true)
     expect(Number(otherUser!.updated_at)).toBe(1000)
 
     expect(

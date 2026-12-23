@@ -5,16 +5,46 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 const examples = ["tanstack-start-d1", "tanstack-start-neon"] as const
 const examplesDirectory = resolve(import.meta.dirname, "../../../examples")
 
+function findExportTarget(entry: unknown): string | null {
+  if (typeof entry === "string") {
+    return entry
+  }
+
+  if (entry === null || typeof entry !== "object") {
+    return null
+  }
+
+  const record = entry as Record<string, unknown>
+
+  for (const condition of ["import", "default", "node"]) {
+    if (condition in record) {
+      const target = findExportTarget(record[condition])
+
+      if (target !== null) {
+        return target
+      }
+    }
+  }
+
+  return null
+}
+
 function resolveServerEntry(example: (typeof examples)[number]): string {
   const serverPath = resolve(examplesDirectory, example, "src/server.ts")
   const requireFromExample = createRequire(serverPath)
   const packageJsonPath = requireFromExample.resolve("@tanstack/react-start/package.json")
 
   const packageJson = requireFromExample(packageJsonPath) as {
-    exports: { "./server-entry": { import: { default: string } } }
+    exports?: Record<string, unknown>
   }
 
-  return resolve(dirname(packageJsonPath), packageJson.exports["./server-entry"].import.default)
+  const target = findExportTarget(packageJson.exports?.["./server-entry"])
+
+  if (target === null) {
+    throw new Error("Could not resolve @tanstack/react-start/server-entry export")
+  }
+
+  return resolve(dirname(packageJsonPath), target)
 }
 
 interface ServerModule {
