@@ -78,9 +78,16 @@ async function planPush(database: MigratedDatabase, change: Case) {
 
   return {
     ...plan,
-    deletions: plan.statementsToExecute.filter((statement) =>
-      /^\s*(DELETE|TRUNCATE|DROP TABLE|ALTER TABLE \S+ (DROP|RENAME))\b|__new_/i.test(statement)
-    )
+    // Everything that does more than add something. It makes the partial indexes again each time.
+    others: plan.statementsToExecute
+      .flatMap((statement) => statement.split(";"))
+      .map((statement) => statement.trim())
+      .filter(
+        (statement) =>
+          !/^(|CREATE TABLE .*|CREATE (UNIQUE )?INDEX .*|DROP INDEX \S+|ALTER TABLE \S+ ADD .*)$/s.test(
+            statement
+          )
+      )
   }
 }
 
@@ -101,11 +108,11 @@ describe.each(["SQLite", "Cloudflare D1"])("push with drizzle-kit 0.31 on %s", (
       const database = await open()
       const before = await seed(database, change)
 
-      const { deletions, hasDataLoss, warnings } = await planPush(database, change)
+      const { others, hasDataLoss, warnings } = await planPush(database, change)
 
       // A later version may have none. Then the warning in the docs can go too.
-      if (deletions.length > 0) {
-        expect(new Set(deletions)).toEqual(new Set(["delete from user;"]))
+      if (others.length > 0) {
+        expect(new Set(others)).toEqual(new Set(["delete from user"]))
         expect(hasDataLoss).toBe(true)
         expect(warnings.join("\n")).toMatch(/two_factor_enabled|passkey_only/)
 
@@ -132,7 +139,7 @@ describe.each(["SQLite", "Cloudflare D1"])("push with drizzle-kit 0.31 on %s", (
     async (change) => {
       const database = await open()
       await seed(database, change)
-      expect((await planPush(database, change)).deletions).toEqual([])
+      expect((await planPush(database, change)).others).toEqual([])
       await database.close()
     }
   )

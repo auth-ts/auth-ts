@@ -269,7 +269,7 @@ export async function fillTables(
 
   for (const table of tables.toSorted((a, b) => order(a) - order(b))) {
     const names = columns.filter((column) => column.table === table)
-    const flags = names.filter((column) => column.default === "false")
+    const flags = names.filter((column) => /^(true|false)$/.test(String(column.default)))
 
     for (const row of numbers) {
       const values = names.map((name, index) => {
@@ -409,7 +409,7 @@ export function testOptionMigrations(
 
         await database.run(first!)
         await database.run(createAppTables(names))
-        await fillTables(database, dialect, [1, 2])
+        await fillTables(database, dialect, [1, 2, 3, 4])
         const before = await readRows(database, dialect)
 
         expect([...before.keys()]).toEqual(
@@ -437,11 +437,11 @@ export function testOptionMigrations(
         )
 
         // The option is in use before it's turned off.
-        await fillTables(database, dialect, [3, 4])
+        await fillTables(database, dialect, [5, 6, 7, 8])
         const used = await readRows(database, dialect)
 
         for (const [table, rows] of used) {
-          expect(rows.length, table).toBeGreaterThanOrEqual(2)
+          expect(rows.length, table).toBeGreaterThanOrEqual(4)
         }
 
         if (turnOff !== "") {
