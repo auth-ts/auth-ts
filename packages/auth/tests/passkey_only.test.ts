@@ -290,7 +290,7 @@ test("a flow that finishes at the same moment is refused by the database", async
   )
 
   const sessions = await app.database.count("session")
-  await app.database.query("UPDATE user SET passkey_only = 1")
+  await app.database.query("UPDATE user SET passkey_only = TRUE")
 
   expect(await emailBrowser.run("verify_email_code_signin_email_code", { emailCode })).toBe(
     "conflict"
@@ -302,7 +302,7 @@ test("a flow that finishes at the same moment is refused by the database", async
 
   expect(await resetBrowser.run("set_password_reset_new_password", { newPassword })).not.toBe("ok")
   expect(await app.database.count("session")).toBe(sessions)
-  await app.database.query("UPDATE user SET passkey_only = 0")
+  await app.database.query("UPDATE user SET passkey_only = FALSE")
   await expectOk(app.openBrowser().run("sign_in", { emailAddress, password }))
 })
 
@@ -326,8 +326,8 @@ test.each([
     return app.openBrowser().run("sign_in", { emailAddress, password })
   }
 
-  expect(await signInAfter("UPDATE user SET passkey_only = 1")).toBe("passkey_required")
-  await app.database.query("UPDATE user SET passkey_only = 0")
+  expect(await signInAfter("UPDATE user SET passkey_only = TRUE")).toBe("passkey_required")
+  await app.database.query("UPDATE user SET passkey_only = FALSE")
   expect(await signInAfter(`DELETE FROM user WHERE id = '${userId}'`)).toBe("unexpected_error")
   expect(await app.database.count("session")).toBe(0)
   await app.database.close()
@@ -530,7 +530,7 @@ describe.each(
 
     expect(callback.headers.get("Location")).toContain("error=unexpected_error")
 
-    await app.database.query("UPDATE user SET passkey_only = 0")
+    await app.database.query("UPDATE user SET passkey_only = FALSE")
     await expectOk(visitor.run("sign_in", { emailAddress, password }))
     await app.database.close()
   })

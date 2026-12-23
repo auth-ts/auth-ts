@@ -29,7 +29,7 @@ export async function checkRemovedConfiguration(server: Server): Promise<void> {
     }
 
     const user = await database.findOne("user", {
-      where: { [field]: 1 },
+      where: { [field]: true },
       select: ["id"],
       optional: [field]
     })

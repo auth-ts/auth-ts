@@ -31,7 +31,7 @@ test.each([
   await expectOk(browser.run("set_username", { username: "Davey" }))
 
   await app.database.query(
-    `UPDATE user SET phone_number = '${phoneNumber}', name = 'Ada', picture = 'https://example.com/a.png', two_factor_enabled = 1, created_at = 100, updated_at = 200 WHERE id = '${userId}'`
+    `UPDATE user SET phone_number = '${phoneNumber}', name = 'Ada', picture = 'https://example.com/a.png', two_factor_enabled = TRUE, created_at = 100, updated_at = 200 WHERE id = '${userId}'`
   )
 
   const send = async () => {}

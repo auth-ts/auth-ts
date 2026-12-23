@@ -130,7 +130,7 @@ export async function getPasswordUpdateSession(
     id: passwordUpdateSessionId,
     authSessionId: record.sessionId!,
     secretHash: record.secretHash!,
-    identityVerified: Boolean(record.identityVerified),
+    identityVerified: record.identityVerified,
     initialPassword: record.action === "initial_password_update",
     createdAt: fromUnixSeconds(record.createdAt)
   }
@@ -214,7 +214,7 @@ export async function completePasswordUpdateSession(
   const newUserPasswordSalt = generateHashingSalt()
   const newUserPasswordHash = await hashUserPassword(server, newUserPassword, newUserPasswordSalt)
 
-  const session = { id: passwordUpdateSessionId, userId, identityVerified: 1 }
+  const session = { id: passwordUpdateSessionId, userId, identityVerified: true }
 
   const when: Check[] = [
     { exists: "user", where: { id: userId, ...createNotPasskeyOnlyCondition(server) } },
@@ -284,7 +284,7 @@ export async function completePasswordRemoval(
     id: passwordUpdateSessionId,
     action: "password_update",
     userId,
-    identityVerified: 1
+    identityVerified: true
   }
 
   const when: Check[] = [
@@ -304,7 +304,7 @@ export async function completePasswordRemoval(
       set: {
         passwordHash: null,
         passwordSalt: null,
-        ...(server.twoFactor && { twoFactorEnabled: 0 }),
+        ...(server.twoFactor && { twoFactorEnabled: false }),
         updatedAt: { max: toUnixSeconds(new Date()) }
       },
       result: "count"

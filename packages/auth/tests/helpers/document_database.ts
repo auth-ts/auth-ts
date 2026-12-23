@@ -27,8 +27,8 @@ export const uniqueFields: [TableName, string[]][] = [
 
 // What a record has when nothing else was set.
 export const defaultValues: Partial<Record<TableName, Document>> = {
-  user: { twoFactorEnabled: 0, passkeyOnly: 0 },
-  verification: { identityVerified: 0 }
+  user: { twoFactorEnabled: false, passkeyOnly: false },
+  verification: { identityVerified: false }
 }
 
 function checkDefined(value: unknown): void {

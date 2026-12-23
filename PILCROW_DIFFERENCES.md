@@ -422,6 +422,7 @@ Ours:
 - **You create the tables.** `npx @auth-ts/auth generate` writes them for the methods you use. His apps create them on startup, and delete everything when the tables change.
 - **Columns keep his names where we have the same one.** The exceptions are below. The ones we added are in his style. `plural` and `camelCase` change them all.
 - **`identity_verified` is the name everywhere.** His basic app calls it `user_identity_verified` and his passwordless app `identity_verified`.
+- **Flags are `BOOLEAN` on Postgres.** On SQLite they are `0` or `1`, as in his apps. He reads them with `ColumnBool`. Here the adapter turns them into `true` and `false`, so no function sees the numbers.
 - **`session` is the table of signed-in sessions.** His current apps call it `auth_session`. Lucia v3 and its examples call it `session`. The functions, cookies and error codes still say `auth_session`, as his do.
 
 | Added                                                          | Why                                                                                                                                                                                                |

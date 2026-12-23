@@ -141,7 +141,7 @@ export async function getEmailAddressUpdateSession(
     id: emailAddressUpdateSessionId,
     authSessionId: record.sessionId!,
     secretHash: record.secretHash!,
-    identityVerified: Boolean(record.identityVerified),
+    identityVerified: record.identityVerified,
     newEmailAddress: record.identifier,
     newEmailAddressVerificationCodeHash: record.codeHash,
     newEmailAddressVerificationCodeSalt: record.codeSalt,
@@ -307,7 +307,7 @@ export async function completeEmailAddressUpdate(
     action: "email_address_update",
     userId,
     identifier: newEmailAddress,
-    identityVerified: 1,
+    identityVerified: true,
     codeHash: newEmailAddressVerificationCodeHash
   }
 
@@ -389,7 +389,7 @@ export async function completeEmailAddressRemoval(
     action: "email_address_update",
     userId,
     identifier: null,
-    identityVerified: 1
+    identityVerified: true
   }
 
   const when: Check[] = [

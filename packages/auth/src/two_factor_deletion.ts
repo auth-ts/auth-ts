@@ -114,7 +114,7 @@ export async function getTwoFactorDeletionSession(
     id: twoFactorDeletionSessionId,
     authSessionId: record.sessionId!,
     secretHash: record.secretHash!,
-    identityVerified: Boolean(record.identityVerified),
+    identityVerified: record.identityVerified,
     twoFactorMethod: record.identifier as TwoFactorMethod,
     lastTwoFactorMethod: record.otherTwoFactor === null,
     createdAt: fromUnixSeconds(record.createdAt)
@@ -211,7 +211,7 @@ export async function completeTwoFactorDeletion(
     action: "two_factor_deletion",
     userId,
     identifier: twoFactorMethod,
-    identityVerified: 1
+    identityVerified: true
   }
 
   // Everything else goes first, while this still shows whether the method will be removed. If it's
@@ -230,9 +230,9 @@ export async function completeTwoFactorDeletion(
     createSigninMethodLockStep(userId),
     {
       update: "user",
-      where: { id: userId, twoFactorEnabled: 1 },
+      where: { id: userId, twoFactorEnabled: true },
       when: whenLast,
-      set: { twoFactorEnabled: 0, updatedAt: { max: toUnixSeconds(new Date()) } },
+      set: { twoFactorEnabled: false, updatedAt: { max: toUnixSeconds(new Date()) } },
       result: "count"
     },
     ...createTwoFactorRecoveryCodesDeletionSteps(server, userId, whenLast),

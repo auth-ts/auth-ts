@@ -203,7 +203,7 @@ export async function getIdentityVerificationSession(
         where: {
           targetId: parent("id"),
           action: "identity_verification_user_password",
-          identityVerified: 1
+          identityVerified: true
         },
         select: ["id"]
       },
@@ -227,7 +227,7 @@ export async function getIdentityVerificationSession(
   const verifyingAction = record.identifier as VerifyingAction
 
   const passkeyRequired =
-    Boolean(user.passkeyOnly) ||
+    user.passkeyOnly === true ||
     verifyingAction === identityVerificationSessionVerifyingActionPasskeyOnlyUpdate
 
   const identityVerificationSession: IdentityVerificationSession = {
@@ -439,10 +439,10 @@ export async function setIdentityVerificationSessionUserPasswordAsVerified(
         identityVerificationSessionId,
         "identity_verification_user_password"
       ),
-      identityVerified: 1,
+      identityVerified: true,
       createdAt: toUnixSeconds(new Date())
     },
-    onConflict: [{ set: { identityVerified: 1 } }]
+    onConflict: [{ set: { identityVerified: true } }]
   })
 }
 
@@ -467,7 +467,7 @@ export async function completeIdentityVerification(
         update: "verification",
         from: { table: "verification", where },
         where: { id: parent("targetId"), action: { in: getUserActions(verifyingAction) } },
-        set: { identityVerified: 1 },
+        set: { identityVerified: true },
         result: "count"
       },
       createVerificationDeletionStep(where, [

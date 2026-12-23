@@ -593,7 +593,7 @@ test("a sign-in method that is turned off doesn't count", async () => {
   browser.cookies.forEach((value, name) => laterBrowser.cookies.set(name, value))
 
   await app.database.query(
-    "UPDATE verification SET identity_verified = 1 WHERE action = 'email_address_update'"
+    "UPDATE verification SET identity_verified = TRUE WHERE action = 'email_address_update'"
   )
 
   expect(await remove(laterBrowser, "email_address")).toBe("last_signin_method")

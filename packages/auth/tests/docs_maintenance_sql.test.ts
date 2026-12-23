@@ -249,7 +249,7 @@ describe("documented SQL snippets are present in MDX", () => {
 })
 
 describe.each<Dialect>(["sqlite", "postgresql"])("documented maintenance SQL on %s", (dialect) => {
-  test("1. finds passkey_only = 1 users", async () => {
+  test("1. finds passkey_only = true users", async () => {
     const runner = await createRunner(dialect)
 
     await insertUser(runner, { id: "user_passkey_1", passkeyOnly: 1 })

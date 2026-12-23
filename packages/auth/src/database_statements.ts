@@ -80,7 +80,8 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
       throw new Error("a value is undefined")
     }
 
-    params.push(value)
+    // Only Postgres has booleans.
+    params.push(typeof value === "boolean" && dialect === "sqlite" ? Number(value) : value)
     return "?"
   }
 
@@ -455,6 +456,12 @@ function isParentField(value: unknown): value is ParentField {
 }
 
 function readValue<K extends TableName>(table: K, field: FieldName<K> | string, value: unknown) {
+  const { type } = getColumn(table, field)
+
+  if (type === "BOOLEAN") {
+    return readBoolean(field, value)
+  }
+
   if (value instanceof ArrayBuffer) {
     return new Uint8Array(value)
   }
@@ -465,7 +472,23 @@ function readValue<K extends TableName>(table: K, field: FieldName<K> | string, 
   }
 
   // Postgres drivers return bigint columns as strings.
-  return typeof value === "string" && ["INTEGER", "TIME"].includes(getColumn(table, field).type)
-    ? Number(value)
-    : value
+  return typeof value === "string" && ["INTEGER", "TIME"].includes(type) ? Number(value) : value
+}
+
+// Anything unexpected has to be an error. Taken for false, it could turn off a second step.
+function readBoolean(field: string, value: unknown): boolean | null {
+  switch (value) {
+    case null:
+      return null
+    case true:
+    case 1:
+    case 1n:
+      return true
+    case false:
+    case 0:
+    case 0n:
+      return false
+    default:
+      throw new Error(`the field '${field}' is not a boolean`)
+  }
 }
