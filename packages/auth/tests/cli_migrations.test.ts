@@ -427,6 +427,14 @@ test.each<{ name: string; file: string; prepare: () => Promise<void>; parameters
     }
   },
   {
+    name: "in a hidden folder of a JSON config in .config",
+    file: ".database/history/",
+    async prepare() {
+      await copyHistory(".database/history")
+      await write(".config/production.json", '{ "out": "./.database/history" }')
+    }
+  },
+  {
     name: "in a hidden folder that comes after comments",
     file: ".database/history/",
     async prepare() {
