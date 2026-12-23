@@ -1,10 +1,9 @@
-import { openAsBlob } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
-import { PGlite } from "@electric-sql/pglite"
-import { describe, expect, inject, test } from "vitest"
-import type { AuthDatabaseNames, Dialect } from "../src/database_names"
-import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "../src/schema"
-import { generateMigrations } from "./helpers/migrations"
+import { describe, expect, test } from "vitest"
+import type { AuthDatabaseNames, Dialect } from "../../src/database_names"
+import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "../../src/schema"
+import { generateMigrations } from "./migrations"
+import { openPostgres } from "./postgres"
 
 const everything = {
   emailAddress: true,
@@ -102,12 +101,12 @@ function createSQLite(): MigratedDatabase {
 }
 
 async function createPostgres(): Promise<MigratedDatabase> {
-  const client = new PGlite({ loadDataDir: await openAsBlob(inject("emptyPostgresFile")) })
+  const { client, close } = await openPostgres()
 
   return {
     run: (statements) => client.exec(statements),
     query: async (statement) => (await client.query<Record<string, unknown>>(statement)).rows,
-    close: () => client.close()
+    close
   }
 }
 
@@ -218,54 +217,57 @@ function expectSameRows(before: Rows, after: Rows): void {
   }
 }
 
-describe.each<{ dialect: Dialect; names: AuthDatabaseNames }>([
-  { dialect: "sqlite", names: { plural: true, camelCase: true } },
-  { dialect: "postgresql", names: {} }
-])("on $dialect", ({ dialect, names }) => {
-  test.concurrent.each(changes)(
-    "turning on and off $name keeps everything else",
-    async ({ off, on }) => {
-      const [withoutOption, withOption] = [off, on].map((options) =>
-        createOptions(options, dialect, names)
-      ) as [SchemaOptions, SchemaOptions]
+// Each database has a file of its own, so they can run in different jobs.
+export function testOptionMigrations(dialect: Dialect, names: AuthDatabaseNames): void {
+  describe(`on ${dialect}`, () => {
+    test.concurrent.each(changes)(
+      "turning on and off $name keeps everything else",
+      async ({ off, on }) => {
+        const [withoutOption, withOption] = [off, on].map((options) =>
+          createOptions(options, dialect, names)
+        ) as [SchemaOptions, SchemaOptions]
 
-      const [first, turnOn, turnOff] = await generateMigrations(
-        dialect,
-        [withoutOption, withOption, withoutOption].map(generateDrizzleSchema)
-      )
+        const [first, turnOn, turnOff] = await generateMigrations(
+          dialect,
+          [withoutOption, withOption, withoutOption].map(generateDrizzleSchema)
+        )
 
-      const database = await databases[dialect].create()
-      await database.run(first!)
-      await fillTables(database, dialect, [1, 2])
-      const before = await readRows(database, dialect)
-      expect(before.get(names.plural === true ? "users" : "user")).toHaveLength(2)
+        const database = await databases[dialect].create()
+        await database.run(first!)
+        await fillTables(database, dialect, [1, 2])
+        const before = await readRows(database, dialect)
+        expect(before.get(names.plural === true ? "users" : "user")).toHaveLength(2)
 
-      await migrate(database, turnOn!)
-      expectSameRows(before, await readRows(database, dialect))
+        await migrate(database, turnOn!)
+        expectSameRows(before, await readRows(database, dialect))
 
-      // An app that upgrades has to get the same tables as a new one.
-      const fresh = await databases[dialect].create()
-      await fresh.run(generateSQL(withOption))
-      expect(await describeTables(database, dialect)).toEqual(await describeTables(fresh, dialect))
+        // An app that upgrades has to get the same tables as a new one.
+        const fresh = await databases[dialect].create()
+        await fresh.run(generateSQL(withOption))
 
-      // The option is in use before it's turned off.
-      await fillTables(database, dialect, [3, 4])
-      const used = await readRows(database, dialect)
-      await migrate(database, turnOff!)
-      expectSameRows(used, await readRows(database, dialect))
+        expect(await describeTables(database, dialect)).toEqual(
+          await describeTables(fresh, dialect)
+        )
 
-      const freshWithoutOption = await databases[dialect].create()
-      await freshWithoutOption.run(generateSQL(withoutOption))
+        // The option is in use before it's turned off.
+        await fillTables(database, dialect, [3, 4])
+        const used = await readRows(database, dialect)
+        await migrate(database, turnOff!)
+        expectSameRows(used, await readRows(database, dialect))
 
-      expect(await describeTables(database, dialect)).toEqual(
-        await describeTables(freshWithoutOption, dialect)
-      )
+        const freshWithoutOption = await databases[dialect].create()
+        await freshWithoutOption.run(generateSQL(withoutOption))
 
-      // To make a table again, SQLite drops the old one and everything that refers to it.
-      expect(`${turnOn}${turnOff}`).not.toContain("__new_")
-      await freshWithoutOption.close()
-      await fresh.close()
-      await database.close()
-    }
-  )
-})
+        expect(await describeTables(database, dialect)).toEqual(
+          await describeTables(freshWithoutOption, dialect)
+        )
+
+        // To make a table again, SQLite drops the old one and everything that refers to it.
+        expect(`${turnOn}${turnOff}`).not.toContain("__new_")
+        await freshWithoutOption.close()
+        await fresh.close()
+        await database.close()
+      }
+    )
+  })
+}
