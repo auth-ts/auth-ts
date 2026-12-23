@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { basename, dirname, join, relative, resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { createJiti } from "jiti"
@@ -62,6 +62,9 @@ function ignoreErrors<T>(read: () => T): T | undefined {
   }
 }
 
+// Links can lead to nothing, to themselves or to a folder.
+const isFile = (path: string): boolean => ignoreErrors(() => statSync(path).isFile()) ?? false
+
 function findFiles(directory: string): string[] {
   const entries = ignoreErrors(() => readdirSync(directory, { withFileTypes: true })) ?? []
 
@@ -75,8 +78,7 @@ function findFiles(directory: string): string[] {
       return skip ? [] : findFiles(path)
     }
 
-    // Links can lead to nothing or to themselves.
-    return entry.isSymbolicLink() && !existsSync(path) ? [] : [path]
+    return isFile(path) ? [path] : []
   })
 }
 
@@ -232,7 +234,7 @@ interface Snapshot {
   // Drizzle 0.45
   tables?: Record<
     string,
-    { name: string; schema?: string; columns?: Record<string, { name: string }> } | null
+    { name: string; schema?: string; columns: Record<string, { name: string }> }
   >
 }
 
@@ -253,7 +255,7 @@ function findSnapshotFiles(migrations: string): string[] {
     .flatMap((folder) =>
       list(join(migrations, folder)).map((name) => join(migrations, folder, name))
     )
-    .filter((file) => isSnapshotFile(file) && existsSync(file))
+    .filter((file) => isSnapshotFile(file) && isFile(file))
 }
 
 const otherApp =
@@ -277,11 +279,18 @@ function readSnapshot(file: string): Snapshot | undefined {
 
   try {
     const value: unknown = JSON.parse(text)
-    return isSnapshot(value) ? value : undefined
+
+    if (!isSnapshot(value)) {
+      return undefined
+    }
+
+    // Throws if it has something else in it.
+    getSnapshotColumns(value)
+    return value
   } catch {
     if (/identity(_v|V)erified/.test(text)) {
       throw new CLIError(
-        `${relative(process.cwd(), file)} isn't valid JSON, so this can't tell what the next migration would delete. Fix it first. ${otherApp}`
+        `${relative(process.cwd(), file)} is broken, so this can't tell what the next migration would delete. Fix it first. ${otherApp}`
       )
     }
 
@@ -299,11 +308,11 @@ function getSnapshotColumns({ ddl = [], tables = {} }: Snapshot): string[] {
     ...ddl
       .filter((entity) => entity.entityType === "columns" && isPublic(entity))
       .map(getColumnName),
-    ...Object.values(tables).flatMap((table) =>
-      table !== null && isPublic(table)
-        ? Object.values(table.columns ?? {}).map((column) => `${table.name}.${column.name}`)
-        : []
-    )
+    ...Object.values(tables)
+      .filter(isPublic)
+      .flatMap(({ name, columns }) =>
+        Object.values(columns).map((column) => `${name}.${column.name}`)
+      )
   ]
 }
 
@@ -467,7 +476,7 @@ function findEarlierSchemas(
 
     // Migrations can be outside the package, or in a folder that is skipped otherwise.
     for (const [, out] of text.matchAll(
-      /\bout["']?\s*:\s*(?:\/\*[^]*?\*\/\s*)?["'`]([^"'`]+)["'`]/g
+      /\bout["']?\s*:\s*(?:(?:\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/.*\n)\s*)*["'`]([^"'`]+)["'`]/g
     )) {
       migrations.push(
         ...[...directories, dirname(file)].map((directory) => resolve(directory, out!))
