@@ -20,7 +20,7 @@ A new column has to work for apps that already have users, on the SQL drizzle-ki
 - **Make a unique column optional.** With a default, every user would get the same value.
 - **Don't let an optional column refer to another table.** SQLite can't drop a column with a foreign key either, so removing the option would do the same.
 
-`option_migrations.test.ts` turns every option on and off in tables with data, and fails if drizzle-kit creates a table again. Add new options to it.
+The `option_migrations` tests turn every option on and off in tables with data, and fail if drizzle-kit creates a table again. Add new options to `tests/helpers/option_migrations.ts`.
 
 Don't add more migrations to the examples. Nothing has been released yet, so there's no old data to migrate.
 
