@@ -1,12 +1,10 @@
-import { openAsBlob } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
-import { PGlite, types } from "@electric-sql/pglite"
+import type { PGlite } from "@electric-sql/pglite"
 import { drizzle as drizzleNodeSQLite } from "drizzle-orm/node-sqlite"
 import { drizzle as drizzlePGlite } from "drizzle-orm/pglite"
 import { drizzle as drizzleSQLiteProxy } from "drizzle-orm/sqlite-proxy"
 import { drizzle as drizzleStablePGlite } from "drizzle-orm-stable/pglite"
 import { drizzle as drizzleStableSQLiteProxy } from "drizzle-orm-stable/sqlite-proxy"
-import { inject } from "vitest"
 import type { VerifyingAction } from "../../src/action_definitions"
 import { type AuthOptions, createAuthDatabase } from "../../src/index"
 import {
@@ -17,6 +15,7 @@ import {
 } from "../../src/database_adapter"
 import { type Dialect, toCamelCase, toDialectStatement } from "../../src/database_names"
 import { generateSQL, type SchemaOptions } from "../../src/schema"
+import { openPostgres } from "./postgres"
 
 export type SchemaConfig = Omit<SchemaOptions, "dialect">
 
@@ -331,12 +330,7 @@ async function createPostgres(
   config: SchemaConfig,
   createDatabase: (client: PGlite) => AuthOptions["database"]
 ): Promise<TestDatabase> {
-  // Real drivers return bigint columns as strings.
-  const client = new PGlite({
-    loadDataDir: await openAsBlob(inject("emptyPostgresFile")),
-    parsers: { [types.INT8]: (value) => value }
-  })
-
+  const { client, close } = await openPostgres()
   await client.exec(generateSQL({ ...config, dialect: "postgresql" }))
 
   return createTestDatabase(
@@ -344,7 +338,7 @@ async function createPostgres(
     config,
     createDatabase(client),
     async (statement) => (await client.query<Record<string, unknown>>(statement)).rows,
-    () => client.close()
+    close
   )
 }
 

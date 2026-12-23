@@ -1,10 +1,9 @@
-import { openAsBlob } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
-import { PGlite } from "@electric-sql/pglite"
-import { describe, expect, inject, test } from "vitest"
+import { describe, expect, test } from "vitest"
 import type { AuthDatabaseNames, Dialect } from "../src/database_names"
 import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "../src/schema"
 import { generateMigrations } from "./helpers/migrations"
+import { openPostgres } from "./helpers/postgres"
 
 const everything = {
   emailAddress: true,
@@ -102,12 +101,12 @@ function createSQLite(): MigratedDatabase {
 }
 
 async function createPostgres(): Promise<MigratedDatabase> {
-  const client = new PGlite({ loadDataDir: await openAsBlob(inject("emptyPostgresFile")) })
+  const { client, close } = await openPostgres()
 
   return {
     run: (statements) => client.exec(statements),
     query: async (statement) => (await client.query<Record<string, unknown>>(statement)).rows,
-    close: () => client.close()
+    close
   }
 }
 
