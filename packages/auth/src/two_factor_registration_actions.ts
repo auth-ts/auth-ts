@@ -625,7 +625,7 @@ export async function verifyTwoFactorRegistrationEmailCodeAction(
     return { errorCode: "email_code_not_issued" }
   }
 
-  if (!(await server.userTwoFactorRegistrationCodeVerificationRateLimit.consume(user.id))) {
+  if (!(await server.userTwoFactorRegistrationEmailCodeVerificationRateLimit.consume(user.id))) {
     return { errorCode: "rate_limited" }
   }
 
@@ -642,7 +642,7 @@ export async function verifyTwoFactorRegistrationEmailCodeAction(
     return { errorCode: "incorrect_email_code" }
   }
 
-  const result = await completeRegistration(
+  return await completeRegistration(
     server,
     requestId,
     clientIPAddress,
@@ -653,19 +653,6 @@ export async function verifyTwoFactorRegistrationEmailCodeAction(
     "email_code",
     null
   )
-
-  if ("values" in result) {
-    await resetRateLimit(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyTwoFactorRegistrationEmailCode,
-      server.userTwoFactorRegistrationCodeVerificationRateLimit,
-      user.id
-    )
-  }
-
-  return result
 }
 
 export async function verifyTwoFactorRegistrationPhoneCodeAction(

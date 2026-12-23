@@ -78,8 +78,20 @@ function ResetPasswordSetNewPasswordPage() {
         return await handleErrorCode(result.errorCode)
       }
 
-      // This signed in to the account whose password was reset and signed out other devices.
+      // This signed in to the account whose password was reset.
       setShownAuthSessionId(undefined)
+
+      if (confirm("Do you want to sign out of all devices?")) {
+        const signOutResult = await authClient.sendAction("sign_out_all_devices")
+
+        if (!signOutResult.ok) {
+          return getErrorMessage(signOutResult.errorCode)
+        }
+
+        await navigate({ to: "/sign-in" })
+        return
+      }
+
       window.location.assign("/account")
     })
   }

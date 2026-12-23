@@ -341,16 +341,15 @@ test("a first password can't replace one that was set in the meantime", async ()
   )
 
   await expectOk(resetBrowser.run("set_password_reset_new_password", { newPassword: password }))
-  expect(await app.database.countOperations("password_update")).toBe(0)
 
   const cookies = new Map(browser.cookies)
 
-  // Resetting the password also signs out existing sessions, so the old update can't finish.
+  // It can't be removed without the current password either.
   for (const value of [newPassword, null]) {
     cookies.forEach((token, name) => browser.cookies.set(name, token))
 
     expect(await browser.run("set_password_update_new_password", { newPassword: value })).toBe(
-      "invalid_auth_session_token"
+      "invalid_password_update_session_token"
     )
   }
 

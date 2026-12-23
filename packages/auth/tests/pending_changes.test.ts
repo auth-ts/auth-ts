@@ -252,7 +252,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
 
   const pending = ["account_deletion", "application_action", "passkey_registration"] as const
 
-  test.each(endingChanges)("$name ends what else is pending", async ({ name, prepare }) => {
+  test.each(endingChanges)("$name ends what else is pending", async ({ prepare }) => {
     const account = await createAccount()
     const run = await prepare(account)
     const otherBrowser = await startPendingChanges()
@@ -269,9 +269,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     await app.auth.validateRequestAccountDeletionSessionToken(neighbor.openPage())
 
     expect(await otherBrowser.run("confirm_account_deletion")).toBe(
-      name === "resetting the password"
-        ? "invalid_auth_session_token"
-        : "invalid_account_deletion_session_token"
+      "invalid_account_deletion_session_token"
     )
 
     expect((await app.auth.getUser(account.userId)).id).toBe(account.userId)

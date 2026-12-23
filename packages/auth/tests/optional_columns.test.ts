@@ -351,24 +351,11 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
         )
       }
 
-      for (const browser of browsers) {
-        const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-        expect(authSession.ipCountry).toBe(ipCountry)
-      }
-
       if (methods.includes("password") && passkey === undefined) {
         const identifier =
           emailAddress === undefined ? { phoneNumber: phoneNumber! } : { emailAddress }
 
-        const signinBrowser = openBrowser()
-        await expectOk(signinBrowser.run("sign_in", { ...identifier, password }))
-
-        const { authSession: beforeReset } = await app.auth.validateRequestAuthSessionToken(
-          signinBrowser.openPage()
-        )
-
-        expect(beforeReset.ipCountry).toBe(ipCountry)
-
+        await expectOk(openBrowser().run("sign_in", { ...identifier, password }))
         const browser = openBrowser()
         await expectOk(browser.run("start_password_reset", identifier))
 
@@ -397,13 +384,11 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
         }
 
         await expectOk(browser.run("set_password_reset_new_password", { newPassword }))
+      }
 
+      for (const browser of browsers) {
         const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
         expect(authSession.ipCountry).toBe(ipCountry)
-
-        await expect(
-          app.auth.validateRequestAuthSessionToken(signinBrowser.openPage())
-        ).rejects.toThrow(InvalidAuthSessionTokenError)
       }
     })
 

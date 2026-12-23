@@ -1741,7 +1741,7 @@ password: {
 
 The codes and notices for [two-step verification](#two-step-verification) are in [the guide](https://authts.dev/docs/production/delivery#two-step-verification).
 
-After someone changes their password, ask if they want to sign out everywhere, in case someone else knows the old one (resetting a password already signs out all existing sessions on other devices):
+After someone changes or resets their password, ask if they want to sign out everywhere, in case someone else knows the old one:
 
 ```ts
 if (confirm("Do you want to sign out of all devices?")) {
@@ -1980,6 +1980,8 @@ The key is the name of the limit and who it is for, such as `userPasswordAuthent
 | `userTwoFactorRegistrationCodeVerificationRateLimit` | 3     | 60 minutes        |
 
 `unverifiedEmailAddressEmailRateLimit` is for codes sent to a new email address, and gives back one at a time. Allow 5, then 1 more every 30 minutes, and never more than 5 at once.
+
+The 6-digit verification code limits — `phoneNumberVerificationRateLimit`, `userPhoneCodeVerificationAuthenticationRateLimit`, `userPasswordResetPhoneCodeVerificationRateLimit`, `userTwoFactorCodeVerificationRateLimit` and `userTwoFactorRegistrationCodeVerificationRateLimit` — cover texted codes and authenticator apps. With the built-in limits, a correct code resets them. Eight-character email codes (including `userTwoFactorEmailCodeVerificationRateLimit` and `userTwoFactorRegistrationEmailCodeVerificationRateLimit`) use the default 5 attempts and 5-minute window.
 
 With the built-in limits, a text refused by the number's own limits doesn't count for the IP address. With your own function, it does. A text that your provider fails to send always counts.
 

@@ -466,7 +466,6 @@ export async function completePasswordReset(
         ...createAuthSessionInsertInput(server, authSession, verified),
         from: { table: "user", where: user }
       },
-      { delete: "session", where: { userId, id: { not: authSession.id } }, when },
       ...createTwoFactorVerificationSessionsDeletionSteps(server, userId, when),
       createUserActionsDeletionStep(userId, null, when),
       createVerificationDeletionStep(where, when)
