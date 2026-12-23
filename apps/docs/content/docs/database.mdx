@@ -55,7 +55,7 @@ An app with email addresses and passwords has four tables:
 - **`user`** has the accounts.
 - **`session`** has one row for each signed-in session. A browser has more than one when it uses [account switching](/docs/sessions/account-switching).
 - **`verification`** has temporary records: pending operations, such as a sign-up, a password reset or a new email address, and [remembered devices](/docs/account/two-factor#remember-a-device). Each has its own expiration.
-- **`rate_limit`** counts attempts. `reset_at` is when all of them are allowed again if there are no more. Cleanup deletes the row a day later. You don't have it if you [count them somewhere else](/docs/production/rate-limits).
+- **`rate_limit`** counts attempts. `reset_at` is when all of them are allowed again if there are no more. Cleanup deletes the row once a day has passed since then. You don't have it if you [count them somewhere else](/docs/production/rate-limits).
 
 A row in `verification` never signs anyone in. `action` says what it is, and every operation and device has its own cookie, secret and expiration, even though they share a table:
 
