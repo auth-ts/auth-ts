@@ -19,7 +19,7 @@ Check these items before deploying your app.
 ## Rate limits
 
 - **Keep `rateLimit: "database"`** (the default) so action counters — password attempts, verification attempts and message delivery — hold across servers and restarts, or pass your own shared rate limiter.
-- **Account for the per-instance request limit.** The auth endpoint's general per-IP request limiter (100 requests, refilling 1 per second) always runs in memory per running instance, even with `"database"` or a custom function.
+- **Account for the per-instance request limit.** When a client IP address is available from `clientIPAddressHeader`, the auth endpoint's general per-IP request limiter (100 requests, refilling 1 per second) always runs in memory per running instance, even with `"database"` or a custom function.
 - **Never deploy with `rateLimit: false`.** It disables both action counters and the per-IP request limiter. See [Rate limits](/docs/production/rate-limits).
 
 ## Nightly cleanup
