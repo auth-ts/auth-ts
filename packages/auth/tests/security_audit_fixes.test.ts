@@ -399,6 +399,202 @@ describe("1. 6-digit SMS/TOTP rate limits (3 / 60 min + reset on success)", () =
     )
   })
 
+  describe.each(["memory", "database"] as const)(
+    "email vs SMS/TOTP 2FA registration rate limits (%s)",
+    (rateLimit) => {
+      test("keeps 8-char email (5 / 5m) independent from 6-digit SMS/TOTP (3 / 60m) and scopes resets", async () => {
+        advanceTime(0)
+
+        const app = await createTestApp({
+          phoneNumber: true,
+          twoFactor: { methods: ["totp", "email_code", "phone_code"] },
+          rateLimit
+        })
+
+        const browser = app.openBrowser()
+        await signUp(app, browser)
+
+        await expectOk(browser.run("start_phone_number_update"))
+        await expectOk(browser.run("verify_phone_number_update_user_password", { password }))
+
+        await expectOk(
+          browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber: phoneNumber })
+        )
+
+        await expectOk(
+          browser.run("verify_phone_number_update_new_phone_number_verification_code", {
+            verificationCode: app.lastCode("sendPhoneNumberUpdateNewPhoneNumberVerificationCode")
+          })
+        )
+
+        await expectOk(browser.run("start_two_factor_registration"))
+        await verifyIdentityWithEmailCode(app, browser)
+
+        // Issue both TOTP key and email code in the same registration session.
+        const totpKey = await getTOTPKey(browser)
+        await expectOk(browser.run("issue_two_factor_registration_email_code"))
+        const emailCode = app.lastCode("sendTwoFactorEmailCode")
+
+        // Exhaust the 6-digit SMS/TOTP limit (3 wrong attempts -> locked out for 60m).
+        for (let i = 0; i < 3; i++) {
+          expect(await browser.run("verify_two_factor_registration_totp", { totp: "000000" })).toBe(
+            "incorrect_totp"
+          )
+        }
+
+        expect(
+          await browser.run("verify_two_factor_registration_totp", { totp: getTOTP(totpKey) })
+        ).toBe("rate_limited")
+
+        // Email 2FA registration is unaffected: 4 wrong attempts succeed as incorrect_email_code,
+        // and the 5th attempt with the valid code succeeds.
+        for (let i = 0; i < 4; i++) {
+          expect(
+            await browser.run("verify_two_factor_registration_email_code", {
+              emailCode: "WRONG000"
+            })
+          ).toBe("incorrect_email_code")
+        }
+
+        await expectOk(browser.run("verify_two_factor_registration_email_code", { emailCode }))
+
+        // Start a new registration session 1 second later so it doesn't expire at t = 60m.
+        // Succeeding on email MUST NOT have reset the 6-digit SMS/TOTP counter.
+        advanceTime(second)
+        await expectOk(browser.run("start_two_factor_registration"))
+        await expectOk(browser.run("verify_identity_verification_user_password", { password }))
+        await expectOk(browser.run("issue_identity_verification_email_code"))
+
+        await expectOk(
+          browser.run("verify_identity_verification_email_code", {
+            emailCode: app.lastCode("sendIdentityVerificationEmailCode")
+          })
+        )
+
+        const secondTotpKey = await getTOTPKey(browser)
+
+        // Still rate-limited on email at 5m - 1ms after the email success (at t = 0) and on TOTP.
+        advanceTime(5 * minute - second - 1)
+        await expectOk(browser.run("issue_two_factor_registration_email_code"))
+
+        expect(
+          await browser.run("verify_two_factor_registration_email_code", {
+            emailCode: app.lastCode("sendTwoFactorEmailCode")
+          })
+        ).toBe("rate_limited")
+
+        expect(
+          await browser.run("verify_two_factor_registration_totp", {
+            totp: getTOTP(secondTotpKey)
+          })
+        ).toBe("rate_limited")
+
+        // At exactly 5 minutes, email registration resets to 5 fresh attempts while TOTP stays blocked.
+        advanceTime(1)
+
+        // Advance to 59 minutes so we can exhaust email right before TOTP unlocks at 60 minutes.
+        advanceTime(54 * minute)
+
+        for (let i = 0; i < 5; i++) {
+          expect(
+            await browser.run("verify_two_factor_registration_email_code", {
+              emailCode: "WRONG000"
+            })
+          ).toBe("incorrect_email_code")
+        }
+
+        expect(
+          await browser.run("verify_two_factor_registration_email_code", {
+            emailCode: app.lastCode("sendTwoFactorEmailCode")
+          })
+        ).toBe("rate_limited")
+
+        // Advance to 60 minutes - 1ms from the last allowed TOTP attempt: TOTP still locked out.
+        advanceTime(minute - 1)
+
+        expect(
+          await browser.run("verify_two_factor_registration_totp", {
+            totp: getTOTP(secondTotpKey)
+          })
+        ).toBe("rate_limited")
+
+        // At 60 minutes, TOTP unlocks even though email is exhausted, and TOTP success does NOT
+        // reset the locked-out email counter.
+        advanceTime(1)
+
+        await expectOk(
+          browser.run("verify_two_factor_registration_totp", {
+            totp: getTOTP(secondTotpKey)
+          })
+        )
+
+        // Start one more registration session and confirm email is still rate-limited (only 1m elapsed).
+        advanceTime(30 * second)
+        await expectOk(browser.run("start_two_factor_registration"))
+        await expectOk(browser.run("verify_identity_verification_user_password", { password }))
+
+        await expectOk(
+          browser.run("verify_identity_verification_totp", { totp: getTOTP(secondTotpKey) })
+        )
+
+        await expectOk(browser.run("issue_two_factor_registration_email_code"))
+
+        expect(
+          await browser.run("verify_two_factor_registration_email_code", {
+            emailCode: app.lastCode("sendTwoFactorEmailCode")
+          })
+        ).toBe("rate_limited")
+      })
+    }
+  )
+
+  test("custom rateLimit receives distinct keys for email vs SMS/TOTP 2FA registration", async () => {
+    advanceTime(0)
+    const keys: string[] = []
+
+    const app = await createTestApp({
+      phoneNumber: true,
+      twoFactor: { methods: ["totp", "email_code", "phone_code"] },
+      rateLimit: (key) => {
+        keys.push(key)
+        return true
+      }
+    })
+
+    const browser = app.openBrowser()
+    const userId = await signUp(app, browser)
+
+    await expectOk(browser.run("start_phone_number_update"))
+    await expectOk(browser.run("verify_phone_number_update_user_password", { password }))
+
+    await expectOk(
+      browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber: phoneNumber })
+    )
+
+    await expectOk(
+      browser.run("verify_phone_number_update_new_phone_number_verification_code", {
+        verificationCode: app.lastCode("sendPhoneNumberUpdateNewPhoneNumberVerificationCode")
+      })
+    )
+
+    await expectOk(browser.run("start_two_factor_registration"))
+    await verifyIdentityWithEmailCode(app, browser)
+    await getTOTPKey(browser)
+    await expectOk(browser.run("issue_two_factor_registration_email_code"))
+    await expectOk(browser.run("issue_two_factor_registration_phone_code"))
+
+    keys.length = 0
+    await browser.run("verify_two_factor_registration_totp", { totp: "000000" })
+    await browser.run("verify_two_factor_registration_phone_code", { phoneCode: "000000" })
+    await browser.run("verify_two_factor_registration_email_code", { emailCode: "WRONG000" })
+
+    expect(keys).toEqual([
+      `userTwoFactorRegistrationCodeVerificationRateLimit:${userId}`,
+      `userTwoFactorRegistrationCodeVerificationRateLimit:${userId}`,
+      `userTwoFactorRegistrationEmailCodeVerificationRateLimit:${userId}`
+    ])
+  })
+
   test("failed rate-limit reset preserves committed phone-code sign-in and 2FA enrollment results", async () => {
     advanceTime(0)
 
@@ -484,15 +680,15 @@ describe("1. 6-digit SMS/TOTP rate limits (3 / 60 min + reset on success)", () =
 })
 
 // =============================================================================
-// 2. Password reset revokes all existing auth sessions
+// 2. Password reset retains existing sessions unless sign_out_all_devices is chosen
 // =============================================================================
-describe("2. Password reset revokes all prior auth sessions", () => {
+describe("2. Password reset session retention and optional sign-out-all choice", () => {
   describe.each<{ name: string; createDatabase: CreateTestDatabase }>([
     { name: "SQLite", createDatabase: createSQLiteDatabase },
     { name: "SQLite without foreign keys", createDatabase: createSQLiteDatabaseWithoutForeignKeys },
     { name: "Postgres", createDatabase: createDrizzlePostgresDatabase }
   ])("on $name", ({ createDatabase }) => {
-    test("revokes all existing sessions while keeping the new reset session valid", async () => {
+    test("keeps existing sessions when declining sign-out-all and signs out all devices when explicitly chosen", async () => {
       const app = await createTestApp({ createDatabase, rateLimit: false })
       openDatabases.push(app.database)
       const device1 = app.openBrowser()
@@ -501,10 +697,7 @@ describe("2. Password reset revokes all prior auth sessions", () => {
       const device2 = app.openBrowser()
       await expectOk(device2.run("sign_in", { emailAddress, password }))
 
-      const device3 = app.openBrowser()
-      await expectOk(device3.run("sign_in", { emailAddress, password }))
-
-      expect(await app.auth.getUserAuthSessions(userId)).toHaveLength(3)
+      expect(await app.auth.getUserAuthSessions(userId)).toHaveLength(2)
 
       const resetBrowser = app.openBrowser()
       await expectOk(resetBrowser.run("start_password_reset", { emailAddress }))
@@ -517,23 +710,43 @@ describe("2. Password reset revokes all prior auth sessions", () => {
 
       await expectOk(resetBrowser.run("set_password_reset_new_password", { newPassword }))
 
+      // Declining sign-out-all preserves existing sessions alongside the fresh reset session.
       const sessions = await app.auth.getUserAuthSessions(userId)
-      expect(sessions).toHaveLength(1)
+      expect(sessions).toHaveLength(3)
 
-      const { authSession } = await app.auth.validateRequestAuthSessionToken(
-        resetBrowser.openPage()
-      )
+      for (const browser of [device1, device2, resetBrowser]) {
+        const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
+        expect(authSession.userId).toBe(userId)
+      }
 
-      expect(authSession.id).toBe(sessions[0]!.id)
+      // Choosing to sign out of all devices revokes every session, including prior devices and the fresh reset session.
+      await expectOk(resetBrowser.run("sign_out_all_devices"))
+      expect(await app.auth.getUserAuthSessions(userId)).toHaveLength(0)
 
-      for (const oldDevice of [device1, device2, device3]) {
-        await expect(
-          app.auth.validateRequestAuthSessionToken(oldDevice.openPage())
-        ).rejects.toThrow(InvalidAuthSessionTokenError)
+      for (const browser of [device1, device2, resetBrowser]) {
+        await expect(app.auth.validateRequestAuthSessionToken(browser.openPage())).rejects.toThrow(
+          InvalidAuthSessionTokenError
+        )
 
-        expect(await oldDevice.run("sign_out")).toBe("invalid_auth_session_token")
+        expect(await browser.run("sign_out")).toBe("invalid_auth_session_token")
       }
     })
+  })
+
+  test("ordinary signed-in password change preserves other sessions unless sign_out_all_devices is called", async () => {
+    const app = await createTestApp({ rateLimit: false })
+    const device1 = app.openBrowser()
+    const userId = await signUp(app, device1)
+
+    const device2 = app.openBrowser()
+    await expectOk(device2.run("sign_in", { emailAddress, password }))
+
+    await expectOk(device1.run("start_password_update"))
+    await expectOk(device1.run("verify_password_update_user_password", { password }))
+    await expectOk(device1.run("set_password_update_new_password", { newPassword }))
+
+    expect(await app.auth.getUserAuthSessions(userId)).toHaveLength(2)
+    expect(await device2.run("sign_out")).toBe("ok")
   })
 })
 

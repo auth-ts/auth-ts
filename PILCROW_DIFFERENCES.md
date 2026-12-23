@@ -38,16 +38,17 @@ Where his apps and his book disagree, we follow the book.
 
 ## Changed to follow his book
 
-|                              | His apps                                            | Ours                                                                 |
-| ---------------------------- | --------------------------------------------------- | -------------------------------------------------------------------- |
-| Signed-in sessions           | Never expire on the server. The cookie lasts a day. | End after 7 days without use, and are extended at most once an hour. |
-| Sign-ups                     | Last 24 hours, including the email code.            | Last 1 hour.                                                         |
-| Password reset               | Can be used again until it expires.                 | Can be used once.                                                    |
-| Argon2id settings            | 16 MiB, 1 iteration, 3 threads                      | 16 MiB, 3 iterations, 1 thread                                       |
-| Setting a password           | No limit of its own                                 | Rate-limited, because it also hashes a password.                     |
-| Requests without a type      | Allowed without a `Content-Type`                    | Refused                                                              |
-| Email domains                | Can contain underscores                             | Can't                                                                |
-| After changing your password | Other devices stay signed in, and you aren't asked. | The example asks if you want to sign out of all devices.             |
+|                              | His apps                                            | Ours                                                                                                                    |
+| ---------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Signed-in sessions           | Never expire on the server. The cookie lasts a day. | End after 7 days without use, and are extended at most once an hour.                                                    |
+| Sign-ups                     | Last 24 hours, including the email code.            | Last 1 hour.                                                                                                            |
+| Password reset               | Can be used again until it expires.                 | Can be used once.                                                                                                       |
+| Argon2id settings            | 16 MiB, 1 iteration, 3 threads                      | 16 MiB, 3 iterations, 1 thread                                                                                          |
+| Setting a password           | No limit of its own                                 | Rate-limited, because it also hashes a password.                                                                        |
+| Registering a passkey        | Fixed zero-byte challenge; ignores `clientDataJSON` | Random 32-byte server challenge, validated via `webauthnClientDataJSON` (`type`, `origin`, `challenge`, `crossOrigin`). |
+| Requests without a type      | Allowed without a `Content-Type`                    | Refused                                                                                                                 |
+| Email domains                | Can contain underscores                             | Can't                                                                                                                   |
+| After changing your password | Other devices stay signed in, and you aren't asked. | The example asks if you want to sign out of all devices.                                                                |
 
 The book doesn't give a number of days for sessions. 7 is our choice. It suggests extending them hourly or daily. You can change both with `session: { expiresIn, updateAge }`, which are ours. Better Auth uses the same two names. [Lucia v3](https://v3.lucia-auth.com/basics/sessions) had one option, `sessionExpiresIn`, and extended a session once half of it had passed. We only do that for sessions under 2 hours, unless you set `updateAge`.
 
@@ -107,7 +108,7 @@ These are ours, in the style of his apps:
 - **A connected account can confirm it's you.** Any account you've connected from that provider works. It uses his identity verification session, and the state lasts 10 minutes. The provider may not ask you to sign in again.
 - **The last way to sign in can't be removed.** Removing something returns `last_signin_method` if nothing else is left. See [Managing sign-in methods](#managing-sign-in-methods). His app doesn't need this, because everyone has an email address. It's checked when it's removed, so two removals at once can't both succeed.
 - **Several accounts from one provider** can be connected to one user. `label` tells them apart.
-- **Provider tokens are stored,** encrypted with AES-256-GCM. The key is made from the provider's client secret. `getOAuthAccessToken` returns one and refreshes it when needed. Only one request at a time can refresh an account's token, because some providers cancel every token when a refresh token is used twice. That request sets `refresh_lock_expires_at`, and the others wait for its tokens. If its server stops, another request can take over after 30 seconds.
+- **Provider tokens are stored,** encrypted with AES-256-GCM bound to the provider and provider user ID as authenticated data. The key is made from the provider's `tokenEncryptionKey` (which can be a list for key rotation) or, if omitted, its client secret. Refreshing a token or signing in again without a replacement refresh token re-encrypts the retained refresh token under the current primary key when the stored value hasn't changed concurrently. `getOAuthAccessToken` returns one and refreshes it when needed. Only one request at a time can refresh an account's token, because some providers cancel every token when a refresh token is used twice. That request sets `refresh_lock_expires_at`, and the others wait for its tokens. If its server stops, another request can take over after 30 seconds.
 - **`getOAuthUser` asks the provider for the user's current info** with your `getUser`, and updates the stored label.
 - **Users have a `name` and a `picture`,** even without the `oauth` option. Both can be empty. They're filled in from the provider when they're empty, and never replaced. The names are the ones in his [Google example app](https://github.com/lucia-auth/example-nextjs-google-oauth) and in [OpenID Connect](https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims).
 
@@ -207,7 +208,7 @@ His book suggests giving security-conscious users the option to require passkeys
 From him:
 
 - **The flows have his shape:** a session for each one, an identity check tied to it, a confirmation, and an hour to finish.
-- **Registering the replacement passkey** has the same steps and checks as his passkey registration.
+- **Registering the replacement passkey** has the same steps and checks as our passkey registration (including `passkeyRegistrationChallenge` and `webauthnClientDataJSON`), and rotates the challenge whenever the credential is set or replaced.
 
 Ours, with [OWASP](https://cheatsheetseries.owasp.org) where it has advice:
 
@@ -280,7 +281,7 @@ His older Lucia examples have two-step verification with authenticator apps: [on
 - **The recovery codes are the ones for passkey-only accounts.** The first set comes with setting it up, if there are none left.
 - **A code from an app works once,** as [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238.html) says, and for up to 30 seconds after the app stops showing it.
 - **`encryptionKey` can be a list,** so you can change it.
-- **Texted codes have the same limit as codes from an app:** 3 tries, until there were none for an hour. At one a minute, someone with the password could guess 6 digits if they kept trying for a year. Email codes are longer and have the usual 5.
+- **Texted codes have the same limit as codes from an app:** 3 tries, until there were none for an hour, for both verification and registration. At one a minute, someone with the password could guess 6 digits if they kept trying for a year. Email codes are longer and have the usual 5, with a separate counter for registration too.
 - **`enabled: false`** stops new setups and nothing else. If a method is left out, people use their other ones, or a recovery code if they have no other. If `twoFactor` is missing while someone still uses it, every action is refused and the reason is logged. `generate` doesn't drop the columns and tables unless you pass `--allow-removal`.
 
 | Added                     | What it's for                                            | Where it comes from                                   |
@@ -404,7 +405,7 @@ Ours:
 - **The endpoint is `POST /api/auth/action`.** His is `/action`. `basePath` changes the `/api/auth` part.
 - **`trustedOrigins`** lets apps on other subdomains call one auth server. His apps only accept `Sec-Fetch-Site: same-origin`. We also accept an `Origin` on that list, which is how his book says to do it.
 - **`createAuthClient`** gives you a typed `sendAction` and takes `baseURL`, `basePath` and `fetch`, and `getAuthSessionId` for [account switching](#account-switching). By default your editor suggests every action. With `createAuthClient<typeof auth>()` it only suggests the ones you've set up on the server, and only takes the identifiers you've set up.
-- **The site's address comes from the request.** His passwordless app reads it from an `ORIGIN` setting. It is used to check passkeys.
+- **The site's address comes from the request, or a static `origin`.** His passwordless app reads it from an `ORIGIN` setting. Here you can leave `origin` out to read from the request, or set `origin` to fix the OAuth callback URL, fallback origin and `Secure` cookie flag (unless an HTTPS caller in `trustedOrigins` overrides the WebAuthn origin, relative redirects and `Secure` flag).
 - **Request IDs are always random.** His come from Railway's header when there is one.
 - **`clientIPAddressHeader`** changes which header has the visitor's IP address. The default is his, `X-Real-IP`.
 - **`clientIPCountryHeader`** says which header has the visitor's country. It's off by default, and then `session` has no `ip_country`. See [Devices](#devices).
@@ -459,7 +460,7 @@ Only the storage is shared. Each operation is still a session of its own, with h
 | `identity_verified`                                                      | Whether this step is verified. For a sign-up, it's the email address or phone number.                                 | His apps                                                                                |
 | `identifier`                                                             | The email address, phone number, provider, or name of an action.                                                      | Ours                                                                                    |
 | `code_hash`, `code_salt`                                                 | Every emailed or texted code.                                                                                         | His `email_code_hash`, shortened                                                        |
-| `passkey_verification_challenge`                                         | The challenge for a passkey.                                                                                          | His `identity_verification_session`. His `passkey_signin_attempt` calls it `challenge`. |
+| `passkey_verification_challenge`                                         | The challenge for passkey registration and verification.                                                              | His `identity_verification_session`. His `passkey_signin_attempt` calls it `challenge`. |
 | `webauthn_credential_id`, `webauthn_authenticator_id`, `cose_public_key` | A passkey that is being registered.                                                                                   | His `passkey` table                                                                     |
 
 The ones for [OAuth](#oauth) and [authenticator apps](#two-step-verification) are above. Columns only exist for the methods an app uses.
@@ -472,13 +473,14 @@ His `_database` table is left out. It only tracked when to delete and recreate t
 
 His limits give back one attempt at a time: 5, then 1 every minute or every 30 minutes. Emails to someone without an account work the same way in ours. Our other limits count attempts and start again once there were none for a while. Either way, the database checks and saves an attempt in a single statement, and one that is refused changes nothing.
 
-| Limit                                                  | His                | Ours | Ours starts again after |
-| ------------------------------------------------------ | ------------------ | ---- | ----------------------- |
-| Most of them, such as passwords and email codes        | 5, then 1 a minute | 5    | 5 minutes               |
-| Texts to someone without an account                    |                    | 3    | 60 minutes              |
-| Codes from an app and texted codes for the second step | 5 in 30 minutes    | 3    | 60 minutes              |
-| Texts to one number                                    |                    | 1    | 30 seconds              |
-| Texts from one IP address                              |                    | 6    | 45 minutes              |
+| Limit                                                                                                | His                | Ours | Ours starts again after |
+| ---------------------------------------------------------------------------------------------------- | ------------------ | ---- | ----------------------- |
+| Most of them, such as passwords and 8-character email codes (including email 2FA)                    | 5, then 1 a minute | 5    | 5 minutes               |
+| Texts to someone without an account                                                                  |                    | 3    | 60 minutes              |
+| All 6-digit code checks (SMS sign-up/update/sign-in/reset, SMS/TOTP 2FA verification & registration) | 5 in 30 minutes    | 3    | 60 minutes              |
+| Starting a passkey or OAuth sign-in from one IP address                                              |                    | 20   | 5 minutes               |
+| Texts to one number                                                                                  |                    | 1    | 30 seconds              |
+| Texts from one IP address                                                                            |                    | 6    | 45 minutes              |
 
 With these, someone who keeps trying without a break gets fewer attempts than with his. Someone who stops gets all of them back at once.
 
@@ -490,9 +492,13 @@ Sign-in and password reset codes have their own limit for each user, and both ki
 
 Texts are counted separately from emails, and have the same limits except for the ones above. They cost money, so there are two more, in the table above. Codes to confirm it's you have their own 30 seconds, so a stranger can't hold them up.
 
+All 6-digit code verification limits — texted codes for sign-up/phone-number update (`phoneNumberVerificationRateLimit`), phone-code sign-in (`userPhoneCodeVerificationAuthenticationRateLimit`), SMS password reset (`userPasswordResetPhoneCodeVerificationRateLimit`), and SMS/TOTP two-step verification and registration (`userTwoFactorCodeVerificationRateLimit`, `userTwoFactorRegistrationCodeVerificationRateLimit`) — reset when a valid code is entered (with the built-in limits). Eight-character emailed two-step codes use separate counters (`userTwoFactorEmailCodeVerificationRateLimit` and `userTwoFactorRegistrationEmailCodeVerificationRateLimit`) with the standard 5 attempts and 5-minute window.
+
+Starting a passkey sign-in (`start_passkey_signin`) or an OAuth sign-in (`start_oauth_signin`) is limited to 20 attempts per 5 minutes per IP address (`passkeySigninClientIPAddressRateLimit`, `oauthSigninClientIPAddressRateLimit`), returning `rate_limited`, so visitors cannot flood the `verification` table with unauthenticated challenges or states. His passwordless app has no dedicated action limit on `start_passkey_signin`.
+
 Recovering an account with a recovery code is limited to 5 attempts for each IP address. The limits of the second step are in [Two-step verification](#two-step-verification).
 
-All IP address limits count an IPv6 network (`/64`) as one address, because anyone on it can switch between its addresses. His apps count each address by itself.
+All IP address limits count an IPv6 network (`/64`) as one address, because anyone on it can switch between its addresses, and normalize IPv4-mapped IPv6 addresses (`::ffff:a.b.c.d`) to their canonical IPv4 address. His apps count each address by itself.
 
 The IP address limits only work if your host sends the header. With the built-in limits, a text refused by the number's own limits doesn't count for the IP address. With your own `rateLimit` function, it does. A text your provider fails to send counts either way.
 

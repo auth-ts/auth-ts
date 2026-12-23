@@ -201,6 +201,7 @@ export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOp
   userTwoFactorCodeVerificationRateLimit: RateLimiter
   userTwoFactorEmailCodeVerificationRateLimit: RateLimiter
   userTwoFactorRegistrationCodeVerificationRateLimit: RateLimiter
+  userTwoFactorRegistrationEmailCodeVerificationRateLimit: RateLimiter
   userTwoFactorEmailRateLimit: RateLimiter
   userTwoFactorPhoneMessageRateLimit: RateLimiter
   userTwoFactorPhoneMessageIntervalRateLimit: RateLimiter
@@ -521,6 +522,11 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       "userTwoFactorRegistrationCodeVerificationRateLimit",
       3,
       60 * 60 * 1000
+    ),
+    userTwoFactorRegistrationEmailCodeVerificationRateLimit: createLimit(
+      "userTwoFactorRegistrationEmailCodeVerificationRateLimit",
+      5,
+      5 * 60 * 1000
     ),
     userTwoFactorEmailRateLimit: createLimit("userTwoFactorEmailRateLimit", 5, 5 * 60 * 1000),
     userTwoFactorPhoneMessageRateLimit: createLimit(

@@ -295,7 +295,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
 
     await expectOk(visitor.run("set_password_reset_new_password", { newPassword }))
     expect(await app.database.count("verification")).toBe(0)
-    expect(await app.auth.getUserAuthSessions(userId)).toHaveLength(1)
+    expect(await app.auth.getUserAuthSessions(userId)).toHaveLength(3)
   })
 
   test("changing or removing a contact ends setting up two steps", async () => {

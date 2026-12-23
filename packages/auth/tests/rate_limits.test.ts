@@ -509,7 +509,7 @@ test("has these limits", () => {
   ]
 
   expect(server.unverifiedEmailAddressEmailRateLimit).toBeInstanceOf(Limit)
-  expect(found).toHaveLength(27)
+  expect(found).toHaveLength(28)
 
   expect(found).toEqual(
     limits.map(([name]) =>
