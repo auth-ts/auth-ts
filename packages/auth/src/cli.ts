@@ -261,7 +261,7 @@ function findSnapshotFiles(migrations: string): string[] {
 }
 
 const otherApp =
-  "If that file has nothing to do with this app, run this in your app's folder, or with --allow-removal."
+  "If this app doesn't use that file, move it to another folder, run this in your app's folder, or use --allow-removal."
 
 // Other tools have files with this name too.
 function isSnapshot(value: unknown): value is Snapshot {
@@ -276,27 +276,46 @@ function isSnapshot(value: unknown): value is Snapshot {
   )
 }
 
-function readSnapshot(file: string): Snapshot | undefined {
-  const text = readFileSync(file, "utf8")
+const noMigration = "00000000-0000-0000-0000-000000000000"
+
+interface Migration extends Snapshot {
+  file: string
+  previousIds: string[]
+}
+
+function readMigration(file: string): Migration[] {
+  const text = ignoreErrors(() => readFileSync(file, "utf8"))
+  const name = relative(process.cwd(), file)
+
+  if (text === undefined) {
+    throw new CLIError(
+      `${name} can't be read, so this can't tell what the next migration would delete. ${otherApp}`
+    )
+  }
 
   try {
-    const value: unknown = JSON.parse(text)
+    const snapshot: unknown = JSON.parse(text)
 
-    if (!isSnapshot(value)) {
-      return undefined
+    if (!isSnapshot(snapshot)) {
+      return []
     }
 
     // Throws if it has something else in it.
-    getSnapshotColumns(value)
-    return value
+    applyDeltas(getSnapshotColumns(snapshot), snapshot.deltas ?? [])
+
+    const previousIds = (snapshot.prevIds ?? [snapshot.prevId ?? noMigration]).filter(
+      (id) => id !== noMigration
+    )
+
+    return [{ ...snapshot, file, previousIds }]
   } catch {
-    if (/identity(_v|V)erified/.test(text)) {
+    if (/identity(_v|V)erified|"deltas"/.test(text)) {
       throw new CLIError(
-        `${relative(process.cwd(), file)} is broken, so this can't tell what the next migration would delete. Fix it first. ${otherApp}`
+        `${name} is broken, so this can't tell what the next migration would delete. Fix it first. ${otherApp}`
       )
     }
 
-    return undefined
+    return []
   }
 }
 
@@ -357,26 +376,10 @@ function applyDeltas(columns: string[], deltas: NonNullable<Snapshot["deltas"]>)
   return columns
 }
 
-const noMigration = "00000000-0000-0000-0000-000000000000"
-
 // What the next migration starts from.
-function readMigrations(files: string[]): { file: string; columns: string[] } | undefined {
-  const snapshots = files.toSorted().flatMap((file) => {
-    const snapshot = readSnapshot(file)
-
-    return snapshot === undefined
-      ? []
-      : [
-          {
-            file,
-            ...snapshot,
-            previousIds: (snapshot.prevIds ?? [snapshot.prevId ?? noMigration]).filter(
-              (id) => id !== noMigration
-            )
-          }
-        ]
-  })
-
+function getMigratedColumns(
+  snapshots: Migration[]
+): { file: string; columns: string[] } | undefined {
   // Git branches can each have a last one.
   const last = snapshots.filter(
     ({ id }) => !snapshots.some(({ previousIds }) => previousIds.includes(id))
@@ -395,7 +398,7 @@ function readMigrations(files: string[]): { file: string; columns: string[] } | 
   const applied = new Set<string>()
   let columns: string[] = []
 
-  function apply(snapshot: (typeof snapshots)[number]): void {
+  function apply(snapshot: Migration): void {
     if (applied.has(snapshot.id)) {
       return
     }
@@ -463,7 +466,8 @@ function findEarlierSchemas(
   const isMissing = !existsSync(output)
   const files = [...new Set(directories.flatMap((path) => findFiles(path, isMissing)))]
   const generated: { file: string; schema: string }[] = []
-  const configured: string[] = []
+  // Where drizzle-kit writes without an out in its config.
+  const migrations = directories.map((directory) => join(directory, "drizzle"))
 
   for (const file of files) {
     if (!/\.[cm]?[jt]sx?$|(drizzle|config).*\.json$/i.test(basename(file))) {
@@ -480,42 +484,38 @@ function findEarlierSchemas(
     for (const [, out] of text.matchAll(
       /\bout["']?\s*:\s*(?:(?:\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/.*[\r\n])\s*)*["'`]([^"'`]+)["'`]/g
     )) {
-      configured.push(
+      migrations.push(
         ...[...directories, dirname(file)].map((directory) => resolve(directory, out!))
       )
     }
   }
 
-  const sources = [
-    configured.flatMap(findSnapshotFiles),
-    // Where drizzle-kit writes without an out in its config.
-    directories.flatMap((directory) => findSnapshotFiles(join(directory, "drizzle"))),
-    files.filter(isSnapshotFile)
-  ]
+  const histories = [
+    ...Map.groupBy(
+      new Set([...files.filter(isSnapshotFile), ...migrations.flatMap(findSnapshotFiles)]),
+      (file) => dirname(dirname(file))
+    ).values()
+  ].map((files) => files.toSorted().flatMap(readMigration))
 
-  const readSchemas = (snapshotFiles: string[]) =>
-    [...Map.groupBy(new Set(snapshotFiles), (file) => dirname(dirname(file))).values()].flatMap(
-      (files) => {
-        const migrations = readMigrations(files)
-        const schema = migrations && getColumnsSchema(migrations.columns)
-        return schema === undefined ? [] : [{ file: migrations!.file, schema }]
-      }
+  const ids = histories.map((history) => new Set(history.map(({ id }) => id)))
+
+  const migrated = histories.flatMap((history, index) => {
+    // A backup shouldn't stop every update. Another folder has all of its migrations and newer ones.
+    const isBackup = ids.some(
+      (other) => other.size > ids[index]!.size && history.every(({ id }) => other.has(id))
     )
 
-  if (isMissing) {
-    return [...readSchemas(sources.flat()), ...generated]
-  }
-
-  // The others can be old copies, and shouldn't stop every update.
-  for (const source of sources) {
-    const schemas = readSchemas(source)
-
-    if (schemas.length > 0) {
-      return schemas
+    if (!isMissing && isBackup) {
+      return []
     }
-  }
 
-  return []
+    const migrations = getMigratedColumns(history)
+    const schema = migrations && getColumnsSchema(migrations.columns)
+    return schema === undefined ? [] : [{ file: migrations!.file, schema }]
+  })
+
+  // Other schemas are only needed instead of the missing one.
+  return isMissing ? [...migrated, ...generated] : migrated
 }
 
 // Why the next migration would delete something users can't get back, if it would.
@@ -659,7 +659,7 @@ async function generate(options: {
         const file = relative(process.cwd(), earlier.file)
 
         throw new CLIError(
-          `${exists ? `${file} has tables or columns that ${name} doesn't.` : `${name} doesn't exist, but ${file} has the tables from before.`} ${error} ${otherApp}`
+          `${exists ? `${file} has tables or columns that ${name} doesn't. If ${name} is an old version, restore the newest one or delete it, and restore your config too.` : `${name} doesn't exist, but ${file} has the tables from before.`} ${error} ${otherApp}`
         )
       }
     }
