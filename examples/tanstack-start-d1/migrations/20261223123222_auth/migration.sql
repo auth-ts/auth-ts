@@ -70,8 +70,8 @@ CREATE TABLE `users` (
 	`picture` text,
 	`passwordHash` blob,
 	`passwordSalt` blob,
-	`twoFactorEnabled` integer DEFAULT 0 NOT NULL,
-	`passkeyOnly` integer DEFAULT 0 NOT NULL,
+	`twoFactorEnabled` integer DEFAULT false NOT NULL,
+	`passkeyOnly` integer DEFAULT false NOT NULL,
 	`createdAt` integer NOT NULL,
 	`updatedAt` integer NOT NULL
 );
@@ -85,7 +85,7 @@ CREATE TABLE `verifications` (
 	`secretHash` blob,
 	`createdAt` integer NOT NULL,
 	`expiresAt` integer NOT NULL,
-	`identityVerified` integer DEFAULT 0 NOT NULL,
+	`identityVerified` integer DEFAULT false NOT NULL,
 	`identifier` text,
 	`codeHash` blob,
 	`codeSalt` blob,

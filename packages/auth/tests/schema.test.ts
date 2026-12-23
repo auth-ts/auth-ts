@@ -235,7 +235,7 @@ describe.each<Dialect>(["sqlite", "postgresql"])("verifications in the %s schema
 
     expect(sql).toContain(
       dialect === "sqlite"
-        ? " identity_verified INTEGER NOT NULL DEFAULT 0"
+        ? " identity_verified INTEGER NOT NULL DEFAULT false"
         : " identity_verified BOOLEAN NOT NULL DEFAULT false"
     )
 
@@ -429,13 +429,13 @@ describe.each<Dialect>(["sqlite", "postgresql"])("passkeys in the %s schema", (d
 
     expect(generateSQL(options).replaceAll('"', "")).toContain(
       dialect === "sqlite"
-        ? " passkey_only INTEGER NOT NULL DEFAULT 0"
+        ? " passkey_only INTEGER NOT NULL DEFAULT false"
         : " passkey_only BOOLEAN NOT NULL DEFAULT false"
     )
 
     expect(generateDrizzleSchema(options)).toContain(
       dialect === "sqlite"
-        ? 'integer("passkey_only", { mode: "boolean" }).notNull().default(0 as never)'
+        ? 'integer("passkey_only", { mode: "boolean" }).notNull().default(false)'
         : 'boolean("passkey_only").notNull().default(false)'
     )
 

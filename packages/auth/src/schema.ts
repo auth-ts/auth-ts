@@ -304,8 +304,7 @@ export function generateSQL(options: SchemaOptions): string {
             column.notNull && "NOT NULL",
             column.primaryKey && "PRIMARY KEY",
             column.references && `REFERENCES ${quote(column.references)}(id) ON DELETE CASCADE`,
-            column.default !== undefined &&
-              `DEFAULT ${dialect === "sqlite" ? Number(column.default) : column.default}`
+            column.default !== undefined && `DEFAULT ${column.default}`
           ]
             .filter(Boolean)
             .join(" ")
@@ -326,7 +325,6 @@ const drizzleDialects: Record<
     table: string
     primaryKey: "column" | "table"
     columns: Record<Column["type"], (name: string) => string>
-    default: (value: boolean) => string
   }
 > = {
   sqlite: {
@@ -342,10 +340,7 @@ const drizzleDialects: Record<
       INTEGER: (name) => `integer("${name}")`,
       BOOLEAN: (name) => `integer("${name}", { mode: "boolean" })`,
       TIME: (name) => `integer("${name}")`
-    },
-    // drizzle-kit writes `false` as DEFAULT false. That differs from the DEFAULT 0 of existing tables,
-    // so it would create them again and drop the old ones.
-    default: (value) => `${Number(value)} as never`
+    }
   },
   postgresql: {
     header: (names) =>
@@ -363,8 +358,7 @@ const bytea = customType<{ data: Uint8Array }>({
       INTEGER: (name) => `integer("${name}")`,
       BOOLEAN: (name) => `boolean("${name}")`,
       TIME: (name) => `bigint("${name}", { mode: "number" })`
-    },
-    default: String
+    }
   }
 }
 
@@ -382,7 +376,7 @@ export function generateDrizzleSchema(options: SchemaOptions): string {
         column.primaryKey && drizzle.primaryKey === "column" && ".primaryKey()",
         column.references &&
           `.references(() => ${toCamelCase(column.references)}.id, { onDelete: "cascade" })`,
-        column.default !== undefined && `.default(${drizzle.default(column.default)})`
+        column.default !== undefined && `.default(${column.default})`
       ]
         .filter(Boolean)
         .join("")
