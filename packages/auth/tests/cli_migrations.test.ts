@@ -51,6 +51,15 @@ const withoutPasskeys = (dialect: Dialect = "sqlite") =>
       "CodeEmail: send,\n    sendIdentityVerificationEmailCode: send\n  },"
     )
 
+async function expectCompared(result: ReturnType<typeof runCLI>): Promise<void> {
+  const { code, output } = await result
+  expect(code).toBe(0)
+
+  expect(output).toMatch(
+    /^Wrote auth-schema\.ts\nIt didn't exist, so your config was compared with migrations\/\w+\/snapshot\.json\./
+  )
+}
+
 interface MigratedDatabase {
   run(statements: string): Promise<unknown>
   query(statement: string): Promise<Record<string, unknown>[]>
@@ -192,7 +201,7 @@ INSERT INTO device_notes VALUES ('device1', 'key', 'mine')`)
 
       // What the error says makes the same file again, so there is nothing to migrate.
       await write("auth.ts", withPasskeys("{ enabled: false }", dialect))
-      expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+      await expectCompared(run())
       expect(await read("auth-schema.ts")).toBe(await read("auth-schema.backup"))
       expect(await runDrizzleKit(directory, dialect, "nothing")).toBe("")
       expect(await readEverything()).toEqual(before)
@@ -222,7 +231,7 @@ INSERT INTO device_notes VALUES ('device1', 'key', 'mine')`)
 
       // Without the file again, the last migration already agrees with the config.
       await rm(join(directory, "auth-schema.ts"))
-      expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+      await expectCompared(run())
       expect(await runDrizzleKit(directory, dialect, "nothing")).toBe("")
     } finally {
       await database.close()
@@ -524,7 +533,7 @@ test.each(["sqlite", "postgresql"] as const)(
     const merge = await runDrizzleKit(directory, dialect, "merge", "./*-schema.ts")
     expect(merge).toContain("posts")
     expect(merge).not.toContain("DROP TABLE")
-    expect(await generateAgain()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+    await expectCompared(generateAgain())
 
     // Something neither of them removed is still protected.
     await write(
@@ -609,6 +618,39 @@ test("finds migrations outside the folder it runs in", async () => {
   expect(toPackage.output).toContain("but ../database/migrations/")
 })
 
+// drizzle-kit takes out from where it runs, which is the package here.
+test("finds the migrations of an app next to another one", async () => {
+  await write("apps/demo/auth.ts", withoutPasskeys())
+  expect((await runCLI(join(directory, "apps/demo"), "generate")).code).toBe(0)
+
+  await write("apps/web/package.json", "{}")
+  await write("apps/web/src/auth.ts", withoutPasskeys())
+  await write("apps/web/config/prod.ts", 'export default { out: "./.db/history" }')
+  await copyHistory("apps/web/.db/history")
+
+  for (const [folder, config] of [
+    [".", "apps/web/src/auth.ts"],
+    ["apps/web/src", "auth.ts"]
+  ] as const) {
+    const result = await runCLI(join(directory, folder), "generate", "--config", config)
+    expect(result.code).toBe(1)
+    expect(result.output).toContain(".db/history/")
+    expect(result.output).toContain("Your config no longer needs passkey,")
+  }
+})
+
+test("says which file it compared with", async () => {
+  await write("demo/auth.ts", withoutPasskeys())
+  await runCLI(join(directory, "demo"), "generate")
+  await write("web/auth.ts", withoutPasskeys())
+
+  expect(await run("--config", "web/auth.ts")).toEqual({
+    code: 0,
+    output:
+      "Wrote web/auth-schema.ts\nIt didn't exist, so your config was compared with demo/auth-schema.ts. If your database has other tables, read the next migration before you apply it."
+  })
+})
+
 test("refuses other table names without the old schema", async () => {
   await write("auth.ts", withPasskeys().replace("dialect:", "plural: true, dialect:"))
   await copyHistory("migrations")
@@ -637,6 +679,9 @@ export const verification = sqliteTable("verification", { id: text("id").primary
   await write("report/a/snapshot.json", '{ "id": "a", "dialect": "sqlite", "tables": ["stats"] }')
   await symlink("loop", join(directory, "loop"))
   await symlink("loop.ts", join(directory, "loop.ts"))
+  await mkdir(join(directory, "links"))
+  await symlink("snapshot.json", join(directory, "links/snapshot.json"))
+  await symlink("auth.ts", join(directory, "links/auth.ts"))
   await mkdir(join(directory, ".archive"))
   await copyHistory(".archive/project/migrations")
   await symlink(".archive", join(directory, "photos"), "dir")
@@ -675,7 +720,7 @@ export const customers = sqliteTable("customers", { id: text("id").primaryKey(),
   ).toMatch(/customers[^]*verification/)
 
   await rm(join(directory, "auth-schema.ts"))
-  expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+  await expectCompared(run())
 })
 
 test("a first install next to another app's migrations works in its own folder", async () => {

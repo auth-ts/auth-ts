@@ -53,7 +53,7 @@ function hasOtherNames(schema: string, options: SchemaOptions): boolean {
   )
 }
 
-// A link can lead to nothing, and only the database may be able to read its own folder.
+// Only the database may be able to read its own folder, for example.
 function ignoreErrors<T>(read: () => T): T | undefined {
   try {
     return read()
@@ -75,7 +75,8 @@ function findFiles(directory: string): string[] {
       return skip ? [] : findFiles(path)
     }
 
-    return [path]
+    // Links can lead to nothing or to themselves.
+    return entry.isSymbolicLink() && !existsSync(path) ? [] : [path]
   })
 }
 
@@ -445,9 +446,7 @@ function findEarlierSchemas(
   output: string
 ): { file: string; schema: string }[] {
   const directories = [
-    process.cwd(),
-    findPackageDirectory(configFile),
-    findPackageDirectory(output)
+    ...new Set([process.cwd(), findPackageDirectory(configFile), findPackageDirectory(output)])
   ]
 
   const files = [...new Set(directories.flatMap(findFiles))]
@@ -468,7 +467,9 @@ function findEarlierSchemas(
 
     // Migrations can be outside the package, or in a folder that is skipped otherwise.
     for (const [, out] of text.matchAll(/\bout["']?\s*:\s*["'`]([^"'`]+)["'`]/g)) {
-      migrations.push(resolve(out!), resolve(dirname(file), out!))
+      migrations.push(
+        ...[...directories, dirname(file)].map((directory) => resolve(directory, out!))
+      )
     }
   }
 
@@ -590,7 +591,7 @@ async function generate(options: {
     options.output ?? join(dirname(configFile), sql ? "auth-schema.sql" : "auth-schema.ts")
 
   const allowRemoval = options["allow-removal"] ?? false
-  let isNew = false
+  let message = ""
 
   const name = relative(process.cwd(), resolve(output))
   const schema = sql ? generateSQL(schemaOptions) : generateDrizzleSchema(schemaOptions)
@@ -626,7 +627,12 @@ async function generate(options: {
       }
     }
 
-    isNew = earlierSchemas.length === 0
+    const files = earlierSchemas.map(({ file }) => relative(process.cwd(), file)).join(", ")
+
+    message =
+      files === ""
+        ? "\nFound no earlier version of these tables. If your database already has them, read the next migration before you apply it."
+        : `\nIt didn't exist, so your config was compared with ${files}. If your database has other tables, read the next migration before you apply it.`
   }
 
   mkdirSync(dirname(output), { recursive: true })
@@ -636,13 +642,7 @@ async function generate(options: {
     sql ? schema : `// ${generatedBy}. Run \`npx @auth-ts/auth generate\` to update it.\n${schema}`
   )
 
-  console.log(`Wrote ${name}`)
-
-  if (isNew) {
-    console.log(
-      "Found no earlier version of these tables. If your database already has them, read the next migration before you apply it."
-    )
-  }
+  console.log(`Wrote ${name}${message}`)
 }
 
 try {
