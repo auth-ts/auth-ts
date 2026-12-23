@@ -247,6 +247,43 @@ describe.each([
     await app.database.close()
   })
 
+  test("only one of two changes adds the user's first address", async () => {
+    const app = await createTestApp({ createDatabase })
+    const browsers = [app.openBrowser(), app.openBrowser()]
+    await signUp(app, browsers[0]!)
+    await expectOk(browsers[1]!.run("sign_in", { emailAddress, password }))
+    await app.database.query("UPDATE user SET email_address = NULL")
+
+    const finishes: (() => Promise<string>)[] = []
+
+    for (const browser of browsers) {
+      await expectOk(browser.run("start_email_address_update"))
+      await expectOk(browser.run("verify_email_address_update_user_password", { password }))
+      await expectOk(browser.run("set_email_address_update_new_email_address", { newEmailAddress }))
+
+      const verificationCode = app.lastCode(
+        "sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail"
+      )
+
+      finishes.push(() =>
+        browser.run("verify_email_address_update_new_email_address_verification_code", {
+          verificationCode
+        })
+      )
+    }
+
+    const other = runBefore(
+      (step) => "update" in step && step.update === "user" && "emailAddress" in step.set,
+      () => expectOk(finishes[0]!())
+    )
+
+    expect(await finishes[1]!()).toBe("email_address_already_used")
+    vi.restoreAllMocks()
+    expect(other.hasRun()).toBe(true)
+    expect(app.emails.at(-1)!.type).not.toBe("sendEmailAddressUpdatedNotificationEmail")
+    await app.database.close()
+  })
+
   test("only one of two requests at once changes it", async () => {
     const { app, finish, getAddress } = await setup()
     const results = await Promise.all([finish(), finish()])

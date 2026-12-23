@@ -4015,6 +4015,11 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
     return { errorCode: "unexpected_error" }
   }
 
+  // Another request already gave the user this address.
+  if (oldUserEmailAddress === emailAddressUpdateSession.newEmailAddress) {
+    return { errorCode: "email_address_already_used" }
+  }
+
   logEmailAddressUpdateCompletedRequestEvent(
     server,
     requestId,

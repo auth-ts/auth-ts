@@ -31,6 +31,16 @@ export const defaultValues: Partial<Record<TableName, Document>> = {
   verification: { identityVerified: 0 }
 }
 
+function checkDefined(value: unknown): void {
+  if (value === undefined) {
+    throw new Error("undefined in an input")
+  }
+
+  if (typeof value === "object" && value !== null && !(value instanceof Uint8Array)) {
+    Object.values(value).forEach(checkDefined)
+  }
+}
+
 // Keeps documents in memory, without any SQL.
 export class DocumentDatabase implements DatabaseAdapter {
   private db = new Map<TableName, Documents>()
@@ -55,6 +65,7 @@ export class DocumentDatabase implements DatabaseAdapter {
 
   // Nothing here waits, so no other call can run in between.
   public transaction: DatabaseAdapter["transaction"] = async (steps) => {
+    checkDefined(steps)
     const before = new Map(Array.from(this.db, ([table, documents]) => [table, new Map(documents)]))
 
     try {

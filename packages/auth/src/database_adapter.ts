@@ -165,16 +165,18 @@ export type FindInput<
   /** The found record is the parent, here and in `include`. */
   when?: readonly Check[]
   select: S
-} & (
-  | { include?: never }
-  | {
-      /**
-       * One related record each, or null. In `findMany`, no more than one can match. The result has
-       * them next to the fields, so none has the name of a selected one.
-       */
-      include: I
-    }
-)
+} &
+  // Can only be left out if the result doesn't promise it.
+  (
+    | (undefined extends I ? { include?: never } : {} extends I ? { include?: never } : never)
+    | {
+        /**
+         * One related record each, or null. In `findMany`, no more than one can match. The result has
+         * them next to the fields, so none has the name of a selected one.
+         */
+        include: I
+      }
+  )
 
 export type FindOneInput<
   K extends TableName,
@@ -288,7 +290,11 @@ export type FoundRecord<K extends TableName, S extends readonly string[], I> = S
   K,
   S
 > &
-  (undefined extends I ? Partial<RelatedRecords<NonNullable<I>>> : RelatedRecords<I>)
+  ([I] extends [undefined]
+    ? unknown
+    : undefined extends I
+      ? Partial<RelatedRecords<NonNullable<I>>>
+      : RelatedRecords<I>)
 
 type IncludeOf<S> = S extends { include: infer I } ? I : unknown
 
