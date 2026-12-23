@@ -132,7 +132,7 @@ export async function getPasskeyRegistrationSession(
     id: passkeyRegistrationSessionId,
     authSessionId: record.sessionId!,
     secretHash: record.secretHash!,
-    identityVerified: Boolean(record.identityVerified),
+    identityVerified: record.identityVerified,
     passkeyRegistrationChallenge: record.passkeyVerificationChallenge,
     passkeyCOSEPublicKey: record.cosePublicKey,
     passkeyWebauthnCredentialId: record.webauthnCredentialId,
@@ -283,7 +283,7 @@ export async function completePasskeyRegistration(
             action: "passkey_registration",
             userId,
             webauthnCredentialId,
-            identityVerified: 1
+            identityVerified: true
           }
         },
         values: { ...passkey, createdAt: toUnixSeconds(now) },

@@ -66,7 +66,7 @@ export async function createAccountRecoverySession(
     createSigninMethodLockStep(userId),
     {
       insert: "verification",
-      from: { table: "user", where: { id: userId, passkeyOnly: 1 } },
+      from: { table: "user", where: { id: userId, passkeyOnly: true } },
       values: {
         id: accountRecoverySession.id,
         action: "account_recovery",
@@ -128,7 +128,7 @@ export async function getAccountRecoverySession(
     passkeyWebauthnCredentialId: record.webauthnCredentialId,
     passkeyCOSEPublicKey: record.cosePublicKey,
     passkeyWebauthnAuthenticatorId: record.webauthnAuthenticatorId,
-    passkeyVerified: Boolean(record.identityVerified),
+    passkeyVerified: record.identityVerified,
     createdAt: fromUnixSeconds(record.createdAt)
   }
 
@@ -209,7 +209,7 @@ export async function setAccountRecoverySessionPasskeyWebauthnCredential(
     where: {
       id: accountRecoverySessionId,
       action: "account_recovery",
-      identityVerified: 0
+      identityVerified: false
     },
     set: {
       cosePublicKey,
@@ -234,9 +234,9 @@ export async function setAccountRecoverySessionPasskeyAsVerified(
       id: accountRecoverySessionId,
       action: "account_recovery",
       webauthnCredentialId,
-      identityVerified: 0
+      identityVerified: false
     },
-    set: { identityVerified: 1 }
+    set: { identityVerified: true }
   })
 
   if (count < 1) {
@@ -277,7 +277,7 @@ export async function completeAccountRecovery(
             id: accountRecoverySessionId,
             action: "account_recovery",
             userId,
-            identityVerified: 1
+            identityVerified: true
           }
         },
         values: {
@@ -289,7 +289,7 @@ export async function completeAccountRecovery(
           name: passkeyName,
           createdAt: toUnixSeconds(now)
         },
-        when: [{ exists: "user", where: { id: userId, passkeyOnly: 1 } }],
+        when: [{ exists: "user", where: { id: userId, passkeyOnly: true } }],
         result: "count"
       },
       {

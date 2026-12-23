@@ -238,7 +238,7 @@ describe.each(cases)("$text", ({ createDatabase, names, flow, both }) => {
       expect(Object.keys(row)).not.toContain("code")
 
       for (const value of Object.values(row)) {
-        if (typeof value !== "number" && value !== null) {
+        if (typeof value === "string" || value instanceof Uint8Array) {
           expect(Buffer.from(value as string).includes(code)).toBe(false)
         }
       }

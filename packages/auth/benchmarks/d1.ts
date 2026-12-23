@@ -1,4 +1,3 @@
-import { convertV4MiniflareOptions, Miniflare } from "miniflare"
 import { expect, test, vi } from "vitest"
 import { createAuthDatabase } from "../src/index"
 import { generateSQL } from "../src/schema"
@@ -15,6 +14,7 @@ import {
   signUp,
   verifyIdentityWithEmailCode
 } from "../tests/helpers/app"
+import { openD1 } from "../tests/helpers/d1"
 import { type CreateTestDatabase, createTestDatabase } from "../tests/helpers/databases"
 import { getTOTP, verifyTwoFactorRegistration } from "../tests/helpers/two_factor"
 
@@ -37,19 +37,8 @@ const emailAddress = "user@example.com"
 const newEmailAddress = "new@example.com"
 
 test("Cloudflare D1", async () => {
-  const miniflare = new Miniflare(
-    convertV4MiniflareOptions({
-      cf: false,
-      compatibilityDate: "2026-11-01",
-      host: "127.0.0.1",
-      port: 0,
-      modules: true,
-      script: "export default { fetch: () => new Response() }",
-      d1Databases: ["DB"]
-    })
-  )
-
-  const d1 = await miniflare.getD1Database("DB")
+  const { databases, close } = await openD1(1)
+  const d1 = databases[0]!
   const cost: Cost = { roundTrips: 0, statements: 0, rowsRead: 0, rowsWritten: 0 }
 
   const prepare = (statement: string, params: unknown[]) => d1.prepare(statement).bind(...params)
@@ -95,7 +84,7 @@ test("Cloudflare D1", async () => {
         }
       }),
       async (statement) => (await d1.prepare(statement).all()).results,
-      () => miniflare.dispose()
+      close
     )
   }
 

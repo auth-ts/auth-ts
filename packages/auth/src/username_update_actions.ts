@@ -150,7 +150,11 @@ export async function startUsernameUpdateAction(
       usernameUpdateSessionSecret,
       identityVerificationSession,
       identityVerificationSessionSecret
-    } = await createUsernameUpdateSession(server, authSession.id))
+    } = await createUsernameUpdateSession(
+      server,
+      authSession.id,
+      user.displayUsername ?? user.username
+    ))
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }

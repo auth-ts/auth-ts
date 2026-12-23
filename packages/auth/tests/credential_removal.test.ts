@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest"
+import { describe, expect, test, vi } from "vitest"
 import { getIdentityVerificationMethods as getD1Methods } from "../../../examples/tanstack-start-d1/src/lib/identity"
 import { getIdentityVerificationMethods as getNeonMethods } from "../../../examples/tanstack-start-neon/src/lib/identity"
 import {
@@ -20,8 +20,13 @@ import {
   verifyIdentityWithPhoneCode,
   verifySignupPhoneNumber
 } from "./helpers/app"
-import { createDrizzlePostgresDatabase, createSQLiteDatabase } from "./helpers/databases"
+import {
+  createDrizzleD1Database,
+  createDrizzlePostgresDatabase,
+  createSQLiteDatabase
+} from "./helpers/databases"
 import { createProviderServer } from "./helpers/provider"
+import { runBefore } from "./helpers/steps"
 
 const emailAddress = "user@example.com"
 const phoneNumber = "+14155550123"
@@ -589,7 +594,7 @@ test("a sign-in method that is turned off doesn't count", async () => {
   browser.cookies.forEach((value, name) => laterBrowser.cookies.set(name, value))
 
   await app.database.query(
-    "UPDATE verification SET identity_verified = 1 WHERE action = 'email_address_update'"
+    "UPDATE verification SET identity_verified = TRUE WHERE action = 'email_address_update'"
   )
 
   expect(await remove(laterBrowser, "email_address")).toBe("last_signin_method")
@@ -866,4 +871,95 @@ test("an app with 100 providers can still remove an email address", async () => 
   await startVerifiedUpdate(app, browser, "email_address")
   await expectOk(remove(browser, "email_address"))
   expect((await app.auth.getUser(userId)).emailAddress).toBeNull()
+})
+
+describe.each([
+  ["SQLite", createSQLiteDatabase],
+  ["Postgres", createDrizzlePostgresDatabase],
+  ["D1", createDrizzleD1Database]
+])("an older username removal (%s)", (_, createDatabase) => {
+  async function startRemoval() {
+    const app = await createTestApp({ ...everything, createDatabase })
+    const browser = app.openBrowser()
+    const other = app.openBrowser()
+    const userId = await createFullAccount(app, browser)
+    await expectOk(other.run("sign_in", { emailAddress, password }))
+    await startVerifiedUpdate(app, browser, "username")
+
+    const getUsernames = async () => {
+      const user = await app.auth.getUser(userId)
+      return [user.username, user.displayUsername]
+    }
+
+    expect(await getUsernames()).toEqual(["davey", "Davey"])
+    return { app, browser, other, getUsernames }
+  }
+
+  const changes = [
+    {
+      newUsername: "NewerName",
+      change: async (app: TestApp, browser: Browser) => {
+        await startVerifiedUpdate(app, browser, "username")
+
+        await expectOk(
+          browser.run("set_username_update_new_username", { newUsername: "NewerName" })
+        )
+      }
+    },
+    {
+      newUsername: "DAVEY",
+      change: (_: TestApp, browser: Browser) =>
+        expectOk(browser.run("set_username", { username: "DAVEY" }))
+    }
+  ]
+
+  test.each(changes)(
+    "keeps $newUsername, saved right before it",
+    async ({ newUsername, change }) => {
+      const { app, browser, other, getUsernames } = await startRemoval()
+
+      const interleaving = runBefore(
+        (step) => "update" in step && step.update === "user" && step.set.username === null,
+        async () => {
+          await change(app, other)
+          expect(await getUsernames()).toEqual([newUsername.toLowerCase(), newUsername])
+        }
+      )
+
+      expect(await remove(browser, "username")).toBe("conflict")
+      expect(interleaving.hasRun()).toBe(true)
+      vi.restoreAllMocks()
+      expect(await getUsernames()).toEqual([newUsername.toLowerCase(), newUsername])
+      await app.database.close()
+    }
+  )
+
+  test.each(changes)("keeps $newUsername, saved earlier", async ({ newUsername, change }) => {
+    const { app, browser, other, getUsernames } = await startRemoval()
+    await expectOk(startUpdate(browser, "phone_number"))
+    await change(app, other)
+    await expectOk(startUpdate(other, "password"))
+
+    expect(await remove(browser, "username")).toBe("conflict")
+    expect(await getUsernames()).toEqual([newUsername.toLowerCase(), newUsername])
+    expect(await app.database.countOperations("username_update")).toBe(0)
+    expect(await app.database.countOperations("phone_number_update", "password_update")).toBe(2)
+
+    // Starting again removes the new one.
+    await startVerifiedUpdate(app, browser, "username")
+    await expectOk(remove(browser, "username"))
+    expect(await getUsernames()).toEqual([null, null])
+    await app.database.close()
+  })
+
+  test("still works for a username without capitals of its own", async () => {
+    const app = await createTestApp({ ...everything, createDatabase })
+    const browser = app.openBrowser()
+    const userId = await createFullAccount(app, browser)
+    await app.database.query("UPDATE user SET display_username = NULL")
+    await startVerifiedUpdate(app, browser, "username")
+    await expectOk(remove(browser, "username"))
+    expect((await app.auth.getUser(userId)).username).toBeNull()
+    await app.database.close()
+  })
 })

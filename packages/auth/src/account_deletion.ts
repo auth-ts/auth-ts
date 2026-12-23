@@ -107,7 +107,7 @@ export async function getAccountDeletionSession(
     id: accountDeletionSessionId,
     authSessionId: record.sessionId!,
     secretHash: record.secretHash!,
-    identityVerified: Boolean(record.identityVerified),
+    identityVerified: record.identityVerified,
     createdAt: fromUnixSeconds(record.createdAt)
   }
 
@@ -198,7 +198,7 @@ export async function completeAccountDeletion(
         id: accountDeletionSessionId,
         action: "account_deletion",
         userId,
-        identityVerified: 1
+        identityVerified: true
       }
     }
   ]

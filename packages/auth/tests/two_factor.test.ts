@@ -1364,7 +1364,7 @@ describe("the options", () => {
     )
 
     expect(laterApp.logs[0]!.message).toContain("createAuth doesn't have password: { twoFactor }")
-    await app.database.query("UPDATE user SET two_factor_enabled = 0")
+    await app.database.query("UPDATE user SET two_factor_enabled = FALSE")
     expect(await laterApp.openBrowser().run("sign_in", { emailAddress, password })).toBe("ok")
   })
 

@@ -119,7 +119,7 @@ export async function getTwoFactorRegistrationSession(
     id: twoFactorRegistrationSessionId,
     authSessionId: record.sessionId!,
     secretHash: record.secretHash!,
-    identityVerified: Boolean(record.identityVerified),
+    identityVerified: record.identityVerified,
     totpKeyIssued: server.twoFactorTOTP && record.totpKey !== null,
     emailCodeHash: emailCode?.codeHash ?? null,
     emailCodeSalt: emailCode?.codeSalt ?? null,
@@ -224,7 +224,7 @@ export async function issueTwoFactorRegistrationSessionTOTPKey(
     where: {
       id: twoFactorRegistrationSessionId,
       action: "two_factor_registration",
-      identityVerified: 1
+      identityVerified: true
     },
     set: { totpKey: await encryptTOTPKey(server, userId, totpKey) }
   })
@@ -273,7 +273,7 @@ export async function issueTwoFactorRegistrationSessionEmailCode(
       emailCodeHash,
       emailCodeSalt,
       { emailAddress: userEmailAddress },
-      { identityVerified: 1 }
+      { identityVerified: true }
     )
   )
 
@@ -299,7 +299,7 @@ export async function issueTwoFactorRegistrationSessionPhoneCode(
       phoneCodeHash,
       phoneCodeSalt,
       { phoneNumber: userPhoneNumber },
-      { identityVerified: 1 }
+      { identityVerified: true }
     )
   )
 
@@ -325,7 +325,7 @@ export async function completeTwoFactorRegistration(
         id: twoFactorRegistrationSessionId,
         action: "two_factor_registration",
         userId,
-        identityVerified: 1
+        identityVerified: true
       }
     },
     {
@@ -360,9 +360,9 @@ export async function completeTwoFactorRegistration(
     // Another method may have turned it on already. Then nothing in this record changes.
     {
       update: "user",
-      where: { id: userId, twoFactorEnabled: 0 },
+      where: { id: userId, twoFactorEnabled: false },
       when,
-      set: { twoFactorEnabled: 1, updatedAt: { max: toUnixSeconds(new Date()) } }
+      set: { twoFactorEnabled: true, updatedAt: { max: toUnixSeconds(new Date()) } }
     },
     ...createTwoFactorChangeDeletionSteps(userId, null, when)
   ])
