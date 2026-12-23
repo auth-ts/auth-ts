@@ -1,3 +1,5 @@
+// Logs emails and verification codes to stdout for local development.
+// Replace this with a real email delivery provider before deploying to production.
 export async function sendEmail(
   toEmailAddress: string,
   subject: string,
