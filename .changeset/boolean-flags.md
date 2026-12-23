@@ -8,7 +8,7 @@ If you already have the tables, generate your Drizzle schema again. Your own Dri
 
 On SQLite and D1 the tables stay the same, so there is no migration.
 
-On Postgres, drizzle-kit can't convert these columns by itself: its migration fails and changes nothing. Stop the old version, then run this before you deploy the new one. It keeps every row. Run both statements in one transaction, as drizzle-kit does. Leave out the columns you don't have. With `plural` or `camelCase`, use your own names, such as `"users"` and `"twoFactorEnabled"`, and keep the double quotes. If you use `drizzle-kit generate`, put it in the new migration in place of the SQL for these columns.
+On Postgres, drizzle-kit can't convert these columns by itself: its migration fails and changes nothing. Stop the old version, then run this before you deploy the new one. The two can't run at the same time: with some drivers, the old version saves `false` instead of `true` in the new columns, without an error. The SQL keeps every row. Run both statements in one transaction, as drizzle-kit does. Leave out the columns you don't have. With `plural` or `camelCase`, use your own names, such as `"users"` and `"twoFactorEnabled"`, and keep the double quotes. If you use `drizzle-kit generate`, put it in the new migration in place of the SQL for these columns.
 
 ```sql
 ALTER TABLE "user"
