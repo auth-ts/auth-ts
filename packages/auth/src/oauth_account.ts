@@ -1,4 +1,4 @@
-import type { DatabaseStatement } from "./database"
+import type { Check, DatabaseRecords, InsertStep, WriteStep } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
   getConfiguredOAuthProvider,
@@ -15,9 +15,8 @@ import {
   encryptOAuthTokens
 } from "./oauth_token_encryption"
 import type { Server, SharedServer } from "./server"
-import { createSigninMethodLockStatement } from "./signin_method"
+import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, toUnixSeconds } from "./time"
-import { createUserUpdatedAtAssignment } from "./user_updated_at"
 
 export interface OAuthAccount {
   id: string
@@ -28,27 +27,35 @@ export interface OAuthAccount {
   createdAt: Date
 }
 
+const oauthAccountFields = [
+  "id",
+  "userId",
+  "provider",
+  "providerUserId",
+  "label",
+  "createdAt"
+] as const
+
+function createOAuthAccount(
+  record: Pick<DatabaseRecords["oauthAccount"], (typeof oauthAccountFields)[number]>
+): OAuthAccount {
+  return { ...record, createdAt: fromUnixSeconds(record.createdAt) }
+}
+
 export async function getOAuthAccount(
   server: SharedServer,
   oauthAccountId: string
 ): Promise<OAuthAccount> {
-  const row = await server.database.queryOne(
-    "SELECT user_id, provider, provider_user_id, label, created_at FROM oauth_account WHERE id = ?",
-    [oauthAccountId]
-  )
+  const record = await server.database.findOne("oauthAccount", {
+    where: { id: oauthAccountId },
+    select: oauthAccountFields
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
-  return {
-    id: oauthAccountId,
-    userId: row.string(0),
-    provider: row.string(1),
-    providerUserId: row.string(2),
-    label: row.string(3),
-    createdAt: fromUnixSeconds(row.number(4))
-  }
+  return createOAuthAccount(record)
 }
 
 export async function getOAuthAccountByProviderUserId(
@@ -56,58 +63,79 @@ export async function getOAuthAccountByProviderUserId(
   provider: string,
   providerUserId: string
 ): Promise<OAuthAccount> {
-  const row = await server.database.queryOne(
-    "SELECT id, user_id, label, created_at FROM oauth_account WHERE provider = ? AND provider_user_id = ?",
-    [provider, providerUserId]
-  )
+  const record = await server.database.findOne("oauthAccount", {
+    where: { provider, providerUserId },
+    select: oauthAccountFields
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
-  return {
-    id: row.string(0),
-    userId: row.string(1),
-    provider,
-    providerUserId,
-    label: row.string(2),
-    createdAt: fromUnixSeconds(row.number(3))
-  }
+  return createOAuthAccount(record)
 }
 
 export async function getUserOAuthAccounts(
   server: SharedServer,
   userId: string
 ): Promise<OAuthAccount[]> {
-  const rows = await server.database.query(
-    "SELECT id, provider, provider_user_id, label, created_at FROM oauth_account WHERE user_id = ?",
-    [userId]
-  )
+  const records = await server.database.findMany("oauthAccount", {
+    where: { userId },
+    select: oauthAccountFields
+  })
 
-  const oauthAccounts: OAuthAccount[] = []
-
-  for (const row of rows) {
-    oauthAccounts.push({
-      id: row.string(0),
-      userId,
-      provider: row.string(1),
-      providerUserId: row.string(2),
-      label: row.string(3),
-      createdAt: fromUnixSeconds(row.number(4))
-    })
-  }
-
-  return oauthAccounts
+  return records.map(createOAuthAccount)
 }
 
-export const insertOAuthAccountStatement = `INSERT INTO oauth_account (id, user_id, provider, provider_user_id, label, access_token, refresh_token, access_token_expires_at, created_at)
-SELECT ?, user.id, ?, ?, ?, ?, ?, ?, ? FROM user
-INNER JOIN verification ON verification.id = ? AND verification.action = 'oauth_signin'
-WHERE user.id = ?`
+function createOAuthTokenValues({
+  accessToken,
+  refreshToken,
+  accessTokenExpiresAt
+}: EncryptedOAuthTokens): Pick<
+  DatabaseRecords["oauthAccount"],
+  "accessToken" | "accessTokenExpiresAt"
+> & { refreshToken?: string } {
+  return {
+    accessToken,
+    accessTokenExpiresAt,
+    // Providers can leave the refresh token out when it hasn't changed.
+    ...(refreshToken !== null && { refreshToken })
+  }
+}
 
-// Providers can leave the refresh token out when it hasn't changed.
-export const updateOAuthAccountStatement =
-  "UPDATE oauth_account SET label = ?, access_token = ?, refresh_token = COALESCE(?, refresh_token), access_token_expires_at = ? WHERE id = ?"
+export function createOAuthAccountInsertStep(
+  oauthAccount: OAuthAccount,
+  tokens: EncryptedOAuthTokens,
+  when: Check[]
+): InsertStep<"oauthAccount"> {
+  return {
+    insert: "oauthAccount",
+    from: { table: "user", where: { id: oauthAccount.userId } },
+    values: {
+      ...oauthAccount,
+      ...createOAuthTokenValues(tokens),
+      createdAt: toUnixSeconds(oauthAccount.createdAt)
+    },
+    when
+  }
+}
+
+export function createOAuthAccountUpdateSteps(
+  { id, userId }: Pick<OAuthAccount, "id" | "userId">,
+  oauthUser: OAuthUser,
+  tokens: EncryptedOAuthTokens,
+  when: Check[] = []
+): WriteStep[] {
+  return [
+    {
+      update: "oauthAccount",
+      where: { id, userId },
+      when,
+      set: { label: oauthUser.label, ...createOAuthTokenValues(tokens) }
+    },
+    ...createUserNameAndPictureSteps(id, userId, oauthUser, when)
+  ]
+}
 
 export async function updateOAuthAccount(
   server: SharedServer,
@@ -117,42 +145,47 @@ export async function updateOAuthAccount(
 ): Promise<void> {
   await server.database.transaction([
     // First, because disconnecting the account locks the user before it deletes the account.
-    createSigninMethodLockStatement(oauthAccount.userId),
-    {
-      statement: updateOAuthAccountStatement,
-      params: [
-        oauthUser.label,
-        tokens.accessToken,
-        tokens.refreshToken,
-        tokens.accessTokenExpiresAt,
-        oauthAccount.id
-      ]
-    },
-    createUserNameAndPictureStatement(oauthAccount.id, oauthUser)
+    createSigninMethodLockStep(oauthAccount.userId),
+    ...createOAuthAccountUpdateSteps(oauthAccount, oauthUser, tokens)
   ])
 }
 
-export function createUserNameAndPictureStatement(
+// Only fills in what the user doesn't have yet.
+export function createUserNameAndPictureSteps(
   oauthAccountId: string,
-  { name, picture }: OAuthUser
-): DatabaseStatement {
-  const updatedAt = createUserUpdatedAtAssignment(new Date())
+  userId: string,
+  { name, picture }: OAuthUser,
+  when: Check[] = []
+): WriteStep[] {
+  const updatedAt = { max: toUnixSeconds(new Date()) }
 
-  return {
-    // Leaves the row alone when there is nothing to fill in. Postgres only knows the type of a
-    // parameter next to a column, so each one is in a COALESCE.
-    statement: `UPDATE user SET name = COALESCE(name, ?), picture = COALESCE(picture, ?), ${updatedAt.assignment}
-WHERE id IN (SELECT user_id FROM oauth_account WHERE id = ?)
-AND ((name IS NULL AND COALESCE(name, ?) IS NOT NULL) OR (picture IS NULL AND COALESCE(picture, ?) IS NOT NULL))`,
-    params: [
-      name || null,
-      picture || null,
-      ...updatedAt.params,
-      oauthAccountId,
-      name || null,
-      picture || null
-    ]
-  }
+  const checks: Check[] = [
+    { exists: "oauthAccount", where: { id: oauthAccountId, userId } },
+    ...when
+  ]
+
+  return [
+    ...(name
+      ? [
+          {
+            update: "user",
+            where: { id: userId, name: null },
+            when: checks,
+            set: { name, updatedAt }
+          } as const
+        ]
+      : []),
+    ...(picture
+      ? [
+          {
+            update: "user",
+            where: { id: userId, picture: null },
+            when: checks,
+            set: { picture, updatedAt }
+          } as const
+        ]
+      : [])
+  ]
 }
 
 export class InvalidOAuthAccessTokenError extends Error {
@@ -172,25 +205,26 @@ export async function getOAuthAccessToken(
   let waited = 0
 
   while (waited <= (refreshLockSeconds + 2) * 1000) {
-    const row = await server.database.queryOne(
-      "SELECT provider, access_token, refresh_token, access_token_expires_at FROM oauth_account WHERE id = ?",
-      [oauthAccountId]
-    )
+    const record = await server.database.findOne("oauthAccount", {
+      where: { id: oauthAccountId },
+      select: ["provider", "accessToken", "refreshToken", "accessTokenExpiresAt"]
+    })
 
-    if (row === null) {
+    if (record === null) {
       throw new ItemNotFoundError()
     }
 
-    const providerName = row.string(0)
-    const provider = getConfiguredOAuthProvider(server, providerName)
+    const provider = getConfiguredOAuthProvider(server, record.provider)
 
     if (provider === null) {
-      throw new Error(`the provider '${providerName}' is not configured`)
+      throw new Error(`the provider '${record.provider}' is not configured`)
     }
 
-    const encryptedAccessToken = row.string(1)
-    const encryptedRefreshToken = row.stringNullable(2)
-    const accessTokenExpiresAt = row.get(3) === null ? null : fromUnixSeconds(row.number(3))
+    const encryptedAccessToken = record.accessToken
+    const encryptedRefreshToken = record.refreshToken
+
+    const accessTokenExpiresAt =
+      record.accessTokenExpiresAt === null ? null : fromUnixSeconds(record.accessTokenExpiresAt)
 
     firstAccessToken ??= encryptedAccessToken
     const replaced = encryptedAccessToken !== firstAccessToken
@@ -213,12 +247,16 @@ export async function getOAuthAccessToken(
     const now = toUnixSeconds(new Date())
     const lockExpiresAt = now + refreshLockSeconds
 
-    const lock = await server.database.query(
-      "UPDATE oauth_account SET refresh_lock_expires_at = ? WHERE id = ? AND access_token = ? AND (refresh_lock_expires_at IS NULL OR refresh_lock_expires_at <= ?) RETURNING id",
-      [lockExpiresAt, oauthAccountId, encryptedAccessToken, now]
-    )
+    const lockCount = await server.database.update("oauthAccount", {
+      where: {
+        id: oauthAccountId,
+        accessToken: encryptedAccessToken,
+        or: [{ refreshLockExpiresAt: null }, { refreshLockExpiresAt: { lte: now } }]
+      },
+      set: { refreshLockExpiresAt: lockExpiresAt }
+    })
 
-    if (lock.count() > 0) {
+    if (lockCount > 0) {
       try {
         const accessToken = await refreshLockedOAuthAccount(
           server,
@@ -232,10 +270,10 @@ export async function getOAuthAccessToken(
           return accessToken
         }
       } finally {
-        await server.database.execute(
-          "UPDATE oauth_account SET refresh_lock_expires_at = NULL WHERE id = ? AND refresh_lock_expires_at = ?",
-          [oauthAccountId, lockExpiresAt]
-        )
+        await server.database.update("oauthAccount", {
+          where: { id: oauthAccountId, refreshLockExpiresAt: lockExpiresAt },
+          set: { refreshLockExpiresAt: null }
+        })
       }
 
       continue
@@ -278,12 +316,12 @@ async function refreshLockedOAuthAccount(
       error instanceof OAuthErrorResponseError &&
       ["invalid_grant", "bad_refresh_token"].includes(error.errorCode)
     ) {
-      const result = await server.database.query(
-        "UPDATE oauth_account SET refresh_token = NULL WHERE id = ? AND access_token = ? RETURNING id",
-        [oauthAccountId, encryptedAccessToken]
-      )
+      const count = await server.database.update("oauthAccount", {
+        where: { id: oauthAccountId, accessToken: encryptedAccessToken },
+        set: { refreshToken: null }
+      })
 
-      if (result.count() < 1) {
+      if (count < 1) {
         return null
       }
 
@@ -296,16 +334,10 @@ async function refreshLockedOAuthAccount(
   const encryptedTokens = await encryptOAuthTokens(provider, tokens)
 
   // Keeps the tokens of a sign-in that finished first.
-  await server.database.execute(
-    "UPDATE oauth_account SET access_token = ?, refresh_token = COALESCE(?, refresh_token), access_token_expires_at = ? WHERE id = ? AND access_token = ?",
-    [
-      encryptedTokens.accessToken,
-      encryptedTokens.refreshToken,
-      encryptedTokens.accessTokenExpiresAt,
-      oauthAccountId,
-      encryptedAccessToken
-    ]
-  )
+  await server.database.update("oauthAccount", {
+    where: { id: oauthAccountId, accessToken: encryptedAccessToken },
+    set: createOAuthTokenValues(encryptedTokens)
+  })
 
   return tokens.accessToken
 }
@@ -320,13 +352,14 @@ export async function getOAuthUser(
   const oauthUser = await getProviderUser(provider, accessToken)
 
   await server.database.transaction([
-    createSigninMethodLockStatement(userId),
+    createSigninMethodLockStep(userId),
+    // Keeps the label of a sign-in that finished first.
     {
-      // Keeps the label of a sign-in that finished first.
-      statement: "UPDATE oauth_account SET label = ? WHERE id = ? AND label = ?",
-      params: [oauthUser.label, oauthAccountId, label]
+      update: "oauthAccount",
+      where: { id: oauthAccountId, label },
+      set: { label: oauthUser.label }
     },
-    createUserNameAndPictureStatement(oauthAccountId, oauthUser)
+    ...createUserNameAndPictureSteps(oauthAccountId, userId, oauthUser)
   ])
 
   return oauthUser

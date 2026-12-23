@@ -34,6 +34,7 @@ import {
   createSQLiteDatabase
 } from "./helpers/databases"
 import { createPasskey, type TestPasskey } from "./helpers/passkey"
+import { getStatement, recordSteps } from "./helpers/steps"
 
 const emailAddress = "user@example.com"
 const phoneNumber = "+14155550123"
@@ -536,9 +537,13 @@ describe.each(
 
   test("everything else works without the column", async () => {
     const app = await createTestApp({ ...withoutPasskeyOnly, createDatabase, names })
-    const queryOne = vi.spyOn(AuthDatabase.prototype, "queryOne")
-    const query = vi.spyOn(AuthDatabase.prototype, "query")
-    const transaction = vi.spyOn(AuthDatabase.prototype, "transaction")
+    const recorded = recordSteps()
+
+    const hasColumn = vi.spyOn(
+      AuthDatabase.prototype as unknown as { hasColumn(): Promise<boolean> },
+      "hasColumn"
+    )
+
     const browser = app.openBrowser()
     const userId = await signUp(app, browser)
     expect((await app.auth.getUser(userId)).passkeyOnly).toBe(false)
@@ -599,21 +604,14 @@ describe.each(
     expect(app.logs.filter(({ type }) => type.includes("error"))).toEqual([])
 
     // Each removable option is checked once, not for each request.
-    const checks = queryOne.mock.calls.filter(([statement]) =>
-      /PRAGMA_TABLE_INFO|PG_ATTRIBUTE/.test(statement)
-    )
+    expect(hasColumn).toHaveBeenCalledTimes(2)
+    hasColumn.mockRestore()
 
-    expect(checks).toHaveLength(2)
-
-    const statements = [
-      ...[...queryOne.mock.calls, ...query.mock.calls].map(([statement]) => statement),
-      ...transaction.mock.calls.flatMap(([statements]) =>
-        statements.map(({ statement }) => statement)
-      )
-    ]
+    const statements = [...recorded.getSingleSteps(), ...recorded.getTransactions().flat()]
       // Names of actions are only values.
-      .map((statement) => statement.replace("0 AS passkey_only", "").replace(/'[^']*'/g, "''"))
+      .map((step) => getStatement(step).replace(/'[^']*'/g, "''"))
 
+    recorded.restore()
     expect(statements.filter((statement) => /passkey_only|recovery/.test(statement))).toEqual([])
     await app.database.close()
   })

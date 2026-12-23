@@ -267,7 +267,7 @@ describe.each([
 
     allowed = true
     expect(await browser.run("set_signup_password", { password })).toBe("rate_limited")
-    advanceTime(minute)
+    advanceTime(5 * minute)
     await expectOk(browser.run("set_signup_password", { password }))
   })
 

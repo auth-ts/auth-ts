@@ -3,15 +3,16 @@ import { DatabaseSync } from "node:sqlite"
 import { PGlite } from "@electric-sql/pglite"
 import { describe, expect, inject, test } from "vitest"
 import { type Dialect, renameColumn, renameTable, toDialectStatement } from "../src/database_names"
+import { compileStep } from "../src/database_statements"
 import { generateSQL, type SchemaOptions } from "../src/schema"
 import {
   createAuthSessionVerificationsCondition,
-  createVerificationDeletionStatement
+  createVerificationDeletionStep
 } from "../src/verification"
 
 const now = 1000
 
-const cleanup = createVerificationDeletionStatement("verification.expires_at <= ?", [now])
+const cleanup = compileStep(createVerificationDeletionStep({ expiresAt: { lte: now } }), "sqlite")
 
 function createOptions(dialect: Dialect, plural: boolean, camelCase: boolean): SchemaOptions {
   return {
@@ -140,7 +141,11 @@ test("the index works on Postgres", async () => {
     return rows.map((row) => row["QUERY PLAN"]).join("\n")
   }
 
-  const { statement, params } = createVerificationDeletionStatement("verification.id = ?", ["a"])
+  const { statement, params } = compileStep(
+    createVerificationDeletionStep({ id: "a" }),
+    "postgresql"
+  )
+
   expect(await explain(statement, params)).toContain("verification_target_id_index")
 
   expect(
@@ -194,14 +199,17 @@ function createRowInserts({ devices, signins, operations }: Distribution): strin
   ]
 }
 
-const signOut = createVerificationDeletionStatement(createAuthSessionVerificationsCondition("?"), [
-  "session1",
-  "session1"
-])
+const signOut = compileStep(
+  createVerificationDeletionStep(createAuthSessionVerificationsCondition(["session1"])),
+  "sqlite"
+)
 
-const endDevices = createVerificationDeletionStatement(
-  "verification.user_id = ? AND verification.action IN ('two_factor_verification', 'remembered_device')",
-  ["user1"]
+const endDevices = compileStep(
+  createVerificationDeletionStep({
+    userId: "user1",
+    action: { in: ["two_factor_verification", "remembered_device"] }
+  }),
+  "sqlite"
 )
 
 // The last two only reach the verifications through their foreign keys.

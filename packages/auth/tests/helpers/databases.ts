@@ -9,7 +9,13 @@ import { drizzle as drizzleStableSQLiteProxy } from "drizzle-orm-stable/sqlite-p
 import { inject } from "vitest"
 import type { VerifyingAction } from "../../src/action_definitions"
 import { type AuthOptions, createAuthDatabase } from "../../src/index"
-import { type Dialect, toDialectStatement } from "../../src/database_names"
+import {
+  type DatabaseAdapter,
+  parent,
+  relatedVerificationActions,
+  type TableName
+} from "../../src/database_adapter"
+import { type Dialect, toCamelCase, toDialectStatement } from "../../src/database_names"
 import { generateSQL, type SchemaOptions } from "../../src/schema"
 
 export type SchemaConfig = Omit<SchemaOptions, "dialect">
@@ -103,7 +109,7 @@ export type CreateTestDatabase = (config: SchemaConfig) => Promise<TestDatabase>
 
 type Param = string | number | Uint8Array | null
 
-function createTestDatabase(
+export function createTestDatabase(
   dialect: Dialect,
   config: SchemaConfig,
   database: AuthOptions["database"],
@@ -146,11 +152,51 @@ function createTestDatabase(
   }
 }
 
+// Reads what the tests check through the adapter.
+export function createDocumentTestDatabase(
+  database: DatabaseAdapter,
+  close: () => Promise<void>
+): TestDatabase {
+  return {
+    database,
+    async query() {
+      throw new Error("not an SQL database")
+    },
+    count: async (table) => await database.count(toCamelCase(table) as TableName, { where: {} }),
+    countOperations: async (...names) =>
+      await database.count("verification", {
+        where: { action: { in: names.flatMap((name) => operations[name]) } }
+      }),
+    async countOrphans() {
+      const verifications = await database.findMany("verification", {
+        where: { action: { in: relatedVerificationActions } },
+        include: {
+          owner: { table: "verification", where: { id: parent("targetId") }, select: ["id"] }
+        },
+        select: ["action", "targetId"]
+      })
+
+      // Signing in with a password needs no other verification.
+      return verifications.filter(({ owner, targetId }) => owner === null && targetId !== null)
+        .length
+    },
+    tables: async () => ["session", "verification"],
+    close
+  }
+}
+
 interface SQLite {
   client: DatabaseSync
   all: (statement: string, params: unknown[]) => unknown[][]
   objects: (statement: string, params: unknown[]) => Record<string, unknown>[]
   transaction: <T>(run: () => T) => T
+}
+
+// The most that Cloudflare D1 allows.
+function checkParamCount(params: unknown[]): void {
+  if (params.length > 100) {
+    throw new Error("too many SQL variables")
+  }
 }
 
 function createSQLite(
@@ -164,11 +210,15 @@ function createSQLite(
   const sqlite: SQLite = {
     client,
     all(statement, params) {
+      checkParamCount(params)
       const prepared = client.prepare(statement)
       prepared.setReturnArrays(true)
       return prepared.all(...(params as Param[])) as unknown as unknown[][]
     },
-    objects: (statement, params) => client.prepare(statement).all(...(params as Param[])),
+    objects(statement, params) {
+      checkParamCount(params)
+      return client.prepare(statement).all(...(params as Param[]))
+    },
     transaction(run) {
       client.exec("BEGIN")
 
@@ -208,7 +258,6 @@ export function createSQLiteDatabase(
       createAuthDatabase({
         ...getNames(config),
         query: async (statement, params) => all(statement, params),
-        execute: async (statement, params) => all(statement, params),
         transaction: async (statements) =>
           transaction(() => statements.map(({ statement, params }) => all(statement, params)))
       }),

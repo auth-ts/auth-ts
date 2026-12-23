@@ -1,24 +1,22 @@
-import type { Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-import { isConstraintError } from "./database"
+import { DatabaseConstraintError, type Where } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
   createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStatement,
+  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionUsernameUpdate
 } from "./identity_verification"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
-import { createOtherSigninMethodCondition, createSigninMethodLockStatement } from "./signin_method"
+import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
-import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
   setUserIdentityVerified,
-  createUserVerificationInsertStatement,
-  createVerificationDeletionStatement,
+  createUserVerificationInsertStep,
+  createVerificationDeletionStep,
   deleteUserVerification,
   insertUserVerification
 } from "./verification"
@@ -69,7 +67,7 @@ export async function createUsernameUpdateSession(
     )
 
   await insertUserVerification(server, authSessionId, [
-    createUserVerificationInsertStatement({
+    createUserVerificationInsertStep({
       id: usernameUpdateSession.id,
       action: "username_update",
       authSessionId,
@@ -77,7 +75,7 @@ export async function createUsernameUpdateSession(
       createdAt: now
     }),
     ...(server.identityVerification
-      ? [createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)]
+      ? [createIdentityVerificationSessionInsertStep(server, identityVerificationSession)]
       : [])
   ])
 
@@ -93,21 +91,25 @@ export async function getUsernameUpdateSession(
   server: Server,
   usernameUpdateSessionId: string
 ): Promise<UsernameUpdateSession> {
-  const row = await server.database.queryOne(
-    "SELECT session_id, secret_hash, identity_verified, created_at FROM verification WHERE id = ? AND action = 'username_update' AND expires_at > ?",
-    [usernameUpdateSessionId, toUnixSeconds(new Date())]
-  )
+  const record = await server.database.findOne("verification", {
+    where: {
+      id: usernameUpdateSessionId,
+      action: "username_update",
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    select: ["sessionId", "secretHash", "identityVerified", "createdAt"]
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
   const usernameUpdateSession: UsernameUpdateSession = {
     id: usernameUpdateSessionId,
-    authSessionId: row.string(0),
-    secretHash: row.bytes(1),
-    identityVerified: Boolean(row.number(2)),
-    createdAt: fromUnixSeconds(row.number(3))
+    authSessionId: record.sessionId!,
+    secretHash: record.secretHash!,
+    identityVerified: Boolean(record.identityVerified),
+    createdAt: fromUnixSeconds(record.createdAt)
   }
 
   return usernameUpdateSession
@@ -189,42 +191,43 @@ export async function completeUsernameUpdate(
   userId: string,
   newUsername: string
 ): Promise<void> {
-  const updatedAt = createUserUpdatedAtAssignment(new Date(), {
-    condition: "username = ? AND display_username = ?",
-    params: [newUsername.toLowerCase(), newUsername]
-  })
+  const username = newUsername.toLowerCase()
+  const verified = createVerifiedCondition(usernameUpdateSessionId, userId)
 
-  let results: Rows[]
+  let count
 
   try {
-    results = await server.database.transaction([
+    ;[, count] = await server.database.transaction([
       {
-        statement: `UPDATE user SET username = ?, display_username = ?, ${updatedAt.assignment}
-WHERE id = ?
-AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'username_update' AND identity_verified = 1)
-RETURNING id`,
-        params: [
-          newUsername.toLowerCase(),
-          newUsername,
-          ...updatedAt.params,
-          userId,
-          usernameUpdateSessionId
-        ]
+        update: "user",
+        where: {
+          id: userId,
+          // Choosing the same username again isn't a change.
+          or: [
+            { username: null },
+            { username: { not: username } },
+            { displayUsername: null },
+            { displayUsername: { not: newUsername } }
+          ]
+        },
+        when: [{ exists: "verification", where: verified }],
+        set: {
+          username,
+          displayUsername: newUsername,
+          updatedAt: { max: toUnixSeconds(new Date()) }
+        }
       },
-      createVerificationDeletionStatement(
-        "verification.id = ? AND verification.action = 'username_update' AND verification.identity_verified = 1",
-        [usernameUpdateSessionId]
-      )
+      { ...createVerificationDeletionStep(verified), result: "count" }
     ])
   } catch (error) {
-    if (isConstraintError(error)) {
+    if (error instanceof DatabaseConstraintError) {
       throw new ItemConflictError()
     }
 
     throw new Error(`failed to complete username update: ${String(error)}`)
   }
 
-  if (results[0] === undefined || results[0].count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 }
@@ -234,40 +237,42 @@ export async function completeUsernameRemoval(
   usernameUpdateSessionId: string,
   userId: string
 ): Promise<void> {
-  const { condition, params } = createOtherSigninMethodCondition(server, userId, { username: true })
-  const updatedAt = createUserUpdatedAtAssignment(new Date())
+  const verified = createVerifiedCondition(usernameUpdateSessionId, userId)
 
-  const results = await server.database.transaction([
-    createSigninMethodLockStatement(userId),
+  const [, usernameCount, removedCount, verificationCount] = await server.database.transaction([
+    createSigninMethodLockStep(userId),
+    { count: "user", where: { id: userId, username: { not: null } } },
     {
-      statement: "SELECT id FROM user WHERE id = ? AND username IS NOT NULL",
-      params: [userId]
+      update: "user",
+      where: { id: userId, username: { not: null } },
+      when: [
+        { exists: "verification", where: verified },
+        createOtherSigninMethodCheck(server, userId, { username: true })
+      ],
+      set: {
+        username: null,
+        displayUsername: null,
+        updatedAt: { max: toUnixSeconds(new Date()) }
+      },
+      result: "count"
     },
-    {
-      statement: `UPDATE user SET username = NULL, display_username = NULL, ${updatedAt.assignment} WHERE id = ? AND username IS NOT NULL
-AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'username_update' AND identity_verified = 1)
-AND ${condition}
-RETURNING id`,
-      params: [...updatedAt.params, userId, usernameUpdateSessionId, ...params]
-    },
-    createVerificationDeletionStatement(
-      "verification.id = ? AND verification.action = 'username_update' AND verification.identity_verified = 1",
-      [usernameUpdateSessionId],
-      "RETURNING id"
-    )
+    { ...createVerificationDeletionStep(verified), result: "count" }
   ])
 
-  const [row] = results[1] ?? []
-  const [updatedRow] = results[2] ?? []
-  const [sessionRow] = results[3] ?? []
-
-  if (row === undefined || sessionRow === undefined) {
+  if (usernameCount < 1 || verificationCount < 1) {
     throw new ItemNotFoundError()
   }
 
-  if (updatedRow === undefined) {
+  if (removedCount < 1) {
     throw new LastSigninMethodError()
   }
+}
+
+function createVerifiedCondition(
+  usernameUpdateSessionId: string,
+  userId: string
+): Where<"verification"> {
+  return { id: usernameUpdateSessionId, action: "username_update", userId, identityVerified: 1 }
 }
 
 export async function deleteUsernameUpdateSession(

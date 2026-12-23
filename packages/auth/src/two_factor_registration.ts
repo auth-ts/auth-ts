@@ -1,34 +1,30 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
+import type { Check } from "./database_adapter"
 import { generateEmailCode, hashEmailCode } from "./email_code"
 import { ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import {
   createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStatement,
+  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionTwoFactorRegistration
 } from "./identity_verification"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
-import { createSigninMethodLockStatement } from "./signin_method"
+import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { createFirstRecoveryCodes } from "./recovery_code"
 import { generateTOTPKey } from "./totp"
 import { decryptTOTPKey, encryptTOTPKey } from "./totp_key_encryption"
-import {
-  createTwoFactorChangeDeletionStatements,
-  createTwoFactorInsertStatements
-} from "./two_factor"
+import { createTwoFactorChangeDeletionSteps, createTwoFactorInsertSteps } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
-import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
-  createCodeInsertStatement,
-  createContactCondition,
-  createCodeQuery,
-  createUserVerificationInsertStatement,
+  createCodeIncludes,
+  createCodeInsertStep,
+  createUserVerificationInsertStep,
   deleteUserVerification,
   insertRelatedVerification,
   insertUserVerification
@@ -71,14 +67,14 @@ export async function createTwoFactorRegistrationSession(
     )
 
   await insertUserVerification(server, authSessionId, [
-    createUserVerificationInsertStatement({
+    createUserVerificationInsertStep({
       id: twoFactorRegistrationSessionId,
       action: "two_factor_registration",
       authSessionId,
       secretHash: hashSessionSecret(twoFactorRegistrationSessionSecret),
       createdAt: now
     }),
-    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
+    createIdentityVerificationSessionInsertStep(server, identityVerificationSession)
   ])
 
   return {
@@ -93,39 +89,44 @@ export async function getTwoFactorRegistrationSession(
   server: Server,
   twoFactorRegistrationSessionId: string
 ): Promise<TwoFactorRegistrationSession> {
-  const codes = createCodeQuery(
-    "two_factor_registration",
-    server.twoFactorEmailCode,
-    server.twoFactorPhoneCode
-  )
+  const record = await server.database.findOne("verification", {
+    where: {
+      id: twoFactorRegistrationSessionId,
+      action: "two_factor_registration",
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    select: [
+      "sessionId",
+      "secretHash",
+      "identityVerified",
+      "createdAt",
+      ...(server.twoFactorTOTP ? (["totpKey"] as const) : [])
+    ],
+    include: createCodeIncludes(
+      "two_factor_registration",
+      server.twoFactorEmailCode,
+      server.twoFactorPhoneCode
+    )
+  })
 
-  const row = await server.database.queryOne(
-    `SELECT verification.session_id, verification.secret_hash, verification.identity_verified, verification.created_at, ${
-      server.twoFactorTOTP
-        ? "CASE WHEN verification.totp_key IS NULL THEN 0 ELSE 1 END AS totp_key_issued"
-        : "0 AS totp_key_issued"
-    }, ${codes.columns} FROM verification
-${codes.joins}
-WHERE verification.id = ? AND verification.action = 'two_factor_registration' AND verification.expires_at > ?`,
-    [twoFactorRegistrationSessionId, toUnixSeconds(new Date())]
-  )
-
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
+  const { emailCode = null, phoneCode = null } = record
+
   const twoFactorRegistrationSession: TwoFactorRegistrationSession = {
     id: twoFactorRegistrationSessionId,
-    authSessionId: row.string(0),
-    secretHash: row.bytes(1),
-    identityVerified: Boolean(row.number(2)),
-    totpKeyIssued: Boolean(row.number(4)),
-    emailCodeHash: row.bytesNullable(5),
-    emailCodeSalt: row.bytesNullable(6),
-    phoneCodeHash: row.bytesNullable(7),
-    phoneCodeSalt: row.bytesNullable(8),
-    phoneCodeCreatedAt: row.get(9) === null ? null : fromUnixSeconds(row.number(9)),
-    createdAt: fromUnixSeconds(row.number(3))
+    authSessionId: record.sessionId!,
+    secretHash: record.secretHash!,
+    identityVerified: Boolean(record.identityVerified),
+    totpKeyIssued: server.twoFactorTOTP && record.totpKey !== null,
+    emailCodeHash: emailCode?.codeHash ?? null,
+    emailCodeSalt: emailCode?.codeSalt ?? null,
+    phoneCodeHash: phoneCode?.codeHash ?? null,
+    phoneCodeSalt: phoneCode?.codeSalt ?? null,
+    phoneCodeCreatedAt: phoneCode === null ? null : fromUnixSeconds(phoneCode.createdAt),
+    createdAt: fromUnixSeconds(record.createdAt)
   }
 
   return twoFactorRegistrationSession
@@ -219,12 +220,16 @@ export async function issueTwoFactorRegistrationSessionTOTPKey(
 ): Promise<Uint8Array> {
   const totpKey = generateTOTPKey()
 
-  const result = await server.database.query(
-    "UPDATE verification SET totp_key = ? WHERE id = ? AND action = 'two_factor_registration' AND identity_verified = 1 RETURNING id",
-    [await encryptTOTPKey(server, userId, totpKey), twoFactorRegistrationSessionId]
-  )
+  const count = await server.database.update("verification", {
+    where: {
+      id: twoFactorRegistrationSessionId,
+      action: "two_factor_registration",
+      identityVerified: 1
+    },
+    set: { totpKey: await encryptTOTPKey(server, userId, totpKey) }
+  })
 
-  if (result.count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 
@@ -236,18 +241,16 @@ export async function getTwoFactorRegistrationSessionTOTPKey(
   twoFactorRegistrationSessionId: string,
   userId: string
 ): Promise<Uint8Array> {
-  const row = await server.database.queryOne(
-    "SELECT totp_key FROM verification WHERE id = ? AND action = 'two_factor_registration'",
-    [twoFactorRegistrationSessionId]
-  )
+  const record = await server.database.findOne("verification", {
+    where: { id: twoFactorRegistrationSessionId, action: "two_factor_registration" },
+    select: ["totpKey"]
+  })
 
-  const encryptedTOTPKey = row?.bytesNullable(0) ?? null
-
-  if (encryptedTOTPKey === null) {
+  if (record === null || record.totpKey === null) {
     throw new ItemNotFoundError()
   }
 
-  const { totpKey } = await decryptTOTPKey(server, userId, encryptedTOTPKey)
+  const { totpKey } = await decryptTOTPKey(server, userId, record.totpKey)
   return totpKey
 }
 
@@ -263,14 +266,14 @@ export async function issueTwoFactorRegistrationSessionEmailCode(
   await insertRelatedVerification(
     server,
     twoFactorRegistrationSessionId,
-    createCodeInsertStatement(
+    createCodeInsertStep(
       twoFactorRegistrationSessionId,
       "two_factor_registration",
       "email_code",
       emailCodeHash,
       emailCodeSalt,
-      `AND verification.identity_verified = 1 ${createContactCondition("email_address")}`,
-      [userEmailAddress]
+      { emailAddress: userEmailAddress },
+      { identityVerified: 1 }
     )
   )
 
@@ -289,14 +292,14 @@ export async function issueTwoFactorRegistrationSessionPhoneCode(
   await insertRelatedVerification(
     server,
     twoFactorRegistrationSessionId,
-    createCodeInsertStatement(
+    createCodeInsertStep(
       twoFactorRegistrationSessionId,
       "two_factor_registration",
       "phone_code",
       phoneCodeHash,
       phoneCodeSalt,
-      `AND verification.identity_verified = 1 ${createContactCondition("phone_number")}`,
-      [userPhoneNumber]
+      { phoneNumber: userPhoneNumber },
+      { identityVerified: 1 }
     )
   )
 
@@ -315,58 +318,60 @@ export async function completeTwoFactorRegistration(
 ): Promise<string[] | null> {
   const now = getCurrentTimeSecondPrecision()
 
-  const contactCondition = {
-    email_code: " AND email_address IS NOT NULL",
-    phone_code: " AND phone_number IS NOT NULL",
-    totp: ""
-  }[twoFactorMethod]
+  const when: Check[] = [
+    {
+      exists: "verification",
+      where: {
+        id: twoFactorRegistrationSessionId,
+        action: "two_factor_registration",
+        userId,
+        identityVerified: 1
+      }
+    },
+    {
+      exists: "user",
+      where: {
+        id: userId,
+        passwordHash: { not: null },
+        ...(twoFactorMethod === "email_code" && { emailAddress: { not: null } }),
+        ...(twoFactorMethod === "phone_code" && { phoneNumber: { not: null } }),
+        ...createNotPasskeyOnlyCondition(server)
+      }
+    }
+  ]
 
-  const passkeyOnlyCondition = server.passkeyOnlyTables ? " AND passkey_only = 0" : ""
-
-  const condition = `EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'two_factor_registration' AND identity_verified = 1)
-AND EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NOT NULL${contactCondition}${passkeyOnlyCondition})`
-
-  const conditionParams = [twoFactorRegistrationSessionId, userId]
-
-  const { recoveryCodes, statements: recoveryCodeStatements } = createFirstRecoveryCodes(
-    userId,
-    condition,
-    conditionParams,
-    now
-  )
+  const { recoveryCodes, steps } = createFirstRecoveryCodes(userId, when, now)
 
   const encryptedTOTPKey =
     totpCredential === null ? null : await encryptTOTPKey(server, userId, totpCredential.totpKey)
 
-  const updatedAt = createUserUpdatedAtAssignment(new Date())
-
   const results = await server.database.transaction([
-    createSigninMethodLockStatement(userId),
-    ...createTwoFactorInsertStatements(
+    createSigninMethodLockStep(userId),
+    ...createTwoFactorInsertSteps(
       userId,
       twoFactorMethod,
       totpCredential === null || encryptedTOTPKey === null
         ? null
         : { encryptedTOTPKey, lastUsedTimeStep: totpCredential.timeStep },
       now,
-      condition,
-      conditionParams
+      when
     ),
-    ...recoveryCodeStatements,
-    // Another method may have turned it on already. Then nothing in this row changes.
+    ...steps,
+    // Another method may have turned it on already. Then nothing in this record changes.
     {
-      statement: `UPDATE user SET two_factor_enabled = 1, ${updatedAt.assignment} WHERE id = ? AND two_factor_enabled = 0 AND ${condition}`,
-      params: [...updatedAt.params, userId, ...conditionParams]
+      update: "user",
+      where: { id: userId, twoFactorEnabled: 0 },
+      when,
+      set: { twoFactorEnabled: 1, updatedAt: { max: toUnixSeconds(new Date()) } }
     },
-    ...createTwoFactorChangeDeletionStatements(userId, null, condition, conditionParams)
+    ...createTwoFactorChangeDeletionSteps(userId, null, when)
   ])
 
-  const insertedRows = results[2]
-  const recoveryCodeRows = results[3]
+  const [, , insertedCount = 0, recoveryCodeCount = 0] = results
 
-  if (insertedRows === undefined || insertedRows.count() < 1) {
+  if (insertedCount < 1) {
     throw new ItemNotFoundError()
   }
 
-  return recoveryCodeRows !== undefined && recoveryCodeRows.count() > 0 ? recoveryCodes : null
+  return recoveryCodeCount > 0 ? recoveryCodes : null
 }

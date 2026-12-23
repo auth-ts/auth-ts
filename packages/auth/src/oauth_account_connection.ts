@@ -1,24 +1,27 @@
-import type { Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-import { isConstraintError } from "./database"
+import { DatabaseConstraintError, parent } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import {
   createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStatement,
+  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionOAuthAccountConnection
 } from "./identity_verification"
 import { generateOAuthSecret, type OAuthUser } from "./oauth"
-import { createUserNameAndPictureStatement, type OAuthAccount } from "./oauth_account"
+import {
+  createOAuthAccountInsertStep,
+  createUserNameAndPictureSteps,
+  type OAuthAccount
+} from "./oauth_account"
 import type { EncryptedOAuthTokens } from "./oauth_token_encryption"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
-import { createSigninMethodLockStatement } from "./signin_method"
+import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
-  createVerificationDeletionStatement,
+  createVerificationDeletionStep,
   createVerificationExpiration,
   deleteUserVerification,
   insertUserVerification
@@ -84,21 +87,24 @@ export async function createOAuthAccountConnectionSession(
 
   await insertUserVerification(server, authSessionId, [
     {
-      statement: `INSERT INTO verification (id, action, user_id, session_id, secret_hash, identifier, redirect_url, error_url, created_at, expires_at)
-SELECT ?, 'oauth_account_connection', user_id, id, ?, ?, ?, ?, ?, ? FROM session WHERE id = ?
-RETURNING id`,
-      params: [
-        oauthAccountConnectionSession.id,
-        oauthAccountConnectionSession.secretHash,
-        oauthAccountConnectionSession.provider,
-        oauthAccountConnectionSession.redirectURL,
-        oauthAccountConnectionSession.errorURL,
-        toUnixSeconds(oauthAccountConnectionSession.createdAt),
-        toUnixSeconds(createVerificationExpiration(oauthAccountConnectionSession.createdAt)),
-        authSessionId
-      ]
+      insert: "verification",
+      from: { table: "session", where: { id: authSessionId } },
+      values: {
+        id: oauthAccountConnectionSession.id,
+        action: "oauth_account_connection",
+        userId: parent("userId"),
+        sessionId: authSessionId,
+        secretHash: oauthAccountConnectionSession.secretHash,
+        identifier: oauthAccountConnectionSession.provider,
+        redirectUrl: oauthAccountConnectionSession.redirectURL,
+        errorUrl: oauthAccountConnectionSession.errorURL,
+        createdAt: toUnixSeconds(oauthAccountConnectionSession.createdAt),
+        expiresAt: toUnixSeconds(
+          createVerificationExpiration(oauthAccountConnectionSession.createdAt)
+        )
+      }
     },
-    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
+    createIdentityVerificationSessionInsertStep(server, identityVerificationSession)
   ])
 
   return {
@@ -113,26 +119,40 @@ export async function getOAuthAccountConnectionSession(
   server: Server,
   oauthAccountConnectionSessionId: string
 ): Promise<OAuthAccountConnectionSession> {
-  const row = await server.database.queryOne(
-    "SELECT session_id, secret_hash, identifier, identity_verified, state, code_verifier, redirect_url, error_url, created_at FROM verification WHERE id = ? AND action = 'oauth_account_connection' AND expires_at > ?",
-    [oauthAccountConnectionSessionId, toUnixSeconds(new Date())]
-  )
+  const record = await server.database.findOne("verification", {
+    where: {
+      id: oauthAccountConnectionSessionId,
+      action: "oauth_account_connection",
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    select: [
+      "sessionId",
+      "secretHash",
+      "identifier",
+      "identityVerified",
+      "state",
+      "codeVerifier",
+      "redirectUrl",
+      "errorUrl",
+      "createdAt"
+    ]
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
   const oauthAccountConnectionSession: OAuthAccountConnectionSession = {
     id: oauthAccountConnectionSessionId,
-    authSessionId: row.string(0),
-    secretHash: row.bytes(1),
-    provider: row.string(2),
-    identityVerified: Boolean(row.number(3)),
-    state: row.stringNullable(4),
-    codeVerifier: row.stringNullable(5),
-    redirectURL: row.string(6),
-    errorURL: row.string(7),
-    createdAt: fromUnixSeconds(row.number(8))
+    authSessionId: record.sessionId!,
+    secretHash: record.secretHash!,
+    provider: record.identifier!,
+    identityVerified: Boolean(record.identityVerified),
+    state: record.state,
+    codeVerifier: record.codeVerifier,
+    redirectURL: record.redirectUrl!,
+    errorURL: record.errorUrl!,
+    createdAt: fromUnixSeconds(record.createdAt)
   }
 
   return oauthAccountConnectionSession
@@ -218,12 +238,16 @@ export async function issueOAuthAccountConnectionSessionState(
   const state = generateOAuthSecret()
   const codeVerifier = generateOAuthSecret()
 
-  const result = await server.database.query(
-    "UPDATE verification SET state = ?, code_verifier = ? WHERE id = ? AND action = 'oauth_account_connection' AND identity_verified = 1 RETURNING id",
-    [state, codeVerifier, oauthAccountConnectionSessionId]
-  )
+  const count = await server.database.update("verification", {
+    where: {
+      id: oauthAccountConnectionSessionId,
+      action: "oauth_account_connection",
+      identityVerified: 1
+    },
+    set: { state, codeVerifier }
+  })
 
-  if (result.count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 
@@ -235,82 +259,67 @@ export async function consumeOAuthAccountConnectionSessionState(
   oauthAccountConnectionSessionId: string,
   state: string
 ): Promise<void> {
-  const result = await server.database.query(
-    "UPDATE verification SET state = NULL, code_verifier = NULL WHERE id = ? AND action = 'oauth_account_connection' AND state = ? RETURNING id",
-    [oauthAccountConnectionSessionId, state]
-  )
+  const count = await server.database.update("verification", {
+    where: { id: oauthAccountConnectionSessionId, action: "oauth_account_connection", state },
+    set: { state: null, codeVerifier: null }
+  })
 
-  if (result.count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 }
 
 export async function completeOAuthAccountConnection(
   server: Server,
-  oauthAccountConnectionSessionId: string,
+  { id, provider }: OAuthAccountConnectionSession,
   userId: string,
   oauthUser: OAuthUser,
   tokens: EncryptedOAuthTokens
 ): Promise<OAuthAccount> {
   const now = getCurrentTimeSecondPrecision()
 
-  const oauthAccountId = generateItemId()
+  const oauthAccount: OAuthAccount = {
+    id: generateItemId(),
+    userId,
+    provider,
+    providerUserId: oauthUser.id,
+    label: oauthUser.label,
+    createdAt: now
+  }
 
-  let results: Rows[]
+  const session = { id, action: "oauth_account_connection", userId, identifier: provider }
+
+  let count
 
   try {
-    results = await server.database.transaction([
+    ;[, count] = await server.database.transaction([
       // A change that ends this connection locks the user first and then waits for the verification.
       // Filling in the name and picture last would wait for that change.
-      createSigninMethodLockStatement(userId),
+      createSigninMethodLockStep(userId),
       {
-        statement: `INSERT INTO oauth_account (id, user_id, provider, provider_user_id, label, access_token, refresh_token, access_token_expires_at, created_at)
-SELECT ?, user_id, identifier, ?, ?, ?, ?, ?, ? FROM verification
-WHERE id = ?
-AND action = 'oauth_account_connection'
-AND user_id = ?
-AND identity_verified = 1
-RETURNING user_id, provider`,
-        params: [
-          oauthAccountId,
-          oauthUser.id,
-          oauthUser.label,
-          tokens.accessToken,
-          tokens.refreshToken,
-          tokens.accessTokenExpiresAt,
-          toUnixSeconds(now),
-          oauthAccountConnectionSessionId,
-          userId
-        ]
+        ...createOAuthAccountInsertStep(oauthAccount, tokens, [
+          { exists: "verification", where: { ...session, identityVerified: 1 } }
+        ]),
+        result: "count"
       },
-      createVerificationDeletionStatement(
-        "verification.id = ? AND verification.action = 'oauth_account_connection' AND EXISTS (SELECT 1 FROM oauth_account WHERE id = ?)",
-        [oauthAccountConnectionSessionId, oauthAccountId]
-      ),
-      createUserNameAndPictureStatement(oauthAccountId, oauthUser)
+      createVerificationDeletionStep(session, [
+        { exists: "oauthAccount", where: { id: oauthAccount.id } }
+      ]),
+      ...createUserNameAndPictureSteps(oauthAccount.id, userId, oauthUser)
     ])
   } catch (error) {
-    if (isConstraintError(error)) {
+    if (error instanceof DatabaseConstraintError) {
       throw new ItemConflictError()
     }
 
     throw new Error(`failed to complete oauth account connection: ${String(error)}`)
   }
 
-  const [row] = results[1] ?? []
-
-  if (row === undefined) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 
-  return {
-    id: oauthAccountId,
-    userId: row.string(0),
-    provider: row.string(1),
-    providerUserId: oauthUser.id,
-    label: oauthUser.label,
-    createdAt: now
-  }
+  return oauthAccount
 }
 
 export async function deleteOAuthAccountConnectionSession(

@@ -1,4 +1,19 @@
-import { type AsyncAdapter, AsyncDatabase, Row, Rows } from "@pilcrowjs/db-query"
+import {
+  type CountInput,
+  type DatabaseAdapter,
+  DatabaseConstraintError,
+  type DeleteInput,
+  type FieldName,
+  type FindManyInput,
+  type FindOneInput,
+  type FoundRecord,
+  type Include,
+  type InsertInput,
+  type Step,
+  type StepResults,
+  type TableName,
+  type UpdateInput
+} from "./database_adapter"
 import {
   type AuthDatabaseNames,
   type Dialect,
@@ -8,98 +23,138 @@ import {
   toDialectStatement
 } from "./database_names"
 import type { SharedServer } from "./server"
-import { createCleanupStatements } from "./verification"
+import { toUnixSeconds } from "./time"
+import { createCleanupSteps } from "./verification"
+import {
+  compileStep,
+  type DatabaseStatement,
+  getColumnName,
+  getTableName
+} from "./database_statements"
 
-export interface DatabaseStatement {
-  statement: string
-  params: unknown[]
-}
-
-export interface AuthDatabaseAdapter extends AsyncAdapter<unknown> {
+export interface AuthDatabaseDriver {
+  /** Returns the rows, each with its values in the order of the columns. */
+  query(statement: string, params: unknown[]): Promise<unknown[][]>
+  /** Runs the statements in order, and undoes all of them if one fails. Returns the rows of each. */
   transaction(statements: DatabaseStatement[]): Promise<unknown[][][]>
 }
 
-class AuthRow extends Row {
-  // Postgres drivers return bigint columns as strings.
-  public override number(index: number): number {
-    const value = this.get(index)
-    return typeof value === "string" ? Number(value) : super.number(index)
-  }
+export interface AuthDatabaseOptions extends AuthDatabaseDriver, AuthDatabaseNames {
+  dialect?: Dialect
 }
 
-class AuthRows extends Rows {
-  private rows: unknown[][]
-
-  constructor(rows: unknown[][]) {
-    super(rows)
-    this.rows = rows
-  }
-
-  public override *[Symbol.iterator](): Iterator<Row> {
-    for (const row of this.rows) {
-      yield new AuthRow(row)
-    }
-  }
-}
-
-export class AuthDatabase extends AsyncDatabase<unknown> {
+/** The adapter for every SQL database. */
+export class AuthDatabase implements DatabaseAdapter {
   public readonly dialect: Dialect
   public readonly names: AuthDatabaseNames
-  private authAdapter: AuthDatabaseAdapter
+  private driver: AuthDatabaseDriver
 
-  constructor(adapter: AuthDatabaseAdapter, dialect: Dialect, names: AuthDatabaseNames) {
-    super(adapter)
-    this.authAdapter = adapter
+  constructor(driver: AuthDatabaseDriver, dialect: Dialect, names: AuthDatabaseNames) {
+    this.driver = driver
     this.dialect = dialect
     this.names = names
   }
 
-  public override async query(statement: string, params: unknown[]): Promise<Rows> {
-    return new AuthRows(await this.authAdapter.query(statement, params))
+  public async findOne<
+    K extends TableName,
+    const S extends readonly FieldName<K>[],
+    const I extends Include | undefined = Record<never, never>
+  >(table: K, input: FindOneInput<K, S, I>): Promise<FoundRecord<K, S, I> | null> {
+    for (const field of input.optional ?? []) {
+      if (!(await this.hasColumn(table, field))) {
+        return null
+      }
+    }
+
+    return (await this.run({ findOne: table, ...input } as Step)) as FoundRecord<K, S, I> | null
   }
 
-  public override async queryOne(statement: string, params: unknown[]): Promise<Row | null> {
-    const [row] = await this.authAdapter.query(statement, params)
-    return row === undefined ? null : new AuthRow(row)
+  public async findMany<
+    K extends TableName,
+    const S extends readonly FieldName<K>[],
+    const I extends Include | undefined = Record<never, never>
+  >(table: K, input: FindManyInput<K, S, I>): Promise<FoundRecord<K, S, I>[]> {
+    return (await this.run({ findMany: table, ...input } as Step)) as FoundRecord<K, S, I>[]
   }
 
-  public async transaction(statements: DatabaseStatement[]): Promise<Rows[]> {
-    const results = await this.authAdapter.transaction(statements)
-    return results.map((result) => new AuthRows(result))
+  public async count<K extends TableName>(table: K, input: CountInput<K>): Promise<number> {
+    return (await this.run({ count: table, ...input } as Step)) as number
+  }
+
+  public async insert<K extends TableName>(table: K, input: InsertInput<K>): Promise<number> {
+    return (await this.run({ insert: table, ...input, result: "count" } as Step)) as number
+  }
+
+  public async update<K extends TableName>(table: K, input: UpdateInput<K>): Promise<number> {
+    return (await this.run({ update: table, ...input, result: "count" } as Step)) as number
+  }
+
+  public async delete<K extends TableName>(table: K, input: DeleteInput<K>): Promise<number> {
+    return (await this.run({ delete: table, ...input, result: "count" } as Step)) as number
+  }
+
+  public async transaction<const S extends readonly Step[]>(steps: S): Promise<StepResults<S>> {
+    const compiled = steps.map((step) => compileStep(step, this.dialect))
+
+    const statements = compiled.map(({ statement, params }) => ({
+      statement: toDialectStatement(statement, this.dialect, this.names),
+      params
+    }))
+
+    const results = await withConstraintError(() =>
+      retryConflicts(() => this.driver.transaction(statements))
+    )
+
+    return compiled.map(({ readResult }, index) => readResult(results[index]!)) as StepResults<S>
+  }
+
+  private async run(step: Step): Promise<unknown> {
+    const { statement, params, readResult } = compileStep(step, this.dialect)
+
+    const rows = await withConstraintError(() =>
+      this.driver.query(toDialectStatement(statement, this.dialect, this.names), params)
+    )
+
+    return readResult(rows)
+  }
+
+  private async hasColumn(table: TableName, field: string): Promise<boolean> {
+    const isPostgres = this.dialect === "postgresql"
+
+    // Names in capitals aren't renamed.
+    const rows = await this.driver.query(
+      isPostgres
+        ? "SELECT 1 FROM PG_ATTRIBUTE WHERE ATTRELID = TO_REGCLASS($1) AND ATTNAME = $2"
+        : "SELECT 1 FROM PRAGMA_TABLE_INFO(?) WHERE NAME = ?",
+      [
+        quoteName(renameTable(getTableName(table), this.names), this.dialect),
+        renameColumn(getColumnName(table, field), this.names)
+      ]
+    )
+
+    return rows.length > 0
   }
 }
 
-export interface AuthDatabaseOptions extends AuthDatabaseAdapter, AuthDatabaseNames {
-  dialect?: Dialect
+// Expired rows are ignored everywhere, so this only keeps the tables small.
+export async function cleanDatabase({
+  database,
+  allowRememberDevice
+}: SharedServer): Promise<void> {
+  await database.transaction(createCleanupSteps(allowRememberDevice, toUnixSeconds(new Date())))
+}
+
+// Longer than any limit lasts.
+export async function cleanRateLimits(database: DatabaseAdapter): Promise<void> {
+  await database.delete("rateLimit", {
+    where: { lastRequest: { lte: Date.now() - 24 * 60 * 60 * 1000 } },
+    cleanup: true
+  })
 }
 
 export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
   const { dialect = "sqlite", plural = false, camelCase = false } = options
-  const names = { plural, camelCase }
-
-  const adapter: AuthDatabaseAdapter = {
-    async query(statement, params) {
-      const rows = await options.query(toDialectStatement(statement, dialect, names), params)
-      return rows.map((row) => row.map(toValue))
-    },
-    async execute(statement, params) {
-      return await options.execute(toDialectStatement(statement, dialect, names), params)
-    },
-    async transaction(statements) {
-      const results = await retryConflicts(() =>
-        options.transaction(
-          statements.map(({ statement, params }) => ({
-            statement: toDialectStatement(statement, dialect, names),
-            params
-          }))
-        )
-      )
-
-      return results.map((rows) => rows.map((row) => row.map(toValue)))
-    }
-  }
-
-  return new AuthDatabase(adapter, dialect, names)
+  return new AuthDatabase(options, dialect, { plural, camelCase })
 }
 
 // Postgres undoes a transaction that changes the same row as another one, or that waits for one
@@ -118,56 +173,19 @@ async function retryConflicts<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-function toValue(value: unknown): unknown {
-  if (value instanceof ArrayBuffer) {
-    return new Uint8Array(value)
+async function withConstraintError<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run()
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      /UNIQUE constraint failed|FOREIGN KEY constraint failed|violates unique constraint|violates foreign key constraint/.test(
+        error.message
+      )
+    ) {
+      throw new DatabaseConstraintError(error.message, { cause: error })
+    }
+
+    throw error
   }
-
-  if (Array.isArray(value)) {
-    return Uint8Array.from(value as number[])
-  }
-
-  return value
-}
-
-export function isConstraintError(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    /UNIQUE constraint failed|FOREIGN KEY constraint failed|violates unique constraint|violates foreign key constraint/.test(
-      error.message
-    )
-  )
-}
-
-export async function checkColumnExists(
-  database: AuthDatabase,
-  table: string,
-  column: string
-): Promise<boolean> {
-  // Names in capitals aren't renamed.
-  const row = await database.queryOne(
-    database.dialect === "postgresql"
-      ? "SELECT 1 FROM PG_ATTRIBUTE WHERE ATTRELID = TO_REGCLASS(?) AND ATTNAME = ?"
-      : "SELECT 1 FROM PRAGMA_TABLE_INFO(?) WHERE NAME = ?",
-    [
-      quoteName(renameTable(table, database.names), database.dialect),
-      renameColumn(column, database.names)
-    ]
-  )
-
-  return row !== null
-}
-
-export async function cleanDatabase(server: SharedServer): Promise<void> {
-  const now = Math.floor(Date.now() / 1000)
-
-  await server.database.transaction(
-    createCleanupStatements(server.database.dialect, server.allowRememberDevice, now)
-  )
-}
-
-export async function cleanRateLimits(database: AuthDatabase): Promise<void> {
-  await database.execute("DELETE FROM rate_limit WHERE last_refilled_at <= ?", [
-    Date.now() - 24 * 60 * 60 * 1000
-  ])
 }

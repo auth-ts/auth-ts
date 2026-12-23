@@ -1,9 +1,10 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
+import type { Check } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
   createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStatement,
+  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionRecoveryCodeGeneration
 } from "./identity_verification"
@@ -11,12 +12,12 @@ import { generateItemId } from "./random"
 import { createRecoveryCodes } from "./recovery_code"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
-import { createSigninMethodLockStatement } from "./signin_method"
+import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
-  createUserActionsDeletionStatement,
-  createUserVerificationInsertStatement,
-  createVerificationDeletionStatement,
+  createUserActionsDeletionStep,
+  createUserVerificationInsertStep,
+  createVerificationDeletionStep,
   deleteUserVerification,
   insertUserVerification
 } from "./verification"
@@ -67,14 +68,14 @@ export async function createRecoveryCodeGenerationSession(
     )
 
   await insertUserVerification(server, authSessionId, [
-    createUserVerificationInsertStatement({
+    createUserVerificationInsertStep({
       id: recoveryCodeGenerationSession.id,
       action: "recovery_code_generation",
       authSessionId,
       secretHash: recoveryCodeGenerationSession.secretHash,
       createdAt: now
     }),
-    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
+    createIdentityVerificationSessionInsertStep(server, identityVerificationSession)
   ])
 
   return {
@@ -89,21 +90,25 @@ export async function getRecoveryCodeGenerationSession(
   server: Server,
   recoveryCodeGenerationSessionId: string
 ): Promise<RecoveryCodeGenerationSession> {
-  const row = await server.database.queryOne(
-    "SELECT session_id, secret_hash, identity_verified, created_at FROM verification WHERE id = ? AND action = 'recovery_code_generation' AND expires_at > ?",
-    [recoveryCodeGenerationSessionId, toUnixSeconds(new Date())]
-  )
+  const record = await server.database.findOne("verification", {
+    where: {
+      id: recoveryCodeGenerationSessionId,
+      action: "recovery_code_generation",
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    select: ["sessionId", "secretHash", "identityVerified", "createdAt"]
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
   const recoveryCodeGenerationSession: RecoveryCodeGenerationSession = {
     id: recoveryCodeGenerationSessionId,
-    authSessionId: row.string(0),
-    secretHash: row.bytes(1),
-    identityVerified: Boolean(row.number(2)),
-    createdAt: fromUnixSeconds(row.number(3))
+    authSessionId: record.sessionId!,
+    secretHash: record.secretHash!,
+    identityVerified: Boolean(record.identityVerified),
+    createdAt: fromUnixSeconds(record.createdAt)
   }
 
   return recoveryCodeGenerationSession
@@ -187,52 +192,47 @@ export async function completeRecoveryCodeGeneration(
   recoveryCodeGenerationSessionId: string,
   userId: string
 ): Promise<string[]> {
-  // Without passkey-only accounts, the codes only replace the second step. It can be off by now.
-  const twoFactorCondition = server.passkeyOnly
-    ? ""
-    : "AND EXISTS (SELECT 1 FROM user WHERE id = ? AND two_factor_enabled = 1)"
-
-  const condition = `EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'recovery_code_generation' AND identity_verified = 1) ${twoFactorCondition}`
-
-  const params = [recoveryCodeGenerationSessionId, ...(server.passkeyOnly ? [] : [userId])]
-
-  const { recoveryCodes, statements } = createRecoveryCodes(
+  const verified = {
+    id: recoveryCodeGenerationSessionId,
+    action: "recovery_code_generation",
     userId,
-    condition,
-    params,
+    identityVerified: 1
+  }
+
+  const twoFactorEnabled: Check = { exists: "user", where: { id: userId, twoFactorEnabled: 1 } }
+
+  const when: Check[] = [
+    { exists: "verification", where: verified },
+    // Without passkey-only accounts, the codes only replace the second step. It can be off by now.
+    ...(server.passkeyOnly ? [] : [twoFactorEnabled])
+  ]
+
+  const { recoveryCodes, steps } = createRecoveryCodes(
+    userId,
+    when,
     getCurrentTimeSecondPrecision()
   )
 
-  const results = await server.database.transaction([
-    createSigninMethodLockStatement(userId),
-    { statement: `SELECT id FROM user WHERE id = ? AND ${condition}`, params: [userId, ...params] },
-    ...statements,
+  const [, user] = await server.database.transaction([
+    createSigninMethodLockStep(userId),
+    { findOne: "user", where: { id: userId }, when, select: ["id"] },
+    ...steps,
     // With two-step verification, the old codes could verify the user for other changes.
     ...(server.twoFactor
       ? [
-          createUserActionsDeletionStatement(
-            userId,
-            recoveryCodeGenerationSessionId,
-            `EXISTS (SELECT 1 FROM user WHERE id = ? AND two_factor_enabled = 1) AND ${condition}`,
-            [userId, ...params]
-          )
+          createUserActionsDeletionStep(userId, recoveryCodeGenerationSessionId, [
+            twoFactorEnabled,
+            ...when
+          ])
         ]
       : []),
     ...(server.passkeyOnlyTables
-      ? [
-          {
-            statement: `DELETE FROM verification WHERE user_id = ? AND action = 'account_recovery' AND ${condition}`,
-            params: [userId, ...params]
-          }
-        ]
+      ? [{ delete: "verification", where: { userId, action: "account_recovery" }, when } as const]
       : []),
-    createVerificationDeletionStatement(
-      "verification.id = ? AND verification.action = 'recovery_code_generation' AND verification.identity_verified = 1",
-      [recoveryCodeGenerationSessionId]
-    )
+    createVerificationDeletionStep(verified)
   ])
 
-  if (results[1] === undefined || results[1].count() < 1) {
+  if (user === null) {
     throw new ItemNotFoundError()
   }
 

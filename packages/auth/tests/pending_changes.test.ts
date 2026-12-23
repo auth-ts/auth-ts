@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { AuthDatabase } from "../src/database"
 import type { TwoFactorMethod } from "../src/index"
-import { createSigninMethodLockStatement } from "../src/signin_method"
+import { createSigninMethodLockStep } from "../src/signin_method"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -31,10 +31,14 @@ import {
   createDrizzlePostgresDatabase,
   createSQLiteDatabase
 } from "./helpers/databases"
+import { getStatement, isWrite, recordSteps, runBefore } from "./helpers/steps"
 import { setTwoFactorMethods, verifyTwoFactorRegistration } from "./helpers/two_factor"
 
 const emailAddress = "user@example.com"
 const phoneNumber = "+14155550123"
+
+// Changes nothing, but other changes of the user have to wait.
+const lock = /^UPDATE user SET created_at = user\.created_at WHERE user\.id = /
 
 let app: TestApp
 
@@ -379,12 +383,12 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     const callbackURL = app.provider.authorize(authorizationURL, { id: "2", name: "Davey" })
     expect(await openCallback(browser, callbackURL)).toBe("ok")
 
-    const [statements] = transactions.mock.calls.find(([list]) =>
-      list.some(({ statement }) => statement.startsWith("INSERT INTO oauth_account"))
+    const [steps] = transactions.mock.calls.find(([list]) =>
+      list.some((step) => "insert" in step && step.insert === "oauthAccount")
     )!
 
     transactions.mockRestore()
-    expect(statements[0]).toEqual(createSigninMethodLockStatement(userId))
+    expect(steps[0]).toEqual(createSigninMethodLockStep(userId))
     expect((await app.auth.getUser(userId)).name).toBe("Davey")
   })
 
@@ -400,13 +404,13 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       await run()
 
       const lists = transactions.mock.calls
-        .map(([statements]) => statements.map(({ statement }) => statement))
+        .map(([steps]) => steps.map(getStatement))
         .filter((statements) =>
           statements.some((statement) => /DELETE FROM verification|SET identifier/.test(statement))
         )
 
       expect(lists).toHaveLength(1)
-      expect(lists[0]![0]).toMatch(/^UPDATE user SET created_at = created_at WHERE id /)
+      expect(lists[0]![0]).toMatch(lock)
     }
 
     await expectOk(browser.run("start_account_deletion"))
@@ -466,21 +470,20 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     await generateRecoveryCodes(app, browser)
     advanceTime(minute)
     const visitor = app.openBrowser()
-    const transactions = vi.spyOn(AuthDatabase.prototype, "transaction")
-    const starts = vi.spyOn(AuthDatabase.prototype, "queryOne")
+    const recorded = recordSteps()
 
     const expectLock = async (run: () => Promise<string>, result = "ok") => {
-      transactions.mockClear()
-      starts.mockClear()
+      recorded.clear()
       expect(await run()).toBe(result)
 
-      const lists = transactions.mock.calls
-        .map(([statements]) => statements.map(({ statement }) => statement))
+      const lists = recorded
+        .getTransactions()
+        .map((steps) => steps.map(getStatement))
         .filter((statements) => statements.some((statement) => /INTO verification/.test(statement)))
 
       expect(lists).toHaveLength(1)
-      expect(lists[0]![0]).toMatch(/^UPDATE user SET created_at = created_at WHERE /)
-      expect(starts.mock.calls.filter(([list]) => /INTO verification/.test(list))).toEqual([])
+      expect(lists[0]![0]).toMatch(lock)
+      expect(recorded.getSingleSteps().filter((step) => "insert" in step)).toEqual([])
     }
 
     await expectLock(() => browser.run("start_account_deletion"))
@@ -511,8 +514,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     await setTwoFactorMethods(app, ["email_code"])
     const signIn = () => visitor.run("sign_in", { emailAddress, password })
     await expectLock(signIn, "two_factor_required")
-    transactions.mockRestore()
-    starts.mockRestore()
+    recorded.restore()
   })
 
   test("saving the tokens of an account locks the user first", async () => {
@@ -521,13 +523,13 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
 
     const expectLock = () => {
       const lists = transactions.mock.calls
-        .map(([statements]) => statements)
-        .filter((list) => list.some(({ statement }) => /UPDATE oauth_account/.test(statement)))
+        .map(([steps]) => steps)
+        .filter((list) => list.some((step) => "update" in step && step.update === "oauthAccount"))
 
       expect(lists).not.toHaveLength(0)
 
       for (const [first] of lists) {
-        expect(first).toEqual(createSigninMethodLockStatement(userId))
+        expect(first).toEqual(createSigninMethodLockStep(userId))
       }
 
       transactions.mockClear()
@@ -578,23 +580,11 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
         visitor.run("start_password_reset", type === "email" ? { emailAddress } : { phoneNumber })
       )
 
-      let cancelled = false
-
-      for (const method of ["query", "transaction"] as const) {
-        const original = AuthDatabase.prototype[method] as (...args: unknown[]) => Promise<never>
-
-        vi.spyOn(AuthDatabase.prototype, method).mockImplementation(async function (
-          this: AuthDatabase,
-          ...args: unknown[]
-        ) {
-          if (!cancelled && JSON.stringify(args[0]).includes("SET identity_verified = 1")) {
-            cancelled = true
-            await app.database.query("DELETE FROM verification")
-          }
-
-          return await original.apply(this, args)
-        })
-      }
+      const cancellation = runBefore(
+        (step) =>
+          "update" in step && step.update === "verification" && step.set.identityVerified === 1,
+        () => app.database.query("DELETE FROM verification")
+      )
 
       const result =
         type === "email"
@@ -606,7 +596,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
             })
 
       vi.restoreAllMocks()
-      expect(cancelled).toBe(true)
+      expect(cancellation.hasRun()).toBe(true)
       expect(result).toBe("conflict")
       expect(app.logs).toEqual([])
     }
@@ -772,23 +762,22 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
   // On Postgres, ending a change could otherwise miss a row that is being added to it.
   test("whatever adds to a change locks the user first", async () => {
     const { browser } = await createAccount()
-    const transactions = vi.spyOn(AuthDatabase.prototype, "transaction")
-    const queries = vi.spyOn(AuthDatabase.prototype, "query")
+    const recorded = recordSteps()
 
     const expectLock = async (run: () => Promise<string>) => {
-      transactions.mockClear()
-      queries.mockClear()
+      recorded.clear()
       await expectOk(run())
 
-      const lists = transactions.mock.calls
-        .map(([statements]) => statements.map(({ statement }) => statement))
+      const lists = recorded
+        .getTransactions()
+        .map((steps) => steps.map(getStatement))
         .filter((statements) =>
           statements.some((statement) => /INTO (verification|passkey) /.test(statement))
         )
 
       expect(lists).toHaveLength(1)
-      expect(lists[0]![0]).toMatch(/^UPDATE user SET created_at = created_at WHERE id /)
-      expect(queries.mock.calls.filter(([text]) => /INTO verification/.test(text))).toEqual([])
+      expect(lists[0]![0]).toMatch(lock)
+      expect(recorded.getSingleSteps().filter((step) => "insert" in step)).toEqual([])
     }
 
     await expectOk(browser.run("start_phone_number_update"))
@@ -830,17 +819,17 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     await expectLock(() => visitor.run("issue_two_factor_verification_email_code"))
     await expectLock(() => visitor.run("issue_two_factor_verification_phone_code"))
     await setTwoFactorMethods(app, [])
-    transactions.mockClear()
+    recorded.clear()
     await registerPasskey(app, browser)
 
-    const completion = transactions.mock.calls
-      .map(([statements]) => statements.map(({ statement }) => statement))
+    const completion = recorded
+      .getTransactions()
+      .map((steps) => steps.map(getStatement))
       .find((statements) => statements.some((statement) => /INTO passkey /.test(statement)))
 
     // Two at the same moment could also exceed the limit.
-    expect(completion![0]).toMatch(/^UPDATE user SET created_at = created_at WHERE id /)
-    transactions.mockRestore()
-    queries.mockRestore()
+    expect(completion![0]).toMatch(lock)
+    recorded.restore()
   })
 
   test("cancelling the second step late keeps the reset that finished it", async () => {
@@ -906,27 +895,18 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       await setTwoFactorMethods(app, [otherMethod])
       const visitor = app.openBrowser()
       await expectOk(visitor.run("start_password_reset", identifier))
-      const transaction = AuthDatabase.prototype.transaction
-      let changed = false
 
-      vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementation(async function (
-        this: AuthDatabase,
-        statements
-      ) {
-        if (
-          !changed &&
-          statements.some(({ statement }) => statement.includes("'two_factor_verification', ?"))
-        ) {
-          changed = true
-          await expectOk(run())
-        }
-
-        return await transaction.call(this, statements)
-      })
+      const change = runBefore(
+        (step) =>
+          "insert" in step &&
+          step.insert === "verification" &&
+          step.values.action === "two_factor_verification",
+        () => expectOk(run())
+      )
 
       expect(await verify(visitor)).toBe("conflict")
       vi.restoreAllMocks()
-      expect(changed).toBe(true)
+      expect(change.hasRun()).toBe(true)
       expect(app.logs).toEqual([])
       expect(await app.database.count("verification")).toBe(0)
     }
@@ -983,20 +963,10 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
 
       await expectOk(browser.run("start_account_deletion"))
 
-      for (const method of ["query", "transaction"] as const) {
-        const original = AuthDatabase.prototype[method] as (...args: unknown[]) => Promise<never>
-
-        vi.spyOn(AuthDatabase.prototype, method).mockImplementation(async function (
-          this: AuthDatabase,
-          ...args: unknown[]
-        ) {
-          if (/(UPDATE|DELETE FROM|INSERT INTO) verification/.test(JSON.stringify(args[0]))) {
-            await app.database.query("DELETE FROM verification")
-          }
-
-          return await original.apply(this, args)
-        })
-      }
+      runBefore(
+        (step) => isWrite(step, "verification"),
+        () => app.database.query("DELETE FROM verification")
+      )
 
       const result = await browser.run(action, values as never)
       vi.restoreAllMocks()

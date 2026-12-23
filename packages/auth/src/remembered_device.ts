@@ -1,7 +1,7 @@
 import type { AuthSession } from "./auth_session"
 import { rememberedDeviceTokenCookiePrefix } from "./cookies"
 import { constantTimeCompare } from "./crypto"
-import type { DatabaseStatement } from "./database"
+import type { WriteStep } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
@@ -27,30 +27,32 @@ export const rememberedDeviceDurationSeconds: number = 60 * 60 * 24 * 30
 
 const maxRememberedDeviceCount = 5
 
-// The statements run in the transaction that inserts the auth session.
+// The steps run in the transaction that inserts the auth session.
 export function createRememberedDevice(
   server: Server,
   { id: authSessionId, userId, createdAt }: AuthSession
-): { rememberedDeviceToken: string; statements: DatabaseStatement[] } {
+): { rememberedDeviceToken: string; steps: WriteStep[] } {
   const rememberedDeviceId = generateItemId()
   const rememberedDeviceSecret = generateSessionSecret()
 
   return {
     rememberedDeviceToken: createSessionToken(rememberedDeviceId, rememberedDeviceSecret),
-    statements: [
+    steps: [
       ...getReplacedCookieNames(server, userId).flatMap((name) =>
-        createReplacedDeviceDeletionStatements(getCookie(server.request, name), authSessionId)
+        createReplacedDeviceDeletionSteps(getCookie(server.request, name), authSessionId)
       ),
       {
-        statement: `INSERT INTO verification (id, action, target_id, user_id, secret_hash, created_at, expires_at)
-SELECT ?, 'remembered_device', session.id, session.user_id, ?, ?, ? FROM session WHERE session.id = ?`,
-        params: [
-          rememberedDeviceId,
-          hashSessionSecret(rememberedDeviceSecret),
-          toUnixSeconds(createdAt),
-          toUnixSeconds(createdAt) + rememberedDeviceDurationSeconds,
-          authSessionId
-        ]
+        insert: "verification",
+        from: { table: "session", where: { id: authSessionId } },
+        values: {
+          id: rememberedDeviceId,
+          action: "remembered_device",
+          targetId: authSessionId,
+          userId,
+          secretHash: hashSessionSecret(rememberedDeviceSecret),
+          createdAt: toUnixSeconds(createdAt),
+          expiresAt: toUnixSeconds(createdAt) + rememberedDeviceDurationSeconds
+        }
       }
     ]
   }
@@ -68,10 +70,10 @@ function getReplacedCookieNames(server: Server, userId: string): string[] {
 }
 
 // The device can belong to another account, so the secret has to match.
-function createReplacedDeviceDeletionStatements(
+function createReplacedDeviceDeletionSteps(
   rememberedDeviceToken: string | null,
   authSessionId: string
-): DatabaseStatement[] {
+): WriteStep[] {
   if (rememberedDeviceToken === null) {
     return []
   }
@@ -81,9 +83,13 @@ function createReplacedDeviceDeletionStatements(
 
     return [
       {
-        statement:
-          "DELETE FROM verification WHERE id = ? AND secret_hash = ? AND action = 'remembered_device' AND EXISTS (SELECT 1 FROM session WHERE id = ?)",
-        params: [sessionId, hashSessionSecret(sessionSecret), authSessionId]
+        delete: "verification",
+        where: {
+          id: sessionId,
+          action: "remembered_device",
+          secretHash: hashSessionSecret(sessionSecret)
+        },
+        when: [{ exists: "session", where: { id: authSessionId } }]
       }
     ]
   } catch {
@@ -95,16 +101,20 @@ export async function getRememberedDevice(
   server: Server,
   rememberedDeviceId: string
 ): Promise<RememberedDevice> {
-  const row = await server.database.queryOne(
-    "SELECT user_id, secret_hash FROM verification WHERE id = ? AND action = 'remembered_device' AND expires_at > ?",
-    [rememberedDeviceId, toUnixSeconds(new Date())]
-  )
+  const record = await server.database.findOne("verification", {
+    where: {
+      id: rememberedDeviceId,
+      action: "remembered_device",
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    select: ["userId", "secretHash"]
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
-  return { id: rememberedDeviceId, userId: row.string(0), secretHash: row.bytes(1) }
+  return { id: rememberedDeviceId, userId: record.userId!, secretHash: record.secretHash! }
 }
 
 export class InvalidRememberedDeviceTokenError extends Error {
@@ -203,13 +213,20 @@ export function setRememberedDeviceTokenCookie(
 }
 
 // The one in this browser, and the ones that belong to the auth sessions.
-export function createRememberedDeviceDeletionStatement(
+export function createRememberedDeviceDeletionStep(
   server: Server,
   userId: string,
   authSessionIds: string[]
-): DatabaseStatement {
+): WriteStep {
   return {
-    statement: `DELETE FROM verification WHERE user_id = ? AND action = 'remembered_device' AND (id = ? OR target_id IN (${authSessionIds.map(() => "?").join(", ")}))`,
-    params: [userId, getRequestRememberedDeviceId(server, userId), ...authSessionIds]
+    delete: "verification",
+    where: {
+      userId,
+      action: "remembered_device",
+      or: [
+        { id: getRequestRememberedDeviceId(server, userId) },
+        { targetId: { in: authSessionIds } }
+      ]
+    }
   }
 }

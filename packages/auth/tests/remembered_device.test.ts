@@ -33,6 +33,7 @@ import {
   createSQLiteDatabaseWithoutForeignKeys
 } from "./helpers/databases"
 import { createPasskey } from "./helpers/passkey"
+import { recordSteps, singleSteps } from "./helpers/steps"
 import {
   getTOTP,
   setTwoFactorMethods,
@@ -244,18 +245,15 @@ describe("the server setting", () => {
         browser.cookies.set(getCookieName(account), "a.AAAA")
       }
 
-      const database = app.database.database as AuthDatabase
-      const spies = [vi.spyOn(database, "query"), vi.spyOn(database, "queryOne")]
-      const transaction = vi.spyOn(database, "transaction")
+      const recorded = recordSteps()
 
       const count = async (run: () => Promise<unknown>) => {
-        spies.forEach((spy) => spy.mockClear())
-        transaction.mockClear()
+        recorded.clear()
         await run()
 
         return [
-          ...spies.map((spy) => spy.mock.calls.length),
-          ...transaction.mock.calls.map(([statements]) => statements.length)
+          recorded.getSingleSteps().length,
+          ...recorded.getTransactions().map((steps) => steps.length)
         ]
       }
 
@@ -715,17 +713,16 @@ describe("signing in on a remembered device", () => {
       app = await createTestApp({ ...options, allowPasskeyOnly })
       const account = await createAccount()
       const browser = await rememberDevice(account)
-      const database = app.database.database as AuthDatabase
-      const queryOne = database.queryOne.bind(database)
+      const { run } = singleSteps
 
-      vi.spyOn(database, "queryOne").mockImplementation(async (statement, params) => {
-        const row = await queryOne(statement, params)
+      vi.spyOn(singleSteps, "run").mockImplementation(async function (this: AuthDatabase, step) {
+        const result = await run.call(this as never, step)
 
-        if (statement.includes("remembered_device")) {
+        if (JSON.stringify(step).includes("remembered_device")) {
           await app.auth.deleteUserAuthSessions(account.userId)
         }
 
-        return row
+        return result
       })
 
       expect(await signIn(browser)).toBe("two_factor_required")

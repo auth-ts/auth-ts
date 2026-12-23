@@ -1,10 +1,6 @@
-import {
-  type AuthDatabase,
-  type AuthDatabaseAdapter,
-  createAuthDatabase,
-  type DatabaseStatement
-} from "./database"
+import { type AuthDatabase, type AuthDatabaseDriver, createAuthDatabase } from "./database"
 import type { AuthDatabaseNames } from "./database_names"
+import type { DatabaseStatement } from "./database_statements"
 
 interface PostgresDatabase {
   execute(query: any): any
@@ -32,20 +28,19 @@ export interface DrizzleDatabaseOptions extends AuthDatabaseNames {
 
 export function createDrizzleAuthDatabase({ db, ...names }: DrizzleDatabaseOptions): AuthDatabase {
   const isPostgres = "execute" in db
-  const adapter = isPostgres ? createPostgresAdapter(db) : createSQLiteAdapter(db)
+  const driver = isPostgres ? createPostgresDriver(db) : createSQLiteDriver(db)
+
   return createAuthDatabase({
     ...names,
     dialect: isPostgres ? "postgresql" : "sqlite",
-    query: (statement, params) => withDriverError(adapter.query(statement, params)),
-    execute: (statement, params) => withDriverError(adapter.execute(statement, params)),
-    transaction: (statements) => withDriverError(adapter.transaction(statements))
+    query: (statement, params) => withDriverError(driver.query(statement, params)),
+    transaction: (statements) => withDriverError(driver.transaction(statements))
   })
 }
 
-function createPostgresAdapter(db: PostgresDatabase): AuthDatabaseAdapter {
+function createPostgresDriver(db: PostgresDatabase): AuthDatabaseDriver {
   return {
     query: async (statement, params) => toRows(await db.execute(toSQL({ statement, params }))),
-    execute: async (statement, params) => await db.execute(toSQL({ statement, params })),
     async transaction(statements) {
       if (hasBatch(db)) {
         const [, ...results] = await db.batch([
@@ -72,14 +67,17 @@ function createPostgresAdapter(db: PostgresDatabase): AuthDatabaseAdapter {
   }
 }
 
-function createSQLiteAdapter(db: SQLiteDatabase): AuthDatabaseAdapter {
+function createSQLiteDriver(db: SQLiteDatabase): AuthDatabaseDriver {
+  // Some drivers refuse to read the rows of a statement that has none.
   function run(database: SQLiteDatabase, statement: DatabaseStatement): unknown {
     return returnsRows(statement) ? database.all(toSQL(statement)) : database.run(toSQL(statement))
   }
 
   return {
-    query: async (statement, params) => toRows(await run(db, { statement, params })),
-    execute: async (statement, params) => await run(db, { statement, params }),
+    async query(statement, params) {
+      const result = await run(db, { statement, params })
+      return returnsRows({ statement, params }) ? toRows(result) : []
+    },
     async transaction(statements) {
       const client = "$client" in db ? db.$client : null
 

@@ -1,6 +1,7 @@
-import { describe, expect, test } from "vitest"
+import { describe, expect, test, vi } from "vitest"
 import {
   advanceTime,
+  type Browser,
   createTestApp,
   expectOk,
   hour,
@@ -9,6 +10,14 @@ import {
   password,
   signUp
 } from "./helpers/app"
+import {
+  createDrizzleD1Database,
+  createDrizzlePostgresDatabase,
+  createSQLiteDatabase,
+  createSQLiteDatabaseWithoutForeignKeys
+} from "./helpers/databases"
+import { recordSteps, runBefore } from "./helpers/steps"
+import { setTwoFactorMethods } from "./helpers/two_factor"
 
 const emailAddress = "user@example.com"
 
@@ -162,5 +171,109 @@ describe("password reset", () => {
         emailCode: app.lastCode("sendPasswordResetEmailCodeEmail")
       })
     ).toBe("invalid_password_reset_session_token")
+  })
+})
+
+describe.each([
+  { name: "SQLite", createDatabase: createSQLiteDatabase },
+  { name: "SQLite without foreign keys", createDatabase: createSQLiteDatabaseWithoutForeignKeys },
+  { name: "D1", createDatabase: createDrizzleD1Database },
+  { name: "Postgres", createDatabase: createDrizzlePostgresDatabase }
+])("finishing a password reset on $name", ({ name, createDatabase }) => {
+  const phoneNumber = "+14155550123"
+
+  async function setup(withTwoFactor: boolean) {
+    const app = await createTestApp({
+      createDatabase,
+      phoneNumber: true,
+      ...(withTwoFactor && {
+        twoFactor: { methods: ["totp"] }
+      })
+    })
+
+    await signUp(app, app.openBrowser())
+    await app.database.query(`UPDATE user SET phone_number = '${phoneNumber}'`)
+    const browser = app.openBrowser()
+    await expectOk(browser.run("start_password_reset", { phoneNumber }))
+    const phoneCode = app.lastCode("sendPasswordResetPhoneCode")
+    await expectOk(browser.run("verify_password_reset_phone_code", { phoneCode }))
+    return { app, browser }
+  }
+
+  const finish = (browser: Browser) =>
+    browser.run("set_password_reset_new_password", { newPassword })
+
+  test.each([true, false])("reads the user with the reset, two-factor: %s", async (twoFactor) => {
+    const { app, browser } = await setup(twoFactor)
+
+    const { passwordResetSession } = await app.auth.validateRequestPasswordResetToken(
+      browser.openPage()
+    )
+
+    expect(passwordResetSession).not.toHaveProperty("user")
+
+    const recorded = recordSteps()
+    await expectOk(finish(browser))
+    const reads = recorded.getSingleSteps().filter((step) => "findOne" in step)
+
+    expect(reads).toEqual([
+      expect.objectContaining({
+        findOne: "verification",
+        include: expect.objectContaining({
+          user: expect.objectContaining({ select: twoFactor ? ["twoFactorEnabled"] : [] })
+        })
+      })
+    ])
+
+    expect(recorded.getTransactions()).toHaveLength(1)
+    recorded.restore()
+    await app.database.close()
+  })
+
+  test("asks for the second step, also if it was turned on at the last moment", async () => {
+    const { app, browser } = await setup(true)
+
+    const change = runBefore(
+      (step) => "update" in step && step.update === "user" && "passwordHash" in step.set,
+      () => setTwoFactorMethods(app, ["totp"])
+    )
+
+    expect(await finish(browser)).toBe("conflict")
+    vi.restoreAllMocks()
+    expect(change.hasRun()).toBe(true)
+    expect(await finish(browser)).toBe("two_factor_not_verified")
+    await app.database.close()
+  })
+
+  test("tells the address the user has once the password is saved", async () => {
+    const { app, browser } = await setup(false)
+
+    const change = runBefore(
+      (step) => "update" in step && step.update === "user" && "passwordHash" in step.set,
+      () => app.database.query("UPDATE user SET email_address = 'new@example.com'")
+    )
+
+    await expectOk(finish(browser))
+    vi.restoreAllMocks()
+    expect(change.hasRun()).toBe(true)
+
+    expect(app.emails.findLast(({ type }) => type === "sendPasswordUpdatedEmail")).toEqual({
+      type: "sendPasswordUpdatedEmail",
+      emailAddress: "new@example.com"
+    })
+
+    await app.database.close()
+  })
+
+  test("is refused once the user is gone", async () => {
+    const { app, browser } = await setup(true)
+    await app.database.query("DELETE FROM user")
+
+    expect(await finish(browser)).toBe(
+      name === "SQLite without foreign keys" ? "conflict" : "invalid_password_reset_session_token"
+    )
+
+    expect(app.logs).toEqual([])
+    await app.database.close()
   })
 })

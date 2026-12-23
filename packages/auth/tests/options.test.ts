@@ -11,6 +11,7 @@ import {
   type TestAppOptions,
   verifySignupEmailAddress
 } from "./helpers/app"
+import { DocumentDatabase } from "./helpers/document_database"
 import { createProviderServer } from "./helpers/provider"
 
 const emailAddress = "user@example.com"
@@ -311,7 +312,7 @@ test("logs nothing when internalError and backgroundJob are off", async () => {
 
 test("types which options are required", () => {
   const send = async () => {}
-  const database = {} as AuthOptions["database"]
+  const database = new DocumentDatabase()
 
   const emailAddress = {
     sendSignupEmailAddressVerificationCodeEmail: send,

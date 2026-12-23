@@ -1,4 +1,4 @@
-import type { DatabaseStatement } from "./database"
+import type { Check, UpdateStep } from "./database_adapter"
 import { getOAuthProvider } from "./oauth"
 import type { Server } from "./server"
 
@@ -12,88 +12,84 @@ export interface RemovedSigninMethod {
 }
 
 // Whether the user can still sign in without what is being removed.
-export function createOtherSigninMethodCondition(
+export function createOtherSigninMethodCheck(
   server: Server,
   userId: string,
   removed: RemovedSigninMethod
-): { condition: string; params: unknown[] } {
+): Check {
   const { password, passkey } = server.enabledAuthMethods
 
   const providers = Object.keys(server.oauthProviders).filter(
     (provider) => getOAuthProvider(server, provider) !== null
   )
 
-  const conditions: string[] = []
-  const params: unknown[] = []
+  const user = { id: userId, ...createNotPasskeyOnlyCondition(server) }
+  const alternatives: Check[][] = []
 
-  for (const { column, signinCode, resetCode, on } of [
+  for (const { field, signinCode, resetCode, on } of [
     {
-      column: "email_address",
+      field: "emailAddress",
       signinCode: server.signinEmailCode,
       resetCode: server.passwordResetEmailCode,
       on: server.emailAddress && !removed.emailAddress
     },
     {
-      column: "phone_number",
+      field: "phoneNumber",
       signinCode: server.signinPhoneCode,
       resetCode: server.passwordResetPhoneCode,
       on: server.phoneNumber && !removed.phoneNumber
     },
     {
-      column: "username",
+      field: "username",
       signinCode: false,
       resetCode: false,
       on: server.username && !removed.username
     }
-  ]) {
+  ] as const) {
     if (!on) {
       continue
     }
 
     // A reset code is only enough for someone who isn't giving up their password.
     if (signinCode || (resetCode && !removed.password)) {
-      conditions.push(`EXISTS (SELECT 1 FROM user WHERE id = ? AND ${column} IS NOT NULL)`)
-      params.push(userId)
+      alternatives.push([{ exists: "user", where: { ...user, [field]: { not: null } } }])
     } else if (password && !removed.password) {
-      conditions.push(
-        `EXISTS (SELECT 1 FROM user WHERE id = ? AND ${column} IS NOT NULL AND password_hash IS NOT NULL)`
-      )
-
-      params.push(userId)
+      alternatives.push([
+        {
+          exists: "user",
+          where: { ...user, [field]: { not: null }, passwordHash: { not: null } }
+        }
+      ])
     }
   }
 
   if (providers.length > 0) {
-    conditions.push(
-      `EXISTS (SELECT 1 FROM oauth_account WHERE user_id = ? AND id <> ? AND provider IN (${providers.map(() => "?").join(", ")}))`
-    )
-
-    params.push(userId, removed.oauthAccountId ?? "", ...providers)
-  }
-
-  const alternatives: string[] = []
-
-  if (conditions.length > 0) {
-    alternatives.push(
-      server.passkeyOnlyTables
-        ? `((${conditions.join(" OR ")}) AND EXISTS (SELECT 1 FROM user WHERE id = ? AND passkey_only = 0))`
-        : conditions.join(" OR ")
-    )
-
-    if (server.passkeyOnlyTables) {
-      params.push(userId)
-    }
+    alternatives.push([
+      {
+        exists: "oauthAccount",
+        where: {
+          userId,
+          provider: { in: providers },
+          ...(removed.oauthAccountId !== undefined && { id: { not: removed.oauthAccountId } })
+        }
+      },
+      ...(server.passkeyOnlyTables ? [{ exists: "user", where: user } as const] : [])
+    ])
   }
 
   if (passkey) {
-    alternatives.push("EXISTS (SELECT 1 FROM passkey WHERE user_id = ? AND id <> ?)")
-    params.push(userId, removed.passkeyId ?? "")
+    alternatives.push([
+      {
+        exists: "passkey",
+        where: {
+          userId,
+          ...(removed.passkeyId !== undefined && { id: { not: removed.passkeyId } })
+        }
+      }
+    ])
   }
 
-  return {
-    condition: alternatives.length > 0 ? `(${alternatives.join(" OR ")})` : "1 = 0",
-    params
-  }
+  return { anyOf: alternatives }
 }
 
 export async function checkOtherSigninMethod(
@@ -101,37 +97,26 @@ export async function checkOtherSigninMethod(
   userId: string,
   removed: RemovedSigninMethod
 ): Promise<boolean> {
-  const { condition, params } = createOtherSigninMethodCondition(server, userId, removed)
+  const user = await server.database.findOne("user", {
+    where: { id: userId },
+    when: [createOtherSigninMethodCheck(server, userId, removed)],
+    select: ["id"]
+  })
 
-  const row = await server.database.queryOne(`SELECT id FROM user WHERE id = ? AND ${condition}`, [
-    userId,
-    ...params
-  ])
-
-  return row !== null
+  return user !== null
 }
 
 // Changes nothing, but another change that depends on it has to wait until this one is finished.
-export function createSigninMethodLockStatement(userId: string): DatabaseStatement {
-  return { statement: "UPDATE user SET created_at = created_at WHERE id = ?", params: [userId] }
+export function createSigninMethodLockStep(userId: string): UpdateStep<"user"> {
+  return { update: "user", where: { id: userId }, set: {} }
 }
 
-// These add nothing without allowPasskeyOnly. The column is there even while passkeys are off.
-export function createNotPasskeyOnlyCondition(server: Server): string {
-  return server.passkeyOnlyTables ? "AND user.passkey_only = 0" : ""
-}
-
-// For a query that only reads the verification. IN (SELECT ...) would read every user.
-export function createVerificationUserNotPasskeyOnlyCondition(server: Server): string {
-  return server.passkeyOnlyTables
-    ? "AND EXISTS (SELECT 1 FROM user WHERE user.id = verification.user_id AND user.passkey_only = 0)"
-    : ""
+// These add nothing without allowPasskeyOnly. The field is there even while passkeys are off.
+export function createNotPasskeyOnlyCondition(server: Server): { passkeyOnly?: 0 } {
+  return server.passkeyOnlyTables ? { passkeyOnly: 0 } : {}
 }
 
 // Sign-in has to wait for a change to passkey-only sign-in.
-export function createPasskeyOnlyLockStatements(
-  server: Server,
-  userId: string
-): DatabaseStatement[] {
-  return server.passkeyOnlyTables ? [createSigninMethodLockStatement(userId)] : []
+export function createPasskeyOnlyLockSteps(server: Server, userId: string): UpdateStep<"user">[] {
+  return server.passkeyOnlyTables ? [createSigninMethodLockStep(userId)] : []
 }

@@ -1,22 +1,20 @@
-import type { Row, Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
-import { type AuthSession, generateAuthSession } from "./auth_session"
+import { type AuthSession, createAuthSessionInsertInput, generateAuthSession } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
-import { isConstraintError } from "./database"
+import { DatabaseConstraintError, parent } from "./database_adapter"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
-import {
-  createNotPasskeyOnlyCondition,
-  createPasskeyOnlyLockStatements,
-  createSigninMethodLockStatement,
-  createVerificationUserNotPasskeyOnlyCondition
-} from "./signin_method"
+import { createNotPasskeyOnlyCondition, createPasskeyOnlyLockSteps } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
-import { createVerificationExpiration, deleteVerification } from "./verification"
+import {
+  createVerificationExpiration,
+  deleteVerification,
+  insertUserCodeVerification
+} from "./verification"
 
 export interface PhoneCodeSigninSession {
   id: string
@@ -53,46 +51,24 @@ export async function createPhoneCodeSigninSessionFromUserPhoneNumber(
   const phoneCodeSalt = generateHashingSalt()
   const phoneCodeHash = await hashPhoneCode(server, phoneCode, phoneCodeSalt)
 
-  let row: Row | undefined
-
-  try {
-    const results = await server.database.transaction([
-      createSigninMethodLockStatement(userId),
-      {
-        statement: `INSERT INTO verification (id, action, user_id, secret_hash, code_hash, code_salt, created_at, expires_at)
-SELECT ?, 'phone_code_signin', user.id, ?, ?, ?, ?, ? FROM user
-WHERE user.id = ? AND user.phone_number = ?
-${createNotPasskeyOnlyCondition(server)}
-RETURNING user_id`,
-        params: [
-          id,
-          secretHash,
-          phoneCodeHash,
-          phoneCodeSalt,
-          toUnixSeconds(now),
-          toUnixSeconds(createVerificationExpiration(now)),
-          userId,
-          userPhoneNumber
-        ]
-      }
-    ])
-
-    ;[row] = results[1] ?? []
-  } catch (error) {
-    if (isConstraintError(error)) {
-      throw new ItemConflictError()
+  await insertUserCodeVerification(
+    server,
+    userId,
+    { phoneNumber: userPhoneNumber },
+    {
+      id,
+      action: "phone_code_signin",
+      secretHash,
+      codeHash: phoneCodeHash,
+      codeSalt: phoneCodeSalt,
+      createdAt: toUnixSeconds(now),
+      expiresAt: toUnixSeconds(createVerificationExpiration(now))
     }
-
-    throw new Error(`failed to insert into verification table: ${String(error)}`)
-  }
-
-  if (row === undefined) {
-    throw new ItemNotFoundError()
-  }
+  )
 
   const phoneCodeSigninSession: PhoneCodeSigninSession = {
     id,
-    userId: row.string(0),
+    userId,
     secretHash,
     phoneCodeHash,
     phoneCodeSalt,
@@ -106,22 +82,26 @@ export async function getPhoneCodeSigninSession(
   server: Server,
   phoneCodeSigninSessionId: string
 ): Promise<PhoneCodeSigninSession> {
-  const row = await server.database.queryOne(
-    "SELECT user_id, secret_hash, code_hash, code_salt, created_at FROM verification WHERE id = ? AND action = 'phone_code_signin' AND expires_at > ?",
-    [phoneCodeSigninSessionId, toUnixSeconds(new Date())]
-  )
+  const record = await server.database.findOne("verification", {
+    where: {
+      id: phoneCodeSigninSessionId,
+      action: "phone_code_signin",
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    select: ["userId", "secretHash", "codeHash", "codeSalt", "createdAt"]
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
   const phoneCodeSigninSession: PhoneCodeSigninSession = {
     id: phoneCodeSigninSessionId,
-    userId: row.string(0),
-    secretHash: row.bytes(1),
-    phoneCodeHash: row.bytes(2),
-    phoneCodeSalt: row.bytes(3),
-    createdAt: fromUnixSeconds(row.number(4))
+    userId: record.userId!,
+    secretHash: record.secretHash!,
+    phoneCodeHash: record.codeHash!,
+    phoneCodeSalt: record.codeSalt!,
+    createdAt: fromUnixSeconds(record.createdAt)
   }
 
   return phoneCodeSigninSession
@@ -131,16 +111,21 @@ export async function getPhoneCodeSigninSessionUserPhoneNumber(
   server: SharedServer,
   phoneCodeSigninSessionId: string
 ): Promise<string> {
-  const row = await server.database.queryOne(
-    "SELECT user.phone_number FROM verification INNER JOIN user ON verification.user_id = user.id WHERE verification.id = ? AND verification.action = 'phone_code_signin'",
-    [phoneCodeSigninSessionId]
-  )
+  const record = await server.database.findOne("verification", {
+    where: { id: phoneCodeSigninSessionId, action: "phone_code_signin" },
+    select: ["id"],
+    include: {
+      user: { table: "user", where: { id: parent("userId") }, select: ["phoneNumber"] }
+    }
+  })
 
-  if (row === null) {
+  const phoneNumber = record?.user?.phoneNumber ?? null
+
+  if (phoneNumber === null) {
     throw new ItemNotFoundError()
   }
 
-  return row.string(0)
+  return phoneNumber
 }
 
 export class InvalidPhoneCodeSigninSessionTokenError extends Error {
@@ -215,44 +200,35 @@ export async function completePhoneCodeSigninSession(
 
   const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
 
-  let results: Rows[]
+  const lockSteps = createPasskeyOnlyLockSteps(server, userId)
+  const session = { id: phoneCodeSigninSessionId, action: "phone_code_signin" }
+
+  let count: number | undefined
 
   try {
-    results = await server.database.transaction([
-      ...createPasskeyOnlyLockStatements(server, userId),
+    const results = await server.database.transaction([
+      ...lockSteps,
       {
-        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})
-SELECT ?, user_id, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} FROM verification WHERE id = ? AND action = 'phone_code_signin'
-${createVerificationUserNotPasskeyOnlyCondition(server)}
-RETURNING id`,
-        params: [
-          authSession.id,
-          authSession.secretHash,
-          toUnixSeconds(authSession.createdAt),
-          toUnixSeconds(authSession.updatedAt),
-          toUnixSeconds(authSession.expiresAt),
-          authSession.ipAddress,
-          authSession.userAgent,
-          ...(server.clientIPCountryHeader ? [authSession.ipCountry] : []),
-          phoneCodeSigninSessionId
-        ]
+        insert: "session",
+        ...createAuthSessionInsertInput(server, authSession, [
+          { exists: "verification", where: { ...session, userId } }
+        ]),
+        from: { table: "user", where: { id: userId, ...createNotPasskeyOnlyCondition(server) } },
+        result: "count"
       },
-      {
-        statement: "DELETE FROM verification WHERE id = ? AND action = 'phone_code_signin'",
-        params: [phoneCodeSigninSessionId]
-      }
+      { delete: "verification", where: session }
     ])
+
+    count = results[lockSteps.length]
   } catch (error) {
-    if (isConstraintError(error)) {
+    if (error instanceof DatabaseConstraintError) {
       throw new ItemConflictError()
     }
 
     throw new Error(`failed to complete phone code signin session: ${String(error)}`)
   }
 
-  const authSessionRows = results.at(-2)
-
-  if (authSessionRows === undefined || authSessionRows.count() < 1) {
+  if (count === undefined || count < 1) {
     throw new ItemNotFoundError()
   }
 

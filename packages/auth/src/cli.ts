@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join, relative, resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { createJiti } from "jiti"
+import { AuthDatabase } from "./database"
 import * as library from "./index"
 import { renameColumn, renameTable } from "./database_names"
 import { getAuthDatabase } from "./server"
@@ -153,7 +154,15 @@ async function readConfig(file: string): Promise<SchemaOptions> {
     throw new CLIError(`${relative(process.cwd(), file)} calls createAuth more than once.`)
   }
 
-  const { dialect, names } = getAuthDatabase(config)
+  const database = getAuthDatabase(config)
+
+  if (!(database instanceof AuthDatabase)) {
+    throw new CLIError(
+      "The database in createAuth isn't a SQL database, so there is no schema to generate."
+    )
+  }
+
+  const { dialect, names } = database
 
   return {
     authMethods: {
