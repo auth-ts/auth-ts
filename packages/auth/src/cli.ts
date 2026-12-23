@@ -232,7 +232,7 @@ interface Snapshot {
   // Drizzle 0.45
   tables?: Record<
     string,
-    { name: string; schema?: string; columns?: Record<string, { name: string }> }
+    { name: string; schema?: string; columns?: Record<string, { name: string }> } | null
   >
 }
 
@@ -253,7 +253,7 @@ function findSnapshotFiles(migrations: string): string[] {
     .flatMap((folder) =>
       list(join(migrations, folder)).map((name) => join(migrations, folder, name))
     )
-    .filter(isSnapshotFile)
+    .filter((file) => isSnapshotFile(file) && existsSync(file))
 }
 
 const otherApp =
@@ -299,11 +299,11 @@ function getSnapshotColumns({ ddl = [], tables = {} }: Snapshot): string[] {
     ...ddl
       .filter((entity) => entity.entityType === "columns" && isPublic(entity))
       .map(getColumnName),
-    ...Object.values(tables)
-      .filter(isPublic)
-      .flatMap(({ name, columns }) =>
-        Object.values(columns ?? {}).map((column) => `${name}.${column.name}`)
-      )
+    ...Object.values(tables).flatMap((table) =>
+      table !== null && isPublic(table)
+        ? Object.values(table.columns ?? {}).map((column) => `${table.name}.${column.name}`)
+        : []
+    )
   ]
 }
 
@@ -466,7 +466,9 @@ function findEarlierSchemas(
     }
 
     // Migrations can be outside the package, or in a folder that is skipped otherwise.
-    for (const [, out] of text.matchAll(/\bout["']?\s*:\s*["'`]([^"'`]+)["'`]/g)) {
+    for (const [, out] of text.matchAll(
+      /\bout["']?\s*:\s*(?:\/\*[^]*?\*\/\s*)?["'`]([^"'`]+)["'`]/g
+    )) {
       migrations.push(
         ...[...directories, dirname(file)].map((directory) => resolve(directory, out!))
       )
