@@ -351,6 +351,18 @@ test.each<{ name: string; file: string; prepare: () => Promise<void>; parameters
     }
   },
   {
+    name: "in a hidden folder that comes after comments",
+    file: ".database/history/",
+    async prepare() {
+      await copyHistory(".database/history")
+
+      await write(
+        "production.ts",
+        'export default {\n  out: // from "here"\n    // hidden\n    /* ** */ "./.database/history"\n}'
+      )
+    }
+  },
+  {
     name: "in a hidden folder of a config that gets the rest from another file",
     file: ".database/history/",
     async prepare() {
@@ -358,7 +370,7 @@ test.each<{ name: string; file: string; prepare: () => Promise<void>; parameters
 
       await write(
         "production.ts",
-        'import common from "./common"\nexport default { ...common, out: /* hidden */ "./.database/history" }'
+        'import common from "./common"\nexport default { ...common, out: "./.database/history" }'
       )
     }
   },
@@ -677,10 +689,14 @@ export const verification = sqliteTable("verification", { id: text("id").primary
   await write("stats/snapshot.json", '{ "tables": ["stats"] }')
   await write("report/snapshot.json", '{ "id": "a", "dialect": "mysql", "tables": ["stats"] }')
 
-  await write(
-    "report/a/snapshot.json",
-    '{ "id": "a", "dialect": "sqlite", "tables": ["stats", null] }'
-  )
+  for (const [index, content] of [
+    '"tables": ["stats", null]',
+    '"tables": null',
+    '"tables": { "stats": { "columns": [null] } }',
+    '"ddl": [null]'
+  ].entries()) {
+    await write(`report${index}/a/snapshot.json`, `{ "id": "a", "dialect": "sqlite", ${content} }`)
+  }
 
   await symlink("loop", join(directory, "loop"))
   await symlink("loop.ts", join(directory, "loop.ts"))
@@ -689,10 +705,18 @@ export const verification = sqliteTable("verification", { id: text("id").primary
   await mkdir(join(directory, "drizzle/links"), { recursive: true })
   await symlink("snapshot.json", join(directory, "drizzle/links/snapshot.json"))
   await symlink("auth.ts", join(directory, "links/auth.ts"))
+  await mkdir(join(directory, "drizzle/folder/snapshot.json"), { recursive: true })
   await mkdir(join(directory, ".archive"))
+  await symlink("../.archive", join(directory, "stats/auth.ts"), "dir")
   await copyHistory(".archive/project/migrations")
   await symlink(".archive", join(directory, "photos"), "dir")
   await write("report.ts", '// Not for Drizzle.\nexport const report = { out: ".archive" }')
+
+  await write(
+    "labels.ts",
+    'export const label = { out: /* a */ name, title: /* b */ "./.archive/project/migrations" }'
+  )
+
   await write("private.ts", "")
   await chmod(join(directory, "private.ts"), 0)
   await symlink("missing.ts", join(directory, ".#app.ts"))
@@ -702,6 +726,18 @@ export const verification = sqliteTable("verification", { id: text("id").primary
   const result = await run()
   await chmod(join(directory, "data/postgres"), 0o700)
   expect(result).toEqual({ code: 0, output: `Wrote auth-schema.ts${foundNothing}` })
+})
+
+test("stops at a migration with tables it can't read", async () => {
+  await write("auth.ts", withoutPasskeys())
+  await copyHistory("migrations")
+  const [folder] = await readdir(join(directory, "migrations"))
+  const file = `migrations/${folder}/snapshot.json`
+  const snapshot = JSON.parse(await read(file)) as { ddl: unknown[] }
+  await write(file, JSON.stringify({ ...snapshot, ddl: [null, ...snapshot.ddl] }))
+  const { code, output } = await run()
+  expect(code).toBe(1)
+  expect(output).toContain(`${file} is broken`)
 })
 
 test("only looks at the auth tables in migrations that have others too", async () => {
@@ -753,5 +789,5 @@ test("stops at a migration it can't read", async () => {
   await write(file, `<<<<<<< HEAD\n${await read(file)}`)
   const { code, output } = await run()
   expect(code).toBe(1)
-  expect(output).toContain(`${file} isn't valid JSON`)
+  expect(output).toContain(`${file} is broken`)
 })
