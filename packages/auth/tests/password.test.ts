@@ -128,7 +128,7 @@ describe("password reset", () => {
     )
   })
 
-  test("keeps other devices signed in", async () => {
+  test("signs out other devices while keeping the new session signed in", async () => {
     const app = await createTestApp()
     const signedInBrowser = app.openBrowser()
     await signUp(app, signedInBrowser)
@@ -142,7 +142,8 @@ describe("password reset", () => {
     )
 
     await expectOk(browser.run("set_password_reset_new_password", { newPassword }))
-    expect(await signedInBrowser.run("sign_out")).toBe("ok")
+    expect(await signedInBrowser.run("sign_out")).toBe("invalid_auth_session_token")
+    expect(await browser.run("sign_out")).toBe("ok")
   })
 
   test("can't start without an account", async () => {

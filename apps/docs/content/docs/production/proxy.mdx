@@ -11,6 +11,17 @@ proxy_set_header X-Forwarded-Proto $scheme;
 proxy_set_header X-Real-IP $remote_addr;
 ```
 
+If you don't want to derive the public origin from `Host` and `X-Forwarded-Proto`, set a static `origin` in `createAuth`:
+
+```ts
+export const auth = createAuth({
+  origin: "https://example.com"
+  // your other settings
+})
+```
+
+When `origin` is set, passkeys, OAuth callback URLs, redirects and `Secure` cookies use it instead of reading the request's host and protocol headers. Requests from an origin listed in `trustedOrigins` still use that caller's origin.
+
 Set `clientIPAddressHeader` to the header your proxy supplies, such as `CF-Connecting-IP` on Cloudflare. The [IP limit for texts](/docs/production/rate-limits#limits) needs that address, and the [device list](/docs/sessions/devices) shows it.
 
 Set `clientIPCountryHeader` to the header with the visitor's two-letter country code, such as `CF-IPCountry` on Cloudflare. For that one, turn on **IP Geolocation** under **Network** in the Cloudflare dashboard. The country is null when the header is missing or isn't a country, such as Cloudflare's `XX` for unknown and `T1` for Tor. This adds a column, so [update your tables](/docs/database#add-a-method-later) before you deploy it.

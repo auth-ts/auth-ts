@@ -6,6 +6,7 @@ import {
   allMethodsWithOAuth,
   type Browser,
   connectOAuthAccount,
+  createAccountRecoveryPasskeyCredential,
   createTestApp,
   expectOk,
   generateRecoveryCodes,
@@ -544,7 +545,7 @@ describe.each(
       "hasColumn"
     )
 
-    const browser = app.openBrowser()
+    let browser = app.openBrowser()
     const userId = await signUp(app, browser)
     expect((await app.auth.getUser(userId)).passkeyOnly).toBe(false)
     await expectOk(browser.run("set_username", { username }))
@@ -568,6 +569,7 @@ describe.each(
     )
 
     await expectOk(emailBrowser.run("set_password_reset_new_password", { newPassword }))
+    browser = emailBrowser
     expect(await signInWithOAuth(app, app.openBrowser(), { id: "1", emailAddress })).toBe("ok")
 
     if (withoutPasskeyOnly.methods?.includes("passkey")) {
@@ -754,25 +756,23 @@ describe("account recovery", () => {
     const app = await createTestApp(everything)
     const { visitor, passkey } = await startRecovery(app)
 
-    const { accountRecoverySession } = await app.auth.validateRequestAccountRecoverySessionToken(
-      visitor.openPage()
-    )
+    const sign = async (key: TestPasskey, challenge?: Uint8Array) => {
+      const activeChallenge =
+        challenge ??
+        (await app.auth.validateRequestAccountRecoverySessionToken(visitor.openPage()))
+          .accountRecoverySession.passkeyVerificationChallenge
 
-    const sign = (
-      key: TestPasskey,
-      challenge = accountRecoverySession.passkeyVerificationChallenge
-    ) => {
-      const { webauthnCredentialId: _, ...signature } = key.sign(challenge)
+      const { webauthnCredentialId: _, ...signature } = key.sign(activeChallenge)
       return signature
     }
 
     const verify = "verify_account_recovery_passkey_webauthn_signature"
-    expect(await visitor.run(verify, sign(passkey))).toBe("webauthn_credential_not_set")
+    expect(await visitor.run(verify, await sign(passkey))).toBe("webauthn_credential_not_set")
 
     expect(
       await visitor.run(
         "set_account_recovery_passkey_webauthn_credential",
-        passkey.createCredential()
+        await createAccountRecoveryPasskeyCredential(app, visitor, passkey)
       )
     ).toBe("webauthn_credential_id_already_used")
 
@@ -780,18 +780,21 @@ describe("account recovery", () => {
 
     for (const key of [brokenPasskey, newPasskey]) {
       await expectOk(
-        visitor.run("set_account_recovery_passkey_webauthn_credential", key.createCredential())
+        visitor.run(
+          "set_account_recovery_passkey_webauthn_credential",
+          await createAccountRecoveryPasskeyCredential(app, visitor, key)
+        )
       )
     }
 
-    expect(await visitor.run(verify, sign(brokenPasskey))).toBe("invalid_webauthn_signature")
+    expect(await visitor.run(verify, await sign(brokenPasskey))).toBe("invalid_webauthn_signature")
 
-    expect(await visitor.run(verify, sign(newPasskey, new Uint8Array(32)))).toBe(
+    expect(await visitor.run(verify, await sign(newPasskey, new Uint8Array(32)))).toBe(
       "invalid_webauthn_client_data_json"
     )
 
-    await expectOk(visitor.run(verify, sign(newPasskey)))
-    expect(await visitor.run(verify, sign(newPasskey))).toBe("passkey_already_verified")
+    await expectOk(visitor.run(verify, await sign(newPasskey)))
+    expect(await visitor.run(verify, await sign(newPasskey))).toBe("passkey_already_verified")
 
     expect(
       await visitor.run(
@@ -842,7 +845,7 @@ describe("account recovery", () => {
     await expectOk(
       visitor.run(
         "set_account_recovery_passkey_webauthn_credential",
-        createPasskey().createCredential()
+        await createAccountRecoveryPasskeyCredential(app, visitor)
       )
     )
 

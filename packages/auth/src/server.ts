@@ -53,6 +53,7 @@ import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
 interface BaseAuthOptions extends LifecycleOptions {
   database: DrizzleDatabaseOptions | DatabaseAdapter
+  origin?: string
   trustedOrigins?: string[]
   cookieDomain?: string
   setCookie?: SetCookie
@@ -160,6 +161,7 @@ export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOp
   totp: TOTPOptions | null
   oauthProviders: Record<string, OAuthProvider>
   applicationActionNames: readonly string[]
+  configuredOrigin: string | null
   trustedOrigins: string[]
   cookieDomain: string | null
   setCookie: SetCookie | null
@@ -178,6 +180,7 @@ export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOp
   userEmailCodeVerificationAuthenticationRateLimit: RateLimiter
   userPasswordAuthenticationRateLimit: RateLimiter
   userPasswordResetCodeVerificationRateLimit: RateLimiter
+  userPasswordResetPhoneCodeVerificationRateLimit: RateLimiter
   emailAddressVerificationRateLimit: RateLimiter
   unverifiedEmailAddressEmailRateLimit: RateLimiter
   userEmailRateLimit: RateLimiter
@@ -200,6 +203,8 @@ export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOp
   userTwoFactorEmailRateLimit: RateLimiter
   userTwoFactorPhoneMessageRateLimit: RateLimiter
   userTwoFactorPhoneMessageIntervalRateLimit: RateLimiter
+  passkeySigninClientIPAddressRateLimit: RateLimiter
+  oauthSigninClientIPAddressRateLimit: RateLimiter
   requestRateLimit: RateLimiter
   memoryRateLimits: (Limit | MemoryLimit)[]
   rateLimitsInDatabase: boolean
@@ -293,6 +298,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
   }
 
   checkTOTPEncryptionKey(twoFactorOptions?.totp)
+  checkOAuthTokenEncryptionKeys(oauthProviders)
 
   const twoFactorRegistration =
     enabledAuthMethods.password && twoFactor && twoFactorOptions.enabled !== false
@@ -401,6 +407,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     recoveryCodes: (enabledAuthMethods.passkey && passkeyOnly) || twoFactor,
     recoveryCodeTables: passkeyOnly || twoFactor,
     oauthProviders,
+    configuredOrigin: options.origin === undefined ? null : parseOrigin(options.origin),
     trustedOrigins: (options.trustedOrigins ?? []).map(parseOrigin),
     cookieDomain: options.cookieDomain ?? null,
     setCookie: options.setCookie ?? null,
@@ -440,6 +447,11 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       5,
       5 * 60 * 1000
     ),
+    userPasswordResetPhoneCodeVerificationRateLimit: createLimit(
+      "userPasswordResetPhoneCodeVerificationRateLimit",
+      3,
+      60 * 60 * 1000
+    ),
     emailAddressVerificationRateLimit: createLimit(
       "emailAddressVerificationRateLimit",
       5,
@@ -457,13 +469,13 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     userSetUsernameRateLimit: createLimit("userSetUsernameRateLimit", 5, 5 * 60 * 1000),
     userPhoneCodeVerificationAuthenticationRateLimit: createLimit(
       "userPhoneCodeVerificationAuthenticationRateLimit",
-      5,
-      5 * 60 * 1000
+      3,
+      60 * 60 * 1000
     ),
     phoneNumberVerificationRateLimit: createLimit(
       "phoneNumberVerificationRateLimit",
-      5,
-      5 * 60 * 1000
+      3,
+      60 * 60 * 1000
     ),
     unverifiedPhoneNumberMessageRateLimit: createLimit(
       "unverifiedPhoneNumberMessageRateLimit",
@@ -506,8 +518,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     ),
     userTwoFactorRegistrationCodeVerificationRateLimit: createLimit(
       "userTwoFactorRegistrationCodeVerificationRateLimit",
-      5,
-      5 * 60 * 1000
+      3,
+      60 * 60 * 1000
     ),
     userTwoFactorEmailRateLimit: createLimit("userTwoFactorEmailRateLimit", 5, 5 * 60 * 1000),
     userTwoFactorPhoneMessageRateLimit: createLimit(
@@ -519,6 +531,16 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       "userTwoFactorPhoneMessageIntervalRateLimit",
       1,
       30 * 1000
+    ),
+    passkeySigninClientIPAddressRateLimit: createLimit(
+      "passkeySigninClientIPAddressRateLimit",
+      20,
+      5 * 60 * 1000
+    ),
+    oauthSigninClientIPAddressRateLimit: createLimit(
+      "oauthSigninClientIPAddressRateLimit",
+      20,
+      5 * 60 * 1000
     ),
     requestRateLimit: options.rateLimit === false ? unlimited : new Limit(10_000, 100, 1000),
     memoryRateLimits,
@@ -537,6 +559,18 @@ function checkTOTPEncryptionKey(totp: TOTPOptions | undefined): void {
   }
 }
 
+function checkOAuthTokenEncryptionKeys(oauthProviders: Record<string, OAuthProvider>): void {
+  for (const [providerName, provider] of Object.entries(oauthProviders)) {
+    const encryptionKeys = Array.isArray(provider.tokenEncryptionKey)
+      ? provider.tokenEncryptionKey
+      : [provider.tokenEncryptionKey]
+
+    if (encryptionKeys.some((key) => typeof key === "string" && key.length < 32)) {
+      throw new Error(`oauth.${providerName}.tokenEncryptionKey must have at least 32 characters`)
+    }
+  }
+}
+
 export function getWebauthnAuthenticatorName(authenticatorId: Uint8Array): string | null {
   const encodedAuthenticatorId = encodeBase64(authenticatorId)
 
@@ -546,11 +580,13 @@ export function getWebauthnAuthenticatorName(authenticatorId: Uint8Array): strin
 }
 
 export async function createServer(shared: SharedServer, request: Request): Promise<Server> {
-  const origin = getTrustedOrigin(shared, request) ?? getRequestOrigin(request)
+  const origin =
+    getTrustedOrigin(shared, request) ?? shared.configuredOrigin ?? getRequestOrigin(request)
+
   return Object.assign(Object.create(shared) as SharedServer, {
     request,
     origin,
-    requestOrigin: getCallbackOrigin(request),
+    requestOrigin: shared.configuredOrigin ?? getCallbackOrigin(request),
     webauthnRelyingPartyId: new URL(origin).hostname,
     extendedAuthSessionToken: null,
     authSessionCookies: new Map(),
@@ -561,6 +597,7 @@ export async function createServer(shared: SharedServer, request: Request): Prom
     https(): boolean {
       // Behind a proxy, only these headers show that the site uses HTTPS.
       return (
+        shared.configuredOrigin?.startsWith("https://") === true ||
         request.url.startsWith("https://") ||
         request.headers.get("Origin")?.startsWith("https://") === true ||
         request.headers.get("X-Forwarded-Proto") === "https"
@@ -602,7 +639,7 @@ export function isTrustedRequest(shared: SharedServer, request: Request): boolea
 }
 
 export function getClientIPAddress(shared: SharedServer, request: Request): string {
-  return request.headers.get(shared.clientIPAddressHeader) ?? ""
+  return (request.headers.get(shared.clientIPAddressHeader) ?? "").trim().slice(0, 100)
 }
 
 // The longest IPv6 address, with an IPv4 address at its end, has 45 characters.

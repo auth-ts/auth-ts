@@ -21,6 +21,7 @@ export interface AccountRecoverySession {
   id: string
   userId: string
   secretHash: Uint8Array
+  passkeyRegistrationChallenge: Uint8Array | null
   passkeyVerificationChallenge: Uint8Array
   passkeyWebauthnCredentialId: Uint8Array | null
   passkeyCOSEPublicKey: Uint8Array | null
@@ -45,12 +46,14 @@ export async function createAccountRecoverySession(
   accountRecoverySessionSecret: Uint8Array
 }> {
   const accountRecoverySessionSecret = generateSessionSecret()
+  const passkeyRegistrationChallenge = generateChallenge()
 
   const accountRecoverySession: AccountRecoverySession = {
     id: generateItemId(),
     userId,
     secretHash: hashSessionSecret(accountRecoverySessionSecret),
-    passkeyVerificationChallenge: generateChallenge(),
+    passkeyRegistrationChallenge,
+    passkeyVerificationChallenge: passkeyRegistrationChallenge,
     passkeyWebauthnCredentialId: null,
     passkeyCOSEPublicKey: null,
     passkeyWebauthnAuthenticatorId: null,
@@ -118,6 +121,9 @@ export async function getAccountRecoverySession(
     id: accountRecoverySessionId,
     userId: record.userId!,
     secretHash: record.secretHash!,
+    passkeyRegistrationChallenge: record.identityVerified
+      ? null
+      : record.passkeyVerificationChallenge,
     passkeyVerificationChallenge: record.passkeyVerificationChallenge!,
     passkeyWebauthnCredentialId: record.webauthnCredentialId,
     passkeyCOSEPublicKey: record.cosePublicKey,
@@ -192,7 +198,6 @@ export async function validateRequestAccountRecoverySessionToken(
   return { accountRecoverySession, accountRecoverySessionToken }
 }
 
-// A passkey that turned out not to work can still be replaced.
 export async function setAccountRecoverySessionPasskeyWebauthnCredential(
   server: Server,
   accountRecoverySessionId: string,
@@ -201,8 +206,17 @@ export async function setAccountRecoverySessionPasskeyWebauthnCredential(
   webauthnAuthenticatorId: Uint8Array
 ): Promise<void> {
   const count = await server.database.update("verification", {
-    where: { id: accountRecoverySessionId, action: "account_recovery", identityVerified: 0 },
-    set: { cosePublicKey, webauthnCredentialId, webauthnAuthenticatorId }
+    where: {
+      id: accountRecoverySessionId,
+      action: "account_recovery",
+      identityVerified: 0
+    },
+    set: {
+      cosePublicKey,
+      webauthnCredentialId,
+      webauthnAuthenticatorId,
+      passkeyVerificationChallenge: generateChallenge()
+    }
   })
 
   if (count < 1) {

@@ -3,6 +3,8 @@ import { InvalidPhoneCodeSigninSessionTokenError } from "../src/index"
 import {
   advanceTime,
   type Browser,
+  createPasskeyRegistrationCredential,
+  createSignupPasskeyCredential,
   createTestApp,
   expectOk,
   getUserId,
@@ -178,7 +180,10 @@ describe.each([
     await verifySignupPhoneNumber(app, browser, phoneNumber)
 
     await expectOk(
-      browser.run("set_signup_passkey_webauthn_credential", passkey.createCredential())
+      browser.run(
+        "set_signup_passkey_webauthn_credential",
+        await createSignupPasskeyCredential(app, browser, passkey)
+      )
     )
 
     await expectOk(browser.run("set_signup_passkey_name", { passkeyName: "My passkey" }))
@@ -739,14 +744,14 @@ describe.each(["database", "memory"] as const)("limits texts (%s)", (rateLimit) 
     expect(await issue()).toBe("ok")
   })
 
-  test("5 attempts at a code, even if it is sent again", async () => {
+  test("3 attempts at a code, even if it is sent again", async () => {
     advanceTime(0)
     const app = await createPhoneApp({ rateLimit })
     const browser = app.openBrowser()
     const verify = "verify_signup_phone_number_verification_code"
     await expectOk(browser.run("start_signup", { phoneNumber }))
 
-    for (let index = 0; index < 5; index++) {
+    for (let index = 0; index < 3; index++) {
       expect(await browser.run(verify, { verificationCode: "x" })).toBe(
         "incorrect_verification_code"
       )
@@ -756,10 +761,18 @@ describe.each(["database", "memory"] as const)("limits texts (%s)", (rateLimit) 
     await expectOk(browser.run("send_signup_phone_number_verification_code"))
     const verificationCode = app.lastCode("sendSignupPhoneNumberVerificationCode")
     expect(await browser.run(verify, { verificationCode })).toBe("rate_limited")
-    advanceTime(5 * minute - 31 * second)
+    advanceTime(hour - 31 * second)
     expect(await browser.run(verify, { verificationCode })).toBe("rate_limited")
     advanceTime(second)
-    expect(await browser.run(verify, { verificationCode })).toBe("ok")
+
+    const nextBrowser = app.openBrowser()
+    await expectOk(nextBrowser.run("start_signup", { phoneNumber }))
+
+    expect(
+      await nextBrowser.run(verify, {
+        verificationCode: app.lastCode("sendSignupPhoneNumberVerificationCode")
+      })
+    ).toBe("ok")
   })
 })
 
@@ -868,7 +881,7 @@ describe("a phone number counts as a way to sign in", () => {
     await expectOk(
       browser.run(
         "set_passkey_registration_passkey_webauthn_credential",
-        createPasskey().createCredential()
+        await createPasskeyRegistrationCredential(app, browser)
       )
     )
 

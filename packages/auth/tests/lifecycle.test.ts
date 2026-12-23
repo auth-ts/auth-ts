@@ -16,6 +16,7 @@ import {
   allMethodsWithOAuth,
   type Browser,
   connectOAuthAccount,
+  createSignupPasskeyCredential,
   createTestApp,
   expectOk,
   generateRecoveryCodes,
@@ -321,7 +322,7 @@ const signups: Record<string, Signup> = {
     info: byEmail,
     async run(app, browser) {
       await verifySignupEmailAddress(app, browser, emailAddress)
-      const values = createPasskey().createCredential()
+      const values = await createSignupPasskeyCredential(app, browser)
       await expectOk(browser.run("set_signup_passkey_webauthn_credential", values))
       return await browser.run("set_signup_passkey_name", { passkeyName })
     }
@@ -344,7 +345,7 @@ const signups: Record<string, Signup> = {
     info: byPhone,
     async run(app, browser) {
       await verifySignupPhoneNumber(app, browser, phoneNumber)
-      const values = createPasskey().createCredential()
+      const values = await createSignupPasskeyCredential(app, browser)
       await expectOk(browser.run("set_signup_passkey_webauthn_credential", values))
       return await browser.run("set_signup_passkey_name", { passkeyName })
     }
@@ -527,10 +528,10 @@ describe.each([
       "sendPasswordUpdatedEmail"
     ])
 
-    await expectOk(browser.run("start_account_deletion"))
-    await verifyIdentityWithEmailCode(app, browser)
-    await expectOk(browser.run("confirm_account_deletion"))
-    expect(browser.cookies.size).toBe(0)
+    await expectOk(resetBrowser.run("start_account_deletion"))
+    await verifyIdentityWithEmailCode(app, resetBrowser)
+    await expectOk(resetBrowser.run("confirm_account_deletion"))
+    expect(resetBrowser.cookies.size).toBe(0)
     expect(await app.database.count("user")).toBe(0)
 
     expect(app.logs.map(({ action, message }) => [action, message])).toEqual([

@@ -29,6 +29,10 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/recover-account/set-passkey-name")
   }
 
+  if (accountRecoverySession.passkeyRegistrationChallenge === null) {
+    redirectTo("/recover-account", "account_recovery_session_token")
+  }
+
   const user = await redirectOnError(
     auth.getUser(accountRecoverySession.userId),
     ItemNotFoundError,
@@ -39,6 +43,7 @@ const loadPage = createServerFn().handler(async () => {
   return {
     userId: user.id,
     username: user.emailAddress ?? user.phoneNumber ?? user.name ?? user.id,
+    passkeyRegistrationChallenge: encodeBase64(accountRecoverySession.passkeyRegistrationChallenge),
     passkeyVerificationChallenge: encodeBase64(accountRecoverySession.passkeyVerificationChallenge),
     webauthnCredentialId:
       accountRecoverySession.passkeyWebauthnCredentialId === null
@@ -57,8 +62,13 @@ export const Route = createFileRoute("/recover-account/register-passkey")({
 })
 
 function RecoverAccountRegisterPasskeyPage() {
-  const { userId, username, passkeyVerificationChallenge, webauthnCredentialId } =
-    Route.useLoaderData()
+  const {
+    userId,
+    username,
+    passkeyRegistrationChallenge,
+    passkeyVerificationChallenge,
+    webauthnCredentialId
+  } = Route.useLoaderData()
 
   const navigate = useNavigate()
   const router = useRouter()
@@ -80,7 +90,12 @@ function RecoverAccountRegisterPasskeyPage() {
       let credential: PublicKeyCredential
 
       try {
-        credential = await createPasskeyCredential(userId, username, [])
+        credential = await createPasskeyCredential(
+          passkeyRegistrationChallenge,
+          userId,
+          username,
+          []
+        )
       } catch (error) {
         return getCredentialErrorMessage(error)
       }
@@ -89,7 +104,10 @@ function RecoverAccountRegisterPasskeyPage() {
 
       const result = await authClient.sendAction(
         "set_account_recovery_passkey_webauthn_credential",
-        { webauthnAuthenticatorData: encodeBase64(response.getAuthenticatorData()) }
+        {
+          webauthnAuthenticatorData: encodeBase64(response.getAuthenticatorData()),
+          webauthnClientDataJSON: encodeBase64(response.clientDataJSON)
+        }
       )
 
       if (!result.ok) {

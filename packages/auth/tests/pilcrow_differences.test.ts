@@ -2,6 +2,8 @@ import { describe, expect, test, vi } from "vitest"
 import {
   advanceTime,
   type Browser,
+  createPasskeyRegistrationCredential,
+  createSignupPasskeyCredential,
   createTestApp,
   type EmailType,
   expectOk,
@@ -63,7 +65,7 @@ describe("bugs fixed", () => {
     const app = await createTestApp()
     const browser = app.openBrowser()
     await verifySignupEmailAddress(app, browser, emailAddress)
-    const credential = createPasskey().createCredential()
+    const credential = await createSignupPasskeyCredential(app, browser)
     await expectOk(browser.run("set_signup_passkey_webauthn_credential", credential))
     expect(await browser.run("set_signup_passkey_name", { passkeyName })).toBe(result)
 
@@ -75,7 +77,7 @@ describe("bugs fixed", () => {
     await expectOk(
       signedInBrowser.run(
         "set_passkey_registration_passkey_webauthn_credential",
-        createPasskey().createCredential()
+        await createPasskeyRegistrationCredential(app, signedInBrowser)
       )
     )
 
@@ -166,7 +168,7 @@ describe("bugs fixed", () => {
 
     for (const [index, browser] of browsers.entries()) {
       await verifySignupEmailAddress(app, browser, `user${index}@example.com`)
-      const credential = passkey.createCredential()
+      const credential = await createSignupPasskeyCredential(app, browser, passkey)
       await expectOk(browser.run("set_signup_passkey_webauthn_credential", credential))
     }
 

@@ -6,6 +6,7 @@ import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "../src/s
 import {
   advanceTime,
   type Browser,
+  createSignupPasskeyCredential,
   createTestApp,
   day,
   expectOk,
@@ -230,7 +231,10 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
 
       if (passkey !== undefined) {
         await expectOk(
-          browser.run("set_signup_passkey_webauthn_credential", passkey.createCredential())
+          browser.run(
+            "set_signup_passkey_webauthn_credential",
+            await createSignupPasskeyCredential(app, browser, passkey)
+          )
         )
 
         await expectOk(browser.run("set_signup_passkey_name", { passkeyName: "Laptop" }))
@@ -347,11 +351,24 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
         )
       }
 
+      for (const browser of browsers) {
+        const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
+        expect(authSession.ipCountry).toBe(ipCountry)
+      }
+
       if (methods.includes("password") && passkey === undefined) {
         const identifier =
           emailAddress === undefined ? { phoneNumber: phoneNumber! } : { emailAddress }
 
-        await expectOk(openBrowser().run("sign_in", { ...identifier, password }))
+        const signinBrowser = openBrowser()
+        await expectOk(signinBrowser.run("sign_in", { ...identifier, password }))
+
+        const { authSession: beforeReset } = await app.auth.validateRequestAuthSessionToken(
+          signinBrowser.openPage()
+        )
+
+        expect(beforeReset.ipCountry).toBe(ipCountry)
+
         const browser = openBrowser()
         await expectOk(browser.run("start_password_reset", identifier))
 
@@ -380,11 +397,13 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
         }
 
         await expectOk(browser.run("set_password_reset_new_password", { newPassword }))
-      }
 
-      for (const browser of browsers) {
         const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
         expect(authSession.ipCountry).toBe(ipCountry)
+
+        await expect(
+          app.auth.validateRequestAuthSessionToken(signinBrowser.openPage())
+        ).rejects.toThrow(InvalidAuthSessionTokenError)
       }
     })
 
@@ -479,7 +498,10 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
     await verifySignupEmailAddress(app, browser, "user@example.com")
 
     await expectOk(
-      browser.run("set_signup_passkey_webauthn_credential", passkey.createCredential())
+      browser.run(
+        "set_signup_passkey_webauthn_credential",
+        await createSignupPasskeyCredential(app, browser, passkey)
+      )
     )
 
     await expectOk(browser.run("set_signup_passkey_name", { passkeyName: "Laptop" }))

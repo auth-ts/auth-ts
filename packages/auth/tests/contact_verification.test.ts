@@ -304,7 +304,7 @@ describe.each(cases)("$text", ({ createDatabase, names, flow, both }) => {
       advanceTime(minute / 2)
     }
 
-    for (let attempt = 0; attempt < 5; attempt++) {
+    for (let attempt = 0; attempt < (flow.phone ? 3 : 5); attempt++) {
       expect(await verify("x")).toBe("incorrect_verification_code")
     }
 
@@ -328,7 +328,12 @@ describe.each(cases)("$text", ({ createDatabase, names, flow, both }) => {
     expect(hash).not.toHaveBeenCalled()
     expect((await getRow(flow.codeAction)).hash).toEqual(lastHash)
     expect(getMessages()).toHaveLength(flow.phone ? 3 : 5)
-    await expectOk(verify(app.lastCode(flow.type)))
+
+    if (flow.phone) {
+      expect(await verify(app.lastCode(flow.type))).toBe("rate_limited")
+    } else {
+      await expectOk(verify(app.lastCode(flow.type)))
+    }
   })
 
   test("a failed delivery can be tried again", async () => {

@@ -20,13 +20,14 @@ export function getCredentialErrorMessage(error: unknown): string {
 }
 
 export async function createPasskeyCredential(
+  challenge: string,
   userId: string,
   username: string,
   excludeCredentialIds: string[]
 ): Promise<PublicKeyCredential> {
   const credential = await navigator.credentials.create({
     publicKey: {
-      challenge: new Uint8Array(0),
+      challenge: decodeBase64(challenge),
       rp: { name: "auth.ts", id: window.location.hostname },
       user: { id: new TextEncoder().encode(userId), name: username, displayName: username },
       pubKeyCredParams: [

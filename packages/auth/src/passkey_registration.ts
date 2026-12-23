@@ -20,12 +20,14 @@ import {
   deleteUserVerification,
   insertUserVerification
 } from "./verification"
+import { generateChallenge } from "./webauthn/parse"
 
 export interface PasskeyRegistrationSession {
   id: string
   authSessionId: string
   secretHash: Uint8Array
   identityVerified: boolean
+  passkeyRegistrationChallenge: Uint8Array | null
   passkeyCOSEPublicKey: Uint8Array | null
   passkeyWebauthnCredentialId: Uint8Array | null
   passkeyWebauthnAuthenticatorId: Uint8Array | null
@@ -57,6 +59,7 @@ export async function createPasskeyRegistrationSession(
     authSessionId,
     secretHash: hashSessionSecret(passkeyRegistrationSessionSecret),
     identityVerified: false,
+    passkeyRegistrationChallenge: generateChallenge(),
     passkeyCOSEPublicKey: null,
     passkeyWebauthnCredentialId: null,
     passkeyWebauthnAuthenticatorId: null,
@@ -72,14 +75,22 @@ export async function createPasskeyRegistrationSession(
       now
     )
 
+  const insertStep = createUserVerificationInsertStep({
+    id: passkeyRegistrationSession.id,
+    action: "passkey_registration",
+    authSessionId,
+    secretHash: passkeyRegistrationSession.secretHash,
+    createdAt: now
+  })
+
   await insertUserVerification(server, authSessionId, [
-    createUserVerificationInsertStep({
-      id: passkeyRegistrationSession.id,
-      action: "passkey_registration",
-      authSessionId,
-      secretHash: passkeyRegistrationSession.secretHash,
-      createdAt: now
-    }),
+    {
+      ...insertStep,
+      values: {
+        ...insertStep.values,
+        passkeyVerificationChallenge: passkeyRegistrationSession.passkeyRegistrationChallenge
+      }
+    },
     createIdentityVerificationSessionInsertStep(server, identityVerificationSession)
   ])
 
@@ -105,6 +116,7 @@ export async function getPasskeyRegistrationSession(
       "sessionId",
       "secretHash",
       "identityVerified",
+      "passkeyVerificationChallenge",
       "cosePublicKey",
       "webauthnCredentialId",
       "webauthnAuthenticatorId",
@@ -121,6 +133,7 @@ export async function getPasskeyRegistrationSession(
     authSessionId: record.sessionId!,
     secretHash: record.secretHash!,
     identityVerified: Boolean(record.identityVerified),
+    passkeyRegistrationChallenge: record.passkeyVerificationChallenge,
     passkeyCOSEPublicKey: record.cosePublicKey,
     passkeyWebauthnCredentialId: record.webauthnCredentialId,
     passkeyWebauthnAuthenticatorId: record.webauthnAuthenticatorId,

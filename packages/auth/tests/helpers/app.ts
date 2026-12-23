@@ -17,7 +17,12 @@ import {
   type TwoFactorMethod
 } from "../../src/index"
 import { type CreateTestDatabase, createSQLiteDatabase, type TestDatabase } from "./databases"
-import { createPasskey, type TestPasskey } from "./passkey"
+import {
+  createPasskey,
+  type CredentialOptions,
+  type PasskeyCredential,
+  type TestPasskey
+} from "./passkey"
 import { createProviderServer, type ProviderServer } from "./provider"
 
 export const origin = "https://example.com"
@@ -82,6 +87,7 @@ export interface TestAppOptions extends Pick<
   | "onAccountDeleted"
   | "onSignin"
   | "onSignup"
+  | "origin"
   | "rateLimit"
   | "session"
   | "setCookie"
@@ -460,6 +466,41 @@ export async function verifySignupEmailAddress(
   )
 }
 
+export async function createSignupPasskeyCredential(
+  app: TestApp,
+  browser: Browser,
+  passkey: TestPasskey = createPasskey(),
+  options?: CredentialOptions
+): Promise<PasskeyCredential> {
+  const { signupSession } = await app.auth.validateRequestSignupSessionToken(browser.openPage())
+  return passkey.createCredential(signupSession.passkeyRegistrationChallenge!, options)
+}
+
+export async function createPasskeyRegistrationCredential(
+  app: TestApp,
+  browser: Browser,
+  passkey: TestPasskey = createPasskey(),
+  options?: CredentialOptions
+): Promise<PasskeyCredential> {
+  const { passkeyRegistrationSession } =
+    await app.auth.validateRequestPasskeyRegistrationSessionToken(browser.openPage())
+
+  return passkey.createCredential(passkeyRegistrationSession.passkeyRegistrationChallenge!, options)
+}
+
+export async function createAccountRecoveryPasskeyCredential(
+  app: TestApp,
+  browser: Browser,
+  passkey: TestPasskey = createPasskey(),
+  options?: CredentialOptions
+): Promise<PasskeyCredential> {
+  const { accountRecoverySession } = await app.auth.validateRequestAccountRecoverySessionToken(
+    browser.openPage()
+  )
+
+  return passkey.createCredential(accountRecoverySession.passkeyRegistrationChallenge!, options)
+}
+
 export async function signUp(
   app: TestApp,
   browser: Browser,
@@ -470,7 +511,10 @@ export async function signUp(
 
   if (passkey !== undefined) {
     await expectOk(
-      browser.run("set_signup_passkey_webauthn_credential", passkey.createCredential())
+      browser.run(
+        "set_signup_passkey_webauthn_credential",
+        await createSignupPasskeyCredential(app, browser, passkey)
+      )
     )
 
     await expectOk(browser.run("set_signup_passkey_name", { passkeyName: "My passkey" }))
@@ -569,7 +613,10 @@ export async function registerPasskey(
   await verifyIdentityWithEmailCode(app, browser)
 
   await expectOk(
-    browser.run("set_passkey_registration_passkey_webauthn_credential", passkey.createCredential())
+    browser.run(
+      "set_passkey_registration_passkey_webauthn_credential",
+      await createPasskeyRegistrationCredential(app, browser, passkey)
+    )
   )
 
   await expectOk(browser.run("set_passkey_registration_passkey_name", { passkeyName }))
@@ -634,7 +681,10 @@ export async function registerAccountRecoveryPasskey(
   passkey: TestPasskey
 ): Promise<void> {
   await expectOk(
-    browser.run("set_account_recovery_passkey_webauthn_credential", passkey.createCredential())
+    browser.run(
+      "set_account_recovery_passkey_webauthn_credential",
+      await createAccountRecoveryPasskeyCredential(app, browser, passkey)
+    )
   )
 
   const { accountRecoverySession } = await app.auth.validateRequestAccountRecoverySessionToken(
