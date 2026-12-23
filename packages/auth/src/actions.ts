@@ -28,6 +28,7 @@ import {
   createEmailAddressUpdateSession,
   deleteEmailAddressUpdateSession,
   type EmailAddressUpdateSession,
+  emailAddressUpdateSessionTokenCookieName,
   InvalidEmailAddressUpdateSessionTokenError,
   setEmailAddressUpdateAsUserIdentityVerified,
   setEmailAddressUpdateSessionNewEmailAddress,
@@ -4015,8 +4016,9 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
     return { errorCode: "unexpected_error" }
   }
 
-  // Another request already gave the user this address.
+  // Another request already gave the user this address, so this change has ended too.
   if (oldUserEmailAddress === emailAddressUpdateSession.newEmailAddress) {
+    server.authSessionCookies.set(emailAddressUpdateSessionTokenCookieName, "")
     return { errorCode: "email_address_already_used" }
   }
 

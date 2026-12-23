@@ -156,6 +156,9 @@ export type Include = Record<
   { [K in TableName]: { table: K; where: Where<K>; select: readonly FieldName<K>[] } }[TableName]
 >
 
+/** Whether there may be no related records, so the result can't promise them. */
+type CanBeEmpty<I> = undefined extends I ? true : {} extends I ? true : false
+
 export type FindInput<
   K extends TableName,
   S extends readonly FieldName<K>[],
@@ -165,18 +168,16 @@ export type FindInput<
   /** The found record is the parent, here and in `include`. */
   when?: readonly Check[]
   select: S
-} &
-  // Can only be left out if the result doesn't promise it.
-  (
-    | (undefined extends I ? { include?: never } : {} extends I ? { include?: never } : never)
-    | {
-        /**
-         * One related record each, or null. In `findMany`, no more than one can match. The result has
-         * them next to the fields, so none has the name of a selected one.
-         */
-        include: I
-      }
-  )
+} & (
+  | (CanBeEmpty<I> extends true ? { include?: undefined } : never)
+  | {
+      /**
+       * One related record each, or null. In `findMany`, no more than one can match. The result has
+       * them next to the fields, so none has the name of a selected one.
+       */
+      include: I
+    }
+)
 
 export type FindOneInput<
   K extends TableName,
@@ -292,7 +293,7 @@ export type FoundRecord<K extends TableName, S extends readonly string[], I> = S
 > &
   ([I] extends [undefined]
     ? unknown
-    : undefined extends I
+    : CanBeEmpty<I> extends true
       ? Partial<RelatedRecords<NonNullable<I>>>
       : RelatedRecords<I>)
 
