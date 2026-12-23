@@ -61,6 +61,14 @@ async function seed(database: MigratedDatabase, { withoutOption }: Case) {
   return await readRows(database, "sqlite")
 }
 
+// Drizzle quotes an index differently from our SQL.
+const normalizeIndex = (definition: string) =>
+  definition
+    .toLowerCase()
+    .replace(/["`\\]/g, "")
+    .replace(/\w+\./g, "")
+    .replace(/[\s()]/g, "")
+
 async function planPush(database: MigratedDatabase, change: Case) {
   const plan = await pushSQLiteSchema(
     await importSchema("0.45", generateDrizzleSchema(change.withOption)),
@@ -80,11 +88,17 @@ async function planPush(database: MigratedDatabase, change: Case) {
 
   expect(additions.toSorted()).toEqual(change.added)
 
+  const indexes = await database.query("SELECT name, sql FROM sqlite_master WHERE type = 'index'")
+
   // It makes the partial indexes again each time.
-  const droppedIndexes = statements.filter((statement, index) => {
-    const name = /^DROP INDEX (.+)$/.exec(statement)?.[1]
-    const isCreated = (later: string) => /^CREATE (?:UNIQUE )?INDEX (\S+)/.exec(later)?.[1] === name
-    return name !== undefined && !statements.slice(index).some(isCreated)
+  const droppedIndexes = statements.filter((statement, position) => {
+    const name = /^DROP INDEX `?(\w+)/.exec(statement)?.[1]
+    const definition = normalizeIndex(String(indexes.find((index) => index.name === name)?.sql))
+
+    return (
+      name !== undefined &&
+      !statements.slice(position).some((later) => normalizeIndex(later) === definition)
+    )
   })
 
   expect(droppedIndexes).toEqual([])
@@ -179,7 +193,13 @@ test.concurrent.each(cases)(
           type: string
           table?: { name: string }
           column?: { table: string; name: string }
-          index?: { name: string }
+          index?: {
+            table: string
+            name: string
+            columns: unknown[]
+            isUnique: boolean
+            where: string | null
+          }
         }[]
         hints?: unknown[]
       }
@@ -188,13 +208,20 @@ test.concurrent.each(cases)(
       expect(["ok", "no_changes"]).toContain(status)
       expect(hints ?? []).toEqual([])
 
+      const planned = (statements ?? []).map(({ type, index }) => ({
+        type,
+        definition: normalizeIndex(
+          JSON.stringify([index?.table, index?.name, index?.columns, index?.isUnique, index?.where])
+        )
+      }))
+
       // It makes the partial indexes again each time.
-      const droppedIndexes = (statements ?? []).filter(
-        ({ type, index: dropped }, position, all) =>
+      const droppedIndexes = planned.filter(
+        ({ type, definition }, position) =>
           type === "drop_index" &&
-          !all
+          !planned
             .slice(position)
-            .some(({ type, index }) => type === "create_index" && index!.name === dropped!.name)
+            .some((later) => later.type === "create_index" && later.definition === definition)
       )
 
       expect(droppedIndexes).toEqual([])
