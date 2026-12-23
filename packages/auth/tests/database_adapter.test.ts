@@ -4,7 +4,8 @@ import {
   DatabaseConstraintError,
   parent,
   type Step,
-  type Values
+  type Values,
+  type WriteStep
 } from "../src/index"
 import { DatabaseLimit } from "../src/ratelimit"
 import { getAuthDatabase } from "../src/server"
@@ -17,10 +18,11 @@ import {
   createDrizzleStablePostgresDatabase,
   createDrizzleStableSQLiteProxyDatabase,
   createSQLiteDatabase,
+  createSQLiteDatabaseWithoutForeignKeys,
   type SchemaConfig,
   type TestDatabase
 } from "./helpers/databases"
-import { createDocumentDatabase } from "./helpers/document_database"
+import { createDocumentDatabase, DocumentDatabase } from "./helpers/document_database"
 import {
   createSurrealDatabase,
   hasSurreal,
@@ -28,6 +30,7 @@ import {
   type SurrealServer
 } from "./helpers/surreal_database"
 import { advanceTime, minute } from "./helpers/app"
+import { getStatement } from "./helpers/steps"
 
 let surreal: SurrealServer | null = null
 
@@ -53,6 +56,7 @@ const everything: SchemaConfig = {
 
 const sqlDatabases = {
   "createAuthDatabase on SQLite": createSQLiteDatabase,
+  "createAuthDatabase on SQLite without foreign keys": createSQLiteDatabaseWithoutForeignKeys,
   "Drizzle 1.0 on node:sqlite": createDrizzleNodeSQLiteDatabase,
   "Drizzle 1.0 on the SQLite proxy": createDrizzleSQLiteProxyDatabase,
   "Drizzle 0.45 on the SQLite proxy": createDrizzleStableSQLiteProxyDatabase,
@@ -111,10 +115,14 @@ test("refuses what an adapter doesn't have to support", async () => {
     // @ts-expect-error looking for the column takes another request
     { findOne: "user", where: { passkeyOnly: 1 }, select: ["id"], optional: ["passkeyOnly"] },
     // The key of an authenticator app isn't the key of its record.
-    { update: "twoFactor", where: { id: "a" }, set: { key: null } }
+    { update: "twoFactor", where: { id: "a" }, set: { key: null } },
+    // @ts-expect-error a cleanup leaves some out, so there is nothing to count
+    { delete: "session", where: {}, cleanup: true, result: "count" },
+    // @ts-expect-error there is no other result
+    { delete: "session", where: {}, result: "records" }
   ]
 
-  expect(steps).toHaveLength(8)
+  expect(steps).toHaveLength(10)
 
   const { database, close } = await createSQLiteDatabase(everything)
 
@@ -127,6 +135,39 @@ test("refuses what an adapter doesn't have to support", async () => {
   ).rejects.toThrow("'id' is both a selected field and a related record")
 
   await close()
+})
+
+test("a count that may not be asked for may not be there", async () => {
+  const database: DatabaseAdapter = new DocumentDatabase()
+
+  const run = async (result?: "count") => {
+    const [count] = await database.transaction([{ delete: "session", where: {}, result }])
+    // @ts-expect-error it can be undefined
+    const number: number = count
+    return number
+  }
+
+  expect(await run()).toBeUndefined()
+  expect(await run("count")).toBe(0)
+})
+
+test("only returns rows that are counted", () => {
+  const values = { key: "a", count: 1, lastRequest: 1 }
+  const when = [{ missing: "user", where: {} }] as const
+
+  const steps: WriteStep[] = [
+    { insert: "rateLimit", values },
+    { insert: "rateLimit", values, when, onConflict: [{ set: { count: 1 } }] },
+    { update: "user", where: { id: "a" }, set: {} },
+    { delete: "session", where: { userId: "a" } },
+    { delete: "verification", where: { userId: "a" }, cascade: true }
+  ]
+
+  for (const step of steps) {
+    const statement = getStatement(step)
+    expect(statement).not.toContain("RETURNING")
+    expect(getStatement({ ...step, result: "count" } as Step)).toBe(`${statement} RETURNING 1`)
+  }
 })
 
 describe.each(cases)("$name", ({ open }) => {
@@ -647,22 +688,109 @@ describe.each(cases)("$name", ({ open }) => {
 
   test("a transaction runs its steps in order", () =>
     use(async (database) => {
-      const [inserted, changed, none, user, users, count, added, deleted] =
+      const results = await database.transaction([
+        { insert: "user", values: { id: "a", createdAt: 1, updatedAt: 1 }, result: "count" },
+        { insert: "user", values: { id: "b", createdAt: 1, updatedAt: 1 } },
+        { update: "user", where: { id: "a" }, set: { name: "Ada" } },
+        { update: "user", where: { id: "c" }, set: { name: "Ada" }, result: "count" },
+        { update: "user", where: { id: "c" }, set: { name: "Ada" } },
+        { findOne: "user", where: { name: "Ada" }, select: ["id", "name"] },
+        { findMany: "user", where: {}, select: ["id"], orderBy: [["id", "asc"]] },
+        { count: "user", where: {} },
+        {
+          update: "user",
+          where: { id: "a" },
+          set: { updatedAt: { increment: 2 } },
+          result: "count"
+        },
+        { delete: "user", where: { updatedAt: 3 } },
+        { findOne: "user", where: { id: "a" }, select: ["id"] },
+        { delete: "user", where: {}, result: "count" }
+      ])
+
+      const typedResults: [
+        number,
+        undefined,
+        undefined,
+        number,
+        undefined,
+        { id: string; name: string | null } | null,
+        { id: string }[],
+        number,
+        number,
+        undefined,
+        { id: string } | null,
+        number
+      ] = results
+
+      expect(typedResults).toStrictEqual([
+        1,
+        undefined,
+        undefined,
+        0,
+        undefined,
+        { id: "a", name: "Ada" },
+        [{ id: "a" }, { id: "b" }],
+        2,
+        1,
+        undefined,
+        null,
+        1
+      ])
+
+      expect(await getIds(database, "user")).toEqual([])
+    }))
+
+  test("a transaction counts what a step changed itself", () =>
+    use(async (database) => {
+      const userIds = Array.from({ length: 150 }, (_, index) => `user${index}`)
+
+      await database.transaction([
+        createUser("a"),
+        ...["1", "2", "3"].map((id) => createSession(id, "a")),
+        ...userIds.map((id) => createUser(id)),
+        createVerification("change", "account_deletion"),
+        createVerification("identity", "identity_verification", { targetId: "change" }),
+        createVerification("old", "account_deletion", { expiresAt: 1 })
+      ])
+
+      const values = { id: "a", createdAt: 2, updatedAt: 2 }
+
+      expect(
         await database.transaction([
-          createUser("a"),
-          { update: "user", where: { id: "a" }, set: { name: "Ada" } },
-          { update: "user", where: { id: "b" }, set: { name: "Ada" } },
-          { findOne: "user", where: { name: "Ada" }, select: ["id", "name"] },
-          { findMany: "user", where: {}, select: ["id"] },
-          { count: "user", where: {} },
-          { update: "user", where: { id: "a" }, set: { updatedAt: { increment: 2 } } },
-          { delete: "user", where: { updatedAt: 3 } }
+          { insert: "user", values, onConflict: [{ set: { name: "Ada" } }], result: "count" },
+          { insert: "user", values, onConflict: [{ where: { name: null }, set: {} }] },
+          {
+            insert: "user",
+            values,
+            onConflict: [{ where: { name: null }, set: {} }],
+            result: "count"
+          },
+          { delete: "verification", where: { expiresAt: { lte: 1 } }, cleanup: true },
+          { delete: "verification", where: { id: "change" }, cascade: true, result: "count" },
+          // Some databases also delete its sessions, which aren't counted.
+          { delete: "user", where: { id: "a" }, result: "count" },
+          { update: "user", where: { id: { in: userIds } }, set: {}, result: "count" },
+          { delete: "user", where: { id: { in: userIds } }, result: "count" },
+          { count: "verification", where: {} }
+        ])
+      ).toStrictEqual([1, undefined, 0, undefined, 2, 1, 150, 150, 0])
+    }))
+
+  test("only one of two transactions deletes a record", () =>
+    use(async (database) => {
+      await database.transaction([createUser("a"), createVerification("code", "email_code_signin")])
+
+      const claim = async () => {
+        const [, count] = await database.transaction([
+          { update: "user", where: { id: "a" }, set: {} },
+          { delete: "verification", where: { id: "code" }, result: "count" }
         ])
 
-      expect([inserted, changed, none, count, added, deleted]).toEqual([1, 1, 0, 1, 1, 1])
-      expect(user).toEqual({ id: "a", name: "Ada" })
-      expect(users).toEqual([{ id: "a" }])
-      expect(await getIds(database, "user")).toEqual([])
+        return count
+      }
+
+      expect((await Promise.all([claim(), claim(), claim()])).sort()).toEqual([0, 0, 1])
     }))
 
   test("an error undoes the whole transaction", () =>
@@ -673,7 +801,7 @@ describe.each(cases)("$name", ({ open }) => {
         database.transaction([
           createUser("b"),
           { update: "user", where: { id: "a" }, set: { name: "Ada" } },
-          { delete: "user", where: { id: "a" } },
+          { delete: "user", where: { id: "a" }, result: "count" },
           createUser("c"),
           createUser("c")
         ])

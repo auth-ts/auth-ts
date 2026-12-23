@@ -296,9 +296,12 @@ export async function completeOAuthAccountConnection(
       // A change that ends this connection locks the user first and then waits for the verification.
       // Filling in the name and picture last would wait for that change.
       createSigninMethodLockStep(userId),
-      createOAuthAccountInsertStep(oauthAccount, tokens, [
-        { exists: "verification", where: { ...session, identityVerified: 1 } }
-      ]),
+      {
+        ...createOAuthAccountInsertStep(oauthAccount, tokens, [
+          { exists: "verification", where: { ...session, identityVerified: 1 } }
+        ]),
+        result: "count"
+      },
       createVerificationDeletionStep(session, [
         { exists: "oauthAccount", where: { id: oauthAccount.id } }
       ]),

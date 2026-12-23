@@ -217,7 +217,7 @@ export async function completeUsernameUpdate(
           updatedAt: { max: toUnixSeconds(new Date()) }
         }
       },
-      createVerificationDeletionStep(verified)
+      { ...createVerificationDeletionStep(verified), result: "count" }
     ])
   } catch (error) {
     if (error instanceof DatabaseConstraintError) {
@@ -253,9 +253,10 @@ export async function completeUsernameRemoval(
         username: null,
         displayUsername: null,
         updatedAt: { max: toUnixSeconds(new Date()) }
-      }
+      },
+      result: "count"
     },
-    createVerificationDeletionStep(verified)
+    { ...createVerificationDeletionStep(verified), result: "count" }
   ])
 
   if (usernameCount < 1 || verificationCount < 1) {

@@ -321,6 +321,15 @@ On Postgres, put `user` in double quotes. On SQLite, don't create the `user` or 
 | `delete`              | Deletes every record that matches.                                               | How many it deleted                             |
 | `transaction`         | Runs a list of the calls above in order.                                         | The result of each                              |
 
+In a transaction, a write only has a result if its step has `result: "count"`. Then it's the number above, also when that is `0`. The others return `undefined` in their place in the list, so your database doesn't have to count them:
+
+```ts
+const [, deleted] = await database.transaction([
+  { delete: "verification", where: { sessionId } },
+  { delete: "session", where: { id: sessionId }, result: "count" }
+])
+```
+
 `DatabaseRecords` has the type of every record. You decide how to store and name them.
 
 The library never sends a function to run inside a transaction, so a database that takes a list of statements works too. Every condition is in the input:
@@ -332,7 +341,7 @@ The library never sends a function to run inside a transaction, so a database th
 
 The types in your editor describe the rest. These rules keep accounts safe:
 
-- **Check and save in one step.** If two requests use the same code at the same moment, only one `delete` can return `1`.
+- **Check and save in one step.** If two requests use the same code at the same moment, only one `delete` can count `1`. Records that a foreign key deletes with it don't count.
 - **Undo a transaction if any part fails.** A step that matches nothing isn't a failure, and the ones after it still run.
 - **Make transactions that write the same record wait for each other,** also for an `update` with an empty `set`. The later one has to see everything the earlier one changed. If your database refuses one of them instead, run it again.
 - **Keep unique values unique,** and throw `DatabaseConstraintError` when one is taken: every `id` and rate limit `key`, the user's `emailAddress`, `phoneNumber` and `username`, the passkey's `webauthnCredentialId`, `provider` with `providerUserId`, a two-step method's `userId` with `method`, and the recovery code's `codeHash`. Any number of records can have `null`.

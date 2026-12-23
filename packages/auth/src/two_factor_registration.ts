@@ -345,7 +345,7 @@ export async function completeTwoFactorRegistration(
   const encryptedTOTPKey =
     totpCredential === null ? null : await encryptTOTPKey(server, userId, totpCredential.totpKey)
 
-  const results: number[] = await server.database.transaction([
+  const results = await server.database.transaction([
     createSigninMethodLockStep(userId),
     ...createTwoFactorInsertSteps(
       userId,

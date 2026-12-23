@@ -1,5 +1,5 @@
 import { sha256 } from "./crypto"
-import type { Check, WriteStep } from "./database_adapter"
+import type { Check, InsertStep, WriteStep } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import { encodeBase32, generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
@@ -56,13 +56,16 @@ export function createFirstRecoveryCodes(
     recoveryCodes,
     steps: recoveryCodes.map((recoveryCode, index) =>
       index === 0
-        ? createRecoveryCodeInsertStep(
-            firstId,
-            userId,
-            recoveryCode,
-            [{ missing: "recoveryCode", where: { userId } }, ...when],
-            now
-          )
+        ? {
+            ...createRecoveryCodeInsertStep(
+              firstId,
+              userId,
+              recoveryCode,
+              [{ missing: "recoveryCode", where: { userId } }, ...when],
+              now
+            ),
+            result: "count"
+          }
         : createRecoveryCodeInsertStep(
             generateItemId(),
             userId,
@@ -80,7 +83,7 @@ function createRecoveryCodeInsertStep(
   recoveryCode: string,
   when: Check[],
   now: Date
-): WriteStep {
+): InsertStep<"recoveryCode"> {
   return {
     insert: "recoveryCode",
     from: { table: "user", where: { id: userId } },

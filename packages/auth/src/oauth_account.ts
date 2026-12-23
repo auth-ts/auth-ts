@@ -1,4 +1,4 @@
-import type { Check, DatabaseRecords, WriteStep } from "./database_adapter"
+import type { Check, DatabaseRecords, InsertStep, WriteStep } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
   getConfiguredOAuthProvider,
@@ -107,7 +107,7 @@ export function createOAuthAccountInsertStep(
   oauthAccount: OAuthAccount,
   tokens: EncryptedOAuthTokens,
   when: Check[]
-): WriteStep {
+): InsertStep<"oauthAccount"> {
   return {
     insert: "oauthAccount",
     from: { table: "user", where: { id: oauthAccount.userId } },

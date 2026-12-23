@@ -229,10 +229,10 @@ export async function completePasswordUpdateSession(
     }
   ]
 
-  let results: number[]
+  let count: number | undefined
 
   try {
-    results = await server.database.transaction([
+    const results = await server.database.transaction([
       createSigninMethodLockStep(userId),
       // Before the password is saved, while the checks still show whether it will be. If another
       // request saved a first password already, sign-ins with that one have to stay.
@@ -250,18 +250,19 @@ export async function completePasswordUpdateSession(
           passwordHash: newUserPasswordHash,
           passwordSalt: newUserPasswordSalt,
           updatedAt: { max: toUnixSeconds(new Date()) }
-        }
+        },
+        result: "count"
       },
       createVerificationDeletionStep({
         ...session,
         action: { in: ["password_update", "initial_password_update"] }
       })
     ])
+
+    count = results.at(-2)
   } catch (error) {
     throw new Error(`failed to complete password update: ${String(error)}`)
   }
-
-  const count = results.at(-2)
 
   if (count === undefined || count < 1) {
     throw new ItemNotFoundError()
@@ -292,7 +293,7 @@ export async function completePasswordRemoval(
     createOtherSigninMethodCheck(server, userId, { password: true })
   ]
 
-  const results: number[] = await server.database.transaction([
+  const results = await server.database.transaction([
     createSigninMethodLockStep(userId),
     { count: "user", where: userWithPassword },
     ...createPasswordRemovalCleanupSteps(server, userId, passwordUpdateSessionId, when),
@@ -305,12 +306,13 @@ export async function completePasswordRemoval(
         passwordSalt: null,
         ...(server.twoFactor && { twoFactorEnabled: 0 }),
         updatedAt: { max: toUnixSeconds(new Date()) }
-      }
+      },
+      result: "count"
     },
-    createVerificationDeletionStep(verified)
+    { ...createVerificationDeletionStep(verified), result: "count" }
   ])
 
-  const [, passwordCount = 0] = results
+  const [, passwordCount] = results
   const [removedCount = 0, verificationCount = 0] = results.slice(-2)
 
   if (passwordCount < 1 || verificationCount < 1) {

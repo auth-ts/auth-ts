@@ -403,7 +403,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     ).rejects.toThrow("invalid")
   })
 
-  test("deleting many rows doesn't return them", async () => {
+  test("deleting many rows doesn't count them", async () => {
     const { browser } = await setup()
     const expiresAt = Math.floor(Date.now() / 1000) + 60 * 60
 
@@ -418,10 +418,8 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
 
     const transaction = vi.spyOn(AuthDatabase.prototype, "transaction")
 
-    const countReturnedRows = async () => {
-      const results = await Promise.all(transaction.mock.results.map(({ value }) => value))
-      return (results.flat() as number[]).reduce((sum, count) => sum + count, 0)
-    }
+    const getResults = async () =>
+      (await Promise.all(transaction.mock.results.map(({ value }) => value))).flat()
 
     try {
       advanceTime(hour)
@@ -430,14 +428,14 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       transaction.mockClear()
       await app.auth.cleanDatabase()
       expect(transaction).toHaveBeenCalledTimes(1)
-      expect(await countReturnedRows()).toBe(0)
+      expect(await getResults()).toStrictEqual([undefined, undefined])
       expect(await app.database.count("verification")).toBe(4)
 
       transaction.mockClear()
       await expectOk(browser.run("sign_out"))
       expect(transaction).toHaveBeenCalledTimes(1)
-      // The user, the four and the signed-out session.
-      expect(await countReturnedRows()).toBe(6)
+      // Only the session, not the user and the four verifications.
+      expect(await getResults()).toStrictEqual([undefined, undefined, 1])
       expect(await app.database.count("verification")).toBe(0)
     } finally {
       transaction.mockRestore()

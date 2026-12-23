@@ -228,7 +228,7 @@ export type DeleteInput<K extends TableName> = {
   | {
       /**
        * For any number of expired records. Leaves out the ones another transaction is writing
-       * instead of waiting for it, and always returns 0.
+       * instead of waiting for it, and never counts them: `delete` returns 0.
        */
       cleanup?: boolean
       cascade?: never
@@ -242,11 +242,15 @@ export type ReadStep = {
     | ({ count: K } & CountInput<K>)
 }[TableName]
 
+export type InsertStep<K extends TableName> = { insert: K } & InsertInput<K>
+export type UpdateStep<K extends TableName> = { update: K } & UpdateInput<K>
+export type DeleteStep<K extends TableName> = { delete: K } & DeleteInput<K>
+
+/** With `count`, the result is the number that the method returns. Otherwise it is `undefined`. */
+export type WriteResult = { result?: never } | { result: "count"; cleanup?: never }
+
 export type WriteStep = {
-  [K in TableName]:
-    | ({ insert: K } & InsertInput<K>)
-    | ({ update: K } & UpdateInput<K>)
-    | ({ delete: K } & DeleteInput<K>)
+  [K in TableName]: (InsertStep<K> | UpdateStep<K> | DeleteStep<K>) & WriteResult
 }[TableName]
 
 export type Step = ReadStep | WriteStep
@@ -264,6 +268,8 @@ export type FoundRecord<K extends TableName, S extends readonly string[], I> = {
 
 type IncludeOf<S> = S extends { include: infer I } ? I : unknown
 
+type CountOf<R> = R extends "count" ? number : undefined
+
 export type StepResult<S> = S extends {
   findOne: infer K extends TableName
   select: infer F extends readonly string[]
@@ -271,7 +277,11 @@ export type StepResult<S> = S extends {
   ? FoundRecord<K, F, IncludeOf<S>> | null
   : S extends { findMany: infer K extends TableName; select: infer F extends readonly string[] }
     ? FoundRecord<K, F, IncludeOf<S>>[]
-    : number
+    : S extends { count: TableName }
+      ? number
+      : "result" extends keyof S
+        ? CountOf<S["result"]>
+        : undefined
 
 export type StepResults<S extends readonly Step[]> = { -readonly [P in keyof S]: StepResult<S[P]> }
 
@@ -305,6 +315,7 @@ export interface DatabaseAdapter {
    * Runs the steps in order. Each one sees what the ones before it changed, and one that matches
    * nothing doesn't stop the others. An error undoes all of them. Transactions that write the same
    * record run one after the other, and the later one sees everything the earlier one changed.
+   * There is one result for each step, in the same order. See `WriteResult` for the writes.
    */
   transaction<const S extends readonly Step[]>(steps: S): Promise<StepResults<S>>
 }

@@ -203,20 +203,23 @@ export async function completePhoneCodeSigninSession(
   const lockSteps = createPasskeyOnlyLockSteps(server, userId)
   const session = { id: phoneCodeSigninSessionId, action: "phone_code_signin" }
 
-  let results: number[]
+  let count: number | undefined
 
   try {
-    results = await server.database.transaction([
+    const results = await server.database.transaction([
       ...lockSteps,
       {
         insert: "session",
         ...createAuthSessionInsertInput(server, authSession, [
           { exists: "verification", where: { ...session, userId } }
         ]),
-        from: { table: "user", where: { id: userId, ...createNotPasskeyOnlyCondition(server) } }
+        from: { table: "user", where: { id: userId, ...createNotPasskeyOnlyCondition(server) } },
+        result: "count"
       },
       { delete: "verification", where: session }
     ])
+
+    count = results[lockSteps.length]
   } catch (error) {
     if (error instanceof DatabaseConstraintError) {
       throw new ItemConflictError()
@@ -224,8 +227,6 @@ export async function completePhoneCodeSigninSession(
 
     throw new Error(`failed to complete phone code signin session: ${String(error)}`)
   }
-
-  const count = results[lockSteps.length]
 
   if (count === undefined || count < 1) {
     throw new ItemNotFoundError()

@@ -45,20 +45,23 @@ export class DocumentDatabase implements DatabaseAdapter {
     this.runAlone({ count: table, ...input } as Step)
 
   public insert: DatabaseAdapter["insert"] = (table, input) =>
-    this.runAlone({ insert: table, ...input } as Step)
+    this.runAlone({ insert: table, ...input, result: "count" } as Step)
 
   public update: DatabaseAdapter["update"] = (table, input) =>
-    this.runAlone({ update: table, ...input } as Step)
+    this.runAlone({ update: table, ...input, result: "count" } as Step)
 
   public delete: DatabaseAdapter["delete"] = (table, input) =>
-    this.runAlone({ delete: table, ...input } as Step)
+    this.runAlone({ delete: table, ...input, result: "count" } as Step)
 
   // Nothing here waits, so no other call can run in between.
   public transaction: DatabaseAdapter["transaction"] = async (steps) => {
     const before = new Map(Array.from(this.db, ([table, documents]) => [table, new Map(documents)]))
 
     try {
-      return steps.map((step) => this.run(step)) as never
+      return steps.map((step) => {
+        const result = this.run(step)
+        return hasResult(step) ? result : undefined
+      }) as never
     } catch (error) {
       this.db = before
       throw error
@@ -222,6 +225,12 @@ export class DocumentDatabase implements DatabaseAdapter {
 
     return step.cleanup === true ? 0 : count
   }
+}
+
+export function hasResult(step: Step): boolean {
+  return "result" in step
+    ? step.result === "count"
+    : "findOne" in step || "findMany" in step || "count" in step
 }
 
 function getKey(document: Document): string {

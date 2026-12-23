@@ -210,7 +210,8 @@ export async function completePasskeyOnlyUpdate(
             ] as const)
           : [])
       ],
-      set: { passkeyOnly: passkeyOnly ? 1 : 0, updatedAt: { max: toUnixSeconds(new Date()) } }
+      set: { passkeyOnly: passkeyOnly ? 1 : 0, updatedAt: { max: toUnixSeconds(new Date()) } },
+      result: "count"
     },
     ...(passkeyOnly
       ? createPasskeyOnlyCleanupSteps(passkeyOnlyUpdateSessionId, authSessionId, userId, [

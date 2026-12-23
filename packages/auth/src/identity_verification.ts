@@ -1,6 +1,6 @@
 import { sessionTokenCookieNames, type VerifyingAction } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-import { parent, type WriteStep } from "./database_adapter"
+import { type InsertStep, parent } from "./database_adapter"
 import { generateEmailCode, hashEmailCode } from "./email_code"
 import { EmailAddressNotSetError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
@@ -154,7 +154,7 @@ export function createIdentityVerificationSession(
 export function createIdentityVerificationSessionInsertStep(
   server: Server,
   identityVerificationSession: IdentityVerificationSession
-): WriteStep {
+): InsertStep<"verification"> {
   return {
     insert: "verification",
     from: {
@@ -467,7 +467,8 @@ export async function completeIdentityVerification(
         update: "verification",
         from: { table: "verification", where },
         where: { id: parent("targetId"), action: { in: getUserActions(verifyingAction) } },
-        set: { identityVerified: 1 }
+        set: { identityVerified: 1 },
+        result: "count"
       },
       createVerificationDeletionStep(where, [
         { exists: "verification", where: { id: parent("targetId") } }

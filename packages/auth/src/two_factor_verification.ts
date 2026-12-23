@@ -2,7 +2,7 @@ import type { TwoFactorVerifyingAction } from "./action_definitions"
 import { sessionTokenCookieNames } from "./action_definitions"
 import { type AuthSession, createAuthSessionInsertInput, generateAuthSession } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
-import { type Check, parent, type WriteStep } from "./database_adapter"
+import { type Check, type InsertStep, parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import { generateEmailCode, hashEmailCode } from "./email_code"
@@ -72,7 +72,7 @@ export async function createTwoFactorVerificationSession(
     createdAt: toUnixSeconds(now)
   }
 
-  const insertStep: WriteStep =
+  const insertStep: InsertStep<"verification"> =
     passwordResetSessionId === null
       ? {
           insert: "verification",
@@ -107,7 +107,7 @@ export async function createTwoFactorVerificationSession(
   const [, count] = await server.database.transaction([
     // A change that ends pending second steps has to see this one.
     createSigninMethodLockStep(userId),
-    insertStep
+    { ...insertStep, result: "count" }
   ])
 
   if (count < 1) {
@@ -330,7 +330,8 @@ export async function completeTwoFactorVerificationForSignin(
     {
       insert: "session",
       ...createAuthSessionInsertInput(server, authSession, [sessionExists, ...proof.when]),
-      from: { table: "user", where: { id: userId, ...createNotPasskeyOnlyCondition(server) } }
+      from: { table: "user", where: { id: userId, ...createNotPasskeyOnlyCondition(server) } },
+      result: "count"
     },
     ...proof.createUseSteps([sessionExists]),
     ...(rememberedDevice?.steps ?? []),
@@ -362,11 +363,14 @@ export async function completeTwoFactorVerificationForPasswordReset(
 
   const [, count] = await server.database.transaction([
     createSigninMethodLockStep(userId),
-    createPasswordResetTwoFactorInsertStep(
-      passwordResetSessionId,
-      { userId, identityVerified: 1 },
-      [sessionExists, ...proof.when]
-    ),
+    {
+      ...createPasswordResetTwoFactorInsertStep(
+        passwordResetSessionId,
+        { userId, identityVerified: 1 },
+        [sessionExists, ...proof.when]
+      ),
+      result: "count"
+    },
     ...proof.createUseSteps([sessionExists]),
     // Entering the code of the reset twice starts two. Cancelling the other one would end the reset.
     createVerificationDeletionStep(
@@ -394,17 +398,20 @@ export async function deleteTwoFactorVerificationSession(
 
   const [, count] = await server.database.transaction([
     createSigninMethodLockStep(userId),
-    createVerificationDeletionStep(
-      {
-        or: [
-          session,
-          ...(passwordResetSessionId === null
-            ? []
-            : [{ id: passwordResetSessionId, action: { in: passwordResetActions } }])
-        ]
-      },
-      [{ exists: "verification", where: session }]
-    )
+    {
+      ...createVerificationDeletionStep(
+        {
+          or: [
+            session,
+            ...(passwordResetSessionId === null
+              ? []
+              : [{ id: passwordResetSessionId, action: { in: passwordResetActions } }])
+          ]
+        },
+        [{ exists: "verification", where: session }]
+      ),
+      result: "count"
+    }
   ])
 
   if (count < 1) {

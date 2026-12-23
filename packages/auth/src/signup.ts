@@ -6,7 +6,7 @@ import {
   DatabaseConstraintError,
   parent,
   type Where,
-  type WriteStep
+  type InsertStep
 } from "./database_adapter"
 import { hashEmailCode } from "./email_code"
 import { generateEmailAddressVerificationCode } from "./email_address_verification"
@@ -415,14 +415,17 @@ export async function replaceSignupSessionPhoneNumberVerificationCode(
   )
 
   const [count] = await server.database.transaction([
-    createPhoneNumberVerificationCodeInsertStep(
-      signupSessionId,
-      "phone_number_signup",
-      phoneNumberVerificationCodeHash,
-      phoneNumberVerificationCodeSalt,
-      new Date(),
-      { identityVerified: 0 }
-    )
+    {
+      ...createPhoneNumberVerificationCodeInsertStep(
+        signupSessionId,
+        "phone_number_signup",
+        phoneNumberVerificationCodeHash,
+        phoneNumberVerificationCodeSalt,
+        new Date(),
+        { identityVerified: 0 }
+      ),
+      result: "count"
+    }
   ])
 
   if (count < 1) {
@@ -492,7 +495,7 @@ function createSignupUserInsertStep(
   server: Server,
   signupSession: SignupSession,
   user: User
-): WriteStep {
+): InsertStep<"user"> {
   const { emailAddress, phoneNumber, passkeyWebauthnCredentialId } = signupSession
 
   return {
@@ -572,11 +575,14 @@ export async function completeSignupWithoutPasskeyRegistration(
 
   try {
     ;[count] = await server.database.transaction([
-      createSignupUserInsertStep(
-        server,
-        { ...signupSession, passkeyWebauthnCredentialId: null },
-        user
-      ),
+      {
+        ...createSignupUserInsertStep(
+          server,
+          { ...signupSession, passkeyWebauthnCredentialId: null },
+          user
+        ),
+        result: "count"
+      },
       { insert: "session", ...createAuthSessionInsertInput(server, authSession, when) },
       createVerificationDeletionStep(signupCondition, [{ exists: "user", where: { id: user.id } }])
     ])
@@ -651,7 +657,7 @@ export async function completeSignupWithPasskeyRegistration(
 
   try {
     ;[count] = await server.database.transaction([
-      createSignupUserInsertStep(server, signupSession, user),
+      { ...createSignupUserInsertStep(server, signupSession, user), result: "count" },
       {
         insert: "passkey",
         from: { table: "user", where: { id: user.id } },

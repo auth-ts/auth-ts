@@ -274,7 +274,8 @@ export async function completePasskeyRegistration(
           }
         },
         values: { ...passkey, createdAt: toUnixSeconds(now) },
-        when: [{ count: "passkey", where: { userId }, lt: maxPasskeyCountLimit }]
+        when: [{ count: "passkey", where: { userId }, lt: maxPasskeyCountLimit }],
+        result: "count"
       },
       createVerificationDeletionStep({ id, action: "passkey_registration" }, [
         { exists: "passkey", where: { id: passkey.id } }

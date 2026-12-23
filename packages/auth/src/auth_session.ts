@@ -188,9 +188,9 @@ export async function createAuthSession(
     if (server.passkeyOnlyTables || rememberedDeviceId !== null) {
       const lockSteps = createPasskeyOnlyLockSteps(server, userId)
 
-      const results: number[] = await server.database.transaction([
+      const results = await server.database.transaction([
         ...lockSteps,
-        { insert: "session", ...insertInput },
+        { insert: "session", ...insertInput, result: "count" },
         ...(rememberedDeviceId === null
           ? []
           : [
@@ -462,7 +462,7 @@ export async function deleteAuthSessions(
 ): Promise<number> {
   const authSessionIds = authSessions.map(({ id }) => id)
 
-  const results: number[] = await server.database.transaction([
+  const results = await server.database.transaction([
     // One at a time and always in this order, or two browsers with the same accounts could each lock
     // a user that the other one waits for.
     ...Array.from(new Set(authSessions.map(({ userId }) => userId)))
@@ -473,7 +473,7 @@ export async function deleteAuthSessions(
       : [createRememberedDeviceDeletionStep(server, forgottenUserId, authSessionIds)]),
     // Some databases don't enforce foreign keys, so these records are deleted first.
     createVerificationDeletionStep(createAuthSessionVerificationsCondition(authSessionIds)),
-    { delete: "session", where: { id: { in: authSessionIds } } }
+    { delete: "session", where: { id: { in: authSessionIds } }, result: "count" }
   ])
 
   if (forgottenUserId !== null) {

@@ -209,7 +209,8 @@ export function createTwoFactorInsertSteps(
         }),
         createdAt: toUnixSeconds(createdAt)
       },
-      when
+      when,
+      result: "count"
     }
   ]
 }
@@ -311,7 +312,8 @@ export async function completeIdentityVerificationWithTwoFactor(
       update: "verification",
       where: verifyingWhere,
       when: [passwordVerified, ...proof.when],
-      set: { identityVerified: 1 }
+      set: { identityVerified: 1 },
+      result: "count"
     },
     ...proof.createUseSteps([passwordVerified]),
     createVerificationDeletionStep(

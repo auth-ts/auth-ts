@@ -226,17 +226,18 @@ export async function completeTwoFactorDeletion(
     ...when
   ]
 
-  const results: number[] = await server.database.transaction([
+  const results = await server.database.transaction([
     createSigninMethodLockStep(userId),
     {
       update: "user",
       where: { id: userId, twoFactorEnabled: 1 },
       when: whenLast,
-      set: { twoFactorEnabled: 0, updatedAt: { max: toUnixSeconds(new Date()) } }
+      set: { twoFactorEnabled: 0, updatedAt: { max: toUnixSeconds(new Date()) } },
+      result: "count"
     },
     ...createTwoFactorRecoveryCodesDeletionSteps(server, userId, whenLast),
     ...createTwoFactorChangeDeletionSteps(userId, twoFactorDeletionSessionId, when),
-    { delete: "twoFactor", where: { userId, method: twoFactorMethod }, when },
+    { delete: "twoFactor", where: { userId, method: twoFactorMethod }, when, result: "count" },
     createVerificationDeletionStep(verified)
   ])
 
