@@ -1,4 +1,4 @@
-import type { Check, Where, WriteStep } from "./database_adapter"
+import type { Check, WriteStep } from "./database_adapter"
 import { getOAuthProvider } from "./oauth"
 import type { Server } from "./server"
 
@@ -112,7 +112,7 @@ export function createSigninMethodLockStep(userId: string): WriteStep {
 }
 
 // These add nothing without allowPasskeyOnly. The field is there even while passkeys are off.
-export function createNotPasskeyOnlyCondition(server: Server): Pick<Where<"user">, "passkeyOnly"> {
+export function createNotPasskeyOnlyCondition(server: Server): { passkeyOnly?: 0 } {
   return server.passkeyOnlyTables ? { passkeyOnly: 0 } : {}
 }
 

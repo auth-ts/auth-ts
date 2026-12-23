@@ -35,7 +35,8 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "benchmark": "vitest run --config benchmarks/vitest.config.ts"
   },
   "dependencies": {
     "@noble/hashes": "2.5.1",
@@ -48,6 +49,7 @@
     "@types/node": "26.6.12",
     "drizzle-orm": "1.0.0-rc.6",
     "drizzle-orm-stable": "npm:drizzle-orm@0.45.4",
+    "miniflare": "5.20261216.0",
     "tsdown": "0.23.11",
     "vite": "8.4.4",
     "vitest": "5.1.2"

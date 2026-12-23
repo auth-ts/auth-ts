@@ -109,7 +109,7 @@ export type CreateTestDatabase = (config: SchemaConfig) => Promise<TestDatabase>
 
 type Param = string | number | Uint8Array | null
 
-function createTestDatabase(
+export function createTestDatabase(
   dialect: Dialect,
   config: SchemaConfig,
   database: AuthOptions["database"],

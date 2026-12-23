@@ -109,17 +109,17 @@ export function parent(field: ParentField["parent"]): ParentField {
  * field that has a value, so `{ not: null }` matches every one of them. With several in one
  * condition, each has to match. A field that isn't in the parent record matches nothing.
  */
-export type Condition<V> =
+export type Condition<V, P = ParentField> =
   | V
-  | ParentField
-  | { not: V | ParentField }
+  | P
+  | { not: V | P }
   | { in: readonly NonNullable<V>[] }
   | (V extends number ? { lt: number } | { lte: number } | { gt: number } | { gte: number } : never)
 
-/** Every field has to match, and at least one of `or`. */
-export type Where<K extends TableName> = {
-  [F in FieldName<K>]?: Condition<DatabaseRecords[K][F]>
-} & { or?: readonly Where<K>[] }
+/** Every field has to match, and at least one of `or`. `P` is `never` where there is no parent. */
+export type Where<K extends TableName, P = ParentField> = {
+  [F in FieldName<K>]?: Condition<DatabaseRecords[K][F], P>
+} & { or?: readonly Where<K, P>[] }
 
 /** Looks at other records. Their `where` can use `parent`. */
 export type Check =
@@ -134,16 +134,16 @@ export type Check =
 
 /** The one record with this ID, if it matches. */
 export type Source = {
-  [K in TableName]: { table: K; where: Where<K> & { id: string } }
+  [K in TableName]: { table: K; where: Where<K, never> & { id: string } }
 }[Exclude<TableName, "rateLimit">]
 
 export type Values<K extends TableName> = {
   [F in FieldName<K>]?: DatabaseRecords[K][F] | ParentField
 }
 
-/** `max` keeps the higher number. `increment` can be negative. */
+/** `max` keeps the higher number. `increment` can be negative. IDs and keys never change. */
 export type Assignments<K extends TableName> = {
-  [F in FieldName<K>]?:
+  [F in Exclude<FieldName<K>, K extends "rateLimit" ? "key" : "id">]?:
     | DatabaseRecords[K][F]
     | (DatabaseRecords[K][F] extends number
         ? { max: number; increment?: never } | { increment: number; max?: never }
@@ -164,7 +164,10 @@ export interface FindInput<
   /** The found record is the parent, here and in `include`. */
   when?: readonly Check[]
   select: S
-  /** One related record each, or null. In `findMany`, no more than one can match. */
+  /**
+   * One related record each, or null. In `findMany`, no more than one can match. The result has them
+   * next to the fields, so none has the name of a selected one.
+   */
   include?: I
 }
 
@@ -186,7 +189,7 @@ export interface FindManyInput<
 }
 
 export interface CountInput<K extends TableName> {
-  where: Where<K>
+  where: Where<K, never>
 }
 
 export interface InsertInput<K extends TableName> {
@@ -198,7 +201,7 @@ export interface InsertInput<K extends TableName> {
    * What changes when there already is a record with this ID or key. Only the first one that matches
    * that record applies, and nothing changes if none does.
    */
-  onConflict?: readonly { where?: Where<K>; set: Assignments<K> }[]
+  onConflict?: readonly { where?: Where<K, never>; set: Assignments<K> }[]
 }
 
 export interface UpdateInput<K extends TableName> {
@@ -233,7 +236,7 @@ export type DeleteInput<K extends TableName> = {
 
 export type ReadStep = {
   [K in TableName]:
-    | ({ findOne: K } & FindInput<K, readonly FieldName<K>[], Include>)
+    | ({ findOne: K; optional?: never } & FindInput<K, readonly FieldName<K>[], Include>)
     | ({ findMany: K } & FindManyInput<K, readonly FieldName<K>[], Include>)
     | ({ count: K } & CountInput<K>)
 }[TableName]
