@@ -14,20 +14,22 @@ export async function openPostgres(): Promise<{ client: PGlite; close: () => Pro
       parsers: { [types.INT8]: (value) => value }
     })
 
-  let closed = false
+  // Using it after closing it would change the database of another test.
+  const { proxy, revoke } = Proxy.revocable(client, {
+    get(target, key) {
+      const value: unknown = Reflect.get(target, key, target)
+      return typeof value === "function" ? value.bind(target) : value
+    }
+  })
 
   return {
-    client,
+    client: proxy,
     async close() {
-      // Two tests would get the same database.
-      if (closed) {
-        throw new Error("Postgres is already closed")
-      }
-
-      closed = true
-      await client.exec("ROLLBACK")
-      await client.exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
-      await client.exec("DISCARD ALL")
+      const exec = proxy.exec.bind(client)
+      revoke()
+      await exec("ROLLBACK")
+      await exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
+      await exec("DISCARD ALL")
       unused.push(client)
     }
   }
