@@ -266,7 +266,7 @@ test("leaves out what another request is using on Postgres", async () => {
 test.each([
   { name: "SQLite", createDatabase: createSQLiteDatabase },
   { name: "Postgres", createDatabase: createDrizzlePostgresDatabase }
-])("only deletes rate limits that are over on $name", async ({ createDatabase }) => {
+])("deletes rate limits a day after they are over on $name", async ({ createDatabase }) => {
   advanceTime(0)
   const app = await createTestApp({ createDatabase })
   const browser = app.openBrowser()
@@ -279,7 +279,7 @@ test.each([
   }
 
   await signUp(app, browser)
-  advanceTime(hour)
+  advanceTime(day + hour)
   expect(await countAfterCleanup()).toBe(0)
 
   for (let index = 0; index < 5; index++) {
@@ -287,13 +287,18 @@ test.each([
     expect(await browser.run("sign_in", wrongPassword)).toBe("incorrect_password")
   }
 
-  advanceTime(5 * minute - 1)
+  advanceTime(5 * minute)
   expect(await countAfterCleanup()).toBe(2)
+
+  // Another server's clock can be behind.
+  advanceTime(-1)
   expect(await browser.run("sign_in", wrongPassword)).toBe("rate_limited")
   expect(await browser.run("start_signup", newEmailAddress)).toBe("rate_limited")
+
+  advanceTime(day)
+  expect(await countAfterCleanup()).toBe(2)
   advanceTime(1)
   expect(await countAfterCleanup()).toBe(1)
-  expect(await browser.run("start_signup", newEmailAddress)).toBe("rate_limited")
   advanceTime(145 * minute - 1)
   expect(await countAfterCleanup()).toBe(1)
   advanceTime(1)
