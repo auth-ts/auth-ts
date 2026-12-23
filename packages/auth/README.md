@@ -1739,7 +1739,7 @@ password: {
 
 The codes and notices for [two-step verification](#two-step-verification) are in [the guide](https://authts.dev/docs/production/delivery#two-step-verification).
 
-After someone changes or resets their password, ask if they want to sign out everywhere, in case someone else knows the old one:
+After someone changes their password, ask if they want to sign out everywhere, in case someone else knows the old one (resetting a password already signs out all existing sessions on other devices):
 
 ```ts
 if (confirm("Do you want to sign out of all devices?")) {

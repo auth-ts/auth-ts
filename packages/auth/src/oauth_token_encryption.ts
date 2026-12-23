@@ -114,3 +114,15 @@ export async function decryptOAuthToken(
 
   throw lastError
 }
+
+export async function reencryptOAuthToken(
+  provider: OAuthProvider,
+  encryptedToken: string,
+  additionalData?: string
+): Promise<string> {
+  const token = await decryptOAuthToken(provider, encryptedToken, additionalData)
+  const [encryptionKey] = getEncryptionKeys(provider)
+  const key = await deriveKey(encryptionKey!)
+  const aad = additionalData === undefined ? undefined : new TextEncoder().encode(additionalData)
+  return await encryptOAuthToken(key, token, aad)
+}

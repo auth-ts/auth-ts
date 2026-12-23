@@ -877,6 +877,22 @@ describe("5. IPv4-mapped IPv6 canonicalization, static origin, and getClientIPAd
     )
 
     await expectOk(browser.run("set_signup_passkey_name", { passkeyName: "Prod key" }))
+
+    // A configured http:// origin ignores a spoofed X-Forwarded-Proto: https header for Secure cookies.
+    const httpApp = await createTestApp({
+      methods: allMethodsWithOAuth,
+      origin: "http://localhost:3000",
+      rateLimit: false
+    })
+
+    const httpBrowser = httpApp.openBrowser({
+      baseURL: "http://localhost:3000",
+      headers: { "X-Forwarded-Proto": "https" }
+    })
+
+    await startOAuthSignin(httpBrowser)
+    expect(httpBrowser.setCookies.length).toBeGreaterThan(0)
+    expect(httpBrowser.setCookies.some((cookie) => cookie.includes("Secure"))).toBe(false)
   })
 
   test("getClientIPAddress trims whitespace and caps length at 100 characters", () => {
@@ -1259,8 +1275,53 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
     )
   })
 
-  test("rejects empty tokenEncryptionKey array and invalid array entries at startup", () => {
+  test("re-encrypts retained refresh token under primary key on repeat OAuth sign-in when provider omits refresh_token", async () => {
+    advanceTime(0)
+
+    const app = await createTestApp({
+      methods: allMethodsWithOAuth,
+      rateLimit: false
+    })
+
+    // First sign-in under key1 stores a refresh token.
+    app.provider.config.tokenEncryptionKey = key1
+    app.provider.tokenResponse = { refresh_token: "signin-refresh-token", expires_in: 60 }
+
+    const browser = app.openBrowser()
+
+    expect(
+      await signInWithOAuth(app, browser, { id: "repeat-user-1", emailAddress: "rep@example.com" })
+    ).toBe("ok")
+
+    const [account] = await app.auth.getUserOAuthAccounts(await getUserId(app, browser))
+
+    // Rotate to [key2, key1] and perform a repeat sign-in where the provider omits refresh_token.
+    app.provider.config.tokenEncryptionKey = [key2, key1]
+    app.provider.tokenResponse = { expires_in: 60 }
+
+    const browser2 = app.openBrowser()
+
+    expect(
+      await signInWithOAuth(app, browser2, { id: "repeat-user-1", emailAddress: "rep@example.com" })
+    ).toBe("ok")
+
+    // Retire key1 completely: refreshing after expiry MUST still succeed because repeat sign-in
+    // re-encrypted the retained refresh token under key2.
+    advanceTime(2 * minute)
+
+    const retiredOldKeyAuth = createAuth({
+      database: app.database.database,
+      oauth: { acme: { ...app.provider.config, tokenEncryptionKey: key2 } },
+      rateLimit: false
+    })
+
+    expect(await retiredOldKeyAuth.getOAuthAccessToken(account!.id)).toBe("access-token-3")
+  })
+
+  test("rejects empty, undefined-containing, sparse, and invalid tokenEncryptionKey arrays at startup", () => {
     const base = createProviderServer().config
+    const sparse: string[] = [key1]
+    sparse.length = 2
 
     expect(() =>
       createAuth({
@@ -1268,6 +1329,20 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
         oauth: { acme: { ...base, tokenEncryptionKey: [] } }
       })
     ).toThrow("oauth.acme.tokenEncryptionKey must not be empty")
+
+    expect(() =>
+      createAuth({
+        database: new DocumentDatabase(),
+        oauth: { acme: { ...base, tokenEncryptionKey: [undefined as unknown as string] } }
+      })
+    ).toThrow("oauth.acme.tokenEncryptionKey must have at least 32 characters")
+
+    expect(() =>
+      createAuth({
+        database: new DocumentDatabase(),
+        oauth: { acme: { ...base, tokenEncryptionKey: sparse } }
+      })
+    ).toThrow("oauth.acme.tokenEncryptionKey must have at least 32 characters")
 
     expect(() =>
       createAuth({
@@ -1541,6 +1616,14 @@ describe("9. Drizzle withDriverError strips .params while preserving constraint 
 
     expect(caughtCyclic).toBeInstanceOf(Error)
     expect("params" in (caughtCyclic as object)).toBe(false)
+
+    const nestedCause = (caughtCyclic as Error & { cause?: Error }).cause
+    expect(nestedCause).toBeInstanceOf(Error)
+    expect("params" in (nestedCause as object)).toBe(false)
+
+    const cyclicBackRef = (nestedCause as Error & { cause?: Error }).cause
+    expect(cyclicBackRef).toBe(caughtCyclic)
+    expect("params" in (cyclicBackRef as object)).toBe(false)
   })
 })
 

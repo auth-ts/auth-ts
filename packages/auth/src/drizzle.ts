@@ -113,56 +113,60 @@ async function withDriverError<T>(result: Promise<T>): Promise<T> {
   }
 }
 
-function stripErrorParams(error: unknown, seen = new Set<unknown>()): unknown {
-  if (typeof error !== "object" || error === null || seen.has(error)) {
+function stripErrorParams(error: unknown): unknown {
+  if (!hasParamsInChain(error)) {
     return error
   }
 
-  seen.add(error)
+  return cloneWithoutParams(error, new Map())
+}
 
-  let sanitizedCause: unknown
-  let causeReplaced = false
+function hasParamsInChain(error: unknown): boolean {
+  const visited = new Set<object>()
+  let current: unknown = error
 
-  if ("cause" in error && error.cause !== undefined) {
-    sanitizedCause = stripErrorParams(error.cause, seen)
+  while (typeof current === "object" && current !== null && !visited.has(current)) {
+    visited.add(current)
 
-    if (sanitizedCause !== error.cause) {
-      const causeDescriptor = Object.getOwnPropertyDescriptor(error, "cause")
-
-      if (causeDescriptor?.writable) {
-        ;(error as { cause?: unknown }).cause = sanitizedCause
-      } else {
-        causeReplaced = true
-      }
+    if ("params" in current) {
+      return true
     }
+
+    current = "cause" in current ? (current as { cause?: unknown }).cause : undefined
   }
 
-  if ("params" in error) {
-    const descriptor = Object.getOwnPropertyDescriptor(error, "params")
+  return false
+}
 
-    if (descriptor?.configurable) {
-      delete (error as { params?: unknown }).params
-    }
-  }
-
-  if (!("params" in error) && !causeReplaced) {
+function cloneWithoutParams(error: unknown, clones: Map<object, unknown>): unknown {
+  if (typeof error !== "object" || error === null) {
     return error
+  }
+
+  if (clones.has(error)) {
+    return clones.get(error)
   }
 
   if (error instanceof Error) {
-    const sanitized = new Error(
-      error.message,
-      causeReplaced ? { cause: sanitizedCause } : undefined
-    )
-
+    const sanitized = new Error(error.message)
+    clones.set(error, sanitized)
     sanitized.name = error.name
 
     if (error.stack !== undefined) {
       sanitized.stack = error.stack
     }
 
+    if ("cause" in error && error.cause !== undefined) {
+      Object.defineProperty(sanitized, "cause", {
+        value: cloneWithoutParams(error.cause, clones),
+        writable: true,
+        enumerable: false,
+        configurable: true
+      })
+    }
+
     for (const key of Object.keys(error)) {
-      if (key !== "params" && !(causeReplaced && key === "cause")) {
+      if (key !== "params" && key !== "cause") {
         ;(sanitized as unknown as Record<string, unknown>)[key] = (
           error as unknown as Record<string, unknown>
         )[key]
@@ -185,16 +189,19 @@ function stripErrorParams(error: unknown, seen = new Set<unknown>()): unknown {
   }
 
   const sanitized: Record<string, unknown> = {}
+  clones.set(error, sanitized)
 
   for (const key of Object.keys(error)) {
     if (key !== "params") {
       sanitized[key] =
-        causeReplaced && key === "cause" ? sanitizedCause : (error as Record<string, unknown>)[key]
+        key === "cause"
+          ? cloneWithoutParams((error as Record<string, unknown>).cause, clones)
+          : (error as Record<string, unknown>)[key]
     }
   }
 
-  if (causeReplaced && !("cause" in sanitized)) {
-    sanitized.cause = sanitizedCause
+  if ("cause" in error && error.cause !== undefined && !("cause" in sanitized)) {
+    sanitized.cause = cloneWithoutParams((error as { cause?: unknown }).cause, clones)
   }
 
   if ("code" in error && !("code" in sanitized)) {
