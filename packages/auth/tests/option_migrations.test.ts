@@ -173,7 +173,9 @@ async function fillTables(
                 ? `'\\x0${row}'`
                 : type === "TEXT"
                   ? `'${String(column)}${row}'`
-                  : String(row)
+                  : type === "BOOLEAN"
+                    ? String(row % 2 === 1)
+                    : String(row)
       })
 
       await database.run(

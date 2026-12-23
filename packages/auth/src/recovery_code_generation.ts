@@ -107,7 +107,7 @@ export async function getRecoveryCodeGenerationSession(
     id: recoveryCodeGenerationSessionId,
     authSessionId: record.sessionId!,
     secretHash: record.secretHash!,
-    identityVerified: Boolean(record.identityVerified),
+    identityVerified: record.identityVerified,
     createdAt: fromUnixSeconds(record.createdAt)
   }
 
@@ -196,10 +196,10 @@ export async function completeRecoveryCodeGeneration(
     id: recoveryCodeGenerationSessionId,
     action: "recovery_code_generation",
     userId,
-    identityVerified: 1
+    identityVerified: true
   }
 
-  const twoFactorEnabled: Check = { exists: "user", where: { id: userId, twoFactorEnabled: 1 } }
+  const twoFactorEnabled: Check = { exists: "user", where: { id: userId, twoFactorEnabled: true } }
 
   const when: Check[] = [
     { exists: "verification", where: verified },

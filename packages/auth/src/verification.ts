@@ -322,7 +322,7 @@ export async function setUserIdentityVerified(
     {
       update: "verification",
       where: { id, action: { in: userActions[verifyingAction] } },
-      set: { identityVerified: 1 },
+      set: { identityVerified: true },
       result: "count"
     },
     ...(server.identityVerification
@@ -461,11 +461,11 @@ export function createPasswordResetTwoFactorInsertStep(
     },
     values: {
       ...createRelatedVerificationValues(passwordResetSessionId, "password_reset_two_factor"),
-      identityVerified: 1,
+      identityVerified: true,
       createdAt: toUnixSeconds(new Date())
     },
     when,
-    onConflict: [{ set: { identityVerified: 1 } }]
+    onConflict: [{ set: { identityVerified: true } }]
   }
 }
 
@@ -475,6 +475,6 @@ export function createTwoFactorVerifiedCondition(
   return {
     targetId: passwordResetSessionId,
     action: "password_reset_two_factor",
-    identityVerified: 1
+    identityVerified: true
   }
 }

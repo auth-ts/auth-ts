@@ -247,7 +247,7 @@ export function createTwoFactorChangeDeletionSteps(
         userId,
         or: [
           { action: { in: ["two_factor_verification", "remembered_device"] } },
-          { action: { in: passwordResetActions }, identityVerified: 1 }
+          { action: { in: passwordResetActions }, identityVerified: true }
         ]
       },
       when
@@ -302,7 +302,7 @@ export async function completeIdentityVerificationWithTwoFactor(
     where: {
       targetId: identityVerificationSessionId,
       action: "identity_verification_user_password",
-      identityVerified: 1
+      identityVerified: true
     }
   }
 
@@ -312,13 +312,13 @@ export async function completeIdentityVerificationWithTwoFactor(
       update: "verification",
       where: verifyingWhere,
       when: [passwordVerified, ...proof.when],
-      set: { identityVerified: 1 },
+      set: { identityVerified: true },
       result: "count"
     },
     ...proof.createUseSteps([passwordVerified]),
     createVerificationDeletionStep(
       { id: identityVerificationSessionId, action: "identity_verification" },
-      [{ exists: "verification", where: { ...verifyingWhere, identityVerified: 1 } }]
+      [{ exists: "verification", where: { ...verifyingWhere, identityVerified: true } }]
     )
   ])
 

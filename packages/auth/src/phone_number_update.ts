@@ -130,7 +130,7 @@ export async function getPhoneNumberUpdateSession(
     id: phoneNumberUpdateSessionId,
     authSessionId: record.sessionId!,
     secretHash: record.secretHash!,
-    identityVerified: Boolean(record.identityVerified),
+    identityVerified: record.identityVerified,
     newPhoneNumber: record.identifier,
     newPhoneNumberVerificationCodeHash: record.phoneCode?.codeHash ?? null,
     newPhoneNumberVerificationCodeSalt: record.phoneCode?.codeSalt ?? null,
@@ -307,7 +307,7 @@ export async function completePhoneNumberUpdate(
     action: "phone_number_update",
     userId,
     identifier: newPhoneNumber,
-    identityVerified: 1
+    identityVerified: true
   }
 
   const verified: Check[] = [
@@ -389,7 +389,7 @@ export async function completePhoneNumberRemoval(
     action: "phone_number_update",
     userId,
     identifier: null,
-    identityVerified: 1
+    identityVerified: true
   }
 
   const when: Check[] = [

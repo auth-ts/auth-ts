@@ -582,7 +582,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
 
       const cancellation = runBefore(
         (step) =>
-          "update" in step && step.update === "verification" && step.set.identityVerified === 1,
+          "update" in step && step.update === "verification" && step.set.identityVerified === true,
         () => app.database.query("DELETE FROM verification")
       )
 
@@ -942,7 +942,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       await expectOk(browser.run("start_phone_number_update"))
 
       if (action.startsWith("set_") || action.startsWith("send_")) {
-        await app.database.query("UPDATE verification SET identity_verified = 1")
+        await app.database.query("UPDATE verification SET identity_verified = TRUE")
       }
 
       if (action.startsWith("send_")) {

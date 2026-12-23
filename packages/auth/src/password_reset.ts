@@ -44,7 +44,7 @@ export interface PasswordResetSession {
 
 // Only looked up for the action that saves the new password. Null if the user is gone.
 interface PasswordResetUser {
-  user?: { twoFactorEnabled?: number } | null
+  user?: { twoFactorEnabled?: boolean } | null
 }
 
 function compareSecretAgainstHash(
@@ -236,7 +236,7 @@ export async function getPasswordReset(
     phoneCodeHash: sentByEmail ? null : record.codeHash,
     phoneCodeSalt: sentByEmail ? null : record.codeSalt,
     startedWithUsername,
-    identityVerified: Boolean(record.identityVerified),
+    identityVerified: record.identityVerified,
     twoFactorVerified: server.twoFactor && record.twoFactor !== null,
     createdAt: fromUnixSeconds(record.createdAt),
     ...(withUser && { user: record.user })
@@ -353,7 +353,7 @@ export async function setPasswordResetSessionAsUserIdentityVerified(
   verificationMethod: "email_code" | "phone_code"
 ): Promise<{ twoFactorVerified: boolean }> {
   const where = { id: passwordResetSessionId, action: { in: passwordResetActions } }
-  const set = { identityVerified: 1 }
+  const set = { identityVerified: true }
 
   if (!server.twoFactor) {
     const count = await server.database.update("verification", { where, set })
@@ -372,9 +372,9 @@ export async function setPasswordResetSessionAsUserIdentityVerified(
     // nothing new. Anyone with another method has something better to show.
     createPasswordResetTwoFactorInsertStep(
       passwordResetSessionId,
-      { userId, identityVerified: 0 },
+      { userId, identityVerified: false },
       [
-        { exists: "user", where: { id: userId, twoFactorEnabled: 1 } },
+        { exists: "user", where: { id: userId, twoFactorEnabled: true } },
         { exists: "twoFactor", where: { userId, method: verificationMethod } },
         { missing: "twoFactor", where: { userId, method: { not: verificationMethod } } }
       ]
@@ -415,7 +415,7 @@ export async function completePasswordReset(
     id: passwordResetSessionId,
     action: { in: passwordResetActions },
     userId,
-    identityVerified: 1
+    identityVerified: true
   }
 
   const verified: Check[] = [
@@ -430,7 +430,7 @@ export async function completePasswordReset(
                   where: createTwoFactorVerifiedCondition(passwordResetSessionId)
                 }
               ],
-              [{ exists: "user", where: { id: userId, twoFactorEnabled: 0 } }]
+              [{ exists: "user", where: { id: userId, twoFactorEnabled: false } }]
             ]
           } as const
         ]

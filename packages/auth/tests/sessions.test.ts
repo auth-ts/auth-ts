@@ -303,7 +303,7 @@ test.each(finishingActions)(
     })
 
     const browser = await startEveryFlow(app, emailAddress)
-    await app.database.query("UPDATE verification SET identity_verified = 1")
+    await app.database.query("UPDATE verification SET identity_verified = TRUE")
 
     if (name.includes("two_factor")) {
       await setTwoFactorMethods(app, ["email_code"])

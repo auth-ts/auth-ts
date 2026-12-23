@@ -111,7 +111,7 @@ export async function getPasskeyDeletionSession(
     authSessionId: record.sessionId!,
     secretHash: record.secretHash!,
     passkeyId: record.targetId!,
-    identityVerified: Boolean(record.identityVerified),
+    identityVerified: record.identityVerified,
     createdAt: fromUnixSeconds(record.createdAt)
   }
 

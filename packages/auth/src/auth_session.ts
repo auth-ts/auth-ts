@@ -202,7 +202,7 @@ export async function createAuthSession(
               } as const
             ]),
         ...(server.passkeyOnlyTables
-          ? [{ count: "user", where: { id: userId, passkeyOnly: 1 } } as const]
+          ? [{ count: "user", where: { id: userId, passkeyOnly: true } } as const]
           : [])
       ])
 
