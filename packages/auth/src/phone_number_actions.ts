@@ -2052,7 +2052,7 @@ export async function verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeActio
   try {
     await completePhoneNumberUpdate(
       server,
-      phoneNumberUpdateSession.id,
+      phoneNumberUpdateSession,
       authSession.userId,
       phoneNumberUpdateSession.newPhoneNumberVerificationCodeHash
     )

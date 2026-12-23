@@ -178,7 +178,7 @@ His two apps don't have usernames, and his book has no rules for them. Without t
 - **`user` gets two columns:** `username`, which is lowercase and unique, and `display_username`, which is what the user typed.
 - **No sign-in codes by username.** Those pages show the email address or phone number, so anyone could look it up.
 - **Changing or removing it** needs an identity check, because you can sign in with it. The four actions are copies of his for an email address, without the code: `start_username_update`, `cancel_username_update`, `verify_username_update_user_password` and `set_username_update_new_username`. Changing only the capitals, or choosing a first one, needs no check.
-- **Saving a username** is limited to 5 times, then once a minute, like setting a password.
+- **Saving a username** is limited to 5 times, until there were none for 5 minutes, like setting a password.
 
 ## Managing sign-in methods
 
@@ -259,7 +259,7 @@ His older Lucia examples have two-step verification with authenticator apps: [on
 - **A password reset records the second step apart from the first.** His have a `two_factor_verified` column. Ours is a [related record](#one-table-for-temporary-records).
 - **Codes from an app** use SHA-1, 6 digits, 30 seconds and a 20-byte key.
 - **The keys are encrypted** with AES-GCM. His key has 128 bits and ours has 256.
-- **Guessing codes from an app is limited.** His allows 5 tries in 30 minutes. Ours allows 5, then one more every 30 minutes. A correct code resets both.
+- **Guessing codes from an app is limited.** His allows 5 tries in 30 minutes. Ours allows 2, until there were none for an hour. A correct code resets both.
 - **There is a recovery code.** His is a single code that turns two-step verification off and is then replaced. Ours are ten codes. Each works once, replaces only the second step, and leaves two-step verification on.
 - **Signing in works differently.** His creates the signed-in session after the password, with `two_factor_verified` set to 0, and every page has to check it. Ours creates it after both steps.
 
@@ -279,7 +279,7 @@ His older Lucia examples have two-step verification with authenticator apps: [on
 - **The recovery codes are the ones for passkey-only accounts.** The first set comes with setting it up, if there are none left.
 - **A code from an app works once,** as [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238.html) says, and for up to 30 seconds after the app stops showing it.
 - **`encryptionKey` can be a list,** so you can change it.
-- **Texted codes have the same limit as codes from an app:** 5 tries, then one every 30 minutes. At one a minute, someone with the password could guess 6 digits if they kept trying for a year. Email codes are longer and keep one a minute.
+- **Texted codes have the same limit as codes from an app:** 2 tries, until there were none for an hour. At one a minute, someone with the password could guess 6 digits if they kept trying for a year. Email codes are longer and have the usual 5.
 - **`enabled: false`** stops new setups and nothing else. If a method is left out, people use their other ones, or a recovery code if they have no other. If `twoFactor` is missing while someone still uses it, every action is refused and the reason is logged. `generate` doesn't drop the columns and tables unless you pass `--allow-removal`.
 
 | Added                     | What it's for                                            | Where it comes from                                   |
@@ -413,8 +413,9 @@ Ours:
 
 ## Database
 
-- **You choose the database.** His apps use SQLite. Ours takes Drizzle on SQLite or Postgres, or your own functions through `createAuthDatabase`.
-- **Fixed lists of statements** replace his open transactions, because some databases, such as Cloudflare D1, don't have open ones. If Postgres refuses a list because of another one at the same time, or stops it because the two wait for each other, it's tried up to 5 times.
+- **You choose the database.** His apps use SQLite. Ours takes Drizzle on SQLite or Postgres, your own functions through `createAuthDatabase`, or your own `DatabaseAdapter` for a database without SQL.
+- **The functions have no SQL.** His write their queries in each function. Ours describe what to find or change, and one adapter turns that into SQL.
+- **Fixed lists of steps** replace his open transactions, because some databases, such as Cloudflare D1, don't have open ones. If Postgres refuses a list because of another one at the same time, or stops it because the two wait for each other, it's tried up to 5 times.
 - **Deleting an account or signing out also deletes everything tied to it directly.** His apps turn on foreign keys for each connection and rely on those. Your database might not have them on.
 - **You create the tables.** `npx @auth-ts/auth generate` writes them for the methods you use. His apps create them on startup, and delete everything when the tables change.
 - **Columns keep his names where we have the same one.** The exceptions are below. The ones we added are in his style. `plural` and `camelCase` change them all.
@@ -466,13 +467,25 @@ His `_database` table is left out. It only tracked when to delete and recreate t
 
 ## Rate limits
 
-The limits use his numbers, except for the emails below, but he counts attempts in memory. We count them in the database by default, because each running copy of a serverless app would keep its own count. `rateLimit` can also be `"memory"`, your own function or `false`. The limit per IP address is counted in memory, unless `rateLimit` is `false`. It covers the auth endpoint, where his covers every page too.
+His limits give back one attempt at a time: 5, then 1 every minute or every 30 minutes. Ours count attempts and start again once there were none for a while, so the database can check and save one in a single statement. An attempt that is refused changes nothing.
 
-Sign-in and password reset codes have their own limit: 5 emails, then 1 a minute per user. Both kinds of code share it. His apps allow 5, then 1 every 30 minutes, so a stranger could use up the limit and keep you from signing in for a long time. For that reason, his book says not to limit how many codes or attempts an account can have at once. It says nothing about limiting emails, and without a limit anyone could flood your inbox. Codes to confirm it's you have a separate limit with the same numbers. Sign-up and new email address codes keep his 5, then 1 every 30 minutes.
+| Limit                                                  | His                        | Ours | Ours starts again after |
+| ------------------------------------------------------ | -------------------------- | ---- | ----------------------- |
+| Most of them, such as passwords and email codes        | 5, then 1 a minute         | 5    | 5 minutes               |
+| Emails and texts to someone without an account         | 5, then 1 every 30 minutes | 2    | 60 minutes              |
+| Codes from an app and texted codes for the second step | 5 in 30 minutes            | 2    | 60 minutes              |
+| Texts to one number                                    |                            | 1    | 30 seconds              |
+| Texts from one IP address                              |                            | 3    | 30 minutes              |
 
-Texts have the same limits as emails, counted separately. They cost money, so there are two more: one text every 30 seconds to a number, and 10 for each IP address, then 1 every 10 minutes. Codes to confirm it's you have their own 30 seconds, so a stranger can't hold them up.
+Someone who keeps trying without a break gets fewer attempts than with his. Someone who stops gets all of them back at once.
 
-Recovering an account with a recovery code is limited to 5 attempts for each IP address, then 1 a minute. The limits of the second step are in [Two-step verification](#two-step-verification).
+He counts attempts in memory. We count them in the database by default, because each running copy of a serverless app would keep its own count. `rateLimit` can also be `"memory"`, your own function or `false`. The limit of requests per IP address is his: 100, then 1 more every second. It's counted in memory, unless `rateLimit` is `false`. It covers the auth endpoint, where his covers every page too.
+
+Sign-in and password reset codes have their own limit for each user, and both kinds of code share it. His apps allow 5, then 1 every 30 minutes, so a stranger could use up the limit and keep you from signing in for a long time. For that reason, his book says not to limit how many codes or attempts an account can have at once. It says nothing about limiting emails, and without a limit anyone could flood your inbox. Codes to confirm it's you have a separate limit with the same numbers.
+
+Texts have the same limits as emails, counted separately. They cost money, so there are two more, in the table above. Codes to confirm it's you have their own 30 seconds, so a stranger can't hold them up.
+
+Recovering an account with a recovery code is limited to 5 attempts for each IP address. The limits of the second step are in [Two-step verification](#two-step-verification).
 
 All IP address limits count an IPv6 network (`/64`) as one address, because anyone on it can switch between its addresses. His apps count each address by itself.
 

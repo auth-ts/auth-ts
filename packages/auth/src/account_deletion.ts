@@ -1,9 +1,10 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
+import type { Check } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
   createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStatement,
+  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionAccountDeletion
 } from "./identity_verification"
@@ -13,7 +14,7 @@ import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken 
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   setUserIdentityVerified,
-  createUserVerificationInsertStatement,
+  createUserVerificationInsertStep,
   deleteUserVerification,
   insertUserVerification
 } from "./verification"
@@ -64,7 +65,7 @@ export async function createAccountDeletionSession(
     )
 
   await insertUserVerification(server, authSessionId, [
-    createUserVerificationInsertStatement({
+    createUserVerificationInsertStep({
       id: accountDeletionSession.id,
       action: "account_deletion",
       authSessionId,
@@ -72,7 +73,7 @@ export async function createAccountDeletionSession(
       createdAt: now
     }),
     ...(server.identityVerification
-      ? [createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)]
+      ? [createIdentityVerificationSessionInsertStep(server, identityVerificationSession)]
       : [])
   ])
 
@@ -88,21 +89,25 @@ export async function getAccountDeletionSession(
   server: Server,
   accountDeletionSessionId: string
 ): Promise<AccountDeletionSession> {
-  const row = await server.database.queryOne(
-    "SELECT session_id, secret_hash, identity_verified, created_at FROM verification WHERE id = ? AND action = 'account_deletion' AND expires_at > ?",
-    [accountDeletionSessionId, toUnixSeconds(new Date())]
-  )
+  const record = await server.database.findOne("verification", {
+    where: {
+      id: accountDeletionSessionId,
+      action: "account_deletion",
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    select: ["sessionId", "secretHash", "identityVerified", "createdAt"]
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
   const accountDeletionSession: AccountDeletionSession = {
     id: accountDeletionSessionId,
-    authSessionId: row.string(0),
-    secretHash: row.bytes(1),
-    identityVerified: Boolean(row.number(2)),
-    createdAt: fromUnixSeconds(row.number(3))
+    authSessionId: record.sessionId!,
+    secretHash: record.secretHash!,
+    identityVerified: Boolean(record.identityVerified),
+    createdAt: fromUnixSeconds(record.createdAt)
   }
 
   return accountDeletionSession
@@ -180,36 +185,38 @@ export async function setAccountDeletionSessionAsUserIdentityVerified(
 
 export async function completeAccountDeletion(
   server: Server,
-  accountDeletionSessionId: string
+  accountDeletionSessionId: string,
+  userId: string
 ): Promise<void> {
   const { passkey, oauth } = server.authMethods
 
-  const userIdQuery =
-    "SELECT user_id FROM verification WHERE id = ? AND action = 'account_deletion' AND identity_verified = 1"
-
-  // Some databases don't enforce foreign keys, so the user's rows are deleted here too.
-  // The query reads this verification, so that table is last.
-  const userTables = [
-    ...(server.twoFactor ? ["two_factor"] : []),
-    ...(passkey ? ["passkey"] : []),
-    ...(server.recoveryCodeTables ? ["recovery_code"] : []),
-    ...(oauth ? ["oauth_account"] : []),
-    "session",
-    "verification"
+  const when: Check[] = [
+    {
+      exists: "verification",
+      where: {
+        id: accountDeletionSessionId,
+        action: "account_deletion",
+        userId,
+        identityVerified: 1
+      }
+    }
   ]
 
-  const [userRows] = await server.database.transaction([
-    {
-      statement: `DELETE FROM user WHERE id IN (${userIdQuery}) RETURNING id`,
-      params: [accountDeletionSessionId]
-    },
-    ...userTables.map((table) => ({
-      statement: `DELETE FROM ${table} WHERE user_id IN (${userIdQuery})`,
-      params: [accountDeletionSessionId]
-    }))
+  // Some databases don't enforce foreign keys, so the user's records are deleted here too. The
+  // checks read this verification, so that table is last.
+  const [count] = await server.database.transaction([
+    { delete: "user", where: { id: userId }, when },
+    ...(server.twoFactor ? [{ delete: "twoFactor", where: { userId }, when } as const] : []),
+    ...(passkey ? [{ delete: "passkey", where: { userId }, when } as const] : []),
+    ...(server.recoveryCodeTables
+      ? [{ delete: "recoveryCode", where: { userId }, when } as const]
+      : []),
+    ...(oauth ? [{ delete: "oauthAccount", where: { userId }, when } as const] : []),
+    { delete: "session", where: { userId }, when },
+    { delete: "verification", where: { userId }, when }
   ])
 
-  if (userRows === undefined || userRows.count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 }

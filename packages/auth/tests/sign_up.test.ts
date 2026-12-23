@@ -262,7 +262,7 @@ test("a verification code can't be used again", async () => {
 })
 
 test("checks the email address and the passkey again when the account is made", async () => {
-  const app = await createTestApp()
+  const app = await createTestApp({ rateLimit: false })
   const emailAddress = "user@example.com"
   const passkey = createPasskey()
   const otherBrowser = app.openBrowser()

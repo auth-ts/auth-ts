@@ -1,7 +1,8 @@
 import type { TwoFactorVerifyingAction } from "./action_definitions"
 import { sessionTokenCookieNames } from "./action_definitions"
-import { type AuthSession, generateAuthSession } from "./auth_session"
+import { type AuthSession, createAuthSessionInsertInput, generateAuthSession } from "./auth_session"
 import { constantTimeCompare } from "./crypto"
+import { type Check, parent, type WriteStep } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import { generateEmailCode, hashEmailCode } from "./email_code"
@@ -10,21 +11,16 @@ import { generateItemId } from "./random"
 import { createRememberedDevice } from "./remembered_device"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
-import {
-  createSigninMethodLockStatement,
-  createVerificationUserNotPasskeyOnlyCondition
-} from "./signin_method"
+import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { getUserAvailableTwoFactorMethods, type TwoFactorProof } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
 import {
-  createActionCondition,
-  createCodeInsertStatement,
-  createContactCondition,
-  createCodeQuery,
-  createPasswordResetTwoFactorInsertStatement,
+  createCodeIncludes,
+  createCodeInsertStep,
+  createPasswordResetTwoFactorInsertStep,
   createTwoFactorVerifiedCondition,
-  createVerificationDeletionStatement,
+  createVerificationDeletionStep,
   createVerificationExpiration,
   getPasswordResetMethod,
   insertRelatedVerification,
@@ -68,40 +64,53 @@ export async function createTwoFactorVerificationSession(
 
   const now = new Date()
 
-  const values = [
-    twoFactorVerificationSessionId,
-    hashSessionSecret(twoFactorVerificationSessionSecret),
+  const values = {
+    id: twoFactorVerificationSessionId,
+    action: "two_factor_verification",
+    userId,
+    secretHash: hashSessionSecret(twoFactorVerificationSessionSecret),
+    createdAt: toUnixSeconds(now)
+  }
+
+  const insertStep: WriteStep =
     passwordResetSessionId === null
-      ? twoFactorVerificationSessionVerifyingActionSignin
-      : twoFactorVerificationSessionVerifyingActionPasswordReset,
-    toUnixSeconds(now)
-  ]
+      ? {
+          insert: "verification",
+          from: { table: "user", where: { id: userId } },
+          values: {
+            ...values,
+            identifier: twoFactorVerificationSessionVerifyingActionSignin,
+            expiresAt: toUnixSeconds(createVerificationExpiration(now))
+          }
+        }
+      : // The second step of a password reset ends with it.
+        {
+          insert: "verification",
+          from: {
+            table: "verification",
+            where: { id: passwordResetSessionId, action: { in: passwordResetActions }, userId }
+          },
+          values: {
+            ...values,
+            targetId: passwordResetSessionId,
+            identifier: twoFactorVerificationSessionVerifyingActionPasswordReset,
+            expiresAt: parent("expiresAt")
+          },
+          when: [
+            {
+              missing: "verification",
+              where: createTwoFactorVerifiedCondition(passwordResetSessionId)
+            }
+          ]
+        }
 
-  const columns = "id, action, secret_hash, identifier, created_at, expires_at, user_id, target_id"
-
-  // The second step of a password reset ends with it.
-
-  const results = await server.database.transaction([
+  const [, count] = await server.database.transaction([
     // A change that ends pending second steps has to see this one.
-    createSigninMethodLockStatement(userId),
-    {
-      statement:
-        passwordResetSessionId === null
-          ? `INSERT INTO verification (${columns})
-SELECT ?, 'two_factor_verification', ?, ?, ?, ?, user.id, NULL FROM user WHERE user.id = ?
-RETURNING id`
-          : `INSERT INTO verification (${columns})
-SELECT ?, 'two_factor_verification', ?, ?, ?, verification.expires_at, verification.user_id, verification.id FROM verification
-WHERE verification.user_id = ? AND verification.id = ? AND ${createActionCondition(passwordResetActions)} AND NOT ${createTwoFactorVerifiedCondition()}
-RETURNING id`,
-      params:
-        passwordResetSessionId === null
-          ? [...values, toUnixSeconds(createVerificationExpiration(now)), userId]
-          : [...values, userId, passwordResetSessionId]
-    }
+    createSigninMethodLockStep(userId),
+    insertStep
   ])
 
-  if (results[1] === undefined || results[1].count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 
@@ -112,30 +121,39 @@ export async function getTwoFactorVerificationSession(
   server: Server,
   twoFactorVerificationSessionId: string
 ): Promise<TwoFactorVerificationSession> {
-  const codes = createCodeQuery(
-    "two_factor_verification",
-    server.twoFactorEmailCode,
-    server.twoFactorPhoneCode
-  )
+  const record = await server.database.findOne("verification", {
+    where: {
+      id: twoFactorVerificationSessionId,
+      action: "two_factor_verification",
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    when: [{ exists: "user", where: { id: parent("userId"), twoFactorEnabled: 1 } }],
+    select: ["userId", "secretHash", "identifier", "targetId", "createdAt"],
+    include: {
+      ...createCodeIncludes(
+        "two_factor_verification",
+        server.twoFactorEmailCode,
+        server.twoFactorPhoneCode
+      ),
+      passwordReset: {
+        table: "verification",
+        where: { id: parent("targetId") },
+        select: ["action"]
+      }
+    }
+  })
 
-  const row = await server.database.queryOne(
-    `SELECT verification.user_id, verification.secret_hash, verification.identifier, verification.target_id, verification.created_at, password_reset.action AS password_reset_action, ${codes.columns} FROM verification
-INNER JOIN user ON verification.user_id = user.id AND user.two_factor_enabled = 1
-LEFT JOIN verification AS password_reset ON password_reset.id = verification.target_id
-${codes.joins}
-WHERE verification.id = ? AND verification.action = 'two_factor_verification' AND verification.expires_at > ?`,
-    [twoFactorVerificationSessionId, toUnixSeconds(new Date())]
-  )
-
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
-  const userId = row.string(0)
-  const passwordResetAction = row.stringNullable(5) as PasswordResetAction | null
+  const { passwordReset, emailCode = null, phoneCode = null } = record
+  const userId = record.userId!
 
   const passwordResetMethod =
-    passwordResetAction === null ? null : getPasswordResetMethod(passwordResetAction)
+    passwordReset === null
+      ? null
+      : getPasswordResetMethod(passwordReset.action as PasswordResetAction)
 
   const twoFactorMethods = (await getUserAvailableTwoFactorMethods(server, userId)).filter(
     (method) => method !== passwordResetMethod
@@ -144,17 +162,17 @@ WHERE verification.id = ? AND verification.action = 'two_factor_verification' AN
   const twoFactorVerificationSession: TwoFactorVerificationSession = {
     id: twoFactorVerificationSessionId,
     userId,
-    secretHash: row.bytes(1),
-    verifyingAction: row.string(2) as TwoFactorVerifyingAction,
-    passwordResetSessionId: row.stringNullable(3),
+    secretHash: record.secretHash!,
+    verifyingAction: record.identifier as TwoFactorVerifyingAction,
+    passwordResetSessionId: record.targetId,
     twoFactorMethods,
     recoveryCodeRequired: twoFactorMethods.length < 1,
-    emailCodeHash: row.bytesNullable(6),
-    emailCodeSalt: row.bytesNullable(7),
-    phoneCodeHash: row.bytesNullable(8),
-    phoneCodeSalt: row.bytesNullable(9),
-    phoneCodeCreatedAt: row.get(10) === null ? null : fromUnixSeconds(row.number(10)),
-    createdAt: fromUnixSeconds(row.number(4))
+    emailCodeHash: emailCode?.codeHash ?? null,
+    emailCodeSalt: emailCode?.codeSalt ?? null,
+    phoneCodeHash: phoneCode?.codeHash ?? null,
+    phoneCodeSalt: phoneCode?.codeSalt ?? null,
+    phoneCodeCreatedAt: phoneCode === null ? null : fromUnixSeconds(phoneCode.createdAt),
+    createdAt: fromUnixSeconds(record.createdAt)
   }
 
   return twoFactorVerificationSession
@@ -245,14 +263,13 @@ export async function issueTwoFactorVerificationSessionEmailCode(
   await insertRelatedVerification(
     server,
     twoFactorVerificationSessionId,
-    createCodeInsertStatement(
+    createCodeInsertStep(
       twoFactorVerificationSessionId,
       "two_factor_verification",
       "email_code",
       emailCodeHash,
       emailCodeSalt,
-      createContactCondition("email_address"),
-      [userEmailAddress]
+      { emailAddress: userEmailAddress }
     )
   )
 
@@ -271,22 +288,18 @@ export async function issueTwoFactorVerificationSessionPhoneCode(
   await insertRelatedVerification(
     server,
     twoFactorVerificationSessionId,
-    createCodeInsertStatement(
+    createCodeInsertStep(
       twoFactorVerificationSessionId,
       "two_factor_verification",
       "phone_code",
       phoneCodeHash,
       phoneCodeSalt,
-      createContactCondition("phone_number"),
-      [userPhoneNumber]
+      { phoneNumber: userPhoneNumber }
     )
   )
 
   return phoneCode
 }
-
-const sessionCondition =
-  "EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'two_factor_verification')"
 
 export async function completeTwoFactorVerificationForSignin(
   server: Server,
@@ -303,41 +316,28 @@ export async function completeTwoFactorVerificationForSignin(
   const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
   const rememberedDevice = rememberDevice ? createRememberedDevice(server, authSession) : null
 
-  const results = await server.database.transaction([
-    createSigninMethodLockStatement(userId),
+  const session = {
+    id: twoFactorVerificationSessionId,
+    action: "two_factor_verification",
+    userId,
+    identifier: twoFactorVerificationSessionVerifyingActionSignin
+  }
+
+  const sessionExists: Check = { exists: "verification", where: session }
+
+  const [, count] = await server.database.transaction([
+    createSigninMethodLockStep(userId),
     {
-      statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})
-SELECT ?, user_id, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} FROM verification
-WHERE id = ?
-AND action = 'two_factor_verification'
-AND user_id = ?
-AND identifier = 'signin'
-${createVerificationUserNotPasskeyOnlyCondition(server)}
-AND ${proof.condition}
-RETURNING id`,
-      params: [
-        authSession.id,
-        authSession.secretHash,
-        toUnixSeconds(authSession.createdAt),
-        toUnixSeconds(authSession.updatedAt),
-        toUnixSeconds(authSession.expiresAt),
-        authSession.ipAddress,
-        authSession.userAgent,
-        ...(server.clientIPCountryHeader ? [authSession.ipCountry] : []),
-        twoFactorVerificationSessionId,
-        userId,
-        ...proof.params
-      ]
+      insert: "session",
+      ...createAuthSessionInsertInput(server, authSession, [sessionExists, ...proof.when]),
+      from: { table: "user", where: { id: userId, ...createNotPasskeyOnlyCondition(server) } }
     },
-    ...proof.createUseStatements(sessionCondition, [twoFactorVerificationSessionId]),
-    ...(rememberedDevice?.statements ?? []),
-    createVerificationDeletionStatement(
-      "verification.id = ? AND verification.action = 'two_factor_verification' AND EXISTS (SELECT 1 FROM session WHERE id = ?)",
-      [twoFactorVerificationSessionId, authSession.id]
-    )
+    ...proof.createUseSteps([sessionExists]),
+    ...(rememberedDevice?.steps ?? []),
+    createVerificationDeletionStep(session, [{ exists: "session", where: { id: authSession.id } }])
   ])
 
-  if (results[1] === undefined || results[1].count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 
@@ -355,22 +355,32 @@ export async function completeTwoFactorVerificationForPasswordReset(
   userId: string,
   proof: TwoFactorProof
 ): Promise<void> {
-  const results = await server.database.transaction([
-    createSigninMethodLockStatement(userId),
-    createPasswordResetTwoFactorInsertStatement(
+  const sessionExists: Check = {
+    exists: "verification",
+    where: { id: twoFactorVerificationSessionId, action: "two_factor_verification" }
+  }
+
+  const [, count] = await server.database.transaction([
+    createSigninMethodLockStep(userId),
+    createPasswordResetTwoFactorInsertStep(
       passwordResetSessionId,
-      `verification.user_id = ? AND verification.identity_verified = 1 AND ${sessionCondition} AND ${proof.condition}`,
-      [userId, twoFactorVerificationSessionId, ...proof.params]
+      { userId, identityVerified: 1 },
+      [sessionExists, ...proof.when]
     ),
-    ...proof.createUseStatements(sessionCondition, [twoFactorVerificationSessionId]),
+    ...proof.createUseSteps([sessionExists]),
     // Entering the code of the reset twice starts two. Cancelling the other one would end the reset.
-    createVerificationDeletionStatement(
-      "verification.target_id = ? AND verification.action = 'two_factor_verification' AND EXISTS (SELECT 1 FROM verification AS second_step WHERE second_step.target_id = ? AND second_step.action = 'password_reset_two_factor')",
-      [passwordResetSessionId, passwordResetSessionId]
+    createVerificationDeletionStep(
+      { targetId: passwordResetSessionId, action: "two_factor_verification" },
+      [
+        {
+          exists: "verification",
+          where: { targetId: passwordResetSessionId, action: "password_reset_two_factor" }
+        }
+      ]
     )
   ])
 
-  if (results[1] === undefined || results[1].count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 }
@@ -380,16 +390,24 @@ export async function deleteTwoFactorVerificationSession(
   server: Server,
   { id, userId, passwordResetSessionId }: TwoFactorVerificationSession
 ): Promise<void> {
-  const results = await server.database.transaction([
-    createSigninMethodLockStatement(userId),
-    createVerificationDeletionStatement(
-      `(verification.id = ? AND verification.action = 'two_factor_verification') OR (verification.id = ? AND ${createActionCondition(passwordResetActions)} AND ${sessionCondition})`,
-      [id, passwordResetSessionId ?? "", id],
-      "RETURNING id"
+  const session = { id, action: "two_factor_verification" }
+
+  const [, count] = await server.database.transaction([
+    createSigninMethodLockStep(userId),
+    createVerificationDeletionStep(
+      {
+        or: [
+          session,
+          ...(passwordResetSessionId === null
+            ? []
+            : [{ id: passwordResetSessionId, action: { in: passwordResetActions } }])
+        ]
+      },
+      [{ exists: "verification", where: session }]
     )
   ])
 
-  if (!Array.from(results[1] ?? []).some((row) => row.string(0) === id)) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 }

@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest"
-import { AuthDatabase } from "../src/database"
+import { AuthDatabase, type AuthDatabaseDriver } from "../src/database"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -190,22 +190,29 @@ test("leaves out what another request is using on Postgres", async () => {
   const browser = app.openBrowser()
   const userId = await signUp(app, browser)
   const now = Math.floor(Date.now() / 1000)
-  const transaction = AuthDatabase.prototype.transaction
+
+  const authTransaction = AuthDatabase.prototype.transaction
 
   const clean = async (locked: string[]) => {
+    const ids = ["none", ...locked].map((id) => `'${id}'`).join(", ")
+
     vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
       this: AuthDatabase,
-      statements
+      steps
     ) {
-      const ids = ["none", ...locked].map((id) => `'${id}'`).join(", ")
+      const { driver } = this as unknown as { driver: AuthDatabaseDriver }
+      const { transaction } = driver
 
-      return await transaction.call(
-        this,
-        statements.map(({ statement, params }) => ({
-          statement: statement.replaceAll("FOR UPDATE SKIP LOCKED", `AND id NOT IN (${ids})`),
-          params
-        }))
+      vi.spyOn(driver, "transaction").mockImplementationOnce((statements) =>
+        transaction(
+          statements.map(({ statement, params }) => ({
+            statement: statement.replaceAll("FOR UPDATE SKIP LOCKED", `AND id NOT IN (${ids})`),
+            params
+          }))
+        )
       )
+
+      return await authTransaction.call(this, steps)
     })
 
     await app.auth.cleanDatabase()

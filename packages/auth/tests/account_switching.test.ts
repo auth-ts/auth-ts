@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from "vitest"
+import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest"
 import type { ActionName } from "../src/client"
 import {
   type AuthDatabase,
@@ -6,7 +6,7 @@ import {
   InvalidAuthSessionTokenError,
   type TwoFactorMethod
 } from "../src/index"
-import { createSigninMethodLockStatement } from "../src/signin_method"
+import { createSigninMethodLockStep } from "../src/signin_method"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -43,6 +43,7 @@ import {
   createSQLiteDatabaseWithoutForeignKeys
 } from "./helpers/databases"
 import { createPasskey, type TestPasskey } from "./helpers/passkey"
+import { recordSteps } from "./helpers/steps"
 import { getTOTP, verifyTwoFactorRegistration } from "./helpers/two_factor"
 
 const session = { accountSwitching: true }
@@ -682,12 +683,12 @@ describe("adding an account", () => {
     const database = app.database.database as AuthDatabase
     const transaction = database.transaction.bind(database)
 
-    database.transaction = async (statements) => {
-      if (statements.some(({ statement }) => statement.startsWith("DELETE"))) {
+    database.transaction = async (steps) => {
+      if (steps.some((step) => "delete" in step)) {
         throw new Error("the database is down")
       }
 
-      return await transaction(statements)
+      return await transaction(steps)
     }
 
     await expectOk(browser.run("switch_account", { authSessionId: firstId }))
@@ -748,42 +749,44 @@ describe("queries", () => {
       await signUp(app, browser, { emailAddress: `${name}@example.com` })
     }
 
-    const database = app.database.database as AuthDatabase
-    const query = vi.spyOn(database, "query")
-    const queryOne = vi.spyOn(database, "queryOne")
-    const transaction = vi.spyOn(database, "transaction")
+    const recorded = recordSteps()
+    onTestFinished(recorded.restore)
 
     const count = () => ({
-      reads: [...query.mock.calls, ...queryOne.mock.calls].filter(([statement]) =>
-        /^SELECT[^]+FROM session/.test(statement)
-      ).length,
-      transactions: transaction.mock.calls.map(([statements]) => statements.length)
+      reads: recorded
+        .getSingleSteps()
+        .filter(
+          (step) =>
+            ("findOne" in step && step.findOne === "session") ||
+            ("findMany" in step && step.findMany === "session")
+        ).length,
+      transactions: recorded.getTransactions().map((steps) => steps.length)
     })
 
-    return { app, browser, count }
+    return { app, browser, recorded, count }
   }
 
   test("switching reads the sessions twice", async () => {
-    const { app, browser, count } = await setupAccounts()
+    const { app, browser, recorded, count } = await setupAccounts()
     const [, { id }] = (await app.auth.getDeviceAuthSessions(browser.openPage())) as [any, any]
-    vi.clearAllMocks()
+    recorded.clear()
     await expectOk(browser.run("switch_account", { authSessionId: id }))
     expect(count()).toEqual({ reads: 2, transactions: [2] })
   })
 
   test("signing out of all accounts takes one transaction", async () => {
-    const { app, browser, count } = await setupAccounts()
+    const { app, browser, recorded, count } = await setupAccounts()
     const users = await app.database.query("SELECT id FROM user")
-    const transaction = vi.mocked((app.database.database as AuthDatabase).transaction)
+    recorded.clear()
     await expectOk(browser.run("sign_out_all_accounts"))
     expect(count()).toEqual({ reads: 1, transactions: [7] })
 
     // Always in this order, or two browsers with the same accounts could wait for each other.
-    expect(transaction.mock.calls[0]![0].slice(0, 5)).toEqual(
+    expect(recorded.getTransactions()[0]!.slice(0, 5)).toEqual(
       users
         .map(({ id }) => String(id))
         .sort()
-        .map(createSigninMethodLockStatement)
+        .map(createSigninMethodLockStep)
     )
 
     expect(await app.database.count("session")).toBe(0)

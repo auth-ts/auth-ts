@@ -401,9 +401,6 @@ importers:
       '@phi-ag/argon2':
         specifier: 0.6.5
         version: 0.6.5
-      '@pilcrowjs/db-query':
-        specifier: 0.0.2
-        version: 0.0.2
       jiti:
         specifier: 2.7.0
         version: 2.7.0
@@ -1452,9 +1449,6 @@ packages:
 
   '@pierre/highlights@0.7.0':
     resolution: {integrity: sha512-ALiK8nPxIRwgJbQonY4xNxIpakVidT9WYsYZ55JQVlI9jGGdpWB/tvllzseU1TMQTxfmJhOT2UISFz2agL2fEw==}
-
-  '@pilcrowjs/db-query@0.0.2':
-    resolution: {integrity: sha512-d1iARoIxeUL2cTGhJe4JPhp/n1sXtgnM1mL7elrfsKjdwwjWTDyPDtVcGQy6W7RvrtZ40Wh0pdeYdBnboQjewg==}
 
   '@pnpm/deps.graph-sequencer@1100.0.1':
     resolution: {integrity: sha512-pOr5+q1fLYKwFN3LAJuGZEnfXDcQ73zqgDHMtGy+K+uIoUqyY+6MeDCWFwfu+4EFuq76I5EPFofoNAI+Bmmq4A==}
@@ -4816,8 +4810,6 @@ snapshots:
   '@phi-ag/argon2@0.6.5': {}
 
   '@pierre/highlights@0.7.0': {}
-
-  '@pilcrowjs/db-query@0.0.2': {}
 
   '@pnpm/deps.graph-sequencer@1100.0.1': {}
 

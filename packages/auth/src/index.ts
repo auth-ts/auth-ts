@@ -177,10 +177,12 @@ export type {
 export type { CookieOptions, SetCookie } from "./cookies"
 export {
   type AuthDatabase,
+  type AuthDatabaseDriver,
   type AuthDatabaseOptions,
-  createAuthDatabase,
-  type DatabaseStatement
+  createAuthDatabase
 } from "./database"
+export * from "./database_adapter"
+export type { DatabaseStatement } from "./database_statements"
 export type { DrizzleDatabaseOptions } from "./drizzle"
 export type {
   EmailAddressOptions,

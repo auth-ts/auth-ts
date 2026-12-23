@@ -9,7 +9,13 @@ import { drizzle as drizzleStableSQLiteProxy } from "drizzle-orm-stable/sqlite-p
 import { inject } from "vitest"
 import type { VerifyingAction } from "../../src/action_definitions"
 import { type AuthOptions, createAuthDatabase } from "../../src/index"
-import { type Dialect, toDialectStatement } from "../../src/database_names"
+import {
+  type DatabaseAdapter,
+  parent,
+  relatedVerificationActions,
+  type TableName
+} from "../../src/database_adapter"
+import { type Dialect, toCamelCase, toDialectStatement } from "../../src/database_names"
 import { generateSQL, type SchemaOptions } from "../../src/schema"
 
 export type SchemaConfig = Omit<SchemaOptions, "dialect">
@@ -146,6 +152,39 @@ function createTestDatabase(
   }
 }
 
+// Reads what the tests check through the adapter.
+export function createDocumentTestDatabase(
+  database: DatabaseAdapter,
+  close: () => Promise<void>
+): TestDatabase {
+  return {
+    database,
+    async query() {
+      throw new Error("not an SQL database")
+    },
+    count: async (table) => await database.count(toCamelCase(table) as TableName, { where: {} }),
+    countOperations: async (...names) =>
+      await database.count("verification", {
+        where: { action: { in: names.flatMap((name) => operations[name]) } }
+      }),
+    async countOrphans() {
+      const verifications = await database.findMany("verification", {
+        where: { action: { in: relatedVerificationActions } },
+        include: {
+          owner: { table: "verification", where: { id: parent("targetId") }, select: ["id"] }
+        },
+        select: ["action", "targetId"]
+      })
+
+      // Signing in with a password needs no other verification.
+      return verifications.filter(({ owner, targetId }) => owner === null && targetId !== null)
+        .length
+    },
+    tables: async () => ["session", "verification"],
+    close
+  }
+}
+
 interface SQLite {
   client: DatabaseSync
   all: (statement: string, params: unknown[]) => unknown[][]
@@ -208,7 +247,6 @@ export function createSQLiteDatabase(
       createAuthDatabase({
         ...getNames(config),
         query: async (statement, params) => all(statement, params),
-        execute: async (statement, params) => all(statement, params),
         transaction: async (statements) =>
           transaction(() => statements.map(({ statement, params }) => all(statement, params)))
       }),

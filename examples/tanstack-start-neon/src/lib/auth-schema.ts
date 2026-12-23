@@ -160,6 +160,6 @@ export const recoveryCode = pgTable(
 
 export const rateLimit = pgTable("rate_limit", {
   key: text("key").notNull().primaryKey(),
-  tokenCount: integer("token_count").notNull(),
-  lastRefilledAt: bigint("last_refilled_at", { mode: "number" }).notNull()
+  count: integer("count").notNull(),
+  lastRequest: bigint("last_request", { mode: "number" }).notNull()
 })

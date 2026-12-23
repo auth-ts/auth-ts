@@ -1,7 +1,8 @@
 import { encodeBase64 } from "@oslojs/encoding"
 import type { ActionOption, AuthMethod } from "./action_definitions"
 import { resolveSessionOptions, type SessionOptions } from "./auth_session"
-import { type AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
+import { cleanDatabase, cleanRateLimits } from "./database"
+import type { DatabaseAdapter } from "./database_adapter"
 import type { DeviceAuthSession } from "./device_auth_session"
 import { createDrizzleAuthDatabase, type DrizzleDatabaseOptions } from "./drizzle"
 import type {
@@ -39,6 +40,7 @@ import { generateLongItemId } from "./random"
 import {
   DatabaseLimit,
   Limit,
+  MemoryLimit,
   type RateLimitConfig,
   type RateLimiter,
   unlimited
@@ -49,7 +51,7 @@ import type { AllowSignup } from "./signup"
 import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
 interface BaseAuthOptions extends LifecycleOptions {
-  database: DrizzleDatabaseOptions | AuthDatabase
+  database: DrizzleDatabaseOptions | DatabaseAdapter
   trustedOrigins?: string[]
   cookieDomain?: string
   setCookie?: SetCookie
@@ -144,7 +146,7 @@ export type AuthOptions = BaseAuthOptions &
   )
 
 export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOptions {
-  database: AuthDatabase
+  database: DatabaseAdapter
   authMethods: Record<AuthMethod, boolean>
   enabledAuthMethods: Record<AuthMethod, boolean>
   identityVerification: boolean
@@ -198,7 +200,7 @@ export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOp
   userTwoFactorPhoneMessageRateLimit: RateLimiter
   userTwoFactorPhoneMessageIntervalRateLimit: RateLimiter
   requestRateLimit: RateLimiter
-  memoryRateLimits: Limit[]
+  memoryRateLimits: MemoryLimit[]
   rateLimitsInDatabase: boolean
 }
 
@@ -218,7 +220,7 @@ export interface Server extends SharedServer {
   https(): boolean
 }
 
-export function getAuthDatabase({ database }: AuthOptions): AuthDatabase {
+export function getAuthDatabase({ database }: Pick<AuthOptions, "database">): DatabaseAdapter {
   return "db" in database ? createDrizzleAuthDatabase(database) : database
 }
 
@@ -325,13 +327,9 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   const database = getAuthDatabase(options)
 
-  const memoryRateLimits: Limit[] = []
+  const memoryRateLimits: MemoryLimit[] = []
 
-  function createLimit(
-    name: string,
-    maxTokenCount: number,
-    refillIntervalMilliseconds: number
-  ): RateLimiter {
+  function createLimit(name: string, maxCount: number, windowMilliseconds: number): RateLimiter {
     const { rateLimit = "database" } = options
 
     if (rateLimit === false) {
@@ -339,11 +337,11 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     }
 
     if (rateLimit === "database") {
-      return new DatabaseLimit(database, name, maxTokenCount, refillIntervalMilliseconds)
+      return new DatabaseLimit(database, name, maxCount, windowMilliseconds)
     }
 
     if (rateLimit === "memory") {
-      const limit = new Limit(1_000, maxTokenCount, refillIntervalMilliseconds)
+      const limit = new MemoryLimit(1_000, maxCount, windowMilliseconds)
       memoryRateLimits.push(limit)
       return limit
     }
@@ -419,45 +417,49 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     userEmailCodeVerificationAuthenticationRateLimit: createLimit(
       "userEmailCodeVerificationAuthenticationRateLimit",
       5,
-      60 * 1000
+      5 * 60 * 1000
     ),
     userPasswordAuthenticationRateLimit: createLimit(
       "userPasswordAuthenticationRateLimit",
       5,
-      60 * 1000
+      5 * 60 * 1000
     ),
     userPasswordResetCodeVerificationRateLimit: createLimit(
       "userPasswordResetCodeVerificationRateLimit",
       5,
-      60 * 1000
+      5 * 60 * 1000
     ),
     emailAddressVerificationRateLimit: createLimit(
       "emailAddressVerificationRateLimit",
       5,
-      60 * 1000
+      5 * 60 * 1000
     ),
     unverifiedEmailAddressEmailRateLimit: createLimit(
       "unverifiedEmailAddressEmailRateLimit",
-      5,
-      30 * 60 * 1000
+      2,
+      60 * 60 * 1000
     ),
-    userEmailRateLimit: createLimit("userEmailRateLimit", 5, 60 * 1000),
-    userEmailCodeRateLimit: createLimit("userEmailCodeRateLimit", 5, 60 * 1000),
-    userSetPasswordRateLimit: createLimit("userSetPasswordRateLimit", 5, 60 * 1000),
-    userSetUsernameRateLimit: createLimit("userSetUsernameRateLimit", 5, 60 * 1000),
+    userEmailRateLimit: createLimit("userEmailRateLimit", 5, 5 * 60 * 1000),
+    userEmailCodeRateLimit: createLimit("userEmailCodeRateLimit", 5, 5 * 60 * 1000),
+    userSetPasswordRateLimit: createLimit("userSetPasswordRateLimit", 5, 5 * 60 * 1000),
+    userSetUsernameRateLimit: createLimit("userSetUsernameRateLimit", 5, 5 * 60 * 1000),
     userPhoneCodeVerificationAuthenticationRateLimit: createLimit(
       "userPhoneCodeVerificationAuthenticationRateLimit",
       5,
-      60 * 1000
+      5 * 60 * 1000
     ),
-    phoneNumberVerificationRateLimit: createLimit("phoneNumberVerificationRateLimit", 5, 60 * 1000),
+    phoneNumberVerificationRateLimit: createLimit(
+      "phoneNumberVerificationRateLimit",
+      5,
+      5 * 60 * 1000
+    ),
     unverifiedPhoneNumberMessageRateLimit: createLimit(
       "unverifiedPhoneNumberMessageRateLimit",
-      5,
-      30 * 60 * 1000
+      2,
+      60 * 60 * 1000
     ),
-    userPhoneCodeRateLimit: createLimit("userPhoneCodeRateLimit", 5, 60 * 1000),
-    userPhoneMessageRateLimit: createLimit("userPhoneMessageRateLimit", 5, 60 * 1000),
+    userPhoneCodeRateLimit: createLimit("userPhoneCodeRateLimit", 5, 5 * 60 * 1000),
+    userPhoneMessageRateLimit: createLimit("userPhoneMessageRateLimit", 5, 5 * 60 * 1000),
     phoneMessageIntervalRateLimit: createLimit("phoneMessageIntervalRateLimit", 1, 30 * 1000),
     userPhoneMessageIntervalRateLimit: createLimit(
       "userPhoneMessageIntervalRateLimit",
@@ -466,40 +468,40 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     ),
     phoneMessageClientIPAddressRateLimit: createLimit(
       "phoneMessageClientIPAddressRateLimit",
-      10,
-      10 * 60 * 1000
+      3,
+      30 * 60 * 1000
     ),
     recoveryCodeClientIPAddressRateLimit: createLimit(
       "recoveryCodeClientIPAddressRateLimit",
       5,
-      60 * 1000
+      5 * 60 * 1000
     ),
     userRecoveryCodeVerificationRateLimit: createLimit(
       "userRecoveryCodeVerificationRateLimit",
       5,
-      60 * 1000
+      5 * 60 * 1000
     ),
-    // Six digits can be guessed over time, so these refill slowly.
+    // Six digits can be guessed over time, so these wait longer.
     userTwoFactorCodeVerificationRateLimit: createLimit(
       "userTwoFactorCodeVerificationRateLimit",
-      5,
-      30 * 60 * 1000
+      2,
+      60 * 60 * 1000
     ),
     userTwoFactorEmailCodeVerificationRateLimit: createLimit(
       "userTwoFactorEmailCodeVerificationRateLimit",
       5,
-      60 * 1000
+      5 * 60 * 1000
     ),
     userTwoFactorRegistrationCodeVerificationRateLimit: createLimit(
       "userTwoFactorRegistrationCodeVerificationRateLimit",
       5,
-      60 * 1000
+      5 * 60 * 1000
     ),
-    userTwoFactorEmailRateLimit: createLimit("userTwoFactorEmailRateLimit", 5, 60 * 1000),
+    userTwoFactorEmailRateLimit: createLimit("userTwoFactorEmailRateLimit", 5, 5 * 60 * 1000),
     userTwoFactorPhoneMessageRateLimit: createLimit(
       "userTwoFactorPhoneMessageRateLimit",
       5,
-      60 * 1000
+      5 * 60 * 1000
     ),
     userTwoFactorPhoneMessageIntervalRateLimit: createLimit(
       "userTwoFactorPhoneMessageIntervalRateLimit",

@@ -1,6 +1,5 @@
-import { type AuthSession, generateAuthSession } from "./auth_session"
-import type { Rows } from "@pilcrowjs/db-query"
-import { isConstraintError } from "./database"
+import { type AuthSession, createAuthSessionInsertInput, generateAuthSession } from "./auth_session"
+import { DatabaseConstraintError } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
@@ -26,17 +25,17 @@ export async function createPasskeySigninAttempt(
   }
 
   try {
-    await server.database.execute(
-      "INSERT INTO verification (id, action, passkey_verification_challenge, created_at, expires_at) VALUES (?, 'passkey_signin', ?, ?, ?)",
-      [
-        passkeySigninAttempt.id,
-        passkeySigninAttempt.challenge,
-        toUnixSeconds(passkeySigninAttempt.createdAt),
-        toUnixSeconds(createVerificationExpiration(passkeySigninAttempt.createdAt))
-      ]
-    )
+    await server.database.insert("verification", {
+      values: {
+        id: passkeySigninAttempt.id,
+        action: "passkey_signin",
+        passkeyVerificationChallenge: passkeySigninAttempt.challenge,
+        createdAt: toUnixSeconds(passkeySigninAttempt.createdAt),
+        expiresAt: toUnixSeconds(createVerificationExpiration(passkeySigninAttempt.createdAt))
+      }
+    })
   } catch (error) {
-    if (isConstraintError(error)) {
+    if (error instanceof DatabaseConstraintError) {
       throw new ItemConflictError()
     }
 
@@ -50,19 +49,23 @@ export async function getPasskeySigninAttempt(
   server: Server,
   passkeySigninAttemptId: string
 ): Promise<PasskeySigninAttempt> {
-  const row = await server.database.queryOne(
-    "SELECT passkey_verification_challenge, created_at FROM verification WHERE id = ? AND action = 'passkey_signin' AND expires_at > ?",
-    [passkeySigninAttemptId, toUnixSeconds(new Date())]
-  )
+  const record = await server.database.findOne("verification", {
+    where: {
+      id: passkeySigninAttemptId,
+      action: "passkey_signin",
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    select: ["passkeyVerificationChallenge", "createdAt"]
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
   const passkeySigninAttempt: PasskeySigninAttempt = {
     id: passkeySigninAttemptId,
-    challenge: row.bytes(0),
-    createdAt: fromUnixSeconds(row.number(1))
+    challenge: record.passkeyVerificationChallenge!,
+    createdAt: fromUnixSeconds(record.createdAt)
   }
 
   return passkeySigninAttempt
@@ -85,43 +88,30 @@ export async function completePasskeySignin(
 
   const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
 
-  let results: Rows[]
+  const attempt = { id: passkeySigninAttemptId, action: "passkey_signin" }
+
+  let count
 
   try {
-    results = await server.database.transaction([
+    ;[count] = await server.database.transaction([
       {
-        statement: `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at, ip_address, user_agent${server.clientIPCountryHeader ? ", ip_country" : ""})
-SELECT ?, ?, ?, ?, ?, ?, ?, ?${server.clientIPCountryHeader ? ", ?" : ""} FROM verification WHERE id = ? AND action = 'passkey_signin'
-AND EXISTS (SELECT 1 FROM passkey WHERE passkey.id = ?)
-RETURNING id`,
-        params: [
-          authSession.id,
-          authSession.userId,
-          authSession.secretHash,
-          toUnixSeconds(authSession.createdAt),
-          toUnixSeconds(authSession.updatedAt),
-          toUnixSeconds(authSession.expiresAt),
-          authSession.ipAddress,
-          authSession.userAgent,
-          ...(server.clientIPCountryHeader ? [authSession.ipCountry] : []),
-          passkeySigninAttemptId,
-          passkeyId
-        ]
+        insert: "session",
+        ...createAuthSessionInsertInput(server, authSession, [
+          { exists: "verification", where: attempt },
+          { exists: "passkey", where: { id: passkeyId, userId } }
+        ])
       },
-      {
-        statement: "DELETE FROM verification WHERE id = ? AND action = 'passkey_signin'",
-        params: [passkeySigninAttemptId]
-      }
+      { delete: "verification", where: attempt }
     ])
   } catch (error) {
-    if (isConstraintError(error)) {
+    if (error instanceof DatabaseConstraintError) {
       throw new ItemConflictError()
     }
 
     throw new Error(`failed to complete passkey signin: ${String(error)}`)
   }
 
-  if (results[0] === undefined || results[0].count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 

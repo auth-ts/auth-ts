@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "vitest"
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest"
 import { InvalidApplicationActionSessionTokenError } from "../src/index"
 import {
   advanceTime,
@@ -24,6 +24,7 @@ import {
   verifyIdentityWithPasskey
 } from "./helpers/app"
 import {
+  type CreateTestDatabase,
   createDrizzleD1Database,
   createDrizzleNodeSQLiteDatabase,
   createDrizzlePostgresDatabase,
@@ -33,7 +34,14 @@ import {
   createSQLiteDatabase,
   createSQLiteDatabaseWithoutForeignKeys
 } from "./helpers/databases"
+import { createDocumentDatabase } from "./helpers/document_database"
 import { createPasskey } from "./helpers/passkey"
+import {
+  createSurrealDatabase,
+  hasSurreal,
+  startSurreal,
+  type SurrealServer
+} from "./helpers/surreal_database"
 
 const databases = {
   "createAuthDatabase on SQLite": createSQLiteDatabase,
@@ -60,9 +68,38 @@ afterEach(async () => {
   app = null
 })
 
-const cases = Object.entries(databases).flatMap(([name, createDatabase]) =>
-  names.map(({ sessions, ...options }) => ({ name, sessions, createDatabase, options }))
-)
+let surreal: SurrealServer | null = null
+
+beforeAll(async () => {
+  surreal = hasSurreal ? await startSurreal() : null
+})
+
+afterAll(() => {
+  surreal?.process.kill()
+})
+
+// These name their records themselves.
+const documentDatabases: Record<string, CreateTestDatabase> = {
+  "documents in memory": createDocumentDatabase,
+  ...(hasSurreal && { SurrealDB: () => createSurrealDatabase(surreal!) })
+}
+
+const cases = [
+  ...Object.entries(databases).flatMap(([name, createDatabase]) =>
+    names.map(({ sessions, ...options }) => ({
+      name,
+      sessions,
+      createDatabase: createDatabase as CreateTestDatabase,
+      options
+    }))
+  ),
+  ...Object.entries(documentDatabases).map(([name, createDatabase]) => ({
+    name,
+    sessions: "session",
+    createDatabase,
+    options: { plural: false, camelCase: false }
+  }))
+]
 
 describe.each(cases)(
   "$name, plural: $options.plural, camelCase: $options.camelCase",
@@ -115,7 +152,7 @@ describe.each(cases)(
         "rate_limited"
       )
 
-      advanceTime(60 * 1000)
+      advanceTime(5 * 60 * 1000)
       await expectOk(codeBrowser.run("verify_email_code_signin_email_code", { emailCode }))
 
       await expectOk(browser.run("start_email_address_update"))
@@ -171,13 +208,13 @@ describe.each(cases)(
       expect(await app.database.count("session")).toBe(0)
       await expectOk(browser.run("sign_in", { emailAddress: newEmailAddress, password }))
 
-      advanceTime(60 * 1000)
+      advanceTime(5 * 60 * 1000)
       await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
       await verifyIdentityWithEmailCode(app, browser)
       await expectOk(browser.run("confirm_passkey_deletion"))
       expect(await app.auth.getUserPasskeyCount(userId)).toBe(0)
 
-      advanceTime(60 * 1000)
+      advanceTime(5 * 60 * 1000)
       app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
       expect(await connectOAuthAccount(app, browser)).toBe("ok")
       const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)

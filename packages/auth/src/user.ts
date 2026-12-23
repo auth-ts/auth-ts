@@ -1,12 +1,15 @@
-import type { Row, Rows } from "@pilcrowjs/db-query"
 import { sha1 } from "./crypto"
 import { encodeHexLowerCase } from "@oslojs/encoding"
-import { isConstraintError } from "./database"
+import {
+  DatabaseConstraintError,
+  type DatabaseRecords,
+  type FieldName,
+  type Where
+} from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError, UsernameAlreadySetError } from "./errors"
 import { argon2idKey } from "./hashing"
-import { fromUnixSeconds } from "./time"
+import { fromUnixSeconds, toUnixSeconds } from "./time"
 import type { Server, SharedServer } from "./server"
-import { createUserUpdatedAtAssignment } from "./user_updated_at"
 
 export interface User {
   id: string
@@ -27,7 +30,8 @@ export interface User {
   // A password sign-in needs a second step.
   twoFactorEnabled: boolean
   createdAt: Date
-  // When something in this row last changed, not when the user last signed in.
+  // When something here last changed, not when the user last signed in. A change can have to wait for
+  // another one that started later, and then the later time stays.
   updatedAt: Date
 }
 
@@ -97,114 +101,80 @@ export async function checkUserEmailAddressAvailability(
   server: Server,
   emailAddress: string
 ): Promise<boolean> {
-  const row = await server.database.queryOne("SELECT id FROM user WHERE email_address = ?", [
-    emailAddress
-  ])
-
-  return row === null
+  return (await server.database.count("user", { where: { emailAddress } })) < 1
 }
 
 export async function checkUserPhoneNumberAvailability(
   server: Server,
   phoneNumber: string
 ): Promise<boolean> {
-  const row = await server.database.queryOne("SELECT id FROM user WHERE phone_number = ?", [
-    phoneNumber
-  ])
-
-  return row === null
+  return (await server.database.count("user", { where: { phoneNumber } })) < 1
 }
 
-// Columns only exist for the options that are on.
-function getUserColumns(server: SharedServer): string {
+// Fields only exist for the options that are on.
+function getUserFields(server: SharedServer): FieldName<"user">[] {
   return [
     "id",
-    server.emailAddressColumn ? "email_address" : "NULL AS email_address",
-    "name, picture, created_at, updated_at",
-    server.phoneNumber ? "phone_number" : "NULL AS phone_number",
-    server.username ? "username, display_username" : "NULL AS username, NULL AS display_username",
-    server.authMethods.password
-      ? "password_hash, password_salt"
-      : "NULL AS password_hash, NULL AS password_salt",
-    server.passkeyOnlyTables ? "passkey_only" : "0 AS passkey_only",
-    server.twoFactor ? "two_factor_enabled" : "0 AS two_factor_enabled"
-  ].join(", ")
+    "name",
+    "picture",
+    "createdAt",
+    "updatedAt",
+    ...(server.emailAddressColumn ? (["emailAddress"] as const) : []),
+    ...(server.phoneNumber ? (["phoneNumber"] as const) : []),
+    ...(server.username ? (["username", "displayUsername"] as const) : []),
+    ...(server.authMethods.password ? (["passwordHash", "passwordSalt"] as const) : []),
+    ...(server.passkeyOnlyTables ? (["passkeyOnly"] as const) : []),
+    ...(server.twoFactor ? (["twoFactorEnabled"] as const) : [])
+  ]
 }
 
-function mapUserRow(row: Row): User {
+async function findUser(server: SharedServer, where: Where<"user">): Promise<User> {
+  const user:
+    | (Partial<DatabaseRecords["user"]> &
+        Pick<DatabaseRecords["user"], "id" | "name" | "picture" | "createdAt" | "updatedAt">)
+    | null = await server.database.findOne("user", { where, select: getUserFields(server) })
+
+  if (user === null) {
+    throw new ItemNotFoundError()
+  }
+
   return {
-    id: row.string(0),
-    emailAddress: row.stringNullable(1),
-    name: row.stringNullable(2),
-    picture: row.stringNullable(3),
-    createdAt: fromUnixSeconds(row.number(4)),
-    updatedAt: fromUnixSeconds(row.number(5)),
-    phoneNumber: row.stringNullable(6),
-    username: row.stringNullable(7),
-    displayUsername: row.stringNullable(8),
-    passwordHash: row.bytesNullable(9),
-    passwordSalt: row.bytesNullable(10),
-    passkeyOnly: Boolean(row.number(11)),
-    twoFactorEnabled: Boolean(row.number(12))
+    id: user.id,
+    emailAddress: user.emailAddress ?? null,
+    phoneNumber: user.phoneNumber ?? null,
+    username: user.username ?? null,
+    displayUsername: user.displayUsername ?? null,
+    name: user.name,
+    picture: user.picture,
+    passwordHash: user.passwordHash ?? null,
+    passwordSalt: user.passwordSalt ?? null,
+    passkeyOnly: Boolean(user.passkeyOnly),
+    twoFactorEnabled: Boolean(user.twoFactorEnabled),
+    createdAt: fromUnixSeconds(user.createdAt),
+    updatedAt: fromUnixSeconds(user.updatedAt)
   }
 }
 
 export async function getUser(server: SharedServer, userId: string): Promise<User> {
-  const row = await server.database.queryOne(
-    `SELECT ${getUserColumns(server)} FROM user WHERE id = ?`,
-    [userId]
-  )
-
-  if (row === null) {
-    throw new ItemNotFoundError()
-  }
-
-  return mapUserRow(row)
+  return await findUser(server, { id: userId })
 }
 
 export async function getUserByEmailAddress(
   server: Server,
   emailAddress: string
 ): Promise<User & { emailAddress: string }> {
-  const row = await server.database.queryOne(
-    `SELECT ${getUserColumns(server)} FROM user WHERE email_address = ?`,
-    [emailAddress]
-  )
-
-  if (row === null) {
-    throw new ItemNotFoundError()
-  }
-
-  return { ...mapUserRow(row), emailAddress }
+  return { ...(await findUser(server, { emailAddress })), emailAddress }
 }
 
 export async function getUserByPhoneNumber(
   server: Server,
   phoneNumber: string
 ): Promise<User & { phoneNumber: string }> {
-  const row = await server.database.queryOne(
-    `SELECT ${getUserColumns(server)} FROM user WHERE phone_number = ?`,
-    [phoneNumber]
-  )
-
-  if (row === null) {
-    throw new ItemNotFoundError()
-  }
-
-  return { ...mapUserRow(row), phoneNumber }
+  return { ...(await findUser(server, { phoneNumber })), phoneNumber }
 }
 
 export async function getUserByUsername(server: Server, username: string): Promise<User> {
-  const row = await server.database.queryOne(
-    `SELECT ${getUserColumns(server)} FROM user WHERE username = ?`,
-    [username.toLowerCase()]
-  )
-
-  if (row === null) {
-    throw new ItemNotFoundError()
-  }
-
-  return mapUserRow(row)
+  return await findUser(server, { username: username.toLowerCase() })
 }
 
 export function verifyUsernamePattern(username: string): boolean {
@@ -215,56 +185,49 @@ export async function checkUserUsernameAvailability(
   server: Server,
   username: string
 ): Promise<boolean> {
-  const row = await server.database.queryOne("SELECT id FROM user WHERE username = ?", [
-    username.toLowerCase()
-  ])
-
-  return row === null
+  return (await server.database.count("user", { where: { username: username.toLowerCase() } })) < 1
 }
 
 // Only a first username or new capitalization. Another username needs an identity check.
 export async function setUserUsername(
   server: Server,
   userId: string,
-  username: string
+  displayUsername: string
 ): Promise<void> {
-  // Saving the same username again isn't a change.
-  const updatedAt = createUserUpdatedAtAssignment(new Date(), {
-    condition: "username = ? AND display_username = ?",
-    params: [username.toLowerCase(), username]
-  })
+  const username = displayUsername.toLowerCase()
 
-  let results: Rows[]
+  let user
 
   try {
-    results = await server.database.transaction([
+    ;[, user] = await server.database.transaction([
       {
-        statement: `UPDATE user SET username = ?, display_username = ?, ${updatedAt.assignment}
-WHERE id = ? AND (username IS NULL OR username = ?)
-RETURNING id`,
-        params: [
-          username.toLowerCase(),
-          username,
-          ...updatedAt.params,
-          userId,
-          username.toLowerCase()
-        ]
+        update: "user",
+        where: {
+          id: userId,
+          // Saving the same username again isn't a change.
+          or: [
+            { username: null },
+            { username, displayUsername: null },
+            { username, displayUsername: { not: displayUsername } }
+          ]
+        },
+        set: { username, displayUsername, updatedAt: { max: toUnixSeconds(new Date()) } }
       },
-      { statement: "SELECT id FROM user WHERE id = ?", params: [userId] }
+      { findOne: "user", where: { id: userId }, select: ["username"] }
     ])
   } catch (error) {
-    if (isConstraintError(error)) {
+    if (error instanceof DatabaseConstraintError) {
       throw new ItemConflictError()
     }
 
     throw new Error(`failed to update user table: ${String(error)}`)
   }
 
-  if (results[1] === undefined || results[1].count() < 1) {
+  if (user === null) {
     throw new ItemNotFoundError()
   }
 
-  if (results[0] === undefined || results[0].count() < 1) {
+  if (user.username !== username) {
     throw new UsernameAlreadySetError()
   }
 }

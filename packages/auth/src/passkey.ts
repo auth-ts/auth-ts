@@ -1,3 +1,4 @@
+import type { DatabaseRecords } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import type { Server, SharedServer } from "./server"
 import { fromUnixSeconds } from "./time"
@@ -34,72 +35,56 @@ export function verifyPasskeyNamePattern(passkeyName: string): boolean {
   return true
 }
 
-export async function getPasskey(server: SharedServer, passkeyId: string): Promise<Passkey> {
-  const row = await server.database.queryOne(
-    "SELECT user_id, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name, created_at FROM passkey WHERE id = ?",
-    [passkeyId]
-  )
+const passkeyFields = [
+  "id",
+  "userId",
+  "webauthnCredentialId",
+  "cosePublicKey",
+  "webauthnAuthenticatorId",
+  "name",
+  "createdAt"
+] as const
 
-  if (row === null) {
+function createPasskey(record: DatabaseRecords["passkey"]): Passkey {
+  return { ...record, createdAt: fromUnixSeconds(record.createdAt) }
+}
+
+export async function getPasskey(server: SharedServer, passkeyId: string): Promise<Passkey> {
+  const record = await server.database.findOne("passkey", {
+    where: { id: passkeyId },
+    select: passkeyFields
+  })
+
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
-  return {
-    id: passkeyId,
-    userId: row.string(0),
-    webauthnCredentialId: row.bytes(1),
-    cosePublicKey: row.bytes(2),
-    webauthnAuthenticatorId: row.bytes(3),
-    name: row.string(4),
-    createdAt: fromUnixSeconds(row.number(5))
-  }
+  return createPasskey(record)
 }
 
 export async function getPasskeyByWebauthnCredentialId(
   server: Server,
   webauthnCredentialId: Uint8Array
 ): Promise<Passkey> {
-  const row = await server.database.queryOne(
-    "SELECT id, user_id, cose_public_key, webauthn_authenticator_id, name, created_at FROM passkey WHERE webauthn_credential_id = ?",
-    [webauthnCredentialId]
-  )
+  const record = await server.database.findOne("passkey", {
+    where: { webauthnCredentialId },
+    select: passkeyFields
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
-  return {
-    id: row.string(0),
-    userId: row.string(1),
-    webauthnCredentialId,
-    cosePublicKey: row.bytes(2),
-    webauthnAuthenticatorId: row.bytes(3),
-    name: row.string(4),
-    createdAt: fromUnixSeconds(row.number(5))
-  }
+  return createPasskey(record)
 }
 
 export async function getUserPasskeys(server: SharedServer, userId: string): Promise<Passkey[]> {
-  const rows = await server.database.query(
-    "SELECT id, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name, created_at FROM passkey WHERE user_id = ?",
-    [userId]
-  )
+  const records = await server.database.findMany("passkey", {
+    where: { userId },
+    select: passkeyFields
+  })
 
-  const passkeys: Passkey[] = []
-
-  for (const row of rows) {
-    passkeys.push({
-      id: row.string(0),
-      userId,
-      webauthnCredentialId: row.bytes(1),
-      cosePublicKey: row.bytes(2),
-      webauthnAuthenticatorId: row.bytes(3),
-      name: row.string(4),
-      createdAt: fromUnixSeconds(row.number(5))
-    })
-  }
-
-  return passkeys
+  return records.map(createPasskey)
 }
 
 export async function setPasskeyName(
@@ -108,12 +93,12 @@ export async function setPasskeyName(
   userId: string,
   passkeyName: string
 ): Promise<void> {
-  const result = await server.database.query(
-    "UPDATE passkey SET name = ? WHERE id = ? AND user_id = ? RETURNING id",
-    [passkeyName, passkeyId, userId]
-  )
+  const count = await server.database.update("passkey", {
+    where: { id: passkeyId, userId },
+    set: { name: passkeyName }
+  })
 
-  if (result.count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 }
@@ -122,19 +107,9 @@ export async function checkPasskeyWebauthnCredentialIdAvailability(
   server: Server,
   webauthnCredentialId: Uint8Array
 ): Promise<boolean> {
-  const row = await server.database.queryOneOrThrow(
-    "SELECT count(*) FROM passkey WHERE webauthn_credential_id = ?",
-    [webauthnCredentialId]
-  )
-
-  return row.number(0) < 1
+  return (await server.database.count("passkey", { where: { webauthnCredentialId } })) < 1
 }
 
 export async function getUserPasskeyCount(server: SharedServer, userId: string): Promise<number> {
-  const row = await server.database.queryOneOrThrow(
-    "SELECT count(*) FROM passkey WHERE user_id = ?",
-    [userId]
-  )
-
-  return row.number(0)
+  return await server.database.count("passkey", { where: { userId } })
 }

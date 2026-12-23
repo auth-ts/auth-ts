@@ -1,28 +1,26 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-
+import { type Check, parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
-
 import {
   createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStatement,
+  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionTwoFactorDeletion
 } from "./identity_verification"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
-import { createSigninMethodLockStatement } from "./signin_method"
+import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
-  createTwoFactorChangeDeletionStatements,
-  createTwoFactorRecoveryCodesDeletionStatements
+  createTwoFactorChangeDeletionSteps,
+  createTwoFactorRecoveryCodesDeletionSteps
 } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
-import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
-  createUserVerificationInsertStatement,
-  createVerificationDeletionStatement,
+  createUserVerificationInsertStep,
+  createVerificationDeletionStep,
   deleteUserVerification,
   insertUserVerification
 } from "./verification"
@@ -65,20 +63,19 @@ export async function createTwoFactorDeletionSession(
   // The method can be removed after it was read. Confirming a removal without a method would still end
   // every other pending change.
   await insertUserVerification(server, authSessionId, [
-    createUserVerificationInsertStatement({
+    createUserVerificationInsertStep({
       id: twoFactorDeletionSessionId,
       action: "two_factor_deletion",
       authSessionId,
       secretHash: hashSessionSecret(twoFactorDeletionSessionSecret),
       identifier: twoFactorMethod,
-      condition: {
-        condition:
-          "EXISTS (SELECT 1 FROM two_factor WHERE two_factor.user_id = session.user_id AND two_factor.method = ?)",
-        params: [twoFactorMethod]
+      check: {
+        exists: "twoFactor",
+        where: { userId: parent("userId"), method: twoFactorMethod }
       },
       createdAt: now
     }),
-    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
+    createIdentityVerificationSessionInsertStep(server, identityVerificationSession)
   ])
 
   return {
@@ -93,25 +90,34 @@ export async function getTwoFactorDeletionSession(
   server: Server,
   twoFactorDeletionSessionId: string
 ): Promise<TwoFactorDeletionSession> {
-  const row = await server.database.queryOne(
-    `SELECT session_id, secret_hash, identity_verified, identifier,
-CASE WHEN EXISTS (SELECT 1 FROM two_factor WHERE two_factor.user_id = verification.user_id AND two_factor.method <> verification.identifier) THEN 0 ELSE 1 END AS last_two_factor_method,
-created_at FROM verification WHERE id = ? AND action = 'two_factor_deletion' AND expires_at > ?`,
-    [twoFactorDeletionSessionId, toUnixSeconds(new Date())]
-  )
+  const record = await server.database.findOne("verification", {
+    where: {
+      id: twoFactorDeletionSessionId,
+      action: "two_factor_deletion",
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    select: ["sessionId", "secretHash", "identityVerified", "identifier", "createdAt"],
+    include: {
+      otherTwoFactor: {
+        table: "twoFactor",
+        where: { userId: parent("userId"), method: { not: parent("identifier") } },
+        select: ["id"]
+      }
+    }
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
   const twoFactorDeletionSession: TwoFactorDeletionSession = {
     id: twoFactorDeletionSessionId,
-    authSessionId: row.string(0),
-    secretHash: row.bytes(1),
-    identityVerified: Boolean(row.number(2)),
-    twoFactorMethod: row.string(3) as TwoFactorMethod,
-    lastTwoFactorMethod: Boolean(row.number(4)),
-    createdAt: fromUnixSeconds(row.number(5))
+    authSessionId: record.sessionId!,
+    secretHash: record.secretHash!,
+    identityVerified: Boolean(record.identityVerified),
+    twoFactorMethod: record.identifier as TwoFactorMethod,
+    lastTwoFactorMethod: record.otherTwoFactor === null,
+    createdAt: fromUnixSeconds(record.createdAt)
   }
 
   return twoFactorDeletionSession
@@ -200,52 +206,46 @@ export async function completeTwoFactorDeletion(
   userId: string,
   twoFactorMethod: TwoFactorMethod
 ): Promise<{ twoFactorEnabled: boolean }> {
+  const verified = {
+    id: twoFactorDeletionSessionId,
+    action: "two_factor_deletion",
+    userId,
+    identifier: twoFactorMethod,
+    identityVerified: 1
+  }
+
   // Everything else goes first, while this still shows whether the method will be removed. If it's
   // already gone, what was started since has to stay.
-  const condition = `EXISTS (SELECT 1 FROM two_factor WHERE user_id = ? AND method = ?)
-AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'two_factor_deletion' AND identifier = ? AND identity_verified = 1)`
+  const when: Check[] = [
+    { exists: "twoFactor", where: { userId, method: twoFactorMethod } },
+    { exists: "verification", where: verified }
+  ]
 
-  const params = [userId, twoFactorMethod, twoFactorDeletionSessionId, twoFactorMethod]
+  const whenLast: Check[] = [
+    { missing: "twoFactor", where: { userId, method: { not: twoFactorMethod } } },
+    ...when
+  ]
 
-  const lastMethodCondition = `NOT EXISTS (SELECT 1 FROM two_factor WHERE user_id = ? AND method <> ?) AND ${condition}`
-  const lastMethodParams = [userId, twoFactorMethod, ...params]
-
-  const updatedAt = createUserUpdatedAtAssignment(new Date())
-
-  const results = await server.database.transaction([
-    createSigninMethodLockStatement(userId),
+  const results: number[] = await server.database.transaction([
+    createSigninMethodLockStep(userId),
     {
-      statement: `UPDATE user SET two_factor_enabled = 0, ${updatedAt.assignment} WHERE id = ? AND two_factor_enabled = 1 AND ${lastMethodCondition} RETURNING id`,
-      params: [...updatedAt.params, userId, ...lastMethodParams]
+      update: "user",
+      where: { id: userId, twoFactorEnabled: 1 },
+      when: whenLast,
+      set: { twoFactorEnabled: 0, updatedAt: { max: toUnixSeconds(new Date()) } }
     },
-    ...createTwoFactorRecoveryCodesDeletionStatements(
-      server,
-      userId,
-      lastMethodCondition,
-      lastMethodParams
-    ),
-    ...createTwoFactorChangeDeletionStatements(
-      userId,
-      twoFactorDeletionSessionId,
-      condition,
-      params
-    ),
-    {
-      statement: `DELETE FROM two_factor WHERE user_id = ? AND method = ? AND ${condition} RETURNING id`,
-      params: [userId, twoFactorMethod, ...params]
-    },
-    createVerificationDeletionStatement(
-      "verification.id = ? AND verification.action = 'two_factor_deletion' AND verification.identity_verified = 1",
-      [twoFactorDeletionSessionId]
-    )
+    ...createTwoFactorRecoveryCodesDeletionSteps(server, userId, whenLast),
+    ...createTwoFactorChangeDeletionSteps(userId, twoFactorDeletionSessionId, when),
+    { delete: "twoFactor", where: { userId, method: twoFactorMethod }, when },
+    createVerificationDeletionStep(verified)
   ])
 
-  const disabledRows = results[1]
-  const deletedRows = results.at(-2)
+  const [, disabledCount = 0] = results
+  const [deletedCount = 0] = results.slice(-2)
 
-  if (deletedRows === undefined || deletedRows.count() < 1) {
+  if (deletedCount < 1) {
     throw new ItemNotFoundError()
   }
 
-  return { twoFactorEnabled: disabledRows === undefined || disabledRows.count() < 1 }
+  return { twoFactorEnabled: disabledCount < 1 }
 }

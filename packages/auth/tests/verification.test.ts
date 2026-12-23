@@ -420,7 +420,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
 
     const countReturnedRows = async () => {
       const results = await Promise.all(transaction.mock.results.map(({ value }) => value))
-      return results.flat().reduce((count, rows) => count + rows.count(), 0)
+      return (results.flat() as number[]).reduce((sum, count) => sum + count, 0)
     }
 
     try {
@@ -436,8 +436,8 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       transaction.mockClear()
       await expectOk(browser.run("sign_out"))
       expect(transaction).toHaveBeenCalledTimes(1)
-      // Only the signed-out session.
-      expect(await countReturnedRows()).toBe(1)
+      // The user, the four and the signed-out session.
+      expect(await countReturnedRows()).toBe(6)
       expect(await app.database.count("verification")).toBe(0)
     } finally {
       transaction.mockRestore()
