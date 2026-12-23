@@ -573,12 +573,14 @@ function checkOAuthTokenEncryptionKeys(oauthProviders: Record<string, OAuthProvi
         throw new Error(`oauth.${providerName}.tokenEncryptionKey must not be empty`)
       }
 
-      if (
-        tokenEncryptionKey.some(
-          (key) => key !== undefined && (typeof key !== "string" || key.length < 32)
-        )
-      ) {
-        throw new Error(`oauth.${providerName}.tokenEncryptionKey must have at least 32 characters`)
+      for (let i = 0; i < tokenEncryptionKey.length; i++) {
+        const key = tokenEncryptionKey[i]
+
+        if (!(i in tokenEncryptionKey) || typeof key !== "string" || key.length < 32) {
+          throw new Error(
+            `oauth.${providerName}.tokenEncryptionKey must have at least 32 characters`
+          )
+        }
       }
 
       continue
@@ -635,9 +637,12 @@ export async function createServer(shared: SharedServer, request: Request): Prom
     ipCountry: getAuthSessionIPCountry(shared, request),
     userAgent: getAuthSessionUserAgent(request),
     https(): boolean {
+      if (shared.configuredOrigin !== null) {
+        return origin.startsWith("https://") || shared.configuredOrigin.startsWith("https://")
+      }
+
       // Behind a proxy, only these headers show that the site uses HTTPS.
       return (
-        shared.configuredOrigin?.startsWith("https://") === true ||
         request.url.startsWith("https://") ||
         request.headers.get("Origin")?.startsWith("https://") === true ||
         request.headers.get("X-Forwarded-Proto") === "https"
