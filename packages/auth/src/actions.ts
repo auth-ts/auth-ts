@@ -3902,12 +3902,13 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
     return { errorCode: "unexpected_error" }
   }
 
-  let emailAddressUpdateSession: EmailAddressUpdateSession
+  let emailAddressUpdateSession
 
   try {
     emailAddressUpdateSession = await validateEmailAddressUpdateSessionToken(
       server,
-      emailAddressUpdateSessionToken
+      emailAddressUpdateSessionToken,
+      true
     )
   } catch (error) {
     if (error instanceof InvalidEmailAddressUpdateSessionTokenError) {
@@ -3985,26 +3986,7 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
     return { errorCode: "incorrect_verification_code" }
   }
 
-  let newEmailAddressAvailable: boolean
-
-  try {
-    newEmailAddressAvailable = await checkUserEmailAddressAvailability(
-      server,
-      emailAddressUpdateSession.newEmailAddress
-    )
-  } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyEmailAddressUpdateNewEmailAddressVerificationCode,
-      `failed to check user email address availability: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (!newEmailAddressAvailable) {
+  if (!emailAddressUpdateSession.newEmailAddressAvailable) {
     return { errorCode: "email_address_already_used" }
   }
 
@@ -6246,7 +6228,7 @@ export async function setPasswordResetNewPasswordAction(
   let passwordResetSession
 
   try {
-    passwordResetSession = await validatePasswordResetToken(server, passwordResetSessionToken)
+    passwordResetSession = await validatePasswordResetToken(server, passwordResetSessionToken, true)
   } catch (error) {
     if (error instanceof InvalidPasswordResetTokenError) {
       return { errorCode: "invalid_password_reset_session_token" }
@@ -6267,24 +6249,10 @@ export async function setPasswordResetNewPasswordAction(
     return { errorCode: "verification_code_not_verified" }
   }
 
-  let user
+  const { user } = passwordResetSession
 
-  try {
-    user = await getUser(server, passwordResetSession.userId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      return { errorCode: "conflict" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSetPasswordResetNewPassword,
-      `failed to get user: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if (!user) {
+    return { errorCode: "conflict" }
   }
 
   if (user.twoFactorEnabled && !passwordResetSession.twoFactorVerified) {
