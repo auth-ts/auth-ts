@@ -280,6 +280,10 @@ describe.each(cases)("$name", ({ open }) => {
         { rateLimit: null, session: {} }
       ])
 
+      expect(
+        await database.findOne("user", { where: { id: "a" }, select: ["id", "id", "name"] })
+      ).toEqual({ id: "a", name: "Ada" })
+
       expect(await database.findMany("user", { where: {}, select: [], orderBy: [] })).toEqual([
         {},
         {}
@@ -354,6 +358,7 @@ describe.each(cases)("$name", ({ open }) => {
       expect(await find([{ missing: "user", where: { id: { not: parent("id") } } }])).toBe("")
       expect(await find([{ exists: "user", where: { name: parent("name") } }])).toBe("a")
       expect(await find([{ exists: "user", where: { name: { not: parent("name") } } }])).toBe("")
+      expect(await find([{ exists: "user", where: { id: { parent: "id", not: "a" } } }])).toBe("b")
       expect(await find([{ anyOf: [] }])).toBe("")
       expect(await find([{ anyOf: [[]] }])).toBe("ab")
 
@@ -436,6 +441,24 @@ describe.each(cases)("$name", ({ open }) => {
       expect(await insert(30)).toBe(1)
       expect(await insert(30)).toBe(0)
       expect(await get()).toEqual([3, 15])
+    }))
+
+  test("an empty change of a record that already exists still counts", () =>
+    use(async (database) => {
+      await database.transaction([createUser("a", { name: "Ada" })])
+      const values = { id: "a", createdAt: 2, updatedAt: 2 }
+
+      const insert = (onConflict: { where?: { name: string }; set: object }[]) =>
+        database.insert("user", { values, onConflict })
+
+      expect(await insert([{ set: {} }])).toBe(1)
+      expect(await insert([{ where: { name: "Ada" }, set: {} }])).toBe(1)
+      expect(await insert([{ where: { name: "Grace" }, set: {} }])).toBe(0)
+      expect(await insert([])).toBe(0)
+
+      expect(
+        await database.findOne("user", { where: { id: "a" }, select: ["name", "createdAt"] })
+      ).toEqual({ name: "Ada", createdAt: 1 })
     }))
 
   test("a unique value can only be used once", () =>
@@ -563,6 +586,11 @@ describe.each(cases)("$name", ({ open }) => {
 
       await database.delete("verification", { where: {} })
       await database.transaction(create())
+      const ids = { id: { in: ["change", "identity"] } }
+      expect(await database.delete("verification", { where: ids, cascade: true })).toBe(3)
+
+      await database.delete("verification", { where: {} })
+      await database.transaction(create())
       expect(await database.delete("verification", { where })).toBe(1)
 
       expect(
@@ -651,9 +679,11 @@ describe.each(cases)("$name", ({ open }) => {
 
       // Another server's clock can be ahead.
       advanceTime(-1)
+      expect(await limit.check("a")).toBe(true)
+      expect(await limit.consume("a")).toBe(true)
+      expect(await getRecord()).toEqual({ count: 2, lastRequest: Date.now() + 1 })
       expect(await limit.check("a")).toBe(false)
       expect(await limit.consume("a")).toBe(false)
-      expect(await getRecord()).toEqual({ count: 1, lastRequest: Date.now() + 1 })
 
       await limit.reset("a")
       expect(await getRecord()).toBeNull()

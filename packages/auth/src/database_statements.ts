@@ -90,12 +90,16 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
       return `${column} IS NULL`
     }
 
-    if (!isOperator(condition) || isParentField(condition)) {
-      return `${column} = ${compileValue(condition, getParent)}`
+    if (!isOperator(condition)) {
+      return `${column} = ${addParam(condition)}`
     }
 
     return Object.entries(condition)
       .map(([operator, value]) => {
+        if (operator === "parent") {
+          return `${column} = ${getParent(value as string)}`
+        }
+
         if (operator === "not") {
           return value === null
             ? `${column} IS NOT NULL`
@@ -117,7 +121,7 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
     // In capitals, because it isn't a name to convert.
     return dialect === "sqlite" &&
       values.length > maxListParams &&
-      values.every((value) => typeof value === "string")
+      !values.some((value) => value instanceof Uint8Array)
       ? `${column} IN (SELECT value FROM JSON_EACH(${addParam(JSON.stringify(values))}))`
       : `${column} IN (${values.map(addParam).join(", ")})`
   }
@@ -180,6 +184,12 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
     ].join(" AND ")
   }
 
+  // Writes the record without changing it.
+  function compileUnchanged(table: TableName): string {
+    const column = table === "rateLimit" ? "count" : "created_at"
+    return `${column} = ${getTableName(table)}.${column}`
+  }
+
   function compileAssignments(table: TableName, set: AnyAssignments): string[] {
     return Object.entries(set).map(
       ([field, value]) =>
@@ -222,7 +232,7 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
       .flatMap((item) =>
         item.fields.map((field) => `${item.alias}.${getColumnName(item.table, field)}`)
       )
-      .map((column, index) => (includes.length < 1 ? column : `${column} AS value${index}`))
+      .map((column, index) => `${column} AS value${index}`)
 
     const joins = includes.map(
       ({ table, alias, where }) =>
@@ -324,8 +334,12 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
       return `${column} = CASE ${cases.join(" ")} ELSE ${name}.${column} END`
     })
 
-    if (assignments.length < 1) {
+    if (branches.length < 1) {
       return `ON CONFLICT (${key}) DO NOTHING`
+    }
+
+    if (assignments.length < 1) {
+      assignments.push(compileUnchanged(table))
     }
 
     const condition = branches.some(isUnconditional)
@@ -357,8 +371,7 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
     const assignments = compileAssignments(table, set)
 
     if (assignments.length < 1) {
-      const column = table === "rateLimit" ? "count" : "created_at"
-      assignments.push(`${column} = ${column}`)
+      assignments.push(compileUnchanged(table))
     }
 
     const conditions = compileConditions(table, where, when, getParent)

@@ -211,18 +211,25 @@ export interface UpdateInput<K extends TableName> {
   set: Assignments<K>
 }
 
-export interface DeleteInput<K extends TableName> {
+export type DeleteInput<K extends TableName> = {
   where: Where<K>
   /** The deleted record is the parent. */
   when?: readonly Check[]
-  /** Also deletes what belongs to a verification. See `relatedVerificationActions`. */
-  cascade?: K extends "verification" ? boolean : never
-  /**
-   * For any number of expired records. Leaves out the ones another transaction is writing instead of
-   * waiting for it, and always returns 0.
-   */
-  cleanup?: boolean
-}
+} & (
+  | {
+      /** Also deletes what belongs to a verification. See `relatedVerificationActions`. */
+      cascade?: K extends "verification" ? boolean : never
+      cleanup?: never
+    }
+  | {
+      /**
+       * For any number of expired records. Leaves out the ones another transaction is writing
+       * instead of waiting for it, and always returns 0.
+       */
+      cleanup?: boolean
+      cascade?: never
+    }
+)
 
 export type ReadStep = {
   [K in TableName]:

@@ -153,7 +153,8 @@ export class MemoryLimit {
     const now = Date.now()
     const request = this.requests.get(key)
     const count = request === undefined ? 1 : this.count(request, now)
-    const next = count === null ? request! : { count, lastRequest: now }
+    const lastRequest = Math.max(request?.lastRequest ?? 0, now)
+    const next = count === null ? request! : { count, lastRequest }
 
     // The oldest key comes first.
     this.requests.delete(key)
@@ -183,7 +184,7 @@ export class MemoryLimit {
       return 1
     }
 
-    return lastRequest <= now && count < this.maxCount ? count + 1 : null
+    return count < this.maxCount ? count + 1 : null
   }
 }
 
@@ -213,7 +214,7 @@ export class DatabaseLimit {
       where: {
         key: `${this.name}:${key}`,
         lastRequest: { gt: now - this.windowMilliseconds },
-        or: [{ count: { gte: this.maxCount } }, { lastRequest: { gt: now } }]
+        count: { gte: this.maxCount }
       }
     })
 
@@ -230,9 +231,10 @@ export class DatabaseLimit {
           where: { lastRequest: { lte: now - this.windowMilliseconds } },
           set: { count: 1, lastRequest: now }
         },
+        // Requests that arrive together can be saved in another order.
         {
-          where: { lastRequest: { lte: now }, count: { lt: this.maxCount } },
-          set: { count: { increment: 1 }, lastRequest: now }
+          where: { count: { lt: this.maxCount } },
+          set: { count: { increment: 1 }, lastRequest: { max: now } }
         }
       ]
     })

@@ -38,7 +38,7 @@ const emailAddress = "user@example.com"
 const phoneNumber = "+14155550123"
 
 // Changes nothing, but other changes of the user have to wait.
-const lock = /^UPDATE user SET created_at = created_at WHERE user\.id = /
+const lock = /^UPDATE user SET created_at = user\.created_at WHERE user\.id = /
 
 let app: TestApp
 

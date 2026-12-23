@@ -331,6 +331,19 @@ test("a long time without attempts doesn't allow more", async () => {
   expect(await browser.run("sign_in", { emailAddress, password })).toBe("rate_limited")
 })
 
+test("a limit in memory keeps the latest time", () => {
+  advanceTime(0)
+  const limit = new MemoryLimit(1, 2, minute)
+  expect(limit.consume("a")).toBe(true)
+  advanceTime(-1)
+  expect(limit.check("a")).toBe(true)
+  expect(limit.consume("a")).toBe(true)
+  advanceTime(minute)
+  expect(limit.consume("a")).toBe(false)
+  advanceTime(1)
+  expect(limit.consume("a")).toBe(true)
+})
+
 test("the memory limit forgets the least recently used keys", () => {
   const limit = new MemoryLimit(2, 1, minute)
   expect(limit.consume("a")).toBe(true)
