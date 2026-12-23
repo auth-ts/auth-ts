@@ -92,7 +92,7 @@ Send the ID back when they confirm or cancel. If another tab has started removin
 await authClient.sendAction("confirm_two_factor_deletion", { twoFactorDeletionSessionId })
 ```
 
-Adding or removing a method ends the account's other pending second steps, setups and removals, and any password reset where the code was already entered. They were allowed with the methods from before.
+Adding or removing a method ends the account's other pending second steps and [unfinished changes](/docs/account/verify), and any password reset where the code was already entered. They were allowed with the methods from before.
 
 ### Show a QR code
 

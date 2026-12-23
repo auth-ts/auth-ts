@@ -214,7 +214,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     expect(await app.database.count("verification")).toBe(0)
   })
 
-  test("an update ends only the codes that went to the old address", async () => {
+  test("an update keeps the sign-ins and resets of the phone number", async () => {
     const { browser } = await setup()
     const visitor = app.openBrowser()
     await expectOk(browser.run("start_account_deletion"))
@@ -225,7 +225,6 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     await expectOk(visitor.run("start_password_reset", { emailAddress }))
     await expectOk(app.openBrowser().run("start_password_reset", { phoneNumber }))
 
-    const accountCookies = new Map(browser.cookies)
     await expectOk(browser.run("start_email_address_update"))
     await verifyIdentityWithPhoneCode(app, browser)
 
@@ -237,19 +236,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       })
     )
 
-    expect(await getActions()).toEqual([
-      "account_deletion",
-      "identity_verification",
-      "identity_verification_phone_code",
-      "phone_code_signin",
-      "phone_number_password_reset"
-    ])
-
-    accountCookies.forEach((value, name) => browser.cookies.set(name, value))
-
-    expect(await browser.run("verify_identity_verification_email_code", { emailCode: "A" })).toBe(
-      "email_code_not_issued"
-    )
+    expect(await getActions()).toEqual(["phone_code_signin", "phone_number_password_reset"])
   })
 
   test("related rows end with the account", async () => {
@@ -311,15 +298,19 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     expect(await app.auth.getUserAuthSessions(userId)).toHaveLength(3)
   })
 
-  test("changing or removing a contact ends the codes sent to set up two steps", async () => {
+  test("changing or removing a contact ends setting up two steps", async () => {
     const { browser } = await setup({ twoFactor: { methods: ["email_code", "phone_code"] } })
-    await expectOk(browser.run("start_two_factor_registration"))
-    await verifyIdentityWithEmailCode(app, browser)
-    await expectOk(browser.run("issue_two_factor_registration_email_code"))
-    await expectOk(browser.run("issue_two_factor_registration_phone_code"))
-    const emailCode = app.lastCode("sendTwoFactorEmailCode")
-    const phoneCode = app.lastCode("sendTwoFactorPhoneCode")
 
+    const startRegistration = async () => {
+      await expectOk(browser.run("start_two_factor_registration"))
+      await verifyIdentityWithEmailCode(app, browser)
+      await expectOk(browser.run("issue_two_factor_registration_email_code"))
+      advanceTime(minute)
+      await expectOk(browser.run("issue_two_factor_registration_phone_code"))
+    }
+
+    await startRegistration()
+    const emailCode = app.lastCode("sendTwoFactorEmailCode")
     await expectOk(browser.run("start_email_address_update"))
     await verifyIdentityWithEmailCode(app, browser)
 
@@ -331,15 +322,14 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       })
     )
 
-    expect(await getActions()).toEqual([
-      "two_factor_registration",
-      "two_factor_registration_phone_code"
-    ])
+    expect(await getActions()).toEqual([])
 
     expect(await browser.run("verify_two_factor_registration_email_code", { emailCode })).toBe(
-      "email_code_not_issued"
+      "invalid_two_factor_registration_session_token"
     )
 
+    await startRegistration()
+    const phoneCode = app.lastCode("sendTwoFactorPhoneCode")
     await expectOk(browser.run("start_phone_number_update"))
     await verifyIdentityWithEmailCode(app, browser)
 
@@ -347,18 +337,10 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber: null })
     )
 
-    expect(await getActions()).toEqual(["two_factor_registration"])
+    expect(await getActions()).toEqual([])
 
     expect(await browser.run("verify_two_factor_registration_phone_code", { phoneCode })).toBe(
-      "phone_code_not_issued"
-    )
-
-    await expectOk(browser.run("issue_two_factor_registration_email_code"))
-
-    await expectOk(
-      browser.run("verify_two_factor_registration_email_code", {
-        emailCode: app.lastCode("sendTwoFactorEmailCode")
-      })
+      "invalid_two_factor_registration_session_token"
     )
   })
 
@@ -425,10 +407,9 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     const { browser } = await setup()
     const expiresAt = Math.floor(Date.now() / 1000) + 60 * 60
 
-    // The related rows expire later, so they are only deleted with the ones they belong to.
     const values = Array.from({ length: 500 }, (_, index) => [
       `('reset${index}', 'password_reset', NULL, 0, ${expiresAt})`,
-      `('step${index}', 'password_reset_two_factor', 'reset${index}', 0, ${expiresAt + 60 * 60})`
+      `('step${index}', 'password_reset_two_factor', 'reset${index}', 0, ${expiresAt})`
     ]).flat()
 
     await app.database.query(

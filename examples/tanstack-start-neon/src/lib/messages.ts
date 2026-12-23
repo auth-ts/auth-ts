@@ -5,6 +5,7 @@ const messages: Record<string, string> = {
   account_recovery_not_available:
     "Recovery codes only work for accounts that only allow passkeys. Please sign in another way.",
   auth_session_not_found: "This device is already signed out.",
+  conflict: "This step changed in another request. Please start again.",
   email_address_already_used: "This email address is already linked to an existing account.",
   email_address_not_set: "Your account has no email address.",
   incorrect_email_code: "Incorrect email code.",

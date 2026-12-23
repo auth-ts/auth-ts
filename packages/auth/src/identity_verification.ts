@@ -16,7 +16,9 @@ import {
   createCodeInsertStatement,
   createCodeQuery,
   createUserActionCondition,
-  createVerificationDeletionStatement
+  createVerificationDeletionStatement,
+  createVerificationUserLockStatement,
+  insertRelatedVerification
 } from "./verification"
 import { generateChallenge } from "./webauthn/parse"
 
@@ -325,6 +327,7 @@ export async function issueIdentityVerificationSessionEmailCode(
 
   try {
     results = await server.database.transaction([
+      createVerificationUserLockStatement(identityVerificationSessionId),
       {
         statement: createIdentityVerificationSessionUserEmailAddressQuery(server),
         params: [identityVerificationSessionId]
@@ -342,7 +345,7 @@ export async function issueIdentityVerificationSessionEmailCode(
     throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
-  const [row] = results[0] ?? []
+  const [row] = results[1] ?? []
 
   if (row === undefined) {
     throw new ItemNotFoundError()
@@ -389,22 +392,18 @@ export async function setIdentityVerificationSessionUserPasswordAsVerified(
   server: Server,
   identityVerificationSessionId: string
 ): Promise<void> {
-  const result = await server.database.query(
-    `INSERT INTO verification (id, action, target_id, user_id, session_id, identity_verified, created_at, expires_at)
+  await insertRelatedVerification(server, identityVerificationSessionId, {
+    statement: `INSERT INTO verification (id, action, target_id, user_id, session_id, identity_verified, created_at, expires_at)
 SELECT ?, 'identity_verification_user_password', id, user_id, session_id, 1, ?, expires_at FROM verification
 WHERE id = ? AND action = 'identity_verification'
 ON CONFLICT (id) DO UPDATE SET identity_verified = 1
 RETURNING id`,
-    [
+    params: [
       `${identityVerificationSessionId}_identity_verification_user_password`,
       toUnixSeconds(new Date()),
       identityVerificationSessionId
     ]
-  )
-
-  if (result.count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  })
 }
 
 // Only the change it was started for is marked, and it can't be used again.
@@ -417,6 +416,7 @@ export async function completeIdentityVerification(
 
   try {
     results = await server.database.transaction([
+      createVerificationUserLockStatement(identityVerificationSessionId),
       {
         statement: `UPDATE verification SET identity_verified = 1
 WHERE id = (SELECT target_id FROM verification AS identity WHERE identity.id = ? AND identity.action = 'identity_verification' AND identity.identifier = ?)
@@ -436,7 +436,7 @@ AND EXISTS (SELECT 1 FROM verification AS target WHERE target.id = verification.
     )
   }
 
-  if (results[0] === undefined || results[0].count() < 1) {
+  if (results[1] === undefined || results[1].count() < 1) {
     throw new ItemNotFoundError()
   }
 }

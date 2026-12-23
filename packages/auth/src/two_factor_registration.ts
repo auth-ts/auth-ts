@@ -15,19 +15,22 @@ import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken 
 import { createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
-import { createRecoveryCodes, getUserRecoveryCodeCount } from "./recovery_code"
+import { createFirstRecoveryCodes } from "./recovery_code"
 import { generateTOTPKey } from "./totp"
 import { decryptTOTPKey, encryptTOTPKey } from "./totp_key_encryption"
 import {
-  createTwoFactorChangeDeletionStatement,
+  createTwoFactorChangeDeletionStatements,
   createTwoFactorInsertStatements
 } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
+import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
   createCodeInsertStatement,
+  createContactCondition,
   createCodeQuery,
   createUserVerificationInsertStatement,
   deleteUserVerification,
+  insertRelatedVerification,
   insertUserVerification
 } from "./verification"
 
@@ -67,7 +70,7 @@ export async function createTwoFactorRegistrationSession(
       now
     )
 
-  await insertUserVerification(server, [
+  await insertUserVerification(server, authSessionId, [
     createUserVerificationInsertStatement({
       id: twoFactorRegistrationSessionId,
       action: "two_factor_registration",
@@ -250,52 +253,52 @@ export async function getTwoFactorRegistrationSessionTOTPKey(
 
 export async function issueTwoFactorRegistrationSessionEmailCode(
   server: Server,
-  twoFactorRegistrationSessionId: string
+  twoFactorRegistrationSessionId: string,
+  userEmailAddress: string
 ): Promise<string> {
   const emailCode = generateEmailCode()
   const emailCodeSalt = generateHashingSalt()
   const emailCodeHash = await hashEmailCode(server, emailCode, emailCodeSalt)
 
-  const { statement, params } = createCodeInsertStatement(
+  await insertRelatedVerification(
+    server,
     twoFactorRegistrationSessionId,
-    "two_factor_registration",
-    "email_code",
-    emailCodeHash,
-    emailCodeSalt,
-    "AND verification.identity_verified = 1"
+    createCodeInsertStatement(
+      twoFactorRegistrationSessionId,
+      "two_factor_registration",
+      "email_code",
+      emailCodeHash,
+      emailCodeSalt,
+      `AND verification.identity_verified = 1 ${createContactCondition("email_address")}`,
+      [userEmailAddress]
+    )
   )
-
-  const result = await server.database.query(statement, params)
-
-  if (result.count() < 1) {
-    throw new ItemNotFoundError()
-  }
 
   return emailCode
 }
 
 export async function issueTwoFactorRegistrationSessionPhoneCode(
   server: Server,
-  twoFactorRegistrationSessionId: string
+  twoFactorRegistrationSessionId: string,
+  userPhoneNumber: string
 ): Promise<string> {
   const phoneCode = generatePhoneCode()
   const phoneCodeSalt = generateHashingSalt()
   const phoneCodeHash = await hashPhoneCode(server, phoneCode, phoneCodeSalt)
 
-  const { statement, params } = createCodeInsertStatement(
+  await insertRelatedVerification(
+    server,
     twoFactorRegistrationSessionId,
-    "two_factor_registration",
-    "phone_code",
-    phoneCodeHash,
-    phoneCodeSalt,
-    "AND verification.identity_verified = 1"
+    createCodeInsertStatement(
+      twoFactorRegistrationSessionId,
+      "two_factor_registration",
+      "phone_code",
+      phoneCodeHash,
+      phoneCodeSalt,
+      `AND verification.identity_verified = 1 ${createContactCondition("phone_number")}`,
+      [userPhoneNumber]
+    )
   )
-
-  const result = await server.database.query(statement, params)
-
-  if (result.count() < 1) {
-    throw new ItemNotFoundError()
-  }
 
   return phoneCode
 }
@@ -325,13 +328,17 @@ AND EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NOT NULL${conta
 
   const conditionParams = [twoFactorRegistrationSessionId, userId]
 
-  const newRecoveryCodes =
-    (await getUserRecoveryCodeCount(server, userId)) < 1
-      ? createRecoveryCodes(userId, condition, conditionParams, now)
-      : null
+  const { recoveryCodes, statements: recoveryCodeStatements } = createFirstRecoveryCodes(
+    userId,
+    condition,
+    conditionParams,
+    now
+  )
 
   const encryptedTOTPKey =
     totpCredential === null ? null : await encryptTOTPKey(server, userId, totpCredential.totpKey)
+
+  const updatedAt = createUserUpdatedAtAssignment(new Date())
 
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
@@ -345,20 +352,21 @@ AND EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NOT NULL${conta
       condition,
       conditionParams
     ),
-    ...(newRecoveryCodes?.statements ?? []),
+    ...recoveryCodeStatements,
     // Another method may have turned it on already. Then nothing in this row changes.
     {
-      statement: `UPDATE user SET two_factor_enabled = 1, updated_at = ? WHERE id = ? AND two_factor_enabled = 0 AND ${condition}`,
-      params: [toUnixSeconds(new Date()), userId, ...conditionParams]
+      statement: `UPDATE user SET two_factor_enabled = 1, ${updatedAt.assignment} WHERE id = ? AND two_factor_enabled = 0 AND ${condition}`,
+      params: [...updatedAt.params, userId, ...conditionParams]
     },
-    createTwoFactorChangeDeletionStatement(userId, condition, conditionParams)
+    ...createTwoFactorChangeDeletionStatements(userId, null, condition, conditionParams)
   ])
 
   const insertedRows = results[2]
+  const recoveryCodeRows = results[3]
 
   if (insertedRows === undefined || insertedRows.count() < 1) {
     throw new ItemNotFoundError()
   }
 
-  return newRecoveryCodes?.recoveryCodes ?? null
+  return recoveryCodeRows !== undefined && recoveryCodeRows.count() > 0 ? recoveryCodes : null
 }

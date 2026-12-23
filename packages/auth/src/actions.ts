@@ -1432,7 +1432,7 @@ export async function signOutAction(
     if (server.accountSwitching) {
       await signOutDeviceAccount(server, authSession.id, forgetDevice)
     } else {
-      await deleteAuthSession(server, authSession.id, forgetDevice ? authSession.userId : null)
+      await deleteAuthSession(server, authSession, forgetDevice ? authSession.userId : null)
     }
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
@@ -1855,7 +1855,7 @@ export async function startEmailCodeSigninAction(
 
   try {
     ;({ emailCodeSigninSession, emailCodeSigninSessionSecret, emailCode } =
-      await createEmailCodeSigninSessionFromUserEmailAddress(server, user.emailAddress))
+      await createEmailCodeSigninSessionFromUserEmailAddress(server, user.id, user.emailAddress))
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
       return { errorCode: "conflict" }
@@ -2883,6 +2883,10 @@ export async function issueIdentityVerificationEmailCodeAction(
       identityVerificationSession.id
     ))
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     if (error instanceof EmailAddressNotSetError) {
       return { errorCode: "email_address_not_set" }
     }
@@ -3500,6 +3504,10 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
   try {
     await setEmailAddressUpdateAsUserIdentityVerified(server, emailAddressUpdateSession.id)
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -3699,6 +3707,10 @@ export async function setEmailAddressUpdateNewEmailAddressAction(
       newEmailAddress
     )
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -3818,6 +3830,10 @@ export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeActio
         emailAddressUpdateSession.id
       )
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -3998,6 +4014,7 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
     oldUserEmailAddress = await completeEmailAddressUpdate(
       server,
       emailAddressUpdateSession.id,
+      authSession.userId,
       newEmailAddressVerificationCodeHash
     )
   } catch (error) {
@@ -5220,6 +5237,10 @@ export async function verifyAccountDeletionUserPasswordAction(
   try {
     await setAccountDeletionSessionAsUserIdentityVerified(server, accountDeletionSession.id)
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -5523,6 +5544,10 @@ export async function cancelPasswordUpdateSessionAction(
   try {
     await deletePasswordUpdateSession(server, passwordUpdateSession.id)
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -5656,6 +5681,10 @@ export async function verifyPasswordUpdateSessionUserPasswordAction(
   try {
     await setPasswordUpdateSessionAsUserIdentityVerified(server, passwordUpdateSession.id)
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -5946,8 +5975,17 @@ export async function startPasswordResetAction(
 
   try {
     ;({ passwordResetSession, passwordResetSessionSecret, emailCode } =
-      await createPasswordResetFromUserEmailAddress(server, user.emailAddress, startedWithUsername))
+      await createPasswordResetFromUserEmailAddress(
+        server,
+        user.id,
+        user.emailAddress,
+        startedWithUsername
+      ))
   } catch (error) {
+    if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -6027,6 +6065,10 @@ export async function cancelPasswordResetAction(
   try {
     await deletePasswordResetSession(server, passwordResetSession.id)
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -6136,9 +6178,14 @@ export async function verifyPasswordResetEmailCodeAction(
     ;({ twoFactorVerified } = await setPasswordResetSessionAsUserIdentityVerified(
       server,
       passwordResetSession.id,
+      passwordResetSession.userId,
       "email_code"
     ))
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -6293,9 +6340,11 @@ export async function setPasswordResetNewPasswordAction(
 
   let authSession
   let authSessionSecret: Uint8Array
+  // A reset by phone goes on when the email address changes, so it can be another one by now.
+  let userEmailAddress: string | null
 
   try {
-    ;({ authSession, authSessionSecret } = await completePasswordReset(
+    ;({ authSession, authSessionSecret, userEmailAddress } = await completePasswordReset(
       server,
       passwordResetSession.id,
       passwordResetSession.userId,
@@ -6323,20 +6372,20 @@ export async function setPasswordResetNewPasswordAction(
     clientIPAddress,
     passwordResetSession.id,
     passwordResetSession.userId,
-    user.emailAddress,
+    userEmailAddress,
     authSession.id
   )
 
-  if (user.emailAddress !== null) {
+  if (userEmailAddress !== null) {
     try {
-      await sendPasswordUpdatedEmail(server, user.emailAddress)
+      await sendPasswordUpdatedEmail(server, userEmailAddress)
 
       if (server.emails.sendPasswordUpdatedEmail) {
         logRequestEmail(
           server,
           requestId,
           clientIPAddress,
-          user.emailAddress,
+          userEmailAddress,
           emailTypePasswordUpdatedNotification
         )
       }

@@ -12,6 +12,7 @@ import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken 
 import {
   createNotPasskeyOnlyCondition,
   createPasskeyOnlyLockStatements,
+  createSigninMethodLockStatement,
   createVerificationUserNotPasskeyOnlyCondition
 } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
@@ -35,6 +36,7 @@ function compareSecretAgainstHash(
 
 export async function createEmailCodeSigninSessionFromUserEmailAddress(
   server: Server,
+  userId: string,
   userEmailAddress: string
 ): Promise<{
   emailCodeSigninSession: EmailCodeSigninSession
@@ -51,25 +53,31 @@ export async function createEmailCodeSigninSessionFromUserEmailAddress(
   const emailCodeSalt = generateHashingSalt()
   const emailCodeHash = await hashEmailCode(server, emailCode, emailCodeSalt)
 
-  let row: Row | null
+  let row: Row | undefined
 
   try {
-    row = await server.database.queryOne(
-      `INSERT INTO verification (id, action, user_id, secret_hash, code_hash, code_salt, created_at, expires_at)
+    const results = await server.database.transaction([
+      createSigninMethodLockStatement(userId),
+      {
+        statement: `INSERT INTO verification (id, action, user_id, secret_hash, code_hash, code_salt, created_at, expires_at)
 SELECT ?, 'email_code_signin', user.id, ?, ?, ?, ?, ? FROM user
-WHERE user.email_address = ?
+WHERE user.id = ? AND user.email_address = ?
 ${createNotPasskeyOnlyCondition(server)}
 RETURNING user_id`,
-      [
-        id,
-        secretHash,
-        emailCodeHash,
-        emailCodeSalt,
-        toUnixSeconds(now),
-        toUnixSeconds(createVerificationExpiration(now)),
-        userEmailAddress
-      ]
-    )
+        params: [
+          id,
+          secretHash,
+          emailCodeHash,
+          emailCodeSalt,
+          toUnixSeconds(now),
+          toUnixSeconds(createVerificationExpiration(now)),
+          userId,
+          userEmailAddress
+        ]
+      }
+    ])
+
+    ;[row] = results[1] ?? []
   } catch (error) {
     if (isConstraintError(error)) {
       throw new ItemConflictError()
@@ -78,7 +86,7 @@ RETURNING user_id`,
     throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
-  if (row === null) {
+  if (row === undefined) {
     throw new ItemNotFoundError()
   }
 

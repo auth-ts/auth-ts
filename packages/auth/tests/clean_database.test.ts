@@ -1,4 +1,5 @@
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
+import { AuthDatabase } from "../src/database"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -25,8 +26,12 @@ import {
 
 const emailAddress = "user@example.com"
 
-test("deletes what has expired, and keeps accounts", async () => {
+test.each([
+  { name: "SQLite", createDatabase: createSQLiteDatabase },
+  { name: "Postgres", createDatabase: createDrizzlePostgresDatabase }
+])("deletes what has expired, and keeps accounts on $name", async ({ createDatabase }) => {
   const app = await createTestApp({
+    createDatabase,
     methods: allMethodsWithOAuth,
     allowPasskeyOnly: true,
     phoneNumber: true,
@@ -44,7 +49,7 @@ test("deletes what has expired, and keeps accounts", async () => {
   await startPasskeyOnlyFlows(app, browser, "user")
   await expectOk(browser.run("start_passkey_registration"))
   await expectOk(browser.run("start_email_address_update"))
-  await app.database.query(`UPDATE "user" SET phone_number = '+14155550123'`)
+  await app.database.query(`UPDATE user SET phone_number = '+14155550123'`)
   await expectOk(browser.run("start_phone_number_update"))
   await expectOk(browser.run("start_phone_code_signin", { phoneNumber: "+14155550123" }))
   await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
@@ -88,6 +93,11 @@ test("deletes what has expired, and keeps accounts", async () => {
   expect(await app.database.count("session")).toBeGreaterThan(0)
 
   advanceTime(7 * day)
+  await app.auth.cleanDatabase()
+  expect(await app.database.count("session")).toBeGreaterThan(0)
+
+  // A request can still extend a session that expired while it ran.
+  advanceTime(hour)
   await app.auth.cleanDatabase()
   expect(await app.database.count("session")).toBe(0)
   expect(await app.database.count("user")).toBe(1)
@@ -148,16 +158,101 @@ test.each([
   const browser = await startChanges("other@example.com")
   const all = await countRows()
 
+  // They can't be used once their session has expired, but stay until they expire too.
   advanceTime(6 * minute)
   await app.auth.cleanDatabase()
-  expect(await countRows()).toEqual(all.map((count, index) => count - expired[index]!))
+  expect(await countRows()).toEqual(all)
   await app.auth.validateRequestAccountDeletionSessionToken(browser.openPage())
 
-  advanceTime(15 * minute)
+  advanceTime(45 * minute)
+  await app.auth.cleanDatabase()
+  expect(await countRows()).toEqual(all.map((count, index) => count - expired[index]!))
+
+  advanceTime(10 * minute)
+  await app.auth.cleanDatabase()
+  expect(await countRows()).toEqual(accountOperations.map(() => 0))
+  expect(await app.database.count("verification")).toBe(0)
+
+  advanceTime(hour + 15 * minute)
   await app.auth.cleanDatabase()
   expect(await app.database.count("session")).toBe(0)
-  expect(await countRows()).toEqual(accountOperations.map(() => 0))
   expect(await app.database.count("user")).toBe(2)
+  await app.database.close()
+})
+
+// The test database has one connection, so this leaves out the rows another one would have locked.
+test("leaves out what another request is using on Postgres", async () => {
+  const app = await createTestApp({
+    createDatabase: createDrizzlePostgresDatabase,
+    applicationActions: ["export_data"]
+  })
+
+  const browser = app.openBrowser()
+  const userId = await signUp(app, browser)
+  const now = Math.floor(Date.now() / 1000)
+  const transaction = AuthDatabase.prototype.transaction
+
+  const clean = async (locked: string[]) => {
+    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: AuthDatabase,
+      statements
+    ) {
+      const ids = ["none", ...locked].map((id) => `'${id}'`).join(", ")
+
+      return await transaction.call(
+        this,
+        statements.map(({ statement, params }) => ({
+          statement: statement.replaceAll("FOR UPDATE SKIP LOCKED", `AND id NOT IN (${ids})`),
+          params
+        }))
+      )
+    })
+
+    await app.auth.cleanDatabase()
+    vi.restoreAllMocks()
+  }
+
+  const getRows = async (table: string) => {
+    const rows = await app.database.query(`SELECT id FROM ${table} WHERE id LIKE 'test_%'`)
+    return rows.map(({ id }) => String(id)).sort()
+  }
+
+  const insertSession = (id: string, expiresAt: number) =>
+    app.database.query(
+      `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at) SELECT '${id}', '${userId}', secret_hash, 0, 0, ${expiresAt} FROM session LIMIT 1`
+    )
+
+  const insertVerification = (
+    id: string,
+    sessionId: string,
+    expiresAt: number,
+    targetId = "NULL"
+  ) =>
+    app.database.query(
+      `INSERT INTO verification (id, action, user_id, session_id, target_id, created_at, expires_at) VALUES ('${id}', '${targetId === "NULL" ? "application" : "auth_session_deletion"}', '${userId}', '${sessionId}', ${targetId}, 0, ${expiresAt})`
+    )
+
+  // A request that started before it expired can still extend this session, and another device is
+  // confirming that it wants to sign it out.
+  await insertSession("test_current", now + 3000)
+  await insertSession("test_extended", now - 1)
+  await insertVerification("test_action", "test_extended", now + 3000)
+  await insertVerification("test_deletion", "test_current", now + 3000, "'test_extended'")
+  await clean(["test_deletion"])
+  expect(await getRows("session")).toEqual(["test_current", "test_extended"])
+  expect(await getRows("verification")).toEqual(["test_action", "test_deletion"])
+  await app.database.query("DELETE FROM verification")
+
+  // Deleting this session would wait for the request that uses its verification.
+  await insertSession("test_expired", now - 7200)
+  await insertVerification("test_used", "test_expired", now)
+  await insertVerification("test_unused", "test_expired", now)
+  await clean(["test_used"])
+  expect(await getRows("session")).toEqual(["test_current", "test_expired", "test_extended"])
+  expect(await getRows("verification")).toEqual(["test_used"])
+  await clean([])
+  expect(await getRows("session")).toEqual(["test_current", "test_extended"])
+  expect(await getRows("verification")).toEqual([])
   await app.database.close()
 })
 

@@ -177,33 +177,34 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     }
   )
 
-  test("nothing is left of a request when the device's session expires", async () => {
+  test("a request outlives the session it signs out, and is deleted once it expires", async () => {
     const { app, laptop, phone, tablet } = await setup({ createDatabase })
     const authSessionId = await getId(app, phone)
     advanceTime(7 * day - 5 * minute)
     // Being used extends these two.
     await expectOk(tablet.run("start_auth_session_deletion", { allOtherDevices: true }))
     await expectOk(laptop.run("start_account_deletion"))
-    const accountDeletionIdentityToken = laptop.cookies.get(identityCookie)!
     await expectOk(laptop.run("start_auth_session_deletion", { authSessionId }))
 
     await app.auth.cleanDatabase()
     expect(await app.database.countOperations("auth_session_deletion")).toBe(2)
     expect(await app.database.countOperations("identity_verification")).toBe(3)
 
+    // The session has expired, but is only deleted once the requests have too.
     advanceTime(6 * minute)
     await app.auth.cleanDatabase()
-    expect(await app.database.count("session")).toBe(2)
-    expect(await app.database.countOperations("auth_session_deletion")).toBe(1)
-    expect(await app.database.countOperations("identity_verification")).toBe(2)
+    expect(await app.database.count("session")).toBe(3)
+    await verifyIdentityWithEmailCode(app, laptop)
 
-    expect(await laptop.run("issue_identity_verification_email_code")).toBe(
-      "invalid_identity_verification_session_token"
+    await expectOk(
+      laptop.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(laptop))
     )
 
-    laptop.cookies.set(identityCookie, accountDeletionIdentityToken)
-    await expectOk(laptop.run("cancel_identity_verification"))
-    await expectOk(tablet.run("cancel_identity_verification"))
+    expect(await app.database.count("session")).toBe(2)
+    advanceTime(hour)
+    await app.auth.cleanDatabase()
+    expect(await app.database.count("session")).toBe(2)
+    expect(await app.database.count("verification")).toBe(0)
     await app.database.close()
   })
 

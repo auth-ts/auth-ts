@@ -11,11 +11,12 @@ import { generateItemId } from "./random"
 import { getRequestRememberedDeviceId } from "./remembered_device"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   createAuthSessionVerificationsCondition,
   createUserActionCondition,
-  createUserIdentityVerifiedStatements,
+  setUserIdentityVerified,
   createUserVerificationInsertStatement,
   createVerificationDeletionStatement,
   deleteUserVerification,
@@ -73,7 +74,7 @@ export async function createAuthSessionDeletionSession(
       now
     )
 
-  await insertUserVerification(server, [
+  await insertUserVerification(server, authSessionId, [
     createUserVerificationInsertStatement({
       id: authSessionDeletionSession.id,
       action:
@@ -195,17 +196,7 @@ export async function setAuthSessionDeletionSessionAsUserIdentityVerified(
   server: Server,
   authSessionDeletionSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction(
-    createUserIdentityVerifiedStatements(
-      server,
-      authSessionDeletionSessionId,
-      "auth_session_deletion"
-    )
-  )
-
-  if (results[0] === undefined || results[0].count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await setUserIdentityVerified(server, authSessionDeletionSessionId, "auth_session_deletion")
 }
 
 export async function completeAuthSessionDeletion(
@@ -224,6 +215,9 @@ AND (deletion.action = 'other_auth_sessions_deletion' OR (deletion.action = 'aut
   const params = [authSessionDeletionSessionId, userId]
 
   const results = await server.database.transaction([
+    // First, like every change that ends what the user has started. In another order, each could wait
+    // for what the other has.
+    createSigninMethodLockStatement(userId),
     // The queries read this verification, so it is deleted last.
     createVerificationDeletionStatement(
       `verification.id <> ? AND (${createAuthSessionVerificationsCondition(authSessionIdsQuery)})`,
@@ -251,7 +245,7 @@ OR (deletion.action = 'other_auth_sessions_deletion' AND verification.target_id 
     )
   ])
 
-  const [, , authSessionRows, verificationRows = []] = results
+  const [, , , authSessionRows, verificationRows = []] = results
 
   const allOtherDevices = Array.from(verificationRows).some(
     (row) => row.string(0) === "other_auth_sessions_deletion"

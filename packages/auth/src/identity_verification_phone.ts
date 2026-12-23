@@ -4,7 +4,7 @@ import { generateHashingSalt } from "./hashing"
 import { revokeIdentityVerificationSessionCode } from "./identity_verification"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import type { Server, SharedServer } from "./server"
-import { createCodeInsertStatement } from "./verification"
+import { createCodeInsertStatement, createVerificationUserLockStatement } from "./verification"
 
 const identityVerificationSessionUserPhoneNumberQuery = `SELECT user.phone_number FROM verification
 INNER JOIN user ON verification.user_id = user.id
@@ -39,6 +39,7 @@ export async function issueIdentityVerificationSessionPhoneCode(
 
   try {
     results = await server.database.transaction([
+      createVerificationUserLockStatement(identityVerificationSessionId),
       {
         statement: identityVerificationSessionUserPhoneNumberQuery,
         params: [identityVerificationSessionId]
@@ -56,7 +57,7 @@ export async function issueIdentityVerificationSessionPhoneCode(
     throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
-  const [row] = results[0] ?? []
+  const [row] = results[1] ?? []
 
   if (row === undefined) {
     throw new ItemNotFoundError()

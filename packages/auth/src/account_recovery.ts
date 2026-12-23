@@ -60,6 +60,8 @@ export async function createAccountRecoverySession(
   }
 
   const results = await server.database.transaction([
+    // Replacing the recovery codes ends what was started with the old ones, so it has to see this one.
+    createSigninMethodLockStatement(userId),
     {
       statement: `INSERT INTO verification (id, action, user_id, secret_hash, passkey_verification_challenge, created_at, expires_at)
 SELECT ?, 'account_recovery', user.id, ?, ?, ?, ? FROM user
@@ -81,7 +83,7 @@ RETURNING id`,
     createRecoveryCodeDeletionStatement(userId, recoveryCode)
   ])
 
-  if (results[0] === undefined || results[0].count() < 1) {
+  if (results[1] === undefined || results[1].count() < 1) {
     throw new ItemNotFoundError()
   }
 

@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest"
+import { AuthDatabase } from "../src/database"
 import type { OAuthUser } from "../src/index"
 import { completeEmailAddressUpdate } from "../src/email_address_update"
 import { completePasswordReset } from "../src/password_reset"
 import { completePhoneNumberUpdate } from "../src/phone_number_update"
 import { createSharedServer, type Server } from "../src/server"
-import { completeTwoFactorRegistration } from "../src/two_factor_registration"
 import { completeUsernameUpdate } from "../src/username_update"
 import {
   advanceTime,
@@ -38,12 +38,7 @@ import {
   createSQLiteDatabase
 } from "./helpers/databases"
 import { createPasskey, type TestPasskey } from "./helpers/passkey"
-import {
-  getTOTP,
-  setTwoFactorMethods,
-  verifySecondStep,
-  verifyTwoFactorRegistration
-} from "./helpers/two_factor"
+import { getTOTP, verifySecondStep, verifyTwoFactorRegistration } from "./helpers/two_factor"
 
 const emailAddress = "user@example.com"
 const newEmailAddress = "new@example.com"
@@ -280,9 +275,6 @@ describe.each([
     await expectChanged(userId, () =>
       expectOk(resetBrowser.run("set_password_reset_new_password", { newPassword: password }))
     )
-
-    // The reset signed them out everywhere else.
-    await expectOk(browser.run("sign_in", { emailAddress, password }))
 
     await expectChanged(userId, async () => {
       await startVerified(browser, "start_password_update")
@@ -531,30 +523,10 @@ describe.each([
     await expectChanged(userId, () => app.auth.getOAuthUser(account!.id))
   })
 
-  test("doesn't go back when something else changed in the meantime", async () => {
+  test("a password reset is dated after its slow hashing", async () => {
     const server = createServer()
     const browser = app.openBrowser()
     const userId = await signUp(app, browser)
-    await startVerified(browser, "start_two_factor_registration")
-
-    const { twoFactorRegistrationSession } =
-      await app.auth.validateRequestTwoFactorRegistrationSessionToken(browser.openPage())
-
-    // Both do something slow first, and time passes during it.
-    await expectChanged(userId, async () => {
-      const registration = completeTwoFactorRegistration(
-        server,
-        twoFactorRegistrationSession.id,
-        userId,
-        "email_code",
-        null
-      )
-
-      advanceTime(minute)
-      await registration
-    })
-
-    await setTwoFactorMethods(app, [])
     const resetBrowser = app.openBrowser()
     await resetPassword(resetBrowser)
 
@@ -566,6 +538,114 @@ describe.each([
       const reset = completePasswordReset(server, passwordResetSession.id, userId, newPassword)
       advanceTime(minute)
       await reset
+    })
+  })
+
+  test("doesn't go back when a later change was saved first", async () => {
+    const transaction = AuthDatabase.prototype.transaction
+    let savedLater = false
+
+    // Every change of the user has to wait for another one, which starts and finishes after it.
+    const spy = vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementation(async function (
+      this: AuthDatabase,
+      statements
+    ) {
+      if (statements.some(({ statement }) => /^UPDATE user SET .*updated_at = /s.test(statement))) {
+        advanceTime(minute)
+
+        await app.database.query(
+          `UPDATE user SET updated_at = ${Math.floor(Date.now() / 1000)} WHERE email_address IS NOT NULL OR phone_number IS NOT NULL OR username IS NOT NULL`
+        )
+
+        savedLater = true
+      }
+
+      return await transaction.call(this, statements)
+    })
+
+    onTestFinished(() => spy.mockRestore())
+
+    const expectLaterTime = async (userId: string, run: () => Promise<unknown>) => {
+      savedLater = false
+      await expectChanged(userId, run)
+      expect(savedLater).toBe(true)
+    }
+
+    const browser = app.openBrowser()
+    const userId = await signUp(app, browser)
+    const passkey = createPasskey()
+    await registerPasskey(app, browser, passkey)
+    await generateRecoveryCodes(app, browser)
+
+    await expectLaterTime(userId, () =>
+      expectOk(connectOAuthAccount(app, browser, { id: "1", name: "Ada" }))
+    )
+
+    await expectLaterTime(userId, () => updatePasskeyOnly(app, browser, passkey, true))
+    await expectLaterTime(userId, () => updatePasskeyOnly(app, browser, passkey, false))
+    await expectLaterTime(userId, () => updateEmailAddress(browser, newEmailAddress))
+    await expectLaterTime(userId, () => updateEmailAddress(browser, emailAddress))
+    await expectLaterTime(userId, () => updatePhoneNumber(browser, phoneNumber))
+
+    await expectLaterTime(userId, () =>
+      expectOk(browser.run("set_username", { username: "davey" }))
+    )
+
+    for (const newUsername of ["Ada", null]) {
+      await expectLaterTime(userId, async () => {
+        await startVerified(browser, "start_username_update")
+        await expectOk(browser.run("set_username_update_new_username", { newUsername }))
+      })
+    }
+
+    await expectLaterTime(userId, async () => {
+      await startVerified(browser, "start_two_factor_registration")
+      await verifyTwoFactorRegistration(app, browser, "email_code")
+    })
+
+    await expectLaterTime(userId, async () => {
+      await expectOk(browser.run("start_two_factor_deletion", { twoFactorMethod: "email_code" }))
+      await expectOk(browser.run("verify_identity_verification_user_password", { password }))
+      await verifyIdentityWithEmailCode(app, browser)
+
+      await expectOk(
+        browser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(browser))
+      )
+    })
+
+    for (const value of [newPassword, null]) {
+      await expectLaterTime(userId, async () => {
+        await expectOk(browser.run("start_password_update"))
+
+        await expectOk(browser.run("verify_password_update_user_password", { password }))
+
+        await expectOk(browser.run("set_password_update_new_password", { newPassword: value }))
+      })
+
+      if (value !== null) {
+        const resetBrowser = app.openBrowser()
+        await resetPassword(resetBrowser)
+
+        await expectLaterTime(userId, () =>
+          expectOk(resetBrowser.run("set_password_reset_new_password", { newPassword: password }))
+        )
+      }
+    }
+
+    await expectLaterTime(userId, async () => {
+      await startVerified(browser, "start_phone_number_update")
+
+      await expectOk(
+        browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber: null })
+      )
+    })
+
+    await expectLaterTime(userId, async () => {
+      await startVerified(browser, "start_email_address_update")
+
+      await expectOk(
+        browser.run("set_email_address_update_new_email_address", { newEmailAddress: null })
+      )
     })
   })
 
@@ -586,6 +666,16 @@ describe.each([
       `UPDATE user SET email_address = '${newEmailAddress}', phone_number = '${newPhoneNumber}', username = 'davey', display_username = 'Davey'`
     )
 
+    // Both signed in with what was just saved.
+    const emailVisitor = app.openBrowser()
+    await expectOk(emailVisitor.run("start_email_code_signin", { emailAddress: newEmailAddress }))
+    const emailCode = app.lastCode("sendSigninEmailCode")
+    const phoneVisitor = app.openBrowser()
+
+    await expectOk(phoneVisitor.run("start_phone_code_signin", { phoneNumber: newPhoneNumber }))
+
+    const phoneCode = app.lastCode("sendSigninPhoneCode")
+
     await expectUnchanged(userId, async () => {
       const { emailAddressUpdateSession } =
         await app.auth.validateRequestEmailAddressUpdateSessionToken(page)
@@ -593,6 +683,7 @@ describe.each([
       await completeEmailAddressUpdate(
         server,
         emailAddressUpdateSession.id,
+        userId,
         emailAddressUpdateSession.newEmailAddressVerificationCodeHash!
       )
     })
@@ -604,6 +695,7 @@ describe.each([
       await completePhoneNumberUpdate(
         server,
         phoneNumberUpdateSession.id,
+        userId,
         phoneNumberUpdateSession.newPhoneNumberVerificationCodeHash!
       )
     })
@@ -614,5 +706,8 @@ describe.each([
 
       await completeUsernameUpdate(server, usernameUpdateSession.id, userId, "Davey")
     })
+
+    await expectOk(emailVisitor.run("verify_email_code_signin_email_code", { emailCode }))
+    await expectOk(phoneVisitor.run("verify_phone_code_signin_phone_code", { phoneCode }))
   })
 })

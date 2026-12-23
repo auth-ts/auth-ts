@@ -558,7 +558,7 @@ export async function startPhoneCodeSigninAction(
 
   try {
     ;({ phoneCodeSigninSession, phoneCodeSigninSessionSecret, phoneCode } =
-      await createPhoneCodeSigninSessionFromUserPhoneNumber(server, user.phoneNumber))
+      await createPhoneCodeSigninSessionFromUserPhoneNumber(server, user.id, user.phoneNumber))
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
       return { errorCode: "conflict" }
@@ -1543,6 +1543,10 @@ export async function verifyPhoneNumberUpdateUserPasswordAction(
   try {
     await setPhoneNumberUpdateAsUserIdentityVerified(server, phoneNumberUpdateSession.id)
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -1740,6 +1744,10 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
       newPhoneNumber
     )
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -1863,6 +1871,10 @@ export async function sendPhoneNumberUpdateNewPhoneNumberVerificationCodeAction(
         phoneNumberUpdateSession.id
       )
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -2041,6 +2053,7 @@ export async function verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeActio
     await completePhoneNumberUpdate(
       server,
       phoneNumberUpdateSession.id,
+      authSession.userId,
       phoneNumberUpdateSession.newPhoneNumberVerificationCodeHash
     )
   } catch (error) {
@@ -2125,8 +2138,17 @@ export async function startPhoneNumberPasswordResetAction(
 
   try {
     ;({ passwordResetSession, passwordResetSessionSecret, phoneCode } =
-      await createPasswordResetFromUserPhoneNumber(server, user.phoneNumber, startedWithUsername))
+      await createPasswordResetFromUserPhoneNumber(
+        server,
+        user.id,
+        user.phoneNumber,
+        startedWithUsername
+      ))
   } catch (error) {
+    if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -2271,9 +2293,14 @@ export async function verifyPasswordResetPhoneCodeAction(
     ;({ twoFactorVerified } = await setPasswordResetSessionAsUserIdentityVerified(
       server,
       passwordResetSession.id,
+      passwordResetSession.userId,
       "phone_code"
     ))
   } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,

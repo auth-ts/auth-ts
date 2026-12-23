@@ -15,7 +15,9 @@ import {
   encryptOAuthTokens
 } from "./oauth_token_encryption"
 import type { Server, SharedServer } from "./server"
+import { createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, toUnixSeconds } from "./time"
+import { createUserUpdatedAtAssignment } from "./user_updated_at"
 
 export interface OAuthAccount {
   id: string
@@ -114,6 +116,8 @@ export async function updateOAuthAccount(
   tokens: EncryptedOAuthTokens
 ): Promise<void> {
   await server.database.transaction([
+    // First, because disconnecting the account locks the user before it deletes the account.
+    createSigninMethodLockStatement(oauthAccount.userId),
     {
       statement: updateOAuthAccountStatement,
       params: [
@@ -132,16 +136,18 @@ export function createUserNameAndPictureStatement(
   oauthAccountId: string,
   { name, picture }: OAuthUser
 ): DatabaseStatement {
+  const updatedAt = createUserUpdatedAtAssignment(new Date())
+
   return {
     // Leaves the row alone when there is nothing to fill in. Postgres only knows the type of a
     // parameter next to a column, so each one is in a COALESCE.
-    statement: `UPDATE user SET name = COALESCE(name, ?), picture = COALESCE(picture, ?), updated_at = ?
+    statement: `UPDATE user SET name = COALESCE(name, ?), picture = COALESCE(picture, ?), ${updatedAt.assignment}
 WHERE id IN (SELECT user_id FROM oauth_account WHERE id = ?)
 AND ((name IS NULL AND COALESCE(name, ?) IS NOT NULL) OR (picture IS NULL AND COALESCE(picture, ?) IS NOT NULL))`,
     params: [
       name || null,
       picture || null,
-      toUnixSeconds(new Date()),
+      ...updatedAt.params,
       oauthAccountId,
       name || null,
       picture || null
@@ -308,12 +314,13 @@ export async function getOAuthUser(
   server: SharedServer,
   oauthAccountId: string
 ): Promise<OAuthUser> {
-  const { provider: providerName, label } = await getOAuthAccount(server, oauthAccountId)
+  const { userId, provider: providerName, label } = await getOAuthAccount(server, oauthAccountId)
   const accessToken = await getOAuthAccessToken(server, oauthAccountId)
   const provider = getConfiguredOAuthProvider(server, providerName)!
   const oauthUser = await getProviderUser(provider, accessToken)
 
   await server.database.transaction([
+    createSigninMethodLockStatement(userId),
     {
       // Keeps the label of a sign-in that finished first.
       statement: "UPDATE oauth_account SET label = ? WHERE id = ? AND label = ?",
