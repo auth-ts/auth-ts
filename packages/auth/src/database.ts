@@ -8,7 +8,6 @@ import {
   type FindOneInput,
   type FoundRecord,
   type Include,
-  type IncrementInput,
   type InsertInput,
   type Step,
   type StepResults,
@@ -92,13 +91,6 @@ export class AuthDatabase implements DatabaseAdapter {
 
   public async delete<K extends TableName>(table: K, input: DeleteInput<K>): Promise<number> {
     return (await this.run({ delete: table, ...input } as Step)) as number
-  }
-
-  public async increment<K extends TableName>(
-    table: K,
-    input: IncrementInput<K>
-  ): Promise<number | null> {
-    return (await this.run({ increment: table, ...input } as Step)) as number | null
   }
 
   public async transaction<const S extends readonly Step[]>(steps: S): Promise<StepResults<S>> {

@@ -224,15 +224,6 @@ export interface DeleteInput<K extends TableName> {
   cleanup?: boolean
 }
 
-export interface IncrementInput<K extends TableName> {
-  where: Where<K>
-  when?: readonly Check[]
-  field: { [F in FieldName<K>]: DatabaseRecords[K][F] extends number ? F : never }[FieldName<K>]
-  /** Can be negative. */
-  by: number
-  set?: Assignments<K>
-}
-
 export type ReadStep = {
   [K in TableName]:
     | ({ findOne: K } & FindInput<K, readonly FieldName<K>[], Include>)
@@ -247,11 +238,7 @@ export type WriteStep = {
     | ({ delete: K } & DeleteInput<K>)
 }[TableName]
 
-export type IncrementStep = {
-  [K in TableName]: { increment: K } & IncrementInput<K>
-}[TableName]
-
-export type Step = ReadStep | WriteStep | IncrementStep
+export type Step = ReadStep | WriteStep
 
 export type FoundRecord<K extends TableName, S extends readonly string[], I> = {
   [F in S[number] & FieldName<K>]: DatabaseRecords[K][F]
@@ -273,9 +260,7 @@ export type StepResult<S> = S extends {
   ? FoundRecord<K, F, IncludeOf<S>> | null
   : S extends { findMany: infer K extends TableName; select: infer F extends readonly string[] }
     ? FoundRecord<K, F, IncludeOf<S>>[]
-    : S extends { increment: TableName }
-      ? number | null
-      : number
+    : number
 
 export type StepResults<S extends readonly Step[]> = { -readonly [P in keyof S]: StepResult<S[P]> }
 
@@ -305,8 +290,6 @@ export interface DatabaseAdapter {
   insert<K extends TableName>(table: K, input: InsertInput<K>): Promise<number>
   update<K extends TableName>(table: K, input: UpdateInput<K>): Promise<number>
   delete<K extends TableName>(table: K, input: DeleteInput<K>): Promise<number>
-  /** For a single record. Returns the new value, or null if it doesn't match. */
-  increment<K extends TableName>(table: K, input: IncrementInput<K>): Promise<number | null>
   /**
    * Runs the steps in order. Each one sees what the ones before it changed, and one that matches
    * nothing doesn't stop the others. An error undoes all of them. Transactions that write the same

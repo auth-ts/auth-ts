@@ -53,9 +53,6 @@ export class DocumentDatabase implements DatabaseAdapter {
   public delete: DatabaseAdapter["delete"] = (table, input) =>
     this.runAlone({ delete: table, ...input } as Step)
 
-  public increment: DatabaseAdapter["increment"] = (table, input) =>
-    this.runAlone({ increment: table, ...input } as Step)
-
   // Nothing here waits, so no other call can run in between.
   public transaction: DatabaseAdapter["transaction"] = async (steps) => {
     const before = new Map(Array.from(this.db, ([table, documents]) => [table, new Map(documents)]))
@@ -211,32 +208,19 @@ export class DocumentDatabase implements DatabaseAdapter {
       return documents.length
     }
 
-    if ("delete" in step) {
-      const documents = this.getDocuments(step.delete)
-      let next = this.findMatching(step.delete, step.where, step.when)
-      let count = 0
+    const documents = this.getDocuments(step.delete)
+    let next = this.findMatching(step.delete, step.where, step.when)
+    let count = 0
 
-      while (next.length > 0) {
-        next.forEach((document) => documents.delete(getKey(document)))
-        count += next.length
-        const targetId = { in: next.map(getKey) }
-        const action = { in: relatedVerificationActions }
-        next = step.cascade === true ? this.find("verification", { targetId, action }, null) : []
-      }
-
-      return step.cleanup === true ? 0 : count
+    while (next.length > 0) {
+      next.forEach((document) => documents.delete(getKey(document)))
+      count += next.length
+      const targetId = { in: next.map(getKey) }
+      const action = { in: relatedVerificationActions }
+      next = step.cascade === true ? this.find("verification", { targetId, action }, null) : []
     }
 
-    const { increment: table, where, when, field, by, set } = step
-    const [document] = this.findMatching(table, where, when)
-
-    if (document === undefined) {
-      return null
-    }
-
-    const changed = assign(document, { ...set, [field]: { increment: by } })
-    this.save(table, changed)
-    return changed[field]
+    return step.cleanup === true ? 0 : count
   }
 }
 

@@ -202,15 +202,18 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
   function compileFind(table: TableName, input: AnyFind): CompiledStep {
     const name = getTableName(table)
     const getParent = (field: string) => `${name}.${getColumnName(table, field)}`
-    const includes = Object.entries((input.include ?? {}) as Include)
+
+    const includes = Object.entries((input.include ?? {}) as Include).map(
+      ([key, include], index) => ({ ...include, key, alias: `included${index}` })
+    )
 
     const selected = [
       { table, alias: name, fields: input.select as readonly string[] },
       // The key comes first, and shows whether there is a record.
-      ...includes.map(([key, include]) => ({
-        table: include.table,
-        alias: toSnakeCase(key),
-        fields: [getKeyName(include.table), ...include.select]
+      ...includes.map(({ table, alias, select }) => ({
+        table,
+        alias,
+        fields: [getKeyName(table), ...select]
       }))
     ]
 
@@ -221,11 +224,10 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
       )
       .map((column, index) => (includes.length < 1 ? column : `${column} AS value${index}`))
 
-    const joins = includes.map(([key, include]) => {
-      const alias = toSnakeCase(key)
-      const includedName = getTableName(include.table)
-      return ` LEFT JOIN ${includedName}${alias === includedName ? "" : ` AS ${alias}`} ON ${compileWhere(include.table, alias, include.where, getParent)}`
-    })
+    const joins = includes.map(
+      ({ table, alias, where }) =>
+        ` LEFT JOIN ${getTableName(table)} AS ${alias} ON ${compileWhere(table, alias, where, getParent)}`
+    )
 
     const conditions = compileConditions(table, input.where, input.when, getParent)
 
@@ -242,10 +244,10 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
 
       const record: Record<string, unknown> = readFields(table, input.select)
 
-      for (const [name, include] of includes) {
-        const key = row[index++]
-        const related = readFields(include.table, include.select)
-        record[name] = key === null ? null : related
+      for (const { key, table, select } of includes) {
+        const isMissing = row[index++] === null
+        const related = readFields(table, select)
+        record[key] = isMissing ? null : related
       }
 
       return record
@@ -343,8 +345,7 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
     where: AnyWhere,
     when: readonly Check[] | undefined,
     set: AnyAssignments,
-    from: Source | undefined,
-    result: string
+    from: Source | undefined
   ): string {
     const name = getTableName(table)
 
@@ -368,7 +369,7 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
         ? ""
         : ` AND EXISTS ${compileSourceQuery(from, "1")}`
 
-    return `UPDATE ${name} SET ${assignments.join(", ")} WHERE ${conditions}${source} RETURNING ${result}`
+    return `UPDATE ${name} SET ${assignments.join(", ")} WHERE ${conditions}${source} RETURNING 1`
   }
 
   function compileDelete(step: Extract<Step, { delete: TableName }>): string {
@@ -417,23 +418,11 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
 
   if ("update" in step) {
     const { update: table, where, when, set, from } = step
-    const statement = compileUpdate(table, where, when, set, from, "1")
+    const statement = compileUpdate(table, where, when, set, from)
     return { statement, params, readResult: countRows }
   }
 
-  if ("delete" in step) {
-    return { statement: compileDelete(step), params, readResult: countRows }
-  }
-
-  const { increment: table, where, when, field, by } = step
-  const set = { ...step.set, [field]: { increment: by } } as AnyAssignments
-  const column = getColumnName(table, field)
-
-  return {
-    statement: compileUpdate(table, where, when, set, undefined, column),
-    params,
-    readResult: ([row]) => (row === undefined ? null : (readValue(table, field, row[0]) as number))
-  }
+  return { statement: compileDelete(step), params, readResult: countRows }
 }
 
 function isOperator(value: unknown): value is Record<string, unknown> {
