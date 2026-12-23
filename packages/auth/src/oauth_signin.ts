@@ -8,7 +8,8 @@ import type { OAuthUser } from "./oauth"
 import {
   createOAuthAccountInsertStep,
   createOAuthAccountUpdateSteps,
-  createUserNameAndPictureSteps
+  createUserNameAndPictureSteps,
+  type ReencryptedRefreshToken
 } from "./oauth_account"
 import type { EncryptedOAuthTokens } from "./oauth_token_encryption"
 import { generateItemId } from "./random"
@@ -217,16 +218,21 @@ export async function completeOAuthSignin(
   oauthAccountId: string,
   userId: string,
   oauthUser: OAuthUser,
-  tokens: EncryptedOAuthTokens
+  tokens: EncryptedOAuthTokens,
+  retainedRefreshToken: ReencryptedRefreshToken | null = null
 ): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
   // Changes nothing if the sign-in was cancelled.
   return await createOAuthSigninAuthSession(
     server,
     oauthSigninSessionId,
     userId,
-    createOAuthAccountUpdateSteps({ id: oauthAccountId, userId }, oauthUser, tokens, [
-      createOAuthSigninSessionCheck(oauthSigninSessionId)
-    ])
+    createOAuthAccountUpdateSteps(
+      { id: oauthAccountId, userId },
+      oauthUser,
+      tokens,
+      [createOAuthSigninSessionCheck(oauthSigninSessionId)],
+      retainedRefreshToken
+    )
   )
 }
 

@@ -120,11 +120,17 @@ export function createOAuthAccountInsertStep(
   }
 }
 
+export interface ReencryptedRefreshToken {
+  previous: string
+  current: string
+}
+
 export function createOAuthAccountUpdateSteps(
   { id, userId }: Pick<OAuthAccount, "id" | "userId">,
   oauthUser: OAuthUser,
   tokens: EncryptedOAuthTokens,
-  when: Check[] = []
+  when: Check[] = [],
+  retainedRefreshToken: ReencryptedRefreshToken | null = null
 ): WriteStep[] {
   return [
     {
@@ -133,6 +139,16 @@ export function createOAuthAccountUpdateSteps(
       when,
       set: { label: oauthUser.label, ...createOAuthTokenValues(tokens) }
     },
+    ...(tokens.refreshToken === null && retainedRefreshToken !== null
+      ? [
+          {
+            update: "oauthAccount",
+            where: { id, userId, refreshToken: retainedRefreshToken.previous },
+            when,
+            set: { refreshToken: retainedRefreshToken.current }
+          } as const
+        ]
+      : []),
     ...createUserNameAndPictureSteps(id, userId, oauthUser, when)
   ]
 }
@@ -141,12 +157,13 @@ export async function updateOAuthAccount(
   server: SharedServer,
   oauthAccount: OAuthAccount,
   oauthUser: OAuthUser,
-  tokens: EncryptedOAuthTokens
+  tokens: EncryptedOAuthTokens,
+  retainedRefreshToken: ReencryptedRefreshToken | null = null
 ): Promise<void> {
   await server.database.transaction([
     // First, because disconnecting the account locks the user before it deletes the account.
     createSigninMethodLockStep(oauthAccount.userId),
-    ...createOAuthAccountUpdateSteps(oauthAccount, oauthUser, tokens)
+    ...createOAuthAccountUpdateSteps(oauthAccount, oauthUser, tokens, [], retainedRefreshToken)
   ])
 }
 
