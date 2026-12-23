@@ -76,9 +76,17 @@ async function planPush(database: MigratedDatabase, change: Case) {
 
   expect(additions.toSorted()).toEqual(change.added)
 
+  const getIndexes = (pattern: RegExp) =>
+    plan.statementsToExecute.flatMap((statement) => pattern.exec(statement)?.[1] ?? [])
+
+  // It makes the partial indexes again each time.
+  expect(getIndexes(/^\s*CREATE (?:UNIQUE )?INDEX `(\w+)`/)).toEqual(
+    expect.arrayContaining(getIndexes(/^\s*DROP INDEX `(\w+)`/))
+  )
+
   return {
     ...plan,
-    // Everything that does more than add something. It makes the partial indexes again each time.
+    // Everything that does more than add something.
     others: plan.statementsToExecute
       .flatMap((statement) => statement.split(";"))
       .map((statement) => statement.trim())
@@ -169,6 +177,7 @@ test.concurrent.each(cases)(
           type: string
           table?: { name: string }
           column?: { table: string; name: string }
+          index?: { name: string }
         }[]
         hints?: unknown[]
       }
@@ -177,7 +186,12 @@ test.concurrent.each(cases)(
       expect(["ok", "no_changes"]).toContain(status)
       expect(hints ?? []).toEqual([])
 
+      const getIndexes = (action: string) =>
+        (statements ?? []).flatMap(({ type, index }) => (type === action ? [index!.name] : []))
+
       // It makes the partial indexes again each time.
+      expect(getIndexes("create_index")).toEqual(expect.arrayContaining(getIndexes("drop_index")))
+
       expect(["add_column", "create_table", "create_index", "drop_index"]).toEqual(
         expect.arrayContaining([...new Set(types)])
       )
