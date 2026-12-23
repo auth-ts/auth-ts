@@ -1127,7 +1127,7 @@ Google only gives a refresh token if you add this to `google`:
 authorizationParams: { access_type: "offline", prompt: "consent" }
 ```
 
-The tokens are encrypted with a key made from `clientSecret`. If you change the secret, everyone can still sign in, but their stored tokens can't be read until they do.
+By default, tokens are encrypted with a key made from `clientSecret`. To encrypt and rotate stored tokens independently of `clientSecret`, set `tokenEncryptionKey` on the provider (at least 32 characters, or an array with the newest key first; older keys and `clientSecret` are still tried on decrypt, and both access tokens and retained refresh tokens are re-encrypted with the primary key on sign-in or refresh). Keep older keys until affected accounts have refreshed their tokens or signed in again. Without `tokenEncryptionKey`, changing `clientSecret` still lets everyone sign in, but their stored tokens can't be read until they do.
 
 ### Add your own provider
 
@@ -1186,6 +1186,7 @@ These settings are optional:
 | `automaticLinking`        | `false` stops connecting [by email address](#dont-connect-accounts-automatically).                                                                                                        |
 | `authorizationParams`     | Extra parameters for `authorizationURL`.                                                                                                                                                  |
 | `tokenEndpointAuthMethod` | `"client_secret_basic"` sends the client secret in a header. By default it goes in the body.                                                                                              |
+| `tokenEncryptionKey`      | Key or array of keys (at least 32 characters each, newest first) used to encrypt and rotate stored OAuth tokens independently of `clientSecret`.                                          |
 | `callbackURL`             | The full URL the provider sends people to, not where they end up in your app. Set it if your proxy doesn't send `X-Forwarded-Proto`, so the provider would get `http` instead of `https`. |
 
 ## Remove a way to sign in
@@ -1791,12 +1792,12 @@ passkey: {
 }
 ```
 
-Your page creates the passkey in the browser. The server expects these settings. If the user has no email address, use their phone number or name instead:
+Your page creates the passkey in the browser using the `passkeyRegistrationChallenge` from the signup, passkey registration or account recovery session, and sends both `webauthnAuthenticatorData` (`response.getAuthenticatorData()`) and `webauthnClientDataJSON` (`response.clientDataJSON`) back to the server. If the user has no email address, use their phone number or name instead:
 
 ```ts
 const credential = await navigator.credentials.create({
   publicKey: {
-    challenge: new Uint8Array(0),
+    challenge: passkeyRegistrationChallenge,
     rp: { name: "My app", id: window.location.hostname },
     user: { id: new TextEncoder().encode(userId), name: emailAddress, displayName: emailAddress },
     pubKeyCredParams: [
@@ -1842,6 +1843,7 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 | ----------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `database`              | Required                | Your Drizzle database, as `{ db }`.                                                                                                                                                  |
 | `basePath`              | `/api/auth`             | Where the auth route lives. Set the same value in `createAuthClient`.                                                                                                                |
+| `origin`                | From the request        | Static public origin (such as `"https://example.com"`) used for OAuth callbacks, `Secure` cookies and fallback origin instead of `Host` / `X-Forwarded-Proto`.                       |
 | `trustedOrigins`        | `[]`                    | The addresses of other apps that can call this auth server.                                                                                                                          |
 | `setCookie`             | None                    | Your framework's function for setting a cookie. Renews the session cookie.                                                                                                           |
 | `cookieDomain`          | The current domain      | Shares the cookies between subdomains, such as `example.com`.                                                                                                                        |
@@ -1933,7 +1935,7 @@ onAccountDeleted: async ({ userId }) => {
 
 They also get `request`, and so do `allowSignup` and `allowSignin`. Use it to read a header, such as `request.headers.get("User-Agent")`. Its body has already been read.
 
-A sign-up never calls `onSignin`. A password reset and account recovery do, because they sign people in. With two-step verification, it runs after the second step.
+A sign-up never calls `onSignin`. A password reset and account recovery do, because they sign people in (and sign out all existing sessions on other devices). With two-step verification, it runs after the second step.
 
 If one throws, the error is logged and the person still gets their account, session or deletion. It isn't tried again, and it may not run if your server stops. The response waits for it, so put slow work in a queue. [The guide](https://authts.dev/docs/callbacks) has the details.
 
@@ -1960,14 +1962,20 @@ rateLimit: async (key) => {
 
 The key is the name of the limit and who it is for, such as `userPasswordAuthenticationRateLimit:<user id>`. Allow 5 attempts, and start again once there were none for 5 minutes. An attempt that is refused doesn't count as one. These keys are different:
 
-| Key starts with                              | Allow | Start again after |
-| -------------------------------------------- | ----- | ----------------- |
-| `unverifiedPhoneNumberMessageRateLimit`      | 3     | 60 minutes        |
-| `phoneMessageIntervalRateLimit`              | 1     | 30 seconds        |
-| `userPhoneMessageIntervalRateLimit`          | 1     | 30 seconds        |
-| `phoneMessageClientIPAddressRateLimit`       | 6     | 45 minutes        |
-| `userTwoFactorPhoneMessageIntervalRateLimit` | 1     | 30 seconds        |
-| `userTwoFactorCodeVerificationRateLimit`     | 3     | 60 minutes        |
+| Key starts with                                      | Allow | Start again after |
+| ---------------------------------------------------- | ----- | ----------------- |
+| `unverifiedPhoneNumberMessageRateLimit`              | 3     | 60 minutes        |
+| `phoneNumberVerificationRateLimit`                   | 3     | 60 minutes        |
+| `userPhoneCodeVerificationAuthenticationRateLimit`   | 3     | 60 minutes        |
+| `userPasswordResetPhoneCodeVerificationRateLimit`    | 3     | 60 minutes        |
+| `phoneMessageIntervalRateLimit`                      | 1     | 30 seconds        |
+| `userPhoneMessageIntervalRateLimit`                  | 1     | 30 seconds        |
+| `phoneMessageClientIPAddressRateLimit`               | 6     | 45 minutes        |
+| `passkeySigninClientIPAddressRateLimit`              | 20    | 5 minutes         |
+| `oauthSigninClientIPAddressRateLimit`                | 20    | 5 minutes         |
+| `userTwoFactorPhoneMessageIntervalRateLimit`         | 1     | 30 seconds        |
+| `userTwoFactorCodeVerificationRateLimit`             | 3     | 60 minutes        |
+| `userTwoFactorRegistrationCodeVerificationRateLimit` | 3     | 60 minutes        |
 
 `unverifiedEmailAddressEmailRateLimit` is for codes sent to a new email address, and gives back one at a time. Allow 5, then 1 more every 30 minutes, and never more than 5 at once.
 
@@ -2048,6 +2056,8 @@ proxy_set_header Host $host;
 proxy_set_header X-Forwarded-Proto $scheme;
 proxy_set_header X-Real-IP $remote_addr;
 ```
+
+You can also set a static `origin: "https://example.com"` in `createAuth` so OAuth callbacks, `Secure` cookies and the fallback origin don't depend on `Host` or `X-Forwarded-Proto` (requests from a `trustedOrigins` caller still use that caller's origin for WebAuthn and relative redirects).
 
 ## Cloudflare Workers
 

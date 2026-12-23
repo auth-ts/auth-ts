@@ -20,7 +20,7 @@ import {
   requestEventIdentityVerificationUserPasswordVerificationFailed,
   requestEventIdentityVerificationUserPasswordVerified
 } from "./request_events"
-import type { Server } from "./server"
+import { resetRateLimit, type Server } from "./server"
 import {
   completeIdentityVerificationWithTwoFactor,
   type TwoFactorProof,
@@ -307,7 +307,14 @@ export async function verifyIdentityVerificationTOTPAction(
     identityVerificationSession
   )
 
-  await server.userTwoFactorCodeVerificationRateLimit.reset?.(user.id)
+  await resetRateLimit(
+    server,
+    requestId,
+    clientIPAddress,
+    actionVerifyIdentityVerificationTOTP,
+    server.userTwoFactorCodeVerificationRateLimit,
+    user.id
+  )
 
   return { values: { verifiedAction: identityVerificationSession.verifyingAction } }
 }

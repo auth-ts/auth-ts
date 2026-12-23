@@ -31,6 +31,7 @@ import type { AllowSignin, LifecycleOptions } from "./lifecycle"
 import type { LoggingOptions } from "./logging"
 import {
   backgroundJobClearData,
+  logActionInternalError,
   logBackgroundJobError,
   logBackgroundJobRun,
   logBackgroundJobRunCompletion
@@ -561,13 +562,52 @@ function checkTOTPEncryptionKey(totp: TOTPOptions | undefined): void {
 
 function checkOAuthTokenEncryptionKeys(oauthProviders: Record<string, OAuthProvider>): void {
   for (const [providerName, provider] of Object.entries(oauthProviders)) {
-    const encryptionKeys = Array.isArray(provider.tokenEncryptionKey)
-      ? provider.tokenEncryptionKey
-      : [provider.tokenEncryptionKey]
+    const { tokenEncryptionKey } = provider
 
-    if (encryptionKeys.some((key) => typeof key === "string" && key.length < 32)) {
+    if (tokenEncryptionKey === undefined) {
+      continue
+    }
+
+    if (Array.isArray(tokenEncryptionKey)) {
+      if (tokenEncryptionKey.length < 1) {
+        throw new Error(`oauth.${providerName}.tokenEncryptionKey must not be empty`)
+      }
+
+      if (
+        tokenEncryptionKey.some(
+          (key) => key !== undefined && (typeof key !== "string" || key.length < 32)
+        )
+      ) {
+        throw new Error(`oauth.${providerName}.tokenEncryptionKey must have at least 32 characters`)
+      }
+
+      continue
+    }
+
+    if (typeof tokenEncryptionKey !== "string" || tokenEncryptionKey.length < 32) {
       throw new Error(`oauth.${providerName}.tokenEncryptionKey must have at least 32 characters`)
     }
+  }
+}
+
+export async function resetRateLimit(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  rateLimit: RateLimiter,
+  key: string
+): Promise<void> {
+  try {
+    await rateLimit.reset?.(key)
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to reset rate limit: ${String(error)}`
+    )
   }
 }
 

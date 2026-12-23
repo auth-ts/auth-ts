@@ -193,6 +193,18 @@ function stripErrorParams(error: unknown, seen = new Set<unknown>()): unknown {
     }
   }
 
+  if (causeReplaced && !("cause" in sanitized)) {
+    sanitized.cause = sanitizedCause
+  }
+
+  if ("code" in error && !("code" in sanitized)) {
+    sanitized.code = (error as Record<string, unknown>).code
+  }
+
+  if ("errno" in error && !("errno" in sanitized)) {
+    sanitized.errno = (error as Record<string, unknown>).errno
+  }
+
   return sanitized
 }
 

@@ -101,7 +101,7 @@ import {
   logSignupPhoneNumberVerificationFailedRequestEvent,
   logSignupPhoneNumberVerifiedRequestEvent
 } from "./request_events"
-import { type Server } from "./server"
+import { resetRateLimit, type Server } from "./server"
 import { createSessionToken } from "./session"
 import {
   InvalidSignupSessionTokenError,
@@ -469,7 +469,14 @@ export async function verifySignupPhoneNumberVerificationCodeAction(
     signupSession.phoneNumber
   )
 
-  await server.phoneNumberVerificationRateLimit.reset?.(signupSession.phoneNumber)
+  await resetRateLimit(
+    server,
+    requestId,
+    clientIPAddress,
+    actionVerifySignupPhoneNumberVerificationCode,
+    server.phoneNumberVerificationRateLimit,
+    signupSession.phoneNumber
+  )
 
   return { values: {} }
 }
@@ -805,7 +812,12 @@ export async function verifyPhoneCodeSigninPhoneCodeAction(
     authSession.id
   )
 
-  await server.userPhoneCodeVerificationAuthenticationRateLimit.reset?.(
+  await resetRateLimit(
+    server,
+    requestId,
+    clientIPAddress,
+    actionVerifyPhoneCodeSigninPhoneCode,
+    server.userPhoneCodeVerificationAuthenticationRateLimit,
     phoneCodeSigninSession.userId
   )
 
@@ -1262,7 +1274,14 @@ export async function verifyIdentityVerificationPhoneCodeAction(
     userPhoneNumber
   )
 
-  await rateLimit.reset?.(authSession.userId)
+  await resetRateLimit(
+    server,
+    requestId,
+    clientIPAddress,
+    actionVerifyIdentityVerificationPhoneCode,
+    rateLimit,
+    authSession.userId
+  )
 
   return { values: { verifiedAction: identityVerificationSession.verifyingAction } }
 }
@@ -2098,7 +2117,14 @@ export async function verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeActio
     phoneNumberUpdateSession.newPhoneNumber
   )
 
-  await server.phoneNumberVerificationRateLimit.reset?.(phoneNumberUpdateSession.newPhoneNumber)
+  await resetRateLimit(
+    server,
+    requestId,
+    clientIPAddress,
+    actionVerifyPhoneNumberUpdateNewPhoneNumberVerificationCode,
+    server.phoneNumberVerificationRateLimit,
+    phoneNumberUpdateSession.newPhoneNumber
+  )
 
   return { values: {} }
 }
@@ -2332,7 +2358,14 @@ export async function verifyPasswordResetPhoneCodeAction(
     return { errorCode: "unexpected_error" }
   }
 
-  await server.userPasswordResetPhoneCodeVerificationRateLimit.reset?.(passwordResetSession.userId)
+  await resetRateLimit(
+    server,
+    requestId,
+    clientIPAddress,
+    actionVerifyPasswordResetPhoneCode,
+    server.userPasswordResetPhoneCodeVerificationRateLimit,
+    passwordResetSession.userId
+  )
 
   let user
 

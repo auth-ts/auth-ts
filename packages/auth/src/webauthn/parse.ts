@@ -261,19 +261,23 @@ function parseAuthenticatorExtensions(extensions: Uint8Array): number {
 
   const mapSize = Number(length)
   let credentialProtectionPolicy = credentialProtectionPolicyUndefined
-  let credProtectSeen = false
+  const seenKeys = new Set<string>()
 
   for (let i = 0; i < mapSize; i++) {
     const key = readCborItem(cursor, 1)
     const value = readCborItem(cursor, 1)
 
-    if (key.type === "text" && key.value === "credProtect") {
-      if (credProtectSeen) {
-        throw new Error("duplicate credProtect extension")
-      }
+    if (key.type !== "text") {
+      throw new Error("invalid extension key")
+    }
 
-      credProtectSeen = true
+    if (seenKeys.has(key.value)) {
+      throw new Error("duplicate extension key")
+    }
 
+    seenKeys.add(key.value)
+
+    if (key.value === "credProtect") {
       if (value.type === "uint" && value.value === 1n) {
         credentialProtectionPolicy = credentialProtectionPolicyUserVerificationOptional
       } else if (value.type === "uint" && value.value === 2n) {

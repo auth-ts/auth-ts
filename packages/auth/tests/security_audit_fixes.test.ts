@@ -12,7 +12,7 @@ import {
   type OAuthProvider
 } from "../src/index"
 import { decryptOAuthToken, encryptOAuthTokens } from "../src/oauth_token_encryption"
-import { getClientIPAddressRateLimitKey } from "../src/ratelimit"
+import { DatabaseLimit, getClientIPAddressRateLimitKey } from "../src/ratelimit"
 import { generateSQL } from "../src/schema"
 import { Semaphore } from "../src/semaphore"
 import { createSharedServer, getClientIPAddress } from "../src/server"
@@ -397,6 +397,89 @@ describe("1. 6-digit SMS/TOTP rate limits (3 / 60 min + reset on success)", () =
     expect(await browser.run("verify_two_factor_registration_phone_code", { phoneCode })).toBe(
       "rate_limited"
     )
+  })
+
+  test("failed rate-limit reset preserves committed phone-code sign-in and 2FA enrollment results", async () => {
+    advanceTime(0)
+
+    const app = await createTestApp({
+      phoneNumber: true,
+      twoFactor: { methods: ["totp"] },
+      rateLimit: "database"
+    })
+
+    const browser = app.openBrowser()
+    const userId = await signUp(app, browser)
+    await expectOk(browser.run("start_phone_number_update"))
+    await expectOk(browser.run("verify_phone_number_update_user_password", { password }))
+
+    await expectOk(
+      browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber: phoneNumber })
+    )
+
+    await expectOk(
+      browser.run("verify_phone_number_update_new_phone_number_verification_code", {
+        verificationCode: app.lastCode("sendPhoneNumberUpdateNewPhoneNumberVerificationCode")
+      })
+    )
+
+    // 1) Simulate rate_limit reset failure during 2FA TOTP enrollment: recovery codes must still be returned.
+    await expectOk(browser.run("start_two_factor_registration"))
+    await verifyIdentityWithEmailCode(app, browser)
+    const totpKey = await getTOTPKey(browser)
+
+    const resetSpy = vi
+      .spyOn(DatabaseLimit.prototype, "reset")
+      .mockRejectedValueOnce(new Error("simulated rate_limit reset failure"))
+
+    try {
+      const enrollResult = await browser.sendAction("verify_two_factor_registration_totp", {
+        totp: getTOTP(totpKey)
+      })
+
+      expect(enrollResult.ok).toBe(true)
+
+      if (!enrollResult.ok) {
+        throw new Error(`expected ok, got ${enrollResult.errorCode}`)
+      }
+
+      expect(enrollResult.values.recoveryCodes).toHaveLength(10)
+
+      expect(
+        app.logs.some(
+          (entry) =>
+            entry.type === "action_internal_error" &&
+            entry.action === "verify_two_factor_registration_totp" &&
+            String(entry.message ?? "").includes("failed to reset rate limit")
+        )
+      ).toBe(true)
+
+      // 2) Simulate rate_limit reset failure during phone-code sign-in: auth session cookie must still be issued.
+      const signinBrowser = app.openBrowser()
+      advanceTime(30 * second)
+      await expectOk(signinBrowser.run("start_phone_code_signin", { phoneNumber }))
+      const code = app.lastCode("sendSigninPhoneCode")
+
+      resetSpy.mockRejectedValueOnce(new Error("simulated phone signin reset failure"))
+      await expectOk(signinBrowser.run("verify_phone_code_signin_phone_code", { phoneCode: code }))
+
+      const { authSession } = await app.auth.validateRequestAuthSessionToken(
+        signinBrowser.openPage()
+      )
+
+      expect(authSession.userId).toBe(userId)
+
+      expect(
+        app.logs.some(
+          (entry) =>
+            entry.type === "action_internal_error" &&
+            entry.action === "verify_phone_code_signin_phone_code" &&
+            String(entry.message ?? "").includes("failed to reset rate limit")
+        )
+      ).toBe(true)
+    } finally {
+      resetSpy.mockRestore()
+    }
   })
 })
 
@@ -1116,6 +1199,89 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
     }
   )
 
+  test("re-encrypts retained refresh token under primary key when refresh omits replacement refresh token", async () => {
+    advanceTime(0)
+
+    const app = await createTestApp({
+      methods: allMethodsWithOAuth,
+      rateLimit: false
+    })
+
+    // Encrypt initial sign-in tokens under key1 (and return both access_token and refresh_token).
+    app.provider.config.tokenEncryptionKey = key1
+    app.provider.tokenResponse = { refresh_token: "persistent-refresh-token", expires_in: 60 }
+
+    const browser = app.openBrowser()
+
+    expect(
+      await signInWithOAuth(app, browser, { id: "rot-user-1", emailAddress: "rot@example.com" })
+    ).toBe("ok")
+
+    const [account] = await app.auth.getUserOAuthAccounts(await getUserId(app, browser))
+
+    // Provider omits refresh_token on refresh (RFC 6749 §6).
+    app.provider.tokenResponse = { expires_in: 60 }
+
+    // Rotate to [key2, key1] and refresh once after expiry.
+    advanceTime(2 * minute)
+
+    const rotatedAuth = createAuth({
+      database: app.database.database,
+      oauth: { acme: { ...app.provider.config, tokenEncryptionKey: [key2, key1] } },
+      rateLimit: false
+    })
+
+    const token1 = await rotatedAuth.getOAuthAccessToken(account!.id)
+    expect(token1).toBe("access-token-2")
+
+    // Retire key1 completely: next refresh MUST still succeed because the retained refresh token
+    // was re-encrypted under key2 during the first refresh.
+    advanceTime(2 * minute)
+
+    const retiredOldKeyAuth = createAuth({
+      database: app.database.database,
+      oauth: { acme: { ...app.provider.config, tokenEncryptionKey: key2 } },
+      rateLimit: false
+    })
+
+    const token2 = await retiredOldKeyAuth.getOAuthAccessToken(account!.id)
+    expect(token2).toBe("access-token-3")
+
+    // With an unrelated key, decrypting reports that the token encryption key has changed.
+    const wrongKeyAuth = createAuth({
+      database: app.database.database,
+      oauth: { acme: { ...app.provider.config, tokenEncryptionKey: "z".repeat(32) } },
+      rateLimit: false
+    })
+
+    await expect(wrongKeyAuth.getOAuthAccessToken(account!.id)).rejects.toThrow(
+      "the token encryption key has changed"
+    )
+  })
+
+  test("rejects empty tokenEncryptionKey array and invalid array entries at startup", () => {
+    const base = createProviderServer().config
+
+    expect(() =>
+      createAuth({
+        database: new DocumentDatabase(),
+        oauth: { acme: { ...base, tokenEncryptionKey: [] } }
+      })
+    ).toThrow("oauth.acme.tokenEncryptionKey must not be empty")
+
+    expect(() =>
+      createAuth({
+        database: new DocumentDatabase(),
+        oauth: {
+          acme: {
+            ...base,
+            tokenEncryptionKey: [key1, 123 as unknown as string]
+          }
+        }
+      })
+    ).toThrow("oauth.acme.tokenEncryptionKey must have at least 32 characters")
+  })
+
   test("accepts 32-char tokenEncryptionKey string and rotation array", () => {
     const exact = "k".repeat(32)
     const older = "m".repeat(32)
@@ -1302,6 +1468,80 @@ describe("9. Drizzle withDriverError strips .params while preserving constraint 
     expect(duplicateError).toBeInstanceOf(DatabaseConstraintError)
     expect("params" in (duplicateError as object)).toBe(false)
   })
+
+  test("preserves non-enumerable code/errno on plain-object clones and handles cyclic causes", async () => {
+    const sentinel = "plain-secret-param"
+
+    // Plain object with non-configurable params and non-enumerable Postgres retry code "40001".
+    const plainError: Record<string, unknown> = { message: "serialization failure" }
+
+    Object.defineProperty(plainError, "params", {
+      value: [sentinel],
+      enumerable: true,
+      configurable: false
+    })
+
+    Object.defineProperty(plainError, "code", { value: "40001", enumerable: false })
+    Object.defineProperty(plainError, "errno", { value: 40001, enumerable: false })
+
+    const plainDb = {
+      execute: async () => {
+        throw plainError
+      },
+      transaction: async () => {
+        throw plainError
+      },
+      refreshMaterializedView: () => {}
+    }
+
+    const plainAdapter = createDrizzleAuthDatabase({ db: plainDb })
+
+    const caughtPlain = await plainAdapter
+      .findOne("user", { where: { emailAddress: sentinel }, select: ["id"] })
+      .catch((error: unknown) => error)
+
+    expect("params" in (caughtPlain as object)).toBe(false)
+    expect(JSON.stringify(caughtPlain)).not.toContain(sentinel)
+    expect((caughtPlain as { code?: string }).code).toBe("40001")
+    expect((caughtPlain as { errno?: number }).errno).toBe(40001)
+
+    // Cyclic cause chain does not recurse infinitely and still strips .params.
+    const cycleA = new Error("cycle-a") as Error & { cause?: unknown; params?: unknown }
+    const cycleB = new Error("cycle-b") as Error & { cause?: unknown; params?: unknown }
+    cycleA.cause = cycleB
+    cycleB.cause = cycleA
+
+    Object.defineProperty(cycleA, "params", {
+      value: [sentinel],
+      enumerable: true,
+      configurable: false
+    })
+
+    Object.defineProperty(cycleB, "params", {
+      value: [sentinel],
+      enumerable: true,
+      configurable: false
+    })
+
+    const cyclicDb = {
+      execute: async () => {
+        throw cycleA
+      },
+      transaction: async () => {
+        throw cycleA
+      },
+      refreshMaterializedView: () => {}
+    }
+
+    const cyclicAdapter = createDrizzleAuthDatabase({ db: cyclicDb })
+
+    const caughtCyclic = await cyclicAdapter
+      .findOne("user", { where: { emailAddress: sentinel }, select: ["id"] })
+      .catch((error: unknown) => error)
+
+    expect(caughtCyclic).toBeInstanceOf(Error)
+    expect("params" in (caughtCyclic as object)).toBe(false)
+  })
 })
 
 // =============================================================================
@@ -1406,6 +1646,19 @@ describe("11. General CBOR extension parser and completeAccountDeletion FK order
       [
         "non-uint credProtect value",
         Buffer.concat([Buffer.from([0xa1, 0x6b]), Buffer.from("credProtect"), Buffer.from([0xf5])])
+      ],
+      ["non-text top-level extension key (uint 1)", Buffer.from([0xa1, 0x01, 0xf5])],
+      [
+        "duplicate non-credProtect extension key",
+        Buffer.concat([
+          Buffer.from([0xa2]),
+          Buffer.from([0x6b]),
+          Buffer.from("hmac-secret"),
+          Buffer.from([0xf5]),
+          Buffer.from([0x6b]),
+          Buffer.from("hmac-secret"),
+          Buffer.from([0xf4])
+        ])
       ]
     ]
 

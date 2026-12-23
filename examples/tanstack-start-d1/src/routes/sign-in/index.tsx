@@ -71,18 +71,28 @@ function SignInPage() {
     const timeout = setTimeout(() => controller.abort(), 60 * 60 * 1000)
 
     void (async () => {
-      if (
-        typeof PublicKeyCredential === "undefined" ||
-        !(await PublicKeyCredential.isConditionalMediationAvailable())
-      ) {
+      let available = false
+
+      try {
+        available =
+          typeof PublicKeyCredential !== "undefined" &&
+          typeof PublicKeyCredential.isConditionalMediationAvailable === "function" &&
+          (await PublicKeyCredential.isConditionalMediationAvailable())
+      } catch {
         return
       }
 
-      if (controller.signal.aborted) {
+      if (!available || controller.signal.aborted) {
         return
       }
 
-      const result = await authClient.sendAction("start_passkey_signin")
+      let result
+
+      try {
+        result = await authClient.sendAction("start_passkey_signin")
+      } catch {
+        return
+      }
 
       if (!result.ok || controller.signal.aborted) {
         return

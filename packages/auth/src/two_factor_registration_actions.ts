@@ -17,7 +17,7 @@ import {
   requestEventTwoFactorRegistrationStarted,
   requestEventTwoFactorRegistrationVerificationFailed
 } from "./request_events"
-import type { Server } from "./server"
+import { resetRateLimit, type Server } from "./server"
 import { createSessionToken } from "./session"
 import { createTOTPKeyURI, encodeTOTPKey, verifyTOTP } from "./totp"
 import { sendTwoFactorEmailCode, sendTwoFactorPhoneCode } from "./two_factor"
@@ -584,7 +584,14 @@ export async function verifyTwoFactorRegistrationTOTPAction(
   )
 
   if ("values" in result) {
-    await server.userTwoFactorRegistrationCodeVerificationRateLimit.reset?.(user.id)
+    await resetRateLimit(
+      server,
+      requestId,
+      clientIPAddress,
+      actionVerifyTwoFactorRegistrationTOTP,
+      server.userTwoFactorRegistrationCodeVerificationRateLimit,
+      user.id
+    )
   }
 
   return result
@@ -648,7 +655,14 @@ export async function verifyTwoFactorRegistrationEmailCodeAction(
   )
 
   if ("values" in result) {
-    await server.userTwoFactorRegistrationCodeVerificationRateLimit.reset?.(user.id)
+    await resetRateLimit(
+      server,
+      requestId,
+      clientIPAddress,
+      actionVerifyTwoFactorRegistrationEmailCode,
+      server.userTwoFactorRegistrationCodeVerificationRateLimit,
+      user.id
+    )
   }
 
   return result
@@ -715,7 +729,14 @@ export async function verifyTwoFactorRegistrationPhoneCodeAction(
   )
 
   if ("values" in result) {
-    await server.userTwoFactorRegistrationCodeVerificationRateLimit.reset?.(user.id)
+    await resetRateLimit(
+      server,
+      requestId,
+      clientIPAddress,
+      actionVerifyTwoFactorRegistrationPhoneCode,
+      server.userTwoFactorRegistrationCodeVerificationRateLimit,
+      user.id
+    )
   }
 
   return result
