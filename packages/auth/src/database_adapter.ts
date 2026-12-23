@@ -87,8 +87,8 @@ export interface DatabaseRecords {
   rateLimit: {
     key: string
     count: number
-    /** Unix milliseconds. */
-    lastRequest: number
+    /** When everything is allowed again if nothing else is, in Unix milliseconds. */
+    resetAt: number
   }
 }
 

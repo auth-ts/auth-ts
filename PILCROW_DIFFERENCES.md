@@ -468,23 +468,25 @@ His `_database` table is left out. It only tracked when to delete and recreate t
 
 ## Rate limits
 
-His limits give back one attempt at a time: 5, then 1 every minute or every 30 minutes. Ours count attempts and start again once there were none for a while, so the database can check and save one in a single statement. An attempt that is refused changes nothing.
+His limits give back one attempt at a time: 5, then 1 every minute or every 30 minutes. Emails to someone without an account work the same way in ours. Our other limits count attempts and start again once there were none for a while. Either way, the database checks and saves an attempt in a single statement, and one that is refused changes nothing.
 
-| Limit                                                  | His                        | Ours | Ours starts again after |
-| ------------------------------------------------------ | -------------------------- | ---- | ----------------------- |
-| Most of them, such as passwords and email codes        | 5, then 1 a minute         | 5    | 5 minutes               |
-| Emails and texts to someone without an account         | 5, then 1 every 30 minutes | 3    | 60 minutes              |
-| Codes from an app and texted codes for the second step | 5 in 30 minutes            | 3    | 60 minutes              |
-| Texts to one number                                    |                            | 1    | 30 seconds              |
-| Texts from one IP address                              |                            | 6    | 45 minutes              |
+| Limit                                                  | His                | Ours | Ours starts again after |
+| ------------------------------------------------------ | ------------------ | ---- | ----------------------- |
+| Most of them, such as passwords and email codes        | 5, then 1 a minute | 5    | 5 minutes               |
+| Texts to someone without an account                    |                    | 3    | 60 minutes              |
+| Codes from an app and texted codes for the second step | 5 in 30 minutes    | 3    | 60 minutes              |
+| Texts to one number                                    |                    | 1    | 30 seconds              |
+| Texts from one IP address                              |                    | 6    | 45 minutes              |
 
-Someone who keeps trying without a break gets fewer attempts than with his. Someone who stops gets all of them back at once.
+With these, someone who keeps trying without a break gets fewer attempts than with his. Someone who stops gets all of them back at once.
+
+Emails to someone without an account, such as for a sign-up or a new email address, are limited to 5, then 1 every 30 minutes, as in his apps. With `rateLimit: "memory"`, this is his code. In the database, the timing differs in one case. His 30 minutes always run from the first email. Ours start over with the first email after all 5 are back, so the ones after that can come back up to 30 minutes later than his.
 
 He counts attempts in memory. We count them in the database by default, because each running copy of a serverless app would keep its own count. `rateLimit` can also be `"memory"`, your own function or `false`. The limit of requests per IP address is his: 100, then 1 more every second. It's counted in memory, unless `rateLimit` is `false`. It covers the auth endpoint, where his covers every page too.
 
 Sign-in and password reset codes have their own limit for each user, and both kinds of code share it. His apps allow 5, then 1 every 30 minutes, so a stranger could use up the limit and keep you from signing in for a long time. For that reason, his book says not to limit how many codes or attempts an account can have at once. It says nothing about limiting emails, and without a limit anyone could flood your inbox. Codes to confirm it's you have a separate limit with the same numbers.
 
-Texts have the same limits as emails, counted separately. They cost money, so there are two more, in the table above. Codes to confirm it's you have their own 30 seconds, so a stranger can't hold them up.
+Texts are counted separately from emails, and have the same limits except for the ones above. They cost money, so there are two more, in the table above. Codes to confirm it's you have their own 30 seconds, so a stranger can't hold them up.
 
 Recovering an account with a recovery code is limited to 5 attempts for each IP address. The limits of the second step are in [Two-step verification](#two-step-verification).
 

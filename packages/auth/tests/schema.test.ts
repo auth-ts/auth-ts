@@ -601,7 +601,7 @@ const fields: {
   rateLimit: {
     key: "TEXT",
     count: "INTEGER",
-    lastRequest: "INTEGER"
+    resetAt: "INTEGER"
   }
 }
 
@@ -623,10 +623,10 @@ test("the records have the fields of the tables", () => {
 
 test("counts of requests are small numbers, and their times are in milliseconds", () => {
   expect(generateSQL(createOptions())).toContain(
-    "count INTEGER NOT NULL,\n    last_request INTEGER NOT NULL"
+    "count INTEGER NOT NULL,\n    reset_at INTEGER NOT NULL"
   )
 
   expect(generateSQL(createOptions(undefined, { dialect: "postgresql" }))).toContain(
-    '"count" INTEGER NOT NULL,\n    "last_request" BIGINT NOT NULL'
+    '"count" INTEGER NOT NULL,\n    "reset_at" BIGINT NOT NULL'
   )
 })

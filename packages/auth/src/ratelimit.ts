@@ -129,6 +129,12 @@ export class Limit {
     node.tokenCount--
     return true
   }
+
+  clear(): void {
+    this.nodes = new Map()
+    this.newestNode = null
+    this.oldestNode = null
+  }
 }
 
 // Counts requests until there were none for the whole window. Refused ones don't extend it.
@@ -208,12 +214,10 @@ export class DatabaseLimit {
   }
 
   async check(key: string): Promise<boolean> {
-    const now = Date.now()
-
     const refused = await this.database.count("rateLimit", {
       where: {
         key: `${this.name}:${key}`,
-        lastRequest: { gt: now - this.windowMilliseconds },
+        resetAt: { gt: Date.now() },
         count: { gte: this.maxCount }
       }
     })
@@ -223,18 +227,16 @@ export class DatabaseLimit {
 
   async consume(key: string): Promise<boolean> {
     const now = Date.now()
+    const resetAt = now + this.windowMilliseconds
 
     const count = await this.database.insert("rateLimit", {
-      values: { key: `${this.name}:${key}`, count: 1, lastRequest: now },
+      values: { key: `${this.name}:${key}`, count: 1, resetAt },
       onConflict: [
-        {
-          where: { lastRequest: { lte: now - this.windowMilliseconds } },
-          set: { count: 1, lastRequest: now }
-        },
+        { where: { resetAt: { lte: now } }, set: { count: 1, resetAt } },
         // Requests that arrive together can be saved in another order.
         {
           where: { count: { lt: this.maxCount } },
-          set: { count: { increment: 1 }, lastRequest: { max: now } }
+          set: { count: { increment: 1 }, resetAt: { max: resetAt } }
         }
       ]
     })
@@ -244,6 +246,45 @@ export class DatabaseLimit {
 
   async reset(key: string): Promise<void> {
     await this.database.delete("rateLimit", { where: { key: `${this.name}:${key}` } })
+  }
+}
+
+// Gives back one request at a time like Limit, in one conditional write. Each request moves
+// `resetAt` by one interval, so it also says how many are left.
+export class DatabaseRefillLimit {
+  private database: DatabaseAdapter
+  private name: string
+  private maxCount: number
+  private refillIntervalMilliseconds: number
+
+  constructor(
+    database: DatabaseAdapter,
+    name: string,
+    maxCount: number,
+    refillIntervalMilliseconds: number
+  ) {
+    this.database = database
+    this.name = name
+    this.maxCount = maxCount
+    this.refillIntervalMilliseconds = refillIntervalMilliseconds
+  }
+
+  async consume(key: string): Promise<boolean> {
+    const now = Date.now()
+    const interval = this.refillIntervalMilliseconds
+
+    const count = await this.database.insert("rateLimit", {
+      values: { key: `${this.name}:${key}`, count: 1, resetAt: now + interval },
+      onConflict: [
+        { where: { resetAt: { lte: now } }, set: { count: 1, resetAt: now + interval } },
+        {
+          where: { resetAt: { lte: now + (this.maxCount - 1) * interval } },
+          set: { count: { increment: 1 }, resetAt: { increment: interval } }
+        }
+      ]
+    })
+
+    return count > 0
   }
 }
 
