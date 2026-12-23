@@ -210,7 +210,7 @@ describe.each(databases)("on $name", ({ dialect, tables, create }) => {
       expect(code).toBe(1)
 
       expect(output).toMatch(
-        /^migrations\/\d+_passkeys\/snapshot\.json has tables or columns that auth-schema\.ts doesn't\. If auth-schema\.ts is an old version, restore the newest one or delete it, and restore your config too\. Your config no longer needs passkey,/
+        /^migrations\/\d+_passkeys\/snapshot\.json has tables or columns that your config doesn't\. Your config no longer needs passkey,/
       )
 
       expect(output).toContain("To keep it, add passkey back, with enabled: false")
@@ -681,7 +681,15 @@ test.each(["sqlite", "postgresql"] as const)(
     // what there is and not what it changed, so one branch still has the passkeys.
     await rename(join(directory, notes!), join(migrations, notes!))
     await write("app-schema.ts", notesSchema(dialect, "notes", "posts"))
-    expect((await generateAgain()).code).toBe(dialect === "sqlite" ? 1 : 0)
+    const unmerged = await generateAgain()
+
+    if (dialect === "sqlite") {
+      expect(unmerged.code).toBe(1)
+      expect(unmerged.output).toContain(`but migrations/${notes}/snapshot.json has the tables`)
+    } else {
+      await expectCompared(Promise.resolve(unmerged))
+    }
+
     expect((await run("--allow-removal")).code).toBe(0)
 
     const merge = await runDrizzleKit(directory, dialect, "merge", "./*-schema.ts")
@@ -936,11 +944,57 @@ describe.each(["sqlite", "postgresql"] as const)("with other migrations on %s", 
     const { code, output } = await run()
     expect(code).toBe(1)
     expect(output).toMatch(/^backup\/drizzle\/\d+_auth\/snapshot\.json has tables or columns/)
-    expect(output).toContain("If this app doesn't use that file, move it out of your package")
+    expect(output).toContain("If this app doesn't use the file, move it out of your package")
 
     // The other files in it don't matter.
     await rm(join(directory, "backup/drizzle"), { recursive: true })
     expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+  })
+})
+
+describe("with different things to lose", () => {
+  const withUsernames = (config: string) =>
+    config.replace("rateLimit:", "username: {},\n  rateLimit:")
+
+  beforeEach(async () => {
+    await write("package.json", "{}")
+    await copyHistory("production")
+    await write("auth.ts", withUsernames(withoutPasskeys()))
+    expect((await run("--allow-removal")).code).toBe(0)
+    await runDrizzleKit(directory, "sqlite", "usernames")
+    await rename(join(directory, "migrations"), join(directory, "backup"))
+  })
+
+  // Otherwise someone could allow one of them and lose the other one too.
+  test.each([
+    { name: "an old schema", removed: true },
+    { name: "a schema that still has one of them", removed: false }
+  ])("names all of it with $name", async ({ removed }) => {
+    await write("auth.ts", withoutPasskeys())
+
+    if (removed) {
+      expect((await run("--allow-removal")).code).toBe(0)
+    }
+
+    const { code, output } = await run()
+    expect(code).toBe(1)
+    expect(output).toMatch(/production\/\w+\/snapshot\.json has .* no longer needs passkey,/)
+    expect(output).toMatch(/Your config no longer needs username, display_username,/)
+    expect(output.includes("backup/")).toBe(removed)
+    expect(output.includes("If auth-schema.ts is an old version")).toBe(removed)
+    expect(output.split("\n").at(-1)).not.toContain("--allow-removal")
+  })
+
+  test("says the same thing about several files once", async () => {
+    await copyHistory("staging")
+    const { code, output } = await run()
+    expect(code).toBe(1)
+
+    expect(output).toMatch(
+      /^production\/\w+\/snapshot\.json and staging\/\w+\/snapshot\.json have tables or columns/
+    )
+
+    expect(output.match(/no longer needs passkey/g)).toHaveLength(1)
   })
 })
 
@@ -953,7 +1007,7 @@ test("says what to do with migrations that aren't used anymore", async () => {
   const { code, output } = await runInApp()
   expect(code).toBe(1)
   expect(output).toMatch(/^old\/\w+\/snapshot\.json has tables or columns/)
-  expect(output).toContain("If this app doesn't use that file, move it out of your package")
+  expect(output).toContain("If this app doesn't use the file, move it out of your package")
   await rename(join(directory, "app/old"), join(directory, "old"))
   expect(await runInApp()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
 })
