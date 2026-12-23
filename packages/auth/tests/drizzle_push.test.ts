@@ -1,0 +1,173 @@
+import { readFile, realpath, writeFile } from "node:fs/promises"
+import { createRequire } from "node:module"
+import { dirname, join, resolve } from "node:path"
+import { pushSQLiteSchema } from "drizzle-kit-stable/api"
+import { drizzle } from "drizzle-orm-stable/sqlite-proxy"
+import { describe, expect, onTestFinished, test } from "vitest"
+import { generateDrizzleSchema, generateSQL } from "../src/schema"
+import { openD1 } from "./helpers/d1"
+import {
+  type DrizzleVersion,
+  drizzles,
+  generateMigrations,
+  importSchema,
+  inApp,
+  runDrizzleKit
+} from "./helpers/migrations"
+import {
+  changes,
+  createD1,
+  createOptions,
+  createSQLite,
+  expectSameRows,
+  fillTables,
+  type MigratedDatabase,
+  readRows
+} from "./helpers/option_migrations"
+
+// drizzle-kit 0.31 takes a default of `false` or `0` for a missing one. To add such a column to a
+// table with rows, `push` proposes to delete them on SQLite and D1. These tests only read its plan.
+
+test.each<[DrizzleVersion, string, string]>([
+  ["0.45", "0.31.11", "0.45.4"],
+  ["1.0", "1.0.0-rc.6", "1.0.0-rc.6"]
+])("Drizzle %s runs drizzle-kit %s with drizzle-orm %s", async (version, kit, orm) => {
+  const file = await realpath(drizzles[version].kit)
+
+  const readVersion = async (directory: string) =>
+    JSON.parse(await readFile(join(directory, "package.json"), "utf8")).version as string
+
+  expect(await readVersion(dirname(file))).toBe(kit)
+  expect(await readVersion(drizzles[version].orm)).toBe(orm)
+  expect(await readVersion(dirname(createRequire(file).resolve("drizzle-orm")))).toBe(orm)
+})
+
+const flags = ["twoFactor", "passkeyOnly"] as const
+
+const cases = changes.map(({ name, off, on }) => ({
+  name,
+  addsFlag: flags.some((flag) => on[flag] === true && off[flag] !== true),
+  withoutOption: createOptions(off, "sqlite", {}),
+  withOption: createOptions(on, "sqlite", {})
+}))
+
+type Case = (typeof cases)[number]
+
+async function seed(database: MigratedDatabase, { withoutOption }: Case) {
+  await database.run(generateSQL(withoutOption))
+  await fillTables(database, "sqlite", [1, 2])
+  return await readRows(database, "sqlite")
+}
+
+async function planPush(database: MigratedDatabase, { withOption }: Case) {
+  const plan = await pushSQLiteSchema(
+    await importSchema("0.45", generateDrizzleSchema(withOption)),
+    drizzle(async (statement) => ({ rows: await database.query(statement) })) as never
+  )
+
+  return {
+    ...plan,
+    deletions: plan.statementsToExecute.filter((statement) =>
+      /^\s*(DELETE|TRUNCATE|DROP TABLE|ALTER TABLE \S+ (DROP|RENAME))\b|__new_/i.test(statement)
+    )
+  }
+}
+
+describe.each(["SQLite", "Cloudflare D1"])("push with drizzle-kit 0.31 on %s", (driver) => {
+  async function open(): Promise<MigratedDatabase> {
+    if (driver === "SQLite") {
+      return createSQLite()
+    }
+
+    const { databases, close } = await openD1(1)
+    onTestFinished(close)
+    return createD1(databases[0]!)
+  }
+
+  test.each(cases.filter(({ addsFlag }) => addsFlag))(
+    "may propose to delete the users for $name, but a migration keeps them",
+    async (change) => {
+      const database = await open()
+      const before = await seed(database, change)
+
+      const { deletions, hasDataLoss, warnings, statementsToExecute } = await planPush(
+        database,
+        change
+      )
+
+      expect(statementsToExecute.join("\n")).toMatch(/ADD `(two_factor_enabled|passkey_only)`/)
+
+      // A later version may have none. Then the warning in the docs can go too.
+      if (deletions.length > 0) {
+        expect(new Set(deletions)).toEqual(new Set(["delete from user;"]))
+        expect(hasDataLoss).toBe(true)
+        expect(warnings.join("\n")).toMatch(/two_factor_enabled|passkey_only/)
+
+        const docs = resolve(import.meta.dirname, "../../../apps/docs/content/docs/database.mdx")
+        expect(await readFile(docs, "utf8")).toContain("don't use `drizzle-kit push`")
+      }
+
+      expectSameRows(before, await readRows(database, "sqlite"), [])
+
+      const [, turnOn] = await generateMigrations(
+        "sqlite",
+        [change.withoutOption, change.withOption].map(generateDrizzleSchema),
+        "0.45"
+      )
+
+      await database.run(turnOn!)
+      expectSameRows(before, await readRows(database, "sqlite"), [])
+      await database.close()
+    }
+  )
+
+  test.each(cases.filter(({ addsFlag }) => !addsFlag))(
+    "proposes to delete nothing for $name",
+    async (change) => {
+      const database = await open()
+      await seed(database, change)
+      expect((await planPush(database, change)).deletions).toEqual([])
+      await database.close()
+    }
+  )
+})
+
+test.concurrent.each(cases)(
+  "push with drizzle-kit 1.0 on SQLite proposes to delete nothing for $name",
+  async (change) => {
+    await inApp("1.0", async (directory) => {
+      const database = createSQLite(join(directory, "auth.sqlite"))
+      await seed(database, change)
+      await database.close()
+      await writeFile(join(directory, "auth-schema.ts"), generateDrizzleSchema(change.withOption))
+
+      const output = await runDrizzleKit("1.0", directory, [
+        "push",
+        "--dialect=sqlite",
+        "--schema=./auth-schema.ts",
+        "--url=auth.sqlite",
+        "--explain",
+        "--output=json"
+      ])
+
+      const { status, statements, hints } = JSON.parse(output) as {
+        status: string
+        statements?: { type: string }[]
+        hints?: unknown[]
+      }
+
+      const types = (statements ?? []).map(({ type }) => type)
+      expect(["ok", "no_changes"]).toContain(status)
+      expect(hints ?? []).toEqual([])
+
+      // It makes the partial indexes again each time.
+      expect(["add_column", "create_table", "create_index", "drop_index"]).toEqual(
+        expect.arrayContaining([...new Set(types)])
+      )
+
+      if (change.addsFlag) {
+        expect(types).toContain("add_column")
+      }
+    })
+  }
+)

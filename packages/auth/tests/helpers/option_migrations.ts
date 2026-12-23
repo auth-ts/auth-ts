@@ -1,8 +1,14 @@
 import { DatabaseSync } from "node:sqlite"
-import { describe, expect, test } from "vitest"
-import type { AuthDatabaseNames, Dialect } from "../../src/database_names"
+import { afterAll, beforeAll, describe, expect, test } from "vitest"
+import {
+  type AuthDatabaseNames,
+  type Dialect,
+  renameColumn,
+  renameTable
+} from "../../src/database_names"
 import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "../../src/schema"
-import { generateMigrations } from "./migrations"
+import { type D1, type D1Database, openD1 } from "./d1"
+import { type DrizzleVersion, generateMigrations } from "./migrations"
 import { openPostgres } from "./postgres"
 
 const everything = {
@@ -23,6 +29,12 @@ const everything = {
 type Option = keyof typeof everything
 type Options = Partial<Record<Option, boolean>>
 
+interface Change {
+  name: string
+  off: Options
+  on: Options
+}
+
 // What each option needs, so it's turned off along with it.
 const requirements: Partial<Record<Option, Option[]>> = {
   passkeyOnly: ["passkey"],
@@ -30,7 +42,61 @@ const requirements: Partial<Record<Option, Option[]>> = {
   twoFactorTOTP: ["password", "twoFactor"]
 }
 
-function createOptions(options: Options, dialect: Dialect, names: AuthDatabaseNames) {
+// What each option saves. Turning it off may only remove this, unless another option needs it too.
+const savedData: Record<Option, string[]> = {
+  emailAddress: ["user.email_address"],
+  phoneNumber: ["user.phone_number"],
+  username: ["user.username", "user.display_username"],
+  password: ["user.password_hash", "user.password_salt"],
+  passkey: [
+    "passkey",
+    "verification.passkey_verification_challenge",
+    "verification.webauthn_credential_id",
+    "verification.webauthn_authenticator_id",
+    "verification.cose_public_key"
+  ],
+  signinCode: [],
+  oauth: [
+    "oauth_account",
+    "user.email_address",
+    "verification.state",
+    "verification.code_verifier",
+    "verification.redirect_url",
+    "verification.error_url"
+  ],
+  passkeyOnly: ["user.passkey_only", "recovery_code"],
+  twoFactor: ["user.two_factor_enabled", "two_factor", "recovery_code"],
+  twoFactorTOTP: ["verification.totp_key", "two_factor.key", "two_factor.last_used_time_step"],
+  ipCountry: ["session.ip_country"],
+  rateLimitsInDatabase: ["rate_limit"]
+}
+
+function getRemovedData({ on, off }: Change, names: AuthDatabaseNames): string[] {
+  const getSavedData = (options: Options) =>
+    (Object.keys(everything) as Option[]).flatMap((option) =>
+      options[option] === true ? savedData[option] : []
+    )
+
+  const kept = getSavedData(off)
+  const removed = new Set(getSavedData(on).filter((name) => !kept.includes(name)))
+
+  return [...removed].flatMap((name) => {
+    const [table, column] = name.split(".") as [string, string?]
+    const newTable = renameTable(table, names)
+
+    return column === undefined
+      ? [newTable]
+      : removed.has(table)
+        ? []
+        : [`${newTable}.${renameColumn(column, names)}`]
+  })
+}
+
+export function createOptions(
+  options: Options,
+  dialect: Dialect,
+  names: AuthDatabaseNames
+): SchemaOptions {
   const { password, passkey, signinCode, oauth, ...others } = Object.fromEntries(
     Object.keys(everything).map((option) => [option, options[option as Option] === true])
   ) as Record<Option, boolean>
@@ -40,7 +106,7 @@ function createOptions(options: Options, dialect: Dialect, names: AuthDatabaseNa
     ...names,
     authMethods: { password, passkey, signinCode, oauth },
     ...others
-  } satisfies SchemaOptions
+  }
 }
 
 function getEverythingWithout(option: Option): Options {
@@ -64,7 +130,7 @@ function getAlmostNothingWithout(option: Option): Options {
   }
 }
 
-const changes = (Object.keys(everything) as Option[]).flatMap((option) => [
+export const changes: Change[] = (Object.keys(everything) as Option[]).flatMap((option) => [
   { name: `${option} next to everything`, off: getEverythingWithout(option), on: everything },
   {
     name: `${option} next to almost nothing`,
@@ -73,24 +139,32 @@ const changes = (Object.keys(everything) as Option[]).flatMap((option) => [
   }
 ])
 
-changes.push({
-  name: "everything at once",
-  off: { emailAddress: true, password: true },
-  on: everything
-})
+changes.push(
+  {
+    name: "twoFactor and passkeyOnly together",
+    off: { ...everything, twoFactor: false, twoFactorTOTP: false, passkeyOnly: false },
+    on: everything
+  },
+  {
+    name: "everything at once",
+    off: { emailAddress: true, password: true },
+    on: everything
+  }
+)
 
-interface MigratedDatabase {
+export interface MigratedDatabase {
   run(statements: string): Promise<unknown>
   query(statement: string): Promise<Record<string, unknown>[]>
   close(): Promise<void>
 }
 
-function createSQLite(): MigratedDatabase {
+export function createSQLite(path = ":memory:"): MigratedDatabase {
   // D1 always enforces foreign keys, and so does node:sqlite.
-  const client = new DatabaseSync(":memory:")
+  const client = new DatabaseSync(path)
 
   return {
-    run: async (statements) => client.exec(statements),
+    // Migrations run in a transaction, where SQLite ignores drizzle-kit's PRAGMA foreign_keys = OFF.
+    run: async (statements) => client.exec(`BEGIN;\n${statements}\n;COMMIT;`),
     query: async (statement) =>
       client
         .prepare(statement)
@@ -100,11 +174,26 @@ function createSQLite(): MigratedDatabase {
   }
 }
 
+export function createD1(d1: D1Database): MigratedDatabase {
+  return {
+    // Like a migration, a batch is one transaction.
+    run: (statements) =>
+      d1.batch(
+        statements
+          .split(/--> statement-breakpoint|;\n/)
+          .filter((statement) => statement.trim() !== "")
+          .map((statement) => d1.prepare(statement))
+      ),
+    query: async (statement) => (await d1.prepare(statement).all()).results,
+    close: async () => {}
+  }
+}
+
 async function createPostgres(): Promise<MigratedDatabase> {
   const { client, close } = await openPostgres()
 
   return {
-    run: (statements) => client.exec(statements),
+    run: (statements) => client.exec(`BEGIN;\n${statements}\n;COMMIT;`),
     query: async (statement) => (await client.query<Record<string, unknown>>(statement)).rows,
     close
   }
@@ -115,13 +204,14 @@ const databases = {
     create: async () => createSQLite(),
     columns: `SELECT tables.name AS "table", columns.name AS "column", upper(columns.type) AS type, columns."notnull" AS required, columns.dflt_value AS "default"
 FROM sqlite_master AS tables, pragma_table_info(tables.name) AS columns
-WHERE tables.type = 'table' AND tables.name NOT LIKE 'sqlite_%' ORDER BY 1, 2`,
+WHERE tables.type = 'table' AND substr(tables.name, 1, 4) NOT IN ('sqli', '_cf_') ORDER BY 1, 2`,
     // Unique columns have indexes without a name of their own.
     indexes: `SELECT tables.name AS "table", CASE list.origin WHEN 'c' THEN list.name ELSE list.origin END AS name, list."unique", list.partial, group_concat(info.name) AS columns
 FROM sqlite_master AS tables, pragma_index_list(tables.name) AS list, pragma_index_info(list.name) AS info
-WHERE tables.type = 'table' GROUP BY tables.name, list.name ORDER BY 1, 2, 5`,
+WHERE tables.type = 'table' AND substr(tables.name, 1, 4) <> '_cf_' GROUP BY tables.name, list.name ORDER BY 1, 2, 5`,
     foreignKeys: `SELECT tables.name AS "table", keys."from" AS "column", keys."table" AS "references", keys.on_delete AS "delete"
-FROM sqlite_master AS tables, pragma_foreign_key_list(tables.name) AS keys ORDER BY 1, 2`
+FROM sqlite_master AS tables, pragma_foreign_key_list(tables.name) AS keys
+WHERE substr(tables.name, 1, 4) <> '_cf_' ORDER BY 1, 2`
   },
   postgresql: {
     create: createPostgres,
@@ -132,9 +222,19 @@ FROM information_schema.columns WHERE table_schema = 'public' ORDER BY 1, 2`,
   }
 }
 
+// The app's own tables. Creating the table of the users again would empty or change them.
+function createAppTables(names: AuthDatabaseNames): string {
+  const [user, session] = ["user", "session"].map((name) => renameTable(name, names))
+  const [userId, sessionId] = ["user_id", "session_id"].map((name) => renameColumn(name, names))
+
+  return `CREATE TABLE note (id TEXT PRIMARY KEY, "${userId}" TEXT NOT NULL REFERENCES "${user}"(id) ON DELETE CASCADE, body TEXT NOT NULL);
+CREATE TABLE comment (id TEXT PRIMARY KEY, "${userId}" TEXT REFERENCES "${user}"(id) ON DELETE SET NULL, body TEXT NOT NULL);
+CREATE TABLE device (id TEXT PRIMARY KEY, "${sessionId}" TEXT NOT NULL REFERENCES "${session}"(id) ON DELETE CASCADE, name TEXT NOT NULL)`
+}
+
 type Rows = Map<string, Record<string, unknown>[]>
 
-async function readRows(database: MigratedDatabase, dialect: Dialect): Promise<Rows> {
+export async function readRows(database: MigratedDatabase, dialect: Dialect): Promise<Rows> {
   const columns = await database.query(databases[dialect].columns)
   const rows: Rows = new Map()
 
@@ -146,7 +246,7 @@ async function readRows(database: MigratedDatabase, dialect: Dialect): Promise<R
 }
 
 // A row for each number in every table, with a value in every column.
-async function fillTables(
+export async function fillTables(
   database: MigratedDatabase,
   dialect: Dialect,
   numbers: number[]
@@ -194,56 +294,125 @@ async function describeTables(database: MigratedDatabase, dialect: Dialect) {
   }
 }
 
-async function migrate(database: MigratedDatabase, statements: string): Promise<void> {
-  // Migrations run in a transaction, where SQLite ignores drizzle-kit's PRAGMA foreign_keys = OFF.
-  await database.run(`BEGIN;\n${statements}\n;COMMIT;`)
-}
+// The rows are the same, except for exactly the tables and columns in `removed`.
+export function expectSameRows(before: Rows, after: Rows, removed: string[]): void {
+  const missing: string[] = []
 
-// Everything that is in both the old and the new tables.
-function expectSameRows(before: Rows, after: Rows): void {
   for (const [table, rows] of before) {
     const newRows = after.get(table)
 
     if (newRows === undefined) {
+      missing.push(table)
       continue
     }
 
     expect(newRows, table).toHaveLength(rows.length)
+    const columns = Object.keys(rows[0]!)
+    const newColumns = Object.keys(newRows[0]!)
+    const kept = columns.filter((column) => newColumns.includes(column))
+    const pick = (row: Record<string, unknown>) => kept.map((column) => [column, row[column]])
 
-    for (const [index, row] of rows.entries()) {
-      const kept = Object.entries(row).filter(([column]) => column in newRows[index]!)
-      expect(newRows[index], table).toMatchObject(Object.fromEntries(kept))
+    missing.push(
+      ...columns.filter((name) => !kept.includes(name)).map((name) => `${table}.${name}`)
+    )
+
+    expect(newRows.map(pick), table).toEqual(rows.map(pick))
+
+    for (const column of newColumns.filter((name) => !columns.includes(name))) {
+      for (const row of newRows) {
+        expect([null, false, 0], `${table}.${column}`).toContain(row[column])
+      }
     }
   }
+
+  expect(missing.toSorted()).toEqual(removed.toSorted())
 }
 
-// Each database has a file of its own, so they can run in different jobs.
-export function testOptionMigrations(dialect: Dialect, names: AuthDatabaseNames): void {
-  describe(`on ${dialect}`, () => {
-    test.concurrent.each(changes)(
-      "turning on and off $name keeps everything else",
-      async ({ off, on }) => {
-        const [withoutOption, withOption] = [off, on].map((options) =>
-          createOptions(options, dialect, names)
-        ) as [SchemaOptions, SchemaOptions]
+const drivers: Record<Dialect, string[]> = {
+  sqlite: ["SQLite", "Cloudflare D1"],
+  postgresql: ["Postgres"]
+}
 
-        const [first, turnOn, turnOff] = await generateMigrations(
+// Each database and version has a file of its own, so they can run in different jobs.
+export function testOptionMigrations(
+  dialect: Dialect,
+  version: DrizzleVersion,
+  names: AuthDatabaseNames
+): void {
+  const { create } = databases[dialect]
+  let d1: D1 | undefined
+
+  if (dialect === "sqlite") {
+    beforeAll(async () => {
+      d1 = await openD1(changes.length)
+    })
+
+    afterAll(() => d1?.close())
+  }
+
+  const cases = changes.map((change, index) => {
+    const [withoutOption, withOption] = [change.off, change.on].map((options) =>
+      createOptions(options, dialect, names)
+    ) as [SchemaOptions, SchemaOptions]
+
+    let migrations: Promise<string[]> | undefined
+
+    return {
+      index,
+      name: change.name,
+      removed: getRemovedData(change, names),
+      withoutOption,
+      withOption,
+      // SQLite and D1 use the same ones.
+      getMigrations: () =>
+        (migrations ??= generateMigrations(
           dialect,
-          [withoutOption, withOption, withoutOption].map(generateDrizzleSchema)
+          [withoutOption, withOption, withOption, withoutOption].map(generateDrizzleSchema),
+          version
+        ))
+    }
+  })
+
+  describe.each(drivers[dialect])(`with Drizzle ${version} on %s`, (driver) => {
+    test.concurrent.each(cases)(
+      "turning on and off $name keeps everything else",
+      async ({ index, removed, withoutOption, withOption, getMigrations }) => {
+        const [first, turnOn, unchanged, turnOff] = await getMigrations()
+        expect(unchanged).toBe("")
+        expect(turnOn).not.toMatch(/\bDROP\b/i)
+
+        // To make a table again, SQLite drops the old one and everything that refers to it.
+        expect(`${turnOn}\n${turnOff}`).not.toMatch(
+          /__new_|\bRENAME\b|^\s*(DELETE|TRUNCATE|UPDATE|INSERT)\b/im
         )
 
-        const database = await databases[dialect].create()
+        const database =
+          driver === "Cloudflare D1" ? createD1(d1!.databases[index]!) : await create()
+
         await database.run(first!)
+        await database.run(createAppTables(names))
         await fillTables(database, dialect, [1, 2])
         const before = await readRows(database, dialect)
-        expect(before.get(names.plural === true ? "users" : "user")).toHaveLength(2)
 
-        await migrate(database, turnOn!)
-        expectSameRows(before, await readRows(database, dialect))
+        expect([...before.keys()]).toEqual(
+          expect.arrayContaining([
+            "note",
+            "comment",
+            "device",
+            ...["user", "session", "verification"].map((name) => renameTable(name, names))
+          ])
+        )
+
+        if (turnOn !== "") {
+          await database.run(turnOn!)
+        }
+
+        expectSameRows(before, await readRows(database, dialect), [])
 
         // An app that upgrades has to get the same tables as a new one.
-        const fresh = await databases[dialect].create()
+        const fresh = await create()
         await fresh.run(generateSQL(withOption))
+        await fresh.run(createAppTables(names))
 
         expect(await describeTables(database, dialect)).toEqual(
           await describeTables(fresh, dialect)
@@ -252,18 +421,25 @@ export function testOptionMigrations(dialect: Dialect, names: AuthDatabaseNames)
         // The option is in use before it's turned off.
         await fillTables(database, dialect, [3, 4])
         const used = await readRows(database, dialect)
-        await migrate(database, turnOff!)
-        expectSameRows(used, await readRows(database, dialect))
 
-        const freshWithoutOption = await databases[dialect].create()
+        for (const [table, rows] of used) {
+          expect(rows.length, table).toBeGreaterThanOrEqual(2)
+        }
+
+        if (turnOff !== "") {
+          await database.run(turnOff!)
+        }
+
+        expectSameRows(used, await readRows(database, dialect), removed)
+
+        const freshWithoutOption = await create()
         await freshWithoutOption.run(generateSQL(withoutOption))
+        await freshWithoutOption.run(createAppTables(names))
 
         expect(await describeTables(database, dialect)).toEqual(
           await describeTables(freshWithoutOption, dialect)
         )
 
-        // To make a table again, SQLite drops the old one and everything that refers to it.
-        expect(`${turnOn}${turnOff}`).not.toContain("__new_")
         await freshWithoutOption.close()
         await fresh.close()
         await database.close()
