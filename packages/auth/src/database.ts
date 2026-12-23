@@ -144,9 +144,10 @@ export async function cleanDatabase({
   await database.transaction(createCleanupSteps(allowRememberDevice, toUnixSeconds(new Date())))
 }
 
+// Waits a day, because the clock of another server can be behind.
 export async function cleanRateLimits(database: DatabaseAdapter): Promise<void> {
   await database.delete("rateLimit", {
-    where: { resetAt: { lte: Date.now() } },
+    where: { resetAt: { lte: Date.now() - 24 * 60 * 60 * 1000 } },
     cleanup: true
   })
 }
