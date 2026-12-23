@@ -1,13 +1,5 @@
 #!/usr/bin/env node
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-  writeFileSync
-} from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { basename, dirname, join, relative, resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { createJiti } from "jiti"
@@ -61,8 +53,7 @@ function hasOtherNames(schema: string, options: SchemaOptions): boolean {
   )
 }
 
-// Links can lead to nothing or back to where they are, and a database can have folders that only it
-// can read.
+// A link can lead to nothing, and only the database may be able to read its own folder.
 function ignoreErrors<T>(read: () => T): T | undefined {
   try {
     return read()
@@ -71,32 +62,20 @@ function ignoreErrors<T>(read: () => T): T | undefined {
   }
 }
 
-// Only follows links to folders with a list of the ones it has been to.
-function findFiles(directory: string, visited?: Set<string>): string[] {
-  if (visited !== undefined) {
-    const path = ignoreErrors(() => realpathSync(directory))
-
-    if (path === undefined || visited.has(path)) {
-      return []
-    }
-
-    visited.add(path)
-  }
-
+function findFiles(directory: string): string[] {
   const entries = ignoreErrors(() => readdirSync(directory, { withFileTypes: true })) ?? []
 
   return entries.flatMap((entry) => {
     const path = join(directory, entry.name)
-    const target = entry.isSymbolicLink() ? ignoreErrors(() => statSync(path)) : entry
 
-    if (target?.isDirectory() === true) {
+    if (entry.isDirectory()) {
       const skip =
         entry.name.startsWith(".") || ["node_modules", "dist", "build"].includes(entry.name)
 
-      return skip || (target !== entry && visited === undefined) ? [] : findFiles(path, visited)
+      return skip ? [] : findFiles(path)
     }
 
-    return target?.isFile() === true ? [path] : []
+    return [path]
   })
 }
 
@@ -252,7 +231,7 @@ interface Snapshot {
   // Drizzle 0.45
   tables?: Record<
     string,
-    { name: string; schema?: string; columns: Record<string, { name: string }> }
+    { name: string; schema?: string; columns?: Record<string, { name: string }> }
   >
 }
 
@@ -263,6 +242,22 @@ interface SnapshotEntity {
   name: string
 }
 
+const isSnapshotFile = (file: string): boolean => /^(\d+_)?snapshot\.json$/.test(basename(file))
+
+// Follows links, unlike findFiles, and doesn't look any deeper than drizzle-kit does.
+function findSnapshotFiles(migrations: string): string[] {
+  const list = (directory: string) => ignoreErrors(() => readdirSync(directory)) ?? []
+
+  return list(migrations)
+    .flatMap((folder) =>
+      list(join(migrations, folder)).map((name) => join(migrations, folder, name))
+    )
+    .filter(isSnapshotFile)
+}
+
+const otherApp =
+  "If that file has nothing to do with this app, run this in your app's folder, or with --allow-removal."
+
 // Other tools have files with this name too.
 function isSnapshot(value: unknown): value is Snapshot {
   return (
@@ -271,7 +266,8 @@ function isSnapshot(value: unknown): value is Snapshot {
     "id" in value &&
     typeof value.id === "string" &&
     "dialect" in value &&
-    typeof value.dialect === "string"
+    typeof value.dialect === "string" &&
+    /^(sqlite|postgres)/.test(value.dialect)
   )
 }
 
@@ -284,7 +280,7 @@ function readSnapshot(file: string): Snapshot | undefined {
   } catch {
     if (/identity(_v|V)erified/.test(text)) {
       throw new CLIError(
-        `${relative(process.cwd(), file)} isn't valid JSON, so this can't tell what the next migration would delete. Fix it first.`
+        `${relative(process.cwd(), file)} isn't valid JSON, so this can't tell what the next migration would delete. Fix it first. ${otherApp}`
       )
     }
 
@@ -305,7 +301,7 @@ function getSnapshotColumns({ ddl = [], tables = {} }: Snapshot): string[] {
     ...Object.values(tables)
       .filter(isPublic)
       .flatMap(({ name, columns }) =>
-        Object.values(columns).map((column) => `${name}.${column.name}`)
+        Object.values(columns ?? {}).map((column) => `${name}.${column.name}`)
       )
   ]
 }
@@ -351,65 +347,66 @@ function applyDeltas(columns: string[], deltas: NonNullable<Snapshot["deltas"]>)
 
 const noMigration = "00000000-0000-0000-0000-000000000000"
 
-// Git branches can each have continued from the same migration. Every migration only changes what it
-// changed itself, so what one of them dropped doesn't come back with another one.
+// What the next migration starts from.
 function readMigrations(files: string[]): { file: string; columns: string[] } | undefined {
-  const snapshots = new Map(
-    files.toSorted().flatMap((file) => {
-      const snapshot = readSnapshot(file)
-      return snapshot === undefined ? [] : [[snapshot.id, { file, snapshot }]]
-    })
+  const snapshots = files.toSorted().flatMap((file) => {
+    const snapshot = readSnapshot(file)
+
+    return snapshot === undefined
+      ? []
+      : [
+          {
+            file,
+            ...snapshot,
+            previousIds: (snapshot.prevIds ?? [snapshot.prevId ?? noMigration]).filter(
+              (id) => id !== noMigration
+            )
+          }
+        ]
+  })
+
+  // Git branches can each have a last one.
+  const last = snapshots.filter(
+    ({ id }) => !snapshots.some(({ previousIds }) => previousIds.includes(id))
   )
+
+  const file = last.at(-1)?.file
+
+  if (file === undefined) {
+    return undefined
+  }
+
+  if (snapshots.every(({ deltas }) => deltas === undefined)) {
+    return { file, columns: last.flatMap(getSnapshotColumns) }
+  }
 
   const applied = new Set<string>()
   let columns: string[] = []
-  let lastFile: string | undefined
 
-  function apply(id: string): void {
-    const { file, snapshot } = snapshots.get(id)!
-    applied.add(id)
+  function apply(snapshot: (typeof snapshots)[number]): void {
+    if (applied.has(snapshot.id)) {
+      return
+    }
 
-    const previousIds = (snapshot.prevIds ?? [snapshot.prevId ?? noMigration]).filter(
-      (id) => id !== noMigration
-    )
+    applied.add(snapshot.id)
 
-    previousIds.filter((id) => snapshots.has(id) && !applied.has(id)).forEach(apply)
-    const isComplete = previousIds.every((id) => snapshots.has(id))
-    lastFile = file
+    for (const id of snapshot.previousIds) {
+      const previous = snapshots.find((snapshot) => snapshot.id === id)
 
-    if (snapshot.deltas !== undefined) {
-      if (!isComplete) {
+      if (previous === undefined) {
         throw new CLIError(
-          `${relative(process.cwd(), file)} continues from a migration that is missing, so this can't tell what the next one would delete. Restore the missing one first.`
+          `${relative(process.cwd(), snapshot.file)} continues from a migration that is missing, so this can't tell what the next one would delete. Restore the missing one first. ${otherApp}`
         )
       }
 
-      columns = applyDeltas(columns, snapshot.deltas)
-      return
+      apply(previous)
     }
 
-    const current = getSnapshotColumns(snapshot)
-
-    if (!isComplete) {
-      columns = current
-      return
-    }
-
-    const previous = previousIds.flatMap((id) => getSnapshotColumns(snapshots.get(id)!.snapshot))
-
-    columns = [
-      ...columns.filter((column) => current.includes(column) || !previous.includes(column)),
-      ...current.filter((column) => !previous.includes(column))
-    ]
+    columns = applyDeltas([...columns, ...getSnapshotColumns(snapshot)], snapshot.deltas ?? [])
   }
 
-  for (const id of snapshots.keys()) {
-    if (!applied.has(id)) {
-      apply(id)
-    }
-  }
-
-  return lastFile === undefined ? undefined : { file: lastFile, columns }
+  snapshots.forEach(apply)
+  return { file, columns }
 }
 
 // The library's tables, written like the ones in a Drizzle schema. An app can have others.
@@ -447,35 +444,36 @@ function findEarlierSchemas(
   configFile: string,
   output: string
 ): { file: string; schema: string }[] {
-  const visited = new Set<string>()
-
-  const files = [
+  const directories = [
     process.cwd(),
     findPackageDirectory(configFile),
     findPackageDirectory(output)
-  ].flatMap((directory) => findFiles(directory, visited))
+  ]
 
-  const sources = files
-    .filter((file) => /\.[cm]?[jt]sx?$|(drizzle|config).*\.json$/i.test(basename(file)))
-    .map((file) => ({ file, text: readFileSync(file, "utf8") }))
+  const files = [...new Set(directories.flatMap(findFiles))]
+  const generated: { file: string; schema: string }[] = []
+  // Where drizzle-kit writes without an out in its config.
+  const migrations = directories.map((directory) => join(directory, "drizzle"))
 
-  const generated = sources
-    .filter(({ text }) => new RegExp(`^// ${generatedBy}`, "m").test(text))
-    .map(({ file, text }) => ({ file, schema: text }))
+  for (const file of files) {
+    if (!/\.[cm]?[jt]sx?$|(drizzle|config).*\.json$/i.test(basename(file))) {
+      continue
+    }
 
-  // Migrations can be outside the package, or in a folder that is skipped otherwise.
-  const migrationFiles = sources
-    .filter(({ file, text }) => /drizzle|\bdialect\b/i.test(basename(file) + text))
-    .flatMap(({ file, text }) =>
-      [...text.matchAll(/\bout["']?\s*:\s*["'`]([^"'`]+)["'`]/g)].flatMap(([, out]) => [
-        resolve(out!),
-        resolve(dirname(file), out!)
-      ])
-    )
-    .flatMap((directory) => findFiles(directory, visited))
+    const text = ignoreErrors(() => readFileSync(file, "utf8")) ?? ""
+
+    if (new RegExp(`^// ${generatedBy}`, "m").test(text)) {
+      generated.push({ file, schema: text })
+    }
+
+    // Migrations can be outside the package, or in a folder that is skipped otherwise.
+    for (const [, out] of text.matchAll(/\bout["']?\s*:\s*["'`]([^"'`]+)["'`]/g)) {
+      migrations.push(resolve(out!), resolve(dirname(file), out!))
+    }
+  }
 
   const snapshotFiles = Map.groupBy(
-    [...files, ...migrationFiles].filter((file) => /^(\d+_)?snapshot\.json$/.test(basename(file))),
+    new Set([...files.filter(isSnapshotFile), ...migrations.flatMap(findSnapshotFiles)]),
     (file) => dirname(dirname(file))
   )
 
@@ -496,7 +494,7 @@ function getRemovalError(
 ): string | undefined {
   // drizzle-kit takes these for new tables, unless someone answers dozens of questions correctly.
   if (hasOtherNames(current, options)) {
-    return "Your config gives the tables or columns other names, and the next migration would replace them with empty ones. To keep everyone's accounts, change plural and camelCase in database back. To start again without them, run this again with --allow-removal."
+    return "Your config gives the tables or columns other names, and the next migration would replace them with empty ones. To keep everyone's accounts, change plural and camelCase in database back. If you want empty ones, run this again with --allow-removal."
   }
 
   const removed = Object.entries(userData)
@@ -623,7 +621,7 @@ async function generate(options: {
 
       if (error !== undefined) {
         throw new CLIError(
-          `${name} doesn't exist, but ${relative(process.cwd(), earlier.file)} has the tables from before. ${error} If that file is from another app, run this in the folder of yours.`
+          `${name} doesn't exist, but ${relative(process.cwd(), earlier.file)} has the tables from before. ${error} ${otherApp}`
         )
       }
     }
