@@ -100,6 +100,11 @@ function buildAuthenticatorDataWithExtensions(
   return Buffer.concat([rpIdHash, flags, extensions])
 }
 
+function getWrongTOTP(totpKey: string): string {
+  const valid = new Set([getTOTP(totpKey), getTOTP(totpKey, -30_000)])
+  return ["000000", "111111", "222222"].find((code) => !valid.has(code))!
+}
+
 // =============================================================================
 // 1. 6-digit SMS/TOTP rate limits tightened to 3 / 60 min + .reset() on success
 // =============================================================================
@@ -373,9 +378,9 @@ describe("1. 6-digit SMS/TOTP rate limits (3 / 60 min + reset on success)", () =
     const totpKey = await getTOTPKey(browser)
 
     for (let i = 0; i < 2; i++) {
-      expect(await browser.run("verify_two_factor_registration_totp", { totp: "000000" })).toBe(
-        "incorrect_totp"
-      )
+      expect(
+        await browser.run("verify_two_factor_registration_totp", { totp: getWrongTOTP(totpKey) })
+      ).toBe("incorrect_totp")
     }
 
     await expectOk(browser.run("verify_two_factor_registration_totp", { totp: getTOTP(totpKey) }))
@@ -437,9 +442,11 @@ describe("1. 6-digit SMS/TOTP rate limits (3 / 60 min + reset on success)", () =
 
         // Exhaust the 6-digit SMS/TOTP limit (3 wrong attempts -> locked out for 60m).
         for (let i = 0; i < 3; i++) {
-          expect(await browser.run("verify_two_factor_registration_totp", { totp: "000000" })).toBe(
-            "incorrect_totp"
-          )
+          expect(
+            await browser.run("verify_two_factor_registration_totp", {
+              totp: getWrongTOTP(totpKey)
+            })
+          ).toBe("incorrect_totp")
         }
 
         expect(
@@ -592,12 +599,12 @@ describe("1. 6-digit SMS/TOTP rate limits (3 / 60 min + reset on success)", () =
 
     await expectOk(browser.run("start_two_factor_registration"))
     await verifyIdentityWithEmailCode(app, browser)
-    await getTOTPKey(browser)
+    const totpKey = await getTOTPKey(browser)
     await expectOk(browser.run("issue_two_factor_registration_email_code"))
     await expectOk(browser.run("issue_two_factor_registration_phone_code"))
 
     keys.length = 0
-    await browser.run("verify_two_factor_registration_totp", { totp: "000000" })
+    await browser.run("verify_two_factor_registration_totp", { totp: getWrongTOTP(totpKey) })
     await browser.run("verify_two_factor_registration_phone_code", { phoneCode: "000000" })
     await browser.run("verify_two_factor_registration_email_code", { emailCode: "WRONG000" })
 
@@ -957,6 +964,80 @@ describe("3. WebAuthn registration clientDataJSON, challenge binding, and non-em
     expect(verifiedSession.passkeyRegistrationChallenge).toBeNull()
 
     await expectOk(visitor.run("set_account_recovery_passkey_name", { passkeyName: "Recovered" }))
+  })
+
+  test("concurrent overlapping account recovery passkey saves reject the stale write with conflict", async () => {
+    const app = await createTestApp({
+      allowPasskeyOnly: true,
+      createDatabase: createSQLiteDatabase,
+      rateLimit: false
+    })
+
+    openDatabases.push(app.database)
+    const browser = app.openBrowser()
+    const originalPasskey = createPasskey()
+    await signUp(app, browser, { passkey: originalPasskey })
+    const [recoveryCode] = await generateRecoveryCodes(app, browser, originalPasskey)
+    await updatePasskeyOnly(app, browser, originalPasskey, true)
+
+    const visitor = app.openBrowser()
+    await expectOk(visitor.run("start_account_recovery", { recoveryCode: recoveryCode! }))
+
+    const { accountRecoverySession } = await app.auth.validateRequestAccountRecoverySessionToken(
+      visitor.openPage()
+    )
+
+    const challenge = accountRecoverySession.passkeyRegistrationChallenge!
+    const losingKey = createPasskey()
+    const winningKey = createPasskey()
+    const losingCredential = losingKey.createCredential(challenge)
+    const winningCredential = winningKey.createCredential(challenge)
+
+    // Interleave a second overlapping save using the same challenge right before the first save updates.
+    const db = app.database.database as DatabaseAdapter
+    const originalCount = db.count.bind(db)
+    let interleaved = false
+    let winningResult: string | null = null
+
+    const countSpy = vi.spyOn(db, "count").mockImplementation(async (table, input) => {
+      const result = await originalCount(table as never, input as never)
+
+      if (!interleaved && table === "passkey") {
+        interleaved = true
+
+        winningResult = await visitor.run(
+          "set_account_recovery_passkey_webauthn_credential",
+          winningCredential
+        )
+      }
+
+      return result
+    })
+
+    let losingResult: string
+
+    try {
+      losingResult = await visitor.run(
+        "set_account_recovery_passkey_webauthn_credential",
+        losingCredential
+      )
+    } finally {
+      countSpy.mockRestore()
+    }
+
+    expect(interleaved).toBe(true)
+    expect(winningResult).toBe("ok")
+    expect(losingResult).toBe("conflict")
+
+    // The stored credential must belong to winningKey, verified with the rotated challenge.
+    const { accountRecoverySession: afterRace } =
+      await app.auth.validateRequestAccountRecoverySessionToken(visitor.openPage())
+
+    const { webauthnCredentialId: _ignored, ...winningSig } = winningKey.sign(
+      afterRace.passkeyVerificationChallenge
+    )
+
+    await expectOk(visitor.run("verify_account_recovery_passkey_webauthn_signature", winningSig))
   })
 })
 
