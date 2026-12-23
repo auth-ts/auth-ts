@@ -42,6 +42,7 @@ import {
 import {
   getOAuthAccountByProviderUserId,
   type OAuthAccount,
+  type ReencryptedRefreshToken,
   updateOAuthAccount
 } from "./oauth_account"
 import {
@@ -320,7 +321,7 @@ async function signIn(
     await checkSigninAllowed(context, user.id)
     await checkAccountLimit(server, user.id)
 
-    const tokensWithRefresh = await withReencryptedRefreshToken(
+    const retainedRefreshToken = await reencryptRetainedRefreshToken(
       server,
       provider,
       oauthAccount,
@@ -333,7 +334,8 @@ async function signIn(
       oauthAccount.id,
       oauthAccount.userId,
       oauthUser,
-      tokensWithRefresh
+      tokens,
+      retainedRefreshToken
     )
 
     logOAuthSigninCompletedRequestEvent(
@@ -537,7 +539,8 @@ async function completeAccountConnection(
         server,
         existingOAuthAccount,
         oauthUser,
-        await withReencryptedRefreshToken(server, provider, existingOAuthAccount, tokens)
+        tokens,
+        await reencryptRetainedRefreshToken(server, provider, existingOAuthAccount, tokens)
       )
 
       return { sessionTokens }
@@ -660,7 +663,8 @@ async function completeOAuthIdentityVerification(
         server,
         oauthAccount,
         oauthUser,
-        await withReencryptedRefreshToken(server, provider, oauthAccount, tokens)
+        tokens,
+        await reencryptRetainedRefreshToken(server, provider, oauthAccount, tokens)
       )
     } catch (error) {
       logCallbackError(context, `failed to update oauth account: ${String(error)}`)
@@ -724,14 +728,14 @@ async function getProviderAccount(
 }
 
 // Re-encrypts a stored refresh token under the current primary key when a repeat sign-in omits one.
-async function withReencryptedRefreshToken(
+async function reencryptRetainedRefreshToken(
   server: Server,
   provider: OAuthProvider,
   oauthAccount: OAuthAccount,
   tokens: EncryptedOAuthTokens
-): Promise<EncryptedOAuthTokens> {
+): Promise<ReencryptedRefreshToken | null> {
   if (tokens.refreshToken !== null) {
-    return tokens
+    return null
   }
 
   const record = await server.database.findOne("oauthAccount", {
@@ -740,19 +744,19 @@ async function withReencryptedRefreshToken(
   })
 
   if (record === null || record.refreshToken === null) {
-    return tokens
+    return null
   }
 
   try {
-    const refreshToken = await reencryptOAuthToken(
+    const current = await reencryptOAuthToken(
       provider,
       record.refreshToken,
       `${oauthAccount.provider}:${oauthAccount.providerUserId}`
     )
 
-    return { ...tokens, refreshToken }
+    return { previous: record.refreshToken, current }
   } catch {
-    return tokens
+    return null
   }
 }
 

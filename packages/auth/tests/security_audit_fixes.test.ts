@@ -3,7 +3,7 @@ import { openAsBlob } from "node:fs"
 import { PGlite, types } from "@electric-sql/pglite"
 import { drizzle as drizzlePGlite } from "drizzle-orm/pglite"
 import { afterEach, describe, expect, inject, test, vi } from "vitest"
-import { DatabaseConstraintError } from "../src/database_adapter"
+import { type DatabaseAdapter, DatabaseConstraintError } from "../src/database_adapter"
 import { createDrizzleAuthDatabase } from "../src/drizzle"
 import {
   createAuth,
@@ -1220,8 +1220,11 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
 
     const app = await createTestApp({
       methods: allMethodsWithOAuth,
+      createDatabase: createSQLiteDatabase,
       rateLimit: false
     })
+
+    openDatabases.push(app.database)
 
     // Encrypt initial sign-in tokens under key1 (and return both access_token and refresh_token).
     app.provider.config.tokenEncryptionKey = key1
@@ -1280,8 +1283,11 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
 
     const app = await createTestApp({
       methods: allMethodsWithOAuth,
+      createDatabase: createSQLiteDatabase,
       rateLimit: false
     })
+
+    openDatabases.push(app.database)
 
     // First sign-in under key1 stores a refresh token.
     app.provider.config.tokenEncryptionKey = key1
@@ -1316,6 +1322,100 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
     })
 
     expect(await retiredOldKeyAuth.getOAuthAccessToken(account!.id)).toBe("access-token-3")
+  })
+
+  test("does not overwrite a concurrently refreshed OAuth refresh token during repeat sign-in re-encryption", async () => {
+    advanceTime(0)
+
+    const app = await createTestApp({
+      methods: allMethodsWithOAuth,
+      createDatabase: createSQLiteDatabase,
+      rateLimit: false
+    })
+
+    openDatabases.push(app.database)
+
+    app.provider.config.tokenEncryptionKey = key1
+    app.provider.tokenResponse = { refresh_token: "initial-refresh-token", expires_in: 60 }
+
+    const browser = app.openBrowser()
+
+    expect(
+      await signInWithOAuth(app, browser, { id: "race-user-1", emailAddress: "race@example.com" })
+    ).toBe("ok")
+
+    const [account] = await app.auth.getUserOAuthAccounts(await getUserId(app, browser))
+
+    // Rotate to [key2, key1] and prepare a repeat sign-in whose provider response omits refresh_token.
+    app.provider.config.tokenEncryptionKey = [key2, key1]
+    app.provider.tokenResponse = { expires_in: 60 }
+
+    // Intercept the repeat sign-in's pre-transaction refresh-token read and run a concurrent
+    // token refresh that stores a newer refresh token before the callback transaction commits.
+    const db = app.database.database as DatabaseAdapter
+    const originalFindOne = db.findOne.bind(db)
+    let simulatedConcurrentRefresh = false
+
+    const findOneSpy = vi.spyOn(db, "findOne").mockImplementation(async (table, input) => {
+      const result = await originalFindOne(table as never, input as never)
+
+      if (
+        !simulatedConcurrentRefresh &&
+        table === "oauthAccount" &&
+        input.select.length === 1 &&
+        input.select[0] === "refreshToken"
+      ) {
+        simulatedConcurrentRefresh = true
+        advanceTime(2 * minute)
+
+        app.provider.tokenResponse = {
+          refresh_token: "concurrently-rotated-refresh-token",
+          expires_in: 60
+        }
+
+        const rotatedAuth = createAuth({
+          database: db,
+          oauth: { acme: { ...app.provider.config, tokenEncryptionKey: [key2, key1] } },
+          rateLimit: false
+        })
+
+        await rotatedAuth.getOAuthAccessToken(account!.id)
+      }
+
+      return result
+    })
+
+    try {
+      const browser2 = app.openBrowser()
+
+      expect(
+        await signInWithOAuth(app, browser2, {
+          id: "race-user-1",
+          emailAddress: "race@example.com"
+        })
+      ).toBe("ok")
+    } finally {
+      findOneSpy.mockRestore()
+    }
+
+    expect(simulatedConcurrentRefresh).toBe(true)
+
+    // The stored refresh token must still be the concurrently refreshed one, not the stale
+    // re-encrypted initial token, and it must already be decryptable under key2 alone.
+    const stored = await db.findOne("oauthAccount", {
+      where: { id: account!.id },
+      select: ["refreshToken"]
+    })
+
+    expect(stored?.refreshToken).not.toBeNull()
+
+    const decrypted = await decryptOAuthToken(
+      { ...app.provider.config, tokenEncryptionKey: key2 },
+      stored!.refreshToken!,
+      "acme:race-user-1"
+    )
+
+    expect(decrypted).toBe("concurrently-rotated-refresh-token")
   })
 
   test("rejects empty, undefined-containing, sparse, and invalid tokenEncryptionKey arrays at startup", () => {
