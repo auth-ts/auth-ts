@@ -47,6 +47,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "0.6.3",
     "@types/node": "26.6.12",
+    "drizzle-kit-stable": "npm:drizzle-kit@0.31.11",
     "drizzle-orm": "1.0.0-rc.6",
     "drizzle-orm-stable": "npm:drizzle-orm@0.45.4",
     "miniflare": "5.20261216.0",
