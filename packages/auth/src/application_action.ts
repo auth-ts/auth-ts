@@ -2,10 +2,11 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import { InvalidAuthSessionTokenError, validateRequestAuthSessionToken } from "./auth_session"
 import { sendSessionTokenCookies, serializeCookie } from "./cookies"
 import { constantTimeCompare } from "./crypto"
+import { parent, type WriteStep } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
   createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStatement,
+  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionApplicationAction
 } from "./identity_verification"
@@ -25,7 +26,7 @@ import {
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   setUserIdentityVerified,
-  createVerificationDeletionStatement,
+  createVerificationDeletionStep,
   createVerificationExpiration,
   deleteUserVerification,
   insertUserVerification
@@ -105,36 +106,32 @@ export async function createApplicationActionSession(
       now
     )
 
-  const statements = [
+  const steps: [WriteStep, ...WriteStep[]] = [
     // Changes nothing, but another start or a sign-out has to wait until this one is finished.
-    {
-      statement: "UPDATE session SET user_id = user_id WHERE id = ? RETURNING id",
-      params: [authSessionId]
-    },
+    { update: "session", where: { id: authSessionId }, set: {} },
     // The cookies only hold one operation, so the newest one ends the others.
-    createVerificationDeletionStatement(
-      "verification.session_id = ? AND verification.action = 'application'",
-      [authSessionId]
-    ),
+    createVerificationDeletionStep({ sessionId: authSessionId, action: "application" }),
     {
-      statement: `INSERT INTO verification (id, action, target_id, user_id, session_id, secret_hash, identifier, created_at, expires_at)
-SELECT ?, 'application', ?, user_id, id, ?, ?, ?, ? FROM session WHERE id = ?`,
-      params: [
-        applicationActionSession.id,
-        applicationActionSession.operationId,
-        applicationActionSession.secretHash,
-        applicationActionSession.action,
-        toUnixSeconds(applicationActionSession.createdAt),
-        toUnixSeconds(createVerificationExpiration(applicationActionSession.createdAt)),
-        authSessionId
-      ]
+      insert: "verification",
+      from: { table: "session", where: { id: authSessionId } },
+      values: {
+        id: applicationActionSession.id,
+        action: "application",
+        targetId: applicationActionSession.operationId,
+        userId: parent("userId"),
+        sessionId: authSessionId,
+        secretHash: applicationActionSession.secretHash,
+        identifier: applicationActionSession.action,
+        createdAt: toUnixSeconds(applicationActionSession.createdAt),
+        expiresAt: toUnixSeconds(createVerificationExpiration(applicationActionSession.createdAt))
+      }
     },
     ...(server.identityVerification
-      ? [createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)]
+      ? [createIdentityVerificationSessionInsertStep(server, identityVerificationSession)]
       : [])
   ]
 
-  await insertUserVerification(server, authSessionId, statements)
+  await insertUserVerification(server, authSessionId, steps)
 
   return {
     applicationActionSession,
@@ -148,23 +145,27 @@ export async function getApplicationActionSession(
   server: Server,
   applicationActionSessionId: string
 ): Promise<ApplicationActionSession> {
-  const row = await server.database.queryOne(
-    "SELECT session_id, secret_hash, identifier, target_id, identity_verified, created_at FROM verification WHERE id = ? AND action = 'application' AND expires_at > ?",
-    [applicationActionSessionId, toUnixSeconds(new Date())]
-  )
+  const record = await server.database.findOne("verification", {
+    where: {
+      id: applicationActionSessionId,
+      action: "application",
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    select: ["sessionId", "secretHash", "identifier", "targetId", "identityVerified", "createdAt"]
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
   const applicationActionSession: ApplicationActionSession = {
     id: applicationActionSessionId,
-    authSessionId: row.string(0),
-    secretHash: row.bytes(1),
-    action: row.string(2),
-    operationId: row.string(3),
-    identityVerified: Boolean(row.number(4)),
-    createdAt: fromUnixSeconds(row.number(5))
+    authSessionId: record.sessionId!,
+    secretHash: record.secretHash!,
+    action: record.identifier!,
+    operationId: record.targetId!,
+    identityVerified: Boolean(record.identityVerified),
+    createdAt: fromUnixSeconds(record.createdAt)
   }
 
   if (!server.applicationActionNames.includes(applicationActionSession.action)) {
@@ -254,21 +255,20 @@ export async function completeApplicationActionSession(
   server: Server,
   applicationActionSession: ApplicationActionSession
 ): Promise<void> {
-  const { statement, params } = createVerificationDeletionStatement(
-    "verification.id = ? AND verification.action = 'application' AND verification.session_id = ? AND verification.identifier = ? AND verification.target_id = ? AND verification.identity_verified = 1 AND verification.expires_at > ?",
-    [
-      applicationActionSession.id,
-      applicationActionSession.authSessionId,
-      applicationActionSession.action,
-      applicationActionSession.operationId,
-      toUnixSeconds(new Date())
-    ],
-    "RETURNING id"
-  )
+  const count = await server.database.delete("verification", {
+    where: {
+      id: applicationActionSession.id,
+      action: "application",
+      sessionId: applicationActionSession.authSessionId,
+      identifier: applicationActionSession.action,
+      targetId: applicationActionSession.operationId,
+      identityVerified: 1,
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    cascade: true
+  })
 
-  const result = await server.database.query(statement, params)
-
-  if (result.count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 }

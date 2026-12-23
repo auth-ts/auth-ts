@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { AuthDatabase } from "../src/database"
 import type { TwoFactorMethod } from "../src/index"
-import { createSigninMethodLockStatement } from "../src/signin_method"
-import { createAuthSessionUserLockStatement } from "../src/verification"
+import { createSigninMethodLockStep } from "../src/signin_method"
+import { createAuthSessionUserLockStep } from "../src/verification"
 import {
   advanceTime,
   type Browser,
@@ -28,6 +28,7 @@ import {
   createSQLiteDatabase
 } from "./helpers/databases"
 import { createPasskey } from "./helpers/passkey"
+import { getStatement, recordSteps } from "./helpers/steps"
 import {
   getTOTP,
   getTOTPKey,
@@ -575,14 +576,14 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
     const expectLock = async (
       run: () => Promise<string>,
       result: string,
-      statement = createSigninMethodLockStatement(account.userId)
+      statement = createSigninMethodLockStep(account.userId)
     ) => {
       transactions.mockClear()
       expect(await run()).toBe(result)
       expect(transactions.mock.calls[0]![0][0]).toEqual(statement)
     }
 
-    const sessionLock = createAuthSessionUserLockStatement(getAuthSessionId(browser))
+    const sessionLock = createAuthSessionUserLockStep(getAuthSessionId(browser))
     await expectLock(() => browser.run("start_two_factor_registration"), "ok", sessionLock)
     await expectLock(() => browser.run("start_recovery_code_generation"), "ok", sessionLock)
 
@@ -738,7 +739,11 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
       ) {
         return await this.transaction([
           ...statements,
-          { statement: "INSERT INTO user (id) VALUES (NULL)", params: [] }
+          // There is no such user.
+          {
+            insert: "recoveryCode",
+            values: { id: "a", userId: "nobody", codeHash: new Uint8Array(1), createdAt: 0 }
+          }
         ])
       })
     }
@@ -848,21 +853,11 @@ describe("replacing a method", () => {
 describe("password sign-in", () => {
   // Every statement an action runs.
   async function getStatements(run: () => Promise<unknown>): Promise<string[]> {
-    const query = vi.spyOn(AuthDatabase.prototype, "query")
-    const queryOne = vi.spyOn(AuthDatabase.prototype, "queryOne")
-    const transaction = vi.spyOn(AuthDatabase.prototype, "transaction")
+    const recorded = recordSteps()
     await run()
-
-    const statements = [
-      ...[...query.mock.calls, ...queryOne.mock.calls].map(([statement]) => statement),
-      ...transaction.mock.calls.flatMap(([batch]) => batch.map(({ statement }) => statement))
-    ]
-
-    for (const spy of [query, queryOne, transaction]) {
-      spy.mockRestore()
-    }
-
-    return statements
+    const steps = [...recorded.getSingleSteps(), ...recorded.getTransactions().flat()]
+    recorded.restore()
+    return steps.map(getStatement)
   }
 
   test("someone without it causes the same queries as an app without it", async () => {

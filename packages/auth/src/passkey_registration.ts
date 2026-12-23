@@ -1,11 +1,10 @@
-import type { Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-import { isConstraintError } from "./database"
+import { DatabaseConstraintError } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import {
   createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStatement,
+  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionPasskeyRegistration
 } from "./identity_verification"
@@ -13,11 +12,11 @@ import type { Passkey } from "./passkey"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
-  createUserVerificationInsertStatement,
-  createVerificationDeletionStatement,
-  createVerificationUserLockStatement,
+  createUserVerificationInsertStep,
+  createVerificationDeletionStep,
   deleteUserVerification,
   insertUserVerification
 } from "./verification"
@@ -74,14 +73,14 @@ export async function createPasskeyRegistrationSession(
     )
 
   await insertUserVerification(server, authSessionId, [
-    createUserVerificationInsertStatement({
+    createUserVerificationInsertStep({
       id: passkeyRegistrationSession.id,
       action: "passkey_registration",
       authSessionId,
       secretHash: passkeyRegistrationSession.secretHash,
       createdAt: now
     }),
-    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
+    createIdentityVerificationSessionInsertStep(server, identityVerificationSession)
   ])
 
   return {
@@ -96,24 +95,36 @@ export async function getPasskeyRegistrationSession(
   server: Server,
   passkeyRegistrationSessionId: string
 ): Promise<PasskeyRegistrationSession> {
-  const row = await server.database.queryOne(
-    "SELECT session_id, secret_hash, identity_verified, cose_public_key, webauthn_credential_id, webauthn_authenticator_id, created_at FROM verification WHERE id = ? AND action = 'passkey_registration' AND expires_at > ?",
-    [passkeyRegistrationSessionId, toUnixSeconds(new Date())]
-  )
+  const record = await server.database.findOne("verification", {
+    where: {
+      id: passkeyRegistrationSessionId,
+      action: "passkey_registration",
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    select: [
+      "sessionId",
+      "secretHash",
+      "identityVerified",
+      "cosePublicKey",
+      "webauthnCredentialId",
+      "webauthnAuthenticatorId",
+      "createdAt"
+    ]
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
   const passkeyRegistrationSession: PasskeyRegistrationSession = {
     id: passkeyRegistrationSessionId,
-    authSessionId: row.string(0),
-    secretHash: row.bytes(1),
-    identityVerified: Boolean(row.number(2)),
-    passkeyCOSEPublicKey: row.bytesNullable(3),
-    passkeyWebauthnCredentialId: row.bytesNullable(4),
-    passkeyWebauthnAuthenticatorId: row.bytesNullable(5),
-    createdAt: fromUnixSeconds(row.number(6))
+    authSessionId: record.sessionId!,
+    secretHash: record.secretHash!,
+    identityVerified: Boolean(record.identityVerified),
+    passkeyCOSEPublicKey: record.cosePublicKey,
+    passkeyWebauthnCredentialId: record.webauthnCredentialId,
+    passkeyWebauthnAuthenticatorId: record.webauthnAuthenticatorId,
+    createdAt: fromUnixSeconds(record.createdAt)
   }
 
   return passkeyRegistrationSession
@@ -195,14 +206,18 @@ export async function setPasskeyRegistrationSessionPasskeyWebauthnCredential(
   cosePublicKey: Uint8Array,
   webauthnAuthenticatorId: Uint8Array
 ): Promise<void> {
-  const result = await server.database.query(
-    `UPDATE verification
-SET cose_public_key = ?, webauthn_credential_id = ?, webauthn_authenticator_id = ?
-WHERE id = ? AND action = 'passkey_registration' AND cose_public_key IS NULL AND webauthn_credential_id IS NULL AND webauthn_authenticator_id IS NULL RETURNING id`,
-    [cosePublicKey, webauthnCredentialId, webauthnAuthenticatorId, passkeyRegistrationSessionId]
-  )
+  const count = await server.database.update("verification", {
+    where: {
+      id: passkeyRegistrationSessionId,
+      action: "passkey_registration",
+      cosePublicKey: null,
+      webauthnCredentialId: null,
+      webauthnAuthenticatorId: null
+    },
+    set: { cosePublicKey, webauthnCredentialId, webauthnAuthenticatorId }
+  })
 
-  if (result.count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 }
@@ -211,76 +226,77 @@ export const maxPasskeyCountLimit = 10
 
 export async function completePasskeyRegistration(
   server: Server,
-  passkeyRegistrationSessionId: string,
+  passkeyRegistrationSession: PasskeyRegistrationSession,
+  userId: string,
   passkeyName: string
 ): Promise<Passkey> {
+  const {
+    id,
+    passkeyWebauthnCredentialId: webauthnCredentialId,
+    passkeyCOSEPublicKey: cosePublicKey,
+    passkeyWebauthnAuthenticatorId: webauthnAuthenticatorId
+  } = passkeyRegistrationSession
+
+  if (webauthnCredentialId === null || cosePublicKey === null || webauthnAuthenticatorId === null) {
+    throw new ItemNotFoundError()
+  }
+
   const now = getCurrentTimeSecondPrecision()
 
-  const passkeyId = generateItemId()
+  const passkey: Passkey = {
+    id: generateItemId(),
+    userId,
+    webauthnCredentialId,
+    cosePublicKey,
+    webauthnAuthenticatorId,
+    name: passkeyName,
+    createdAt: now
+  }
 
-  let results: Rows[]
+  let passkeyCount
+  let count
 
   try {
-    results = await server.database.transaction([
+    ;[, passkeyCount, count] = await server.database.transaction([
       // On Postgres, two at the same moment could otherwise both count the same passkeys.
-      createVerificationUserLockStatement(passkeyRegistrationSessionId),
+      createSigninMethodLockStep(userId),
+      { count: "passkey", where: { userId } },
       {
-        statement: `SELECT count(*) AS count FROM passkey
-WHERE user_id = (SELECT user_id FROM verification WHERE id = ? AND action = 'passkey_registration')`,
-        params: [passkeyRegistrationSessionId]
+        insert: "passkey",
+        from: {
+          table: "verification",
+          where: {
+            id,
+            action: "passkey_registration",
+            userId,
+            webauthnCredentialId,
+            identityVerified: 1
+          }
+        },
+        values: { ...passkey, createdAt: toUnixSeconds(now) },
+        when: [{ count: "passkey", where: { userId }, lt: maxPasskeyCountLimit }]
       },
-      {
-        statement: `INSERT INTO passkey (id, user_id, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name, created_at)
-SELECT ?, verification.user_id, verification.webauthn_credential_id, verification.cose_public_key, verification.webauthn_authenticator_id, ?, ? FROM verification
-WHERE verification.id = ?
-AND verification.action = 'passkey_registration'
-AND verification.webauthn_credential_id IS NOT NULL
-AND verification.cose_public_key IS NOT NULL
-AND verification.webauthn_authenticator_id IS NOT NULL
-AND verification.identity_verified = 1
-AND (SELECT count(*) FROM passkey WHERE passkey.user_id = verification.user_id) < ?
-RETURNING user_id, webauthn_credential_id, cose_public_key, webauthn_authenticator_id, name`,
-        params: [
-          passkeyId,
-          passkeyName,
-          toUnixSeconds(now),
-          passkeyRegistrationSessionId,
-          maxPasskeyCountLimit
-        ]
-      },
-      createVerificationDeletionStatement(
-        "verification.id = ? AND verification.action = 'passkey_registration' AND EXISTS (SELECT 1 FROM passkey WHERE id = ?)",
-        [passkeyRegistrationSessionId, passkeyId]
-      )
+      createVerificationDeletionStep({ id, action: "passkey_registration" }, [
+        { exists: "passkey", where: { id: passkey.id } }
+      ])
     ])
   } catch (error) {
-    if (isConstraintError(error)) {
+    if (error instanceof DatabaseConstraintError) {
       throw new ItemConflictError()
     }
 
     throw new Error(`failed to complete passkey registration: ${String(error)}`)
   }
 
-  const [passkeyCountRow] = results[1] ?? []
-  const [row] = results[2] ?? []
-
-  if (row === undefined) {
-    if (passkeyCountRow !== undefined && passkeyCountRow.number(0) >= maxPasskeyCountLimit) {
+  if (count < 1) {
+    if (passkeyCount >= maxPasskeyCountLimit) {
       throw new ItemConflictError()
     }
 
     throw new ItemNotFoundError()
   }
 
-  return {
-    id: passkeyId,
-    userId: row.string(0),
-    webauthnCredentialId: row.bytes(1),
-    cosePublicKey: row.bytes(2),
-    webauthnAuthenticatorId: row.bytes(3),
-    name: row.string(4),
-    createdAt: now
-  }
+  return passkey
 }
 
 export async function deletePasskeyRegistrationSession(

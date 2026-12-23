@@ -1,5 +1,5 @@
 import type { VerifyingAction } from "./action_definitions"
-import type { DatabaseStatement } from "./database"
+import { type Check, parent, type WriteStep } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
   emailTypeTwoFactorEmailCode,
@@ -10,32 +10,26 @@ import {
 import { generateItemId } from "./random"
 import { hashRecoveryCode, verifyRecoveryCodePattern } from "./recovery_code"
 import type { Server, SharedServer } from "./server"
-import { createSigninMethodLockStatement } from "./signin_method"
+import { createSigninMethodLockStep } from "./signin_method"
 import { toUnixSeconds } from "./time"
 import { verifyTOTP } from "./totp"
 import { decryptTOTPKey, encryptTOTPKey } from "./totp_key_encryption"
 import type { TwoFactorMethod } from "./two_factor_options"
 import {
-  createActionCondition,
-  createUserActionCondition,
-  createUserActionsDeletionStatement,
-  createVerificationDeletionStatement,
+  createUserActionsDeletionStep,
+  createVerificationDeletionStep,
+  getUserActions,
   passwordResetActions
 } from "./verification"
 
 // A verified code. Accepting it and using it up happen in one transaction, so it only works once.
 export interface TwoFactorProof {
-  condition: string
-  params: unknown[]
-  createUseStatements(condition: string, params: unknown[]): DatabaseStatement[]
+  when: Check[]
+  createUseSteps(when: Check[]): WriteStep[]
 }
 
 // Emailed and texted codes end with the session they belong to.
-export const sentCodeProof: TwoFactorProof = {
-  condition: "1 = 1",
-  params: [],
-  createUseStatements: () => []
-}
+export const sentCodeProof: TwoFactorProof = { when: [], createUseSteps: () => [] }
 
 // Authenticator apps are first, since nothing has to be sent.
 const twoFactorMethods: TwoFactorMethod[] = ["totp", "email_code", "phone_code"]
@@ -49,21 +43,12 @@ export async function getUserTwoFactorMethods(
     return []
   }
 
-  return await getEnrolledTwoFactorMethods(server, userId, "")
-}
+  const records = await server.database.findMany("twoFactor", {
+    where: { userId },
+    select: ["method"]
+  })
 
-async function getEnrolledTwoFactorMethods(
-  server: SharedServer,
-  userId: string,
-  condition: string
-): Promise<TwoFactorMethod[]> {
-  const rows = await server.database.query(
-    `SELECT method FROM two_factor WHERE user_id = ? ${condition}`,
-    [userId]
-  )
-
-  const enrolledMethods = new Set(Array.from(rows, (row) => row.string(0)))
-  return twoFactorMethods.filter((method) => enrolledMethods.has(method))
+  return twoFactorMethods.filter((method) => records.some((record) => record.method === method))
 }
 
 // What the user can use now. Someone with none of these left needs a recovery code.
@@ -75,24 +60,38 @@ export async function getUserAvailableTwoFactorMethods(
     return []
   }
 
+  const records = await server.database.findMany("twoFactor", {
+    where: { userId },
+    select: ["method", ...(server.twoFactorTOTP ? (["key"] as const) : [])],
+    include: {
+      user: {
+        table: "user",
+        where: { id: parent("userId") },
+        select: [
+          ...(server.twoFactorEmailCode ? (["emailAddress"] as const) : []),
+          ...(server.twoFactorPhoneCode ? (["phoneNumber"] as const) : [])
+        ]
+      }
+    }
+  })
+
   // Removing an option and its columns deletes what a method needs. Someone who used it has to add
   // that again, even if the option comes back.
-  const conditions = [
-    ...(server.twoFactorTOTP ? ["(method = 'totp' AND key IS NOT NULL)"] : []),
-    ...(server.twoFactorEmailCode ? [createContactCondition("email_code", "email_address")] : []),
-    ...(server.twoFactorPhoneCode ? [createContactCondition("phone_code", "phone_number")] : [])
-  ]
-
-  return await getEnrolledTwoFactorMethods(server, userId, `AND (${conditions.join(" OR ")})`)
-}
-
-function createContactCondition(method: TwoFactorMethod, column: string): string {
-  return `(method = '${method}' AND EXISTS (SELECT 1 FROM user WHERE user.id = two_factor.user_id AND user.${column} IS NOT NULL))`
-}
-
-// For a query that reads the user.
-export function createUserTwoFactorMethodCondition(method: TwoFactorMethod): string {
-  return `EXISTS (SELECT 1 FROM two_factor WHERE two_factor.user_id = user.id AND two_factor.method = '${method}')`
+  return twoFactorMethods.filter((method) =>
+    records.some(
+      (record) =>
+        record.method === method &&
+        ((method === "totp" && server.twoFactorTOTP && record.key !== null) ||
+          (method === "email_code" &&
+            server.twoFactorEmailCode &&
+            record.user !== null &&
+            record.user.emailAddress !== null) ||
+          (method === "phone_code" &&
+            server.twoFactorPhoneCode &&
+            record.user !== null &&
+            record.user.phoneNumber !== null))
+    )
+  )
 }
 
 export async function sendTwoFactorEmailCode(
@@ -130,40 +129,34 @@ export async function verifyUserTOTP(
   userId: string,
   totp: string
 ): Promise<TwoFactorProof | null> {
-  const row = await server.database.queryOne(
-    "SELECT id, key, last_used_time_step FROM two_factor WHERE user_id = ? AND method = 'totp'",
-    [userId]
-  )
+  const record = await server.database.findOne("twoFactor", {
+    where: { userId, method: "totp" },
+    select: ["id", "key", "lastUsedTimeStep"]
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
-  const twoFactorId = row.string(0)
-
-  const { totpKey, encryptedWithOlderKey } = await decryptTOTPKey(server, userId, row.bytes(1))
+  const { totpKey, encryptedWithOlderKey } = await decryptTOTPKey(server, userId, record.key!)
   const timeStep = verifyTOTP(totpKey, totp)
 
-  if (timeStep === null || timeStep <= row.number(2)) {
+  if (timeStep === null || timeStep <= record.lastUsedTimeStep!) {
     return null
   }
 
   const encryptedKey = encryptedWithOlderKey ? await encryptTOTPKey(server, userId, totpKey) : null
 
+  const unused = { id: record.id, lastUsedTimeStep: { lt: timeStep } }
+
   return {
-    condition: "EXISTS (SELECT 1 FROM two_factor WHERE id = ? AND last_used_time_step < ?)",
-    params: [twoFactorId, timeStep],
-    createUseStatements: (condition, params) => [
+    when: [{ exists: "twoFactor", where: unused }],
+    createUseSteps: (when) => [
       {
-        statement: `UPDATE two_factor SET last_used_time_step = ?${encryptedKey === null ? "" : ", key = ?"}
-WHERE id = ? AND last_used_time_step < ? AND ${condition}`,
-        params: [
-          timeStep,
-          ...(encryptedKey === null ? [] : [encryptedKey]),
-          twoFactorId,
-          timeStep,
-          ...params
-        ]
+        update: "twoFactor",
+        where: unused,
+        when,
+        set: { lastUsedTimeStep: timeStep, ...(encryptedKey !== null && { key: encryptedKey }) }
       }
     ]
   }
@@ -179,74 +172,59 @@ export async function verifyUserRecoveryCode(
     return null
   }
 
-  const recoveryCodeHash = hashRecoveryCode(recoveryCode)
+  const where = { userId, codeHash: hashRecoveryCode(recoveryCode) }
+  const record = await server.database.findOne("recoveryCode", { where, select: ["id"] })
 
-  const row = await server.database.queryOne(
-    "SELECT id FROM recovery_code WHERE user_id = ? AND code_hash = ?",
-    [userId, recoveryCodeHash]
-  )
-
-  if (row === null) {
+  if (record === null) {
     return null
   }
 
   return {
-    condition: "EXISTS (SELECT 1 FROM recovery_code WHERE user_id = ? AND code_hash = ?)",
-    params: [userId, recoveryCodeHash],
-    createUseStatements: (condition, params) => [
-      {
-        statement: `DELETE FROM recovery_code WHERE user_id = ? AND code_hash = ? AND ${condition}`,
-        params: [userId, recoveryCodeHash, ...params]
-      }
-    ]
+    when: [{ exists: "recoveryCode", where }],
+    createUseSteps: (when) => [{ delete: "recoveryCode", where, when }]
   }
 }
 
-// The first statement ends the method's earlier enrollment, and the second returns the new row.
-export function createTwoFactorInsertStatements(
+// The first step ends the method's earlier enrollment, and the second inserts the new one.
+export function createTwoFactorInsertSteps(
   userId: string,
   method: TwoFactorMethod,
   // Only for an authenticator app.
   totpCredential: { encryptedTOTPKey: Uint8Array; lastUsedTimeStep: number } | null,
   createdAt: Date,
-  condition: string,
-  conditionParams: unknown[]
-): DatabaseStatement[] {
+  when: Check[]
+): [WriteStep, WriteStep] {
   return [
+    { delete: "twoFactor", where: { userId, method }, when },
     {
-      statement: `DELETE FROM two_factor WHERE user_id = ? AND method = ? AND ${condition}`,
-      params: [userId, method, ...conditionParams]
-    },
-    {
-      statement: `INSERT INTO two_factor (id, user_id, method${totpCredential === null ? "" : ", key, last_used_time_step"}, created_at)
-SELECT ?, id, ?${totpCredential === null ? "" : ", ?, ?"}, ? FROM user WHERE id = ? AND ${condition}
-RETURNING id`,
-      params: [
-        generateItemId(),
-        method,
-        ...(totpCredential === null
-          ? []
-          : [totpCredential.encryptedTOTPKey, totpCredential.lastUsedTimeStep]),
-        toUnixSeconds(createdAt),
+      insert: "twoFactor",
+      from: { table: "user", where: { id: userId } },
+      values: {
+        id: generateItemId(),
         userId,
-        ...conditionParams
-      ]
+        method,
+        ...(totpCredential !== null && {
+          key: totpCredential.encryptedTOTPKey,
+          lastUsedTimeStep: totpCredential.lastUsedTimeStep
+        }),
+        createdAt: toUnixSeconds(createdAt)
+      },
+      when
     }
   ]
 }
 
 // Ends pending second steps and forgets devices, since they belong to the credentials before a change.
-export function createTwoFactorVerificationSessionsDeletionStatements(
+export function createTwoFactorVerificationSessionsDeletionSteps(
   server: Server,
   userId: string,
-  condition: string,
-  conditionParams: unknown[]
-): DatabaseStatement[] {
+  when: Check[]
+): WriteStep[] {
   return server.twoFactor
     ? [
-        createVerificationDeletionStatement(
-          `verification.user_id = ? AND verification.action IN ('two_factor_verification', 'remembered_device') AND ${condition}`,
-          [userId, ...conditionParams]
+        createVerificationDeletionStep(
+          { userId, action: { in: ["two_factor_verification", "remembered_device"] } },
+          when
         )
       ]
     : []
@@ -256,73 +234,53 @@ export function createTwoFactorVerificationSessionsDeletionStatements(
 // before that. Another pending change could otherwise add a method without a second step, or remove
 // one that became the last without saying so. A password reset whose code was used can't ask for a
 // second step again, so it has to start over.
-export function createTwoFactorChangeDeletionStatements(
+export function createTwoFactorChangeDeletionSteps(
   userId: string,
-  // Stays when a later statement still has to read it.
+  // Stays when a later step still has to read it.
   currentId: string | null,
-  condition: string,
-  conditionParams: unknown[]
-): DatabaseStatement[] {
+  when: Check[]
+): WriteStep[] {
   return [
-    createVerificationDeletionStatement(
-      `verification.user_id = ? AND (verification.action IN ('two_factor_verification', 'remembered_device')
-OR (${createActionCondition(passwordResetActions)} AND verification.identity_verified = 1)) AND ${condition}`,
-      [userId, ...conditionParams]
+    createVerificationDeletionStep(
+      {
+        userId,
+        or: [
+          { action: { in: ["two_factor_verification", "remembered_device"] } },
+          { action: { in: passwordResetActions }, identityVerified: 1 }
+        ]
+      },
+      when
     ),
-    createUserActionsDeletionStatement(userId, currentId, condition, conditionParams)
+    createUserActionsDeletionStep(userId, currentId, when)
   ]
 }
 
-// Runs before the password is removed, while the condition shows whether that will happen. Afterwards
+// Runs before the password is removed, while the checks show whether that will happen. Afterwards
 // it can't be told from an earlier removal, and this would end what was started since.
-export function createPasswordRemovalCleanupStatements(
+export function createPasswordRemovalCleanupSteps(
   server: Server,
   userId: string,
   passwordUpdateSessionId: string,
-  condition: string,
-  conditionParams: unknown[]
-): DatabaseStatement[] {
+  when: Check[]
+): WriteStep[] {
   if (!server.twoFactor) {
-    return [
-      createUserActionsDeletionStatement(
-        userId,
-        passwordUpdateSessionId,
-        condition,
-        conditionParams
-      )
-    ]
+    return [createUserActionsDeletionStep(userId, passwordUpdateSessionId, when)]
   }
 
   return [
-    {
-      statement: `DELETE FROM two_factor WHERE user_id = ? AND ${condition}`,
-      params: [userId, ...conditionParams]
-    },
-    ...createTwoFactorRecoveryCodesDeletionStatements(server, userId, condition, conditionParams),
-    ...createTwoFactorChangeDeletionStatements(
-      userId,
-      passwordUpdateSessionId,
-      condition,
-      conditionParams
-    )
+    { delete: "twoFactor", where: { userId }, when },
+    ...createTwoFactorRecoveryCodesDeletionSteps(server, userId, when),
+    ...createTwoFactorChangeDeletionSteps(userId, passwordUpdateSessionId, when)
   ]
 }
 
-export function createTwoFactorRecoveryCodesDeletionStatements(
+export function createTwoFactorRecoveryCodesDeletionSteps(
   server: Server,
   userId: string,
-  condition: string,
-  conditionParams: unknown[]
-): DatabaseStatement[] {
+  when: Check[]
+): WriteStep[] {
   // Passkey-only accounts use the same codes.
-  return server.passkeyOnlyTables
-    ? []
-    : [
-        {
-          statement: `DELETE FROM recovery_code WHERE user_id = ? AND ${condition}`,
-          params: [userId, ...conditionParams]
-        }
-      ]
+  return server.passkeyOnlyTables ? [] : [{ delete: "recoveryCode", where: { userId }, when }]
 }
 
 export async function completeIdentityVerificationWithTwoFactor(
@@ -333,25 +291,36 @@ export async function completeIdentityVerificationWithTwoFactor(
   userId: string,
   proof: TwoFactorProof
 ): Promise<void> {
-  const verifyingActionCondition = createUserActionCondition(verifyingAction)
+  const verifyingWhere = {
+    id: verifyingActionId,
+    action: { in: getUserActions(verifyingAction) }
+  }
 
-  const sessionCondition =
-    "EXISTS (SELECT 1 FROM verification WHERE target_id = ? AND action = 'identity_verification_user_password' AND identity_verified = 1)"
+  const passwordVerified: Check = {
+    exists: "verification",
+    where: {
+      targetId: identityVerificationSessionId,
+      action: "identity_verification_user_password",
+      identityVerified: 1
+    }
+  }
 
-  const results = await server.database.transaction([
-    createSigninMethodLockStatement(userId),
+  const [, count] = await server.database.transaction([
+    createSigninMethodLockStep(userId),
     {
-      statement: `UPDATE verification SET identity_verified = 1 WHERE id = ? AND ${verifyingActionCondition} AND ${sessionCondition} AND ${proof.condition} RETURNING id`,
-      params: [verifyingActionId, identityVerificationSessionId, ...proof.params]
+      update: "verification",
+      where: verifyingWhere,
+      when: [passwordVerified, ...proof.when],
+      set: { identityVerified: 1 }
     },
-    ...proof.createUseStatements(sessionCondition, [identityVerificationSessionId]),
-    createVerificationDeletionStatement(
-      `verification.id = ? AND verification.action = 'identity_verification' AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND ${verifyingActionCondition} AND identity_verified = 1)`,
-      [identityVerificationSessionId, verifyingActionId]
+    ...proof.createUseSteps([passwordVerified]),
+    createVerificationDeletionStep(
+      { id: identityVerificationSessionId, action: "identity_verification" },
+      [{ exists: "verification", where: { ...verifyingWhere, identityVerified: 1 } }]
     )
   ])
 
-  if (results[1] === undefined || results[1].count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 }

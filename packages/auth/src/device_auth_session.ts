@@ -16,6 +16,7 @@ import {
   renewedAuthSessionTokenCookieName
 } from "./cookies"
 import { constantTimeCompare } from "./crypto"
+import { parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import { logActionInternalError } from "./logging"
 import type { Server } from "./server"
@@ -34,7 +35,7 @@ export interface DeviceAuthSession {
 }
 
 const maxAccountCount = 5
-// Enough for sessions that have ended too. The number of parameters in a query is limited.
+// Enough for sessions that have ended too. The number of values in a query is limited.
 const maxDeviceAuthSessionTokenCount = 20
 
 function getDeviceCookieNames(server: Server): string[] {
@@ -84,35 +85,46 @@ async function validateDeviceAuthSessionTokens(
     return []
   }
 
-  const rows = await server.database.query(
-    `SELECT session.id, session.user_id, session.secret_hash, ${
-      server.emailAddressColumn ? "user.email_address" : "NULL AS email_address"
-    }, user.name, user.picture, ${
-      server.phoneNumber ? "user.phone_number" : "NULL AS phone_number"
-    }, ${server.username ? "user.display_username" : "NULL AS display_username"}
-FROM session
-INNER JOIN user ON user.id = session.user_id
-WHERE session.id IN (${Array.from(authSessionTokens, () => "?").join(", ")}) AND session.expires_at > ?
-ORDER BY session.created_at DESC, session.id`,
-    [...authSessionTokens.keys(), toUnixSeconds(new Date())]
-  )
+  const records = await server.database.findMany("session", {
+    where: {
+      id: { in: [...authSessionTokens.keys()] },
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    select: ["id", "userId", "secretHash"],
+    include: {
+      user: {
+        table: "user",
+        where: { id: parent("userId") },
+        select: [
+          "name",
+          "picture",
+          ...(server.emailAddressColumn ? (["emailAddress"] as const) : []),
+          ...(server.phoneNumber ? (["phoneNumber"] as const) : []),
+          ...(server.username ? (["displayUsername"] as const) : [])
+        ]
+      }
+    },
+    orderBy: [
+      ["createdAt", "desc"],
+      ["id", "asc"]
+    ]
+  })
 
   const activeAuthSessionId = getAuthSessionId(getRequestAuthSessionToken(server))
   const deviceAuthSessions: DeviceAuthSession[] = []
 
-  for (const row of rows) {
-    const id = row.string(0)
+  for (const { id, userId, secretHash, user } of records) {
     const { sessionSecret } = parseSessionToken(authSessionTokens.get(id)!)
 
-    if (constantTimeCompare(hashSessionSecret(sessionSecret), row.bytes(2))) {
+    if (user !== null && constantTimeCompare(hashSessionSecret(sessionSecret), secretHash)) {
       deviceAuthSessions.push({
         id,
-        userId: row.string(1),
-        emailAddress: row.stringNullable(3),
-        phoneNumber: row.stringNullable(6),
-        displayUsername: row.stringNullable(7),
-        name: row.stringNullable(4),
-        picture: row.stringNullable(5),
+        userId,
+        emailAddress: user.emailAddress ?? null,
+        phoneNumber: user.phoneNumber ?? null,
+        displayUsername: user.displayUsername ?? null,
+        name: user.name,
+        picture: user.picture,
         current: id === activeAuthSessionId
       })
     }

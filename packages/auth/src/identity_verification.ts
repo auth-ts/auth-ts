@@ -1,7 +1,6 @@
-import type { Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames, type VerifyingAction } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
-import type { DatabaseStatement } from "./database"
+import { parent, type WriteStep } from "./database_adapter"
 import { generateEmailCode, hashEmailCode } from "./email_code"
 import { EmailAddressNotSetError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
@@ -13,11 +12,12 @@ import { getUserAvailableTwoFactorMethods } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
 import type { User } from "./user"
 import {
-  createCodeInsertStatement,
-  createCodeQuery,
-  createUserActionCondition,
-  createVerificationDeletionStatement,
-  createVerificationUserLockStatement,
+  createCodeIncludes,
+  createCodeInsertStep,
+  createRelatedVerificationValues,
+  createVerificationDeletionStep,
+  createVerificationUserLockStep,
+  getUserActions,
   insertRelatedVerification
 } from "./verification"
 import { generateChallenge } from "./webauthn/parse"
@@ -151,22 +151,29 @@ export function createIdentityVerificationSession(
 }
 
 // Belongs to the change that was inserted before it, and ends with it.
-export function createIdentityVerificationSessionInsertStatement(
+export function createIdentityVerificationSessionInsertStep(
   server: Server,
   identityVerificationSession: IdentityVerificationSession
-): DatabaseStatement {
+): WriteStep {
   return {
-    statement: `INSERT INTO verification (id, action, target_id, user_id, session_id, secret_hash, identifier${server.authMethods.passkey ? ", passkey_verification_challenge" : ""}, created_at, expires_at)
-SELECT ?, 'identity_verification', id, user_id, session_id, ?, ?${server.authMethods.passkey ? ", ?" : ""}, created_at, expires_at FROM verification WHERE id = ?`,
-    params: [
-      identityVerificationSession.id,
-      identityVerificationSession.secretHash,
-      identityVerificationSession.verifyingAction,
-      ...(server.authMethods.passkey
-        ? [identityVerificationSession.passkeyVerificationChallenge]
-        : []),
-      identityVerificationSession.verifyingActionId
-    ]
+    insert: "verification",
+    from: {
+      table: "verification",
+      where: { id: identityVerificationSession.verifyingActionId }
+    },
+    values: {
+      ...createRelatedVerificationValues(
+        identityVerificationSession.verifyingActionId,
+        "identity_verification"
+      ),
+      id: identityVerificationSession.id,
+      secretHash: identityVerificationSession.secretHash,
+      identifier: identityVerificationSession.verifyingAction,
+      ...(server.authMethods.passkey && {
+        passkeyVerificationChallenge: identityVerificationSession.passkeyVerificationChallenge
+      }),
+      createdAt: parent("createdAt")
+    }
   }
 }
 
@@ -174,68 +181,95 @@ export async function getIdentityVerificationSession(
   server: Server,
   identityVerificationSessionId: string
 ): Promise<IdentityVerificationSession> {
-  const codes = createCodeQuery("identity_verification", server.emailAddress, server.phoneNumber)
+  const record = await server.database.findOne("verification", {
+    where: {
+      id: identityVerificationSessionId,
+      action: "identity_verification",
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    select: [
+      "userId",
+      "sessionId",
+      "secretHash",
+      "identifier",
+      "targetId",
+      "createdAt",
+      ...(server.authMethods.passkey ? (["passkeyVerificationChallenge"] as const) : [])
+    ],
+    include: {
+      ...createCodeIncludes("identity_verification", server.emailAddress, server.phoneNumber),
+      userPassword: {
+        table: "verification",
+        where: {
+          targetId: parent("id"),
+          action: "identity_verification_user_password",
+          identityVerified: 1
+        },
+        select: ["id"]
+      },
+      user: {
+        table: "user",
+        where: { id: parent("userId") },
+        select: [
+          "id",
+          ...(server.twoFactor ? (["twoFactorEnabled"] as const) : []),
+          ...(server.passkeyOnlyTables ? (["passkeyOnly"] as const) : [])
+        ]
+      }
+    }
+  })
 
-  const row = await server.database.queryOne(
-    `SELECT verification.session_id, verification.secret_hash, verification.identifier, verification.target_id, ${server.authMethods.passkey ? "verification.passkey_verification_challenge" : "NULL AS passkey_verification_challenge"}, verification.created_at, ${codes.columns},
-CASE WHEN EXISTS (SELECT 1 FROM verification AS user_password WHERE user_password.target_id = verification.id AND user_password.action = 'identity_verification_user_password' AND user_password.identity_verified = 1) THEN 1 ELSE 0 END AS user_password_verified,
-verification.user_id, ${server.twoFactor ? "user.two_factor_enabled" : "0 AS two_factor_enabled"}, ${server.twoFactor && server.passkeyOnlyTables ? "user.passkey_only" : "0 AS passkey_only"}
-FROM verification
-${server.twoFactor ? "INNER JOIN user ON verification.user_id = user.id" : ""}
-${codes.joins}
-WHERE verification.id = ? AND verification.action = 'identity_verification' AND verification.expires_at > ?`,
-    [identityVerificationSessionId, toUnixSeconds(new Date())]
-  )
-
-  if (row === null) {
+  if (record === null || record.user === null) {
     throw new ItemNotFoundError()
   }
 
-  const verifyingAction = row.string(2) as VerifyingAction
+  const { user, emailCode = null, phoneCode = null } = record
+  const verifyingAction = record.identifier as VerifyingAction
 
   const passkeyRequired =
-    Boolean(row.number(14)) ||
+    Boolean(user.passkeyOnly) ||
     verifyingAction === identityVerificationSessionVerifyingActionPasskeyOnlyUpdate
 
   const identityVerificationSession: IdentityVerificationSession = {
     id: identityVerificationSessionId,
-    authSessionId: row.string(0),
-    secretHash: row.bytes(1),
+    authSessionId: record.sessionId!,
+    secretHash: record.secretHash!,
     verifyingAction,
-    verifyingActionId: row.string(3),
-    passkeyVerificationChallenge: row.bytesNullable(4),
-    userPasswordVerified: Boolean(row.number(11)),
+    verifyingActionId: record.targetId!,
+    passkeyVerificationChallenge: record.passkeyVerificationChallenge ?? null,
+    userPasswordVerified: record.userPassword !== null,
     twoFactorMethods:
-      row.number(13) && !passkeyRequired
-        ? await getUserAvailableTwoFactorMethods(server, row.string(12))
+      user.twoFactorEnabled && !passkeyRequired
+        ? await getUserAvailableTwoFactorMethods(server, user.id)
         : [],
-    emailCodeHash: row.bytesNullable(6),
-    emailCodeSalt: row.bytesNullable(7),
-    phoneCodeHash: row.bytesNullable(8),
-    phoneCodeSalt: row.bytesNullable(9),
-    phoneCodeCreatedAt: row.get(10) === null ? null : fromUnixSeconds(row.number(10)),
-    createdAt: fromUnixSeconds(row.number(5))
+    emailCodeHash: emailCode?.codeHash ?? null,
+    emailCodeSalt: emailCode?.codeSalt ?? null,
+    phoneCodeHash: phoneCode?.codeHash ?? null,
+    phoneCodeSalt: phoneCode?.codeSalt ?? null,
+    phoneCodeCreatedAt: phoneCode === null ? null : fromUnixSeconds(phoneCode.createdAt),
+    createdAt: fromUnixSeconds(record.createdAt)
   }
 
   return identityVerificationSession
-}
-
-function createIdentityVerificationSessionUserEmailAddressQuery(server: SharedServer): string {
-  return `SELECT ${server.emailAddressColumn ? "user.email_address" : "NULL AS email_address"} FROM verification
-INNER JOIN user ON verification.user_id = user.id
-WHERE verification.id = ? AND verification.action = 'identity_verification'`
 }
 
 export async function getIdentityVerificationSessionUserEmailAddress(
   server: SharedServer,
   identityVerificationSessionId: string
 ): Promise<string> {
-  const row = await server.database.queryOne(
-    createIdentityVerificationSessionUserEmailAddressQuery(server),
-    [identityVerificationSessionId]
-  )
+  const record = await server.database.findOne("verification", {
+    where: { id: identityVerificationSessionId, action: "identity_verification" },
+    select: ["id"],
+    include: {
+      user: {
+        table: "user",
+        where: { id: parent("userId") },
+        select: server.emailAddressColumn ? ["emailAddress"] : []
+      }
+    }
+  })
 
-  const emailAddress = row?.stringNullable(0) ?? null
+  const emailAddress = record?.user?.emailAddress ?? null
 
   if (emailAddress === null) {
     throw new ItemNotFoundError()
@@ -323,35 +357,37 @@ export async function issueIdentityVerificationSessionEmailCode(
   const emailCodeSalt = generateHashingSalt()
   const emailCodeHash = await hashEmailCode(server, emailCode, emailCodeSalt)
 
-  let results: Rows[]
+  let record
 
   try {
-    results = await server.database.transaction([
-      createVerificationUserLockStatement(identityVerificationSessionId),
+    ;[, record] = await server.database.transaction([
+      createVerificationUserLockStep(identityVerificationSessionId),
       {
-        statement: createIdentityVerificationSessionUserEmailAddressQuery(server),
-        params: [identityVerificationSessionId]
+        findOne: "verification",
+        where: { id: identityVerificationSessionId, action: "identity_verification" },
+        select: ["id"],
+        include: {
+          user: { table: "user", where: { id: parent("userId") }, select: ["emailAddress"] }
+        }
       },
-      createCodeInsertStatement(
+      createCodeInsertStep(
         identityVerificationSessionId,
         "identity_verification",
         "email_code",
         emailCodeHash,
         emailCodeSalt,
-        "AND EXISTS (SELECT 1 FROM user WHERE user.id = verification.user_id AND user.email_address IS NOT NULL)"
+        { emailAddress: { not: null } }
       )
     ])
   } catch (error) {
     throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
-  const [row] = results[1] ?? []
-
-  if (row === undefined) {
+  if (record === null || record.user === null) {
     throw new ItemNotFoundError()
   }
 
-  const emailAddress = row.stringNullable(0)
+  const { emailAddress } = record.user
 
   if (emailAddress === null) {
     throw new EmailAddressNotSetError()
@@ -372,18 +408,18 @@ export async function revokeIdentityVerificationSessionCode(
   identityVerificationSessionId: string,
   type: "email_code" | "phone_code"
 ): Promise<void> {
-  const results = await server.database.transaction([
+  const [count] = await server.database.transaction([
     {
-      statement: "SELECT id FROM verification WHERE id = ? AND action = 'identity_verification'",
-      params: [identityVerificationSessionId]
+      count: "verification",
+      where: { id: identityVerificationSessionId, action: "identity_verification" }
     },
     {
-      statement: `DELETE FROM verification WHERE target_id = ? AND action = 'identity_verification_${type}'`,
-      params: [identityVerificationSessionId]
+      delete: "verification",
+      where: { targetId: identityVerificationSessionId, action: `identity_verification_${type}` }
     }
   ])
 
-  if (results[0] === undefined || results[0].count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 }
@@ -393,16 +429,20 @@ export async function setIdentityVerificationSessionUserPasswordAsVerified(
   identityVerificationSessionId: string
 ): Promise<void> {
   await insertRelatedVerification(server, identityVerificationSessionId, {
-    statement: `INSERT INTO verification (id, action, target_id, user_id, session_id, identity_verified, created_at, expires_at)
-SELECT ?, 'identity_verification_user_password', id, user_id, session_id, 1, ?, expires_at FROM verification
-WHERE id = ? AND action = 'identity_verification'
-ON CONFLICT (id) DO UPDATE SET identity_verified = 1
-RETURNING id`,
-    params: [
-      `${identityVerificationSessionId}_identity_verification_user_password`,
-      toUnixSeconds(new Date()),
-      identityVerificationSessionId
-    ]
+    insert: "verification",
+    from: {
+      table: "verification",
+      where: { id: identityVerificationSessionId, action: "identity_verification" }
+    },
+    values: {
+      ...createRelatedVerificationValues(
+        identityVerificationSessionId,
+        "identity_verification_user_password"
+      ),
+      identityVerified: 1,
+      createdAt: toUnixSeconds(new Date())
+    },
+    onConflict: [{ set: { identityVerified: 1 } }]
   })
 }
 
@@ -412,23 +452,26 @@ export async function completeIdentityVerification(
   identityVerificationSessionId: string,
   verifyingAction: VerifyingAction
 ): Promise<void> {
-  let results: Rows[]
+  const where = {
+    id: identityVerificationSessionId,
+    action: "identity_verification",
+    identifier: verifyingAction
+  }
+
+  let count
 
   try {
-    results = await server.database.transaction([
-      createVerificationUserLockStatement(identityVerificationSessionId),
+    ;[, count] = await server.database.transaction([
+      createVerificationUserLockStep(identityVerificationSessionId),
       {
-        statement: `UPDATE verification SET identity_verified = 1
-WHERE id = (SELECT target_id FROM verification AS identity WHERE identity.id = ? AND identity.action = 'identity_verification' AND identity.identifier = ?)
-AND ${createUserActionCondition(verifyingAction)}
-RETURNING id`,
-        params: [identityVerificationSessionId, verifyingAction]
+        update: "verification",
+        from: { table: "verification", where },
+        where: { id: parent("targetId"), action: { in: getUserActions(verifyingAction) } },
+        set: { identityVerified: 1 }
       },
-      createVerificationDeletionStatement(
-        `verification.id = ? AND verification.action = 'identity_verification' AND verification.identifier = ?
-AND EXISTS (SELECT 1 FROM verification AS target WHERE target.id = verification.target_id)`,
-        [identityVerificationSessionId, verifyingAction]
-      )
+      createVerificationDeletionStep(where, [
+        { exists: "verification", where: { id: parent("targetId") } }
+      ])
     ])
   } catch (error) {
     throw new Error(
@@ -436,7 +479,7 @@ AND EXISTS (SELECT 1 FROM verification AS target WHERE target.id = verification.
     )
   }
 
-  if (results[1] === undefined || results[1].count() < 1) {
+  if (count < 1) {
     throw new ItemNotFoundError()
   }
 }

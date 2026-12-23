@@ -24,6 +24,7 @@ import {
   createDrizzleStablePostgresDatabase,
   createSQLiteDatabase
 } from "./helpers/databases"
+import { singleSteps } from "./helpers/steps"
 
 const newEmailAddress = "new@example.com"
 const newPhoneNumber = "+14155550199"
@@ -312,18 +313,12 @@ describe.each(cases)("$text", ({ createDatabase, names, flow, both }) => {
     expect(await verify(app.lastCode(flow.type))).toBe("rate_limited")
     expect(hash).not.toHaveBeenCalled()
 
-    for (let sent = 2; sent < 5; sent++) {
-      advanceTime(minute / 2)
-      await expectOk(browser.run(flow.send))
-    }
-
-    advanceTime(minute / 2)
-    hash.mockClear()
+    advanceTime(5 * minute)
     const { hash: lastHash } = await getRow(flow.codeAction)
     expect(await browser.run(flow.send)).toBe("rate_limited")
     expect(hash).not.toHaveBeenCalled()
     expect((await getRow(flow.codeAction)).hash).toEqual(lastHash)
-    expect(getMessages()).toHaveLength(5)
+    expect(getMessages()).toHaveLength(2)
     await expectOk(verify(app.lastCode(flow.type)))
   })
 
@@ -338,13 +333,18 @@ describe.each(cases)("$text", ({ createDatabase, names, flow, both }) => {
       flow.action.endsWith("signup") ? flow.sendFirst(browser) : browser.run(flow.send)
     )
 
+    await expectOk(verify(app.lastCode(flow.type)))
+  })
+
+  test("a failed delivery replaces the code from before", async () => {
+    await expectOk(flow.sendFirst(browser))
     const code = app.lastCode(flow.type)
     app.failingMessages.add(flow.type)
     advanceTime(minute)
     expect(await browser.run(flow.send)).toBe("unexpected_error")
     expect(await verify(code)).toBe("incorrect_verification_code")
     app.failingMessages.clear()
-    advanceTime(minute)
+    await app.database.query("DELETE FROM rate_limit")
     await expectOk(browser.run(flow.send))
     await expectOk(verify(app.lastCode(flow.type)))
   })
@@ -359,9 +359,11 @@ describe.each(cases)("$text", ({ createDatabase, names, flow, both }) => {
     ) {
       await this.acquire()
 
-      for (const method of ["query", "transaction"] as const) {
-        vi.spyOn(AuthDatabase.prototype, method).mockRejectedValueOnce(new Error("no connection"))
-      }
+      vi.spyOn(singleSteps, "run").mockRejectedValueOnce(new Error("no connection"))
+
+      vi.spyOn(AuthDatabase.prototype, "transaction").mockRejectedValueOnce(
+        new Error("no connection")
+      )
     })
 
     expect(await browser.run(flow.send)).toBe("unexpected_error")

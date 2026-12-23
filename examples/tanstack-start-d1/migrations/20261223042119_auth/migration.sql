@@ -25,8 +25,8 @@ CREATE TABLE `passkeys` (
 --> statement-breakpoint
 CREATE TABLE `rateLimits` (
 	`key` text PRIMARY KEY NOT NULL,
-	`tokenCount` integer NOT NULL,
-	`lastRefilledAt` integer NOT NULL
+	`count` integer NOT NULL,
+	`lastRequest` integer NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE `recoveryCodes` (

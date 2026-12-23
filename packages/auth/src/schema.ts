@@ -51,7 +51,7 @@ const hasRecoveryCode = ({ passkeyOnly, twoFactor }: SchemaOptions): boolean =>
 const hasCode = ({ emailAddress, phoneNumber }: SchemaOptions): boolean =>
   emailAddress || phoneNumber
 
-const tables: Table[] = [
+export const tables: Table[] = [
   {
     name: "user",
     columns: [
@@ -237,8 +237,9 @@ const tables: Table[] = [
     isNeeded: ({ rateLimitsInDatabase }) => rateLimitsInDatabase,
     columns: [
       { name: "key", type: "TEXT", notNull: true, primaryKey: true },
-      { name: "token_count", type: "INTEGER", notNull: true },
-      { name: "last_refilled_at", type: "TIME", notNull: true }
+      { name: "count", type: "INTEGER", notNull: true },
+      // In milliseconds, unlike the other times.
+      { name: "last_request", type: "TIME", notNull: true }
     ]
   }
 ]

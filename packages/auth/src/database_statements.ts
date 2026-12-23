@@ -1,0 +1,443 @@
+import {
+  type Check,
+  type FieldName,
+  type Include,
+  type ParentField,
+  relatedVerificationActions,
+  type Source,
+  type Step,
+  type TableName
+} from "./database_adapter"
+import { type Dialect, toCamelCase } from "./database_names"
+import { tables } from "./schema"
+
+export interface DatabaseStatement {
+  statement: string
+  params: unknown[]
+}
+
+export interface CompiledStep extends DatabaseStatement {
+  readResult: (rows: unknown[][]) => unknown
+}
+
+type AnyWhere = { or?: readonly AnyWhere[] } & { [field: string]: unknown }
+type AnyAssignments = Record<string, unknown>
+type AnyFind = Extract<Step, { findOne: TableName } | { findMany: TableName }>
+type GetParent = (field: string) => string
+
+const columns = new Map(
+  tables.flatMap((table) =>
+    table.columns.map((column) => [
+      `${toCamelCase(table.name)}.${toCamelCase(column.name)}`,
+      column
+    ])
+  )
+)
+
+function getColumn(table: TableName, field: string) {
+  const column = columns.get(`${table}.${field}`)
+
+  if (column === undefined) {
+    throw new Error(`the table '${table}' has no field '${field}'`)
+  }
+
+  return column
+}
+
+export function getColumnName(table: TableName, field: string): string {
+  return getColumn(table, field).name
+}
+
+export function getTableName(table: TableName): string {
+  return toSnakeCase(table)
+}
+
+function toSnakeCase(name: string): string {
+  return name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)
+}
+
+const comparisons = { lt: "<", lte: "<=", gt: ">", gte: ">=" }
+
+function noParent(field: string): string {
+  throw new Error(`there is no parent record with the field '${field}'`)
+}
+
+// Statements only have positional parameters, so everything is added in the order it is written.
+export function compileStep(step: Step, dialect: Dialect): CompiledStep {
+  const params: unknown[] = []
+
+  function addParam(value: unknown): string {
+    if (value === undefined) {
+      throw new Error("a value is undefined")
+    }
+
+    params.push(value)
+    return "?"
+  }
+
+  function compileValue(value: unknown, getParent: GetParent): string {
+    return isParentField(value) ? getParent(value.parent) : addParam(value)
+  }
+
+  function compileCondition(column: string, condition: unknown, getParent: GetParent): string {
+    if (condition === null) {
+      return `${column} IS NULL`
+    }
+
+    if (!isOperator(condition) || isParentField(condition)) {
+      return `${column} = ${compileValue(condition, getParent)}`
+    }
+
+    if ("not" in condition) {
+      return condition.not === null
+        ? `${column} IS NOT NULL`
+        : `${column} <> ${compileValue(condition.not, getParent)}`
+    }
+
+    if ("in" in condition) {
+      const values = condition.in as unknown[]
+      return values.length < 1 ? "1 = 0" : `${column} IN (${values.map(addParam).join(", ")})`
+    }
+
+    const [[operator, value]] = Object.entries(condition) as [[keyof typeof comparisons, unknown]]
+    return `${column} ${comparisons[operator]} ${addParam(value)}`
+  }
+
+  function compileWhere(
+    table: TableName,
+    alias: string,
+    { or, ...fields }: AnyWhere,
+    getParent: GetParent
+  ): string {
+    const conditions = Object.entries(fields).map(([field, condition]) =>
+      compileCondition(`${alias}.${getColumnName(table, field)}`, condition, getParent)
+    )
+
+    if (or !== undefined) {
+      const alternatives = or.map((where) => `(${compileWhere(table, alias, where, getParent)})`)
+      conditions.push(alternatives.length < 1 ? "1 = 0" : `(${alternatives.join(" OR ")})`)
+    }
+
+    return conditions.length < 1 ? "1 = 1" : conditions.join(" AND ")
+  }
+
+  function compileCheck(check: Check, parentTable: string, getParent: GetParent): string {
+    if ("anyOf" in check) {
+      const groups = check.anyOf.map(
+        (group) =>
+          `(${group.map((item) => compileCheck(item, parentTable, getParent)).join(" AND ") || "1 = 1"})`
+      )
+
+      return groups.length < 1 ? "1 = 0" : `(${groups.join(" OR ")})`
+    }
+
+    const table =
+      "exists" in check ? check.exists : "missing" in check ? check.missing : check.count
+
+    const name = getTableName(table)
+    const alias = name === parentTable ? "related" : name
+
+    const query = (result: string) =>
+      `(SELECT ${result} FROM ${name}${alias === name ? "" : ` AS ${alias}`} WHERE ${compileWhere(table, alias, check.where, getParent)})`
+
+    if ("lt" in check) {
+      return `${query("count(*)")} < ${addParam(check.lt)}`
+    }
+
+    return `${"missing" in check ? "NOT " : ""}EXISTS ${query("1")}`
+  }
+
+  function compileConditions(
+    table: TableName,
+    where: AnyWhere,
+    when: readonly Check[] = [],
+    getParent: GetParent
+  ): string {
+    const name = getTableName(table)
+
+    return [
+      compileWhere(table, name, where, getParent),
+      ...when.map((check) => compileCheck(check, name, getParent))
+    ].join(" AND ")
+  }
+
+  function compileAssignments(table: TableName, set: AnyAssignments): string[] {
+    return Object.entries(set).map(
+      ([field, value]) =>
+        `${getColumnName(table, field)} = ${compileAssignment(table, field, value)}`
+    )
+  }
+
+  function compileAssignment(table: TableName, field: string, value: unknown): string {
+    const current = `${getTableName(table)}.${getColumnName(table, field)}`
+
+    if (!isOperator(value)) {
+      return addParam(value)
+    }
+
+    return "increment" in value
+      ? `${current} + ${addParam(value.increment)}`
+      : `CASE WHEN ${current} > ${addParam(value.max)} THEN ${current} ELSE ${addParam(value.max)} END`
+  }
+
+  function compileFind(table: TableName, input: AnyFind): CompiledStep {
+    const name = getTableName(table)
+    const getParent = (field: string) => `${name}.${getColumnName(table, field)}`
+    const includes = Object.entries((input.include ?? {}) as Include)
+
+    const selected = [
+      { table, alias: name, fields: input.select as readonly string[] },
+      // The ID shows whether there is a record.
+      ...includes.map(([key, include]) => ({
+        table: include.table,
+        alias: toSnakeCase(key),
+        fields: ["id", ...include.select]
+      }))
+    ]
+
+    // Some drivers return a row as an object, so every name has to be different.
+    const list = selected
+      .flatMap((item) =>
+        item.fields.map((field) => `${item.alias}.${getColumnName(item.table, field)}`)
+      )
+      .map((column, index) => (includes.length < 1 ? column : `${column} AS value${index}`))
+
+    const joins = includes.map(([key, include]) => {
+      const alias = toSnakeCase(key)
+      const includedName = getTableName(include.table)
+      return ` LEFT JOIN ${includedName}${alias === includedName ? "" : ` AS ${alias}`} ON ${compileWhere(include.table, alias, include.where, getParent)}`
+    })
+
+    const conditions = compileConditions(table, input.where, input.when, getParent)
+
+    const orderBy =
+      "findMany" in input && input.orderBy !== undefined
+        ? ` ORDER BY ${input.orderBy.map(([field, direction]) => `${getParent(field)} ${direction.toUpperCase()}`).join(", ")}`
+        : ""
+
+    const readRecord = (row: unknown[]) => {
+      let index = 0
+
+      const [record, ...related] = selected.map(({ table, fields }) =>
+        Object.fromEntries(fields.map((field) => [field, readValue(table, field, row[index++])]))
+      )
+
+      return Object.assign(
+        record!,
+        Object.fromEntries(
+          includes.map(([key], position) => {
+            const value = related[position]!
+            return [key, value.id === null ? null : value]
+          })
+        )
+      )
+    }
+
+    return {
+      statement: `SELECT ${list.join(", ")} FROM ${name}${joins.join("")} WHERE ${conditions}${orderBy}`,
+      params,
+      readResult: (rows) =>
+        "findMany" in input
+          ? rows.map(readRecord)
+          : rows[0] === undefined
+            ? null
+            : readRecord(rows[0])
+    }
+  }
+
+  function compileInsert(step: Extract<Step, { insert: TableName }>): string {
+    const { insert: table, from, values, when, onConflict } = step
+    const name = getTableName(table)
+    const source = from === undefined ? null : getTableName(from.table)
+
+    const getParent: GetParent =
+      from === undefined ? noParent : (field) => `${source}.${getColumnName(from.table, field)}`
+
+    const names = Object.keys(values).map((field) => getColumnName(table, field))
+
+    const list = Object.values(values)
+      .map((value) => compileValue(value, getParent))
+      .join(", ")
+
+    const conditions = [
+      ...(from === undefined ? [] : [compileWhere(from.table, source!, from.where, getParent)]),
+      ...(when ?? []).map((check) => compileCheck(check, source ?? "", getParent))
+    ]
+
+    const rows =
+      conditions.length < 1
+        ? `VALUES (${list})`
+        : `SELECT ${list}${source === null ? "" : ` FROM ${source}`} WHERE ${conditions.join(" AND ")}`
+
+    const conflict = onConflict === undefined ? "" : ` ${compileConflict(table, onConflict)}`
+    return `INSERT INTO ${name} (${names.join(", ")}) ${rows}${conflict} RETURNING 1`
+  }
+
+  function compileConflict(
+    table: TableName,
+    branches: readonly { where?: AnyWhere; set: AnyAssignments }[]
+  ): string {
+    const name = getTableName(table)
+    const key = table === "rateLimit" ? "key" : "id"
+    const isUnconditional = ({ where }: { where?: AnyWhere }) => where === undefined
+
+    const compileBranch = ({ where }: { where?: AnyWhere }) =>
+      compileWhere(table, name, where!, noParent)
+
+    const fields = new Set(branches.flatMap(({ set }) => Object.keys(set)))
+
+    const assignments = Array.from(fields, (field) => {
+      const values = branches.map(({ set }) => (set as Record<string, unknown>)[field])
+      const column = getColumnName(table, field)
+
+      // The conflict's own condition already makes sure that one of them applies.
+      if (values.every((value) => value === values[0] && !isOperator(value))) {
+        return `${column} = ${addParam(values[0])}`
+      }
+
+      const cases = branches.map((branch, index) => {
+        const condition = isUnconditional(branch) ? "1 = 1" : compileBranch(branch)
+        const value = values[index]
+        return `WHEN ${condition} THEN ${value === undefined ? `${name}.${column}` : compileAssignment(table, field, value)}`
+      })
+
+      return `${column} = CASE ${cases.join(" ")} ELSE ${name}.${column} END`
+    })
+
+    if (assignments.length < 1) {
+      return `ON CONFLICT (${key}) DO NOTHING`
+    }
+
+    const condition = branches.some(isUnconditional)
+      ? ""
+      : ` WHERE ${branches.map((branch) => `(${compileBranch(branch)})`).join(" OR ")}`
+
+    return `ON CONFLICT (${key}) DO UPDATE SET ${assignments.join(", ")}${condition}`
+  }
+
+  // A join would read more rows on SQLite, which copies the updated ones first.
+  function compileSourceQuery({ table, where }: Source, result: string): string {
+    return `(SELECT ${result} FROM ${getTableName(table)} AS source WHERE ${compileWhere(table, "source", where, noParent)})`
+  }
+
+  function compileUpdate(
+    table: TableName,
+    where: AnyWhere,
+    when: readonly Check[] | undefined,
+    set: AnyAssignments,
+    from: Source | undefined,
+    result: string
+  ): string {
+    const name = getTableName(table)
+
+    const getParent: GetParent =
+      from === undefined
+        ? (field) => `${name}.${getColumnName(table, field)}`
+        : (field) => compileSourceQuery(from, `source.${getColumnName(from.table, field)}`)
+
+    const assignments = compileAssignments(table, set)
+
+    if (assignments.length < 1) {
+      const column = table === "rateLimit" ? "count" : "created_at"
+      assignments.push(`${column} = ${column}`)
+    }
+
+    const conditions = compileConditions(table, where, when, getParent)
+
+    // A field that has to equal one of its fields already needs the record.
+    const source =
+      from === undefined || Object.values(where).some(isParentField)
+        ? ""
+        : ` AND EXISTS ${compileSourceQuery(from, "1")}`
+
+    return `UPDATE ${name} SET ${assignments.join(", ")} WHERE ${conditions}${source} RETURNING ${result}`
+  }
+
+  function compileDelete(step: Extract<Step, { delete: TableName }>): string {
+    const { delete: table, where, when, cascade, cleanup } = step
+    const name = getTableName(table)
+    const getParent = (field: string) => `${name}.${getColumnName(table, field)}`
+    const conditions = compileConditions(table, where, when, getParent)
+    const returning = cleanup === true ? "" : " RETURNING 1"
+
+    if (cascade === true) {
+      // SQLite keeps the order of a CROSS JOIN, so it always looks up the related rows with the index.
+      return `WITH RECURSIVE ended AS (SELECT ${name}.id FROM ${name} WHERE ${conditions} UNION SELECT ${name}.id FROM ended CROSS JOIN ${name} WHERE ${name}.target_id = ended.id AND ${name}.action IN (${relatedVerificationActions.map((action) => `'${action}'`).join(", ")})) DELETE FROM ${name} WHERE id IN (SELECT id FROM ended)${returning}`
+    }
+
+    if (cleanup === true && dialect === "postgresql") {
+      const key = table === "rateLimit" ? "key" : "id"
+      return `DELETE FROM ${name} WHERE ${key} IN (SELECT ${name}.${key} FROM ${name} WHERE ${conditions} FOR UPDATE SKIP LOCKED)`
+    }
+
+    return `DELETE FROM ${name} WHERE ${conditions}${returning}`
+  }
+
+  const countRows = (rows: unknown[][]) => rows.length
+
+  if ("findOne" in step) {
+    return compileFind(step.findOne, step)
+  }
+
+  if ("findMany" in step) {
+    return compileFind(step.findMany, step)
+  }
+
+  if ("count" in step) {
+    const conditions = compileConditions(step.count, step.where, [], noParent)
+
+    return {
+      statement: `SELECT count(*) AS count FROM ${getTableName(step.count)} WHERE ${conditions}`,
+      params,
+      readResult: ([row]) => Number(row![0])
+    }
+  }
+
+  if ("insert" in step) {
+    return { statement: compileInsert(step), params, readResult: countRows }
+  }
+
+  if ("update" in step) {
+    const { update: table, where, when, set, from } = step
+    const statement = compileUpdate(table, where, when, set, from, "1")
+    return { statement, params, readResult: countRows }
+  }
+
+  if ("delete" in step) {
+    return { statement: compileDelete(step), params, readResult: countRows }
+  }
+
+  const { increment: table, where, when, field, by } = step
+  const set = { ...step.set, [field]: { increment: by } } as AnyAssignments
+  const column = getColumnName(table, field)
+
+  return {
+    statement: compileUpdate(table, where, when, set, undefined, column),
+    params,
+    readResult: ([row]) => (row === undefined ? null : (readValue(table, field, row[0]) as number))
+  }
+}
+
+function isOperator(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !(value instanceof Uint8Array)
+}
+
+function isParentField(value: unknown): value is ParentField {
+  return isOperator(value) && "parent" in value
+}
+
+function readValue<K extends TableName>(table: K, field: FieldName<K> | string, value: unknown) {
+  if (value instanceof ArrayBuffer) {
+    return new Uint8Array(value)
+  }
+
+  // Cloudflare D1 returns bytes as an array of numbers.
+  if (Array.isArray(value)) {
+    return Uint8Array.from(value as number[])
+  }
+
+  // Postgres drivers return bigint columns as strings.
+  return typeof value === "string" && ["INTEGER", "TIME"].includes(getColumn(table, field).type)
+    ? Number(value)
+    : value
+}

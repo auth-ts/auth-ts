@@ -1,4 +1,4 @@
-import type { AuthDatabase } from "./database"
+import type { DatabaseAdapter } from "./database_adapter"
 
 export interface RateLimiter {
   // Missing for custom functions, which can't check a limit without counting.
@@ -48,16 +48,6 @@ export class Limit {
     this.maxItemCount = maxItemCount
     this.maxTokenCount = maxTokenCount
     this.refillIntervalMilliseconds = refillIntervalMilliseconds
-  }
-
-  check(key: string): boolean {
-    const node = this.nodes.get(key)
-
-    return (
-      node === undefined ||
-      node.tokenCount > 0 ||
-      Date.now() - node.lastRefilledAt >= this.refillIntervalMilliseconds
-    )
   }
 
   consume(key: string): boolean {
@@ -136,83 +126,122 @@ export class Limit {
       return false
     }
 
-    // With a single token, the interval starts when it is used.
-    if (this.maxTokenCount === 1) {
-      node.lastRefilledAt = now
-    }
-
     node.tokenCount--
     return true
   }
+}
+
+// Counts requests until there were none for the whole window. Refused ones don't extend it.
+export class MemoryLimit {
+  private requests = new Map<string, { count: number; lastRequest: number }>()
+  private maxItemCount: number
+  private maxCount: number
+  private windowMilliseconds: number
+
+  constructor(maxItemCount: number, maxCount: number, windowMilliseconds: number) {
+    this.maxItemCount = maxItemCount
+    this.maxCount = maxCount
+    this.windowMilliseconds = windowMilliseconds
+  }
+
+  check(key: string): boolean {
+    const request = this.requests.get(key)
+    return request === undefined || this.count(request, Date.now()) !== null
+  }
+
+  consume(key: string): boolean {
+    const now = Date.now()
+    const request = this.requests.get(key)
+    const count = request === undefined ? 1 : this.count(request, now)
+    const next = count === null ? request! : { count, lastRequest: now }
+
+    // The oldest key comes first.
+    this.requests.delete(key)
+
+    if (this.requests.size >= this.maxItemCount) {
+      this.requests.delete(this.requests.keys().next().value!)
+    }
+
+    this.requests.set(key, next)
+    return count !== null
+  }
 
   reset(key: string): void {
-    const node = this.nodes.get(key)
-
-    if (node !== undefined) {
-      node.tokenCount = this.maxTokenCount
-    }
+    this.requests.delete(key)
   }
 
   clear(): void {
-    this.nodes = new Map()
-    this.newestNode = null
-    this.oldestNode = null
+    this.requests.clear()
+  }
+
+  // Null if there can't be another one.
+  private count(
+    { count, lastRequest }: { count: number; lastRequest: number },
+    now: number
+  ): number | null {
+    if (lastRequest <= now - this.windowMilliseconds) {
+      return 1
+    }
+
+    return lastRequest <= now && count < this.maxCount ? count + 1 : null
   }
 }
 
+// Works like MemoryLimit, in one conditional write.
 export class DatabaseLimit {
-  private database: AuthDatabase
+  private database: DatabaseAdapter
   private name: string
-  private maxTokenCount: number
-  private refillIntervalMilliseconds: number
+  private maxCount: number
+  private windowMilliseconds: number
 
   constructor(
-    database: AuthDatabase,
+    database: DatabaseAdapter,
     name: string,
-    maxTokenCount: number,
-    refillIntervalMilliseconds: number
+    maxCount: number,
+    windowMilliseconds: number
   ) {
     this.database = database
     this.name = name
-    this.maxTokenCount = maxTokenCount
-    this.refillIntervalMilliseconds = refillIntervalMilliseconds
+    this.maxCount = maxCount
+    this.windowMilliseconds = windowMilliseconds
   }
 
   async check(key: string): Promise<boolean> {
-    const row = await this.database.queryOne(
-      "SELECT key FROM rate_limit WHERE key = ? AND token_count < 1 AND last_refilled_at > ?",
-      [`${this.name}:${key}`, Date.now() - this.refillIntervalMilliseconds]
-    )
+    const now = Date.now()
 
-    return row === null
+    const refused = await this.database.count("rateLimit", {
+      where: {
+        key: `${this.name}:${key}`,
+        lastRequest: { gt: now - this.windowMilliseconds },
+        or: [{ count: { gte: this.maxCount } }, { lastRequest: { gt: now } }]
+      }
+    })
+
+    return refused < 1
   }
 
   async consume(key: string): Promise<boolean> {
     const now = Date.now()
-    const refillCount = `CAST((? - rate_limit.last_refilled_at) / ${this.refillIntervalMilliseconds} AS BIGINT)`
-    const tokenCount = `rate_limit.token_count + ${refillCount}`
 
-    // With a single token, the interval starts when it is used.
-    const lastRefilledAt =
-      this.maxTokenCount === 1
-        ? "?"
-        : `rate_limit.last_refilled_at + ${refillCount} * ${this.refillIntervalMilliseconds}`
+    const count = await this.database.insert("rateLimit", {
+      values: { key: `${this.name}:${key}`, count: 1, lastRequest: now },
+      onConflict: [
+        {
+          where: { lastRequest: { lte: now - this.windowMilliseconds } },
+          set: { count: 1, lastRequest: now }
+        },
+        {
+          where: { lastRequest: { lte: now }, count: { lt: this.maxCount } },
+          set: { count: { increment: 1 }, lastRequest: now }
+        }
+      ]
+    })
 
-    const row = await this.database.queryOne(
-      `INSERT INTO rate_limit (key, token_count, last_refilled_at) VALUES (?, ?, ?)
-ON CONFLICT (key) DO UPDATE SET
-token_count = CASE WHEN ${tokenCount} > ${this.maxTokenCount} THEN ${this.maxTokenCount} ELSE ${tokenCount} END - 1,
-last_refilled_at = ${lastRefilledAt}
-WHERE ${tokenCount} >= 1
-RETURNING token_count`,
-      [`${this.name}:${key}`, this.maxTokenCount - 1, now, now, now, now, now]
-    )
-
-    return row !== null
+    return count > 0
   }
 
   async reset(key: string): Promise<void> {
-    await this.database.execute("DELETE FROM rate_limit WHERE key = ?", [`${this.name}:${key}`])
+    await this.database.delete("rateLimit", { where: { key: `${this.name}:${key}` } })
   }
 }
 

@@ -762,7 +762,7 @@ export async function setSignupPasswordAction(
   try {
     ;({ user, authSession, authSessionSecret } = await completeSignupWithoutPasskeyRegistration(
       server,
-      signupSession.id,
+      signupSession,
       password
     ))
   } catch (error) {
@@ -896,7 +896,7 @@ export async function completeSignupWithoutPasskeyRegistrationAction(
   try {
     ;({ user, authSession, authSessionSecret } = await completeSignupWithoutPasskeyRegistration(
       server,
-      signupSession.id,
+      signupSession,
       null
     ))
   } catch (error) {
@@ -1218,7 +1218,7 @@ export async function setSignupPasskeyNameAction(
 
   try {
     ;({ user, passkey, authSession, authSessionSecret } =
-      await completeSignupWithPasskeyRegistration(server, signupSession.id, passkeyName))
+      await completeSignupWithPasskeyRegistration(server, signupSession, passkeyName))
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
       return { errorCode: "conflict" }
@@ -4013,7 +4013,7 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
   try {
     oldUserEmailAddress = await completeEmailAddressUpdate(
       server,
-      emailAddressUpdateSession.id,
+      emailAddressUpdateSession,
       authSession.userId,
       newEmailAddressVerificationCodeHash
     )
@@ -4551,7 +4551,12 @@ export async function setPasskeyRegistrationPasskeyNameAction(
   let passkey
 
   try {
-    passkey = await completePasskeyRegistration(server, passkeyRegistrationSession.id, passkeyName)
+    passkey = await completePasskeyRegistration(
+      server,
+      passkeyRegistrationSession,
+      authSession.userId,
+      passkeyName
+    )
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
       return { errorCode: "conflict" }
@@ -5323,7 +5328,7 @@ export async function confirmAccountDeletionAction(
   }
 
   try {
-    await completeAccountDeletion(server, accountDeletionSession.id)
+    await completeAccountDeletion(server, accountDeletionSession.id, authSession.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }

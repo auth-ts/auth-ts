@@ -4,8 +4,9 @@ import { Column, is } from "drizzle-orm"
 import { createJiti } from "jiti"
 import { describe, expect, test } from "vitest"
 import type { AuthMethod } from "../src/action_definitions"
-import type { Dialect } from "../src/database_names"
-import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "../src/schema"
+import type { DatabaseRecords, TableName } from "../src/database_adapter"
+import { type Dialect, toCamelCase } from "../src/database_names"
+import { generateDrizzleSchema, generateSQL, type SchemaOptions, tables } from "../src/schema"
 
 function createOptions(
   methods: AuthMethod[] = ["password", "passkey", "signinCode", "oauth"],
@@ -500,3 +501,132 @@ describe.each<Dialect>(["sqlite", "postgresql"])(
     })
   }
 )
+
+type ColumnType<V> = null extends V
+  ? `${ColumnType<NonNullable<V>>} NULL`
+  : V extends string
+    ? "TEXT"
+    : V extends number
+      ? "INTEGER"
+      : "BLOB"
+
+// TypeScript checks that these are the fields of the records.
+const fields: {
+  [K in TableName]: { [F in keyof DatabaseRecords[K]]: ColumnType<DatabaseRecords[K][F]> }
+} = {
+  user: {
+    id: "TEXT",
+    emailAddress: "TEXT NULL",
+    phoneNumber: "TEXT NULL",
+    username: "TEXT NULL",
+    displayUsername: "TEXT NULL",
+    name: "TEXT NULL",
+    picture: "TEXT NULL",
+    passwordHash: "BLOB NULL",
+    passwordSalt: "BLOB NULL",
+    twoFactorEnabled: "INTEGER",
+    passkeyOnly: "INTEGER",
+    createdAt: "INTEGER",
+    updatedAt: "INTEGER"
+  },
+  session: {
+    id: "TEXT",
+    userId: "TEXT",
+    secretHash: "BLOB",
+    createdAt: "INTEGER",
+    updatedAt: "INTEGER",
+    expiresAt: "INTEGER",
+    ipAddress: "TEXT NULL",
+    ipCountry: "TEXT NULL",
+    userAgent: "TEXT NULL"
+  },
+  verification: {
+    id: "TEXT",
+    action: "TEXT",
+    targetId: "TEXT NULL",
+    userId: "TEXT NULL",
+    sessionId: "TEXT NULL",
+    secretHash: "BLOB NULL",
+    createdAt: "INTEGER",
+    expiresAt: "INTEGER",
+    identityVerified: "INTEGER",
+    identifier: "TEXT NULL",
+    codeHash: "BLOB NULL",
+    codeSalt: "BLOB NULL",
+    passkeyVerificationChallenge: "BLOB NULL",
+    webauthnCredentialId: "BLOB NULL",
+    webauthnAuthenticatorId: "BLOB NULL",
+    cosePublicKey: "BLOB NULL",
+    totpKey: "BLOB NULL",
+    state: "TEXT NULL",
+    codeVerifier: "TEXT NULL",
+    redirectUrl: "TEXT NULL",
+    errorUrl: "TEXT NULL"
+  },
+  passkey: {
+    id: "TEXT",
+    userId: "TEXT",
+    webauthnCredentialId: "BLOB",
+    webauthnAuthenticatorId: "BLOB",
+    cosePublicKey: "BLOB",
+    name: "TEXT",
+    createdAt: "INTEGER"
+  },
+  oauthAccount: {
+    id: "TEXT",
+    userId: "TEXT",
+    provider: "TEXT",
+    providerUserId: "TEXT",
+    label: "TEXT",
+    accessToken: "TEXT",
+    refreshToken: "TEXT NULL",
+    accessTokenExpiresAt: "INTEGER NULL",
+    refreshLockExpiresAt: "INTEGER NULL",
+    createdAt: "INTEGER"
+  },
+  twoFactor: {
+    id: "TEXT",
+    userId: "TEXT",
+    method: "TEXT",
+    key: "BLOB NULL",
+    lastUsedTimeStep: "INTEGER NULL",
+    createdAt: "INTEGER"
+  },
+  recoveryCode: {
+    id: "TEXT",
+    userId: "TEXT",
+    codeHash: "BLOB",
+    createdAt: "INTEGER"
+  },
+  rateLimit: {
+    key: "TEXT",
+    count: "INTEGER",
+    lastRequest: "INTEGER"
+  }
+}
+
+test("the records have the fields of the tables", () => {
+  expect(
+    Object.fromEntries(
+      tables.map(({ name, columns }) => [
+        toCamelCase(name),
+        Object.fromEntries(
+          columns.map((column) => [
+            toCamelCase(column.name),
+            `${column.type === "TIME" ? "INTEGER" : column.type}${column.notNull === true ? "" : " NULL"}`
+          ])
+        )
+      ])
+    )
+  ).toEqual(fields)
+})
+
+test("counts of requests are small numbers, and their times are in milliseconds", () => {
+  expect(generateSQL(createOptions())).toContain(
+    "count INTEGER NOT NULL,\n    last_request INTEGER NOT NULL"
+  )
+
+  expect(generateSQL(createOptions(undefined, { dialect: "postgresql" }))).toContain(
+    '"count" INTEGER NOT NULL,\n    "last_request" BIGINT NOT NULL'
+  )
+})

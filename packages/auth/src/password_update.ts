@@ -1,11 +1,11 @@
-import type { Rows } from "@pilcrowjs/db-query"
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
+import type { Check } from "./database_adapter"
 import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import {
   createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStatement,
+  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionPasswordUpdate
 } from "./identity_verification"
@@ -14,23 +14,22 @@ import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import {
   createNotPasskeyOnlyCondition,
-  createOtherSigninMethodCondition,
-  createSigninMethodLockStatement
+  createOtherSigninMethodCheck,
+  createSigninMethodLockStep
 } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
-  createPasswordRemovalCleanupStatements,
-  createTwoFactorVerificationSessionsDeletionStatements
+  createPasswordRemovalCleanupSteps,
+  createTwoFactorVerificationSessionsDeletionSteps
 } from "./two_factor"
 import { hashUserPassword } from "./user"
-import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
-  createUserActionsDeletionStatement,
-  setUserIdentityVerified,
-  createUserVerificationInsertStatement,
-  createVerificationDeletionStatement,
+  createUserActionsDeletionStep,
+  createUserVerificationInsertStep,
+  createVerificationDeletionStep,
   deleteUserVerification,
-  insertUserVerification
+  insertUserVerification,
+  setUserIdentityVerified
 } from "./verification"
 
 export interface PasswordUpdateSession {
@@ -90,7 +89,7 @@ export async function createPasswordUpdateSession(
     twoFactor || (server.passwordlessIdentityVerification && initialPassword)
 
   await insertUserVerification(server, authSessionId, [
-    createUserVerificationInsertStatement({
+    createUserVerificationInsertStep({
       id: passwordUpdateSession.id,
       action: initialPassword ? "initial_password_update" : "password_update",
       authSessionId,
@@ -98,7 +97,7 @@ export async function createPasswordUpdateSession(
       createdAt: now
     }),
     ...(identityVerificationRequired
-      ? [createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)]
+      ? [createIdentityVerificationSessionInsertStep(server, identityVerificationSession)]
       : [])
   ])
 
@@ -114,22 +113,26 @@ export async function getPasswordUpdateSession(
   server: Server,
   passwordUpdateSessionId: string
 ): Promise<PasswordUpdateSession> {
-  const row = await server.database.queryOne(
-    "SELECT session_id, secret_hash, identity_verified, created_at, action FROM verification WHERE id = ? AND action IN ('password_update', 'initial_password_update') AND expires_at > ?",
-    [passwordUpdateSessionId, toUnixSeconds(new Date())]
-  )
+  const record = await server.database.findOne("verification", {
+    where: {
+      id: passwordUpdateSessionId,
+      action: { in: ["password_update", "initial_password_update"] },
+      expiresAt: { gt: toUnixSeconds(new Date()) }
+    },
+    select: ["sessionId", "secretHash", "identityVerified", "createdAt", "action"]
+  })
 
-  if (row === null) {
+  if (record === null) {
     throw new ItemNotFoundError()
   }
 
   const passwordUpdateSession: PasswordUpdateSession = {
     id: passwordUpdateSessionId,
-    authSessionId: row.string(0),
-    secretHash: row.bytes(1),
-    identityVerified: Boolean(row.number(2)),
-    initialPassword: row.string(4) === "initial_password_update",
-    createdAt: fromUnixSeconds(row.number(3))
+    authSessionId: record.sessionId!,
+    secretHash: record.secretHash!,
+    identityVerified: Boolean(record.identityVerified),
+    initialPassword: record.action === "initial_password_update",
+    createdAt: fromUnixSeconds(record.createdAt)
   }
 
   return passwordUpdateSession
@@ -211,60 +214,56 @@ export async function completePasswordUpdateSession(
   const newUserPasswordSalt = generateHashingSalt()
   const newUserPasswordHash = await hashUserPassword(server, newUserPassword, newUserPasswordSalt)
 
-  const updatedAt = createUserUpdatedAtAssignment(new Date())
+  const session = { id: passwordUpdateSessionId, userId, identityVerified: 1 }
 
-  const condition = `EXISTS (SELECT 1 FROM verification
-INNER JOIN user ON user.id = verification.user_id
-WHERE verification.id = ?
-AND verification.user_id = ?
-AND verification.identity_verified = 1
-AND (verification.action = 'password_update' OR (verification.action = 'initial_password_update' AND user.password_hash IS NULL))
-${createNotPasskeyOnlyCondition(server)})`
+  const when: Check[] = [
+    { exists: "user", where: { id: userId, ...createNotPasskeyOnlyCondition(server) } },
+    {
+      anyOf: [
+        [{ exists: "verification", where: { ...session, action: "password_update" } }],
+        [
+          { exists: "verification", where: { ...session, action: "initial_password_update" } },
+          { exists: "user", where: { id: userId, passwordHash: null } }
+        ]
+      ]
+    }
+  ]
 
-  const conditionParams = [passwordUpdateSessionId, userId]
-
-  let results: Rows[]
+  let results: number[]
 
   try {
     results = await server.database.transaction([
-      createSigninMethodLockStatement(userId),
-      // Before the password is saved, while the condition still shows whether it will be. If another
+      createSigninMethodLockStep(userId),
+      // Before the password is saved, while the checks still show whether it will be. If another
       // request saved a first password already, sign-ins with that one have to stay.
-      ...createTwoFactorVerificationSessionsDeletionStatements(
-        server,
-        userId,
-        condition,
-        conditionParams
-      ),
+      ...createTwoFactorVerificationSessionsDeletionSteps(server, userId, when),
       // A first password replaces nothing.
-      createUserActionsDeletionStatement(
-        userId,
-        passwordUpdateSessionId,
-        `EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NOT NULL) AND ${condition}`,
-        [userId, ...conditionParams]
-      ),
+      createUserActionsDeletionStep(userId, passwordUpdateSessionId, [
+        { exists: "user", where: { id: userId, passwordHash: { not: null } } },
+        ...when
+      ]),
       {
-        statement: `UPDATE user SET password_hash = ?, password_salt = ?, ${updatedAt.assignment} WHERE id = ? AND ${condition} RETURNING id`,
-        params: [
-          newUserPasswordHash,
-          newUserPasswordSalt,
-          ...updatedAt.params,
-          userId,
-          ...conditionParams
-        ]
+        update: "user",
+        where: { id: userId },
+        when,
+        set: {
+          passwordHash: newUserPasswordHash,
+          passwordSalt: newUserPasswordSalt,
+          updatedAt: { max: toUnixSeconds(new Date()) }
+        }
       },
-      createVerificationDeletionStatement(
-        "verification.id = ? AND verification.action IN ('password_update', 'initial_password_update') AND verification.identity_verified = 1",
-        [passwordUpdateSessionId]
-      )
+      createVerificationDeletionStep({
+        ...session,
+        action: { in: ["password_update", "initial_password_update"] }
+      })
     ])
   } catch (error) {
     throw new Error(`failed to complete password update: ${String(error)}`)
   }
 
-  const updatedRows = results.at(-2)
+  const count = results.at(-2)
 
-  if (updatedRows === undefined || updatedRows.count() < 1) {
+  if (count === undefined || count < 1) {
     throw new ItemNotFoundError()
   }
 }
@@ -274,48 +273,51 @@ export async function completePasswordRemoval(
   passwordUpdateSessionId: string,
   userId: string
 ): Promise<void> {
-  const updatedAt = createUserUpdatedAtAssignment(new Date())
-  const otherSigninMethod = createOtherSigninMethodCondition(server, userId, { password: true })
+  const userWithPassword = {
+    id: userId,
+    passwordHash: { not: null },
+    ...createNotPasskeyOnlyCondition(server)
+  }
 
-  const condition = `EXISTS (SELECT 1 FROM user WHERE id = ? AND password_hash IS NOT NULL ${createNotPasskeyOnlyCondition(server)})
-AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'password_update' AND identity_verified = 1)
-AND ${otherSigninMethod.condition}`
+  const verified = {
+    id: passwordUpdateSessionId,
+    action: "password_update",
+    userId,
+    identityVerified: 1
+  }
 
-  const params = [userId, passwordUpdateSessionId, ...otherSigninMethod.params]
+  const when: Check[] = [
+    { exists: "user", where: userWithPassword },
+    { exists: "verification", where: verified },
+    createOtherSigninMethodCheck(server, userId, { password: true })
+  ]
 
-  const results = await server.database.transaction([
-    createSigninMethodLockStatement(userId),
+  const results: number[] = await server.database.transaction([
+    createSigninMethodLockStep(userId),
+    { count: "user", where: userWithPassword },
+    ...createPasswordRemovalCleanupSteps(server, userId, passwordUpdateSessionId, when),
     {
-      statement: `SELECT id FROM user WHERE id = ? AND password_hash IS NOT NULL ${createNotPasskeyOnlyCondition(server)}`,
-      params: [userId]
+      update: "user",
+      where: { id: userId },
+      when,
+      set: {
+        passwordHash: null,
+        passwordSalt: null,
+        ...(server.twoFactor && { twoFactorEnabled: 0 }),
+        updatedAt: { max: toUnixSeconds(new Date()) }
+      }
     },
-    ...createPasswordRemovalCleanupStatements(
-      server,
-      userId,
-      passwordUpdateSessionId,
-      condition,
-      params
-    ),
-    {
-      statement: `UPDATE user SET password_hash = NULL, password_salt = NULL${server.twoFactor ? ", two_factor_enabled = 0" : ""}, ${updatedAt.assignment} WHERE id = ? AND ${condition} RETURNING id`,
-      params: [...updatedAt.params, userId, ...params]
-    },
-    createVerificationDeletionStatement(
-      "verification.id = ? AND verification.action = 'password_update' AND verification.identity_verified = 1",
-      [passwordUpdateSessionId],
-      "RETURNING id"
-    )
+    createVerificationDeletionStep(verified)
   ])
 
-  const [row] = results[1] ?? []
-  const [updatedRow] = results.at(-2) ?? []
-  const [sessionRow] = results.at(-1) ?? []
+  const [, passwordCount = 0] = results
+  const [removedCount = 0, verificationCount = 0] = results.slice(-2)
 
-  if (row === undefined || sessionRow === undefined) {
+  if (passwordCount < 1 || verificationCount < 1) {
     throw new ItemNotFoundError()
   }
 
-  if (updatedRow === undefined) {
+  if (removedCount < 1) {
     throw new LastSigninMethodError()
   }
 }

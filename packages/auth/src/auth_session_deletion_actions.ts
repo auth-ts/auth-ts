@@ -450,7 +450,7 @@ export async function confirmAuthSessionDeletionAction(
   }
 
   try {
-    await completeAuthSessionDeletion(server, authSessionDeletionSession.id, authSession.userId)
+    await completeAuthSessionDeletion(server, authSessionDeletionSession, authSession.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
