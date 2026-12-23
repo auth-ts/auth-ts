@@ -155,7 +155,7 @@ It checks the `drizzle` folder, every folder in a plain `out` in your code, and 
 
 After you removed something with `--allow-removal`, run `npx drizzle-kit generate` next. Until then, `generate` keeps asking for the flag.
 
-If it finds no migrations, it only compares with `auth-schema.ts` and doesn't say so. It doesn't look in other packages of a monorepo, except the ones of your config and `--output` and the folder you run it in. It skips folders that start with a dot, except `.config`, unless an `out` it finds points to them. It only reads a JSON config with `drizzle` or `config` in its name.
+If it finds no migrations, it only compares with `auth-schema.ts` and doesn't say so. It doesn't look in other packages of a monorepo, except the ones of your config and `--output` and the folder you run it in. It skips folders that start with a dot, except `.config`, unless an `out` it finds points to them. It only reads a JSON config if its name or its folder's name has `drizzle` or `config` in it.
 
 ### If auth-schema.ts is missing
 

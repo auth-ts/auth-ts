@@ -467,11 +467,13 @@ function findEarlierSchemas(
   const files = [...new Set(directories.flatMap((path) => findFiles(path, isMissing)))]
   const generated: { file: string; schema: string }[] = []
   // Where drizzle-kit writes without an out in its config.
-  const used = directories.map((directory) => join(directory, "drizzle"))
+  const used = new Set(directories.map((directory) => join(directory, "drizzle")))
   const nested: string[] = []
 
   for (const file of files) {
-    if (!/\.[cm]?[jt]sx?$|(drizzle|config).*\.json$/i.test(basename(file))) {
+    const name = join(basename(dirname(file)), basename(file))
+
+    if (!/\.[cm]?[jt]sx?$|(drizzle|config).*\.json$/i.test(name)) {
       continue
     }
 
@@ -485,7 +487,7 @@ function findEarlierSchemas(
     for (const [, out] of text.matchAll(
       /\bout["']?\s*:\s*(?:(?:\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/.*[\r\n])\s*)*["'`]([^"'`]+)["'`]/g
     )) {
-      used.push(...directories.map((directory) => resolve(directory, out!)))
+      directories.forEach((directory) => used.add(resolve(directory, out!)))
       nested.push(resolve(dirname(file), out!))
     }
   }
@@ -504,7 +506,7 @@ function findEarlierSchemas(
     return {
       migrations,
       ids: new Set(migrations.map(({ id }) => id)),
-      isUsed: used.includes(directory)
+      isUsed: used.has(directory)
     }
   })
 
