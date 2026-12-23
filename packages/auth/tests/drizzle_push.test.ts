@@ -12,7 +12,7 @@ import {
   generateMigrations,
   importSchema,
   inApp,
-  runDrizzleKit
+  execDrizzleKit
 } from "./helpers/migrations"
 import {
   changes,
@@ -141,7 +141,7 @@ test.concurrent.each(cases)(
       await database.close()
       await writeFile(join(directory, "auth-schema.ts"), generateDrizzleSchema(change.withOption))
 
-      const output = await runDrizzleKit("1.0", directory, [
+      const output = await execDrizzleKit("1.0", directory, [
         "push",
         "--dialect=sqlite",
         "--schema=./auth-schema.ts",

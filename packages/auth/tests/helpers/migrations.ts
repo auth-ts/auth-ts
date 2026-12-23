@@ -42,7 +42,7 @@ export async function inApp<Result>(
   }
 }
 
-export async function runDrizzleKit(
+export async function execDrizzleKit(
   version: DrizzleVersion,
   directory: string,
   parameters: string[]
@@ -82,7 +82,7 @@ export async function generateMigrations(
     for (const [index, schema] of schemas.entries()) {
       await writeFile(join(directory, "auth-schema.ts"), schema)
 
-      await runDrizzleKit(version, directory, [
+      await execDrizzleKit(version, directory, [
         "generate",
         `--dialect=${dialect}`,
         "--schema=./auth-schema.ts",
