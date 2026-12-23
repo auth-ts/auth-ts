@@ -201,6 +201,7 @@ export async function validateRequestAccountRecoverySessionToken(
 export async function setAccountRecoverySessionPasskeyWebauthnCredential(
   server: Server,
   accountRecoverySessionId: string,
+  expectedPasskeyVerificationChallenge: Uint8Array,
   webauthnCredentialId: Uint8Array,
   cosePublicKey: Uint8Array,
   webauthnAuthenticatorId: Uint8Array
@@ -209,7 +210,8 @@ export async function setAccountRecoverySessionPasskeyWebauthnCredential(
     where: {
       id: accountRecoverySessionId,
       action: "account_recovery",
-      identityVerified: false
+      identityVerified: false,
+      passkeyVerificationChallenge: expectedPasskeyVerificationChallenge
     },
     set: {
       cosePublicKey,

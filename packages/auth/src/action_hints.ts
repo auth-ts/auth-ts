@@ -461,7 +461,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"cancel_account_recovery">
   ): ResultFor<"cancel_account_recovery">
 
-  /** Save the registration response (authenticator data and clientDataJSON for passkeyRegistrationChallenge) for the new passkey. Next, call verify_account_recovery_passkey_webauthn_signature. */
+  /** Save the registration response (authenticator data and clientDataJSON for passkeyRegistrationChallenge) for the new passkey. Reload the rotated passkeyVerificationChallenge before calling verify_account_recovery_passkey_webauthn_signature. */
   set_account_recovery_passkey_webauthn_credential(
     ...args: ArgumentsFor<"set_account_recovery_passkey_webauthn_credential">
   ): ResultFor<"set_account_recovery_passkey_webauthn_credential">

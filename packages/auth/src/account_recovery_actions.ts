@@ -333,6 +333,7 @@ export async function setAccountRecoveryPasskeyWebauthnCredentialAction(
     await setAccountRecoverySessionPasskeyWebauthnCredential(
       server,
       accountRecoverySession.id,
+      accountRecoverySession.passkeyRegistrationChallenge,
       attestedCredential.credentialId,
       attestedCredential.cosePublicKey,
       attestedCredential.aaguid
