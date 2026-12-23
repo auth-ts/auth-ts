@@ -156,9 +156,6 @@ export type Include = Record<
   { [K in TableName]: { table: K; where: Where<K>; select: readonly FieldName<K>[] } }[TableName]
 >
 
-/** Whether there may be no related records, so the result can't promise them. */
-type CanBeEmpty<I> = undefined extends I ? true : {} extends I ? true : false
-
 export type FindInput<
   K extends TableName,
   S extends readonly FieldName<K>[],
@@ -169,7 +166,7 @@ export type FindInput<
   when?: readonly Check[]
   select: S
 } & (
-  | (CanBeEmpty<I> extends true ? { include?: undefined } : never)
+  | (undefined extends I ? { include?: undefined } : {} extends I ? { include?: undefined } : never)
   | {
       /**
        * One related record each, or null. In `findMany`, no more than one can match. The result has
@@ -278,13 +275,16 @@ export type SelectedFields<K extends TableName, S extends readonly string[]> = {
   [F in S[number] & FieldName<K> as false extends Has<S, F> ? never : F]: DatabaseRecords[K][F]
 } & { [F in S[number] & FieldName<K>]?: DatabaseRecords[K][F] }
 
+/** `undefined` where the types don't say whether the record was asked for. */
 type RelatedRecords<I> = {
-  [N in keyof I]: NonNullable<I[N]> extends {
-    table: infer T extends TableName
-    select: infer F extends readonly string[]
-  }
-    ? SelectedFields<T, F> | null
-    : never
+  [N in keyof I]:
+    | (NonNullable<I[N]> extends {
+        table: infer T extends TableName
+        select: infer F extends readonly string[]
+      }
+        ? SelectedFields<T, F> | null
+        : never)
+    | ({} extends Pick<I, N> ? undefined : never)
 }
 
 export type FoundRecord<K extends TableName, S extends readonly string[], I> = SelectedFields<
@@ -293,7 +293,7 @@ export type FoundRecord<K extends TableName, S extends readonly string[], I> = S
 > &
   ([I] extends [undefined]
     ? unknown
-    : CanBeEmpty<I> extends true
+    : undefined extends I
       ? Partial<RelatedRecords<NonNullable<I>>>
       : RelatedRecords<I>)
 

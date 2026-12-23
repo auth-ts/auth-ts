@@ -270,11 +270,15 @@ test("a related record that may not be asked for may not be there", async () => 
   const ids: string[] = [one!.id, first!.id, step!.id]
   expect(ids).toEqual(["a", "a", "a"])
 
-  const related: Record<string, (typeof include)["user"]> = {}
-  const other = await adapter.findOne("user", { where, select: ["id"], include: related })
-  // @ts-expect-error it can be missing
-  const missing: { id: string } | null = other!.user
-  expect(missing).toBeUndefined()
+  // The types allow a record for any name, whether or not it was asked for.
+  const none: Record<string, (typeof include)["user"]> = {}
+  const some = { ...none, user: include.user } as typeof none & typeof include
+  const empty = await adapter.findOne("user", { where, select: ["id"], include: none })
+  const mixed = await adapter.findOne("user", { where, select: ["id"], include: some })
+  const absent: NonNullable<typeof empty>["other"] = undefined
+  const alsoAbsent: NonNullable<typeof mixed>["other"] = undefined
+  const present: { id: string } | null = mixed!.user
+  expect([empty!.other, mixed!.other, present]).toEqual([absent, alsoAbsent, { id: "a" }])
   await close()
 })
 
