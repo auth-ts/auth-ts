@@ -177,7 +177,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     }
   )
 
-  test("nothing is left of a request when the device's session expires", async () => {
+  test("a request outlives the session it signs out, and is deleted once it expires", async () => {
     const { app, laptop, phone, tablet } = await setup({ createDatabase })
     const authSessionId = await getId(app, phone)
     advanceTime(7 * day - 5 * minute)

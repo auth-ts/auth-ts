@@ -6340,9 +6340,11 @@ export async function setPasswordResetNewPasswordAction(
 
   let authSession
   let authSessionSecret: Uint8Array
+  // A reset by phone goes on when the email address changes, so it can be another one by now.
+  let userEmailAddress: string | null
 
   try {
-    ;({ authSession, authSessionSecret } = await completePasswordReset(
+    ;({ authSession, authSessionSecret, userEmailAddress } = await completePasswordReset(
       server,
       passwordResetSession.id,
       passwordResetSession.userId,
@@ -6370,20 +6372,20 @@ export async function setPasswordResetNewPasswordAction(
     clientIPAddress,
     passwordResetSession.id,
     passwordResetSession.userId,
-    user.emailAddress,
+    userEmailAddress,
     authSession.id
   )
 
-  if (user.emailAddress !== null) {
+  if (userEmailAddress !== null) {
     try {
-      await sendPasswordUpdatedEmail(server, user.emailAddress)
+      await sendPasswordUpdatedEmail(server, userEmailAddress)
 
       if (server.emails.sendPasswordUpdatedEmail) {
         logRequestEmail(
           server,
           requestId,
           clientIPAddress,
-          user.emailAddress,
+          userEmailAddress,
           emailTypePasswordUpdatedNotification
         )
       }
