@@ -56,6 +56,27 @@ export const actionVerifyTwoFactorVerificationTOTP = "verify_two_factor_verifica
 export const actionVerifyTwoFactorVerificationRecoveryCode =
   "verify_two_factor_verification_recovery_code"
 
+type StartedTwoFactorVerification =
+  | { errorCode: "two_factor_required"; twoFactorVerificationSessionToken: string }
+  | { errorCode: "unexpected_error" }
+
+export async function startTwoFactorVerification(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  userId: string,
+  passwordResetSessionId: null
+): Promise<StartedTwoFactorVerification>
+export async function startTwoFactorVerification(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  userId: string,
+  passwordResetSessionId: string
+): Promise<StartedTwoFactorVerification | { errorCode: "conflict" }>
+
 export async function startTwoFactorVerification(
   server: Server,
   requestId: string,
@@ -63,10 +84,7 @@ export async function startTwoFactorVerification(
   actionName: string,
   userId: string,
   passwordResetSessionId: string | null
-): Promise<
-  | { errorCode: "two_factor_required"; twoFactorVerificationSessionToken: string }
-  | { errorCode: "unexpected_error" }
-> {
+): Promise<StartedTwoFactorVerification | { errorCode: "conflict" }> {
   let twoFactorVerificationSessionId: string
   let twoFactorVerificationSessionSecret: Uint8Array
 
@@ -74,6 +92,11 @@ export async function startTwoFactorVerification(
     ;({ twoFactorVerificationSessionId, twoFactorVerificationSessionSecret } =
       await createTwoFactorVerificationSession(server, userId, passwordResetSessionId))
   } catch (error) {
+    // Another request ended the password reset, for example by changing the email address.
+    if (error instanceof ItemNotFoundError && passwordResetSessionId !== null) {
+      return { errorCode: "conflict" }
+    }
+
     logActionInternalError(
       server,
       requestId,
@@ -372,7 +395,8 @@ export async function issueTwoFactorVerificationEmailCodeAction(
   try {
     const emailCode = await issueTwoFactorVerificationSessionEmailCode(
       server,
-      twoFactorVerificationSession.id
+      twoFactorVerificationSession.id,
+      user.emailAddress
     )
 
     await sendTwoFactorEmailCode(server, requestId, clientIPAddress, user.emailAddress, emailCode)
@@ -439,7 +463,8 @@ export async function issueTwoFactorVerificationPhoneCodeAction(
   try {
     const phoneCode = await issueTwoFactorVerificationSessionPhoneCode(
       server,
-      twoFactorVerificationSession.id
+      twoFactorVerificationSession.id,
+      user.phoneNumber
     )
 
     await sendTwoFactorPhoneCode(server, requestId, clientIPAddress, user.phoneNumber, phoneCode)

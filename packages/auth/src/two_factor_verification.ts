@@ -20,11 +20,14 @@ import type { TwoFactorMethod } from "./two_factor_options"
 import {
   createActionCondition,
   createCodeInsertStatement,
+  createContactCondition,
   createCodeQuery,
   createPasswordResetTwoFactorInsertStatement,
+  createTwoFactorVerifiedCondition,
   createVerificationDeletionStatement,
   createVerificationExpiration,
   getPasswordResetMethod,
+  insertRelatedVerification,
   type PasswordResetAction,
   passwordResetActions
 } from "./verification"
@@ -78,21 +81,27 @@ export async function createTwoFactorVerificationSession(
 
   // The second step of a password reset ends with it.
 
-  const result = await server.database.query(
-    passwordResetSessionId === null
-      ? `INSERT INTO verification (${columns})
+  const results = await server.database.transaction([
+    // A change that ends pending second steps has to see this one.
+    createSigninMethodLockStatement(userId),
+    {
+      statement:
+        passwordResetSessionId === null
+          ? `INSERT INTO verification (${columns})
 SELECT ?, 'two_factor_verification', ?, ?, ?, ?, user.id, NULL FROM user WHERE user.id = ?
 RETURNING id`
-      : `INSERT INTO verification (${columns})
+          : `INSERT INTO verification (${columns})
 SELECT ?, 'two_factor_verification', ?, ?, ?, verification.expires_at, verification.user_id, verification.id FROM verification
-WHERE verification.user_id = ? AND verification.id = ? AND ${createActionCondition(passwordResetActions)}
+WHERE verification.user_id = ? AND verification.id = ? AND ${createActionCondition(passwordResetActions)} AND NOT ${createTwoFactorVerifiedCondition()}
 RETURNING id`,
-    passwordResetSessionId === null
-      ? [...values, toUnixSeconds(createVerificationExpiration(now)), userId]
-      : [...values, userId, passwordResetSessionId]
-  )
+      params:
+        passwordResetSessionId === null
+          ? [...values, toUnixSeconds(createVerificationExpiration(now)), userId]
+          : [...values, userId, passwordResetSessionId]
+    }
+  ])
 
-  if (result.count() < 1) {
+  if (results[1] === undefined || results[1].count() < 1) {
     throw new ItemNotFoundError()
   }
 
@@ -226,50 +235,52 @@ export async function validateRequestTwoFactorVerificationSessionToken(
 
 export async function issueTwoFactorVerificationSessionEmailCode(
   server: Server,
-  twoFactorVerificationSessionId: string
+  twoFactorVerificationSessionId: string,
+  userEmailAddress: string
 ): Promise<string> {
   const emailCode = generateEmailCode()
   const emailCodeSalt = generateHashingSalt()
   const emailCodeHash = await hashEmailCode(server, emailCode, emailCodeSalt)
 
-  const { statement, params } = createCodeInsertStatement(
+  await insertRelatedVerification(
+    server,
     twoFactorVerificationSessionId,
-    "two_factor_verification",
-    "email_code",
-    emailCodeHash,
-    emailCodeSalt
+    createCodeInsertStatement(
+      twoFactorVerificationSessionId,
+      "two_factor_verification",
+      "email_code",
+      emailCodeHash,
+      emailCodeSalt,
+      createContactCondition("email_address"),
+      [userEmailAddress]
+    )
   )
-
-  const result = await server.database.query(statement, params)
-
-  if (result.count() < 1) {
-    throw new ItemNotFoundError()
-  }
 
   return emailCode
 }
 
 export async function issueTwoFactorVerificationSessionPhoneCode(
   server: Server,
-  twoFactorVerificationSessionId: string
+  twoFactorVerificationSessionId: string,
+  userPhoneNumber: string
 ): Promise<string> {
   const phoneCode = generatePhoneCode()
   const phoneCodeSalt = generateHashingSalt()
   const phoneCodeHash = await hashPhoneCode(server, phoneCode, phoneCodeSalt)
 
-  const { statement, params } = createCodeInsertStatement(
+  await insertRelatedVerification(
+    server,
     twoFactorVerificationSessionId,
-    "two_factor_verification",
-    "phone_code",
-    phoneCodeHash,
-    phoneCodeSalt
+    createCodeInsertStatement(
+      twoFactorVerificationSessionId,
+      "two_factor_verification",
+      "phone_code",
+      phoneCodeHash,
+      phoneCodeSalt,
+      createContactCondition("phone_number"),
+      [userPhoneNumber]
+    )
   )
-
-  const result = await server.database.query(statement, params)
-
-  if (result.count() < 1) {
-    throw new ItemNotFoundError()
-  }
 
   return phoneCode
 }
@@ -352,9 +363,10 @@ export async function completeTwoFactorVerificationForPasswordReset(
       [userId, twoFactorVerificationSessionId, ...proof.params]
     ),
     ...proof.createUseStatements(sessionCondition, [twoFactorVerificationSessionId]),
+    // Entering the code of the reset twice starts two. Cancelling the other one would end the reset.
     createVerificationDeletionStatement(
-      "verification.id = ? AND verification.action = 'two_factor_verification' AND EXISTS (SELECT 1 FROM verification AS second_step WHERE second_step.target_id = ? AND second_step.action = 'password_reset_two_factor')",
-      [twoFactorVerificationSessionId, passwordResetSessionId]
+      "verification.target_id = ? AND verification.action = 'two_factor_verification' AND EXISTS (SELECT 1 FROM verification AS second_step WHERE second_step.target_id = ? AND second_step.action = 'password_reset_two_factor')",
+      [passwordResetSessionId, passwordResetSessionId]
     )
   ])
 
@@ -366,17 +378,18 @@ export async function completeTwoFactorVerificationForPasswordReset(
 // The password reset can't continue without its second step, so it ends too.
 export async function deleteTwoFactorVerificationSession(
   server: Server,
-  { id, passwordResetSessionId }: TwoFactorVerificationSession
+  { id, userId, passwordResetSessionId }: TwoFactorVerificationSession
 ): Promise<void> {
-  const { statement, params } = createVerificationDeletionStatement(
-    `(verification.id = ? AND verification.action = 'two_factor_verification') OR (verification.id = ? AND ${createActionCondition(passwordResetActions)})`,
-    [id, passwordResetSessionId ?? ""],
-    "RETURNING id"
-  )
+  const results = await server.database.transaction([
+    createSigninMethodLockStatement(userId),
+    createVerificationDeletionStatement(
+      `(verification.id = ? AND verification.action = 'two_factor_verification') OR (verification.id = ? AND ${createActionCondition(passwordResetActions)} AND ${sessionCondition})`,
+      [id, passwordResetSessionId ?? "", id],
+      "RETURNING id"
+    )
+  ])
 
-  const result = await server.database.query(statement, params)
-
-  if (!Array.from(result).some((row) => row.string(0) === id)) {
+  if (!Array.from(results[1] ?? []).some((row) => row.string(0) === id)) {
     throw new ItemNotFoundError()
   }
 }

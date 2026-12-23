@@ -1,5 +1,6 @@
 import type { VerifyingAction } from "./action_definitions"
 import { type DatabaseStatement, isConstraintError } from "./database"
+import type { Dialect } from "./database_names"
 import { ItemNotFoundError } from "./errors"
 import type { Server } from "./server"
 import { toUnixSeconds } from "./time"
@@ -96,6 +97,26 @@ export function createUserActionCondition(verifyingAction: VerifyingAction): str
   return createActionCondition(userActions[verifyingAction])
 }
 
+export const anyUserActionCondition: string = createActionCondition(
+  Object.values(userActions).flat()
+)
+
+// Runs when something the user can verify their identity with changes or is removed. Whoever had the
+// old one could have used it for these. Unverified ones end too, because a check of the old one can
+// finish at the same moment.
+export function createUserActionsDeletionStatement(
+  userId: string,
+  // Stays when a later statement still has to read it.
+  currentId: string | null,
+  condition: string,
+  conditionParams: unknown[]
+): DatabaseStatement {
+  return createVerificationDeletionStatement(
+    `verification.user_id = ? ${currentId === null ? "" : "AND verification.id <> ?"} AND ${anyUserActionCondition} AND ${condition}`,
+    [userId, ...(currentId === null ? [] : [currentId]), ...conditionParams]
+  )
+}
+
 // What a session started, and what was started to end it. Takes the parameters of the query twice.
 export function createAuthSessionVerificationsCondition(authSessionIds: string): string {
   return `verification.session_id IN (${authSessionIds}) OR (verification.action = 'auth_session_deletion' AND verification.target_id IN (${authSessionIds}))`
@@ -146,19 +167,29 @@ RETURNING id`,
   }
 }
 
-// The first statement has to return the row it inserted.
+// Changes nothing. See createVerificationUserLockStatement.
+export function createAuthSessionUserLockStatement(authSessionId: string): DatabaseStatement {
+  return {
+    statement:
+      "UPDATE user SET created_at = created_at WHERE id = (SELECT user_id FROM session WHERE id = ?)",
+    params: [authSessionId]
+  }
+}
+
+// The first statement has to return the row it inserted. A change that ends the unfinished ones locks
+// the user too. On Postgres it could otherwise miss one that is being started.
 export async function insertUserVerification(
   server: Server,
-  statements: DatabaseStatement[],
-  // Runs first, when the condition depends on something that another change can remove.
-  lockStatement: DatabaseStatement | null = null
+  authSessionId: string,
+  statements: DatabaseStatement[]
 ): Promise<void> {
   let results
 
   try {
-    results = await server.database.transaction(
-      lockStatement === null ? statements : [lockStatement, ...statements]
-    )
+    results = await server.database.transaction([
+      createAuthSessionUserLockStatement(authSessionId),
+      ...statements
+    ])
   } catch (error) {
     if (isConstraintError(error)) {
       throw new ItemNotFoundError()
@@ -167,9 +198,7 @@ export async function insertUserVerification(
     throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
-  const insertedRows = results[lockStatement === null ? 0 : 1]
-
-  if (insertedRows === undefined || insertedRows.count() < 1) {
+  if (results[1] === undefined || results[1].count() < 1) {
     throw new ItemNotFoundError()
   }
 }
@@ -193,20 +222,61 @@ DELETE FROM verification WHERE id IN (SELECT id FROM ended) ${returning}`,
   }
 }
 
+// A request can still extend a session that expired while it ran. After this long none is left, and
+// everything the session started has expired too.
+const authSessionCleanupDelaySeconds = 2 * verificationDurationSeconds
+
+// For rows of many users at once, which can't all be locked. On Postgres it leaves out what another
+// request is using, so it never waits for one that waits for this. The next cleanup finds those.
+// Whatever belongs to a verification expires with it.
+export function createCleanupStatements(
+  dialect: Dialect,
+  allowRememberDevice: boolean,
+  now: number
+): DatabaseStatement[] {
+  const lock = dialect === "postgresql" ? "FOR UPDATE SKIP LOCKED" : ""
+
+  return [
+    {
+      // Turning allowRememberDevice off and on again shouldn't bring them back.
+      statement: `DELETE FROM verification WHERE id IN (SELECT id FROM verification
+WHERE (expires_at <= ? ${allowRememberDevice ? "" : "OR action = 'remembered_device'"}) ${lock})`,
+      params: [now]
+    },
+    // Deleting a session also deletes its verifications, and would wait for the ones left out above.
+    {
+      statement: `DELETE FROM session WHERE id IN (SELECT id FROM session
+WHERE expires_at <= ? AND NOT EXISTS (SELECT 1 FROM verification WHERE verification.session_id = session.id) ${lock})`,
+      params: [now - authSessionCleanupDelaySeconds]
+    }
+  ]
+}
+
+// Runs first when several rows of a user change or end. Ending unfinished changes does the same, and
+// on Postgres each could otherwise have rows that the other one waits for. Does nothing without a user.
+export function createVerificationUserLockStatement(id: string): DatabaseStatement {
+  return {
+    statement:
+      "UPDATE user SET created_at = created_at WHERE id = (SELECT user_id FROM verification WHERE id = ?)",
+    params: [id]
+  }
+}
+
 export async function deleteVerification(
   server: Server,
   id: string,
   actions: readonly VerificationAction[]
 ): Promise<void> {
-  const { statement, params } = createVerificationDeletionStatement(
-    `verification.id = ? AND ${createActionCondition(actions)}`,
-    [id],
-    "RETURNING id"
-  )
+  const results = await server.database.transaction([
+    createVerificationUserLockStatement(id),
+    createVerificationDeletionStatement(
+      `verification.id = ? AND ${createActionCondition(actions)}`,
+      [id],
+      "RETURNING id"
+    )
+  ])
 
-  const result = await server.database.query(statement, params)
-
-  if (result.count() < 1) {
+  if (results[1] === undefined || results[1].count() < 1) {
     throw new ItemNotFoundError()
   }
 }
@@ -220,14 +290,15 @@ export async function deleteUserVerification(
 }
 
 // For when the user verified their identity without the identity verification session.
-export function createUserIdentityVerifiedStatements(
+export async function setUserIdentityVerified(
   server: Server,
   id: string,
   verifyingAction: VerifyingAction
-): DatabaseStatement[] {
-  return [
+): Promise<void> {
+  const results = await server.database.transaction([
+    createVerificationUserLockStatement(id),
     {
-      statement: `UPDATE verification SET identity_verified = 1 WHERE id = ? AND ${createUserActionCondition(verifyingAction)} AND identity_verified = 0 RETURNING id`,
+      statement: `UPDATE verification SET identity_verified = 1 WHERE id = ? AND ${createUserActionCondition(verifyingAction)} RETURNING id`,
       params: [id]
     },
     ...(server.identityVerification
@@ -238,7 +309,33 @@ export function createUserIdentityVerifiedStatements(
           )
         ]
       : [])
-  ]
+  ])
+
+  if (results[1] === undefined || results[1].count() < 1) {
+    throw new ItemNotFoundError()
+  }
+}
+
+// The statement has to return the row it inserted for the owner. On Postgres, ending the owner at the
+// same moment would otherwise miss that row.
+export async function insertRelatedVerification(
+  server: Server,
+  ownerId: string,
+  statement: DatabaseStatement
+): Promise<void> {
+  const results = await server.database.transaction([
+    createVerificationUserLockStatement(ownerId),
+    statement
+  ])
+
+  if (results[1] === undefined || results[1].count() < 1) {
+    throw new ItemNotFoundError()
+  }
+}
+
+// The code is sent to the address or number that was read before. By now it can be another one.
+export function createContactCondition(column: "email_address" | "phone_number"): string {
+  return `AND EXISTS (SELECT 1 FROM user WHERE user.id = verification.user_id AND user.${column} = ?)`
 }
 
 // Emailed and texted codes are independent, so each has its own row. A new one replaces it.
@@ -248,7 +345,8 @@ export function createCodeInsertStatement(
   type: "email_code" | "phone_code",
   codeHash: Uint8Array,
   codeSalt: Uint8Array,
-  condition = ""
+  condition = "",
+  conditionParams: unknown[] = []
 ): DatabaseStatement {
   const action: RelatedAction = `${owner}_${type}`
 
@@ -258,7 +356,14 @@ SELECT ?, '${action}', verification.id, verification.user_id, verification.sessi
 WHERE verification.id = ? AND verification.action = '${owner}' ${condition}
 ON CONFLICT (id) DO UPDATE SET code_hash = excluded.code_hash, code_salt = excluded.code_salt, created_at = excluded.created_at
 RETURNING id`,
-    params: [`${ownerId}_${action}`, codeHash, codeSalt, toUnixSeconds(new Date()), ownerId]
+    params: [
+      `${ownerId}_${action}`,
+      codeHash,
+      codeSalt,
+      toUnixSeconds(new Date()),
+      ownerId,
+      ...conditionParams
+    ]
   }
 }
 

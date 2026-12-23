@@ -530,6 +530,7 @@ async function completeAccountConnection(
     const oauthAccount = await completeOAuthAccountConnection(
       server,
       oauthAccountConnectionSession.id,
+      authSession.userId,
       oauthUser,
       tokens
     )

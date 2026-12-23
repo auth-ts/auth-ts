@@ -12,9 +12,14 @@ import { createRememberedDeviceDeletionStatement } from "./remembered_device"
 import type { Server, SharedServer } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { generateItemId } from "./random"
-import { createNotPasskeyOnlyCondition, createPasskeyOnlyLockStatements } from "./signin_method"
+import {
+  createNotPasskeyOnlyCondition,
+  createPasskeyOnlyLockStatements,
+  createSigninMethodLockStatement
+} from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
+  createAuthSessionUserLockStatement,
   createAuthSessionVerificationsCondition,
   createVerificationDeletionStatement
 } from "./verification"
@@ -393,15 +398,18 @@ export async function cancelAuthSessionChanges(
   server: Server,
   authSessionId: string
 ): Promise<void> {
-  await server.database.execute("DELETE FROM verification WHERE session_id = ?", [authSessionId])
+  await server.database.transaction([
+    createAuthSessionUserLockStatement(authSessionId),
+    { statement: "DELETE FROM verification WHERE session_id = ?", params: [authSessionId] }
+  ])
 }
 
 export async function deleteAuthSession(
   server: Server,
-  authSessionId: string,
+  authSession: Pick<AuthSession, "id" | "userId">,
   forgottenUserId: string | null
 ): Promise<void> {
-  if ((await deleteAuthSessions(server, [authSessionId], forgottenUserId)) < 1) {
+  if ((await deleteAuthSessions(server, [authSession], forgottenUserId)) < 1) {
     throw new ItemNotFoundError()
   }
 }
@@ -409,12 +417,18 @@ export async function deleteAuthSession(
 // Returns how many of them still existed. With a user ID, this browser is no longer remembered.
 export async function deleteAuthSessions(
   server: Server,
-  authSessionIds: string[],
+  authSessions: Pick<AuthSession, "id" | "userId">[],
   forgottenUserId: string | null = null
 ): Promise<number> {
+  const authSessionIds = authSessions.map(({ id }) => id)
   const placeholders = authSessionIds.map(() => "?").join(", ")
 
   const results = await server.database.transaction([
+    // One at a time and always in this order, or two browsers with the same accounts could each lock
+    // a user that the other one waits for.
+    ...Array.from(new Set(authSessions.map(({ userId }) => userId)))
+      .sort()
+      .map(createSigninMethodLockStatement),
     ...(forgottenUserId === null
       ? []
       : [createRememberedDeviceDeletionStatement(server, forgottenUserId, authSessionIds)]),
@@ -438,6 +452,7 @@ export async function deleteAuthSessions(
 
 export async function deleteUserAuthSessions(server: SharedServer, userId: string): Promise<void> {
   await server.database.transaction([
+    createSigninMethodLockStatement(userId),
     {
       statement:
         "DELETE FROM verification WHERE user_id = ? AND (session_id IS NOT NULL OR action = 'remembered_device')",

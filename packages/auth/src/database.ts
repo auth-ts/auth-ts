@@ -8,10 +8,7 @@ import {
   toDialectStatement
 } from "./database_names"
 import type { SharedServer } from "./server"
-import {
-  createAuthSessionVerificationsCondition,
-  createVerificationDeletionStatement
-} from "./verification"
+import { createCleanupStatements } from "./verification"
 
 export interface DatabaseStatement {
   statement: string
@@ -164,16 +161,9 @@ export async function checkColumnExists(
 export async function cleanDatabase(server: SharedServer): Promise<void> {
   const now = Math.floor(Date.now() / 1000)
 
-  const expiredAuthSessions = "SELECT session.id FROM session WHERE session.expires_at <= ?"
-
-  await server.database.transaction([
-    createVerificationDeletionStatement(
-      // Turning allowRememberDevice off and on again shouldn't bring them back.
-      `verification.expires_at <= ? ${server.allowRememberDevice ? "" : "OR verification.action = 'remembered_device'"} OR ${createAuthSessionVerificationsCondition(expiredAuthSessions)}`,
-      [now, now, now]
-    ),
-    { statement: "DELETE FROM session WHERE expires_at <= ?", params: [now] }
-  ])
+  await server.database.transaction(
+    createCleanupStatements(server.database.dialect, server.allowRememberDevice, now)
+  )
 }
 
 export async function cleanRateLimits(database: AuthDatabase): Promise<void> {

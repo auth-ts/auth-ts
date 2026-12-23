@@ -15,10 +15,11 @@ import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken 
 import { createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
-  createTwoFactorChangeDeletionStatement,
+  createTwoFactorChangeDeletionStatements,
   createTwoFactorRecoveryCodesDeletionStatements
 } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
+import { createUserUpdatedAtAssignment } from "./user_updated_at"
 import {
   createUserVerificationInsertStatement,
   createVerificationDeletionStatement,
@@ -41,7 +42,6 @@ export interface TwoFactorDeletionSession {
 export async function createTwoFactorDeletionSession(
   server: Server,
   authSessionId: string,
-  userId: string,
   twoFactorMethod: TwoFactorMethod
 ): Promise<{
   twoFactorDeletionSessionId: string
@@ -64,26 +64,22 @@ export async function createTwoFactorDeletionSession(
 
   // The method can be removed after it was read. Confirming a removal without a method would still end
   // every other pending change.
-  await insertUserVerification(
-    server,
-    [
-      createUserVerificationInsertStatement({
-        id: twoFactorDeletionSessionId,
-        action: "two_factor_deletion",
-        authSessionId,
-        secretHash: hashSessionSecret(twoFactorDeletionSessionSecret),
-        identifier: twoFactorMethod,
-        condition: {
-          condition:
-            "EXISTS (SELECT 1 FROM two_factor WHERE two_factor.user_id = session.user_id AND two_factor.method = ?)",
-          params: [twoFactorMethod]
-        },
-        createdAt: now
-      }),
-      createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
-    ],
-    createSigninMethodLockStatement(userId)
-  )
+  await insertUserVerification(server, authSessionId, [
+    createUserVerificationInsertStatement({
+      id: twoFactorDeletionSessionId,
+      action: "two_factor_deletion",
+      authSessionId,
+      secretHash: hashSessionSecret(twoFactorDeletionSessionSecret),
+      identifier: twoFactorMethod,
+      condition: {
+        condition:
+          "EXISTS (SELECT 1 FROM two_factor WHERE two_factor.user_id = session.user_id AND two_factor.method = ?)",
+        params: [twoFactorMethod]
+      },
+      createdAt: now
+    }),
+    createIdentityVerificationSessionInsertStatement(server, identityVerificationSession)
+  ])
 
   return {
     twoFactorDeletionSessionId,
@@ -214,11 +210,13 @@ AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'two_factor_del
   const lastMethodCondition = `NOT EXISTS (SELECT 1 FROM two_factor WHERE user_id = ? AND method <> ?) AND ${condition}`
   const lastMethodParams = [userId, twoFactorMethod, ...params]
 
+  const updatedAt = createUserUpdatedAtAssignment(new Date())
+
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
     {
-      statement: `UPDATE user SET two_factor_enabled = 0, updated_at = ? WHERE id = ? AND two_factor_enabled = 1 AND ${lastMethodCondition} RETURNING id`,
-      params: [toUnixSeconds(new Date()), userId, ...lastMethodParams]
+      statement: `UPDATE user SET two_factor_enabled = 0, ${updatedAt.assignment} WHERE id = ? AND two_factor_enabled = 1 AND ${lastMethodCondition} RETURNING id`,
+      params: [...updatedAt.params, userId, ...lastMethodParams]
     },
     ...createTwoFactorRecoveryCodesDeletionStatements(
       server,
@@ -226,10 +224,12 @@ AND EXISTS (SELECT 1 FROM verification WHERE id = ? AND action = 'two_factor_del
       lastMethodCondition,
       lastMethodParams
     ),
-    createTwoFactorChangeDeletionStatement(userId, `verification.id <> ? AND ${condition}`, [
+    ...createTwoFactorChangeDeletionStatements(
+      userId,
       twoFactorDeletionSessionId,
-      ...params
-    ]),
+      condition,
+      params
+    ),
     {
       statement: `DELETE FROM two_factor WHERE user_id = ? AND method = ? AND ${condition} RETURNING id`,
       params: [userId, twoFactorMethod, ...params]

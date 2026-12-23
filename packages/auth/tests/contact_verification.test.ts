@@ -353,15 +353,19 @@ describe.each(cases)("$text", ({ createDatabase, names, flow, both }) => {
     await expectOk(flow.sendFirst(browser))
     advanceTime(minute)
 
-    // The next query after hashing stores the code.
+    // Whatever runs next after hashing stores the code.
     vi.spyOn(Semaphore.prototype, "acquire").mockImplementationOnce(async function (
       this: Semaphore
     ) {
       await this.acquire()
-      vi.spyOn(AuthDatabase.prototype, "query").mockRejectedValueOnce(new Error("no connection"))
+
+      for (const method of ["query", "transaction"] as const) {
+        vi.spyOn(AuthDatabase.prototype, method).mockRejectedValueOnce(new Error("no connection"))
+      }
     })
 
     expect(await browser.run(flow.send)).toBe("unexpected_error")
+    vi.restoreAllMocks()
     expect(JSON.stringify(app.logs)).toContain("no connection")
     expect(getMessages()).toHaveLength(1)
     await expectOk(verify(app.lastCode(flow.type)))

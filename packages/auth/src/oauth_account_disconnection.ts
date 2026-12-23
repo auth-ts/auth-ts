@@ -13,6 +13,7 @@ import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken 
 import { createOtherSigninMethodCondition, createSigninMethodLockStatement } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
+  createUserActionsDeletionStatement,
   createUserVerificationInsertStatement,
   createVerificationDeletionStatement,
   deleteUserVerification,
@@ -67,7 +68,7 @@ export async function createOAuthAccountDisconnectionSession(
       now
     )
 
-  await insertUserVerification(server, [
+  await insertUserVerification(server, authSessionId, [
     createUserVerificationInsertStatement({
       id: oauthAccountDisconnectionSession.id,
       action: "oauth_account_disconnection",
@@ -198,6 +199,13 @@ export async function completeOAuthAccountDisconnection(
 
   const results = await server.database.transaction([
     createSigninMethodLockStatement(userId),
+    // Before the row is deleted, while this still shows whether it will be.
+    createUserActionsDeletionStatement(
+      userId,
+      oauthAccountDisconnectionSessionId,
+      `EXISTS (SELECT 1 FROM oauth_account WHERE id = (SELECT target_id FROM verification WHERE id = ? AND action = 'oauth_account_disconnection')) AND ${condition}`,
+      [oauthAccountDisconnectionSessionId, ...params]
+    ),
     {
       statement: `DELETE FROM oauth_account WHERE id = (SELECT target_id FROM verification WHERE id = ? AND action = 'oauth_account_disconnection') AND ${condition} RETURNING provider, label`,
       params: [oauthAccountDisconnectionSessionId, ...params]
@@ -207,17 +215,16 @@ export async function completeOAuthAccountDisconnection(
         "SELECT id FROM oauth_account WHERE id = (SELECT target_id FROM verification WHERE id = ? AND action = 'oauth_account_disconnection')",
       params: [oauthAccountDisconnectionSessionId]
     },
-    // Another session may have started to delete it too.
     createVerificationDeletionStatement(
-      "verification.action = 'oauth_account_disconnection' AND (verification.id = ? OR (verification.target_id = ? AND NOT EXISTS (SELECT 1 FROM oauth_account WHERE id = ?)))",
-      [oauthAccountDisconnectionSessionId, oauthAccountId, oauthAccountId]
+      "verification.id = ? AND verification.action = 'oauth_account_disconnection'",
+      [oauthAccountDisconnectionSessionId]
     )
   ])
 
-  const [row] = results[1] ?? []
+  const [row] = results[2] ?? []
 
   if (row === undefined) {
-    if (results[2] !== undefined && results[2].count() > 0) {
+    if (results[3] !== undefined && results[3].count() > 0) {
       throw new LastSigninMethodError()
     }
 

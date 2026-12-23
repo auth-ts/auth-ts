@@ -393,7 +393,8 @@ describe("the last way to sign in can't be removed", () => {
       phone.run("confirm_passkey_deletion")
     ])
 
-    expect(results.sort()).toEqual(["last_signin_method", "ok"])
+    // The first one also ends the other removal.
+    expect(results.sort()).toEqual(["conflict", "ok"])
     const userId = await getUserId(app, browser)
 
     const left =
@@ -401,6 +402,16 @@ describe("the last way to sign in can't be removed", () => {
       (await app.auth.getUserOAuthAccounts(userId)).length
 
     expect(left).toBe(1)
+
+    // Neither can be used again.
+    expect(await browser.run("cancel_oauth_account_disconnection")).toBe(
+      "invalid_oauth_account_disconnection_session_token"
+    )
+
+    expect(await phone.run("cancel_passkey_deletion")).toBe(
+      "invalid_passkey_deletion_session_token"
+    )
+
     expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
     expect([...phone.cookies.keys()]).toEqual(["auth_session_token"])
     expect(app.logs).toEqual([])

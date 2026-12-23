@@ -12,7 +12,7 @@ import type { Server } from "./server"
 import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
-  createUserIdentityVerifiedStatements,
+  setUserIdentityVerified,
   createUserVerificationInsertStatement,
   deleteUserVerification,
   insertUserVerification
@@ -63,7 +63,7 @@ export async function createAccountDeletionSession(
       now
     )
 
-  await insertUserVerification(server, [
+  await insertUserVerification(server, authSessionId, [
     createUserVerificationInsertStatement({
       id: accountDeletionSession.id,
       action: "account_deletion",
@@ -175,13 +175,7 @@ export async function setAccountDeletionSessionAsUserIdentityVerified(
   server: Server,
   accountDeletionSessionId: string
 ): Promise<void> {
-  const results = await server.database.transaction(
-    createUserIdentityVerifiedStatements(server, accountDeletionSessionId, "account_deletion")
-  )
-
-  if (results[0] === undefined || results[0].count() < 1) {
-    throw new ItemNotFoundError()
-  }
+  await setUserIdentityVerified(server, accountDeletionSessionId, "account_deletion")
 }
 
 export async function completeAccountDeletion(

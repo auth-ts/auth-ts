@@ -54,6 +54,38 @@ SELECT ?, id, ?, ? FROM user WHERE id = ? AND ${condition}`,
   }
 }
 
+// Only saves them if the user has none. Then the first statement returns a row, and the codes have to
+// be shown. That can't be known before, since another request can save some until the last moment.
+export function createFirstRecoveryCodes(
+  userId: string,
+  condition: string,
+  conditionParams: unknown[],
+  now: Date
+): { recoveryCodes: string[]; statements: DatabaseStatement[] } {
+  const recoveryCodes = Array.from({ length: recoveryCodeCount }, generateRecoveryCode)
+  const firstId = generateItemId()
+
+  return {
+    recoveryCodes,
+    statements: recoveryCodes.map((recoveryCode, index) => ({
+      statement: `INSERT INTO recovery_code (id, user_id, code_hash, created_at)
+SELECT ?, id, ?, ? FROM user WHERE id = ? AND ${
+        index === 0
+          ? `NOT EXISTS (SELECT 1 FROM recovery_code WHERE user_id = ?) AND ${condition}`
+          : "EXISTS (SELECT 1 FROM recovery_code WHERE id = ?)"
+      }
+RETURNING id`,
+      params: [
+        index === 0 ? firstId : generateItemId(),
+        hashRecoveryCode(recoveryCode),
+        toUnixSeconds(now),
+        userId,
+        ...(index === 0 ? [userId, ...conditionParams] : [firstId])
+      ]
+    }))
+  }
+}
+
 export function createRecoveryCodeDeletionStatement(
   userId: string,
   recoveryCode: string

@@ -561,6 +561,7 @@ export interface Actions {
       | "identity_not_verified"
       | "new_email_address_not_set"
       | "rate_limited"
+      | "conflict"
   }
   verify_email_address_update_new_email_address_verification_code: {
     values: {
@@ -645,6 +646,7 @@ export interface Actions {
       | "identity_not_verified"
       | "new_phone_number_not_set"
       | "rate_limited"
+      | "conflict"
   }
   verify_phone_number_update_new_phone_number_verification_code: {
     values: {
@@ -1036,6 +1038,7 @@ export interface Actions {
       | "unexpected_error"
       | "invalid_password_update_session_token"
       | "session_mismatch"
+      | "conflict"
   }
   verify_password_update_user_password: {
     values: { authSessionToken: string; passwordUpdateSessionToken: string; password: string }
@@ -1049,6 +1052,7 @@ export interface Actions {
       | "two_factor_required"
       | "rate_limited"
       | "incorrect_password"
+      | "conflict"
   }
   set_password_update_new_password: {
     values: {
@@ -1081,11 +1085,12 @@ export interface Actions {
       | "passkey_required"
       | "unexpected_error"
       | "rate_limited"
+      | "conflict"
   }
   cancel_password_reset: {
     values: { passwordResetSessionToken: string }
     result: {}
-    errorCode: "invalid_password_reset_session_token" | "unexpected_error"
+    errorCode: "invalid_password_reset_session_token" | "unexpected_error" | "conflict"
   }
   verify_password_reset_email_code: {
     values: { passwordResetSessionToken: string; emailCode: string }
