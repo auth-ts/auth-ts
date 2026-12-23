@@ -524,7 +524,7 @@ function createSignupSessionCondition({
   targetUserId,
   emailAddress,
   phoneNumber
-}: SignupSession): Where<"verification"> & { id: string } {
+}: SignupSession): Where<"verification", never> & { id: string } {
   return {
     id,
     action: emailAddress === null ? "phone_number_signup" : "signup",

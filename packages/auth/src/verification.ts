@@ -180,7 +180,7 @@ export function createAuthSessionUserLockStep(authSessionId: string): WriteStep 
 export async function insertUserCodeVerification(
   server: Server,
   userId: string,
-  contact: Pick<Where<"user">, "emailAddress" | "phoneNumber">,
+  contact: Pick<Where<"user", never>, "emailAddress" | "phoneNumber">,
   values: Values<"verification">
 ): Promise<void> {
   let count
@@ -371,7 +371,7 @@ export function createCodeInsertStep(
   // The user's address or number has to be this one. The code is sent to the one that was read
   // before, and by now it can be another one.
   contact: Pick<Where<"user">, "emailAddress" | "phoneNumber">,
-  ownerCondition: Where<"verification"> = {}
+  ownerCondition: Where<"verification", never> = {}
 ): WriteStep {
   const code = { codeHash, codeSalt, createdAt: toUnixSeconds(new Date()) }
 
@@ -414,7 +414,7 @@ export function createPhoneNumberVerificationCodeInsertStep(
   codeHash: Uint8Array,
   codeSalt: Uint8Array,
   createdAt: Date,
-  ownerCondition: Where<"verification"> = {},
+  ownerCondition: Where<"verification", never> = {},
   when: Check[] = []
 ): WriteStep {
   const code = { codeHash, codeSalt, createdAt: toUnixSeconds(createdAt) }
@@ -445,7 +445,7 @@ export function createPhoneNumberVerificationCodeCheck(
 // The second step of a password reset is verified separately from the first.
 export function createPasswordResetTwoFactorInsertStep(
   passwordResetSessionId: string,
-  condition: Where<"verification">,
+  condition: Where<"verification", never>,
   when: Check[]
 ): WriteStep {
   return {

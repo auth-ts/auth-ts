@@ -84,6 +84,44 @@ const cases: Case[] = [
 
 const bytes = (...values: number[]) => new Uint8Array(values)
 
+test("refuses what an adapter doesn't have to support", async () => {
+  const user = { table: "user", where: { id: "b" }, select: ["name"] } as const
+
+  const steps: Step[] = [
+    // @ts-expect-error an ID never changes
+    { update: "user", where: { id: "a" }, set: { id: "b" } },
+    // @ts-expect-error neither does the key of a limit
+    { update: "rateLimit", where: { key: "a" }, set: { key: "b" } },
+    // @ts-expect-error there is no parent record to count with
+    { count: "user", where: { updatedAt: parent("createdAt") } },
+    // @ts-expect-error or in a record that has to exist
+    {
+      update: "user",
+      from: { table: "user", where: { id: "a", name: parent("name") } },
+      where: {},
+      set: {}
+    },
+    // @ts-expect-error looking for the column takes another request
+    { findOne: "user", where: { passkeyOnly: 1 }, select: ["id"], optional: ["passkeyOnly"] },
+    // The key of an authenticator app isn't the key of its record.
+    { update: "twoFactor", where: { id: "a" }, set: { key: null } }
+  ]
+
+  expect(steps).toHaveLength(6)
+
+  const { database, close } = await createSQLiteDatabase(everything)
+
+  await expect(
+    getAuthDatabase({ database }).findOne("user", {
+      where: { id: "a" },
+      select: ["id"],
+      include: { id: user }
+    })
+  ).rejects.toThrow("'id' is both a selected field and a related record")
+
+  await close()
+})
+
 describe.each(cases)("$name", ({ open }) => {
   async function use(run: (database: DatabaseAdapter) => Promise<void>): Promise<void> {
     const { database, close } = await open()

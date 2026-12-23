@@ -217,6 +217,12 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
       ([key, include], index) => ({ ...include, key, alias: `included${index}` })
     )
 
+    for (const { key } of includes) {
+      if ((input.select as readonly string[]).includes(key)) {
+        throw new Error(`'${key}' is both a selected field and a related record`)
+      }
+    }
+
     const selected = [
       { table, alias: name, fields: input.select as readonly string[] },
       // The key comes first, and shows whether there is a record.
