@@ -269,6 +269,12 @@ test("a related record that may not be asked for may not be there", async () => 
   const [step] = await adapter.transaction([{ findOne: "user", ...options }])
   const ids: string[] = [one!.id, first!.id, step!.id]
   expect(ids).toEqual(["a", "a", "a"])
+
+  const related: Record<string, (typeof include)["user"]> = {}
+  const other = await adapter.findOne("user", { where, select: ["id"], include: related })
+  // @ts-expect-error it can be missing
+  const missing: { id: string } | null = other!.user
+  expect(missing).toBeUndefined()
   await close()
 })
 

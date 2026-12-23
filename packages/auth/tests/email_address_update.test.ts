@@ -248,7 +248,7 @@ describe.each([
   })
 
   test("only one of two changes adds the user's first address", async () => {
-    const app = await createTestApp({ createDatabase })
+    const app = await createTestApp({ createDatabase, logs: { requestEvent: true } })
     const browsers = [app.openBrowser(), app.openBrowser()]
     await signUp(app, browsers[0]!)
     await expectOk(browsers[1]!.run("sign_in", { emailAddress, password }))
@@ -281,6 +281,17 @@ describe.each([
     vi.restoreAllMocks()
     expect(other.hasRun()).toBe(true)
     expect(app.emails.at(-1)!.type).not.toBe("sendEmailAddressUpdatedNotificationEmail")
+
+    expect(
+      app.logs.filter((log) => JSON.stringify(log).includes("email_address_update_completed"))
+    ).toHaveLength(1)
+
+    expect(await app.database.countOperations("email_address_update")).toBe(0)
+
+    for (const browser of browsers) {
+      expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    }
+
     await app.database.close()
   })
 
