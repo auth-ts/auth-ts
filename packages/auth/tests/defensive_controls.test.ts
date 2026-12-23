@@ -237,16 +237,15 @@ describe("Drizzle error parameter redaction", () => {
       .findOne("user", { where: { emailAddress: sentinel }, select: ["id"] })
       .catch((error: unknown) => error)
 
-    // withDriverError unwraps DrizzleQueryError so String(error) (used by logging.ts) omits the
-    // sentinel. PGlite's underlying DatabaseError still retains its own params property on the
-    // object itself; log redaction relies on String(error), not JSON.stringify(error).
+    // withDriverError unwraps DrizzleQueryError so formatted error text (String(error), used by
+    // logging.ts) omits bound parameters. Underlying driver error objects are not guaranteed to be
+    // sanitized when serialized as JSON; log redaction is verified end-to-end below.
     expect(queryError).toBeInstanceOf(Error)
     expect((queryError as Error).name).not.toBe("DrizzleQueryError")
     expect((queryError as Error).message).not.toContain(sentinel)
     expect(String(queryError)).not.toContain(sentinel)
     expect((queryError as Error).stack ?? "").not.toContain(sentinel)
     expect((queryError as { cause?: unknown }).cause).toBeUndefined()
-    expect(JSON.stringify(queryError)).toContain(sentinel)
 
     const txError = await adapter
       .transaction([{ findOne: "user", where: { emailAddress: sentinel }, select: ["id"] }])
@@ -258,7 +257,6 @@ describe("Drizzle error parameter redaction", () => {
     expect(String(txError)).not.toContain(sentinel)
     expect((txError as Error).stack ?? "").not.toContain(sentinel)
     expect((txError as { cause?: unknown }).cause).toBeUndefined()
-    expect(JSON.stringify(txError)).toContain(sentinel)
   })
 
   describe.each<{
