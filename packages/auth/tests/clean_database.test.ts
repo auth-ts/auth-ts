@@ -273,6 +273,21 @@ test("deletes old rate limits from the database", async () => {
   expect(await app.database.count("rate_limit")).toBe(0)
 })
 
+test("only deletes the limit for a new address once all its emails are back", async () => {
+  const app = await createTestApp()
+  const browser = app.openBrowser()
+
+  for (let index = 0; index < 5; index++) {
+    await expectOk(browser.run("start_signup", { emailAddress }))
+  }
+
+  await app.auth.cleanDatabase()
+  expect(await browser.run("start_signup", { emailAddress })).toBe("rate_limited")
+  advanceTime(day + 2 * hour)
+  await app.auth.cleanDatabase()
+  expect(await app.database.count("rate_limit")).toBe(0)
+})
+
 test("clears rate limits in memory", async () => {
   const app = await createTestApp({ rateLimit: "memory" })
   const browser = app.openBrowser()

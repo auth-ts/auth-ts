@@ -131,7 +131,7 @@ describe.each(["database", "memory"] as const)("emails to a new address (%s)", (
   async function countAllowed(browser: Browser, address?: string) {
     let count = 0
 
-    while (await send(browser, address)) {
+    while (count < 6 && (await send(browser, address))) {
       count++
     }
 
