@@ -358,7 +358,7 @@ test.each<{ name: string; file: string; prepare: () => Promise<void>; parameters
 
       await write(
         "production.ts",
-        'export default {\n  out: // from "here"\n    // hidden\n    /* ** */ "./.database/history"\n}'
+        'export default {\n  out: // from "here"\r\n    // hidden\n    /* ** */ "./.database/history"\n}'
       )
     }
   },
