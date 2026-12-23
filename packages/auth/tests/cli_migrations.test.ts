@@ -146,46 +146,114 @@ const databases: {
 
 const authTables = ["session", "user", "verification"]
 
+function getRows(dialect: Dialect): string {
+  const blob = dialect === "sqlite" ? "X'01'" : "'\\x01'"
+
+  return `INSERT INTO "user" (id, email_address, created_at, updated_at) VALUES ('ada', 'ada@example.com', 1, 1), ('bob', 'bob@example.com', 1, 1);
+INSERT INTO passkey (id, user_id, webauthn_credential_id, webauthn_authenticator_id, cose_public_key, name, created_at) VALUES ('key', 'ada', ${blob}, ${blob}, ${blob}, 'Laptop', 1);
+CREATE TABLE notes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES "user"(id) ON DELETE CASCADE, body TEXT NOT NULL);
+CREATE TABLE device_notes (id TEXT PRIMARY KEY, passkey_id TEXT NOT NULL REFERENCES passkey(id) ON DELETE CASCADE, body TEXT NOT NULL);
+INSERT INTO notes VALUES ('note1', 'ada', 'one'), ('note2', 'bob', 'two');
+INSERT INTO device_notes VALUES ('device1', 'key', 'mine')`
+}
+
+// The tables have to be there too, so a dropped one can't pass for an empty one.
+async function readEverything(
+  database: MigratedDatabase,
+  tables: string
+): Promise<Record<string, Record<string, unknown>[]>> {
+  const names = (await database.query(tables)).map(({ name }) => String(name))
+
+  return Object.fromEntries(
+    await Promise.all(
+      names.map(
+        async (name) => [name, await database.query(`SELECT * FROM "${name}" ORDER BY 1`)] as const
+      )
+    )
+  )
+}
+
+const allRows = {
+  user: [{ id: "ada" }, { id: "bob" }],
+  passkey: [{ id: "key", user_id: "ada", name: "Laptop" }],
+  notes: [{ id: "note1" }, { id: "note2" }],
+  device_notes: [{ id: "device1", passkey_id: "key", body: "mine" }]
+}
+
 describe.each(databases)("on $name", ({ dialect, tables, create }) => {
-  test("a missing schema doesn't delete passkeys or what refers to them", async () => {
+  test("an old schema doesn't delete passkeys or what refers to them", async () => {
     const database = await create()
-    const blob = dialect === "sqlite" ? "X'01'" : "'\\x01'"
 
-    // The tables have to be there too, so a dropped one can't pass for an empty one.
-    const readEverything = async () => {
-      const names = (await database.query(tables)).map(({ name }) => String(name))
+    try {
+      await write("auth.ts", withoutPasskeys(dialect))
+      expect((await run()).code).toBe(0)
+      const oldSchema = await read("auth-schema.ts")
+      await database.run(await runDrizzleKit(directory, dialect, "auth"))
 
-      const rows = await Promise.all(
-        names.map((name) => database.query(`SELECT * FROM "${name}" ORDER BY 1`))
+      await write("auth.ts", withPasskeys("{}", dialect))
+      expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+      const schema = await read("auth-schema.ts")
+      await database.run(await runDrizzleKit(directory, dialect, "passkeys"))
+      await database.run(getRows(dialect))
+      const before = await readEverything(database, tables)
+
+      expect(Object.keys(before)).toEqual(
+        [...authTables, "device_notes", "notes", "passkey"].toSorted()
       )
 
-      return Object.fromEntries(names.map((name, index) => [name, rows[index]]))
+      expect(before).toMatchObject(allRows)
+
+      // Both files are from before the passkeys, but the migrations aren't.
+      await write("auth.ts", withoutPasskeys(dialect))
+      await write("auth-schema.ts", oldSchema)
+      const { code, output } = await run()
+      expect(code).toBe(1)
+
+      expect(output).toMatch(
+        /^migrations\/\d+_passkeys\/snapshot\.json has tables or columns that auth-schema\.ts doesn't\. Your config no longer needs passkey,/
+      )
+
+      expect(output).toContain("To keep it, add passkey back, with enabled: false")
+      expect(await read("auth-schema.ts")).toBe(oldSchema)
+
+      // What the error says makes the newer file again, so there is nothing to migrate.
+      await write("auth.ts", withPasskeys("{ enabled: false }", dialect))
+      expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+      expect(await read("auth-schema.ts")).toBe(schema)
+      expect(await runDrizzleKit(directory, dialect, "nothing")).toBe("")
+      expect(await readEverything(database, tables)).toEqual(before)
+
+      // On purpose.
+      await write("auth.ts", withoutPasskeys(dialect))
+      await write("auth-schema.ts", oldSchema)
+      expect(await run("--allow-removal")).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+
+      expect(await runDrizzleKit(directory, dialect, "removal")).toMatch(/DROP TABLE .passkey./)
+
+      // The last migration agrees now.
+      expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+      expect(await runDrizzleKit(directory, dialect, "nothing")).toBe("")
+    } finally {
+      await database.close()
     }
+  })
+
+  test("a missing schema doesn't delete passkeys or what refers to them", async () => {
+    const database = await create()
 
     try {
       await write("auth.ts", withPasskeys("{}", dialect))
       expect((await run()).code).toBe(0)
       await database.run(await runDrizzleKit(directory, dialect, "auth"))
 
-      await database.run(`INSERT INTO "user" (id, email_address, created_at, updated_at) VALUES ('ada', 'ada@example.com', 1, 1), ('bob', 'bob@example.com', 1, 1);
-INSERT INTO passkey (id, user_id, webauthn_credential_id, webauthn_authenticator_id, cose_public_key, name, created_at) VALUES ('key', 'ada', ${blob}, ${blob}, ${blob}, 'Laptop', 1);
-CREATE TABLE notes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES "user"(id) ON DELETE CASCADE, body TEXT NOT NULL);
-CREATE TABLE device_notes (id TEXT PRIMARY KEY, passkey_id TEXT NOT NULL REFERENCES passkey(id) ON DELETE CASCADE, body TEXT NOT NULL);
-INSERT INTO notes VALUES ('note1', 'ada', 'one'), ('note2', 'bob', 'two');
-INSERT INTO device_notes VALUES ('device1', 'key', 'mine')`)
-
-      const before = await readEverything()
+      await database.run(getRows(dialect))
+      const before = await readEverything(database, tables)
 
       expect(Object.keys(before)).toEqual(
         [...authTables, "device_notes", "notes", "passkey"].toSorted()
       )
 
-      expect(before).toMatchObject({
-        user: [{ id: "ada" }, { id: "bob" }],
-        passkey: [{ id: "key", user_id: "ada", name: "Laptop" }],
-        notes: [{ id: "note1" }, { id: "note2" }],
-        device_notes: [{ id: "device1", passkey_id: "key", body: "mine" }]
-      })
+      expect(before).toMatchObject(allRows)
 
       await rename(join(directory, "auth-schema.ts"), join(directory, "auth-schema.backup"))
       await write("auth.ts", withoutPasskeys(dialect))
@@ -204,7 +272,7 @@ INSERT INTO device_notes VALUES ('device1', 'key', 'mine')`)
       await expectCompared(run())
       expect(await read("auth-schema.ts")).toBe(await read("auth-schema.backup"))
       expect(await runDrizzleKit(directory, dialect, "nothing")).toBe("")
-      expect(await readEverything()).toEqual(before)
+      expect(await readEverything(database, tables)).toEqual(before)
 
       // On purpose.
       await rm(join(directory, "auth-schema.ts"))
@@ -215,14 +283,14 @@ INSERT INTO device_notes VALUES ('device1', 'key', 'mine')`)
 
       if (dialect === "postgresql") {
         await expect(database.run(removal)).rejects.toThrow("other objects depend on it")
-        expect(await readEverything()).toEqual(before)
+        expect(await readEverything(database, tables)).toEqual(before)
         await database.run("ALTER TABLE device_notes DROP CONSTRAINT device_notes_passkey_id_fkey")
         await database.run(removal)
       } else {
         await database.run(removal)
       }
 
-      const after = await readEverything()
+      const after = await readEverything(database, tables)
       expect(Object.keys(after)).toEqual([...authTables, "device_notes", "notes"].toSorted())
       expect(after.notes).toEqual(before.notes)
       // SQLite deletes the rows of a table before it drops it.
@@ -649,6 +717,72 @@ test("finds the migrations of an app next to another one", async () => {
     expect(result.output).toContain(".db/history/")
     expect(result.output).toContain("Your config no longer needs passkey,")
   }
+})
+
+test("an old schema isn't enough when a Drizzle config has the migrations", async () => {
+  await write("auth.ts", withoutPasskeys())
+  await run()
+  await write("db.config.ts", 'export default { out: "./.database/history" }')
+  await copyHistory(".database/history")
+  const schema = await read("auth-schema.ts")
+  const { code, output } = await run()
+  expect(code).toBe(1)
+  expect(output).toMatch(/^\.database\/history\/\w+\/snapshot\.json has tables or columns/)
+  expect(await read("auth-schema.ts")).toBe(schema)
+})
+
+test("an old schema doesn't hide that the names change", async () => {
+  const plural = (config: string) => config.replace("dialect:", "plural: true, dialect:")
+  await copyHistory("migrations")
+  await write("auth.ts", plural(withPasskeys()))
+  expect((await run("--allow-removal")).code).toBe(0)
+  const { code, output } = await run()
+  expect(code).toBe(1)
+  expect(output).toMatch(/^migrations\/\w+\/snapshot\.json has tables or columns/)
+  expect(output).toContain("change plural and camelCase in database back")
+})
+
+// All of these had passkeys once.
+test.each([
+  { name: "the ones in a Drizzle config", migrations: "database/history", configured: true },
+  { name: "the ones in the default folder", migrations: "drizzle", configured: false }
+])("only compares an existing schema with $name", async ({ migrations, configured }) => {
+  await write("package.json", "{}")
+  await write("auth.ts", withoutPasskeys())
+  expect((await run()).code).toBe(0)
+  await runDrizzleKit(directory, "sqlite", "auth")
+  await mkdir(dirname(join(directory, migrations)), { recursive: true })
+  await rename(join(directory, "migrations"), join(directory, migrations))
+
+  if (configured) {
+    await write("drizzle.config.ts", `export default { out: "./${migrations}" }`)
+    await copyHistory("drizzle")
+  }
+
+  await copyHistory("backup/migrations")
+  await write("backup/broken/snapshot.json", '<<<<<<< HEAD "identity_verified"')
+  await write("apps/demo/package.json", "{}")
+  await write("apps/demo/drizzle.config.ts", 'export default { out: "./drizzle" }')
+  await copyHistory("apps/demo/drizzle")
+  await write("backup/auth.ts", withPasskeys())
+  await runCLI(join(directory, "backup"), "generate", "--allow-removal")
+  expect(await read("backup/auth-schema.ts")).toContain('"passkey"')
+
+  expect(await run("--config", "auth.ts")).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+
+  await write("auth.ts", withoutPasskeys().replace("rateLimit:", "username: {},\n  rateLimit:"))
+  expect(await run("--config", "auth.ts")).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+  expect(await read("auth-schema.ts")).toContain('"username"')
+})
+
+test("other packages don't stop an app that has no migrations", async () => {
+  await write("package.json", "{}")
+  await write("auth.ts", withoutPasskeys())
+  expect((await run()).code).toBe(0)
+  await write("apps/demo/package.json", "{}")
+  await write("apps/demo/drizzle.config.ts", 'export default { out: "./drizzle" }')
+  await copyHistory("apps/demo/drizzle")
+  expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
 })
 
 test("says which file it compared with", async () => {

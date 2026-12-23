@@ -65,7 +65,7 @@ function ignoreErrors<T>(read: () => T): T | undefined {
 // Links can lead to nothing, to themselves or to a folder.
 const isFile = (path: string): boolean => ignoreErrors(() => statSync(path).isFile()) ?? false
 
-function findFiles(directory: string): string[] {
+function findFiles(directory: string, otherPackages = true): string[] {
   const entries = ignoreErrors(() => readdirSync(directory, { withFileTypes: true })) ?? []
 
   return entries.flatMap((entry) => {
@@ -73,9 +73,11 @@ function findFiles(directory: string): string[] {
 
     if (entry.isDirectory()) {
       const skip =
-        entry.name.startsWith(".") || ["node_modules", "dist", "build"].includes(entry.name)
+        entry.name.startsWith(".") ||
+        ["node_modules", "dist", "build"].includes(entry.name) ||
+        (!otherPackages && existsSync(join(path, "package.json")))
 
-      return skip ? [] : findFiles(path)
+      return skip ? [] : findFiles(path, otherPackages)
     }
 
     return isFile(path) ? [path] : []
@@ -448,8 +450,8 @@ function getColumnsSchema(columns: string[]): string | undefined {
   )
 }
 
-// Without its last output, this looks like a first install, and drizzle-kit would drop everything the
-// config no longer has. These still know about it.
+// The last output can be missing or older than the migrations, and drizzle-kit would then drop
+// everything the config doesn't have. These still know about it.
 function findEarlierSchemas(
   configFile: string,
   output: string
@@ -458,10 +460,10 @@ function findEarlierSchemas(
     ...new Set([process.cwd(), findPackageDirectory(configFile), findPackageDirectory(output)])
   ]
 
-  const files = [...new Set(directories.flatMap(findFiles))]
+  const isMissing = !existsSync(output)
+  const files = [...new Set(directories.flatMap((path) => findFiles(path, isMissing)))]
   const generated: { file: string; schema: string }[] = []
-  // Where drizzle-kit writes without an out in its config.
-  const migrations = directories.map((directory) => join(directory, "drizzle"))
+  const configured: string[] = []
 
   for (const file of files) {
     if (!/\.[cm]?[jt]sx?$|(drizzle|config).*\.json$/i.test(basename(file))) {
@@ -478,24 +480,42 @@ function findEarlierSchemas(
     for (const [, out] of text.matchAll(
       /\bout["']?\s*:\s*(?:(?:\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/.*[\r\n])\s*)*["'`]([^"'`]+)["'`]/g
     )) {
-      migrations.push(
+      configured.push(
         ...[...directories, dirname(file)].map((directory) => resolve(directory, out!))
       )
     }
   }
 
-  const snapshotFiles = Map.groupBy(
-    new Set([...files.filter(isSnapshotFile), ...migrations.flatMap(findSnapshotFiles)]),
-    (file) => dirname(dirname(file))
-  )
+  const sources = [
+    configured.flatMap(findSnapshotFiles),
+    // Where drizzle-kit writes without an out in its config.
+    directories.flatMap((directory) => findSnapshotFiles(join(directory, "drizzle"))),
+    files.filter(isSnapshotFile)
+  ]
 
-  const migrated = [...snapshotFiles.values()].flatMap((files) => {
-    const migrations = readMigrations(files)
-    const schema = migrations && getColumnsSchema(migrations.columns)
-    return schema === undefined ? [] : [{ file: migrations!.file, schema }]
-  })
+  const readSchemas = (snapshotFiles: string[]) =>
+    [...Map.groupBy(new Set(snapshotFiles), (file) => dirname(dirname(file))).values()].flatMap(
+      (files) => {
+        const migrations = readMigrations(files)
+        const schema = migrations && getColumnsSchema(migrations.columns)
+        return schema === undefined ? [] : [{ file: migrations!.file, schema }]
+      }
+    )
 
-  return [...migrated, ...generated]
+  if (isMissing) {
+    return [...readSchemas(sources.flat()), ...generated]
+  }
+
+  // The others can be old copies, and shouldn't stop every update.
+  for (const source of sources) {
+    const schemas = readSchemas(source)
+
+    if (schemas.length > 0) {
+      return schemas
+    }
+  }
+
+  return []
 }
 
 // Why the next migration would delete something users can't get back, if it would.
@@ -607,7 +627,9 @@ async function generate(options: {
   const name = relative(process.cwd(), resolve(output))
   const schema = sql ? generateSQL(schemaOptions) : generateDrizzleSchema(schemaOptions)
 
-  if (existsSync(output)) {
+  const exists = existsSync(output)
+
+  if (exists) {
     if (sql) {
       throw new CLIError(`${name} already exists. Delete it or choose another file with --output.`)
     }
@@ -625,25 +647,31 @@ async function generate(options: {
     if (error !== undefined && !allowRemoval) {
       throw new CLIError(error)
     }
-  } else if (!sql && !allowRemoval) {
+  }
+
+  if (!sql && !allowRemoval) {
     const earlierSchemas = findEarlierSchemas(configFile, output)
 
     for (const earlier of earlierSchemas) {
       const error = getRemovalError(earlier.schema, schema, schemaOptions)
 
       if (error !== undefined) {
+        const file = relative(process.cwd(), earlier.file)
+
         throw new CLIError(
-          `${name} doesn't exist, but ${relative(process.cwd(), earlier.file)} has the tables from before. ${error} ${otherApp}`
+          `${exists ? `${file} has tables or columns that ${name} doesn't.` : `${name} doesn't exist, but ${file} has the tables from before.`} ${error} ${otherApp}`
         )
       }
     }
 
     const files = earlierSchemas.map(({ file }) => relative(process.cwd(), file)).join(", ")
 
-    message =
-      files === ""
-        ? "\nFound no earlier version of these tables. If your database already has them, read the next migration before you apply it."
-        : `\nIt didn't exist, so your config was compared with ${files}. If your database has other tables, read the next migration before you apply it.`
+    if (!exists) {
+      message =
+        files === ""
+          ? "\nFound no earlier version of these tables. If your database already has them, read the next migration before you apply it."
+          : `\nIt didn't exist, so your config was compared with ${files}. If your database has other tables, read the next migration before you apply it.`
+    }
   }
 
   mkdirSync(dirname(output), { recursive: true })
