@@ -44,8 +44,8 @@ const requirements: Partial<Record<Option, Option[]>> = {
 
 // What each option saves. Turning it off may only remove this, unless another option needs it too.
 const savedData: Record<Option, string[]> = {
-  emailAddress: ["user.email_address"],
-  phoneNumber: ["user.phone_number"],
+  emailAddress: ["user.email_address", "verification.code_hash", "verification.code_salt"],
+  phoneNumber: ["user.phone_number", "verification.code_hash", "verification.code_salt"],
   username: ["user.username", "user.display_username"],
   password: ["user.password_hash", "user.password_salt"],
   passkey: [
@@ -71,22 +71,23 @@ const savedData: Record<Option, string[]> = {
   rateLimitsInDatabase: ["rate_limit"]
 }
 
-function getRemovedData({ on, off }: Change, names: AuthDatabaseNames): string[] {
+// The tables and columns that a change adds, and removes when it's turned off again.
+export function getChangedData({ on, off }: Change, names: AuthDatabaseNames): string[] {
   const getSavedData = (options: Options) =>
     (Object.keys(everything) as Option[]).flatMap((option) =>
       options[option] === true ? savedData[option] : []
     )
 
   const kept = getSavedData(off)
-  const removed = new Set(getSavedData(on).filter((name) => !kept.includes(name)))
+  const changed = new Set(getSavedData(on).filter((name) => !kept.includes(name)))
 
-  return [...removed].flatMap((name) => {
+  return [...changed].flatMap((name) => {
     const [table, column] = name.split(".") as [string, string?]
     const newTable = renameTable(table, names)
 
     return column === undefined
       ? [newTable]
-      : removed.has(table)
+      : changed.has(table)
         ? []
         : [`${newTable}.${renameColumn(column, names)}`]
   })
@@ -140,6 +141,17 @@ export const changes: Change[] = (Object.keys(everything) as Option[]).flatMap((
 ])
 
 changes.push(
+  // Without a code to send, nothing else needs the columns for one.
+  {
+    name: "emailAddress next to only oauth",
+    off: { oauth: true },
+    on: { oauth: true, emailAddress: true }
+  },
+  {
+    name: "phoneNumber next to only oauth",
+    off: { oauth: true },
+    on: { oauth: true, phoneNumber: true }
+  },
   {
     name: "twoFactor and passkeyOnly together",
     off: { ...everything, twoFactor: false, twoFactorTOTP: false, passkeyOnly: false },
@@ -257,9 +269,14 @@ export async function fillTables(
 
   for (const table of tables.toSorted((a, b) => order(a) - order(b))) {
     const names = columns.filter((column) => column.table === table)
+    const flags = names.filter((column) => column.default === "false")
 
     for (const row of numbers) {
-      const values = names.map(({ column, type }) => {
+      const values = names.map((name, index) => {
+        const { column, type } = name
+        // Each column has its own, so mixing them up is noticed.
+        const number = index * 16 + row
+        const bytes = number.toString(16).padStart(4, "0")
         const [, reference] = /^(user|session)_?id$/i.exec(String(column)) ?? []
 
         return column === "id"
@@ -267,14 +284,15 @@ export async function fillTables(
           : reference !== undefined
             ? `'${reference}${row}'`
             : type === "BLOB"
-              ? `X'0${row}'`
+              ? `X'${bytes}'`
               : type === "BYTEA"
-                ? `'\\x0${row}'`
+                ? `'\\x${bytes}'`
                 : type === "TEXT"
                   ? `'${String(column)}${row}'`
-                  : type === "BOOLEAN"
-                    ? String(row % 2 === 1)
-                    : String(row)
+                  : flags.includes(name)
+                    ? // Two flags have every combination in four rows.
+                      String(((row >> flags.indexOf(name)) & 1) === 1)
+                    : String(number)
       })
 
       await database.run(
@@ -360,7 +378,7 @@ export function testOptionMigrations(
     return {
       index,
       name: change.name,
-      removed: getRemovedData(change, names),
+      removed: getChangedData(change, names),
       withoutOption,
       withOption,
       // SQLite and D1 use the same ones.
@@ -383,7 +401,7 @@ export function testOptionMigrations(
 
         // To make a table again, SQLite drops the old one and everything that refers to it.
         expect(`${turnOn}\n${turnOff}`).not.toMatch(
-          /__new_|\bRENAME\b|^\s*(DELETE|TRUNCATE|UPDATE|INSERT)\b/im
+          /__new_|\bRENAME\b|(^|;)\s*(DELETE|TRUNCATE|UPDATE|INSERT)\b/im
         )
 
         const database =

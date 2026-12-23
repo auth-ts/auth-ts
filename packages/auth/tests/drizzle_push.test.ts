@@ -21,6 +21,7 @@ import {
   createSQLite,
   expectSameRows,
   fillTables,
+  getChangedData,
   type MigratedDatabase,
   readRows
 } from "./helpers/option_migrations"
@@ -46,6 +47,7 @@ const flags = ["twoFactor", "passkeyOnly"] as const
 
 const cases = changes.map(({ name, off, on }) => ({
   name,
+  added: getChangedData({ name, off, on }, {}).toSorted(),
   addsFlag: flags.some((flag) => on[flag] === true && off[flag] !== true),
   withoutOption: createOptions(off, "sqlite", {}),
   withOption: createOptions(on, "sqlite", {})
@@ -59,11 +61,20 @@ async function seed(database: MigratedDatabase, { withoutOption }: Case) {
   return await readRows(database, "sqlite")
 }
 
-async function planPush(database: MigratedDatabase, { withOption }: Case) {
+async function planPush(database: MigratedDatabase, change: Case) {
   const plan = await pushSQLiteSchema(
-    await importSchema("0.45", generateDrizzleSchema(withOption)),
+    await importSchema("0.45", generateDrizzleSchema(change.withOption)),
     drizzle(async (statement) => ({ rows: await database.query(statement) })) as never
   )
+
+  const additions = plan.statementsToExecute.flatMap((statement) => {
+    const [, table, column] =
+      /^\s*(?:CREATE TABLE|ALTER TABLE) `(\w+)`(?: ADD `(\w+)`)?/.exec(statement) ?? []
+
+    return table === undefined ? [] : [column === undefined ? table : `${table}.${column}`]
+  })
+
+  expect(additions.toSorted()).toEqual(change.added)
 
   return {
     ...plan,
@@ -90,12 +101,7 @@ describe.each(["SQLite", "Cloudflare D1"])("push with drizzle-kit 0.31 on %s", (
       const database = await open()
       const before = await seed(database, change)
 
-      const { deletions, hasDataLoss, warnings, statementsToExecute } = await planPush(
-        database,
-        change
-      )
-
-      expect(statementsToExecute.join("\n")).toMatch(/ADD `(two_factor_enabled|passkey_only)`/)
+      const { deletions, hasDataLoss, warnings } = await planPush(database, change)
 
       // A later version may have none. Then the warning in the docs can go too.
       if (deletions.length > 0) {
@@ -152,7 +158,11 @@ test.concurrent.each(cases)(
 
       const { status, statements, hints } = JSON.parse(output) as {
         status: string
-        statements?: { type: string }[]
+        statements?: {
+          type: string
+          table?: { name: string }
+          column?: { table: string; name: string }
+        }[]
         hints?: unknown[]
       }
 
@@ -165,9 +175,15 @@ test.concurrent.each(cases)(
         expect.arrayContaining([...new Set(types)])
       )
 
-      if (change.addsFlag) {
-        expect(types).toContain("add_column")
-      }
+      const additions = (statements ?? []).flatMap(({ type, table, column }) =>
+        type === "create_table"
+          ? [table!.name]
+          : type === "add_column"
+            ? [`${column!.table}.${column!.name}`]
+            : []
+      )
+
+      expect(additions.toSorted()).toEqual(change.added)
     })
   }
 )
