@@ -143,11 +143,12 @@ export type Values<K extends TableName> = {
 
 /** `max` keeps the higher number. `increment` can be negative. IDs and keys never change. */
 export type Assignments<K extends TableName> = {
-  [F in Exclude<FieldName<K>, K extends "rateLimit" ? "key" : "id">]?:
-    | DatabaseRecords[K][F]
-    | (DatabaseRecords[K][F] extends number
-        ? { max: number; increment?: never } | { increment: number; max?: never }
-        : never)
+  [F in FieldName<K>]?: F extends (K extends "rateLimit" ? "key" : "id")
+    ? never
+    : | DatabaseRecords[K][F]
+      | (DatabaseRecords[K][F] extends number
+          ? { max: number; increment?: never } | { increment: number; max?: never }
+          : never)
 }
 
 export type Include = Record<
