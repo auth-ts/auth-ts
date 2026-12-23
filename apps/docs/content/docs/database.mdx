@@ -151,7 +151,7 @@ The migration can also reach your own tables. If one refers to a table it drops,
 
 Keep `auth-schema.ts` in Git. `generate` compares your config with it to see what you would lose. If you moved or deleted it, `generate` compares with these instead, and refuses in the same way:
 
-- **Your Drizzle migrations.** It reads the `snapshot.json` files in the folder you run it in and in the packages of your config and `--output`. It also follows `out` in files with `drizzle` in their name, if that's a plain string.
+- **Your Drizzle migrations.** It reads the `snapshot.json` files in the folder you run it in and in the packages of your config and `--output`. It also follows `out` in a Drizzle config there, if that's a plain string.
 - **A schema it wrote somewhere else** in those folders.
 
 To keep the data, restore the file or add the option back. Migrations of other tables don't matter. In a monorepo, run it in the folder of your app, so another app's migrations don't stop you.
