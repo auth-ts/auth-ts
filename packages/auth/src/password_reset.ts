@@ -224,7 +224,7 @@ export async function getPasswordReset(
     phoneCodeSalt: sentByEmail ? null : record.codeSalt,
     startedWithUsername,
     identityVerified: Boolean(record.identityVerified),
-    twoFactorVerified: record.twoFactor !== null,
+    twoFactorVerified: server.twoFactor && record.twoFactor !== null,
     createdAt: fromUnixSeconds(record.createdAt)
   }
 

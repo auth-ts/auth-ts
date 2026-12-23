@@ -267,8 +267,12 @@ function matchesCondition(value: unknown, condition: unknown, parent: Document):
 
   const getValue = (item: unknown) => (isParentField(item) ? parent[item.parent] : item) ?? null
 
-  if (!isObject(condition) || isParentField(condition)) {
-    return isEqual(value, getValue(condition))
+  if (!isObject(condition)) {
+    return isEqual(value, condition)
+  }
+
+  if ("parent" in condition && !isEqual(value, getValue(condition))) {
+    return false
   }
 
   if ("not" in condition) {

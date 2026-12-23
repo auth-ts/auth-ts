@@ -103,11 +103,15 @@ function compileStep(step: Step, index: number, addParam: (value: unknown) => st
         return `${name} = NONE`
       }
 
-      if (!isObject(condition) || isParentField(condition)) {
-        return withValue(`${name} = ${toValue(condition, parent)}`)
+      if (!isObject(condition)) {
+        return withValue(`${name} = ${addParam(encode(condition))}`)
       }
 
       const operators = Object.entries(condition).map(([operator, value]) => {
+        if (operator === "parent") {
+          return `${name} = ${toValue({ parent: value }, parent)}`
+        }
+
         if (operator === "not") {
           const other = toValue(value, parent)
           return value === null ? "true" : `${other} != NONE AND ${name} != ${other}`
@@ -220,7 +224,7 @@ function compileStep(step: Step, index: number, addParam: (value: unknown) => st
 
     const branches = (onConflict ?? []).map(
       ({ where = {}, set }) =>
-        `IF array::len((SELECT uid FROM ${existing} WHERE ${compileWhere(where, "$this")})) > 0 { UPDATE ${existing}.rid SET ${compileSet(set as Row)}, ${touch} RETURN NONE; 1 }`
+        `IF array::len((SELECT uid FROM ${existing} WHERE ${compileWhere(where, "$this")})) > 0 { UPDATE ${existing}.rid SET ${[compileSet(set as Row), touch].filter(Boolean).join(", ")} RETURN NONE; 1 }`
     )
 
     const conflict =
@@ -269,14 +273,10 @@ LET $result${index} = IF ${source} = NONE { 0 } ELSE { array::len((UPDATE ${tabl
     lines.push(`DELETE ${table} WHERE ${key} IN $ended${index}_${level};`)
   }
 
-  const counts = Array.from(
-    { length: depth + 1 },
-    (_, level) => `array::len($ended${index}_${level})`
-  )
+  const ended = Array.from({ length: depth + 1 }, (_, level) => `$ended${index}_${level}`)
+  const count = `array::len(array::distinct(array::concat([], ${ended.join(", ")})))`
 
-  return [...lines, `LET $result${index} = ${cleanup === true ? "0" : counts.join(" + ")};`].join(
-    "\n"
-  )
+  return [...lines, `LET $result${index} = ${cleanup === true ? "0" : count};`].join("\n")
 }
 
 function readResult(step: Step, result: any): unknown {
