@@ -456,6 +456,12 @@ function isParentField(value: unknown): value is ParentField {
 }
 
 function readValue<K extends TableName>(table: K, field: FieldName<K> | string, value: unknown) {
+  const { type } = getColumn(table, field)
+
+  if (type === "BOOLEAN") {
+    return readBoolean(field, value)
+  }
+
   if (value instanceof ArrayBuffer) {
     return new Uint8Array(value)
   }
@@ -463,12 +469,6 @@ function readValue<K extends TableName>(table: K, field: FieldName<K> | string, 
   // Cloudflare D1 returns bytes as an array of numbers.
   if (Array.isArray(value)) {
     return Uint8Array.from(value as number[])
-  }
-
-  const { type } = getColumn(table, field)
-
-  if (type === "BOOLEAN") {
-    return readBoolean(field, value)
   }
 
   // Postgres drivers return bigint columns as strings.
