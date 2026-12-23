@@ -58,7 +58,7 @@ export class AuthDatabase implements DatabaseAdapter {
   public async findOne<
     K extends TableName,
     const S extends readonly FieldName<K>[],
-    const I extends Include = Record<never, never>
+    const I extends Include | undefined = Record<never, never>
   >(table: K, input: FindOneInput<K, S, I>): Promise<FoundRecord<K, S, I> | null> {
     for (const field of input.optional ?? []) {
       if (!(await this.hasColumn(table, field))) {
@@ -72,7 +72,7 @@ export class AuthDatabase implements DatabaseAdapter {
   public async findMany<
     K extends TableName,
     const S extends readonly FieldName<K>[],
-    const I extends Include = Record<never, never>
+    const I extends Include | undefined = Record<never, never>
   >(table: K, input: FindManyInput<K, S, I>): Promise<FoundRecord<K, S, I>[]> {
     return (await this.run({ findMany: table, ...input } as Step)) as FoundRecord<K, S, I>[]
   }

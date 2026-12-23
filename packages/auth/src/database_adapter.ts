@@ -156,36 +156,40 @@ export type Include = Record<
   { [K in TableName]: { table: K; where: Where<K>; select: readonly FieldName<K>[] } }[TableName]
 >
 
-export interface FindInput<
+export type FindInput<
   K extends TableName,
   S extends readonly FieldName<K>[],
-  I extends Include
-> {
+  I extends Include | undefined
+> = {
   where: Where<K>
   /** The found record is the parent, here and in `include`. */
   when?: readonly Check[]
   select: S
-  /**
-   * One related record each, or null. In `findMany`, no more than one can match. The result has them
-   * next to the fields, so none has the name of a selected one.
-   */
-  include?: I
-}
+} & (
+  | { include?: never }
+  | {
+      /**
+       * One related record each, or null. In `findMany`, no more than one can match. The result has
+       * them next to the fields, so none has the name of a selected one.
+       */
+      include: I
+    }
+)
 
-export interface FindOneInput<
+export type FindOneInput<
   K extends TableName,
   S extends readonly FieldName<K>[],
-  I extends Include
-> extends FindInput<K, S, I> {
+  I extends Include | undefined
+> = FindInput<K, S, I> & {
   /** Fields in `where` that the database may not have. Then nothing matches. */
   optional?: readonly FieldName<K>[]
 }
 
-export interface FindManyInput<
+export type FindManyInput<
   K extends TableName,
   S extends readonly FieldName<K>[],
-  I extends Include
-> extends FindInput<K, S, I> {
+  I extends Include | undefined
+> = FindInput<K, S, I> & {
   orderBy?: readonly (readonly [field: FieldName<K>, direction: "asc" | "desc"])[]
 }
 
@@ -255,25 +259,23 @@ export type WriteStep = {
 
 export type Step = ReadStep | WriteStep
 
-type FixedItem<S> = S extends readonly [infer F, ...infer R]
-  ? F | FixedItem<R>
-  : S extends readonly [...infer R, infer F]
-    ? F | FixedItem<R>
-    : never
+/** Whether the list always has the item. With several possible lists, it can be both. */
+type Has<S, F> = S extends readonly [infer H, ...infer R]
+  ? [H] extends [F]
+    ? true
+    : Has<R, F>
+  : S extends readonly [...infer R, infer H]
+    ? [H] extends [F]
+      ? true
+      : Has<R, F>
+    : false
 
-/** Fields that only some of the possible lists have. */
-type OptionalItem<S extends readonly string[], F = S[number]> = S extends unknown
-  ? Exclude<F, FixedItem<S>>
-  : never
-
+/** A field that may not be in the list is optional. */
 export type SelectedFields<K extends TableName, S extends readonly string[]> = {
-  [F in Exclude<S[number], OptionalItem<S>> & FieldName<K>]: DatabaseRecords[K][F]
-} & { [F in OptionalItem<S> & FieldName<K>]?: DatabaseRecords[K][F] }
+  [F in S[number] & FieldName<K> as false extends Has<S, F> ? never : F]: DatabaseRecords[K][F]
+} & { [F in S[number] & FieldName<K>]?: DatabaseRecords[K][F] }
 
-export type FoundRecord<K extends TableName, S extends readonly string[], I> = SelectedFields<
-  K,
-  S
-> & {
+type RelatedRecords<I> = {
   [N in keyof I]: NonNullable<I[N]> extends {
     table: infer T extends TableName
     select: infer F extends readonly string[]
@@ -281,6 +283,12 @@ export type FoundRecord<K extends TableName, S extends readonly string[], I> = S
     ? SelectedFields<T, F> | null
     : never
 }
+
+export type FoundRecord<K extends TableName, S extends readonly string[], I> = SelectedFields<
+  K,
+  S
+> &
+  (undefined extends I ? Partial<RelatedRecords<NonNullable<I>>> : RelatedRecords<I>)
 
 type IncludeOf<S> = S extends { include: infer I } ? I : unknown
 
@@ -310,7 +318,7 @@ export interface DatabaseAdapter {
   findOne<
     K extends TableName,
     const S extends readonly FieldName<K>[],
-    const I extends Include = Record<never, never>
+    const I extends Include | undefined = Record<never, never>
   >(
     table: K,
     input: FindOneInput<K, S, I>
@@ -318,7 +326,7 @@ export interface DatabaseAdapter {
   findMany<
     K extends TableName,
     const S extends readonly FieldName<K>[],
-    const I extends Include = Record<never, never>
+    const I extends Include | undefined = Record<never, never>
   >(
     table: K,
     input: FindManyInput<K, S, I>

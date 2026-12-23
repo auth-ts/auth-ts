@@ -194,7 +194,13 @@ test("a field that may not be selected may not be there", async () => {
       }
     ])
 
+    const [first] = await database.findMany("user", {
+      where,
+      select: [withId ? "id" : "createdAt", "updatedAt"]
+    })
+
     const createdAt: number = some.createdAt + either.createdAt
+    const updatedAt: number = first!.updatedAt
 
     const ids: string[] = [
       // @ts-expect-error it can be missing
@@ -204,20 +210,38 @@ test("a field that may not be selected may not be there", async () => {
       // @ts-expect-error it can be missing
       either.id,
       // @ts-expect-error it can be missing
-      related!.user!.id
+      related!.user!.id,
+      // @ts-expect-error it can be missing
+      first!.id
     ]
 
-    return { createdAt, ids }
+    return { createdAt, updatedAt, ids }
   }
 
   const missing = undefined
 
   expect(await find(["createdAt"], false)).toEqual({
     createdAt: 2,
-    ids: [missing, missing, missing, missing]
+    updatedAt: 1,
+    ids: [missing, missing, missing, missing, missing]
   })
 
-  expect(await find(["id"], true)).toEqual({ createdAt: 2, ids: ["a", "a", "a", "a"] })
+  expect(await find(["id"], true)).toEqual({
+    createdAt: 2,
+    updatedAt: 1,
+    ids: ["a", "a", "a", "a", "a"]
+  })
+
+  const include = { user: { table: "user", where, select: ["id"] } } as const
+
+  for (const withUser of [false, true]) {
+    const options = { where, select: ["id"], ...(withUser ? { include } : {}) } as const
+    const user = (await database.findOne("user", options))!
+    const [first] = await database.findMany("user", options)
+    // @ts-expect-error it can be missing
+    const related: ({ id: string } | null)[] = [user.user, first!.user]
+    expect(related).toEqual(withUser ? [{ id: "a" }, { id: "a" }] : [missing, missing])
+  }
 })
 
 test("only returns rows that are counted", () => {
