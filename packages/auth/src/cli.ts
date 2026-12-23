@@ -476,7 +476,7 @@ function findEarlierSchemas(
 
     // Migrations can be outside the package, or in a folder that is skipped otherwise.
     for (const [, out] of text.matchAll(
-      /\bout["']?\s*:\s*(?:(?:\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/.*\n)\s*)*["'`]([^"'`]+)["'`]/g
+      /\bout["']?\s*:\s*(?:(?:\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/.*[\r\n])\s*)*["'`]([^"'`]+)["'`]/g
     )) {
       migrations.push(
         ...[...directories, dirname(file)].map((directory) => resolve(directory, out!))
