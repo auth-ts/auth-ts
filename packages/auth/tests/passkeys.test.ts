@@ -1,5 +1,6 @@
 import { expect, test } from "vitest"
 import {
+  createPasskeyRegistrationCredential,
   createTestApp,
   expectOk,
   password,
@@ -41,7 +42,7 @@ test("takes the steps of a registration in order", async () => {
   const browser = app.openBrowser()
   await signUp(app, browser)
   await expectOk(browser.run("start_passkey_registration"))
-  const credential = createPasskey().createCredential()
+  const credential = await createPasskeyRegistrationCredential(app, browser)
   const setCredential = "set_passkey_registration_passkey_webauthn_credential"
   const setName = "set_passkey_registration_passkey_name"
 
@@ -62,32 +63,49 @@ test("refuses passkey data that isn't valid", async () => {
   await signUp(app, browser, { passkey: usedPasskey })
   await expectOk(browser.run("start_passkey_registration"))
   await verifyIdentityWithEmailCode(app, browser)
-  const passkey = createPasskey()
 
-  const setCredential = (credential: { webauthnAuthenticatorData: string }) =>
-    browser.run("set_passkey_registration_passkey_webauthn_credential", credential)
+  const { passkeyRegistrationSession } =
+    await app.auth.validateRequestPasskeyRegistrationSessionToken(browser.openPage())
+
+  const challenge = passkeyRegistrationSession.passkeyRegistrationChallenge!
+  const passkey = createPasskey()
+  const validCredential = passkey.createCredential(challenge)
+
+  const setCredential = (credential: {
+    webauthnAuthenticatorData: string
+    webauthnClientDataJSON: string
+  }) => browser.run("set_passkey_registration_passkey_webauthn_credential", credential)
 
   const invalid = "invalid_webauthn_authenticator_data"
-  expect(await setCredential({ webauthnAuthenticatorData: "" })).toBe(invalid)
 
-  expect(await setCredential(passkey.createCredential({ relyingPartyId: "evil.com" }))).toBe(
-    invalid
-  )
+  expect(
+    await setCredential({
+      webauthnAuthenticatorData: "",
+      webauthnClientDataJSON: validCredential.webauthnClientDataJSON
+    })
+  ).toBe(invalid)
+
+  expect(
+    await setCredential(passkey.createCredential(challenge, { relyingPartyId: "evil.com" }))
+  ).toBe(invalid)
 
   // The user not present, not verified, backed up without being eligible for it, and no credential.
   for (const flags of [0x44, 0x41, 0x55, 0x05]) {
-    expect(await setCredential(passkey.createCredential({ flags }))).toBe(invalid)
+    expect(await setCredential(passkey.createCredential(challenge, { flags }))).toBe(invalid)
   }
 
-  const unsupportedKey = Buffer.from(passkey.createCredential().webauthnAuthenticatorData, "base64")
+  const unsupportedKey = Buffer.from(validCredential.webauthnAuthenticatorData, "base64")
 
   unsupportedKey[75] = 0x25
 
   expect(
-    await setCredential({ webauthnAuthenticatorData: unsupportedKey.toString("base64") })
+    await setCredential({
+      webauthnAuthenticatorData: unsupportedKey.toString("base64"),
+      webauthnClientDataJSON: validCredential.webauthnClientDataJSON
+    })
   ).toBe("invalid_or_unsupported_public_key")
 
-  expect(await setCredential(usedPasskey.createCredential())).toBe(
+  expect(await setCredential(usedPasskey.createCredential(challenge))).toBe(
     "webauthn_credential_id_already_used"
   )
 })
@@ -99,10 +117,10 @@ test("accepts only the strictest credential protection policy", async () => {
   await expectOk(browser.run("start_passkey_registration"))
   await verifyIdentityWithEmailCode(app, browser)
 
-  const setCredential = (policy: number) =>
+  const setCredential = async (policy: number) =>
     browser.run(
       "set_passkey_registration_passkey_webauthn_credential",
-      createPasskey().createCredential({
+      await createPasskeyRegistrationCredential(app, browser, createPasskey(), {
         extensions: Buffer.concat([
           Buffer.from("a16b6372656450726f74656374", "hex"),
           Buffer.from([policy])
@@ -143,7 +161,7 @@ test("the limit and the passkey are checked again when it is named", async () =>
     await expectOk(
       browser.run(
         "set_passkey_registration_passkey_webauthn_credential",
-        passkey.createCredential()
+        await createPasskeyRegistrationCredential(app, browser, passkey)
       )
     )
   }

@@ -3,6 +3,7 @@ import type { Server } from "./server"
 import {
   type Authenticator,
   type Client,
+  clientTypeWebauthnCreate,
   clientTypeWebauthnGet,
   compareRelyingPartyIdAgainstHash,
   credentialProtectionPolicyUndefined,
@@ -39,6 +40,28 @@ export function validatePasskeyRegistrationWebauthnAuthenticator(
       credentialProtectionPolicyUserVerificationRequired
   ) {
     throw new Error("invalid credential protection policy")
+  }
+}
+
+export function validatePasskeyRegistrationWebauthnClient(
+  server: Server,
+  webauthnClient: Client,
+  challenge: Uint8Array
+): void {
+  if (webauthnClient.type !== clientTypeWebauthnCreate) {
+    throw new Error("invalid client type")
+  }
+
+  if (webauthnClient.origin !== server.origin) {
+    throw new Error("invalid origin")
+  }
+
+  if (!constantTimeCompare(webauthnClient.challenge, challenge)) {
+    throw new Error("invalid challenge")
+  }
+
+  if (webauthnClient.crossOrigin) {
+    throw new Error("cross origin")
   }
 }
 

@@ -36,6 +36,10 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/register-passkey/set-passkey-name")
   }
 
+  if (passkeyRegistrationSession.passkeyRegistrationChallenge === null) {
+    redirectTo("/account", "passkey_registration_session_token")
+  }
+
   const user = await redirectOnError(
     auth.getUser(authSession.userId),
     ItemNotFoundError,
@@ -44,6 +48,9 @@ const loadPage = createServerFn().handler(async () => {
   )
 
   return {
+    passkeyRegistrationChallenge: encodeBase64(
+      passkeyRegistrationSession.passkeyRegistrationChallenge
+    ),
     userId: user.id,
     username: user.emailAddress ?? user.phoneNumber ?? user.name ?? user.id
   }
@@ -59,7 +66,7 @@ export const Route = createFileRoute("/register-passkey/create-passkey")({
 })
 
 function RegisterPasskeyCreatePasskeyPage() {
-  const { userId, username } = Route.useLoaderData()
+  const { passkeyRegistrationChallenge, userId, username } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -94,6 +101,7 @@ function RegisterPasskeyCreatePasskeyPage() {
 
       try {
         credential = await createPasskeyCredential(
+          passkeyRegistrationChallenge,
           userId,
           username,
           idsResult.values.webauthnCredentialIds
@@ -111,7 +119,8 @@ function RegisterPasskeyCreatePasskeyPage() {
       const result = await authClient.sendAction(
         "set_passkey_registration_passkey_webauthn_credential",
         {
-          webauthnAuthenticatorData: encodeBase64(response.getAuthenticatorData())
+          webauthnAuthenticatorData: encodeBase64(response.getAuthenticatorData()),
+          webauthnClientDataJSON: encodeBase64(response.clientDataJSON)
         }
       )
 

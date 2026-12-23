@@ -5,6 +5,7 @@ import {
   advanceTime,
   type Browser,
   connectOAuthAccount,
+  createPasskeyRegistrationCredential,
   createTestApp,
   day,
   expectOk,
@@ -397,7 +398,7 @@ describe("registration", () => {
     await verifyIdentityWithEmailCode(app, browser)
     const totpKey = await getTOTPKey(browser)
 
-    for (let index = 0; index < 5; index++) {
+    for (let index = 0; index < 3; index++) {
       expect(await browser.run("verify_two_factor_registration_totp", { totp: "" })).toBe(
         "incorrect_totp"
       )
@@ -768,7 +769,10 @@ test("signing in without a password needs no second step", async () => {
   await verifyIdentityWithRecoveryCode(browser, recoveryCodes[0]!)
 
   await expectOk(
-    browser.run("set_passkey_registration_passkey_webauthn_credential", passkey.createCredential())
+    browser.run(
+      "set_passkey_registration_passkey_webauthn_credential",
+      await createPasskeyRegistrationCredential(app, browser, passkey)
+    )
   )
 
   await expectOk(
@@ -1208,7 +1212,7 @@ describe("changes to the account", () => {
     await expectOk(
       browser.run(
         "set_passkey_registration_passkey_webauthn_credential",
-        passkey.createCredential()
+        await createPasskeyRegistrationCredential(app, browser, passkey)
       )
     )
 

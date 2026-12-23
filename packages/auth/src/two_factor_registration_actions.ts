@@ -17,7 +17,7 @@ import {
   requestEventTwoFactorRegistrationStarted,
   requestEventTwoFactorRegistrationVerificationFailed
 } from "./request_events"
-import type { Server } from "./server"
+import { resetRateLimit, type Server } from "./server"
 import { createSessionToken } from "./session"
 import { createTOTPKeyURI, encodeTOTPKey, verifyTOTP } from "./totp"
 import { sendTwoFactorEmailCode, sendTwoFactorPhoneCode } from "./two_factor"
@@ -571,7 +571,7 @@ export async function verifyTwoFactorRegistrationTOTPAction(
     return { errorCode: "incorrect_totp" }
   }
 
-  return await completeRegistration(
+  const result = await completeRegistration(
     server,
     requestId,
     clientIPAddress,
@@ -582,6 +582,19 @@ export async function verifyTwoFactorRegistrationTOTPAction(
     "totp",
     { totpKey, timeStep }
   )
+
+  if ("values" in result) {
+    await resetRateLimit(
+      server,
+      requestId,
+      clientIPAddress,
+      actionVerifyTwoFactorRegistrationTOTP,
+      server.userTwoFactorRegistrationCodeVerificationRateLimit,
+      user.id
+    )
+  }
+
+  return result
 }
 
 export async function verifyTwoFactorRegistrationEmailCodeAction(
@@ -612,7 +625,7 @@ export async function verifyTwoFactorRegistrationEmailCodeAction(
     return { errorCode: "email_code_not_issued" }
   }
 
-  if (!(await server.userTwoFactorRegistrationCodeVerificationRateLimit.consume(user.id))) {
+  if (!(await server.userTwoFactorRegistrationEmailCodeVerificationRateLimit.consume(user.id))) {
     return { errorCode: "rate_limited" }
   }
 
@@ -690,7 +703,7 @@ export async function verifyTwoFactorRegistrationPhoneCodeAction(
     return { errorCode: "incorrect_phone_code" }
   }
 
-  return await completeRegistration(
+  const result = await completeRegistration(
     server,
     requestId,
     clientIPAddress,
@@ -701,4 +714,17 @@ export async function verifyTwoFactorRegistrationPhoneCodeAction(
     "phone_code",
     null
   )
+
+  if ("values" in result) {
+    await resetRateLimit(
+      server,
+      requestId,
+      clientIPAddress,
+      actionVerifyTwoFactorRegistrationPhoneCode,
+      server.userTwoFactorRegistrationCodeVerificationRateLimit,
+      user.id
+    )
+  }
+
+  return result
 }

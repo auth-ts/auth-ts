@@ -400,8 +400,10 @@ test.each([
   ["2001::1:2:3:4:5:6", "2001:0:1:2::/64"],
   ["::1", "0:0:0:0::/64"],
   ["::", "0:0:0:0::/64"],
-  // IPv4 addresses written as IPv6 aren't one network.
-  ["::ffff:203.0.113.1", "::ffff:203.0.113.1"],
+  // IPv4-mapped IPv6 addresses map to their canonical IPv4 address.
+  ["::ffff:203.0.113.1", "203.0.113.1"],
+  ["::FFFF:203.0.113.1", "203.0.113.1"],
+  ["0:0:0:0:0:ffff:cb00:7101", "203.0.113.1"],
   ["fe80::1%eth0", "fe80::1%eth0"],
   ["203.0.113.1:8080", "203.0.113.1:8080"],
   ["not an address", "not an address"],
@@ -492,10 +494,22 @@ test("has these limits", () => {
     "userTwoFactorPhoneMessageIntervalRateLimit"
   ]
 
-  const strict = ["unverifiedPhoneNumberMessageRateLimit", "userTwoFactorCodeVerificationRateLimit"]
+  const strict = [
+    "unverifiedPhoneNumberMessageRateLimit",
+    "userTwoFactorCodeVerificationRateLimit",
+    "userPhoneCodeVerificationAuthenticationRateLimit",
+    "phoneNumberVerificationRateLimit",
+    "userPasswordResetPhoneCodeVerificationRateLimit",
+    "userTwoFactorRegistrationCodeVerificationRateLimit"
+  ]
+
+  const signinByIP = [
+    "passkeySigninClientIPAddressRateLimit",
+    "oauthSigninClientIPAddressRateLimit"
+  ]
 
   expect(server.unverifiedEmailAddressEmailRateLimit).toBeInstanceOf(Limit)
-  expect(found).toHaveLength(24)
+  expect(found).toHaveLength(28)
 
   expect(found).toEqual(
     limits.map(([name]) =>
@@ -503,9 +517,11 @@ test("has these limits", () => {
         ? [name, 1, 0.5]
         : strict.includes(name)
           ? [name, 3, 60]
-          : name === "phoneMessageClientIPAddressRateLimit"
-            ? [name, 6, 45]
-            : [name, 5, 5]
+          : signinByIP.includes(name)
+            ? [name, 20, 5]
+            : name === "phoneMessageClientIPAddressRateLimit"
+              ? [name, 6, 45]
+              : [name, 5, 5]
     )
   )
 })

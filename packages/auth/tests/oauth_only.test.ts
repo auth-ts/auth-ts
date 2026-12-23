@@ -3,6 +3,7 @@ import type { OAuthProvider } from "../src/index"
 import {
   allMethodsWithOAuth,
   type Browser,
+  createPasskeyRegistrationCredential,
   createTestApp,
   expectOk,
   getUserId,
@@ -48,7 +49,10 @@ async function addPasskey(
   expect(await verifyIdentityWithOAuth(app, browser)).toBe("ok")
 
   await expectOk(
-    browser.run("set_passkey_registration_passkey_webauthn_credential", passkey.createCredential())
+    browser.run(
+      "set_passkey_registration_passkey_webauthn_credential",
+      await createPasskeyRegistrationCredential(app, browser, passkey)
+    )
   )
 
   await expectOk(browser.run("set_passkey_registration_passkey_name", { passkeyName: "Laptop" }))

@@ -12,6 +12,7 @@ import {
   allMethodsWithOAuth,
   type Browser,
   connectOAuthAccount,
+  createSignupPasskeyCredential,
   createTestApp,
   expectOk,
   getUserId,
@@ -335,7 +336,7 @@ describe.each([
       await expectOk(
         passkeyBrowser.run(
           "set_signup_passkey_webauthn_credential",
-          createPasskey().createCredential()
+          await createSignupPasskeyCredential(app, passkeyBrowser)
         )
       )
 

@@ -13,6 +13,8 @@ export default {
     const page = await handler.fetch(request, { context: { nonce } })
     const response = new Response(page.body, page)
     response.headers.set("Cache-Control", "no-cache, no-store, must-revalidate")
+    response.headers.set("X-Content-Type-Options", "nosniff")
+    response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin")
 
     if (import.meta.env.PROD) {
       response.headers.set(

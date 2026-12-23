@@ -1,5 +1,6 @@
 import { createAuth } from "@auth-ts/auth"
 import { setCookie } from "@tanstack/react-start/server"
+import { canSendCodes } from "./codes"
 import { db } from "./database"
 import {
   sendAccountRecoveredNotificationEmail,
@@ -54,6 +55,7 @@ export const auth = createAuth({
   },
   username: {},
   password: {
+    enabled: canSendCodes,
     sendPasswordResetEmailCodeEmail,
     sendPasswordResetPhoneCode,
     sendPasswordUpdatedEmail,
@@ -76,6 +78,7 @@ export const auth = createAuth({
     sendAccountRecoveredNotificationEmail
   },
   signinCode: {
+    enabled: canSendCodes,
     sendSigninEmailCode,
     sendSigninPhoneCode
   },

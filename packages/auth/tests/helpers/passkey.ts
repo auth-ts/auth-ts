@@ -13,8 +13,17 @@ interface AuthenticatorDataOptions {
   extensions?: Uint8Array
 }
 
+export interface CredentialOptions extends AuthenticatorDataOptions {
+  clientData?: Record<string, unknown>
+}
+
 interface SignatureOptions extends AuthenticatorDataOptions {
   clientData?: Record<string, unknown>
+}
+
+export interface PasskeyCredential {
+  webauthnAuthenticatorData: string
+  webauthnClientDataJSON: string
 }
 
 export interface PasskeySignature {
@@ -26,7 +35,7 @@ export interface PasskeySignature {
 
 export interface TestPasskey {
   credentialId: string
-  createCredential(options?: AuthenticatorDataOptions): { webauthnAuthenticatorData: string }
+  createCredential(challenge?: Uint8Array | string, options?: CredentialOptions): PasskeyCredential
   sign(challenge: Uint8Array | string, options?: SignatureOptions): PasskeySignature
 }
 
@@ -103,7 +112,10 @@ export function createPasskey({
 
   return {
     credentialId: encodeBase64(credentialId),
-    createCredential(options = {}) {
+    createCredential(challenge = new Uint8Array(32), options = {}) {
+      const challengeBytes =
+        typeof challenge === "string" ? Buffer.from(challenge, "base64") : Buffer.from(challenge)
+
       const credential = Buffer.concat([
         Buffer.alloc(16),
         Buffer.from([0, credentialId.length]),
@@ -117,7 +129,20 @@ export function createPasskey({
         options
       )
 
-      return { webauthnAuthenticatorData: encodeBase64(authenticatorData) }
+      const clientDataJSON = Buffer.from(
+        JSON.stringify({
+          type: "webauthn.create",
+          challenge: challengeBytes.toString("base64url"),
+          origin,
+          crossOrigin: false,
+          ...options.clientData
+        })
+      )
+
+      return {
+        webauthnAuthenticatorData: encodeBase64(authenticatorData),
+        webauthnClientDataJSON: encodeBase64(clientDataJSON)
+      }
     },
     sign(challenge, options = {}) {
       const challengeBytes =

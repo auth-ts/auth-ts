@@ -120,11 +120,17 @@ export function createOAuthAccountInsertStep(
   }
 }
 
+export interface ReencryptedRefreshToken {
+  previous: string
+  current: string
+}
+
 export function createOAuthAccountUpdateSteps(
   { id, userId }: Pick<OAuthAccount, "id" | "userId">,
   oauthUser: OAuthUser,
   tokens: EncryptedOAuthTokens,
-  when: Check[] = []
+  when: Check[] = [],
+  retainedRefreshToken: ReencryptedRefreshToken | null = null
 ): WriteStep[] {
   return [
     {
@@ -133,6 +139,16 @@ export function createOAuthAccountUpdateSteps(
       when,
       set: { label: oauthUser.label, ...createOAuthTokenValues(tokens) }
     },
+    ...(tokens.refreshToken === null && retainedRefreshToken !== null
+      ? [
+          {
+            update: "oauthAccount",
+            where: { id, userId, refreshToken: retainedRefreshToken.previous },
+            when,
+            set: { refreshToken: retainedRefreshToken.current }
+          } as const
+        ]
+      : []),
     ...createUserNameAndPictureSteps(id, userId, oauthUser, when)
   ]
 }
@@ -141,12 +157,13 @@ export async function updateOAuthAccount(
   server: SharedServer,
   oauthAccount: OAuthAccount,
   oauthUser: OAuthUser,
-  tokens: EncryptedOAuthTokens
+  tokens: EncryptedOAuthTokens,
+  retainedRefreshToken: ReencryptedRefreshToken | null = null
 ): Promise<void> {
   await server.database.transaction([
     // First, because disconnecting the account locks the user before it deletes the account.
     createSigninMethodLockStep(oauthAccount.userId),
-    ...createOAuthAccountUpdateSteps(oauthAccount, oauthUser, tokens)
+    ...createOAuthAccountUpdateSteps(oauthAccount, oauthUser, tokens, [], retainedRefreshToken)
   ])
 }
 
@@ -207,7 +224,7 @@ export async function getOAuthAccessToken(
   while (waited <= (refreshLockSeconds + 2) * 1000) {
     const record = await server.database.findOne("oauthAccount", {
       where: { id: oauthAccountId },
-      select: ["provider", "accessToken", "refreshToken", "accessTokenExpiresAt"]
+      select: ["provider", "providerUserId", "accessToken", "refreshToken", "accessTokenExpiresAt"]
     })
 
     if (record === null) {
@@ -220,6 +237,7 @@ export async function getOAuthAccessToken(
       throw new Error(`the provider '${record.provider}' is not configured`)
     }
 
+    const additionalData = `${record.provider}:${record.providerUserId}`
     const encryptedAccessToken = record.accessToken
     const encryptedRefreshToken = record.refreshToken
 
@@ -236,14 +254,19 @@ export async function getOAuthAccessToken(
       accessTokenExpiresAt !== null && Date.now() >= accessTokenExpiresAt.getTime() - refreshWindow
 
     if (!expired) {
-      return await decryptStoredOAuthToken(provider, encryptedAccessToken)
+      return await decryptStoredOAuthToken(provider, encryptedAccessToken, additionalData)
     }
 
     if (encryptedRefreshToken === null) {
       throw new InvalidOAuthAccessTokenError("it expired and there is no refresh token")
     }
 
-    const refreshToken = await decryptStoredOAuthToken(provider, encryptedRefreshToken)
+    const refreshToken = await decryptStoredOAuthToken(
+      provider,
+      encryptedRefreshToken,
+      additionalData
+    )
+
     const now = toUnixSeconds(new Date())
     const lockExpiresAt = now + refreshLockSeconds
 
@@ -262,6 +285,7 @@ export async function getOAuthAccessToken(
           server,
           oauthAccountId,
           provider,
+          additionalData,
           encryptedAccessToken,
           refreshToken
         )
@@ -289,12 +313,17 @@ export async function getOAuthAccessToken(
 
 async function decryptStoredOAuthToken(
   provider: OAuthProvider,
-  encryptedToken: string
+  encryptedToken: string,
+  additionalData: string
 ): Promise<string> {
   try {
-    return await decryptOAuthToken(provider, encryptedToken)
+    return await decryptOAuthToken(provider, encryptedToken, additionalData)
   } catch {
-    throw new InvalidOAuthAccessTokenError("the client secret has changed")
+    throw new InvalidOAuthAccessTokenError(
+      provider.tokenEncryptionKey !== undefined
+        ? "the token encryption key has changed"
+        : "the client secret has changed"
+    )
   }
 }
 
@@ -303,6 +332,7 @@ async function refreshLockedOAuthAccount(
   server: SharedServer,
   oauthAccountId: string,
   provider: OAuthProvider,
+  additionalData: string,
   encryptedAccessToken: string,
   refreshToken: string
 ): Promise<string | null> {
@@ -331,7 +361,12 @@ async function refreshLockedOAuthAccount(
     throw new Error(`failed to refresh oauth access token: ${String(error)}`)
   }
 
-  const encryptedTokens = await encryptOAuthTokens(provider, tokens)
+  // Re-encrypt a retained refresh token under the current primary key so key rotation completes on refresh.
+  const encryptedTokens = await encryptOAuthTokens(
+    provider,
+    { ...tokens, refreshToken: tokens.refreshToken ?? refreshToken },
+    additionalData
+  )
 
   // Keeps the tokens of a sign-in that finished first.
   await server.database.update("oauthAccount", {

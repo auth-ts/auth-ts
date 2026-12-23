@@ -21,7 +21,7 @@ import {
   requestEventTwoFactorVerificationFailed,
   requestEventTwoFactorVerificationStarted
 } from "./request_events"
-import type { Server } from "./server"
+import { resetRateLimit, type Server } from "./server"
 import { createSessionToken } from "./session"
 import {
   sendTwoFactorEmailCode,
@@ -614,7 +614,14 @@ export async function verifyTwoFactorVerificationPhoneCodeAction(
   )
 
   if ("values" in result) {
-    await server.userTwoFactorCodeVerificationRateLimit.reset?.(user.id)
+    await resetRateLimit(
+      server,
+      requestId,
+      clientIPAddress,
+      actionVerifyTwoFactorVerificationPhoneCode,
+      server.userTwoFactorCodeVerificationRateLimit,
+      user.id
+    )
   }
 
   return result
@@ -690,7 +697,14 @@ export async function verifyTwoFactorVerificationTOTPAction(
   )
 
   if ("values" in result) {
-    await server.userTwoFactorCodeVerificationRateLimit.reset?.(user.id)
+    await resetRateLimit(
+      server,
+      requestId,
+      clientIPAddress,
+      actionVerifyTwoFactorVerificationTOTP,
+      server.userTwoFactorCodeVerificationRateLimit,
+      user.id
+    )
   }
 
   return result

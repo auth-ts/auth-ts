@@ -694,13 +694,15 @@ async function actionRoute(
     } else if (actionName === actionSetSignupPasskeyWebauthnCredential) {
       const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
       const webauthnAuthenticatorData = actionValues.getBase64("webauthnAuthenticatorData")
+      const webauthnClientDataJSON = actionValues.getBase64("webauthnClientDataJSON")
 
       result = await setSignupPasskeyWebauthnCredentialAction(
         server,
         requestId,
         clientIPAddress,
         signupSessionToken,
-        webauthnAuthenticatorData
+        webauthnAuthenticatorData,
+        webauthnClientDataJSON
       )
     } else if (actionName === actionSetSignupPasskeyName) {
       const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
@@ -1203,6 +1205,7 @@ async function actionRoute(
       )
 
       const webauthnAuthenticatorData = actionValues.getBase64("webauthnAuthenticatorData")
+      const webauthnClientDataJSON = actionValues.getBase64("webauthnClientDataJSON")
 
       result = await setPasskeyRegistrationPasskeyWebauthnCredentialAction(
         server,
@@ -1210,7 +1213,8 @@ async function actionRoute(
         clientIPAddress,
         authSessionToken,
         passkeyRegistrationSessionToken,
-        webauthnAuthenticatorData
+        webauthnAuthenticatorData,
+        webauthnClientDataJSON
       )
     } else if (actionName === actionSetPasskeyRegistrationPasskeyName) {
       const authSessionToken = actionValues.getSessionToken("authSessionToken")
@@ -1813,13 +1817,15 @@ async function actionRoute(
       )
 
       const webauthnAuthenticatorData = actionValues.getBase64("webauthnAuthenticatorData")
+      const webauthnClientDataJSON = actionValues.getBase64("webauthnClientDataJSON")
 
       result = await setAccountRecoveryPasskeyWebauthnCredentialAction(
         server,
         requestId,
         clientIPAddress,
         accountRecoverySessionToken,
-        webauthnAuthenticatorData
+        webauthnAuthenticatorData,
+        webauthnClientDataJSON
       )
     } else if (actionName === actionVerifyAccountRecoveryPasskeyWebauthnSignature) {
       const accountRecoverySessionToken = actionValues.getSessionToken(

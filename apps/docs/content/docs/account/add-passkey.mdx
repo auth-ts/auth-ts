@@ -9,7 +9,7 @@ Let a signed-in user [verify identity](/docs/account/verify) and add another pas
 
 ## Exclude existing credentials
 
-Use the signed-in user’s ID and a recognizable account label. Pass existing credential IDs to the browser so it can skip devices already registered to this account.
+Pass the server-issued `passkeyRegistrationSession.passkeyRegistrationChallenge` (Base64-encoded from your server loader; redirect if it is `null`), the signed-in user’s ID and a recognizable account label. Pass existing credential IDs to the browser so it can skip devices already registered to this account.
 
 Replace `"My app"` in `rp.name` with the name you want people to see in their passkey manager.
 
@@ -25,10 +25,16 @@ The passkey code uses `toBase64` and `fromBase64`. If TypeScript doesn't recogni
 const ids = await authClient.sendAction("get_webauthn_credential_ids")
 if (!ids.ok) return getErrorMessage(ids.errorCode)
 
-const credential = await createPasskeyCredential(userId, label, ids.values.webauthnCredentialIds)
+const credential = await createPasskeyCredential(
+  passkeyRegistrationChallenge,
+  userId,
+  label,
+  ids.values.webauthnCredentialIds
+)
 const response = credential.response as AuthenticatorAttestationResponse
 const result = await authClient.sendAction("set_passkey_registration_passkey_webauthn_credential", {
-  webauthnAuthenticatorData: new Uint8Array(response.getAuthenticatorData()).toBase64()
+  webauthnAuthenticatorData: new Uint8Array(response.getAuthenticatorData()).toBase64(),
+  webauthnClientDataJSON: new Uint8Array(response.clientDataJSON).toBase64()
 })
 ```
 

@@ -124,7 +124,11 @@ export interface Actions {
       | "account_limit_reached"
   }
   set_signup_passkey_webauthn_credential: {
-    values: { signupSessionToken: string; webauthnAuthenticatorData: string }
+    values: {
+      signupSessionToken: string
+      webauthnAuthenticatorData: string
+      webauthnClientDataJSON: string
+    }
     result: {}
     errorCode:
       | "invalid_signup_session_token"
@@ -134,6 +138,7 @@ export interface Actions {
       | "passkey_webauthn_credential_already_set"
       | "invalid_or_unsupported_public_key"
       | "invalid_webauthn_authenticator_data"
+      | "invalid_webauthn_client_data_json"
       | "webauthn_credential_id_already_used"
       | "conflict"
   }
@@ -320,7 +325,7 @@ export interface Actions {
   start_passkey_signin: {
     values: {}
     result: { passkeySigninAttemptId: string; webauthnChallenge: string }
-    errorCode: "unexpected_error"
+    errorCode: "unexpected_error" | "rate_limited"
   }
   cancel_passkey_signin: {
     values: { passkeySigninAttemptId: string }
@@ -692,6 +697,7 @@ export interface Actions {
       authSessionToken: string
       passkeyRegistrationSessionToken: string
       webauthnAuthenticatorData: string
+      webauthnClientDataJSON: string
     }
     result: {}
     errorCode:
@@ -703,6 +709,7 @@ export interface Actions {
       | "webauthn_credential_already_set"
       | "invalid_or_unsupported_public_key"
       | "invalid_webauthn_authenticator_data"
+      | "invalid_webauthn_client_data_json"
       | "webauthn_credential_id_already_used"
       | "conflict"
   }
@@ -845,7 +852,11 @@ export interface Actions {
     errorCode: "invalid_account_recovery_session_token" | "unexpected_error" | "conflict"
   }
   set_account_recovery_passkey_webauthn_credential: {
-    values: { accountRecoverySessionToken: string; webauthnAuthenticatorData: string }
+    values: {
+      accountRecoverySessionToken: string
+      webauthnAuthenticatorData: string
+      webauthnClientDataJSON: string
+    }
     result: {}
     errorCode:
       | "invalid_account_recovery_session_token"
@@ -853,6 +864,7 @@ export interface Actions {
       | "passkey_already_verified"
       | "invalid_or_unsupported_public_key"
       | "invalid_webauthn_authenticator_data"
+      | "invalid_webauthn_client_data_json"
       | "webauthn_credential_id_already_used"
       | "conflict"
   }
@@ -1140,6 +1152,7 @@ export interface Actions {
       | "oauth_provider_not_found"
       | "invalid_redirect_url"
       | "invalid_error_url"
+      | "rate_limited"
       | "unexpected_error"
   }
   cancel_oauth_signin: {

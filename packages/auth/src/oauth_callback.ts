@@ -42,6 +42,7 @@ import {
 import {
   getOAuthAccountByProviderUserId,
   type OAuthAccount,
+  type ReencryptedRefreshToken,
   updateOAuthAccount
 } from "./oauth_account"
 import {
@@ -63,7 +64,11 @@ import {
   type OAuthSigninSession,
   validateRequestOAuthSigninSessionToken
 } from "./oauth_signin"
-import { type EncryptedOAuthTokens, encryptOAuthTokens } from "./oauth_token_encryption"
+import {
+  type EncryptedOAuthTokens,
+  encryptOAuthTokens,
+  reencryptOAuthToken
+} from "./oauth_token_encryption"
 import {
   logIdentityVerificationOAuthVerificationCompletedRequestEvent,
   logIdentityVerificationOAuthVerificationFailedRequestEvent,
@@ -316,13 +321,21 @@ async function signIn(
     await checkSigninAllowed(context, user.id)
     await checkAccountLimit(server, user.id)
 
+    const retainedRefreshToken = await reencryptRetainedRefreshToken(
+      server,
+      provider,
+      oauthAccount,
+      tokens
+    )
+
     const { authSession, authSessionSecret } = await completeOAuthSignin(
       server,
       oauthSigninSession.id,
       oauthAccount.id,
       oauthAccount.userId,
       oauthUser,
-      tokens
+      tokens,
+      retainedRefreshToken
     )
 
     logOAuthSigninCompletedRequestEvent(
@@ -521,7 +534,15 @@ async function completeAccountConnection(
       }
 
       await deleteOAuthAccountConnectionSession(server, oauthAccountConnectionSession.id)
-      await updateOAuthAccount(server, existingOAuthAccount, oauthUser, tokens)
+
+      await updateOAuthAccount(
+        server,
+        existingOAuthAccount,
+        oauthUser,
+        tokens,
+        await reencryptRetainedRefreshToken(server, provider, existingOAuthAccount, tokens)
+      )
+
       return { sessionTokens }
     }
 
@@ -638,7 +659,13 @@ async function completeOAuthIdentityVerification(
 
     // The user is verified by now, even if the new label and tokens can't be stored.
     try {
-      await updateOAuthAccount(server, oauthAccount, oauthUser, tokens)
+      await updateOAuthAccount(
+        server,
+        oauthAccount,
+        oauthUser,
+        tokens,
+        await reencryptRetainedRefreshToken(server, provider, oauthAccount, tokens)
+      )
     } catch (error) {
       logCallbackError(context, `failed to update oauth account: ${String(error)}`)
     }
@@ -692,9 +719,44 @@ async function getProviderAccount(
     codeVerifier
   )
 
+  const oauthUser = await getProviderUser(provider, tokens.accessToken)
+
   return {
-    oauthUser: await getProviderUser(provider, tokens.accessToken),
-    tokens: await encryptOAuthTokens(provider, tokens)
+    oauthUser,
+    tokens: await encryptOAuthTokens(provider, tokens, `${providerName}:${oauthUser.id}`)
+  }
+}
+
+// Re-encrypts a stored refresh token under the current primary key when a repeat sign-in omits one.
+async function reencryptRetainedRefreshToken(
+  server: Server,
+  provider: OAuthProvider,
+  oauthAccount: OAuthAccount,
+  tokens: EncryptedOAuthTokens
+): Promise<ReencryptedRefreshToken | null> {
+  if (tokens.refreshToken !== null) {
+    return null
+  }
+
+  const record = await server.database.findOne("oauthAccount", {
+    where: { id: oauthAccount.id },
+    select: ["refreshToken"]
+  })
+
+  if (record === null || record.refreshToken === null) {
+    return null
+  }
+
+  try {
+    const current = await reencryptOAuthToken(
+      provider,
+      record.refreshToken,
+      `${oauthAccount.provider}:${oauthAccount.providerUserId}`
+    )
+
+    return { previous: record.refreshToken, current }
+  } catch {
+    return null
   }
 }
 

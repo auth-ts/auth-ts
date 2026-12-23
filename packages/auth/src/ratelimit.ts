@@ -303,11 +303,6 @@ export function getClientIPAddressRateLimitKey(clientIPAddress: string): string 
     return clientIPAddress
   }
 
-  // An IPv4 address written as IPv6.
-  if (hostname.startsWith("[::ffff:")) {
-    return clientIPAddress
-  }
-
   const [start = "", end = ""] = hostname.slice(1, -1).split("::")
   const groups = start.split(":").filter(Boolean)
   const endGroups = end.split(":").filter(Boolean)
@@ -316,5 +311,14 @@ export function getClientIPAddressRateLimitKey(clientIPAddress: string): string 
     groups.push("0")
   }
 
-  return `${[...groups, ...endGroups].slice(0, 4).join(":")}::/64`
+  const allGroups = [...groups, ...endGroups]
+
+  // An IPv4-mapped IPv6 address counts as its canonical IPv4 address.
+  if (allGroups.slice(0, 5).every((group) => group === "0") && allGroups[5] === "ffff") {
+    const high = Number.parseInt(allGroups[6]!, 16)
+    const low = Number.parseInt(allGroups[7]!, 16)
+    return `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`
+  }
+
+  return `${allGroups.slice(0, 4).join(":")}::/64`
 }
