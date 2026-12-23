@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest"
 import {
   type DatabaseAdapter,
   DatabaseConstraintError,
+  type DeleteStep,
+  type FieldName,
   parent,
   type Step,
   type Values,
@@ -149,6 +151,73 @@ test("a count that may not be asked for may not be there", async () => {
 
   expect(await run()).toBeUndefined()
   expect(await run("count")).toBe(0)
+})
+
+test("a step from somewhere else can be counted", async () => {
+  const database: DatabaseAdapter = new DocumentDatabase()
+  const counted = { delete: "session", where: {}, result: "count" } as const
+  const step: DeleteStep<"session"> = counted
+  const steps: DeleteStep<"session">[] = [step]
+  // @ts-expect-error it can be a number
+  const result: [undefined] = await database.transaction([step])
+  // @ts-expect-error so can these
+  const results: undefined[] = await database.transaction(steps)
+  // @ts-expect-error and a copy
+  const copy: [undefined] = await database.transaction([{ ...step }])
+  expect([result, results, copy]).toEqual([[0], [0], [0]])
+})
+
+test("a field that may not be selected may not be there", async () => {
+  const database: DatabaseAdapter = new DocumentDatabase()
+  await database.insert("user", { values: { id: "a", createdAt: 1, updatedAt: 1 } })
+  const where = { id: "a" }
+
+  async function find(select: FieldName<"user">[], withId: boolean) {
+    const every = (await database.findOne("user", { where, select }))!
+
+    const some = (await database.findOne("user", {
+      where,
+      select: ["createdAt", ...(withId ? (["id"] as const) : [])]
+    }))!
+
+    const either = (await database.findOne("user", {
+      where,
+      select: withId ? ["id", "createdAt"] : ["createdAt"]
+    }))!
+
+    const [related] = await database.transaction([
+      {
+        findOne: "user",
+        where,
+        select: [],
+        include: { user: { table: "user", where, select: withId ? ["id"] : [] } }
+      }
+    ])
+
+    const createdAt: number = some.createdAt + either.createdAt
+
+    const ids: string[] = [
+      // @ts-expect-error it can be missing
+      every.id,
+      // @ts-expect-error it can be missing
+      some.id,
+      // @ts-expect-error it can be missing
+      either.id,
+      // @ts-expect-error it can be missing
+      related!.user!.id
+    ]
+
+    return { createdAt, ids }
+  }
+
+  const missing = undefined
+
+  expect(await find(["createdAt"], false)).toEqual({
+    createdAt: 2,
+    ids: [missing, missing, missing, missing]
+  })
+
+  expect(await find(["id"], true)).toEqual({ createdAt: 2, ids: ["a", "a", "a", "a"] })
 })
 
 test("only returns rows that are counted", () => {

@@ -107,7 +107,7 @@ export function parent(field: ParentField["parent"]): ParentField {
 /**
  * A value has to be equal, and `null` means there is none. `not` and the comparisons only match a
  * field that has a value, so `{ not: null }` matches every one of them. With several in one
- * condition, each has to match. A field that isn't in the parent record matches nothing.
+ * condition, each has to match. The parent record's table has to have the field in `parent`.
  */
 export type Condition<V, P = ParentField> =
   | V
@@ -242,27 +242,43 @@ export type ReadStep = {
     | ({ count: K } & CountInput<K>)
 }[TableName]
 
-export type InsertStep<K extends TableName> = { insert: K } & InsertInput<K>
-export type UpdateStep<K extends TableName> = { update: K } & UpdateInput<K>
-export type DeleteStep<K extends TableName> = { delete: K } & DeleteInput<K>
-
 /** With `count`, the result is the number that the method returns. Otherwise it is `undefined`. */
 export type WriteResult = { result?: never } | { result: "count"; cleanup?: never }
 
+export type InsertStep<K extends TableName> = { insert: K } & InsertInput<K> & WriteResult
+export type UpdateStep<K extends TableName> = { update: K } & UpdateInput<K> & WriteResult
+export type DeleteStep<K extends TableName> = { delete: K } & DeleteInput<K> & WriteResult
+
 export type WriteStep = {
-  [K in TableName]: (InsertStep<K> | UpdateStep<K> | DeleteStep<K>) & WriteResult
+  [K in TableName]: InsertStep<K> | UpdateStep<K> | DeleteStep<K>
 }[TableName]
 
 export type Step = ReadStep | WriteStep
 
-export type FoundRecord<K extends TableName, S extends readonly string[], I> = {
-  [F in S[number] & FieldName<K>]: DatabaseRecords[K][F]
-} & {
+type FixedItem<S> = S extends readonly [infer F, ...infer R]
+  ? F | FixedItem<R>
+  : S extends readonly [...infer R, infer F]
+    ? F | FixedItem<R>
+    : never
+
+/** Fields that only some of the possible lists have. */
+type OptionalItem<S extends readonly string[], F = S[number]> = S extends unknown
+  ? Exclude<F, FixedItem<S>>
+  : never
+
+export type SelectedFields<K extends TableName, S extends readonly string[]> = {
+  [F in Exclude<S[number], OptionalItem<S>> & FieldName<K>]: DatabaseRecords[K][F]
+} & { [F in OptionalItem<S> & FieldName<K>]?: DatabaseRecords[K][F] }
+
+export type FoundRecord<K extends TableName, S extends readonly string[], I> = SelectedFields<
+  K,
+  S
+> & {
   [N in keyof I]: NonNullable<I[N]> extends {
     table: infer T extends TableName
     select: infer F extends readonly string[]
   }
-    ? { [P in F[number] & FieldName<T>]: DatabaseRecords[T][P] } | null
+    ? SelectedFields<T, F> | null
     : never
 }
 

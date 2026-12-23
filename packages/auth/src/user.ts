@@ -1,11 +1,6 @@
 import { sha1 } from "./crypto"
 import { encodeHexLowerCase } from "@oslojs/encoding"
-import {
-  DatabaseConstraintError,
-  type DatabaseRecords,
-  type FieldName,
-  type Where
-} from "./database_adapter"
+import { DatabaseConstraintError, type Where } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError, UsernameAlreadySetError } from "./errors"
 import { argon2idKey } from "./hashing"
 import { fromUnixSeconds, toUnixSeconds } from "./time"
@@ -111,28 +106,24 @@ export async function checkUserPhoneNumberAvailability(
   return (await server.database.count("user", { where: { phoneNumber } })) < 1
 }
 
-// Fields only exist for the options that are on.
-function getUserFields(server: SharedServer): FieldName<"user">[] {
-  return [
-    "id",
-    "name",
-    "picture",
-    "createdAt",
-    "updatedAt",
-    ...(server.emailAddressColumn ? (["emailAddress"] as const) : []),
-    ...(server.phoneNumber ? (["phoneNumber"] as const) : []),
-    ...(server.username ? (["username", "displayUsername"] as const) : []),
-    ...(server.authMethods.password ? (["passwordHash", "passwordSalt"] as const) : []),
-    ...(server.passkeyOnlyTables ? (["passkeyOnly"] as const) : []),
-    ...(server.twoFactor ? (["twoFactorEnabled"] as const) : [])
-  ]
-}
-
 async function findUser(server: SharedServer, where: Where<"user">): Promise<User> {
-  const user:
-    | (Partial<DatabaseRecords["user"]> &
-        Pick<DatabaseRecords["user"], "id" | "name" | "picture" | "createdAt" | "updatedAt">)
-    | null = await server.database.findOne("user", { where, select: getUserFields(server) })
+  const user = await server.database.findOne("user", {
+    where,
+    // Fields only exist for the options that are on.
+    select: [
+      "id",
+      "name",
+      "picture",
+      "createdAt",
+      "updatedAt",
+      ...(server.emailAddressColumn ? (["emailAddress"] as const) : []),
+      ...(server.phoneNumber ? (["phoneNumber"] as const) : []),
+      ...(server.username ? (["username", "displayUsername"] as const) : []),
+      ...(server.authMethods.password ? (["passwordHash", "passwordSalt"] as const) : []),
+      ...(server.passkeyOnlyTables ? (["passkeyOnly"] as const) : []),
+      ...(server.twoFactor ? (["twoFactorEnabled"] as const) : [])
+    ]
+  })
 
   if (user === null) {
     throw new ItemNotFoundError()

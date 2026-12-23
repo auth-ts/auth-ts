@@ -321,7 +321,7 @@ On Postgres, put `user` in double quotes. On SQLite, don't create the `user` or 
 | `delete`              | Deletes every record that matches.                                               | How many it deleted                             |
 | `transaction`         | Runs a list of the calls above in order.                                         | The result of each                              |
 
-In a transaction, a write only has a result if its step has `result: "count"`. Then it's the number above, also when that is `0`. The others return `undefined` in their place in the list, so your database doesn't have to count them:
+In a transaction, a write only has a result if its step has `result: "count"`. Then it's the number above, also when that is `0`. The others return `undefined` in their place in the list, so your database doesn't have to count them. A `delete` with `cleanup` never counts: it returns `0`, or `undefined` in a transaction.
 
 ```ts
 const [, deleted] = await database.transaction([

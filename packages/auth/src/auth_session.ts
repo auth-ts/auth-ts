@@ -8,8 +8,8 @@ import {
 import {
   type Check,
   DatabaseConstraintError,
-  type DatabaseRecords,
-  type InsertInput
+  type InsertInput,
+  type SelectedFields
 } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError, PasskeyRequiredError } from "./errors"
 import { logActionInternalError } from "./logging"
@@ -230,26 +230,20 @@ export async function createAuthSession(
   return { authSession, authSessionSecret }
 }
 
-const authSessionInfoFields = [
-  "id",
-  "createdAt",
-  "updatedAt",
-  "expiresAt",
-  "ipAddress",
-  "ipCountry",
-  "userAgent"
-] as const
-
-type AuthSessionInfoField = (typeof authSessionInfoFields)[number]
-
-function getAuthSessionInfoFields(server: SharedServer): AuthSessionInfoField[] {
-  return authSessionInfoFields.filter(
-    (field) => field !== "ipCountry" || server.clientIPCountryHeader !== null
-  )
+function getAuthSessionInfoFields(server: SharedServer) {
+  return [
+    "id",
+    "createdAt",
+    "updatedAt",
+    "expiresAt",
+    "ipAddress",
+    "userAgent",
+    ...(server.clientIPCountryHeader === null ? [] : (["ipCountry"] as const))
+  ] as const
 }
 
 function createAuthSessionInfo(
-  record: Pick<DatabaseRecords["session"], AuthSessionInfoField>
+  record: SelectedFields<"session", ReturnType<typeof getAuthSessionInfoFields>>
 ): AuthSessionInfo {
   return {
     id: record.id,

@@ -241,7 +241,7 @@ export async function completeTwoFactorDeletion(
     createVerificationDeletionStep(verified)
   ])
 
-  const [, disabledCount = 0] = results
+  const [, disabledCount] = results
   const [deletedCount = 0] = results.slice(-2)
 
   if (deletedCount < 1) {
