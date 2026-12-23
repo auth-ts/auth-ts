@@ -115,8 +115,8 @@ export const auth = createAuth({
           emailAddressVerified:
             user.email_verified === true &&
             (user.email?.endsWith("@gmail.com") === true || Boolean(user.hd)),
-          name: user.name,
-          picture: user.picture
+          name: user.name ?? null,
+          picture: user.picture ?? null
         }
       }
     },

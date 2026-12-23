@@ -360,6 +360,139 @@ createAuth({
   }
 })
 
+test("every generated setup and every Google sample compiles with exact optional properties", () => {
+  const api = new API()
+  const dir = mkdtempSync(resolve("tests/fixture-"))
+  const withoutImports = (source: string) => source.replace(/^import .*\n/gm, "")
+  const keys = Object.keys(methods) as (keyof typeof methods)[]
+
+  const extras: Partial<Config>[] = [
+    {},
+    {
+      login: "both",
+      twoFactor: true,
+      twoFactorMethods: { totp: true, email: true, phone: true },
+      allowPasskeyOnly: true,
+      username: true,
+      automaticLinking: false,
+      accountSwitching: true,
+      applicationActions: true,
+      database: "Cloudflare D1"
+    }
+  ]
+
+  const setups = extras.flatMap((extra) =>
+    Array.from({ length: 1 << keys.length }, (_, mask) => ({
+      ...initial,
+      ...extra,
+      ...Object.fromEntries(keys.map((key, i) => [key, Boolean(mask & (1 << i))]))
+    }))
+      .map((config) => configure(config))
+      .filter(({ valid }) => valid)
+  )
+
+  expect(setups).toHaveLength(124)
+
+  const guides = ["content/docs/sign-in/oauth.mdx", "../../packages/auth/README.md"].flatMap(
+    (page) =>
+      Array.from(
+        readFileSync(page, "utf8").matchAll(/^```(\w*).*\n([^]*?)^```$/gm),
+        ([, , sample]) => sample
+      ).filter((sample) => sample.includes("    google: {\n      clientId"))
+  )
+
+  expect(guides).toHaveLength(4)
+
+  try {
+    const path = resolve(dir, "setups.ts")
+
+    const samples = [
+      ...setups.map(({ files }) =>
+        [files["src/lib/auth.ts"], files["src/lib/auth-client.ts"]].map(withoutImports).join("\n")
+      ),
+      ...guides
+        .map(withoutImports)
+        .map((sample) =>
+          sample.includes("database:")
+            ? sample
+            : sample.replace("createAuth({", "createAuth({\n  database: { db },")
+        )
+    ]
+
+    writeFileSync(
+      path,
+      `import { createAuth, type SetCookie } from "@auth-ts/auth"
+import { createAuthClient } from "@auth-ts/auth/client"
+declare const db: import("drizzle-orm/node-sqlite").NodeSQLiteDatabase
+declare const setCookie: SetCookie
+${samples.map((sample) => "{\n" + sample.replaceAll("export ", "") + "\n}").join("\n")}`
+    )
+
+    for (const exactOptionalPropertyTypes of [true, false]) {
+      const program = api.createProgram([path], {
+        types: ["node"],
+        strict: true,
+        exactOptionalPropertyTypes,
+        skipLibCheck: true,
+        target: ScriptTarget.ESNext,
+        module: ModuleKind.ESNext,
+        moduleResolution: ModuleResolutionKind.Bundler,
+        paths: { "drizzle-orm/*": [resolve("../../packages/auth/node_modules/drizzle-orm/*")] }
+      })
+
+      expect(program.getSyntacticDiagnostics()).toEqual([])
+      expect(program.getSemanticDiagnostics([path])).toEqual([])
+    }
+  } finally {
+    api.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("the reference only uses types that readers can write", () => {
+  const outputs = Object.values(actions).flatMap((action) => action.outputs)
+
+  expect(outputs.filter((output) => /VerifyingAction|SessionToken|undefined/.test(output))).toEqual(
+    []
+  )
+
+  expect(actions.verify_two_factor_verification_totp.outputs).toEqual([
+    'verifiedAction: "password_reset" | "signin"'
+  ])
+
+  expect(actions.cancel_identity_verification.outputs[0].match(/"\w+"/g)).toHaveLength(15)
+
+  for (const name of [
+    "verify_two_factor_registration_totp",
+    "verify_two_factor_registration_email_code",
+    "verify_two_factor_registration_phone_code"
+  ] as const) {
+    expect(actions[name].outputs).toEqual(["recoveryCodes?: string[]"])
+    const page = readFileSync(`content/docs/reference/action/${name}.mdx`, "utf8")
+    expect(page).toContain("type Values = { recoveryCodes?: string[] }")
+  }
+
+  // It's always there after making new ones.
+  expect(actions.confirm_recovery_code_generation.outputs).toEqual(["recoveryCodes: string[]"])
+  expect(Object.keys(actions)).toHaveLength(119)
+  const withoutInput = Object.values(actions).filter(({ calls }) => calls[0].args.length === 0)
+  // One of them is sign_out, which has optional values.
+  expect(withoutInput).toHaveLength(53)
+})
+
+test("the client says which account the page shows when people can switch", () => {
+  const getClient = (config: Partial<Config>) =>
+    configure({ ...initial, ...config }).files["src/lib/auth-client.ts"]
+
+  expect(getClient({})).not.toContain("AuthSessionId")
+  const client = getClient({ accountSwitching: true })
+  expect(client).toContain("getAuthSessionId: () => shownAuthSessionId")
+  expect(client).toContain("export function setShownAuthSessionId(")
+  // The guide shows where to call it.
+  const guide = readFileSync("content/docs/sessions/account-switching.mdx", "utf8")
+  expect(guide).toContain("useEffect(() => setShownAuthSessionId(shownAuthSessionId)")
+})
+
 test("account switching is off unless it is turned on", () => {
   expect(configure(initial).files["src/lib/auth.ts"]).not.toContain("session:")
   const { files, guides } = configure({ ...initial, accountSwitching: true, session: "1 day" })

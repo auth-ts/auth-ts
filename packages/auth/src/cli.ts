@@ -91,7 +91,29 @@ function findConfigFiles(directory: string): string[] {
 }
 
 function callsCreateAuth(source: string): boolean {
-  return /from\s*["']@auth-ts\/auth["']/.test(source) && /\bcreateAuth\s*\(/.test(source)
+  return (
+    /from\s*["']@auth-ts\/auth["']/.test(source) &&
+    Array.from(source.matchAll(/\bcreateAuth\s*(?=[<(])/g)).some(({ 0: name, index }) =>
+      isCall(source.slice(index + name.length))
+    )
+  )
+}
+
+// Skips type arguments, which can have their own, such as <Record<string, OAuthProvider>>.
+function isCall(source: string): boolean {
+  let depth = 0
+
+  for (const char of source.replaceAll("=>", "")) {
+    if (char === "<") {
+      depth++
+    } else if (char === ">") {
+      depth--
+    } else if (depth < 1 && char.trim() !== "") {
+      return char === "("
+    }
+  }
+
+  return false
 }
 
 function getConfigFile(config: string | undefined): string {

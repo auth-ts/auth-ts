@@ -1,4 +1,4 @@
-import type { ClientCapabilities } from "./client_types"
+import type { ClientCapabilities, ConfigurationProblem } from "./client_types"
 import {
   type AccountDeletionSession,
   InvalidAccountDeletionSessionTokenError,
@@ -429,12 +429,15 @@ export interface Auth<
   getDeviceAuthSessions(request: Request): Promise<DeviceAuthSession[]>
   /** Signs a user out everywhere. Check that the caller is allowed to first. */
   deleteUserAuthSessions(userId: string): Promise<void>
+  /** Empty without the `passkey` option. */
   getUserPasskeys(userId: string): Promise<Passkey[]>
   getUserPasskeyCount(userId: string): Promise<number>
   getPasskey(passkeyId: string): Promise<Passkey>
+  /** 0 without `passkey.allowPasskeyOnly` and `password.twoFactor`. */
   getUserRecoveryCodeCount(userId: string): Promise<number>
   /** What the user set up for two-step verification, even if you no longer offer it. Empty when it's off. */
   getUserTwoFactorMethods(userId: string): Promise<TwoFactorMethod[]>
+  /** Empty without the `oauth` option. */
   getUserOAuthAccounts(userId: string): Promise<OAuthAccount[]>
   getOAuthAccount(oauthAccountId: string): Promise<OAuthAccount>
   getOAuthAccessToken(oauthAccountId: string): Promise<string>
@@ -450,6 +453,7 @@ export interface Auth<
   ): Promise<string>
   getPasswordResetUserPhoneNumber(passwordResetSessionId: string): Promise<string>
   getWebauthnAuthenticatorName(authenticatorId: Uint8Array): string | null
+  /** Needs the `passkey` option. */
   createPasskeySigninAttempt(): Promise<PasskeySigninAttempt>
 }
 
@@ -490,7 +494,9 @@ export function createAuth<
 >(
   options: AuthOptions &
     Config &
-    Record<Exclude<keyof Config, keyof AuthOptions>, never> & { oauth?: TOAuthProviders }
+    Record<Exclude<keyof Config, keyof AuthOptions>, never> & {
+      oauth?: TOAuthProviders
+    } & ([ConfigurationProblem<Config>] extends [never] ? unknown : ConfigurationProblem<Config>)
 ): Auth<
   Awaited<ReturnType<TOAuthProviders[keyof TOAuthProviders]["getUser"]>>,
   ApplicationActionName<Config>
@@ -499,9 +505,13 @@ export function createAuth<
 
 // Keep accepting widened options objects and callers that specify the providers explicitly.
 export function createAuth<
-  TOAuthProviders extends Record<string, OAuthProvider> = Record<string, OAuthProvider>
+  TOAuthProviders extends Record<string, OAuthProvider> = Record<string, OAuthProvider>,
+  Config extends AuthOptions = AuthOptions
 >(
-  options: AuthOptions & { oauth?: TOAuthProviders }
+  // Config is only in the branch for an error, so options it doesn't know are still refused.
+  options: [ConfigurationProblem<Config>] extends [never]
+    ? AuthOptions & { oauth?: TOAuthProviders }
+    : Config & ConfigurationProblem<Config>
 ): Auth<Awaited<ReturnType<TOAuthProviders[keyof TOAuthProviders]["getUser"]>>>
 
 export function createAuth(options: AuthOptions): Auth {
@@ -711,7 +721,13 @@ export function createAuth(options: AuthOptions): Auth {
         getPasswordResetUserPhoneNumber(shared, passwordResetSessionId)
       ),
     getWebauthnAuthenticatorName,
-    createPasskeySigninAttempt: () =>
-      run("createPasskeySigninAttempt", createPasskeySigninAttempt(shared))
+    async createPasskeySigninAttempt() {
+      // Outside of run, so the message reaches whoever is writing the call.
+      if (!shared.authMethods.passkey) {
+        throw new Error("createPasskeySigninAttempt needs the passkey option")
+      }
+
+      return await run("createPasskeySigninAttempt", createPasskeySigninAttempt(shared))
+    }
   }
 }

@@ -303,10 +303,12 @@ export function Configurator() {
             {config.accountSwitching && (
               <p>
                 People can stay signed in to five accounts in one browser.{" "}
-                <Link {...docsLink("sessions/account-switching")}>
-                  Build the account switcher and protect other tabs
+                <Link {...docsLink("sessions/account-switching")}>Build the account switcher</Link>,
+                then{" "}
+                <Link {...docsLink("sessions/account-switching")} hash="other-tabs">
+                  call <code>setShownAuthSessionId</code> in your root route
                 </Link>
-                .
+                , so an old tab can't change the wrong account.
               </p>
             )}
             {config.applicationActions && (

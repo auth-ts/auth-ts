@@ -186,7 +186,8 @@ export async function validateRequestAccountRecoverySessionToken(
 }> {
   const accountRecoverySessionToken = getCookie(request, accountRecoverySessionTokenCookieName)
 
-  if (accountRecoverySessionToken === null) {
+  // The columns only exist with the option.
+  if (accountRecoverySessionToken === null || !server.passkeyOnlyTables) {
     throw new InvalidAccountRecoverySessionTokenError()
   }
 

@@ -193,7 +193,8 @@ export async function validateRequestPhoneNumberUpdateSessionToken(
 }> {
   const phoneNumberUpdateSessionToken = getCookie(request, phoneNumberUpdateSessionTokenCookieName)
 
-  if (phoneNumberUpdateSessionToken === null) {
+  // The columns only exist with the option.
+  if (phoneNumberUpdateSessionToken === null || !server.phoneNumber) {
     throw new InvalidPhoneNumberUpdateSessionTokenError()
   }
 

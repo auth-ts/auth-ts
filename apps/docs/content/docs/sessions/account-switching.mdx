@@ -131,7 +131,7 @@ const shownAuthSessionId = accounts.find((account) => account.current)?.id
 useEffect(() => setShownAuthSessionId(shownAuthSessionId), [shownAuthSessionId])
 ```
 
-If another account is active by then, the action returns `invalid_auth_session_token` and changes nothing. Without `getAuthSessionId`, a start button in an old tab acts on the account that's active now.
+If another account is active by then, actions that read the current session return `invalid_auth_session_token` and change nothing. Actions that don't read it ignore the ID, such as signing in, `switch_account` and `sign_out` with an `authSessionId`. Without `getAuthSessionId`, a start button in an old tab acts on the account that's active now.
 
 Do the same in your own server functions. Send the ID with the request and compare it:
 
