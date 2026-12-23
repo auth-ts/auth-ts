@@ -5,6 +5,7 @@ import { inject } from "vitest"
 const unused: PGlite[] = []
 
 // Starting Postgres takes longer than most tests, so the tests of a file reuse it.
+// Closing it only empties the public schema, so tests can't use others.
 export async function openPostgres(): Promise<{ client: PGlite; close: () => Promise<void> }> {
   const client =
     unused.pop() ??
