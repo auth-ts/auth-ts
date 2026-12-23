@@ -106,8 +106,8 @@ export function parent(field: ParentField["parent"]): ParentField {
 
 /**
  * A value has to be equal, and `null` means there is none. `not` and the comparisons only match a
- * field that has a value, so `{ not: null }` matches every one of them. A field that isn't in the
- * parent record matches nothing.
+ * field that has a value, so `{ not: null }` matches every one of them. With several in one
+ * condition, each has to match. A field that isn't in the parent record matches nothing.
  */
 export type Condition<V> =
   | V
@@ -145,7 +145,9 @@ export type Values<K extends TableName> = {
 export type Assignments<K extends TableName> = {
   [F in FieldName<K>]?:
     | DatabaseRecords[K][F]
-    | (DatabaseRecords[K][F] extends number ? { max: number } | { increment: number } : never)
+    | (DatabaseRecords[K][F] extends number
+        ? { max: number; increment?: never } | { increment: number; max?: never }
+        : never)
 }
 
 export type Include = Record<

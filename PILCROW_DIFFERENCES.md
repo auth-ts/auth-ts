@@ -259,7 +259,7 @@ His older Lucia examples have two-step verification with authenticator apps: [on
 - **A password reset records the second step apart from the first.** His have a `two_factor_verified` column. Ours is a [related record](#one-table-for-temporary-records).
 - **Codes from an app** use SHA-1, 6 digits, 30 seconds and a 20-byte key.
 - **The keys are encrypted** with AES-GCM. His key has 128 bits and ours has 256.
-- **Guessing codes from an app is limited.** His allows 5 tries in 30 minutes. Ours allows 2, until there were none for an hour. A correct code resets both.
+- **Guessing codes from an app is limited.** His allows 5 tries in 30 minutes. Ours allows 3, until there were none for an hour. A correct code resets both.
 - **There is a recovery code.** His is a single code that turns two-step verification off and is then replaced. Ours are ten codes. Each works once, replaces only the second step, and leaves two-step verification on.
 - **Signing in works differently.** His creates the signed-in session after the password, with `two_factor_verified` set to 0, and every page has to check it. Ours creates it after both steps.
 
@@ -279,7 +279,7 @@ His older Lucia examples have two-step verification with authenticator apps: [on
 - **The recovery codes are the ones for passkey-only accounts.** The first set comes with setting it up, if there are none left.
 - **A code from an app works once,** as [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238.html) says, and for up to 30 seconds after the app stops showing it.
 - **`encryptionKey` can be a list,** so you can change it.
-- **Texted codes have the same limit as codes from an app:** 2 tries, until there were none for an hour. At one a minute, someone with the password could guess 6 digits if they kept trying for a year. Email codes are longer and have the usual 5.
+- **Texted codes have the same limit as codes from an app:** 3 tries, until there were none for an hour. At one a minute, someone with the password could guess 6 digits if they kept trying for a year. Email codes are longer and have the usual 5.
 - **`enabled: false`** stops new setups and nothing else. If a method is left out, people use their other ones, or a recovery code if they have no other. If `twoFactor` is missing while someone still uses it, every action is refused and the reason is logged. `generate` doesn't drop the columns and tables unless you pass `--allow-removal`.
 
 | Added                     | What it's for                                            | Where it comes from                                   |
@@ -472,10 +472,10 @@ His limits give back one attempt at a time: 5, then 1 every minute or every 30 m
 | Limit                                                  | His                        | Ours | Ours starts again after |
 | ------------------------------------------------------ | -------------------------- | ---- | ----------------------- |
 | Most of them, such as passwords and email codes        | 5, then 1 a minute         | 5    | 5 minutes               |
-| Emails and texts to someone without an account         | 5, then 1 every 30 minutes | 2    | 60 minutes              |
-| Codes from an app and texted codes for the second step | 5 in 30 minutes            | 2    | 60 minutes              |
+| Emails and texts to someone without an account         | 5, then 1 every 30 minutes | 3    | 60 minutes              |
+| Codes from an app and texted codes for the second step | 5 in 30 minutes            | 3    | 60 minutes              |
 | Texts to one number                                    |                            | 1    | 30 seconds              |
-| Texts from one IP address                              |                            | 3    | 30 minutes              |
+| Texts from one IP address                              |                            | 6    | 45 minutes              |
 
 Someone who keeps trying without a break gets fewer attempts than with his. Someone who stops gets all of them back at once.
 

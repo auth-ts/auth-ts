@@ -56,6 +56,12 @@ function toSnakeCase(name: string): string {
   return name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)
 }
 
+function getKeyName(table: TableName): string {
+  return table === "rateLimit" ? "key" : "id"
+}
+
+// Cloudflare D1 allows 100 parameters in a statement, which can have two lists.
+const maxListParams = 30
 const comparisons = { lt: "<", lte: "<=", gt: ">", gte: ">=" }
 
 function noParent(field: string): string {
@@ -88,19 +94,32 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
       return `${column} = ${compileValue(condition, getParent)}`
     }
 
-    if ("not" in condition) {
-      return condition.not === null
-        ? `${column} IS NOT NULL`
-        : `${column} <> ${compileValue(condition.not, getParent)}`
+    return Object.entries(condition)
+      .map(([operator, value]) => {
+        if (operator === "not") {
+          return value === null
+            ? `${column} IS NOT NULL`
+            : `${column} <> ${compileValue(value, getParent)}`
+        }
+
+        return operator === "in"
+          ? compileList(column, value as unknown[])
+          : `${column} ${comparisons[operator as keyof typeof comparisons]} ${addParam(value)}`
+      })
+      .join(" AND ")
+  }
+
+  function compileList(column: string, values: unknown[]): string {
+    if (values.length < 1) {
+      return "1 = 0"
     }
 
-    if ("in" in condition) {
-      const values = condition.in as unknown[]
-      return values.length < 1 ? "1 = 0" : `${column} IN (${values.map(addParam).join(", ")})`
-    }
-
-    const [[operator, value]] = Object.entries(condition) as [[keyof typeof comparisons, unknown]]
-    return `${column} ${comparisons[operator]} ${addParam(value)}`
+    // In capitals, because it isn't a name to convert.
+    return dialect === "sqlite" &&
+      values.length > maxListParams &&
+      values.every((value) => typeof value === "string")
+      ? `${column} IN (SELECT value FROM JSON_EACH(${addParam(JSON.stringify(values))}))`
+      : `${column} IN (${values.map(addParam).join(", ")})`
   }
 
   function compileWhere(
@@ -187,11 +206,11 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
 
     const selected = [
       { table, alias: name, fields: input.select as readonly string[] },
-      // The ID shows whether there is a record.
+      // The key comes first, and shows whether there is a record.
       ...includes.map(([key, include]) => ({
         table: include.table,
         alias: toSnakeCase(key),
-        fields: ["id", ...include.select]
+        fields: [getKeyName(include.table), ...include.select]
       }))
     ]
 
@@ -211,30 +230,29 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
     const conditions = compileConditions(table, input.where, input.when, getParent)
 
     const orderBy =
-      "findMany" in input && input.orderBy !== undefined
-        ? ` ORDER BY ${input.orderBy.map(([field, direction]) => `${getParent(field)} ${direction.toUpperCase()}`).join(", ")}`
+      "findMany" in input && (input.orderBy ?? []).length > 0
+        ? ` ORDER BY ${input.orderBy!.map(([field, direction]) => `${getParent(field)} ${direction.toUpperCase()}`).join(", ")}`
         : ""
 
     const readRecord = (row: unknown[]) => {
       let index = 0
 
-      const [record, ...related] = selected.map(({ table, fields }) =>
+      const readFields = (table: TableName, fields: readonly string[]) =>
         Object.fromEntries(fields.map((field) => [field, readValue(table, field, row[index++])]))
-      )
 
-      return Object.assign(
-        record!,
-        Object.fromEntries(
-          includes.map(([key], position) => {
-            const value = related[position]!
-            return [key, value.id === null ? null : value]
-          })
-        )
-      )
+      const record: Record<string, unknown> = readFields(table, input.select)
+
+      for (const [name, include] of includes) {
+        const key = row[index++]
+        const related = readFields(include.table, include.select)
+        record[name] = key === null ? null : related
+      }
+
+      return record
     }
 
     return {
-      statement: `SELECT ${list.join(", ")} FROM ${name}${joins.join("")} WHERE ${conditions}${orderBy}`,
+      statement: `SELECT ${list.join(", ") || "1"} FROM ${name}${joins.join("")} WHERE ${conditions}${orderBy}${"findOne" in input ? " LIMIT 1" : ""}`,
       params,
       readResult: (rows) =>
         "findMany" in input
@@ -278,7 +296,7 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
     branches: readonly { where?: AnyWhere; set: AnyAssignments }[]
   ): string {
     const name = getTableName(table)
-    const key = table === "rateLimit" ? "key" : "id"
+    const key = getKeyName(table)
     const isUnconditional = ({ where }: { where?: AnyWhere }) => where === undefined
 
     const compileBranch = ({ where }: { where?: AnyWhere }) =>
@@ -366,7 +384,7 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
     }
 
     if (cleanup === true && dialect === "postgresql") {
-      const key = table === "rateLimit" ? "key" : "id"
+      const key = getKeyName(table)
       return `DELETE FROM ${name} WHERE ${key} IN (SELECT ${name}.${key} FROM ${name} WHERE ${conditions} FOR UPDATE SKIP LOCKED)`
     }
 

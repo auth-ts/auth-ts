@@ -265,7 +265,7 @@ Send the code your callback receives to the supplied phone number. The [phone se
 
 Texted codes are six digits and last 10 minutes. Codes that verify an email address are eight digits and last as long as the operation, up to an hour.
 
-Sending a code again makes a new one, and the last one stops working right away. The operation doesn't get more time. If a code can't be delivered, send it again. For a sign-up or a new email address or phone number, that works once: [only 2 are sent](/docs/production/rate-limits#limits) until there were none for an hour, and one that fails counts. Only a hash of each code is stored, so you can't look one up in the database.
+Sending a code again makes a new one, and the last one stops working right away. The operation doesn't get more time. If a code can't be delivered, send it again. For a sign-up or a new email address or phone number, that works twice: [only 3 are sent](/docs/production/rate-limits#limits) until there were none for an hour, and one that fails counts. Only a hash of each code is stored, so you can't look one up in the database.
 
 [Rate limits](/docs/production/rate-limits#limits) apply per number and per IP address. Texts for [identity verification](/docs/account/verify) have their own interval. Check your [proxy settings](/docs/production/proxy) before enabling SMS.
 

@@ -488,7 +488,6 @@ describe("codes last 10 minutes", () => {
       "incorrect_verification_code"
     )
 
-    await app.database.query("DELETE FROM rate_limit")
     await expectOk(browser.run("send_signup_phone_number_verification_code"))
     expect(app.texts).toHaveLength(3)
 
@@ -515,7 +514,6 @@ describe("codes last 10 minutes", () => {
     const verificationCode = app.lastCode(type)
     advanceTime(10 * minute)
     expect(await browser.run(verify, { verificationCode })).toBe("incorrect_verification_code")
-    await app.database.query("DELETE FROM rate_limit")
     await expectOk(browser.run(resend))
     await expectOk(browser.run(verify, { verificationCode: app.lastCode(type) }))
   })
@@ -618,24 +616,30 @@ describe.each(["database", "memory"] as const)("limits texts (%s)", (rateLimit) 
     expect(app.texts).toHaveLength(4)
   })
 
-  test("2 for a phone number without an account, until there were none for an hour", async () => {
+  test("3 for a phone number without an account, until there were none for an hour", async () => {
     advanceTime(0)
     const app = await createPhoneApp({ rateLimit })
     const start = () => app.openBrowser().run("start_signup", { phoneNumber })
-    await expectOk(start())
-    advanceTime(30 * second)
-    await expectOk(start())
-    advanceTime(hour - 30 * second)
+
+    for (let index = 0; index < 3; index++) {
+      await expectOk(start())
+      advanceTime(30 * second)
+    }
+
+    expect(await start()).toBe("rate_limited")
+    advanceTime(hour - minute)
     expect(await start()).toBe("rate_limited")
     advanceTime(30 * second)
-    await expectOk(start())
-    advanceTime(30 * second)
-    await expectOk(start())
-    advanceTime(30 * second)
+
+    for (let index = 0; index < 3; index++) {
+      await expectOk(start())
+      advanceTime(30 * second)
+    }
+
     expect(await start()).toBe("rate_limited")
   })
 
-  test("3 for each IP address, until there were none for 30 minutes", async () => {
+  test("6 for each IP address, until there were none for 45 minutes", async () => {
     advanceTime(0)
     const app = await createPhoneApp({ rateLimit })
     const browser = app.openBrowser({ headers: { "X-Real-IP": "203.0.113.1" } })
@@ -643,30 +647,30 @@ describe.each(["database", "memory"] as const)("limits texts (%s)", (rateLimit) 
     const start = (index: number) =>
       browser.run("start_signup", { phoneNumber: `+1415555020${index}` })
 
-    for (let index = 0; index < 3; index++) {
+    for (let index = 0; index < 6; index++) {
       expect(await start(index)).toBe("ok")
     }
 
-    expect(await start(3)).toBe("rate_limited")
+    expect(await start(6)).toBe("rate_limited")
 
     expect(
       await app
         .openBrowser({ headers: { "X-Real-IP": "203.0.113.2" } })
-        .run("start_signup", { phoneNumber: "+14155550203" })
+        .run("start_signup", { phoneNumber: "+14155550206" })
     ).toBe("ok")
 
-    advanceTime(30 * minute - second)
-    expect(await start(4)).toBe("rate_limited")
+    advanceTime(45 * minute - second)
+    expect(await start(7)).toBe("rate_limited")
     advanceTime(second)
 
-    for (let index = 4; index < 7; index++) {
+    for (let index = 0; index < 6; index++) {
       expect(await start(index)).toBe("ok")
     }
 
     expect(await start(7)).toBe("rate_limited")
   })
 
-  test("3 for each IPv6 network", async () => {
+  test("6 for each IPv6 network", async () => {
     const app = await createPhoneApp({ rateLimit })
 
     const start = (index: number, clientIPAddress: string) =>
@@ -674,12 +678,12 @@ describe.each(["database", "memory"] as const)("limits texts (%s)", (rateLimit) 
         .openBrowser({ headers: { "X-Real-IP": clientIPAddress } })
         .run("start_signup", { phoneNumber: `+1415555020${index}` })
 
-    for (let index = 0; index < 3; index++) {
+    for (let index = 0; index < 6; index++) {
       expect(await start(index, `2001:db8:1:2::${index}`)).toBe("ok")
     }
 
-    expect(await start(3, "2001:db8:1:2:3:4:5:6")).toBe("rate_limited")
-    expect(await start(3, "2001:db8:1:3::1")).toBe("ok")
+    expect(await start(6, "2001:db8:1:2:3:4:5:6")).toBe("rate_limited")
+    expect(await start(6, "2001:db8:1:3::1")).toBe("ok")
   })
 
   test("30 seconds apart, even after a longer wait", async () => {
@@ -706,19 +710,19 @@ describe.each(["database", "memory"] as const)("limits texts (%s)", (rateLimit) 
     const start = (index: number) =>
       browser.run("start_signup", { phoneNumber: `+1415555020${index}` })
 
-    for (let index = 0; index < 3; index++) {
+    for (let index = 0; index < 6; index++) {
       expect(await start(index)).toBe("ok")
       expect(await start(index)).toBe("rate_limited")
     }
 
-    expect(await start(3)).toBe("rate_limited")
-    expect(app.texts).toHaveLength(3)
+    expect(await start(6)).toBe("rate_limited")
+    expect(app.texts).toHaveLength(6)
 
     // The blocked IP address didn't use up the number's own limit.
     expect(
       await app
         .openBrowser({ headers: { "X-Real-IP": "203.0.113.2" } })
-        .run("start_signup", { phoneNumber: "+14155550203" })
+        .run("start_signup", { phoneNumber: "+14155550206" })
     ).toBe("ok")
   })
 

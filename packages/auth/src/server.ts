@@ -221,7 +221,7 @@ export interface Server extends SharedServer {
 }
 
 export function getAuthDatabase({ database }: Pick<AuthOptions, "database">): DatabaseAdapter {
-  return "db" in database ? createDrizzleAuthDatabase(database) : database
+  return "findOne" in database ? database : createDrizzleAuthDatabase(database)
 }
 
 export function createSharedServer(options: AuthOptions): SharedServer {
@@ -436,7 +436,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     ),
     unverifiedEmailAddressEmailRateLimit: createLimit(
       "unverifiedEmailAddressEmailRateLimit",
-      2,
+      3,
       60 * 60 * 1000
     ),
     userEmailRateLimit: createLimit("userEmailRateLimit", 5, 5 * 60 * 1000),
@@ -455,7 +455,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     ),
     unverifiedPhoneNumberMessageRateLimit: createLimit(
       "unverifiedPhoneNumberMessageRateLimit",
-      2,
+      3,
       60 * 60 * 1000
     ),
     userPhoneCodeRateLimit: createLimit("userPhoneCodeRateLimit", 5, 5 * 60 * 1000),
@@ -468,8 +468,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     ),
     phoneMessageClientIPAddressRateLimit: createLimit(
       "phoneMessageClientIPAddressRateLimit",
-      3,
-      30 * 60 * 1000
+      6,
+      45 * 60 * 1000
     ),
     recoveryCodeClientIPAddressRateLimit: createLimit(
       "recoveryCodeClientIPAddressRateLimit",
@@ -484,7 +484,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     // Six digits can be guessed over time, so these wait longer.
     userTwoFactorCodeVerificationRateLimit: createLimit(
       "userTwoFactorCodeVerificationRateLimit",
-      2,
+      3,
       60 * 60 * 1000
     ),
     userTwoFactorEmailCodeVerificationRateLimit: createLimit(

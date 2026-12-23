@@ -28,13 +28,13 @@ The key is the name of the limit and who it is for, such as `userPasswordAuthent
 
 | Key starts with                              | Allow | Start again after |
 | -------------------------------------------- | ----- | ----------------- |
-| `unverifiedEmailAddressEmailRateLimit`       | 2     | 60 minutes        |
-| `unverifiedPhoneNumberMessageRateLimit`      | 2     | 60 minutes        |
+| `unverifiedEmailAddressEmailRateLimit`       | 3     | 60 minutes        |
+| `unverifiedPhoneNumberMessageRateLimit`      | 3     | 60 minutes        |
 | `phoneMessageIntervalRateLimit`              | 1     | 30 seconds        |
 | `userPhoneMessageIntervalRateLimit`          | 1     | 30 seconds        |
-| `phoneMessageClientIPAddressRateLimit`       | 3     | 30 minutes        |
+| `phoneMessageClientIPAddressRateLimit`       | 6     | 45 minutes        |
 | `userTwoFactorPhoneMessageIntervalRateLimit` | 1     | 30 seconds        |
-| `userTwoFactorCodeVerificationRateLimit`     | 2     | 60 minutes        |
+| `userTwoFactorCodeVerificationRateLimit`     | 3     | 60 minutes        |
 
 The last one is for texted codes and authenticator apps in [two-step verification](/docs/account/two-factor). Those codes are short, so someone who knows a password could otherwise guess one in time. With the built-in limits, a correct code resets it.
 

@@ -9,6 +9,8 @@ import {
   type Step,
   type TableName
 } from "../../src/database_adapter"
+import { toCamelCase } from "../../src/database_names"
+import { tables } from "../../src/schema"
 import { createDocumentTestDatabase, type TestDatabase } from "./databases"
 import { defaultValues, isObject, isParentField, uniqueFields } from "./document_database"
 
@@ -71,8 +73,16 @@ function encode(value: unknown): unknown {
   return value instanceof Uint8Array ? `bytes:${Buffer.from(value).toString("hex")}` : value
 }
 
-function decode(value: unknown): unknown {
-  return typeof value === "string" && value.startsWith("bytes:")
+const byteFields = new Set(
+  tables.flatMap((table) =>
+    table.columns
+      .filter(({ type }) => type === "BLOB")
+      .map((column) => `${toCamelCase(table.name)}.${toCamelCase(column.name)}`)
+  )
+)
+
+function decode(table: TableName, field: string, value: unknown): unknown {
+  return typeof value === "string" && byteFields.has(`${table}.${field}`)
     ? new Uint8Array(Buffer.from(value.slice(6), "hex"))
     : (value ?? null)
 }
@@ -97,21 +107,18 @@ function compileStep(step: Step, index: number, addParam: (value: unknown) => st
         return withValue(`${name} = ${toValue(condition, parent)}`)
       }
 
-      if ("not" in condition) {
-        if (condition.not === null) {
-          return `${name} != NONE`
+      const operators = Object.entries(condition).map(([operator, value]) => {
+        if (operator === "not") {
+          const other = toValue(value, parent)
+          return value === null ? "true" : `${other} != NONE AND ${name} != ${other}`
         }
 
-        const value = toValue(condition.not, parent)
-        return withValue(`${value} != NONE AND ${name} != ${value}`)
-      }
+        return operator === "in"
+          ? `${name} IN ${addParam((value as unknown[]).map(encode))}`
+          : `${name} ${comparisons[operator as keyof typeof comparisons]} ${addParam(value)}`
+      })
 
-      if ("in" in condition) {
-        return withValue(`${name} IN ${addParam((condition.in as unknown[]).map(encode))}`)
-      }
-
-      const [[operator, value]] = Object.entries(condition) as [[keyof typeof comparisons, unknown]]
-      return withValue(`${name} ${comparisons[operator]} ${addParam(value)}`)
+      return withValue(operators.join(" AND "))
     })
 
     if (or !== undefined) {
@@ -173,7 +180,7 @@ function compileStep(step: Step, index: number, addParam: (value: unknown) => st
 
     const includes = Object.entries(step.include ?? {}).map(
       ([name, include]) =>
-        `(SELECT ${selectFields(["id", ...include.select])} FROM ${include.table} WHERE ${compileWhere(include.where, "$parent")})[0] AS ${name}`
+        `(SELECT ${selectFields([include.table === "rateLimit" ? "key" : "id", ...include.select])} FROM ${include.table} WHERE ${compileWhere(include.where, "$parent")})[0] AS ${name}`
     )
 
     const order = ("findMany" in step ? (step.orderBy ?? []) : []).map(
@@ -183,7 +190,12 @@ function compileStep(step: Step, index: number, addParam: (value: unknown) => st
       })
     )
 
-    const fields = [selectFields(step.select), ...includes, ...order.map((item) => item.selected)]
+    const fields = [
+      selectFields(step.select) || "uid",
+      ...includes,
+      ...order.map((item) => item.selected)
+    ]
+
     const orderBy = order.length < 1 ? "" : ` ORDER BY ${order.map((item) => item.by).join(", ")}`
 
     return `LET $result${index} = (SELECT ${fields.join(", ")} FROM ${table} WHERE ${compileConditions(step.where, step.when)}${orderBy});`
@@ -278,15 +290,19 @@ function readResult(step: Step, result: any): unknown {
     return result ?? null
   }
 
-  const readFields = (row: Row, fields: readonly string[]) =>
-    Object.fromEntries(fields.map((field) => [field, decode(row[field])]))
+  const readFields = (table: TableName, row: Row, fields: readonly string[]) =>
+    Object.fromEntries(fields.map((field) => [field, decode(table, field, row[field])]))
+
+  const table = "findOne" in step ? step.findOne : step.findMany
 
   const records = (result as Row[]).map((row) => ({
-    ...readFields(row, step.select),
+    ...readFields(table, row, step.select),
     ...Object.fromEntries(
       Object.entries(step.include ?? {}).map(([name, include]) => [
         name,
-        (row[name] ?? null) === null ? null : readFields(row[name] as Row, include.select)
+        (row[name] ?? null) === null
+          ? null
+          : readFields(include.table, row[name] as Row, include.select)
       ])
     )
   }))

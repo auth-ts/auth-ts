@@ -29,7 +29,7 @@ interface LimitCase {
 const cases: LimitCase[] = [
   {
     name: "sign-up codes, per email address",
-    count: 2,
+    count: 3,
     quiet: 60 * minute,
     prepare: async (_, browser) => () => browser.run("start_signup", { emailAddress })
   },
@@ -373,7 +373,7 @@ test("has these limits", () => {
       return allowed
     }
 
-    const quiet = [minute / 2, 5 * minute, 30 * minute, 60 * minute].find(isQuiet)!
+    const quiet = [minute / 2, 5 * minute, 45 * minute, 60 * minute].find(isQuiet)!
     expect(isQuiet(quiet - 1)).toBe(false)
     return [name, count, quiet / minute]
   })
@@ -397,9 +397,9 @@ test("has these limits", () => {
       spacing.includes(name)
         ? [name, 1, 0.5]
         : strict.includes(name)
-          ? [name, 2, 60]
+          ? [name, 3, 60]
           : name === "phoneMessageClientIPAddressRateLimit"
-            ? [name, 3, 30]
+            ? [name, 6, 45]
             : [name, 5, 5]
     )
   )

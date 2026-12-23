@@ -192,6 +192,13 @@ interface SQLite {
   transaction: <T>(run: () => T) => T
 }
 
+// The most that Cloudflare D1 allows.
+function checkParamCount(params: unknown[]): void {
+  if (params.length > 100) {
+    throw new Error("too many SQL variables")
+  }
+}
+
 function createSQLite(
   config: SchemaConfig,
   createDatabase: (sqlite: SQLite) => AuthOptions["database"],
@@ -203,11 +210,15 @@ function createSQLite(
   const sqlite: SQLite = {
     client,
     all(statement, params) {
+      checkParamCount(params)
       const prepared = client.prepare(statement)
       prepared.setReturnArrays(true)
       return prepared.all(...(params as Param[])) as unknown as unknown[][]
     },
-    objects: (statement, params) => client.prepare(statement).all(...(params as Param[])),
+    objects(statement, params) {
+      checkParamCount(params)
+      return client.prepare(statement).all(...(params as Param[]))
+    },
     transaction(run) {
       client.exec("BEGIN")
 
