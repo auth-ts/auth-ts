@@ -9,13 +9,13 @@ import type {
 import type { ActionResult, ActionInputParameter } from "./client"
 import type { ActionHints } from "./action_hints"
 import type { OAuthProvider } from "./oauth"
-import type { AuthOptions } from "./server"
+import type { AuthOptions, NeedsIdentifier } from "./server"
 import type { TOTPOptions } from "./two_factor_options"
 
 // Widened settings retain all actions they might enable.
 type Field<C, K extends PropertyKey> = C extends unknown
   ? K extends keyof C
-    ? Exclude<C[K], undefined>
+    ? Exclude<C[K], NeedsIdentifier | undefined>
     : never
   : never
 type Has<C, K extends string> = [Field<C, K>] extends [never] ? never : K

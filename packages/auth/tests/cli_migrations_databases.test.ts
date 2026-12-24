@@ -16,6 +16,7 @@ import {
   withPasskeys,
   write
 } from "./helpers/cli_migrations"
+import { runD1Batch } from "./helpers/d1"
 import { runDrizzleKit } from "./helpers/migrations"
 
 interface MigratedDatabase {
@@ -87,13 +88,7 @@ const databases: {
 
       return {
         run: (statements) =>
-          d1.batch(
-            statements
-              .replaceAll("--> statement-breakpoint", "")
-              .split(";")
-              .filter((statement) => statement.trim() !== "")
-              .map((statement) => d1.prepare(statement))
-          ),
+          runD1Batch(d1, statements.replaceAll("--> statement-breakpoint", "").split(";")),
         query: async (statement) =>
           (await d1.prepare(statement).all<Record<string, unknown>>()).results,
         close: () => miniflare.dispose()
