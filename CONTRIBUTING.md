@@ -100,3 +100,13 @@ pnpm --filter @auth-ts/auth benchmark
 ```
 
 It runs the common steps on a local Cloudflare D1, and shows the round trips, statements, and rows read and written of each. It doesn't measure time.
+
+## Supported Node versions
+
+CI runs the library's tests on Node 22, 24 and 26. It also packs the package, installs it in an empty app on each version, generates a schema and signs a user up and in. To do that yourself, on the Node version in your `PATH`:
+
+```bash
+pnpm --filter @auth-ts/auth build
+pnpm --filter @auth-ts/auth pack --out /tmp/auth.tgz
+packages/auth/tests/package/run.sh /tmp/auth.tgz
+```
