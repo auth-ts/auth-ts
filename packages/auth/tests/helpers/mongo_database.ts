@@ -7,6 +7,7 @@ import { tables } from "../../src/schema"
 import { createDocumentTestDatabase, type TestDatabase } from "./databases"
 
 export interface MongoServer {
+  uri: string
   client: MongoClient
   clear(): Promise<void>
   stop(): Promise<void>
@@ -22,19 +23,32 @@ export async function startMongo(): Promise<MongoServer> {
     replSet: { storageEngine: "wiredTiger", args: ["--setParameter", "enableTestCommands=1"] }
   })
 
-  const client = new MongoClient(server.getUri("test"))
-  await createCollections(client.db())
+  const uri = server.getUri("test")
+  const client = new MongoClient(uri)
+
+  async function stop(): Promise<void> {
+    try {
+      await client.close()
+    } finally {
+      await server.stop()
+    }
+  }
+
+  try {
+    await createCollections(client.db())
+  } catch (error) {
+    await stop()
+    throw error
+  }
 
   return {
+    uri,
     client,
+    stop,
     async clear() {
       for (const { name } of tables) {
         await client.db().collection(toCamelCase(name)).deleteMany()
       }
-    },
-    async stop() {
-      await client.close()
-      await server.stop()
     }
   }
 }
