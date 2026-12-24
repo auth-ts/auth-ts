@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { build } from "tsdown"
 import { expect, test } from "vitest"
@@ -213,6 +213,7 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
     )
 
     const drivers = ["mongodb-6", "mongodb-7", "mongodb"]
+    const getDriverTypes = (driver: string) => join(root, "node_modules", driver, "mongodb.d.ts")
 
     for (const driver of drivers) {
       await writeFile(
@@ -224,7 +225,7 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
             types: ["node"],
             skipLibCheck: true,
             noEmit: true,
-            paths: { mongodb: [join(root, "node_modules", driver)] }
+            paths: { mongodb: [getDriverTypes(driver)] }
           },
           files: ["mongodb.ts"]
         })
@@ -240,17 +241,26 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
 
     expect(result.status, result.stdout + result.stderr).toBe(0)
 
-    for (const file of [
-      "tsconfig.exact.json",
-      ...drivers.map((driver) => `tsconfig.${driver}.json`)
-    ]) {
+    const exact = spawnSync(
+      process.execPath,
+      [tsc, "--project", join(dir, "tsconfig.exact.json")],
+      { cwd: dir, encoding: "utf8" }
+    )
+
+    expect(exact.status, exact.stdout + exact.stderr).toBe(0)
+
+    for (const driver of drivers) {
       const { status, stdout, stderr } = spawnSync(
         process.execPath,
-        [tsc, "--project", join(dir, file)],
+        [tsc, "--project", join(dir, `tsconfig.${driver}.json`), "--listFiles"],
         { cwd: dir, encoding: "utf8" }
       )
 
       expect(status, stdout + stderr).toBe(0)
+
+      expect(stdout.split("\n").filter((file) => file.endsWith("/mongodb/mongodb.d.ts"))).toEqual([
+        await realpath(getDriverTypes(driver))
+      ])
     }
 
     const client = await readFile(join(dir, "client.d.ts"), "utf8")

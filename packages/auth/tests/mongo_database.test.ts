@@ -198,35 +198,50 @@ test("a session can't be left behind by deleting its user at the same moment", a
 test("a verification can't be left behind by deleting the one it belongs to at the same moment", async () => {
   await database.transaction([createVerification("x")])
   const admin = client.db("admin")
+  const failPoint = "hangAfterCollectionInserts"
+  const other = new MongoClient(server!.uri, { monitorCommands: true })
 
-  // The insert has read "x" and waits.
-  const { count } = await admin.command({
-    configureFailPoint: "failCommand",
-    mode: { times: 1 },
-    data: { failCommands: ["insert"], blockConnection: true, blockTimeMS: 500 }
-  })
+  try {
+    const { count } = await admin.command({
+      configureFailPoint: failPoint,
+      mode: "alwaysOn",
+      data: { collectionNS: client.db().collection("verification").namespace }
+    })
 
-  const inserted = database.insert("verification", {
-    from: { table: "verification", where: { id: "x" } },
-    values: {
-      id: "y",
-      action: "identity_verification",
-      targetId: "x",
-      createdAt: 1,
-      expiresAt: parent("expiresAt")
-    }
-  })
+    const inserted = database.insert("verification", {
+      from: { table: "verification", where: { id: "x" } },
+      values: {
+        id: "y",
+        action: "identity_verification",
+        targetId: "x",
+        createdAt: 1,
+        expiresAt: parent("expiresAt")
+      }
+    })
 
-  await admin.command({
-    waitForFailPoint: "failCommand",
-    timesEntered: count + 1,
-    maxTimeMS: 10_000
-  })
+    // The insert has read "x" and waits before it is saved.
+    await admin.command({
+      waitForFailPoint: failPoint,
+      timesEntered: count + 1,
+      maxTimeMS: 10_000
+    })
 
-  expect(await getIds("verification")).toEqual(["x"])
-  await database.delete("verification", { where: { id: "x" }, cascade: true })
-  await inserted
-  expect(await getIds("verification")).toEqual([])
+    expect(await getIds("verification")).toEqual(["x"])
+    const refused = new Promise((resolve) => other.once("commandFailed", resolve))
+
+    const deleted = createMongoAdapter(other).delete("verification", {
+      where: { id: "x" },
+      cascade: true
+    })
+
+    await Promise.race([refused, deleted])
+    await admin.command({ configureFailPoint: failPoint, mode: "off" })
+    await Promise.all([inserted, deleted])
+    expect(await getIds("verification")).toEqual([])
+  } finally {
+    await admin.command({ configureFailPoint: failPoint, mode: "off" })
+    await other.close()
+  }
 })
 
 test("the options of the client don't change what it returns", async () => {
