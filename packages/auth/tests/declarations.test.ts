@@ -202,6 +202,16 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
     )
 
     expect(exact.status, exact.stdout + exact.stderr).toBe(0)
+
+    // The source itself isn't written for this mode, so only look at the errors in the options.
+    const source = spawnSync(
+      process.execPath,
+      [tsc, "--project", root, "--exactOptionalPropertyTypes"],
+      { cwd: root, encoding: "utf8" }
+    )
+
+    expect(source.stdout).toContain("src/")
+    expect(source.stdout).not.toContain("tests/helpers/typed_oauth_options.ts")
     const client = await readFile(join(dir, "client.d.ts"), "utf8")
     const server = await readFile(join(dir, "auth.d.ts"), "utf8")
     expect(server).toContain("ClientCapabilities")

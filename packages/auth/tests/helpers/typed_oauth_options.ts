@@ -1,4 +1,4 @@
-import { type AuthDatabase, createAuth, type OAuthProvider } from "../../src/index"
+import { type AuthDatabase, createAuth, type OAuthProvider, type OAuthUser } from "../../src/index"
 import { createAuthClient } from "../../src/client"
 
 // Only compiled, against the source here and the published package in declarations.test.ts.
@@ -117,6 +117,90 @@ export const eitherSide = async (): Promise<void> => {
   createAuth({ database, oauth: flag ? {} : undefined })
 }
 
+export const misspelled = (): void => {
+  // @ts-expect-error enabled
+  createAuth({ database, oauth: { google: { ...google, enable: false } } })
+
+  createAuth({
+    database,
+    // @ts-expect-error enabled
+    oauth: flag ? { google: { ...google, enable: false } } : { github }
+  })
+
+  createAuth({
+    database,
+    // @ts-expect-error scopes, on the other side
+    oauth: flag ? { google } : { github: { ...github, scope: [] } }
+  })
+
+  createAuth({
+    database,
+    // @ts-expect-error callbackURL, on both sides
+    oauth: flag ? { a: { ...google, callbackUrl: "" } } : { b: { ...github, callbackUrl: "" } }
+  })
+
+  createAuth({
+    database,
+    // @ts-expect-error automaticLinking, for the same provider
+    oauth: flag ? { google: { ...google, automaticLink: false } } : { google }
+  })
+
+  createAuth({
+    database,
+    // @ts-expect-error enabled, with nothing on the other side
+    oauth: flag ? { google: { ...google, enable: false } } : {}
+  })
+
+  createAuth({
+    database,
+    // @ts-expect-error enabled, in a nested condition
+    oauth: flag ? { google } : flag ? { github: { ...github, enable: false } } : { other: github }
+  })
+
+  createAuth({
+    database,
+    // @ts-expect-error enabled, next to a provider with its own user
+    oauth: flag ? { google: { ...google, enable: false } } : { github: labeled }
+  })
+
+  // @ts-expect-error github isn't the provider that was named
+  createAuth<{ google: OAuthProvider }>({ database, oauth: { github } })
+  // @ts-expect-error google doesn't return the user that was named
+  createAuth<{ google: typeof labeled }>({ database, oauth: { google } })
+}
+
+interface LabeledProvider extends OAuthProvider {
+  displayName: string
+  getUser: (accessToken: string) => Promise<OAuthUser & { plan: string }>
+}
+
+declare const labeled: LabeledProvider
+
+// A provider from a variable can carry fields that aren't options.
+export const extraFields = async (
+  either: { google: LabeledProvider } | { github: LabeledProvider },
+  optional: { oauth?: typeof either }
+): Promise<void> => {
+  createAuth({ database, oauth: { google: labeled } })
+  const auth = createAuth({ database, oauth: flag ? { "my-provider": labeled } : { github } })
+  const user = await auth.getOAuthUser("a")
+  isFalse<IsAny<typeof user>>()
+  if ("plan" in user) user.plan satisfies string
+  // @ts-expect-error github's user doesn't have it
+  void user.plan
+  // @ts-expect-error passkeys aren't set up
+  await createAuthClient<typeof auth>().sendAction("start_passkey_signin")
+
+  const eitherUser = await createAuth({ database, oauth: either }).getOAuthUser("a")
+  isFalse<IsAny<typeof eitherUser>>()
+  eitherUser.plan satisfies string
+
+  const options = { database, emailAddress, password, ...optional }
+  const optionalUser = await createAuth(options).getOAuthUser("a")
+  isFalse<IsAny<typeof optionalUser>>()
+  optionalUser.plan satisfies string
+}
+
 export const providerWrapper = <Provider extends OAuthProvider>(provider: Provider): void => {
   createAuth({ database, oauth: { google: provider } })
   createAuth({ database, oauth: { google: { ...provider, enabled: flag } } })
@@ -126,4 +210,12 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
   oauth: Providers
 ): void => {
   createAuth({ database, oauth })
+}
+
+export const optionalProvidersWrapper = <
+  Providers extends Record<string, OAuthProvider>
+>(optional: {
+  oauth?: Providers
+}): void => {
+  createAuth({ database, emailAddress, password, ...optional })
 }
