@@ -422,7 +422,7 @@ Ours:
 
 ## Database
 
-- **You choose the database.** His apps use SQLite. Ours takes Drizzle on SQLite or Postgres, your own functions through `createAuthDatabase`, or your own `DatabaseAdapter` for a database without SQL. Both Drizzle and `AuthDatabase` redact SQL query parameters from driver errors before logging or throwing.
+- **You choose the database.** His apps use SQLite. Ours takes Drizzle on SQLite or Postgres, your own functions through `createAuthDatabase`, or your own `DatabaseAdapter` for a database without SQL. Both Drizzle and `AuthDatabase` strip structured `params` properties (and unwrap `DrizzleQueryError` parameter wrappers) from driver errors before logging or throwing, while preserving error messages and stack traces.
 - **The functions have no SQL.** His write their queries in each function. Ours describe what to find or change, and one adapter turns that into SQL.
 - **Fixed lists of steps** replace his open transactions, because some databases, such as Cloudflare D1, don't have open ones. If Postgres refuses a list because of another one at the same time, or stops it because the two wait for each other, it's tried up to 5 times.
 - **Finishing an email address change checks the address when it reads the change.** His app checks in a query of its own, after the code. The database still refuses an address that someone takes in between, and the action then returns `conflict`. If someone gives the address up in between, the action still says it is used, and trying again works. Finishing a password reset reads the user with the reset in the same way.

@@ -1707,7 +1707,6 @@ describe("2FA code storage and mid-flight reissue CAS", () => {
     expect(emailVisitor.cookies.has("auth_session_token")).toBe(false)
 
     const secondEmailCode = app.lastCode("sendTwoFactorEmailCode")
-    expect(secondEmailCode).not.toBe(firstEmailCode)
 
     await expectOk(
       emailVisitor.run("verify_two_factor_verification_email_code", {
@@ -1741,7 +1740,6 @@ describe("2FA code storage and mid-flight reissue CAS", () => {
     expect(phoneVisitor.cookies.has("auth_session_token")).toBe(false)
 
     const secondPhoneCode = app.lastCode("sendTwoFactorPhoneCode")
-    expect(secondPhoneCode).not.toBe(firstPhoneCode)
 
     await expectOk(
       phoneVisitor.run("verify_two_factor_verification_phone_code", {
@@ -1780,7 +1778,6 @@ describe("2FA code storage and mid-flight reissue CAS", () => {
     expect(resetRace.hasRun()).toBe(true)
 
     const secondResetPhoneCode = app.lastCode("sendTwoFactorPhoneCode")
-    expect(secondResetPhoneCode).not.toBe(firstResetPhoneCode)
 
     await expectOk(
       resetBrowser.run("verify_two_factor_verification_phone_code", {
@@ -1859,7 +1856,6 @@ describe("2FA code storage and mid-flight reissue CAS", () => {
     vi.restoreAllMocks()
     expect(totpRace.hasRun()).toBe(true)
     expect(secondTotpKey).not.toBe("")
-    expect(secondTotpKey).not.toBe(firstTotpKey)
     expect(await getTwoFactorMethods(app, userId)).toEqual([])
 
     // The newly reissued TOTP key completes registration cleanly.

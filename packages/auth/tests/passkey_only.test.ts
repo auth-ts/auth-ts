@@ -648,7 +648,12 @@ test("recovery codes are stored hashed and stay out of the logs", async () => {
 
   const getRandomValuesSpy = vi.spyOn(crypto, "getRandomValues")
   const newCodes = await generateRecoveryCodes(app, browser, passkey)
-  expect(getRandomValuesSpy).toHaveBeenCalled()
+
+  const fifteenByteCalls = getRandomValuesSpy.mock.calls.filter(
+    ([buffer]) => buffer instanceof Uint8Array && buffer.byteLength === 15
+  )
+
+  expect(fifteenByteCalls).toHaveLength(10)
   getRandomValuesSpy.mockRestore()
   expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(10)
   // Replacing the codes also ends a recovery that used an old one.

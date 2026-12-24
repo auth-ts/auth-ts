@@ -317,9 +317,9 @@ acme: {
 `getUser` returns who signed in:
 
 - `id` is the provider's ID for them. Use one that never changes, not a username or an email address.
-- `label` is what you show in their list of accounts.
+- `label` is what you show in their list of accounts. It must be non-empty and must not contain ASCII control characters (`0x00`–`0x1f`, `0x7f`).
 - `emailAddress` is `null` if the provider doesn't give one.
-- `name` and `picture` are optional. `auth.getUser(userId)` returns them, and they're `null` until someone signs in with a provider that has them. They never replace a name or picture that's already there.
+- `name` and `picture` are optional. `auth.getUser(userId)` returns them, and they're `null` until someone signs in with a provider that has them. They never replace a name or picture that's already there. A non-empty `picture` must be an absolute `http://` or `https://` URL without ASCII control characters; relative paths and other schemes (such as `javascript:` or `data:`) are rejected.
 - `emailAddressVerified` must only be `true` if the provider has checked that the address is theirs. It signs them in to the account with that address, so a wrong `true` lets people into other accounts.
 
 These settings are optional:

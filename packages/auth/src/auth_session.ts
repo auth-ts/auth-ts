@@ -277,13 +277,24 @@ function getAuthSessionInfoFields(server: SharedServer) {
 }
 
 function createAuthSessionInfo(
+  server: SharedServer,
   record: SelectedFields<"session", ReturnType<typeof getAuthSessionInfoFields>>
 ): AuthSessionInfo {
+  const createdAt = fromUnixSeconds(record.createdAt)
+  const storedExpiresAt = fromUnixSeconds(record.expiresAt)
+
+  const expiresAt =
+    server.session.maxAge === null
+      ? storedExpiresAt
+      : new Date(
+          Math.min(storedExpiresAt.getTime(), createdAt.getTime() + server.session.maxAge * 1000)
+        )
+
   return {
     id: record.id,
-    createdAt: fromUnixSeconds(record.createdAt),
+    createdAt,
     updatedAt: fromUnixSeconds(record.updatedAt),
-    expiresAt: fromUnixSeconds(record.expiresAt),
+    expiresAt,
     ipAddress: record.ipAddress,
     ipCountry: record.ipCountry ?? null,
     userAgent: record.userAgent
@@ -301,7 +312,7 @@ export async function getAuthSession(server: Server, authSessionId: string): Pro
   }
 
   const authSession: AuthSession = {
-    ...createAuthSessionInfo(record),
+    ...createAuthSessionInfo(server, record),
     userId: record.userId,
     secretHash: record.secretHash
   }
@@ -337,7 +348,7 @@ export async function getUserAuthSessions(
     ]
   })
 
-  return records.map(createAuthSessionInfo)
+  return records.map((record) => createAuthSessionInfo(server, record))
 }
 
 export class InvalidAuthSessionTokenError extends Error {
