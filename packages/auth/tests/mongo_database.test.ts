@@ -236,26 +236,65 @@ test("the options of the client don't change what it returns", async () => {
     { promoteValues: false },
     { promoteLongs: false },
     { promoteBuffers: true },
-    { useBigInt64: true }
+    { useBigInt64: true },
+    { fieldsAsRaw: { related: true, include0: true, _id: true, secretHash: true } },
+    { w: 0 }
   ]
 
   for (const option of options) {
     const other = new MongoClient(server!.uri, option)
-    await createCollections(other.db())
-    const adapter = createMongoAdapter(other)
 
-    await adapter.transaction([createUser("a"), createSession("1", "a")])
-    const input = { where: { id: "1" }, select: ["userId", "secretHash", "expiresAt"] } as const
-    const session = { userId: "a", secretHash: bytes, expiresAt: 1 }
-    expect(await adapter.findOne("session", input)).toStrictEqual(session)
-    expect(await adapter.count("session", { where: {} })).toBe(1)
-    const { values } = createSession("1", "a")
-    const onConflict = [{ set: { expiresAt: 2 ** 40 } }]
-    expect(await adapter.insert("session", { values, onConflict })).toBe(1)
-    expect(await adapter.findOne("session", input)).toEqual({ ...session, expiresAt: 2 ** 40 })
-    await adapter.delete("session", { where: {}, cleanup: true })
-    expect(await adapter.count("session", { where: {} })).toBe(0)
-    expect(await adapter.delete("user", { where: { id: "a" } })).toBe(1)
+    try {
+      await createCollections(other.db())
+      const adapter = createMongoAdapter(other)
+
+      await adapter.transaction([createUser("a", { name: "Ada" }), createSession("1", "a")])
+
+      const input = {
+        where: { id: "1" },
+        select: ["userId", "secretHash", "expiresAt"],
+        include: {
+          user: { table: "user", where: { id: parent("userId") }, select: ["id", "name"] }
+        }
+      } as const
+
+      const user = { id: "a", name: "Ada" }
+      const session = { userId: "a", secretHash: bytes, expiresAt: 1, user }
+      expect(await adapter.findOne("session", input)).toStrictEqual(session)
+      expect(await adapter.count("session", { where: {} })).toBe(1)
+      const { values } = createSession("1", "a")
+      const onConflict = [{ set: { expiresAt: 2 ** 40 } }]
+      expect(await adapter.insert("session", { values, onConflict })).toBe(1)
+      expect(await adapter.findOne("session", input)).toEqual({ ...session, expiresAt: 2 ** 40 })
+
+      await adapter.transaction([
+        createVerification("x"),
+        createVerification("y", { action: "identity_verification", targetId: "x" })
+      ])
+
+      expect(await adapter.delete("verification", { where: { id: "x" }, cascade: true })).toBe(2)
+      await adapter.delete("session", { where: {}, cleanup: true })
+      expect(await adapter.count("session", { where: {} })).toBe(0)
+      expect(await adapter.delete("user", { where: { id: "a" } })).toBe(1)
+    } finally {
+      await other.close()
+    }
+  }
+})
+
+test("a unique index that can't be created is never ignored", async () => {
+  const other = new MongoClient(server!.uri, { w: 0 })
+
+  try {
+    const db = client.db("existing_index")
+    await db.collection("user").createIndex({ username: 1 })
+    await expect(createCollections(other.db("existing_index"))).rejects.toThrow("username_1")
+    await db.dropDatabase()
+
+    await db.collection("user").insertMany([{ username: "ada" }, { username: "ada" }])
+    await expect(createCollections(other.db("existing_index"))).rejects.toThrow("duplicate key")
+    await db.dropDatabase()
+  } finally {
     await other.close()
   }
 })

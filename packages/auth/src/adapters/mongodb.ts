@@ -74,7 +74,9 @@ const bsonOptions: BSONSerializeOptions = {
   promoteValues: true,
   promoteLongs: true,
   promoteBuffers: false,
-  useBigInt64: false
+  useBigInt64: false,
+  // The driver only takes this one for a collection, not for a database.
+  fieldsAsRaw: {}
 }
 
 const matchesNothing = { _id: { $in: [] } }
@@ -131,8 +133,11 @@ export class MongoDatabase implements DatabaseAdapter {
 
 /** Creates the collections and indexes that are missing. It never changes or deletes any data. */
 export async function createCollections(db: Db): Promise<void> {
+  // Without this, a client with `w: 0` wouldn't notice that an index can't be created.
+  const database = db.client.db(db.databaseName, { writeConcern: { w: "majority" } })
+
   for (const { name, columns, indexes = [] } of tables) {
-    const collection = await db.createCollection(toCamelCase(name))
+    const collection = await database.createCollection(toCamelCase(name))
 
     // Nothing is stored for a field without a value, so any number of records can have none.
     const descriptions = indexes.map((index) => ({
@@ -193,7 +198,7 @@ async function cleanUp(db: Db, step: DeleteStep): Promise<void> {
   const { delete: table, where } = step
 
   const cursor = db
-    .collection(table)
+    .collection(table, bsonOptions)
     .find(compileWhere(table, where), { projection: { _id: 1 }, readPreference: "primary" })
 
   let ids: string[] = []
@@ -273,7 +278,7 @@ class StepRunner {
   }
 
   private getCollection(table: TableName): Collection<{ _id: string; [field: string]: unknown }> {
-    return this.db.collection(table)
+    return this.db.collection(table, bsonOptions)
   }
 
   private async aggregate(table: TableName, pipeline: Document[]): Promise<Document[]> {
