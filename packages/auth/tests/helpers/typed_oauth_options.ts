@@ -6,6 +6,7 @@ declare const database: AuthDatabase
 declare const google: OAuthProvider
 declare const github: OAuthProvider
 declare const flag: boolean
+declare const name: string
 
 const send = async (): Promise<void> => {}
 
@@ -163,10 +164,22 @@ export const misspelled = (): void => {
     oauth: flag ? { google: { ...google, enable: false } } : { github: labeled }
   })
 
+  createAuth({
+    database,
+    // @ts-expect-error enabled, with a computed name
+    oauth: flag ? { [name]: { ...google, enable: false } } : { github }
+  })
+
   // @ts-expect-error github isn't the provider that was named
   createAuth<{ google: OAuthProvider }>({ database, oauth: { github } })
   // @ts-expect-error google doesn't return the user that was named
   createAuth<{ google: typeof labeled }>({ database, oauth: { google } })
+
+  createAuth<{ google: OAuthProvider & { enabled: true } }>({
+    database,
+    // @ts-expect-error it was named as always on
+    oauth: { google: { ...google, enabled: false } }
+  })
 }
 
 interface LabeledProvider extends OAuthProvider {
@@ -201,6 +214,18 @@ export const extraFields = async (
   optionalUser.plan satisfies string
 }
 
+export const eitherConfiguration = async (
+  options:
+    | { database: AuthDatabase; oauth: { google: OAuthProvider } }
+    | { database: AuthDatabase; oauth: { github: LabeledProvider }; applicationActions: ["export"] }
+): Promise<void> => {
+  const auth = createAuth(options)
+  const client = createAuthClient<typeof auth>()
+  await client.sendAction("start_oauth_signin", { provider: "google" })
+  // @ts-expect-error passkeys aren't set up in either
+  await client.sendAction("start_passkey_signin")
+}
+
 export const providerWrapper = <Provider extends OAuthProvider>(provider: Provider): void => {
   createAuth({ database, oauth: { google: provider } })
   createAuth({ database, oauth: { google: { ...provider, enabled: flag } } })
@@ -219,3 +244,23 @@ export const optionalProvidersWrapper = <
 }): void => {
   createAuth({ database, emailAddress, password, ...optional })
 }
+
+export const namedProviderWrapper = <Providers extends { google: OAuthProvider }>(
+  oauth: Providers
+): void => {
+  createAuth({ database, oauth })
+  createAuth<Providers>({ database, oauth })
+}
+
+export const eitherProviderWrapper = <
+  Providers extends { google: OAuthProvider } | { github: OAuthProvider }
+>(
+  oauth: Providers
+): void => {
+  createAuth({ database, oauth })
+  createAuth<Providers>({ database, oauth })
+}
+
+export const userWrapper = async <Providers extends Record<string, LabeledProvider>>(
+  oauth: Providers
+): Promise<string> => (await createAuth({ database, oauth }).getOAuthUser("a")).plan
