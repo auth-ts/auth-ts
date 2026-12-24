@@ -110,10 +110,15 @@ Every pull request runs all tests on Node 26, and a `compatibility` job for 22 a
 
 The Release workflow runs all of the library's tests on 22, 24 and 26, and publishes nothing unless they pass on each. A change can therefore pass a pull request and still fail on 22 or 24 there.
 
-To use the packed package yourself, on the Node version in your `PATH`. It has to be 22.18 or newer, because earlier ones can't load TypeScript by themselves:
+To use the packed package yourself, pack it on Node 26:
 
 ```bash
 pnpm --filter @auth-ts/auth build
 pnpm --filter @auth-ts/auth pack --out /tmp/auth.tgz
+```
+
+Then switch to the version you want to test. It has to be 22.18 or newer, because earlier ones can't load TypeScript by themselves:
+
+```bash
 packages/auth/tests/package/run.sh /tmp/auth.tgz
 ```
