@@ -1,4 +1,10 @@
-import { type ClientSession, type Document, MongoClient, type MongoClientOptions } from "mongodb"
+import {
+  type ClientSession,
+  type Document,
+  MongoClient,
+  type MongoClientOptions,
+  MongoError
+} from "mongodb"
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest"
 import { createCollections, MongoDatabase, runSteps } from "../src/adapters/mongodb"
 import { toCamelCase } from "../src/database_names"
@@ -71,6 +77,9 @@ async function whileWriting(
   })
 }
 
+// The same server with another database in the connection string.
+const getUri = (name: string) => server!.uri.replace("/test?", `/${name}?`)
+
 const getIds = async (table: "user" | "session" | "verification") =>
   (await database.findMany(table, { where: {}, select: ["id"], orderBy: [["id", "asc"]] })).map(
     ({ id }) => id
@@ -109,10 +118,32 @@ test("adding the indexes again changes nothing", async () => {
   await database.transaction([createUser("a", { username: "ada" })])
   const getIndexes = () => client.db().collection("user").indexes()
   const before = await getIndexes()
-  await createCollections(client.db())
+  await createCollections(client)
   expect(await getIndexes()).toEqual(before)
   expect(before).toHaveLength(4)
   expect(await getIds("user")).toEqual(["a"])
+})
+
+test("the indexes are in the database that the adapter uses", async () => {
+  const other = new MongoClient(getUri("other_database"))
+
+  try {
+    await createCollections(other)
+    const adapter = createMongoAdapter(other)
+    await adapter.transaction([createUser("a", { username: "ada" })])
+
+    await expect(adapter.transaction([createUser("b", { username: "ada" })])).rejects.toThrow(
+      DatabaseConstraintError
+    )
+
+    expect(await getIds("user")).toEqual([])
+  } finally {
+    try {
+      await other.db().dropDatabase()
+    } finally {
+      await other.close()
+    }
+  }
 })
 
 test("the methods send steps that a transaction could have", async () => {
@@ -157,6 +188,12 @@ test("text is never read as a field or an operator", async () => {
   expect(await database.insert("user", { values, onConflict })).toBe(1)
   expect(await database.count("user", { where: { name: "$$ROOT" } })).toBe(1)
   await expect(database.count("user", { where: { id: undefined as never } })).rejects.toThrow()
+
+  // MongoDB has operators with these names.
+  for (const operator of ["regex", "ne", "exists", "eq"]) {
+    const where = { name: { [operator]: "$username" } as never }
+    await expect(database.count("user", { where })).rejects.toThrow("is not an operator")
+  }
 })
 
 test("a limit doesn't have to be a whole number", async () => {
@@ -262,7 +299,7 @@ test("the options of the client don't change what it returns", async () => {
     const other = new MongoClient(server!.uri, option)
 
     try {
-      await createCollections(other.db())
+      await createCollections(other)
       const adapter = createMongoAdapter(other)
 
       await adapter.transaction([createUser("a", { name: "Ada" }), createSession("1", "a")])
@@ -340,16 +377,16 @@ test("a direct connection never reads from a secondary", async () => {
 })
 
 test("a unique index that can't be created is never ignored", async () => {
-  const other = new MongoClient(server!.uri, { w: 0 })
+  const other = new MongoClient(getUri("existing_index"), { w: 0 })
 
   try {
     const db = client.db("existing_index")
     await db.collection("user").createIndex({ username: 1 })
-    await expect(createCollections(other.db("existing_index"))).rejects.toThrow("username_1")
+    await expect(createCollections(other)).rejects.toThrow("username_1")
     await db.dropDatabase()
 
     await db.collection("user").insertMany([{ username: "ada" }, { username: "ada" }])
-    await expect(createCollections(other.db("existing_index"))).rejects.toThrow("duplicate key")
+    await expect(createCollections(other)).rejects.toThrow("duplicate key")
     await db.dropDatabase()
   } finally {
     await other.close()
@@ -491,6 +528,79 @@ test("a read sees what was just saved", async () => {
     expect(await database.count("user", { where: {} })).toBe(index + 1)
   }
 })
+
+// Every other test has one member, which never has to wait for another one.
+test("with three members, a read sees what was just saved and a new primary saves every request once", async () => {
+  const members = await startMongo(3)
+  const other = new MongoClient(members.uri)
+
+  try {
+    const writer = createMongoAdapter(members.client)
+    const reader = createMongoAdapter(other)
+
+    for (let index = 0; index < 30; index++) {
+      await writer.insert("user", { values: { id: `${index}`, createdAt: 1, updatedAt: 1 } })
+      expect(await reader.count("user", { where: {} })).toBe(index + 1)
+    }
+
+    const saved: string[] = []
+    const errors: unknown[] = []
+    let stopped = false
+
+    // Each request counts itself and saves a record of its own, in one transaction.
+    const send = async (sender: number) => {
+      for (let index = 0; !stopped; index++) {
+        const id = `${sender}-${index}`
+
+        try {
+          await writer.transaction([
+            {
+              insert: "rateLimit",
+              values: { key: "a", count: 1, resetAt: 1 },
+              onConflict: [{ set: { count: { increment: 1 } } }]
+            },
+            createVerification(id)
+          ])
+
+          saved.push(id)
+        } catch (error) {
+          // Nobody knows whether this one was saved.
+          errors.push(error)
+        }
+      }
+    }
+
+    const requests = [send(0), send(1), send(2)]
+
+    try {
+      const admin = members.client.db("admin")
+      const getPrimary = async () => (await admin.command({ hello: 1 })).primary as string
+      const first = await getPrimary()
+      await expect.poll(() => saved.length, { timeout: 30_000 }).toBeGreaterThan(10)
+      await admin.command({ replSetStepDown: 60 })
+      await expect.poll(getPrimary, { timeout: 30_000 }).not.toBe(first)
+      const before = saved.length
+      await expect.poll(() => saved.length, { timeout: 30_000 }).toBeGreaterThan(before + 10)
+    } finally {
+      stopped = true
+      await Promise.all(requests)
+    }
+
+    const records = await reader.findMany("verification", { where: {}, select: ["id"] })
+    expect(records.map(({ id }) => id)).toEqual(expect.arrayContaining(saved))
+    const counted = await reader.findOne("rateLimit", { where: { key: "a" }, select: ["count"] })
+    expect(counted).toEqual({ count: records.length })
+    // Only the server or the connection can fail a request. A transaction that ran again after it
+    // was saved would find its own record, which is a DatabaseConstraintError.
+    expect(errors.filter((error) => !(error instanceof MongoError))).toEqual([])
+  } finally {
+    try {
+      await other.close()
+    } finally {
+      await members.stop()
+    }
+  }
+}, 120_000)
 
 // Every collection scan reads all of a collection, however few records match.
 test("looks up related records with an index", async () => {

@@ -65,6 +65,44 @@ jobs:
       - id: passed
         run: echo "shard-${{ matrix.shard }}=${{ strategy.job-total }}" >> "$GITHUB_OUTPUT"
 
+  # The oldest drivers and the oldest server that the package allows. The other jobs use the newest.
+  mongodb:
+    runs-on: ubuntu-latest
+    outputs:
+      passed: ${{ steps.passed.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Also has the older server, which the other jobs don't download.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-7-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/auth/package.json', '.github/workflows/ci.yml') }}
+      # The other jobs use version 8.
+      - working-directory: packages/auth
+        run: |
+          for driver in mongodb-6 mongodb-7; do
+            export MONGODB_DRIVER=$driver
+            pnpm test mongo_database
+            pnpm test database_adapter databases -t MongoDB
+          done
+      # The oldest server that the docs allow. Everything else runs on the newest one.
+      - working-directory: packages/auth
+        env:
+          MONGOMS_VERSION: 7.0.28
+        run: |
+          pnpm test mongo_database
+          pnpm test database_adapter databases -t MongoDB
+      - id: passed
+        run: echo "passed=1" >> "$GITHUB_OUTPUT"
+
   # Packs once, on the version that releases use, and installs that file on each version.
   # The Release workflow runs every test on 22 and 24. This only runs those that depend on Node most.
   compatibility:
@@ -83,18 +121,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @auth-ts/auth build
       - run: pnpm --filter @auth-ts/auth pack --out "$RUNNER_TEMP/auth.tgz"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/mongodb-binaries
-          key: mongodb-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/auth/package.json') }}
-      # The other jobs use version 8.
-      - working-directory: packages/auth
-        run: |
-          for driver in mongodb-6 mongodb-7; do
-            export MONGODB_DRIVER=$driver
-            pnpm test mongo_database
-            pnpm test database_adapter databases -t MongoDB
-          done
       - &use-package
         run: packages/auth/tests/package/run.sh "$RUNNER_TEMP/auth.tgz"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -120,12 +146,12 @@ jobs:
   # It also calls a job a success when it found no runner, so each one reports how many ran.
   check:
     if: always()
-    needs: [lint, test, compatibility]
+    needs: [lint, test, mongodb, compatibility]
     runs-on: ubuntu-latest
     steps:
       - run: |
           jq --exit-status '
-            keys == ["compatibility", "lint", "test"] and
+            keys == ["compatibility", "lint", "mongodb", "test"] and
             all(
               .result == "success" and
               (.outputs | length as $count | $count > 0 and all(. == "\($count)"))
