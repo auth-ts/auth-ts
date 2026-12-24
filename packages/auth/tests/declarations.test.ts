@@ -110,6 +110,29 @@ export const exportData = async (request: Request, operationId: string) => {
     )
 
     await writeFile(
+      join(dir, "mongodb.ts"),
+      `
+import { createAuth } from "@auth-ts/auth"
+import { createCollections, MongoDatabase, runSteps } from "@auth-ts/auth/adapters/mongodb"
+import { MongoClient } from "mongodb"
+
+const client = new MongoClient("mongodb://localhost")
+const send = async () => {}
+export const database = new MongoDatabase((steps) => runSteps(client, steps))
+export const auth = createAuth({
+  database,
+  emailAddress: {
+    sendSignupEmailAddressVerificationCodeEmail: send,
+    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
+    sendIdentityVerificationEmailCode: send
+  },
+  signinCode: { sendSigninEmailCode: send }
+})
+export const created: Promise<void> = createCollections(client.db())
+`
+    )
+
+    await writeFile(
       join(dir, "client.ts"),
       `
 import {createAuthClient, type AuthClient} from "@auth-ts/auth/client"
@@ -186,6 +209,16 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
       })
     )
 
+    // The types of the driver need these.
+    await writeFile(
+      join(dir, "tsconfig.mongodb.json"),
+      JSON.stringify({
+        extends: "./tsconfig.json",
+        compilerOptions: { types: ["node"], skipLibCheck: true, noEmit: true },
+        files: ["mongodb.ts"]
+      })
+    )
+
     const tsc = resolve(root, "../../node_modules/typescript/bin/tsc")
 
     const result = spawnSync(process.execPath, [tsc, "--project", dir], {
@@ -195,13 +228,16 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
 
     expect(result.status, result.stdout + result.stderr).toBe(0)
 
-    const exact = spawnSync(
-      process.execPath,
-      [tsc, "--project", join(dir, "tsconfig.exact.json")],
-      { cwd: dir, encoding: "utf8" }
-    )
+    for (const file of ["tsconfig.exact.json", "tsconfig.mongodb.json"]) {
+      const { status, stdout, stderr } = spawnSync(
+        process.execPath,
+        [tsc, "--project", join(dir, file)],
+        { cwd: dir, encoding: "utf8" }
+      )
 
-    expect(exact.status, exact.stdout + exact.stderr).toBe(0)
+      expect(status, stdout + stderr).toBe(0)
+    }
+
     const client = await readFile(join(dir, "client.d.ts"), "utf8")
     const server = await readFile(join(dir, "auth.d.ts"), "utf8")
     expect(server).toContain("ClientCapabilities")

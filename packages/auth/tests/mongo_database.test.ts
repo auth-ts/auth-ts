@@ -1,7 +1,6 @@
 import type { ClientSession, Document, MongoClient } from "mongodb"
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest"
-import { indexes, push } from "../../../examples/tanstack-start-mongodb/scripts/push"
-import { MongoDatabase, runSteps } from "../../../examples/tanstack-start-mongodb/src/lib/mongodb"
+import { createCollections, MongoDatabase, runSteps } from "../src/adapters/mongodb"
 import { toCamelCase } from "../src/database_names"
 import {
   type DatabaseAdapter,
@@ -77,31 +76,40 @@ const getIds = async (table: "user" | "session" | "verification") =>
     ({ id }) => id
   )
 
-test("has the same indexes as the SQL tables", () => {
-  expect(Object.keys(indexes)).toEqual(tables.map(({ name }) => toCamelCase(name)))
+test("has the same indexes as the SQL tables", async () => {
+  for (const { name, columns, indexes = [] } of tables) {
+    const saved = await client.db().collection(toCamelCase(name)).indexes()
 
-  for (const table of tables) {
-    const expected = (table.indexes ?? []).map(({ columns, unique = false, whereNotNull }) => ({
-      key: columns.map(toCamelCase),
-      unique,
-      sparse:
-        whereNotNull !== undefined ||
-        columns.every((name) => !table.columns.find((column) => column.name === name)!.notNull)
+    const actual = saved
+      .slice(1)
+      .map(({ key, unique = false, sparse = false }) => ({ key: Object.keys(key), unique, sparse }))
+
+    const expected = indexes.map((index) => ({
+      key: index.columns.map(toCamelCase),
+      unique: index.unique ?? false,
+      sparse: index.columns.every(
+        (name) => !columns.find((column) => column.name === name)!.notNull
+      )
     }))
 
-    const actual = indexes[toCamelCase(table.name)]!.map(
-      ({ key, unique = false, sparse = false }) => ({ key: Object.keys(key), unique, sparse })
-    )
-
-    expect(actual).toEqual(expected)
+    expect(actual, name).toEqual(expected)
   }
+
+  const optional = { unique: true, sparse: true }
+
+  expect(await client.db().collection("user").indexes()).toMatchObject([
+    { key: { _id: 1 } },
+    { key: { emailAddress: 1 }, ...optional },
+    { key: { phoneNumber: 1 }, ...optional },
+    { key: { username: 1 }, ...optional }
+  ])
 })
 
 test("adding the indexes again changes nothing", async () => {
   await database.transaction([createUser("a", { username: "ada" })])
   const getIndexes = () => client.db().collection("user").indexes()
   const before = await getIndexes()
-  await push(client.db())
+  await createCollections(client.db())
   expect(await getIndexes()).toEqual(before)
   expect(before).toHaveLength(4)
   expect(await getIds("user")).toEqual(["a"])
