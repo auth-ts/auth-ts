@@ -11,11 +11,14 @@ const client = {
   }
 }
 
-const database = new MongoDatabase((steps) => runSteps(client, steps))
-
-await assert.rejects(
-  database.insert("user", { values: { id: "a", createdAt: 1, updatedAt: 1 } }),
-  DatabaseConstraintError
-)
+for (const database of [
+  new MongoDatabase(client),
+  new MongoDatabase((steps) => runSteps(client, steps))
+]) {
+  await assert.rejects(
+    database.insert("user", { values: { id: "a", createdAt: 1, updatedAt: 1 } }),
+    DatabaseConstraintError
+  )
+}
 
 console.log(`Loaded the MongoDB adapter on Node ${process.version}.`)

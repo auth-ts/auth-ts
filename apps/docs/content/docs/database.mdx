@@ -349,11 +349,11 @@ pnpm add mongodb
 On a server that keeps running, such as Node.js, pass it your client:
 
 ```ts title="src/lib/database.ts"
-import { MongoDatabase, runSteps } from "@auth-ts/auth/adapters/mongodb"
+import { MongoDatabase } from "@auth-ts/auth/adapters/mongodb"
 import { MongoClient } from "mongodb"
 
 const client = new MongoClient(process.env.MONGODB_URI!)
-export const database = new MongoDatabase((steps) => runSteps(client, steps))
+export const database = new MongoDatabase(client)
 ```
 
 Pass `database` to `createAuth`. It uses the database in the connection string, and needs transactions, so MongoDB has to run as a [replica set](https://www.mongodb.com/docs/manual/replication/). Atlas clusters are.
@@ -373,7 +373,7 @@ await client.close()
 node --env-file=.env scripts/push.ts
 ```
 
-A Cloudflare Worker can't use a connection again in another request. The [MongoDB example](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-mongodb) keeps it in a Durable Object.
+A Cloudflare Worker can't use a connection again in another request. The [MongoDB example](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-mongodb) keeps the client in a Durable Object, calls `runSteps` there, and passes `MongoDatabase` a function instead.
 
 ## Without SQL
 

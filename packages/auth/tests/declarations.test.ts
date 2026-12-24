@@ -118,7 +118,10 @@ import { MongoClient } from "mongodb"
 
 const client = new MongoClient("mongodb://localhost")
 const send = async () => {}
-export const database = new MongoDatabase((steps) => runSteps(client, steps))
+export const database = new MongoDatabase(client)
+export const remote = new MongoDatabase((steps) => runSteps(client, steps))
+// @ts-expect-error pass the client, not its database
+export const wrong = new MongoDatabase(client.db())
 export const auth = createAuth({
   database,
   emailAddress: {
