@@ -277,6 +277,27 @@ export const actionsOnOneSide = async (request: Request): Promise<void> => {
   void user.plan
 }
 
+export const actionsWrapper = async <Names extends readonly ("export" | "import")[]>(
+  applicationActions: Names,
+  name: Names[number],
+  request: Request
+): Promise<void> => {
+  const auth = createAuth({ database, oauth: { google }, applicationActions })
+  await auth.startApplicationAction(request, { action: name })
+  // @ts-expect-error not in applicationActions
+  await auth.startApplicationAction(request, { action: "delete" })
+
+  const eitherAuth = createAuth(
+    flag
+      ? { database, oauth: { google }, applicationActions }
+      : { database, oauth: { google: labeled } }
+  )
+
+  await eitherAuth.startApplicationAction(request, { action: name })
+  // @ts-expect-error not in applicationActions
+  await eitherAuth.startApplicationAction(request, { action: "delete" })
+}
+
 declare const brand: unique symbol
 
 interface LabeledConfiguration {
