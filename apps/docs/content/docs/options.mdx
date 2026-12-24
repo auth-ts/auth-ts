@@ -74,8 +74,6 @@ password: {
 
 The callback receives `{ password: string; emailAddress: string | null; phoneNumber: string | null; username: string | null; request: Request }` and returns `boolean | Promise<boolean>`. Returning `false` rejects the password with `"weak_password"`. Throwing logs `action_internal_error` and returns `"unexpected_error"`.
 
-If you spread `emailAddress` or `phoneNumber` into the options next to `oauth`, TypeScript can't tell what the functions in `password` and `signinCode` receive. Pass `emailAddress` or `phoneNumber` directly, or add the types yourself, such as `(info: PasswordValidationInfo) =>`.
-
 ## Other options
 
 | Option                               | Default                 | What it does                                                                                                                                                                                                       |
