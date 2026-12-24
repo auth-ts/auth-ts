@@ -151,14 +151,16 @@ With `ES256`, `EdDSA` or `RS256`, your private key signs the JWTs and any servic
 
 ```bash
 # ES256
-openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -outform DER | openssl base64 -A
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A
 
 # EdDSA
 openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A
 
 # RS256
-openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -outform DER | openssl base64 -A
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A
 ```
+
+The one for EdDSA doesn't work with the `openssl` that comes with macOS. Install OpenSSL for it, such as with `brew install openssl`.
 
 ```ts title="src/lib/auth.ts"
 session: {
@@ -242,7 +244,7 @@ If a key has leaked, replace it right away instead. JWTs are refused by the othe
 
 ## Use it in the browser
 
-Supabase and Neon can be called straight from the browser. Their clients take a function that returns a JWT, and call it with every request. Keep the JWT for 4 minutes, so that most requests don't need your server. This uses [TanStack Query](https://tanstack.com/query):
+Supabase and Neon can be called straight from the browser. Their clients take a function that returns a JWT, and call it with every request. Keep the JWT until a minute before it ends, so that most requests don't need your server. This uses [TanStack Query](https://tanstack.com/query):
 
 ```ts title="src/lib/session-jwt.ts"
 import type { QueryClient } from "@tanstack/react-query"
@@ -253,24 +255,27 @@ import { auth } from "./auth"
 const createJWT = createServerFn({ method: "POST" }).handler(async () => {
   const { session } = await auth.validateRequestSessionToken(getRequest())
 
-  const { jwt } = await auth.createSessionJWT(session, {
+  const { jwt, expiresAt } = await auth.createSessionJWT(session, {
     audience: "authenticated",
     claims: { role: "authenticated" }
   })
 
-  return jwt
+  // Counted on the server, because the browser's clock can be wrong.
+  return { jwt, staleTime: expiresAt.getTime() - Date.now() - 60 * 1000 }
 })
 
-export function getJWT(queryClient: QueryClient) {
-  return queryClient.fetchQuery({
+export async function getJWT(queryClient: QueryClient) {
+  const { jwt } = await queryClient.fetchQuery({
     queryKey: ["session-jwt"],
     queryFn: () => createJWT(),
-    staleTime: 4 * 60 * 1000
+    staleTime: ({ state }) => state.data?.staleTime ?? 0
   })
+
+  return jwt
 }
 ```
 
-If you change `expiresIn`, set `staleTime` to a minute less. Requests made at the same time share one call. The JWT is only kept in memory, so loading the page again gets a new one.
+Requests made at the same time share one call. The JWT is only kept in memory, so loading the page again gets a new one.
 
 - **Forget it when the user changes.** Call `queryClient.clear()` after someone signs in, signs out or switches accounts. It also removes the previous user's data. [Other open tabs](/docs/sessions/account-switching#other-tabs) keep their own copy.
 - **Create a `QueryClient` for each request on your server,** such as in `getRouter`. If requests share one, a user can get someone else's JWT.

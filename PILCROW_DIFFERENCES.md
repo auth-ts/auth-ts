@@ -92,7 +92,7 @@ His apps store the code for a sign-up or a new email address as it is, and send 
 - **`setCookie`** lets `createAuth` do that during page loads.
 - **[`rememberMe: false`](#remember-me)** sends session cookies, without a lifetime.
 - **`cookies.domain`** shares one sign-in between subdomains.
-- **Cookie names start with `__Host-` on HTTPS,** or with `__Secure-` when `cookies.domain` is set. His have no prefix. `cookies.prefix` adds your own after that, such as `__Host-myapp_session_token`, so several apps can share a host.
+- **Cookie names start with `__Host-` on HTTPS,** or with `__Secure-` when `cookies.domain` is set. His have no prefix. `cookies.prefix` adds your own after that, such as `__Host-myapp.session_token`, so several apps can share a host.
 
 ## Two apps in one library
 

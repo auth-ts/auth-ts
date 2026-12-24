@@ -728,7 +728,7 @@ describe("several accounts in one browser", () => {
 // An older request extends a remembered session, and its response arrives after a newer choice.
 describe.each([
   ["__Host-", {}],
-  ["__Host-myapp_", { cookies: { prefix: "myapp" } }],
+  ["__Host-myapp.", { cookies: { prefix: "myapp" } }],
   ["__Secure-", { cookies: { domain: "example.com" } }]
 ] as [prefix: string, options: TestAppOptions][])(
   "a slow response with %s cookies",

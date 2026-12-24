@@ -28,7 +28,7 @@ export interface CookieOptions {
 }
 
 export interface CookiesOptions {
-  /** Your own prefix for the cookie names, such as `myapp` for `myapp_session_token`. */
+  /** Your own prefix for the cookie names, such as `myapp` for `myapp.session_token`. */
   prefix?: string
   /** Shares the cookies between subdomains, such as `example.com`. This host only by default. */
   domain?: string
@@ -60,7 +60,8 @@ export const rememberedDeviceTokenCookiePrefix = "remembered_device_token_"
 export function getCookiePrefix(server: Server): string {
   const securePrefix = server.cookieDomain === null ? "__Host-" : "__Secure-"
   const prefix = server.https() ? securePrefix : ""
-  return server.cookiePrefix === null ? prefix : `${prefix}${server.cookiePrefix}_`
+  // Neither part has a dot, so two apps with different prefixes never use the same name.
+  return server.cookiePrefix === null ? prefix : `${prefix}${server.cookiePrefix}.`
 }
 
 export function getCookieName(server: Server, name: string): string {

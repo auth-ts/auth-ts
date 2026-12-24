@@ -149,22 +149,42 @@ test("only a hash of the secret is stored", async () => {
 })
 
 describe("the names of the cookies", () => {
+  test.each([
+    [undefined, "signup"],
+    ["shop", "shop_signup"]
+  ])("of an app with the prefix %s don't clash with %s", async (prefix, otherPrefix) => {
+    const other = await createTestApp({ cookies: { prefix: otherPrefix } })
+    const browser = other.openBrowser()
+    await signUp(other, browser)
+
+    const app = await createTestApp({ cookies: { prefix } })
+    const visitor = app.openBrowser()
+    await expectOk(visitor.run("start_signup", { emailAddress: "new@example.com" }))
+
+    for (const [name, value] of visitor.cookies) {
+      expect(browser.cookies.has(name)).toBe(false)
+      browser.cookies.set(name, value)
+    }
+
+    await other.auth.validateRequestSessionToken(browser.openPage())
+  })
+
   const http = "http://localhost:3000"
   const domain = "example.com"
 
   test.each<{ baseURL?: string; cookies?: CookiesOptions; prefix: string }>([
     { baseURL: http, prefix: "" },
-    { baseURL: http, cookies: { prefix: "myapp" }, prefix: "myapp_" },
+    { baseURL: http, cookies: { prefix: "myapp" }, prefix: "myapp." },
     { baseURL: "http://app.example.com", cookies: { domain }, prefix: "" },
     {
       baseURL: "http://app.example.com",
       cookies: { domain, prefix: "myapp" },
-      prefix: "myapp_"
+      prefix: "myapp."
     },
     { prefix: "__Host-" },
-    { cookies: { prefix: "myapp" }, prefix: "__Host-myapp_" },
+    { cookies: { prefix: "myapp" }, prefix: "__Host-myapp." },
     { cookies: { domain }, prefix: "__Secure-" },
-    { cookies: { domain, prefix: "myapp" }, prefix: "__Secure-myapp_" }
+    { cookies: { domain, prefix: "myapp" }, prefix: "__Secure-myapp." }
   ])("start with $prefix, with $cookies on $baseURL", async ({ baseURL, cookies, prefix }) => {
     const setCookie = vi.fn<SetCookie>()
     const app = await createTestApp({ cookies, setCookie })
@@ -229,7 +249,7 @@ describe("the names of the cookies", () => {
     await signUp(app, browser)
     const token = browser.cookies.get(authCookie)!
 
-    for (const name of ["session_token", "__Secure-session_token", "__Host-myapp_session_token"]) {
+    for (const name of ["session_token", "__Secure-session_token", "__Host-myapp.session_token"]) {
       const otherBrowser = app.openBrowser()
       otherBrowser.cookies.set(name, token)
 
@@ -353,7 +373,7 @@ describe("the names of the cookies", () => {
     await browser.run("sign_in", { emailAddress: "a@example.com", password })
     await expectOk(verifySecondStep(app, browser, "email_code", "", { rememberDevice: true }))
 
-    expect(browser.cookies.has(`__Host-shop_remembered_device_token_${userId}`)).toBe(true)
+    expect(browser.cookies.has(`__Host-shop.remembered_device_token_${userId}`)).toBe(true)
     expect([...browser.cookies]).toEqual(expect.arrayContaining(otherCookies))
   })
 })
