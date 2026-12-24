@@ -692,8 +692,8 @@ export const auth = createAuth({
           emailAddressVerified:
             user.email_verified === true &&
             (user.email?.endsWith("@gmail.com") === true || Boolean(user.hd)),
-          name: user.name,
-          picture: user.picture
+          name: user.name ?? null,
+          picture: user.picture ?? null
         }
       }
     }
@@ -887,8 +887,8 @@ export const auth = createAuth({
           emailAddressVerified:
             user.email_verified === true &&
             (user.email?.endsWith("@gmail.com") === true || Boolean(user.hd)),
-          name: user.name,
-          picture: user.picture
+          name: user.name ?? null,
+          picture: user.picture ?? null
         }
       }
     }
@@ -968,8 +968,8 @@ export const auth = createAuth({
           emailAddressVerified:
             user.email_verified === true &&
             (user.email?.endsWith("@gmail.com") === true || Boolean(user.hd)),
-          name: user.name,
-          picture: user.picture
+          name: user.name ?? null,
+          picture: user.picture ?? null
         }
       }
     }
@@ -1859,6 +1859,8 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 | `logs`                  | Errors and cleanup runs | Which events are logged.                                                                                                                                                             |
 
 `createAuthClient` takes `basePath`, `baseURL` and `fetch`. `baseURL` is the auth server's URL and defaults to the current site. Pass your own `fetch` to add headers, a timeout or logging. It also takes `getAuthSessionId`, for [account switching](#switch-between-accounts).
+
+Every result has a `requestId`, whether `ok` is true or false. The server logs it with unexpected errors, so include it when you report one. To log every result, set `logs: { actionResult: true }`.
 
 ## Table and column names
 
