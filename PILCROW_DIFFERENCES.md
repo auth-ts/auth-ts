@@ -360,7 +360,7 @@ Ours:
 - **The JWT in the cookie only works with the session token it was created for.** It has a hash of the token's secret, so signing out or switching accounts takes effect right away in that browser.
 - **The cookie is `HttpOnly`,** and the server renews it with `setCookie`.
 - **JWTs for other services are separate.** `createSessionJWT` takes the session, like his `createSessionJWT`, and its JWTs aren't accepted as the cookie. `validateSessionJWT` checks them, and doesn't accept the one in the cookie.
-- **`/api/auth/jwks.json` and `/api/auth/.well-known/openid-configuration`** only exist with a public key.
+- **`/api/auth/jwks.json` and `/api/auth/.well-known/openid-configuration`** only exist with a public key. `getJWKS` returns the same keys, to host them somewhere else.
 - **Every action, and `validateRequestSessionToken`, still read the database.**
 
 ## Remember me

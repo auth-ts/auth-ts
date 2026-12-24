@@ -7,7 +7,7 @@ Add `session.jwt`, which creates JWTs that last 5 minutes. It's off by default. 
 - `auth.validateRequestSessionJWT(request)` returns the `userId` and `sessionId` of the signed-in user. It reads the database at most once every 5 minutes for each browser, and keeps a JWT in an `HttpOnly` cookie in between. A session that is ended from elsewhere can pass for that long.
 - `auth.createSessionJWT(session, { audience, claims })` takes the session from `validateRequestSessionToken` and returns a JWT for another service, such as Supabase or the Neon Data API.
 - `auth.validateSessionJWT(jwt, { audience })` checks one of those JWTs without a request or the database.
-- With a private key, the public keys are at `/api/auth/jwks.json` and `/api/auth/.well-known/openid-configuration`.
+- With a private key, the public keys are at `/api/auth/jwks.json` and `/api/auth/.well-known/openid-configuration`. `auth.getJWKS()` returns them too, to serve them from somewhere else.
 
 `enabled: false` turns it off again without changing your code: `validateRequestSessionJWT` then reads the database every time.
 

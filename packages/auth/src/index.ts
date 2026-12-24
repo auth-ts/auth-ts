@@ -33,12 +33,15 @@ import {
   validateRequestSessionToken
 } from "./session"
 import {
+  type JWKS,
   type SessionJWT,
   type SessionJWTInput,
   type SessionJWTValidation,
+  checkJWKSOptions,
   checkSessionJWTInput,
   checkSessionJWTOptions,
   createSessionJWT,
+  getJWKS,
   InvalidSessionJWTError,
   validateSessionJWT,
   validateRequestSessionJWT,
@@ -250,6 +253,8 @@ export {
   type SessionOptions
 } from "./session"
 export {
+  type JWKS,
+  type PublicJWK,
   type SessionJWT,
   type SessionJWTInput,
   type SessionJWTValidation,
@@ -380,6 +385,11 @@ export interface Auth<
    * `session.jwt`, and `origin` or an `issuer`.
    */
   validateSessionJWT(jwt: string, options: SessionJWTValidation): Promise<VerifiedSessionJWT>
+  /**
+   * The public keys that `/api/auth/jwks.json` has, to serve them from somewhere else. Needs
+   * `session.jwt` with `ES256`, `EdDSA` or `RS256`.
+   */
+  getJWKS(): Promise<JWKS>
   validateRequestEmailAddressUpdateSessionToken(request: Request): Promise<{
     emailAddressUpdateSession: EmailAddressUpdateSession
     emailAddressUpdateSessionToken: string
@@ -641,6 +651,10 @@ export function createAuth(options: AuthOptions): Auth {
       checkSessionJWTInput("validateSessionJWT", shared, validation)
 
       return await run("validateSessionJWT", validateSessionJWT(shared, jwt, validation))
+    },
+    async getJWKS() {
+      checkJWKSOptions(shared)
+      return await run("getJWKS", getJWKS(shared))
     },
     validateRequestEmailAddressUpdateSessionToken: validateRequest(
       "validateRequestEmailAddressUpdateSessionToken",

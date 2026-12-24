@@ -622,6 +622,30 @@ describe("public routes", () => {
     })
   })
 
+  test.each(publicAlgorithms)("have the keys that getJWKS returns with %s", async (algorithm) => {
+    const { app } = await setup({ algorithm, key: privateKeys[algorithm] })
+    const jwks = await app.auth.getJWKS()
+    expect(jwks).toEqual(await (await get(app, "/jwks.json")).json())
+    expect(jwks.keys).toHaveLength(1)
+    expect(jwks.keys[0]).toMatchObject({ alg: algorithm, use: "sig", kid: expect.any(String) })
+
+    for (const member of ["d", "p", "q", "dp", "dq", "qi", "k"]) {
+      expect(jwks.keys[0]).not.toHaveProperty(member)
+    }
+  })
+
+  test("getJWKS says what is missing", async () => {
+    const key = privateKeys.ES256
+
+    for (const jwt of [undefined, { enabled: false, algorithm: "ES256", key } as const]) {
+      const app = await createTestApp({ session: { jwt } })
+      await expect(app.auth.getJWKS()).rejects.toThrow("needs the session.jwt option, turned on")
+    }
+
+    const app = await createTestApp({ session: { jwt: { key: secret } } })
+    await expect(app.auth.getJWKS()).rejects.toThrow("to be ES256, EdDSA or RS256")
+  })
+
   test.each([undefined, { key: secret }])("don't exist without a public key", async (jwt) => {
     const app = await createTestApp({ session: { jwt } })
     expect((await get(app, "/jwks.json")).status).toBe(404)

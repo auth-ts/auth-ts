@@ -445,6 +445,10 @@ for (const m of members("index", "Auth")) {
                 "Check a JWT from createSessionJWT without a request or the database. Catch " +
                 inline("InvalidSessionJWTError") +
                 ". It needs session.jwt, and origin or an issuer. [Check it in your own apps](/docs/sessions/jwt#check-it-in-your-own-apps)",
+              getJWKS:
+                "Get the public keys that " +
+                inline("/api/auth/jwks.json") +
+                " has, to serve them from somewhere else. It needs session.jwt with ES256, EdDSA or RS256. [Host the keys somewhere else](/docs/sessions/jwt#host-the-keys-somewhere-else)",
               getDeviceSessions:
                 "List the accounts signed in on the browser that sent the request, the active one first. It never returns secrets and doesn’t extend the sessions. Without [account switching](/docs/sessions/account-switching) it returns the current account only.",
               deleteUserSessions:
@@ -495,6 +499,7 @@ for (const m of members("index", "Auth")) {
     name.startsWith("validateRequest") ||
     name === "createSessionJWT" ||
     name === "validateSessionJWT" ||
+    name === "getJWKS" ||
     name === "getUserSessions" ||
     name === "getDeviceSessions" ||
     name === "deleteUserSessions" ||

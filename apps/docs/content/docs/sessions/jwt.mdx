@@ -19,7 +19,7 @@ export const auth = createAuth({
   // ...
   setCookie,
   session: {
-    jwt: { key: process.env.JWT_SECRET! }
+    jwt: { key: process.env.JWT_SECRET_KEY! }
   }
 })
 ```
@@ -111,7 +111,7 @@ An app without Auth.ts can use a library such as [`jose`](https://github.com/pan
 ```ts
 import { jwtVerify } from "jose"
 
-const secret = new TextEncoder().encode(process.env.JWT_SECRET)
+const secret = new TextEncoder().encode(process.env.JWT_SECRET_KEY)
 
 const { payload } = await jwtVerify(jwt, secret, {
   algorithms: ["HS256"],
@@ -168,13 +168,45 @@ const { payload } = await jwtVerify(jwt, keys, {
 })
 ```
 
+### Host the keys somewhere else
+
+`getJWKS` returns the same keys, so you can serve them from another address or upload them to a CDN. This is a route in TanStack Start:
+
+```ts title="src/routes/[.]well-known/jwks[.]json.ts"
+import { createFileRoute } from "@tanstack/react-router"
+import { auth } from "../../lib/auth"
+
+export const Route = createFileRoute("/.well-known/jwks.json")({
+  server: {
+    handlers: {
+      GET: async () => Response.json(await auth.getJWKS())
+    }
+  }
+})
+```
+
+It only has public keys, and throws an error with `HS256`. If you upload them, do it again each time you [change the key](#change-the-key).
+
+Neon only needs the new address. Supabase finds the keys through your issuer URL, so also host a `/.well-known/openid-configuration` under the new one:
+
+```json
+{
+  "issuer": "https://keys.example.com",
+  "jwks_uri": "https://keys.example.com/jwks.json",
+  "subject_types_supported": ["public"],
+  "id_token_signing_alg_values_supported": ["ES256"]
+}
+```
+
+Then pass the same `issuer` to `createSessionJWT` and `validateSessionJWT`. The addresses in your auth route keep working.
+
 ### Change the key
 
 **With `HS256`,** pass a list with the new secret first. The first one signs, and all of them are accepted. If other apps have the secret, give them the new one before you put it first. Remove the old one after 5 minutes:
 
 ```ts
 jwt: {
-  key: [process.env.JWT_SECRET!, process.env.OLD_JWT_SECRET!]
+  key: [process.env.JWT_SECRET_KEY!, process.env.OLD_JWT_SECRET_KEY!]
 }
 ```
 

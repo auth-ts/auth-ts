@@ -1451,7 +1451,7 @@ Each check of who is signed in reads the database. For an endpoint that is calle
 ```ts
 session: {
   jwt: {
-    key: process.env.JWT_SECRET!
+    key: process.env.JWT_SECRET_KEY!
   }
 }
 ```
@@ -1464,7 +1464,7 @@ const { userId } = await auth.validateRequestSessionJWT(request)
 
 With `enabled: false`, it reads the database every time instead. Signing out takes effect right away in that browser. If the session is ended from somewhere else, this keeps passing for up to 5 minutes, so use `validateRequestSessionToken` for anything sensitive.
 
-`auth.createSessionJWT(session, { audience, claims })` returns a JWT for another service, using the session from `validateRequestSessionToken`. It needs `origin`. `auth.validateSessionJWT(jwt, { audience })` checks it, also in your other apps if they have the same key. With `algorithm: "ES256"`, `"EdDSA"` or `"RS256"` and a private key, any service can check it with the public key in `/api/auth/jwks.json`, such as Supabase or the Neon Data API. [The guide](https://authts.dev/docs/sessions/jwt) has the setup for both.
+`auth.createSessionJWT(session, { audience, claims })` returns a JWT for another service, using the session from `validateRequestSessionToken`. It needs `origin`. `auth.validateSessionJWT(jwt, { audience })` checks it, also in your other apps if they have the same key. With `algorithm: "ES256"`, `"EdDSA"` or `"RS256"` and a private key, any service can check it with the public key in `/api/auth/jwks.json`, such as Supabase or the Neon Data API. `auth.getJWKS()` returns the same keys, to host them somewhere else. [The guide](https://authts.dev/docs/sessions/jwt) has the setup for both.
 
 ### Remember me
 
