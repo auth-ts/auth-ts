@@ -8,6 +8,7 @@ import type {
 } from "./action_definitions"
 import type { ActionResult, ActionInputParameter } from "./client"
 import type { ActionHints } from "./action_hints"
+import type { OAuthProvider } from "./oauth"
 import type { AuthOptions } from "./server"
 import type { TOTPOptions } from "./two_factor_options"
 
@@ -62,9 +63,8 @@ type AllowsRememberDevice<C, T = Field<Field<C, "password">, "twoFactor">> = [
 
 type KeyOfUnion<T> = T extends unknown ? keyof T : never
 type OAuth<C> = [KeyOfUnion<Field<C, "oauth">>] extends [never] ? never : Has<C, "oauth">
-type EnabledOAuth<C, P = Field<C, "oauth">> = P extends unknown
-  ? Active<Exclude<P[keyof P], undefined>, "oauth">
-  : never
+type ProviderOf<P> = P extends unknown ? Exclude<P[keyof P], undefined> : never
+type EnabledOAuth<C> = Active<ProviderOf<Field<C, "oauth">>, "oauth">
 
 type IdentityCode<
   C,
@@ -164,6 +164,48 @@ export type CheckConfiguration<P> = {
       ? unknown
       : P
 }[ProblemKey<P>]
+
+type AuthInput<Config, Providers> = AuthOptions &
+  Config &
+  Record<Exclude<keyof Config, keyof AuthOptions>, never> & { oauth?: Providers | undefined }
+
+type KnownProvider<P> = { [K in keyof P as K extends keyof OAuthProvider ? K : never]: P[K] }
+type KnownProviders<P> = { [Name in keyof P]: KnownProvider<P[Name]> }
+
+type UnknownProviderKey<P> =
+  string extends KeyOfUnion<P> ? never : UnknownKey<ProviderOf<P>, OAuthProvider>
+
+// Generic when P depends on a type parameter, because only then do the functions compare equal.
+type Choose<P, Options, Known, Generic> = [P] extends [never]
+  ? Options
+  : {
+      [K in ProblemKey<P>]: (() => ProblemKey<P>) extends () => K ? Generic : Known
+    }[ProblemKey<P>]
+
+// Known leaves out a provider's extra fields, so a typo in one branch of a condition can't make itself
+// a valid option. Variables can still have them.
+//
+// Pick infers the option keys without inferring the values twice. InferredKeys stays never when the
+// call has type arguments, which keeps the types they name. When Config depends on a type parameter,
+// only TOAuthProviders can show whether a provider has extra fields.
+export type OptionsParameter<
+  Config,
+  TOAuthProviders,
+  InferredKeys extends keyof AuthOptions,
+  Shape = Config,
+  Options = AuthInput<Shape, TOAuthProviders>,
+  Known = AuthInput<Omit<Shape, "oauth">, KnownProviders<TOAuthProviders>>
+> = Choose<
+  [InferredKeys] extends [never]
+    ? never
+    : [Field<Config, "oauth">] extends [TOAuthProviders]
+      ? UnknownProviderKey<Field<Config, "oauth">>
+      : never,
+  Options,
+  Known,
+  NoInfer<Choose<UnknownProviderKey<TOAuthProviders>, Options, Known, Options>> &
+    Pick<AuthOptions, InferredKeys>
+>
 
 type Signup<E> =
   | ("emailAddress" extends E

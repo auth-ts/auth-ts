@@ -175,7 +175,7 @@ export const providerUnion = (
 
 // What these get is only known where they are called.
 export const wrapper = <Options extends AuthOptions>(options: Options): void => {
-  createAuth(options)
+  void createAuth(options).startApplicationAction(new Request("a"), { action: "a" })
   createAuth({ ...options, basePath: "/auth" })
 }
 
