@@ -130,6 +130,7 @@ configuredClient.sendAction("cancel_application_action", { operationId: "a" })
     const files = [
       "typed_actions.ts",
       "typed_identifiers.ts",
+      "typed_oauth_options.ts",
       "typed_options.ts",
       "typed_password_options.ts"
     ]
@@ -181,7 +182,7 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
       JSON.stringify({
         extends: "./tsconfig.json",
         compilerOptions: { exactOptionalPropertyTypes: true, noEmit: true },
-        files: ["auth.ts", "client.ts", "exact.ts", "typed_actions.ts"]
+        files: ["auth.ts", "client.ts", "exact.ts", "typed_actions.ts", "typed_oauth_options.ts"]
       })
     )
 

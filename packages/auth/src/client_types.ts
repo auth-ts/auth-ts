@@ -62,6 +62,9 @@ type AllowsRememberDevice<C, T = Field<Field<C, "password">, "twoFactor">> = [
 
 type KeyOfUnion<T> = T extends unknown ? keyof T : never
 type OAuth<C> = [KeyOfUnion<Field<C, "oauth">>] extends [never] ? never : Has<C, "oauth">
+type EnabledOAuth<C, P = Field<C, "oauth">> = P extends unknown
+  ? Active<P[keyof P], "oauth">
+  : never
 
 type IdentityCode<
   C,
@@ -122,7 +125,7 @@ interface AlwaysOffersTOTP {
 /** `never` unless a setup can't work whatever its dynamic settings turn out to be. */
 export type ConfigurationProblem<C> = 0 extends 1 & C
   ? never // C is any.
-  : | ([On<C, "password"> | On<C, "signinCode"> | OAuth<C>] extends [never]
+  : | ([On<C, "password"> | On<C, "signinCode"> | EnabledOAuth<C>] extends [never]
         ? NeedsSigninMethod
         : never)
     | ([C] extends [AlwaysOffersTOTP]
