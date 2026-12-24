@@ -35,4 +35,4 @@ Use these server methods during an incident, after verifying that the caller is 
 - **Revoke one user's sessions**: call `await auth.deleteUserSessions(userId)` to end all signed-in sessions, pending account changes, and remembered devices for that user. Pair with `allowSignin` if the account must remain locked out.
 - **Revoke all sessions across the application**: call `await auth.deleteAllSessions()` to sign every user out everywhere and delete all session-bound verifications and remembered devices.
 
-With `session.jwt`, JWTs that were already created keep working for up to 5 minutes after either call, on your server and in other services. To stop them on your server at once, replace `session.jwt.key` too.
+With `session.jwt`, JWTs that were already created keep working for up to `session.jwt.expiresIn`, 5 minutes by default, after either call, on your server and in other services. To stop them on your server at once, replace `session.jwt.key` too.

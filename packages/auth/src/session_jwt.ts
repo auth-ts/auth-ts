@@ -33,21 +33,37 @@ export interface SessionJWTOptions {
    * PKCS #8 format. To change it, pass a list. The first one signs, and all of them are accepted.
    */
   key: string | string[]
+  /**
+   * Seconds until a JWT ends. 5 minutes by default, and 7 days at most. A session that was ended
+   * from elsewhere can pass for this long.
+   */
+  expiresIn?: number
+  /**
+   * The `iss` of JWTs for other services. Your `origin` by default. Supabase finds your keys through
+   * it, so it needs the address of your auth route, such as `https://example.com/api/auth`.
+   */
+  issuer?: string
+  /** Who JWTs for other services are for, if a call doesn't say. Your `origin` by default. */
+  audience?: string
 }
 
 export interface ResolvedSessionJWTOptions {
   enabled: boolean
+  issuer: string | null
+  audience: string | null
+  expiresIn: number
   algorithm: SessionJWTAlgorithm
   keys: string[]
 }
 
 export interface SessionJWTInput {
-  /** Who the JWT is for, such as the URL of the service. It should refuse any other. */
-  audience: string
+  /**
+   * Who the JWT is for, such as the URL of the service. It should refuse any other. By default,
+   * `session.jwt.audience`, or your `origin`.
+   */
+  audience?: string
   /** Anything else the service needs, such as `{ role: "authenticated" }`. The user can read them. */
   claims?: Record<string, unknown>
-  /** The address of your auth route. By default, `origin` and `basePath` from your options. */
-  issuer?: string
 }
 
 export interface SessionJWT {
@@ -61,12 +77,9 @@ export interface VerifiedSession {
 }
 
 export interface SessionJWTValidation {
-  /** The same as when the JWT was created. */
-  audience: string
-  /**
-   * The auth route of the app that created it, such as `https://example.com/api/auth`. Your own by
-   * default, if you set `origin`.
-   */
+  /** The same as when the JWT was created, with the same default. */
+  audience?: string
+  /** The issuer of the app that created it, such as `https://example.com`. Your own by default. */
   issuer?: string
 }
 
@@ -103,7 +116,10 @@ interface JWTKey {
 }
 
 // Ended sessions keep working for this long wherever only the JWT is checked. Pilcrow's maximum.
-const jwtDurationSeconds = 60 * 5
+const defaultExpiresIn = 60 * 5
+const minExpiresIn = 60
+// Supabase's maximum for its own JWTs.
+const maxExpiresIn = 60 * 60 * 24 * 7
 const clockToleranceSeconds = 60
 const minSecretLength = 32
 
@@ -138,6 +154,10 @@ function decodePrivateKey(key: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(decodeBase64(key.replace(/-----[A-Z ]+-----|\s/g, "")))
 }
 
+function isAudience(value: unknown): boolean {
+  return typeof value === "string" && value !== ""
+}
+
 // A key that isn't there yet, such as during a build, fails when it is first used instead.
 export function resolveSessionJWTOptions(
   options: SessionJWTOptions | undefined
@@ -146,15 +166,44 @@ export function resolveSessionJWTOptions(
     return null
   }
 
-  const { enabled = true, algorithm = "HS256", key } = options
+  const {
+    enabled = true,
+    algorithm = "HS256",
+    key,
+    expiresIn = defaultExpiresIn,
+    issuer,
+    audience
+  } = options
 
   if (!Object.hasOwn(importAlgorithms, algorithm)) {
     throw new Error("session.jwt.algorithm must be HS256, ES256, EdDSA or RS256")
   }
 
+  if (!Number.isInteger(expiresIn) || expiresIn < minExpiresIn || expiresIn > maxExpiresIn) {
+    throw new Error(
+      `session.jwt.expiresIn must be a whole number of seconds, from ${minExpiresIn} to ${maxExpiresIn}`
+    )
+  }
+
+  if (issuer !== undefined && !URL.canParse(issuer)) {
+    throw new Error("session.jwt.issuer must be a URL")
+  }
+
+  if (audience !== undefined && !isAudience(audience)) {
+    throw new Error("session.jwt.audience must be a string that isn't empty")
+  }
+
+  const resolved = {
+    enabled,
+    algorithm,
+    expiresIn,
+    issuer: issuer ?? null,
+    audience: audience ?? null
+  }
+
   // The key isn't used while it's off, so it can be missing.
   if (!enabled || key === undefined) {
-    return { enabled, algorithm, keys: [] }
+    return { ...resolved, keys: [] }
   }
 
   const keys = Array.from([key].flat())
@@ -186,7 +235,7 @@ export function resolveSessionJWTOptions(
     }
   }
 
-  return { enabled, algorithm, keys }
+  return { ...resolved, keys }
 }
 
 async function importSecret(secret: string): Promise<JWTKey> {
@@ -345,7 +394,7 @@ function hashSessionTokenSecret(sessionToken: string): string {
 
 // A session can always be extended before the JWT expires, even if it's shorter than usual.
 function getCookieJWTDuration({ session }: SharedServer): number {
-  return Math.min(jwtDurationSeconds, session.expiresIn - session.updateAge)
+  return Math.min(session.jwt!.expiresIn, session.expiresIn - session.updateAge)
 }
 
 function createExpiration(session: Session, now: number, duration: number): number {
@@ -455,19 +504,23 @@ export async function validateRequestSessionJWT(server: Server): Promise<Verifie
 export function checkSessionJWTInput(
   name: string,
   shared: SharedServer,
-  { audience, claims = {}, issuer }: SessionJWTInput
+  { audience, claims = {}, issuer }: SessionJWTInput & SessionJWTValidation = {}
 ): void {
   if (!shared.session.jwt?.enabled) {
     throw new Error(`${name} needs the session.jwt option, turned on`)
   }
 
-  if (typeof audience !== "string" || audience === "") {
+  if (audience !== undefined && !isAudience(audience)) {
     throw new Error("audience must be a string that isn't empty")
   }
 
-  // There's no request here to get it from.
-  if (getIssuer(shared, issuer) === null) {
-    throw new Error(`${name} needs the origin option or an issuer`)
+  // There's no request here to get either from.
+  if ((audience ?? getAudience(shared)) === null) {
+    throw new Error(`${name} needs the origin or session.jwt.audience option, or an audience`)
+  }
+
+  if ((issuer ?? getIssuer(shared)) === null) {
+    throw new Error(`${name} needs the origin or session.jwt.issuer option`)
   }
 
   const reservedClaim = reservedClaims.find((claim) => Object.hasOwn(claims, claim))
@@ -481,18 +534,18 @@ export function checkSessionJWTInput(
 export async function createSessionJWT(
   shared: SharedServer,
   session: Session,
-  { audience, claims, issuer }: SessionJWTInput
+  { audience, claims }: SessionJWTInput = {}
 ): Promise<SessionJWT> {
   const options = shared.session.jwt!
   const now = toUnixSeconds(new Date())
-  const expiresAt = createExpiration(session, now, jwtDurationSeconds)
+  const expiresAt = createExpiration(session, now, options.expiresIn)
   const [key] = await getKeys(options)
 
   const jwt = await signJWT(options.algorithm, key, serviceJWTType, {
     ...claims,
-    iss: getIssuer(shared, issuer),
+    iss: getIssuer(shared),
     sub: session.userId,
-    aud: audience,
+    aud: audience ?? getAudience(shared),
     sid: session.id,
     iat: now,
     exp: expiresAt
@@ -501,18 +554,19 @@ export async function createSessionJWT(
   return { jwt, expiresAt: new Date(expiresAt * 1000) }
 }
 
-function getIssuer(
-  { basePath, configuredOrigin }: SharedServer,
-  issuer: string | undefined
-): string | null {
-  return issuer ?? (configuredOrigin === null ? null : configuredOrigin + basePath)
+function getIssuer({ configuredOrigin, session }: SharedServer): string | null {
+  return session.jwt!.issuer ?? configuredOrigin
+}
+
+function getAudience({ configuredOrigin, session }: SharedServer): string | null {
+  return session.jwt!.audience ?? configuredOrigin
 }
 
 /** For JWTs from `createSessionJWT`. Never reads the database. */
 export async function validateSessionJWT(
   shared: SharedServer,
   jwt: string,
-  { audience, issuer }: SessionJWTValidation
+  { audience, issuer }: SessionJWTValidation = {}
 ): Promise<VerifiedSessionJWT> {
   const claims =
     typeof jwt === "string" ? await verifyJWT(shared.session.jwt!, serviceJWTType, jwt) : null
@@ -524,11 +578,12 @@ export async function validateSessionJWT(
   const { iss, aud, sub: userId, sid: sessionId, exp: expiresAt } = claims
 
   if (
-    iss !== getIssuer(shared, issuer) ||
-    aud !== audience ||
+    iss !== (issuer ?? getIssuer(shared)) ||
+    aud !== (audience ?? getAudience(shared)) ||
     typeof userId !== "string" ||
     typeof sessionId !== "string" ||
-    !isCurrent(expiresAt, jwtDurationSeconds)
+    // Another app that created it can have a longer expiresIn.
+    !isCurrent(expiresAt, maxExpiresIn)
   ) {
     throw new InvalidSessionJWTError()
   }
@@ -566,11 +621,9 @@ export async function getJWKS({ session }: SharedServer): Promise<JWKS> {
 
 // Supabase finds the keys through this. It isn't an OpenID provider that people can sign in with.
 export function createOpenIDConfiguration(server: Server): Record<string, unknown> {
-  const issuer = server.requestOrigin + server.basePath
-
   return {
-    issuer,
-    jwks_uri: `${issuer}/jwks.json`,
+    issuer: getIssuer(server) ?? server.requestOrigin,
+    jwks_uri: `${server.requestOrigin}${server.basePath}/jwks.json`,
     subject_types_supported: ["public"],
     id_token_signing_alg_values_supported: [server.session.jwt!.algorithm]
   }
