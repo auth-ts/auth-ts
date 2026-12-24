@@ -256,7 +256,11 @@ const authSessionCleanupDelaySeconds = 2 * verificationDurationSeconds
 
 // For records of many users at once, which can't all be locked. The next cleanup finds the ones that
 // another request is using. Whatever belongs to a verification expires with it.
-export function createCleanupSteps(allowRememberDevice: boolean, now: number): WriteStep[] {
+export function createCleanupSteps(
+  allowRememberDevice: boolean,
+  now: number,
+  sessionMaxAge: number | null = null
+): WriteStep[] {
   return [
     {
       delete: "verification",
@@ -269,7 +273,15 @@ export function createCleanupSteps(allowRememberDevice: boolean, now: number): W
     // Deleting a session also deletes its verifications, and would wait for the ones left out above.
     {
       delete: "session",
-      where: { expiresAt: { lte: now - authSessionCleanupDelaySeconds } },
+      where:
+        sessionMaxAge === null
+          ? { expiresAt: { lte: now - authSessionCleanupDelaySeconds } }
+          : {
+              or: [
+                { expiresAt: { lte: now - authSessionCleanupDelaySeconds } },
+                { createdAt: { lte: now - sessionMaxAge - authSessionCleanupDelaySeconds } }
+              ]
+            },
       when: [{ missing: "verification", where: { sessionId: parent("id") } }],
       cleanup: true
     }

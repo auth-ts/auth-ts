@@ -14,7 +14,8 @@ import {
   createAuth,
   type OAuthProvider,
   type OAuthUser,
-  type TwoFactorMethod
+  type TwoFactorMethod,
+  type ValidatePassword
 } from "../../src/index"
 import { type CreateTestDatabase, createSQLiteDatabase, type TestDatabase } from "./databases"
 import {
@@ -82,7 +83,7 @@ export interface TestAppOptions extends Pick<
   | "basePath"
   | "clientIPAddressHeader"
   | "clientIPCountryHeader"
-  | "cookieDomain"
+  | "cookies"
   | "logs"
   | "onAccountDeleted"
   | "onSignin"
@@ -96,6 +97,7 @@ export interface TestAppOptions extends Pick<
   methods?: AuthMethod[]
   disabledMethods?: Exclude<AuthMethod, "oauth">[]
   allowPasskeyOnly?: boolean
+  validatePassword?: ValidatePassword
   twoFactor?: {
     methods: TwoFactorMethod[]
     enabled?: boolean
@@ -193,6 +195,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     methods = allMethods,
     disabledMethods = [],
     allowPasskeyOnly = false,
+    validatePassword,
     twoFactor,
     oauth,
     emailAddress = true,
@@ -323,6 +326,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     password: getMethod("password", {
       sendPasswordResetEmailCodeEmail: send("sendPasswordResetEmailCodeEmail"),
       sendPasswordResetPhoneCode: sendText("sendPasswordResetPhoneCode"),
+      ...(validatePassword && { validate: validatePassword }),
       ...(notices && {
         sendPasswordUpdatedEmail: send("sendPasswordUpdatedEmail"),
         sendPasswordRemovedEmail: send("sendPasswordRemovedEmail")
@@ -811,14 +815,15 @@ export async function startApplicationAction(
 
 // The auth session of the active account.
 export function getAuthSessionId(browser: Browser): string {
-  return browser.cookies.get("auth_session_token")?.split(".")[0] ?? ""
+  const name = [...browser.cookies.keys()].find((name) => name.endsWith("auth_session_token"))
+  return browser.cookies.get(name ?? "")?.split(".")[0] ?? ""
 }
 
 // Pages get this from validateRequestAuthSessionDeletionSessionToken.
 export function getAuthSessionDeletionValues(browser: Browser): {
   authSessionDeletionSessionId: string
 } {
-  const token = browser.cookies.get("auth_session_deletion_session_token") ?? ""
+  const token = browser.cookies.get("__Host-auth_session_deletion_session_token") ?? ""
   return { authSessionDeletionSessionId: token.split(".")[0]! }
 }
 
@@ -826,7 +831,7 @@ export function getAuthSessionDeletionValues(browser: Browser): {
 export function getTwoFactorDeletionValues(browser: Browser): {
   twoFactorDeletionSessionId: string
 } {
-  const token = browser.cookies.get("two_factor_deletion_session_token") ?? ""
+  const token = browser.cookies.get("__Host-two_factor_deletion_session_token") ?? ""
   return { twoFactorDeletionSessionId: token.split(".")[0]! }
 }
 

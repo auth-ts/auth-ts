@@ -437,7 +437,7 @@ export function parseClientDataJSON(clientDataJSON: Uint8Array): Client {
   let clientDataJSONObject: unknown
 
   try {
-    clientDataJSONObject = JSON.parse(new TextDecoder().decode(clientDataJSON))
+    clientDataJSONObject = JSON.parse(utf8FatalDecoder.decode(clientDataJSON))
   } catch (error) {
     throw new Error(`failed to parse json object: ${String(error)}`)
   }

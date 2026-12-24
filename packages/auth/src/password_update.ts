@@ -11,7 +11,8 @@ import {
 } from "./identity_verification"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { getServerCookie } from "./cookies"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
 import {
   createNotPasskeyOnlyCondition,
   createOtherSigninMethodCheck,
@@ -184,7 +185,11 @@ export async function validateRequestPasswordUpdateSessionToken(
   server: Server,
   request: Request
 ): Promise<{ passwordUpdateSession: PasswordUpdateSession; passwordUpdateSessionToken: string }> {
-  const passwordUpdateSessionToken = getCookie(request, passwordUpdateSessionTokenCookieName)
+  const passwordUpdateSessionToken = getServerCookie(
+    server,
+    passwordUpdateSessionTokenCookieName,
+    request
+  )
 
   if (passwordUpdateSessionToken === null) {
     throw new InvalidPasswordUpdateSessionTokenError()

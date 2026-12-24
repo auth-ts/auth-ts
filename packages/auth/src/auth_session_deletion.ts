@@ -11,7 +11,8 @@ import {
 import { generateItemId } from "./random"
 import { getRequestRememberedDeviceId } from "./remembered_device"
 import type { Server } from "./server"
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { getServerCookie } from "./cookies"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -179,9 +180,10 @@ export async function validateRequestAuthSessionDeletionSessionToken(
   authSessionDeletionSession: AuthSessionDeletionSession
   authSessionDeletionSessionToken: string
 }> {
-  const authSessionDeletionSessionToken = getCookie(
-    request,
-    authSessionDeletionSessionTokenCookieName
+  const authSessionDeletionSessionToken = getServerCookie(
+    server,
+    authSessionDeletionSessionTokenCookieName,
+    request
   )
 
   if (authSessionDeletionSessionToken === null) {

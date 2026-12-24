@@ -145,6 +145,7 @@ type NestedOption =
   | "passkey"
   | "signinCode"
   | "session"
+  | "cookies"
   | "logs"
 
 /** `never` without misspelled options inside of these. */

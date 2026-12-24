@@ -10,7 +10,8 @@ import {
 } from "./identity_verification"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { getServerCookie } from "./cookies"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   createUserVerificationInsertStep,
@@ -166,7 +167,11 @@ export async function validateRequestPasskeyOnlyUpdateSessionToken(
   passkeyOnlyUpdateSession: PasskeyOnlyUpdateSession
   passkeyOnlyUpdateSessionToken: string
 }> {
-  const passkeyOnlyUpdateSessionToken = getCookie(request, passkeyOnlyUpdateSessionTokenCookieName)
+  const passkeyOnlyUpdateSessionToken = getServerCookie(
+    server,
+    passkeyOnlyUpdateSessionTokenCookieName,
+    request
+  )
 
   if (passkeyOnlyUpdateSessionToken === null) {
     throw new InvalidPasskeyOnlyUpdateSessionTokenError()

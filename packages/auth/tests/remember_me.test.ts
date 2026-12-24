@@ -30,8 +30,8 @@ import { verifySecondStep, verifyTwoFactorRegistration } from "./helpers/two_fac
 const first = "user@example.com"
 const second = "second@example.com"
 const phoneNumber = "+14155550123"
-const mainCookie = "auth_session_token"
-const renewedCookie = "auth_session_token_renewed"
+const mainCookie = "__Host-auth_session_token"
+const renewedCookie = "__Host-auth_session_token_renewed"
 const authMaxAge = 400 * 24 * 60 * 60
 const flowMaxAge = 24 * 60 * 60
 const switching: TestAppOptions = { session: { accountSwitching: true } }
@@ -163,7 +163,7 @@ describe.each(choices)("rememberMe: %s", (_, input, persistent) => {
     await setup()
     const browser = app.openBrowser()
     await expectOk(browser.run("start_email_code_signin", { emailAddress: first, ...input }))
-    expectCookie(browser, "email_code_signin_session_token", persistent ? flowMaxAge : null)
+    expectCookie(browser, "__Host-email_code_signin_session_token", persistent ? flowMaxAge : null)
 
     expect(await browser.run("verify_email_code_signin_email_code", { emailCode: "WRONG" })).toBe(
       "incorrect_email_code"
@@ -180,7 +180,7 @@ describe.each(choices)("rememberMe: %s", (_, input, persistent) => {
     await app.database.query(`UPDATE user SET phone_number = '${phoneNumber}'`)
     const browser = app.openBrowser()
     await expectOk(browser.run("start_phone_code_signin", { phoneNumber, ...input }))
-    expectCookie(browser, "phone_code_signin_session_token", persistent ? flowMaxAge : null)
+    expectCookie(browser, "__Host-phone_code_signin_session_token", persistent ? flowMaxAge : null)
     const phoneCode = app.lastCode("sendSigninPhoneCode")
     await expectOk(browser.run("verify_phone_code_signin_phone_code", { phoneCode }))
     await expectSignedIn(browser, persistent)
@@ -205,7 +205,7 @@ describe.each(choices)("rememberMe: %s", (_, input, persistent) => {
     ] as const) {
       const browser = app.openBrowser()
       const authorizationURL = await startOAuthSignin(browser, input)
-      expectCookie(browser, "oauth_signin_session_token", persistent ? flowMaxAge : null)
+      expectCookie(browser, "__Host-oauth_signin_session_token", persistent ? flowMaxAge : null)
       expect(authorizationURL).not.toContain("rememberMe")
       const callbackURL = app.provider.authorize(authorizationURL, { id, emailAddress })
       expect(await openCallback(browser, callbackURL)).toBe("ok")
@@ -231,7 +231,7 @@ describe.each(choices)("rememberMe: %s", (_, input, persistent) => {
       advanceTime(minute)
       const browser = app.openBrowser()
       expect(await signIn(browser, input)).toBe("two_factor_required")
-      const flowCookie = "two_factor_verification_session_token"
+      const flowCookie = "__Host-two_factor_verification_session_token"
       expectCookie(browser, flowCookie, persistent ? flowMaxAge : null)
 
       await expectOk(
@@ -258,7 +258,7 @@ describe.each(choices)("rememberMe: %s", (_, input, persistent) => {
     ] as const) {
       const browser = app.openBrowser()
       await expectOk(browser.run("start_signup", { ...identifier, ...input }))
-      expectCookie(browser, "signup_session_token", persistent ? flowMaxAge : null)
+      expectCookie(browser, "__Host-signup_session_token", persistent ? flowMaxAge : null)
 
       await expectOk(
         "phoneNumber" in identifier
@@ -293,7 +293,7 @@ describe.each(choices)("rememberMe: %s", (_, input, persistent) => {
     for (const identifier of [{ emailAddress: first }, { phoneNumber }, { username: "davey" }]) {
       const browser = app.openBrowser()
       await expectOk(browser.run("start_password_reset", { ...identifier, ...input }))
-      expectCookie(browser, "password_reset_session_token", persistent ? flowMaxAge : null)
+      expectCookie(browser, "__Host-password_reset_session_token", persistent ? flowMaxAge : null)
 
       await expectOk(
         "phoneNumber" in identifier
@@ -325,7 +325,7 @@ describe.each(choices)("rememberMe: %s", (_, input, persistent) => {
       "two_factor_required"
     )
 
-    const flowCookie = "two_factor_verification_session_token"
+    const flowCookie = "__Host-two_factor_verification_session_token"
     expectCookie(browser, flowCookie, persistent ? flowMaxAge : null)
     await expectOk(verifySecondStep(app, browser, "totp", totpKey))
     await expectOk(browser.run("set_password_reset_new_password", { newPassword }))
@@ -342,7 +342,7 @@ describe.each(choices)("rememberMe: %s", (_, input, persistent) => {
 
     await expectOk(browser.run("start_account_recovery", { recoveryCode: recoveryCode!, ...input }))
 
-    expectCookie(browser, "account_recovery_session_token", persistent ? flowMaxAge : null)
+    expectCookie(browser, "__Host-account_recovery_session_token", persistent ? flowMaxAge : null)
     await registerAccountRecoveryPasskey(app, browser, createPasskey())
     await expectOk(browser.run("set_account_recovery_passkey_name", { passkeyName: "New" }))
     expect([...browser.cookies.keys()]).toEqual([mainCookie])
@@ -476,7 +476,7 @@ test("cancelling a sign-in deletes its cookie", async () => {
   await expectOk(browser.run("cancel_email_code_signin"))
 
   expect(browser.setCookies).toEqual([
-    `email_code_signin_session_token=; ${createAttributes(0).join("; ")}`
+    `__Host-email_code_signin_session_token=; ${createAttributes(0).join("; ")}`
   ])
 })
 
@@ -489,7 +489,7 @@ test("a refused provider sign-in deletes its cookie", async () => {
   expect(await openCallback(browser, callbackURL)).toBe("email_address_already_used")
 
   expect(browser.setCookies).toEqual([
-    `oauth_signin_session_token=; ${createAttributes(0).join("; ")}`
+    `__Host-oauth_signin_session_token=; ${createAttributes(0).join("; ")}`
   ])
 })
 
@@ -509,7 +509,7 @@ test("other cookies of a temporary session keep their lifetime", async () => {
   const browser = app.openBrowser()
   await expectOk(signIn(browser, { rememberMe: false }))
   await expectOk(browser.run("start_password_update"))
-  expectCookie(browser, "password_update_session_token", flowMaxAge)
+  expectCookie(browser, "__Host-password_update_session_token", flowMaxAge)
   await expectOk(browser.run("verify_password_update_user_password", { password }))
   await expectOk(browser.run("set_password_update_new_password", { newPassword }))
   advanceTime(hour)
@@ -523,7 +523,7 @@ describe("remembered devices", () => {
     const owner = await setup()
     await registerTwoFactor(owner)
     const userId = await getUserId(app, owner)
-    const deviceCookie = `remembered_device_token_${userId}`
+    const deviceCookie = `__Host-remembered_device_token_${userId}`
     const browser = app.openBrowser()
     expect(await signIn(browser, { rememberMe: false })).toBe("two_factor_required")
     await expectOk(verifySecondStep(app, browser, "email_code", "", { rememberDevice: true }))

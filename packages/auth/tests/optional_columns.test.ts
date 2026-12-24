@@ -437,7 +437,7 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
       const request = new Request(app.openBrowser().openPage(), {
         headers: {
           Cookie: Object.values(sessionTokenCookieNames)
-            .map((name) => `${name}=a.AAAA`)
+            .map((name) => `__Host-${name}=a.AAAA`)
             .join("; ")
         }
       })

@@ -1,11 +1,12 @@
 import {
+  BSON,
   type ClientSession,
   type Document,
   MongoClient,
   type MongoClientOptions,
   MongoError
 } from "mongodb"
-import { afterAll, beforeAll, beforeEach, expect, test } from "vitest"
+import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test } from "vitest"
 import { createCollections, MongoDatabase, runSteps } from "../src/adapters/mongodb"
 import { toCamelCase } from "../src/database_names"
 import {
@@ -18,7 +19,8 @@ import {
 } from "../src/index"
 import { DatabaseLimit } from "../src/ratelimit"
 import { tables } from "../src/schema"
-import { minute } from "./helpers/app"
+import { createTestApp, minute } from "./helpers/app"
+import { createDocumentTestDatabase } from "./helpers/databases"
 import {
   createMongoAdapter,
   type MongoServer,
@@ -520,6 +522,51 @@ test("a cleanup next to other steps is undone with them", async () => {
   ).rejects.toThrow(DatabaseConstraintError)
 
   expect(await getIds("verification")).toEqual(["x"])
+})
+
+test("signing everyone out never reads or sends the session IDs", async () => {
+  const ids = Array.from({ length: 2000 }, (_, index) => `session${index}`)
+  const db = client.db()
+
+  await database.transaction([createUser("a"), createVerification("x", { action: "signup" })])
+
+  await db
+    .collection<{ _id: string } & Document>("session")
+    .insertMany(ids.map((_id) => ({ _id, userId: "a", createdAt: 1, updatedAt: 1, expiresAt: 1 })))
+
+  await db
+    .collection<{ _id: string } & Document>("verification")
+    .insertMany(ids.map((_id) => ({ _id, action: "account_deletion", sessionId: _id })))
+
+  const monitored = new MongoClient(server!.uri, { monitorCommands: true })
+  onTestFinished(() => monitored.close())
+  const commands: Document[] = []
+  monitored.on("commandStarted", ({ command }) => commands.push(command))
+
+  const app = await createTestApp({
+    createDatabase: async () =>
+      createDocumentTestDatabase(createMongoAdapter(monitored), async () => {})
+  })
+
+  await app.auth.deleteAllAuthSessions()
+
+  expect(commands.map((command) => Object.keys(command)[0])).toEqual([
+    "delete",
+    "delete",
+    "delete",
+    "commitTransaction"
+  ])
+
+  const { lsid, txnNumber } = commands[0]!
+
+  for (const command of commands) {
+    expect(BSON.calculateObjectSize(command)).toBeLessThan(1000)
+    expect(command).toMatchObject({ lsid, txnNumber, autocommit: false })
+  }
+
+  expect(await getIds("session")).toEqual([])
+  expect(await getIds("verification")).toEqual(["x"])
+  expect(await getIds("user")).toEqual(["a"])
 })
 
 test("a read sees what was just saved", async () => {

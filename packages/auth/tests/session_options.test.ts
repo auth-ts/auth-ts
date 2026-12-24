@@ -181,6 +181,39 @@ describe("after changing the settings", () => {
     const longer = redeploy(app, { expiresIn: 30 * daySeconds })
     await expect(use(longer, browser)).rejects.toThrow(InvalidAuthSessionTokenError)
   })
+
+  test("caps reported expiresAt for existing sessions before their first renewal under maxAge", async () => {
+    const { app, browser } = await setup()
+    const userId = (await use(app, browser)).userId
+    const createdAt = Date.now()
+    const capped = redeploy(app, { expiresIn: hourSeconds, maxAge: 2 * hourSeconds })
+
+    advanceTime(10 * minute)
+
+    const validated = await use(capped, browser)
+    expect(validated.expiresAt.getTime()).toBe(createdAt + 2 * hour)
+
+    const [listed] = await capped.auth.getUserAuthSessions(userId)
+    expect(listed?.expiresAt.getTime()).toBe(createdAt + 2 * hour)
+  })
+
+  test("a session ended only by maxAge comes back without it, unless it's deleted", async () => {
+    const { app, browser } = await setup()
+    const { userId, expiresAt } = await use(app, browser)
+    const capped = redeploy(app, { expiresIn: hourSeconds, maxAge: 2 * hourSeconds })
+
+    advanceTime(3 * hour)
+    await expect(use(capped, browser)).rejects.toThrow(InvalidAuthSessionTokenError)
+    expect(await capped.auth.getUserAuthSessions(userId)).toEqual([])
+
+    const [listed] = await app.auth.getUserAuthSessions(userId)
+    expect(listed?.expiresAt).toEqual(expiresAt)
+    expect((await use(app, browser)).userId).toBe(userId)
+
+    await capped.auth.deleteUserAuthSessions(userId)
+    await expect(use(app, browser)).rejects.toThrow(InvalidAuthSessionTokenError)
+    expect(await app.auth.getUserAuthSessions(userId)).toEqual([])
+  })
 })
 
 test("sign-ups and account changes still last an hour", async () => {
@@ -212,7 +245,8 @@ test("refuses a session of one second, which could never be extended", async () 
 
 describe.each([
   ["expiresIn", 2],
-  ["updateAge", 1]
+  ["updateAge", 1],
+  ["maxAge", 2]
 ])("%s", (name, minSeconds) => {
   test.each([0, -1, 1.5, 2.5, NaN, Infinity, maxSeconds + 1, "3600", null])(
     "refuses %j seconds",
@@ -226,10 +260,95 @@ describe.each([
   )
 })
 
+test("refuses a maxAge of 1 second", async () => {
+  await expect(createTestApp({ session: { maxAge: 1 } })).rejects.toThrow("from 2 to")
+})
+
 test.each([
   { expiresIn: hourSeconds, updateAge: hourSeconds },
   { expiresIn: hourSeconds, updateAge: hourSeconds + 1 },
   { updateAge: 7 * daySeconds }
 ])("refuses an updateAge that isn't less than expiresIn: %j", async (session) => {
   await expect(createTestApp({ session })).rejects.toThrow("session.updateAge must be less than")
+})
+
+test.each([{ expiresIn: hourSeconds, maxAge: hourSeconds - 1 }, { maxAge: 7 * daySeconds - 1 }])(
+  "refuses a maxAge that is less than expiresIn: %j",
+  async (session) => {
+    await expect(createTestApp({ session })).rejects.toThrow(
+      "session.maxAge must be at least session.expiresIn"
+    )
+  }
+)
+
+describe("session.maxAge", () => {
+  test("caps sliding renewal and ends the session at createdAt + maxAge", async () => {
+    const { app, browser } = await setup({
+      expiresIn: hourSeconds,
+      updateAge: 600,
+      maxAge: 2 * hourSeconds,
+      accountSwitching: true
+    })
+
+    const initial = await use(app, browser)
+    const absoluteEnd = initial.createdAt.getTime() + 2 * hour
+    expect(initial.expiresAt.getTime()).toBe(initial.createdAt.getTime() + hour)
+
+    // Keep extending repeatedly; expiresAt must never pass createdAt + maxAge.
+    advanceTime(45 * minute)
+    const firstExtend = await use(app, browser)
+    expect(firstExtend.expiresAt.getTime()).toBe(initial.createdAt.getTime() + 105 * minute)
+
+    advanceTime(45 * minute)
+    const capped = await use(app, browser)
+    expect(capped.expiresAt.getTime()).toBe(absoluteEnd)
+
+    advanceTime(29 * minute)
+    expect((await use(app, browser)).expiresAt.getTime()).toBe(absoluteEnd)
+    expect(await app.auth.getUserAuthSessions(initial.userId)).toHaveLength(1)
+    expect(await app.auth.getDeviceAuthSessions(browser.openPage())).toHaveLength(1)
+
+    // At exactly createdAt + maxAge, the session expires across all checks.
+    advanceTime(minute)
+    await expect(use(app, browser)).rejects.toThrow(InvalidAuthSessionTokenError)
+    expect(await app.auth.getUserAuthSessions(initial.userId)).toEqual([])
+    expect(await app.auth.getDeviceAuthSessions(browser.openPage())).toEqual([])
+  })
+
+  test("enforces a newly shortened maxAge immediately and cleans up aged sessions", async () => {
+    const { app, browser } = await setup({
+      expiresIn: 7 * daySeconds,
+      accountSwitching: true
+    })
+
+    const created = await use(app, browser)
+    advanceTime(3 * hour)
+
+    const send = async () => {}
+
+    const stricterAuth = createAuth({
+      database: app.database.database,
+      session: { expiresIn: hourSeconds, maxAge: 2 * hourSeconds, accountSwitching: true },
+      password: { sendPasswordResetEmailCodeEmail: send },
+      emailAddress: {
+        sendSignupEmailAddressVerificationCodeEmail: send,
+        sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send
+      }
+    })
+
+    await expect(stricterAuth.validateRequestAuthSessionToken(browser.openPage())).rejects.toThrow(
+      InvalidAuthSessionTokenError
+    )
+
+    expect(await stricterAuth.getUserAuthSessions(created.userId)).toEqual([])
+    expect(await stricterAuth.getDeviceAuthSessions(browser.openPage())).toEqual([])
+
+    // Cleanup waits the 2-hour delay past maxAge (2h + 2h = 4h from creation).
+    await stricterAuth.cleanDatabase()
+    expect(await app.database.count("session")).toBe(1)
+
+    advanceTime(hour)
+    await stricterAuth.cleanDatabase()
+    expect(await app.database.count("session")).toBe(0)
+  })
 })

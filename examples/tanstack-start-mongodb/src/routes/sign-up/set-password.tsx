@@ -90,8 +90,8 @@ function SignUpSetPasswordPage() {
     <>
       <h1>Set your password</h1>
       <p>
-        Use a strong password between 10 and 100 characters long. It must only include standard
-        characters and cannot begin or end with a space.
+        Use a strong password between 10 and 100 characters long. It cannot begin or end with a
+        space.
       </p>
       <form id="set-password-form" onSubmit={handleSubmit}>
         <input name="username" autoComplete="username" value={username} readOnly hidden />

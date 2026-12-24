@@ -1,4 +1,7 @@
+import { drizzle } from "drizzle-orm/d1"
 import { convertV4MiniflareOptions, Miniflare } from "miniflare"
+import { generateSQL } from "../../src/schema"
+import { createTestDatabase, type CreateTestDatabase } from "./databases"
 
 export type D1Database = Awaited<ReturnType<Miniflare["getD1Database"]>>
 
@@ -27,4 +30,55 @@ export async function openD1(count: number): Promise<D1> {
     databases: await Promise.all(names.map((name) => miniflare.getD1Database(name))),
     close: () => miniflare.dispose()
   }
+}
+
+// Runs the statements in one transaction. Miniflare drops a prepared statement when it's garbage
+// collected here, even if a batch that uses it is still on its way, so this uses them afterwards too.
+export async function runD1Batch(d1: D1Database, statements: string[]): Promise<void> {
+  const prepared = statements
+    .filter((statement) => statement.trim() !== "")
+    .map((statement) => d1.prepare(statement))
+
+  const results = await d1.batch(prepared)
+
+  if (results.length !== prepared.length) {
+    throw new Error("a statement has no result")
+  }
+}
+
+export const createD1Database: CreateTestDatabase = async (config) => {
+  const { databases, close } = await openD1(1)
+  const d1 = databases[0]!
+  await runD1Batch(d1, generateSQL({ ...config, dialect: "sqlite" }).split(";\n"))
+
+  // Every statement is kept until the test ends, for the same reason as in `runD1Batch`.
+  const kept: unknown[] = []
+
+  const client = {
+    prepare: (statement: string) => ({
+      bind(...params: unknown[]) {
+        const prepared = d1.prepare(statement)
+        const bound = prepared.bind(...params)
+        kept.push(prepared, bound)
+        return bound
+      }
+    }),
+    batch: (statements: Parameters<D1Database["batch"]>[0]) => d1.batch(statements)
+  }
+
+  return createTestDatabase(
+    "sqlite",
+    config,
+    {
+      db: drizzle(client as unknown as D1Database),
+      plural: config.plural,
+      camelCase: config.camelCase
+    },
+    async (statement) =>
+      (await client.prepare(statement).bind().all()).results as Record<string, unknown>[],
+    async () => {
+      kept.length = 0
+      await close()
+    }
+  )
 }

@@ -722,8 +722,8 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     await expectOk(visitor.run("start_password_reset", { emailAddress }))
 
     otherTab.cookies.set(
-      "password_reset_session_token",
-      visitor.cookies.get("password_reset_session_token")!
+      "__Host-password_reset_session_token",
+      visitor.cookies.get("__Host-password_reset_session_token")!
     )
 
     const emailCode = app.lastCode("sendPasswordResetEmailCodeEmail")

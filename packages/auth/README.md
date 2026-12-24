@@ -669,7 +669,9 @@ export const auth = createAuth({
       scopes: ["openid", "email", "profile"],
       async getUser(accessToken) {
         const response = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
-          headers: { Authorization: `Bearer ${accessToken}` }
+          headers: { Authorization: `Bearer ${accessToken}` },
+          redirect: "error",
+          signal: AbortSignal.timeout(10_000)
         })
 
         if (!response.ok) {
@@ -728,8 +730,16 @@ github: {
     }
 
     const [userResponse, emailsResponse] = await Promise.all([
-      fetch("https://api.github.com/user", { headers }),
-      fetch("https://api.github.com/user/emails", { headers })
+      fetch("https://api.github.com/user", {
+        headers,
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000)
+      }),
+      fetch("https://api.github.com/user/emails", {
+        headers,
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000)
+      })
     ])
 
     if (!userResponse.ok || !emailsResponse.ok) {
@@ -864,7 +874,9 @@ export const auth = createAuth({
       scopes: ["openid", "email", "profile"],
       async getUser(accessToken) {
         const response = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
-          headers: { Authorization: `Bearer ${accessToken}` }
+          headers: { Authorization: `Bearer ${accessToken}` },
+          redirect: "error",
+          signal: AbortSignal.timeout(10_000)
         })
 
         if (!response.ok) {
@@ -945,7 +957,9 @@ export const auth = createAuth({
       scopes: ["openid", "email", "profile"],
       async getUser(accessToken) {
         const response = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
-          headers: { Authorization: `Bearer ${accessToken}` }
+          headers: { Authorization: `Bearer ${accessToken}` },
+          redirect: "error",
+          signal: AbortSignal.timeout(10_000)
         })
 
         if (!response.ok) {
@@ -1129,7 +1143,7 @@ Google only gives a refresh token if you add this to `google`:
 authorizationParams: { access_type: "offline", prompt: "consent" }
 ```
 
-By default, tokens are encrypted with a key made from `clientSecret`. To encrypt and rotate stored tokens independently of `clientSecret`, set `tokenEncryptionKey` on the provider (at least 32 characters, or an array with the newest key first; older keys and `clientSecret` are still tried on decrypt, and both access tokens and retained refresh tokens are re-encrypted with the primary key on sign-in or refresh). Keep older keys until affected accounts have refreshed their tokens or signed in again. Without `tokenEncryptionKey`, changing `clientSecret` still lets everyone sign in, but their stored tokens can't be read until they do.
+By default, tokens are encrypted with a key made from `clientSecret`. To encrypt and rotate stored tokens independently of `clientSecret`, set `tokenEncryptionKey` on the provider (at least 32 characters, or an array with the newest key first; older keys and `clientSecret` are still tried on decrypt, and both access tokens and retained refresh tokens are re-encrypted with the primary key on sign-in or refresh). Keep older keys until affected accounts have refreshed their tokens or signed in again. Without `tokenEncryptionKey`, changing `clientSecret` still lets everyone sign in, but the tokens stored before can't be read. Signing in again replaces the access token. The refresh token is only replaced if the provider sends a new one, and without that, access stops the next time the access token has to be refreshed. To keep the stored tokens, set `tokenEncryptionKey` to `[newKey, oldClientSecret]` when you change the secret. This works if the old secret has at least 32 characters.
 
 ### Add your own provider
 
@@ -1144,7 +1158,9 @@ acme: {
   scopes: ["profile", "email"],
   async getUser(accessToken) {
     const response = await fetch("https://acme.com/api/me", {
-      headers: { Authorization: `Bearer ${accessToken}` }
+      headers: { Authorization: `Bearer ${accessToken}` },
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000)
     })
 
     if (!response.ok) {
@@ -1175,9 +1191,9 @@ acme: {
 `getUser` returns who signed in:
 
 - `id` is the provider's ID for them. Use one that never changes, not a username or an email address.
-- `label` is what you show in their list of accounts.
+- `label` is what you show in their list of accounts. It must be non-empty and must not contain ASCII control characters (`0x00`–`0x1f`, `0x7f`).
 - `emailAddress` is `null` if the provider doesn't give one.
-- `name` and `picture` are optional. `auth.getUser(userId)` returns them, and they're `null` until someone signs in with a provider that has them. They never replace a name or picture that's already there.
+- `name` and `picture` are optional. `auth.getUser(userId)` returns them, and they're `null` until someone signs in with a provider that has them. They never replace a name or picture that's already there. A non-empty `picture` must be an absolute `http://` or `https://` URL without ASCII control characters; relative paths and other schemes (such as `javascript:` or `data:`) are rejected.
 - `emailAddressVerified` must only be `true` if the provider has checked that the address is theirs. It signs them in to the account with that address, so a wrong `true` lets people into other accounts.
 
 These settings are optional:
@@ -1420,6 +1436,14 @@ session: {
 
 Both are in seconds. `expiresIn` is how long a session lasts from when it's created or extended, 7 days by default. `updateAge` is how long to wait before extending it again, an hour by default. If `expiresIn` is under 2 hours and you leave out `updateAge`, it's half of `expiresIn`. [The guide](https://authts.dev/docs/sessions#change-how-long-sessions-last) covers the limits, and what happens to sessions that already exist.
 
+Someone who keeps using your app stays signed in. To make everyone sign in again after a fixed time, set `maxAge`, which is counted from when the session was created. It can't be shorter than `expiresIn`. There is no limit by default:
+
+```ts
+session: {
+  maxAge: 60 * 60 * 24 * 90
+}
+```
+
 ### Remember me
 
 People stay signed in after they close the browser. To let them choose, add a checkbox to your form and pass it as `rememberMe`:
@@ -1428,9 +1452,23 @@ People stay signed in after they close the browser. To let them choose, add a ch
 await authClient.sendAction("sign_in", { emailAddress, password, rememberMe: false })
 ```
 
-With `false`, the browser deletes the cookie when it closes. `start_email_code_signin`, `start_phone_code_signin`, `start_oauth_signin` and `verify_passkey_signin_webauthn_signature` take it too. So do `start_signup`, `start_password_reset` and `start_account_recovery`, which sign people in when they finish.
+With `false`, the browser usually deletes the cookie when it closes. `start_email_code_signin`, `start_phone_code_signin`, `start_oauth_signin` and `verify_passkey_signin_webauthn_signature` take it too. So do `start_signup`, `start_password_reset` and `start_account_recovery`, which sign people in when they finish.
 
 Browsers can bring these cookies back when they restore tabs, so people on a shared computer should still sign out. The session on the server lasts as long as any other. [The guide](https://authts.dev/docs/sign-in/remember-me) has the details.
+
+### Cookie names
+
+On HTTPS, the names of the cookies start with `__Host-`, or with `__Secure-` if you share them between [subdomains](#subdomains) with `cookies.domain`. On HTTP, nothing is added.
+
+If several apps run on one host, give each one its own `prefix`:
+
+```ts
+cookies: {
+  prefix: "myapp"
+}
+```
+
+The signed-in cookie is then `__Host-myapp_auth_session_token` on HTTPS. Changing `prefix` or `domain`, or updating from a version without `__Host-` and `__Secure-`, can mean that people have to sign in again. It doesn't delete their old sessions. [The guide](https://authts.dev/docs/sessions#cookie-names) shows how the names are formed.
 
 ### Sign out other devices
 
@@ -1569,6 +1607,14 @@ await auth.deleteUserAuthSessions(userId)
 ```
 
 It doesn't check who is calling, so check first that they're allowed to. It also ends the user's unfinished account changes. The user can still sign in again. To keep them out, [suspend them](#restrict-sign-in) first.
+
+To sign out every user, for example after a secret has leaked, call this instead:
+
+```ts
+await auth.deleteAllAuthSessions()
+```
+
+It doesn't check who is calling either. It also ends everyone's unfinished account changes and forgets their [remembered devices](#remember-a-device). The accounts stay. [The guide](https://authts.dev/docs/sessions/everywhere#from-your-server) covers both.
 
 ## Switch between accounts
 
@@ -1761,6 +1807,18 @@ if (confirm("Do you want to sign out of all devices?")) {
 }
 ```
 
+By default, a password needs 10 to 100 UTF-16 code units (most emoji count as two), can't start or end with a space, and is checked against Have I Been Pwned. To refuse more, such as passwords with someone's username in them, add `validate` and return `false`:
+
+```ts
+password: {
+  sendPasswordResetEmailCodeEmail,
+  validate: ({ password, username }) =>
+    username === null || !password.toLowerCase().includes(username.toLowerCase())
+}
+```
+
+They then get `weak_password`. [The guide](https://authts.dev/docs/options#password-validation) lists everything it receives.
+
 ### Passkeys
 
 If you've set `emailAddress`, passkeys also need `sendIdentityVerificationEmailCode` in it, from [Email codes](#email-codes).
@@ -1853,22 +1911,23 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 
 ## Options
 
-| Option                  | Default                 | What it does                                                                                                                                                                         |
-| ----------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `database`              | Required                | Your Drizzle database, as `{ db }`.                                                                                                                                                  |
-| `basePath`              | `/api/auth`             | Where the auth route lives. Set the same value in `createAuthClient`.                                                                                                                |
-| `origin`                | From the request        | Static public origin (such as `"https://example.com"`) used for OAuth callbacks, `Secure` cookies and fallback origin instead of `Host` / `X-Forwarded-Proto`.                       |
-| `trustedOrigins`        | `[]`                    | The addresses of other apps that can call this auth server.                                                                                                                          |
-| `setCookie`             | None                    | Your framework's function for setting a cookie. Renews the session cookie.                                                                                                           |
-| `cookieDomain`          | The current domain      | Shares the cookies between subdomains, such as `example.com`.                                                                                                                        |
-| `allowSignup`           | `true`                  | Who can create an account. See [Restrict sign-up](#restrict-sign-up).                                                                                                                |
-| `session`               | 7 days, extended hourly | [How long sessions last](#change-how-long-sessions-last), as `{ expiresIn, updateAge }` in seconds. `accountSwitching: true` turns on [account switching](#switch-between-accounts). |
-| `applicationActions`    | None                    | Your own actions that need an identity check. See [Confirm your own actions](#confirm-your-own-actions).                                                                             |
-| `rateLimit`             | `"database"`            | Where attempts are counted. See [Rate limits](#rate-limits).                                                                                                                         |
-| `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare.                                                                                                  |
-| `clientIPCountryHeader` | None                    | The header with the visitor's country, such as `CF-IPCountry` on Cloudflare. Adds a column. See [Devices](#devices).                                                                 |
-| `username`              | Off                     | Pass `{}` to turn on [usernames](#usernames).                                                                                                                                        |
-| `logs`                  | Errors and cleanup runs | Which events are logged.                                                                                                                                                             |
+| Option                  | Default                          | What it does                                                                                                                                                                                 |
+| ----------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `database`              | Required                         | Your Drizzle database, as `{ db }`.                                                                                                                                                          |
+| `basePath`              | `/api/auth`                      | Where the auth route lives. Set the same value in `createAuthClient`.                                                                                                                        |
+| `origin`                | From the request                 | Static public origin (such as `"https://example.com"`) used for OAuth callbacks, `Secure` cookies and fallback origin instead of `Host` / `X-Forwarded-Proto`.                               |
+| `trustedOrigins`        | `[]`                             | The addresses of other apps that can call this auth server.                                                                                                                                  |
+| `setCookie`             | None                             | Your framework's function for setting a cookie. Renews the session cookie.                                                                                                                   |
+| `cookies`               | This host, no prefix of your own | The names of the cookies, as `{ prefix, domain }`. See [Cookie names](#cookie-names).                                                                                                        |
+| `allowSignup`           | `true`                           | Who can create an account. See [Restrict sign-up](#restrict-sign-up).                                                                                                                        |
+| `session`               | 7 days, extended hourly          | [How long sessions last](#change-how-long-sessions-last), as `{ expiresIn, updateAge, maxAge }` in seconds. `accountSwitching: true` turns on [account switching](#switch-between-accounts). |
+| `password.validate`     | None                             | Your own [password check](#passwords).                                                                                                                                                       |
+| `applicationActions`    | None                             | Your own actions that need an identity check. See [Confirm your own actions](#confirm-your-own-actions).                                                                                     |
+| `rateLimit`             | `"database"`                     | Where attempts are counted. See [Rate limits](#rate-limits).                                                                                                                                 |
+| `clientIPAddressHeader` | `X-Real-IP`                      | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare.                                                                                                          |
+| `clientIPCountryHeader` | None                             | The header with the visitor's country, such as `CF-IPCountry` on Cloudflare. Adds a column. See [Devices](#devices).                                                                         |
+| `username`              | Off                              | Pass `{}` to turn on [usernames](#usernames).                                                                                                                                                |
+| `logs`                  | Errors and cleanup runs          | Which events are logged.                                                                                                                                                                     |
 
 `createAuthClient` takes `basePath`, `baseURL` and `fetch`. `baseURL` is the auth server's URL and defaults to the current site. Pass your own `fetch` to add headers, a timeout or logging. It also takes `getAuthSessionId`, for [account switching](#switch-between-accounts).
 
@@ -2044,11 +2103,11 @@ Give every app the same database and its own `/api/auth` route, as in [step 1](#
 
 ### Subdomains
 
-To sign in once for every subdomain, set `cookieDomain` to the domain they share:
+To sign in once for every subdomain, set `cookies.domain` to the domain they share:
 
 ```ts
 export const auth = createAuth({
-  cookieDomain: "example.com"
+  cookies: { domain: "example.com" }
   // your other settings
 })
 ```

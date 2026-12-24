@@ -89,6 +89,7 @@ jobs:
         with:
           node-version: 26
       - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --prod
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test

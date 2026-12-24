@@ -10,7 +10,7 @@ import { expect, onTestFinished, test } from "vitest"
 import type { Dialect } from "../src/database_names"
 import { generateDrizzleSchema, generateSQL } from "../src/schema"
 import { getAuthDatabase } from "../src/server"
-import { openD1 } from "./helpers/d1"
+import { openD1, runD1Batch } from "./helpers/d1"
 import { type DrizzleVersion, importSchema } from "./helpers/migrations"
 import { openPostgres } from "./helpers/postgres"
 
@@ -50,7 +50,7 @@ const createD1Tables = async () => {
   const { databases, close } = await openD1(1)
   onTestFinished(close)
   const statements = generateSQL({ ...everything, dialect: "sqlite" }).split(";\n")
-  await databases[0]!.batch(statements.map((statement) => databases[0]!.prepare(statement)))
+  await runD1Batch(databases[0]!, statements)
   return databases[0]!
 }
 

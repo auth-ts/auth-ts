@@ -1,6 +1,33 @@
 import { createPublicKey, verify } from "node:crypto"
-import { encodeBase64urlNoPadding } from "@oslojs/encoding"
+import { encodeBase64urlNoPadding, encodeHexLowerCase } from "@oslojs/encoding"
 import { createAssertionSignatureMessage } from "./parse"
+
+const ed25519SmallOrderKeys = new Set([
+  "0000000000000000000000000000000000000000000000000000000000000000",
+  "0100000000000000000000000000000000000000000000000000000000000000",
+  "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "0000000000000000000000000000000000000000000000000000000000000080",
+  "0100000000000000000000000000000000000000000000000000000000000080",
+  "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+  "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+  "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+  "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85"
+])
+
+function isCanonicalEd25519Y(x: Uint8Array): boolean {
+  if ((x[31]! & 0x7f) !== 0x7f) {
+    return true
+  }
+
+  for (let i = 1; i < 31; i++) {
+    if (x[i] !== 0xff) {
+      return true
+    }
+  }
+
+  return x[0]! < 0xed
+}
 
 export function verifyCOSEPublicKey(cosePublicKey: Uint8Array): number {
   if (cosePublicKey.length < 1) {
@@ -45,6 +72,21 @@ export function verifyCOSEPublicKey(cosePublicKey: Uint8Array): number {
 
     if (cosePublicKey[7] !== 0x21 || cosePublicKey[8] !== 0x58 || cosePublicKey[9] !== 32) {
       throw new Error("expected x to be a 32-byte binary string")
+    }
+
+    const x = cosePublicKey.slice(10, 42)
+
+    if (!isCanonicalEd25519Y(x) || ed25519SmallOrderKeys.has(encodeHexLowerCase(x))) {
+      throw new Error("invalid public key")
+    }
+
+    try {
+      createPublicKey({
+        key: { kty: "OKP", crv: "Ed25519", x: encodeBase64urlNoPadding(x) },
+        format: "jwk"
+      })
+    } catch {
+      throw new Error("invalid public key")
     }
 
     return 42
@@ -130,6 +172,21 @@ export function verifyCOSEPublicKey(cosePublicKey: Uint8Array): number {
       cosePublicKey[271] !== 0x01
     ) {
       throw new Error("expected e of 65537")
+    }
+
+    const n = cosePublicKey.slice(11, 267)
+
+    if ((n[255]! & 1) !== 1) {
+      throw new Error("invalid public key")
+    }
+
+    try {
+      createPublicKey({
+        key: { kty: "RSA", n: encodeBase64urlNoPadding(n), e: "AQAB" },
+        format: "jwk"
+      })
+    } catch {
+      throw new Error("invalid public key")
     }
 
     return 272

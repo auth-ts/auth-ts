@@ -7,7 +7,8 @@ import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { getServerCookie } from "./cookies"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
 import { createNotPasskeyOnlyCondition, createPasskeyOnlyLockSteps } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -181,7 +182,11 @@ export async function validateRequestEmailCodeSigninSessionToken(
   emailCodeSigninSession: EmailCodeSigninSession
   emailCodeSigninSessionToken: string
 }> {
-  const emailCodeSigninSessionToken = getCookie(request, emailCodeSigninSessionTokenCookieName)
+  const emailCodeSigninSessionToken = getServerCookie(
+    server,
+    emailCodeSigninSessionTokenCookieName,
+    request
+  )
 
   // The columns only exist with the option.
   if (emailCodeSigninSessionToken === null || !server.authMethods.signinCode) {

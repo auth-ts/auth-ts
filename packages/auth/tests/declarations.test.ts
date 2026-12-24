@@ -35,14 +35,18 @@ import {
   createAuth,
   type AccountDeletedInfo,
   type AuthDatabase,
+  type CookieOptions,
+  type CookiesOptions,
   type DeviceAuthSession,
   type OAuthProvider,
+  type PasswordValidationInfo,
   type SessionOptions,
   type SigninCompletedInfo,
   type SigninInfo,
   type SignupCompletedInfo,
   type SignupInfo,
-  type TwoFactorMethod
+  type TwoFactorMethod,
+  type ValidatePassword
 } from "@auth-ts/auth"
 
 declare const database: AuthDatabase
@@ -54,12 +58,26 @@ export const onSignup = ({ userId }: SignupCompletedInfo) => void userId
 export const onSignin = async ({ authSessionId, clientIPAddress }: SigninCompletedInfo) => {}
 export const onAccountDeleted = async ({ userId }: AccountDeletedInfo) => {}
 
-export const session: SessionOptions = { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24, accountSwitching: true }
+export const session: SessionOptions = {
+  expiresIn: 60 * 60 * 24 * 30,
+  updateAge: 60 * 60 * 24,
+  maxAge: 60 * 60 * 24 * 90,
+  accountSwitching: true
+}
+
+export const validatePassword: ValidatePassword = ({ password, emailAddress }: PasswordValidationInfo) =>
+  emailAddress === null || !password.includes(emailAddress)
+
+export const cookies: CookiesOptions = { prefix: "myapp", domain: "example.com" }
+
+const setCookie = (name: string, value: string, options: CookieOptions) => void [name, value, options.secure]
 
 declare const google: OAuthProvider
 
 export const auth = createAuth({
   database,
+  cookies,
+  setCookie,
   session,
   allowSignup: async (info) => info.provider === "google" || (await isInvited(info)),
   allowSignin: isActive,
@@ -74,6 +92,7 @@ export const auth = createAuth({
   signinCode: { sendSigninEmailCode: send },
   password: {
     sendPasswordResetEmailCodeEmail: send,
+    validate: validatePassword,
     twoFactor: {
       allowRememberDevice: true,
       sendTwoFactorEmailCode: send,
@@ -94,6 +113,7 @@ export const auth = createAuth({
 export const getAccounts = (request: Request): Promise<DeviceAuthSession[]> => auth.getDeviceAuthSessions(request)
 export const getMethods = (userId: string): Promise<TwoFactorMethod[]> => auth.getUserTwoFactorMethods(userId)
 export const signedOut: Promise<void> = auth.deleteUserAuthSessions("a")
+export const allSignedOut: Promise<void> = auth.deleteAllAuthSessions()
 
 export const exportData = async (request: Request, operationId: string) => {
   // @ts-expect-error not in applicationActions
