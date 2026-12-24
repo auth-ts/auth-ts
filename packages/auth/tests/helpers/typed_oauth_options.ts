@@ -249,15 +249,30 @@ export const eitherConfiguration = async (
 
 declare const brand: unique symbol
 
-export const brandedConfiguration = async (options: {
+interface LabeledConfiguration {
   database: AuthDatabase
-  oauth: { google: OAuthProvider }
+  oauth: { google: LabeledProvider }
   applicationActions: ["export"]
-  readonly [brand]: never
-}): Promise<void> => {
+}
+
+export const brandedConfiguration = async (
+  options: LabeledConfiguration & { readonly [brand]: never }
+): Promise<void> => {
   const auth = createAuth(options)
   // @ts-expect-error not in applicationActions
   await auth.startApplicationAction(new Request("a"), { action: "import" })
+  // @ts-expect-error passkeys aren't set up
+  await createAuthClient<typeof auth>().sendAction("start_passkey_signin")
+}
+
+export const namedConfiguration = (options: LabeledConfiguration): void => {
+  createAuth<LabeledConfiguration["oauth"], LabeledConfiguration>(options)
+
+  createAuth<LabeledConfiguration["oauth"], LabeledConfiguration>({
+    ...options,
+    // @ts-expect-error google doesn't return the user that was named
+    oauth: { google }
+  })
 }
 
 export const providerWrapper = <Provider extends OAuthProvider>(provider: Provider): void => {

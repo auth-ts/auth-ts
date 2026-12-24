@@ -2,8 +2,10 @@ import type {
   CheckConfiguration,
   ClientCapabilities,
   ConfigurationProblem,
+  KnownProviders,
   OptionsParameter,
-  UnknownNestedOption
+  UnknownNestedOption,
+  UnknownOption
 } from "./client_types"
 import {
   type AccountDeletionSession,
@@ -510,13 +512,15 @@ export function createAuth<
 >(
   options: OptionsParameter<
     Config,
-    TOAuthProviders,
     AuthOptions &
       Config &
       Record<Exclude<keyof Config, keyof AuthOptions>, never> & {
         oauth?: TOAuthProviders | undefined
       },
-    AuthOptions & CheckConfiguration<Exclude<keyof Config, keyof AuthOptions>>
+    AuthOptions &
+      Omit<Config, "oauth"> & {
+        oauth?: KnownProviders<TOAuthProviders> | undefined
+      } & CheckConfiguration<UnknownOption<Config>>
   > &
     CheckConfiguration<ConfigurationProblem<Config> | UnknownNestedOption<Config>>
 ): Auth<ProviderUser<TOAuthProviders>, ApplicationActionName<Config>> & ClientCapabilities<Config>
@@ -530,8 +534,8 @@ export function createAuth<
   options: unknown extends CheckConfiguration<ConfigurationProblem<Config>>
     ? OptionsParameter<
         Config,
-        TOAuthProviders,
-        AuthOptions & { oauth?: TOAuthProviders | undefined }
+        AuthOptions & { oauth?: TOAuthProviders | undefined },
+        AuthOptions & { oauth?: KnownProviders<TOAuthProviders> | undefined }
       >
     : Config & ConfigurationProblem<Config>
 ): Auth<ProviderUser<TOAuthProviders>>
