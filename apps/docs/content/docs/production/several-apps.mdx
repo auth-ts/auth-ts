@@ -11,12 +11,15 @@ To sign in once for every subdomain, set `cookieDomain` to the domain they share
 
 ```ts
 export const auth = createAuth({
-  cookieDomain: "example.com"
+  cookieDomain: "example.com",
+  cookiePrefix: true
   // your other settings
 })
 ```
 
-Apps on subdomains can also call one auth server instead of having their own route. List their URLs in `trustedOrigins` on that server, and set `baseURL` in each app:
+With `cookiePrefix: true`, cookies use the `__Secure-` prefix on HTTPS requests when `cookieDomain` is set (browsers forbid a `Domain` attribute on `__Host-` cookies). Without `cookieDomain`, `cookiePrefix: true` uses `__Host-`, locking cookies strictly to the issuing host.
+
+Apps on subdomains can also call one auth server instead of having their own route. List their exact HTTPS URLs in `trustedOrigins` on that server, and set `baseURL` in each app:
 
 ```ts
 trustedOrigins: ["https://app.example.com", "https://admin.example.com"]
@@ -25,5 +28,7 @@ trustedOrigins: ["https://app.example.com", "https://admin.example.com"]
 ```ts
 export const authClient = createAuthClient({ baseURL: "https://auth.example.com" })
 ```
+
+Keep `trustedOrigins` as a strict allowlist of exact `https://` origins you control. Never include untrusted origins or `http://` origins in production: listed origins are allowed to call `/api/auth/action`, receive OAuth redirects and act as WebAuthn origins.
 
 Safari can sign people out after 7 days when the auth server is hosted somewhere else than the app, so prefer a route in each app. An app on a completely different domain always needs its own route, because browsers block cookies from other sites.

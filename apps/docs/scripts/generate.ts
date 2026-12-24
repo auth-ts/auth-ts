@@ -408,6 +408,8 @@ for (const m of members("index", "Auth")) {
               "List the accounts signed in on the browser that sent the request, the active one first. It never returns secrets and doesn’t extend the sessions. Without [account switching](/docs/sessions/account-switching) it returns the current account only.",
             deleteUserAuthSessions:
               "Sign a user out on every device and forget their [remembered devices](/docs/account/two-factor#remember-a-device). Check that the caller is allowed to first. The user can sign in again. [Sign out everywhere](/docs/sessions/everywhere#from-your-server)",
+            deleteAllAuthSessions:
+              "Sign every user out on every device, deleting all session-bound verifications and [remembered devices](/docs/account/two-factor#remember-a-device). Check that the caller is allowed to first. [Sign out everywhere](/docs/sessions/everywhere#sign-every-user-out-incident-response)",
             getUserPasskeys:
               "List registered passkeys for an authenticated user. Return only the IDs and names to the UI.",
             getUserTwoFactorMethods:
@@ -452,6 +454,7 @@ for (const m of members("index", "Auth")) {
     name === "getUserAuthSessions" ||
     name === "getDeviceAuthSessions" ||
     name === "deleteUserAuthSessions" ||
+    name === "deleteAllAuthSessions" ||
     name.endsWith("Address") ||
     name.endsWith("PhoneNumber")
   )

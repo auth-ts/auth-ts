@@ -1,0 +1,87 @@
+---
+title: "Structured logging"
+description: "Enable structured JSON auth logs, correlate requests and forward records to your SIEM."
+---
+
+`@auth-ts/auth` writes structured JSON lines (JSONL) to `stdout` via `console.log`. Each log category is controlled by the `logs` option in `createAuth`.
+
+## Recommended production configuration
+
+Only internal errors and cleanup runs are enabled by default. In production, turn on `actionResult` and `requestEvent` so failed attempts, rejected requests and security-sensitive account changes are recorded:
+
+```ts
+export const auth = createAuth({
+  // your other settings
+  logs: {
+    actionResult: true,
+    requestEvent: true
+  }
+})
+```
+
+`internalError` and `backgroundJob` stay `true` unless you explicitly turn them off.
+
+## Log flags
+
+| Flag                  | Default | What it records                                                                                                                            |
+| --------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `internalError`       | `true`  | Unhandled errors inside auth actions (`action_internal_error`) and server functions (`request_error`).                                     |
+| `backgroundJob`       | `true`  | Start, failure and completion of [`auth.cleanDatabase()`](/docs/production/cleanup) runs.                                                  |
+| `actionResult`        | `false` | Action outcomes (`action_success_result`, `action_error_result`) and pre-action HTTP rejections (`request_rejected`).                      |
+| `requestEvent`        | `false` | Domain-level security events (`action_event`) with structured IDs and context tags (sign-ins, verification failures, 2FA/passkey changes). |
+| `requestEmail`        | `false` | Outgoing email delivery records (`request_email`), including `emailAddress` and `emailType` (never the verification code).                 |
+| `requestPhoneMessage` | `false` | Outgoing SMS delivery records (`request_phone_message`), including `phoneNumber` and `phoneMessageType` (never the verification code).     |
+
+`requestEmail`, `requestPhoneMessage` and some `action_event` tags include contact identifiers (`emailAddress`, `phoneNumber`, `username`). Enable them only when your log pipeline has appropriate access controls and retention limits for personal data.
+
+## Log record types
+
+Every record is a single JSON object with a `type` discriminator and a UTC Unix epoch `timestamp` in whole seconds.
+
+| `type`                          | Flag                  | Fields                                                                                 | Description                                                                                                              |
+| ------------------------------- | --------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `request_rejected`              | `actionResult`        | `type`, `timestamp`, `requestId`, `clientIPAddress`, `status`, `reason`                | Pre-action rejection on `auth.handleRequest` (rate limit, untrusted origin, content type, body, action lookup or input). |
+| `action_success_result`         | `actionResult`        | `type`, `timestamp`, `requestId`, `clientIPAddress`, `action`                          | An auth action succeeded.                                                                                                |
+| `action_error_result`           | `actionResult`        | `type`, `timestamp`, `requestId`, `clientIPAddress`, `action`, `errorCode`             | An auth action returned a typed error code (for example `incorrect_password` or `rate_limited`).                         |
+| `action_internal_error`         | `internalError`       | `type`, `timestamp`, `requestId`, `clientIPAddress`, `action`, `message`               | An unexpected error occurred while executing an auth action (including throws from `password.validate`).                 |
+| `request_error`                 | `internalError`       | `type`, `timestamp`, `requestId`, `clientIPAddress`, `action`, `message`               | An unexpected error occurred inside a server function (for example `getUser` or `validateRequestAuthSessionToken`).      |
+| `action_event`                  | `requestEvent`        | `type`, `timestamp`, `requestId`, `clientIPAddress`, `event`, `tags`                   | A security-relevant domain event (for example `signed_in`, `signin_password_verification_failed`, `account_recovered`).  |
+| `background_job_run`            | `backgroundJob`       | `type`, `timestamp`, `runId`, `backgroundJob`                                          | A cleanup job (`clear_data`) started.                                                                                    |
+| `background_job_error`          | `backgroundJob`       | `type`, `timestamp`, `runId`, `backgroundJob`, `message`                               | A cleanup job failed before throwing to the caller.                                                                      |
+| `background_job_run_completion` | `backgroundJob`       | `type`, `timestamp`, `runId`, `backgroundJob`                                          | A cleanup job finished without error.                                                                                    |
+| `request_email`                 | `requestEmail`        | `type`, `timestamp`, `requestId`, `clientIPAddress`, `emailAddress`, `emailType`       | An email delivery callback was invoked.                                                                                  |
+| `request_phone_message`         | `requestPhoneMessage` | `type`, `timestamp`, `requestId`, `clientIPAddress`, `phoneNumber`, `phoneMessageType` | An SMS delivery callback was invoked.                                                                                    |
+
+### `request_rejected` reasons
+
+When `logs.actionResult` is `true`, rejected requests emit `{ type: "request_rejected", timestamp, requestId, clientIPAddress, status, reason }` where `reason` is one of:
+
+| `reason`                | Meaning                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------ |
+| `rate_limited`          | The per-IP request limiter rejected the request (`429`).                                   |
+| `untrusted_origin`      | Missing `Sec-Fetch-Site: same-origin` and `Origin` is not in `trustedOrigins` (`403`).     |
+| `invalid_content_type`  | Request `Content-Type` is missing or not `application/json` (`415`).                       |
+| `invalid_request_body`  | Body is missing, malformed JSON or exceeds the 16 KiB limit (`400` / `413`).               |
+| `unknown_action`        | The requested action name does not exist (`400`).                                          |
+| `disabled_action`       | The action belongs to a sign-in method or option that is disabled in `createAuth` (`400`). |
+| `invalid_action_values` | Action parameters failed schema or type validation (`400`).                                |
+
+## Timestamps, correlation and sanitization
+
+- **UTC Unix epoch timestamps**: `timestamp` is always `Math.floor(Date.now() / 1000)` in UTC, independent of server locale or timezone settings. Ensure host clocks are synchronized with NTP.
+- **Request correlation**: every incoming request and server-function failure receives a random 160-bit `requestId`. All `action_event`, `action_success_result`, `action_error_result`, `action_internal_error`, `request_email` and `request_phone_message` records produced for that request share the same `requestId`. Thrown unexpected errors from server functions include the ID (`unexpected error (request ID: ...)`), so support or error-tracking tickets map directly to server logs.
+- **Automatic secret and SQL-parameter redaction**: passwords, verification codes, session tokens and secrets, TOTP keys, recovery codes and OAuth access or refresh tokens are never included in log records. Database errors from both Drizzle and `AuthDatabase` redact bound SQL query parameters before logging or throwing.
+- **Log-injection safety**: records are emitted as single-line JSONL with `\r`, `\n`, `\u2028` and `\u2029` escaped, preventing untrusted header or input values from splitting or forging log lines.
+- **Accurate client IPs**: configure `clientIPAddressHeader` (see [Behind a proxy](/docs/production/proxy)) so `clientIPAddress` records the real client address instead of being empty.
+
+## SIEM forwarding, retention and alerting
+
+`@auth-ts/auth` emits logs to `stdout`; **log shipping, centralized storage, access control, tamper-evident retention and alerting are host-operator responsibilities**:
+
+- **Forward logs off the host**: stream `stdout` from your runtime (Workers Logpush, container log driver, systemd/journald or cloud logging agent) to a centralized SIEM or log archive. Do not rely on ephemeral local disk logs.
+- **Protect log integrity and retention**: store auth logs in an append-only or write-once (WORM) bucket or SIEM index with strict read/delete access controls, and set a retention period matching your compliance and incident-response requirements.
+- **Alert on anomalous patterns**:
+  - Spikes in `request_rejected` with `reason: "rate_limited"` or `reason: "untrusted_origin"` (scraping, credential stuffing or cross-origin probing).
+  - High rates of `action_error_result` with `incorrect_password`, `incorrect_verification_code`, `incorrect_totp` or `rate_limited`.
+  - Any `action_internal_error`, `request_error` or `background_job_error` (database failures, broken email/SMS providers, throwing `password.validate` callbacks or failing nightly cleanup).
+  - Sensitive `action_event` entries such as `account_recovered`, two-factor method removals or bursts of password resets.
