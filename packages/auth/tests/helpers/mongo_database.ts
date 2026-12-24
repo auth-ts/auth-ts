@@ -1,6 +1,6 @@
 import { MongoClient } from "mongodb"
 import { MongoMemoryReplSet } from "mongodb-memory-server-core"
-import { createCollections, MongoDatabase, runSteps } from "../../src/adapters/mongodb"
+import { createCollections, MongoDatabase } from "../../src/adapters/mongodb"
 import { toCamelCase } from "../../src/database_names"
 import type { DatabaseAdapter } from "../../src/index"
 import { tables } from "../../src/schema"
@@ -40,7 +40,7 @@ export async function startMongo(): Promise<MongoServer> {
 }
 
 export function createMongoAdapter(client: MongoClient): DatabaseAdapter {
-  return new MongoDatabase((steps) => runSteps(client, steps))
+  return new MongoDatabase(client)
 }
 
 // Every test uses the same database, because creating the indexes takes longer than most tests.

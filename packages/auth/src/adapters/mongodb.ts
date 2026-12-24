@@ -67,14 +67,14 @@ const writeConflict = 112
 const duplicateKey = 11000
 
 /**
- * Runs every step through the function you pass, usually `runSteps`. That function can run
- * somewhere else, such as in a Durable Object.
+ * Pass a client that is connected to a replica set, and close it yourself. If the client is somewhere
+ * else, such as in a Durable Object, pass a function that calls `runSteps` there.
  */
 export class MongoDatabase implements DatabaseAdapter {
   private runSteps: (steps: readonly Step[]) => Promise<unknown[]>
 
-  constructor(runSteps: (steps: readonly Step[]) => Promise<unknown[]>) {
-    this.runSteps = runSteps
+  constructor(client: MongoClient | ((steps: readonly Step[]) => Promise<unknown[]>)) {
+    this.runSteps = typeof client === "function" ? client : (steps) => runSteps(client, steps)
   }
 
   // Every field exists in MongoDB, so `optional` needs no check, and a step can't have it.
