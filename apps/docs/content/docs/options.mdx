@@ -101,3 +101,5 @@ The callback receives `{ password: string; emailAddress: string | null; phoneNum
 See [Security architecture](/docs/production/security) for cryptographic details, recommended ASVS 5.0 Level 2 settings and data classification.
 
 `createAuthClient` takes `basePath`, `baseURL` and `fetch`. `baseURL` is the auth server's URL and defaults to the current site. Pass your own `fetch` to add headers, a timeout or logging. It also takes `getAuthSessionId`, for [account switching](/docs/sessions/account-switching#other-tabs).
+
+Every result has a `requestId`, whether `ok` is true or false. The server logs it with unexpected errors, so include it when you report one. To log every result, set `logs: { actionResult: true }`.

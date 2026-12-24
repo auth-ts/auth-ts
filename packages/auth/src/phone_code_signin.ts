@@ -116,7 +116,11 @@ export async function getPhoneCodeSigninSessionUserPhoneNumber(
     where: { id: phoneCodeSigninSessionId, action: "phone_code_signin" },
     select: ["id"],
     include: {
-      user: { table: "user", where: { id: parent("userId") }, select: ["phoneNumber"] }
+      user: {
+        table: "user",
+        where: { id: parent("userId") },
+        select: server.phoneNumber ? ["phoneNumber"] : []
+      }
     }
   })
 
@@ -184,7 +188,8 @@ export async function validateRequestPhoneCodeSigninSessionToken(
     request
   )
 
-  if (phoneCodeSigninSessionToken === null) {
+  // The columns only exist with the option.
+  if (phoneCodeSigninSessionToken === null || !server.authMethods.signinCode) {
     throw new InvalidPhoneCodeSigninSessionTokenError()
   }
 

@@ -50,6 +50,10 @@ function createPasskey(record: DatabaseRecords["passkey"]): Passkey {
 }
 
 export async function getPasskey(server: SharedServer, passkeyId: string): Promise<Passkey> {
+  if (!server.authMethods.passkey) {
+    throw new ItemNotFoundError()
+  }
+
   const record = await server.database.findOne("passkey", {
     where: { id: passkeyId },
     select: passkeyFields
@@ -79,6 +83,10 @@ export async function getPasskeyByWebauthnCredentialId(
 }
 
 export async function getUserPasskeys(server: SharedServer, userId: string): Promise<Passkey[]> {
+  if (!server.authMethods.passkey) {
+    return []
+  }
+
   const records = await server.database.findMany("passkey", {
     where: { userId },
     select: passkeyFields
@@ -111,5 +119,7 @@ export async function checkPasskeyWebauthnCredentialIdAvailability(
 }
 
 export async function getUserPasskeyCount(server: SharedServer, userId: string): Promise<number> {
-  return await server.database.count("passkey", { where: { userId } })
+  return server.authMethods.passkey
+    ? await server.database.count("passkey", { where: { userId } })
+    : 0
 }

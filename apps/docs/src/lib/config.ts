@@ -272,7 +272,21 @@ export const auth = createAuth({
     "src/lib/auth-client.ts": `import { createAuthClient } from "@auth-ts/auth/client"
 import type { auth } from "./auth"
 
-export const authClient = createAuthClient<typeof auth>()`,
+${
+  c.accountSwitching
+    ? `let shownAuthSessionId: string | undefined
+
+// Call this in your root route with the ID of the session the page shows. Without it, an old tab can
+// change an account that another tab switched to.
+export function setShownAuthSessionId(authSessionId: string | undefined) {
+  shownAuthSessionId = authSessionId
+}
+
+export const authClient = createAuthClient<typeof auth>({
+  getAuthSessionId: () => shownAuthSessionId
+})`
+    : "export const authClient = createAuthClient<typeof auth>()"
+}`,
     "src/routes/api/auth/$.ts": `import { createFileRoute } from "@tanstack/react-router"
 import { auth } from "../../../lib/auth"
 

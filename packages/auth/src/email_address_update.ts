@@ -211,7 +211,8 @@ export async function validateRequestEmailAddressUpdateSessionToken(
     request
   )
 
-  if (emailAddressUpdateSessionToken === null) {
+  // The columns only exist with the option.
+  if (emailAddressUpdateSessionToken === null || !server.emailAddress) {
     throw new InvalidEmailAddressUpdateSessionTokenError()
   }
 

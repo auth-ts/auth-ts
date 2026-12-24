@@ -191,7 +191,8 @@ export async function validateRequestAccountRecoverySessionToken(
     request
   )
 
-  if (accountRecoverySessionToken === null) {
+  // The columns only exist with the option.
+  if (accountRecoverySessionToken === null || !server.passkeyOnlyTables) {
     throw new InvalidAccountRecoverySessionTokenError()
   }
 

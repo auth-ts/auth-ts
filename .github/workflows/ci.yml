@@ -15,6 +15,8 @@ permissions:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    outputs:
+      passed: ${{ steps.passed.outputs.passed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,6 +31,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm -r --filter '!@auth-ts/auth' --if-present test
+      - id: passed
+        run: echo "passed=1" >> "$GITHUB_OUTPUT"
 
   test:
     runs-on: ubuntu-latest
@@ -57,17 +61,59 @@ jobs:
       - id: passed
         run: echo "shard-${{ matrix.shard }}=${{ strategy.job-total }}" >> "$GITHUB_OUTPUT"
 
+  # Packs once, on the version that releases use, and installs that file on each version.
+  # The Release workflow runs every test on 22 and 24. This only runs those that depend on Node most.
+  compatibility:
+    runs-on: ubuntu-latest
+    outputs:
+      passed: ${{ steps.passed.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @auth-ts/auth build
+      - run: pnpm --filter @auth-ts/auth pack --out "$RUNNER_TEMP/auth.tgz"
+      - &use-package
+        run: packages/auth/tests/package/run.sh "$RUNNER_TEMP/auth.tgz"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - *use-package
+      - &runtime-tests
+        working-directory: packages/auth
+        # Vitest ignores a file that doesn't exist, so ls fails first.
+        run: |
+          files=(tests/{hashing,passkeys,security_audit_fixes,sign_in,totp}.test.ts)
+          ls "${files[@]}"
+          pnpm test "${files[@]}"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - *use-package
+      - *runtime-tests
+      - id: passed
+        run: echo "passed=1" >> "$GITHUB_OUTPUT"
+
   # The required check. GitHub counts a skipped one as passed, so this always runs.
-  # It also calls the tests a success when a job found no runner, so each one reports the total.
+  # It also calls a job a success when it found no runner, so each one reports how many ran.
   check:
     if: always()
-    needs: [lint, test]
+    needs: [lint, test, compatibility]
     runs-on: ubuntu-latest
     steps:
       - run: |
           jq --exit-status '
-            all(.result == "success") and
-            (.test.outputs | length as $count | $count > 0 and all(. == "\($count)"))
+            keys == ["compatibility", "lint", "test"] and
+            all(
+              .result == "success" and
+              (.outputs | length as $count | $count > 0 and all(. == "\($count)"))
+            )
           ' <<< "$NEEDS"
         env:
           NEEDS: ${{ toJSON(needs) }}

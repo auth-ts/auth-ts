@@ -1,6 +1,6 @@
 import { decodeBase64 } from "@oslojs/encoding"
 import {
-  type ActionInput,
+  type ActionInputKey,
   type ActionName,
   type ActionValues as ActionValuesOf,
   type SessionTokenKey,
@@ -368,7 +368,7 @@ class ActionValues<A extends ActionName> {
     return authSessionId
   }
 
-  getString(key: keyof ActionInput<A> & string): string {
+  getString(key: ActionInputKey<A>): string {
     const value = this.getOwn(key)
 
     if (typeof value !== "string") {
@@ -378,11 +378,11 @@ class ActionValues<A extends ActionName> {
     return value
   }
 
-  getStringOrNull(key: keyof ActionInput<A> & string): string | null {
+  getStringOrNull(key: ActionInputKey<A>): string | null {
     return this.getOwn(key) === null ? null : this.getString(key)
   }
 
-  getStringOrDefault(key: keyof ActionInput<A> & string, defaultValue: string): string {
+  getStringOrDefault(key: ActionInputKey<A>, defaultValue: string): string {
     return this.getOwn(key) === undefined ? defaultValue : this.getString(key)
   }
 
@@ -441,7 +441,7 @@ class ActionValues<A extends ActionName> {
     throw new InvalidActionValuesError()
   }
 
-  getBoolean(key: keyof ActionInput<A> & string): boolean {
+  getBoolean(key: ActionInputKey<A>): boolean {
     const value = this.getOwn(key)
 
     if (typeof value !== "boolean") {
@@ -451,11 +451,11 @@ class ActionValues<A extends ActionName> {
     return value
   }
 
-  getBooleanOrDefault(key: keyof ActionInput<A> & string, defaultValue: boolean): boolean {
+  getBooleanOrDefault(key: ActionInputKey<A>, defaultValue: boolean): boolean {
     return this.getOwn(key) === undefined ? defaultValue : this.getBoolean(key)
   }
 
-  getBase64(key: keyof ActionInput<A> & string): Uint8Array {
+  getBase64(key: ActionInputKey<A>): Uint8Array {
     try {
       return decodeBase64(this.getString(key))
     } catch {

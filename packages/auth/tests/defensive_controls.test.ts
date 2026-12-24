@@ -4,7 +4,7 @@ import { PGlite, types } from "@electric-sql/pglite"
 import { drizzle as drizzleNodeSQLite } from "drizzle-orm/node-sqlite"
 import { drizzle as drizzlePGlite } from "drizzle-orm/pglite"
 import { afterEach, describe, expect, inject, test, vi } from "vitest"
-import { createAuthClient } from "../src/client"
+import { type ActionName, createAuthClient } from "../src/client"
 import { createAuthDatabase } from "../src/database"
 import { compileStep } from "../src/database_statements"
 import { createDrizzleAuthDatabase } from "../src/drizzle"
@@ -150,7 +150,7 @@ function createBrowserForAuth(auth: Auth) {
   return {
     cookies,
     sendAction: client.sendAction,
-    async run(action: Parameters<typeof client.sendAction>[0], values?: Record<string, unknown>) {
+    async run<A extends ActionName>(action: A, values?: Record<string, unknown>) {
       const result = await client.sendAction(action, ...([values] as any))
       return result.ok ? "ok" : result.errorCode
     }
