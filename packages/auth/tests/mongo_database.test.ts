@@ -525,8 +525,11 @@ test("signing everyone out never reads or sends the session IDs", async () => {
     "commitTransaction"
   ])
 
+  const { lsid, txnNumber } = commands[0]!
+
   for (const command of commands) {
     expect(BSON.calculateObjectSize(command)).toBeLessThan(1000)
+    expect(command).toMatchObject({ lsid, txnNumber, autocommit: false })
   }
 
   expect(await getIds("session")).toEqual([])
