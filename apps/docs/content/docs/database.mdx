@@ -356,7 +356,7 @@ const client = new MongoClient(process.env.MONGODB_URI!)
 export const database = new MongoDatabase(client)
 ```
 
-Pass `database` to `createAuth`. It uses the database in the connection string. It needs MongoDB 7 or newer, and transactions, so the server has to run as a [replica set](https://www.mongodb.com/docs/manual/replication/). Atlas clusters are.
+Pass `database` to `createAuth`. It uses the database in the connection string, or `dbName` if you set that option on the client. It needs MongoDB 7 or newer, and transactions, so the server has to run as a [replica set](https://www.mongodb.com/docs/manual/replication/). Atlas clusters are.
 
 There's no schema to generate. This creates the collections and indexes that are missing, and never changes or deletes any data. Run it before you deploy, and again after you update `@auth-ts/auth`:
 
@@ -379,7 +379,7 @@ A Cloudflare Worker can't use a connection again in another request. The [MongoD
 
 ### How records are stored
 
-Each collection has the name of its record in `DatabaseRecords`: `user`, `session`, `verification`, `passkey`, `oauthAccount`, `twoFactor`, `recoveryCode` and `rateLimit`. The names can't be changed. If your database already has a collection with one of them, put another database in the connection string for auth.ts, and get your own with `client.db("name")`.
+Each collection has the name of its record in `DatabaseRecords`: `user`, `session`, `verification`, `passkey`, `oauthAccount`, `twoFactor`, `recoveryCode` and `rateLimit`. The names can't be changed. If your database already has a collection with one of them, give auth.ts a client with another database, and get your own with `client.db("name")`.
 
 - **`_id`** is the `id` of a record, and the `key` of a rate limit. It's always a string.
 - **A field without a value is left out.** It's never `null`.
