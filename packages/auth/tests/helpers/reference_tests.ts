@@ -90,6 +90,44 @@ export function testReferences(open: () => Promise<TestDatabase>): void {
       }
     }))
 
+  test("a required value can't be missing", () =>
+    use(async (database) => {
+      await database.transaction([createUser("a"), createSession("a", "a")])
+
+      for (const { name, columns } of tables) {
+        const table = toCamelCase(name) as TableName
+        const key = table === "rateLimit" ? "key" : "id"
+        const where = { [key]: "x" } as object
+        const count = await database.count(table, { where: {} })
+
+        for (const column of columns.filter(({ notNull }) => notNull)) {
+          const field = toCamelCase(column.name)
+          const message = `${name}.${field}`
+
+          // The user has no name.
+          const empty = {
+            ...createRecord(name, "x", "a", { [field]: parent("name") }),
+            from: { table: "user", where: { id: "a" } }
+          } as Step
+
+          await expect(database.transaction([empty]), message).rejects.toThrow()
+
+          if (column.default === undefined) {
+            const { values, ...step } = createRecord(name, "x", "a") as InsertStep<TableName>
+            const others = Object.entries(values).filter(([other]) => other !== field)
+            const missing = { ...step, values: Object.fromEntries(others) } as Step
+            await expect(database.transaction([missing]), message).rejects.toThrow()
+          }
+
+          expect(await database.count(table, { where: {} }), message).toBe(count)
+          await database.transaction([createRecord(name, "x", "a")])
+          const update = database.update(table, { where, set: { [field]: null } as object })
+          await expect(update, message).rejects.toThrow()
+          expect(await database.delete(table, { where }), message).toBe(1)
+        }
+      }
+    }))
+
   test.each(references)("$table: $field refers to a $target", ({ table, field, target, notNull }) =>
     use(async (database) => {
       const name = toCamelCase(table) as TableName

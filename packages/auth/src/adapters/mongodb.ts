@@ -44,14 +44,20 @@ const defaultValues: Document = Object.fromEntries(
   ])
 )
 
+const requiredFields = Object.fromEntries(
+  tables.map(({ name, columns }) => [
+    toCamelCase(name),
+    columns.filter((column) => column.notNull).map((column) => toCamelCase(column.name))
+  ])
+) as Record<TableName, string[]>
+
 const references = tables.flatMap(({ name, columns }) =>
   columns
     .filter((column) => column.references !== undefined)
     .map((column) => ({
       table: toCamelCase(name) as TableName,
       field: toCamelCase(column.name),
-      target: column.references as TableName,
-      notNull: column.notNull === true
+      target: column.references as TableName
     }))
 )
 
@@ -362,11 +368,13 @@ class StepRunner {
 
       if ((stored ?? null) !== null) {
         document[getName(table, field)] = stored
+      } else {
+        delete document[getName(table, field)]
       }
     }
 
-    for (const { field, notNull } of getReferences(table)) {
-      if (notNull && !(field in document)) {
+    for (const field of requiredFields[table]) {
+      if (!(getName(table, field) in document)) {
         throw new Error(`${field} is missing`)
       }
     }
@@ -728,6 +736,10 @@ function compileSet(table: TableName, set: Document, writeId: ObjectId): Documen
     const name = getName(table, field)
 
     if (value === null) {
+      if (requiredFields[table].includes(field)) {
+        throw new Error(`${field} is missing`)
+      }
+
       $unset[name] = ""
     } else if (!isObject(value)) {
       $set[name] = getValue(value)
