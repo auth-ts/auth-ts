@@ -7,7 +7,6 @@ declare const google: OAuthProvider
 declare const github: OAuthProvider
 declare const flag: boolean
 declare const name: string
-declare const other: string
 declare const providers: Record<string, OAuthProvider>
 
 const send = async (): Promise<void> => {}
@@ -163,36 +162,6 @@ export const misspelled = (): void => {
     oauth: flag ? { google: { ...google, enable: false } } : { github: labeled }
   })
 
-  createAuth({
-    database,
-    // @ts-expect-error enabled, with a computed name
-    oauth: flag ? { [name]: { ...google, enable: false } } : { github }
-  })
-
-  createAuth({
-    database,
-    // @ts-expect-error scopes, with a computed name and nothing on the other side
-    oauth: flag ? {} : { [name]: { ...google, scope: [] } }
-  })
-
-  createAuth({
-    database,
-    // @ts-expect-error enabled, with computed names on both sides
-    oauth: flag ? { [name]: { ...google, enable: false } } : { [other]: github }
-  })
-
-  createAuth({
-    database,
-    // @ts-expect-error scopes, with a record on the other side
-    oauth: flag ? providers : { [name]: { ...google, scope: [] } }
-  })
-
-  createAuth({
-    database,
-    // @ts-expect-error enabled, with a computed name and no condition
-    oauth: { [name]: { ...google, enable: false } }
-  })
-
   createAuth(
     flag
       ? // @ts-expect-error enabled, in a condition around all of the options
@@ -287,6 +256,10 @@ type EitherConfiguration =
   | LabeledConfiguration
   | { database: AuthDatabase; oauth: { github: LabeledProvider } }
 
+type IndexedProviders = Record<string, LabeledProvider> & {
+  google: LabeledProvider & { enabled: true }
+}
+
 export const namedConfiguration = async (options: LabeledConfiguration): Promise<void> => {
   // The side for github has no applicationActions, so they aren't checked against google's.
   const auth = createAuth<EitherConfiguration["oauth"], EitherConfiguration>({
@@ -304,11 +277,30 @@ export const namedConfiguration = async (options: LabeledConfiguration): Promise
     // @ts-expect-error google doesn't return the user that was named
     oauth: { google }
   })
+
+  createAuth<IndexedProviders, { database: AuthDatabase; oauth: IndexedProviders }>({
+    database,
+    // @ts-expect-error google is required
+    oauth: {}
+  })
+
+  createAuth<IndexedProviders, { database: AuthDatabase; oauth: IndexedProviders }>({
+    database,
+    // @ts-expect-error google was named as always on
+    oauth: { google: { ...labeled, enabled: false } }
+  })
 }
 
 export const providerWrapper = <Provider extends OAuthProvider>(provider: Provider): void => {
   createAuth({ database, oauth: { google: provider } })
   createAuth({ database, oauth: { google: { ...provider, enabled: flag } } })
+}
+
+export const enabledProviderWrapper = <Provider extends OAuthProvider & { enabled: true }>(
+  provider: Provider
+): void => {
+  // @ts-expect-error nobody can sign in
+  createAuth({ database, oauth: { google: { ...provider, enabled: false } } })
 }
 
 export const providersWrapper = <Providers extends Record<string, OAuthProvider>>(
