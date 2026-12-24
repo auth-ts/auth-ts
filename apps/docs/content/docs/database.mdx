@@ -338,6 +338,43 @@ CREATE UNIQUE INDEX user_username_index ON user(username);
 
 On Postgres, put `user` in double quotes. On SQLite, don't create the `user` or `session` table again to change it. Dropping the old one deletes everything that refers to it, such as passkeys and connected accounts.
 
+## MongoDB
+
+`@auth-ts/auth/adapters/mongodb` uses the official driver: version 8, 7 from 7.9, or 6 from 6.22. On Node.js, version 8 needs Node.js 22.24 or newer. Only apps that import the adapter need the driver:
+
+```bash
+pnpm add mongodb
+```
+
+On a server that keeps running, such as Node.js, pass it your client:
+
+```ts title="src/lib/database.ts"
+import { MongoDatabase } from "@auth-ts/auth/adapters/mongodb"
+import { MongoClient } from "mongodb"
+
+const client = new MongoClient(process.env.MONGODB_URI!)
+export const database = new MongoDatabase(client)
+```
+
+Pass `database` to `createAuth`. It uses the database in the connection string. It needs MongoDB 7 or newer, and transactions, so the server has to run as a [replica set](https://www.mongodb.com/docs/manual/replication/). Atlas clusters are.
+
+There's no schema to generate. This creates the collections and indexes that are missing, and never changes or deletes any data. Run it before you deploy, and again after you update `@auth-ts/auth`:
+
+```ts title="scripts/push.ts"
+import { createCollections } from "@auth-ts/auth/adapters/mongodb"
+import { MongoClient } from "mongodb"
+
+const client = new MongoClient(process.env.MONGODB_URI!)
+await createCollections(client.db())
+await client.close()
+```
+
+```bash
+node --env-file=.env scripts/push.ts
+```
+
+A Cloudflare Worker can't use a connection again in another request. The [MongoDB example](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-mongodb) keeps the client in a Durable Object, calls `runSteps` there, and passes `MongoDatabase` a function instead.
+
 ## Without SQL
 
 `database` also takes your own `DatabaseAdapter`, for a database without SQL or an SQL database with different needs. It has seven methods:
@@ -373,9 +410,13 @@ The types in your editor describe the rest. These rules keep accounts safe:
 
 - **Check and save in one step.** If two requests use the same code at the same moment, only one `delete` can count `1`. Records that a foreign key deletes with it don't count.
 - **Undo a transaction if any part fails.** A step that matches nothing isn't a failure, and the ones after it still run.
-- **Make transactions that write the same record wait for each other,** also for an `update` with an empty `set`. The later one has to see everything the earlier one changed. If your database refuses one of them instead, run it again.
-- **Keep unique values unique,** and throw `DatabaseConstraintError` when one is taken: every `id` and rate limit `key`, the user's `emailAddress`, `phoneNumber` and `username`, the passkey's `webauthnCredentialId`, `provider` with `providerUserId`, a two-step method's `userId` with `method`, and the recovery code's `codeHash`. Any number of records can have `null`.
-- **Use these defaults** when a value is left out: `false` for `twoFactorEnabled`, `passkeyOnly` and `identityVerified`, and `null` for the others.
+- **Make transactions that write the same record wait for each other,** also for an `update` with an empty `set`. The later one has to see everything the earlier one changed. If your database refuses one of them instead, run it again. If it skips a write that changes nothing, also change a value of your own, such as a random ID.
+- **Don't save anything for a user or session that is being deleted.** Foreign keys do this for you. Without them, also write the user and session that a new record refers to, in the same transaction. Then a transaction that deletes one of them has to wait. Throw `DatabaseConstraintError` if one doesn't exist.
+- **Leave out the records another transaction is writing in a `cleanup`.** The next one finds them. A transaction with only cleanups can delete in parts, and an error doesn't have to undo the finished ones. Next to other steps it does, and you can run the transaction again instead of leaving any out.
+- **Keep unique values unique,** and throw `DatabaseConstraintError` when one is taken: every `id` and rate limit `key`, the user's `emailAddress`, `phoneNumber` and `username`, the passkey's `webauthnCredentialId`, `provider` with `providerUserId`, a two-step method's `userId` with `method`, and the recovery code's `codeHash`. Any number of records can have `null`. If your adapter calls another service, such as a Durable Object, the error loses its class on the way. Return it as data and throw a new one.
+- **Use these defaults** when a value is left out: `false` for `twoFactorEnabled`, `passkeyOnly` and `identityVerified`, and `null` for the others. Throw an error if one that can't be `null` is missing, such as an `id`, and don't save anything. You can also refuse a `set` that makes one `null` before you know whether a record matches. The types don't allow it, and the library never sends one.
 - **Follow `cascade` when you delete a verification.** It also deletes the ones whose `targetId` is its ID and whose `action` is in `relatedVerificationActions`, and what belongs to those.
+
+The [MongoDB adapter](https://github.com/auth-ts/auth-ts/blob/main/packages/auth/src/adapters/mongodb.ts) is a complete one.
 
 There's no schema to generate, so `auth-ts generate` only works with Drizzle and `createAuthDatabase`.

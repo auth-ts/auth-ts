@@ -1,0 +1,15 @@
+{
+  "include": ["**/*.ts", "**/*.tsx", ".cloudflare/types"],
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "types": ["vite/client"],
+    "strict": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "skipLibCheck": true
+  }
+}

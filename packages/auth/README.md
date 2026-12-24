@@ -9,7 +9,7 @@ Sign-up, sign-in and account management for TypeScript apps, running on your own
 - Usernames, with a check for whether one is available
 - Email and phone verification, and password reset
 - Identity checks with a passkey, a code or a connected account before sensitive changes
-- Works with [Drizzle](https://orm.drizzle.team) on SQLite and Postgres
+- Works with [Drizzle](https://orm.drizzle.team) on SQLite and Postgres, and with [MongoDB](https://authts.dev/docs/database#mongodb)
 
 Explore the [guides](https://authts.dev/docs), [configurator](https://authts.dev/docs/configurator) and [action reference](https://authts.dev/docs/reference/actions).
 
@@ -376,7 +376,7 @@ On any other host, call `auth.cleanDatabase()` from its daily scheduler.
 
 Start your app and open `/sign-up`. The code is printed in the terminal.
 
-The [example app](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1) also has passwords, passkeys, usernames, Google and GitHub, password reset and account settings. There's a [Neon version](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-neon) too.
+The [example app](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1) also has passwords, passkeys, usernames, Google and GitHub, password reset and account settings. There are [Neon](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-neon) and [MongoDB](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-mongodb) versions too.
 
 ## Phone numbers
 
