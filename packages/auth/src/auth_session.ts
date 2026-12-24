@@ -432,14 +432,13 @@ export function getRequestAuthSessionToken(server: Server): string | null {
     return temporaryAuthSessionToken
   }
 
-  const remembered = getServerCookie(server, notRememberedAuthSessionTokenCookieName) === null
-  const authSessionToken = getServerCookie(server, authSessionTokenCookieName)
-
-  if (!server.accountSwitching) {
-    return remembered ? authSessionToken : null
+  if (getServerCookie(server, notRememberedAuthSessionTokenCookieName) !== null) {
+    return null
   }
 
-  return authSessionToken === null && remembered
+  const authSessionToken = getServerCookie(server, authSessionTokenCookieName)
+
+  return authSessionToken === null && server.accountSwitching
     ? getServerCookie(server, renewedAuthSessionTokenCookieName)
     : authSessionToken
 }

@@ -73,7 +73,7 @@ His apps store the code for a sign-up or a new email address as it is, and send 
 ## Cookies
 
 - **The server sets the cookies, as `HttpOnly`.** In his apps, page scripts set them and send the tokens in the request body. Ours reads the tokens from the cookies, and they never reach the browser's JavaScript.
-- **The sign-in cookie lasts 400 days,** the longest Chrome and Firefox allow. The session on the server still ends after 7 days without use, or your `expiresIn`. The cookie is sent again whenever the session is extended.
+- **The sign-in cookie lasts 400 days,** the longest Chrome and Firefox allow. The session on the server still ends after 7 days without use, or your `expiresIn`. The cookie is sent again whenever the session is extended, unless it came from `rememberMe: false`.
 - **`setCookie`** lets `createAuth` do that during page loads.
 - **[`rememberMe: false`](#remember-me)** sends session cookies, without a lifetime.
 - **`cookies.domain`** shares one sign-in between subdomains.

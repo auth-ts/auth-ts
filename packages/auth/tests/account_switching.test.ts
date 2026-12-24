@@ -1484,4 +1484,25 @@ describe("turning it on or off for an app in use", () => {
       )
     }
   )
+
+  test.each(["user@example.com", second])(
+    "a slow response from before signing in as %s stays out once it's turned on",
+    async (emailAddress) => {
+      const app = await createApp({ session: { accountSwitching: false } })
+      await signUp(app, app.openBrowser(), { emailAddress: second })
+      const browser = app.openBrowser()
+      await signUp(app, browser)
+      advanceTime(2 * hour)
+      const slow = copyBrowser(app, browser)
+      await expectOk(slow.run("get_webauthn_credential_ids"))
+
+      await expectOk(browser.run("sign_in", { emailAddress, password, rememberMe: false }))
+      applyResponse(browser, slow)
+      browser.close()
+
+      await expect(
+        redeploy(app, true).validateRequestAuthSessionToken(browser.openPage())
+      ).rejects.toThrow(InvalidAuthSessionTokenError)
+    }
+  )
 })
