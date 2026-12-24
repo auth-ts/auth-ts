@@ -308,6 +308,7 @@ describe("the callback refuses", () => {
   ])("a sign-in older than 10 minutes: %i ms", async (age, result) => {
     const app = await createApp()
     const browser = app.openBrowser()
+    advanceTime(0)
     const callbackURL = app.provider.authorize(await startOAuthSignin(browser))
     advanceTime(age)
     expect(await openCallback(browser, callbackURL)).toBe(result)
