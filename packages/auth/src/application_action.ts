@@ -1,5 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { InvalidAuthSessionTokenError, validateRequestAuthSessionToken } from "./auth_session"
+import { InvalidSessionTokenError, validateRequestSessionToken } from "./session"
 import { getServerCookie, sendSessionTokenCookies, serializeCookie } from "./cookies"
 import { constantTimeCompare } from "./crypto"
 import { parent } from "./database_adapter"
@@ -21,7 +21,7 @@ import {
   generateSessionSecret,
   hashSessionSecret,
   parseSessionToken
-} from "./session"
+} from "./session_token"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   setUserIdentityVerified,
@@ -33,7 +33,7 @@ import {
 
 export interface ApplicationActionSession<TApplicationAction extends string = string> {
   id: string
-  authSessionId: string
+  sessionId: string
   secretHash: Uint8Array
   action: TApplicationAction
   operationId: string
@@ -73,7 +73,7 @@ function compareSecretAgainstHash(
 
 export async function createApplicationActionSession(
   server: Server,
-  authSessionId: string,
+  sessionId: string,
   action: string,
   operationId: string
 ): Promise<{
@@ -88,7 +88,7 @@ export async function createApplicationActionSession(
 
   const applicationActionSession: ApplicationActionSession = {
     id: generateItemId(),
-    authSessionId,
+    sessionId,
     secretHash: hashSessionSecret(applicationActionSessionSecret),
     action,
     operationId,
@@ -99,26 +99,26 @@ export async function createApplicationActionSession(
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
       server,
-      authSessionId,
+      sessionId,
       identityVerificationSessionVerifyingActionApplicationAction,
       applicationActionSession.id,
       now
     )
 
-  await insertUserVerification(server, authSessionId, [
+  await insertUserVerification(server, sessionId, [
     // Changes nothing, but another start or a sign-out has to wait until this one is finished.
-    { update: "session", where: { id: authSessionId }, set: {} },
+    { update: "session", where: { id: sessionId }, set: {} },
     // The cookies only hold one operation, so the newest one ends the others.
-    createVerificationDeletionStep({ sessionId: authSessionId, action: "application" }),
+    createVerificationDeletionStep({ sessionId: sessionId, action: "application" }),
     {
       insert: "verification",
-      from: { table: "session", where: { id: authSessionId } },
+      from: { table: "session", where: { id: sessionId } },
       values: {
         id: applicationActionSession.id,
         action: "application",
         targetId: applicationActionSession.operationId,
         userId: parent("userId"),
-        sessionId: authSessionId,
+        sessionId: sessionId,
         secretHash: applicationActionSession.secretHash,
         identifier: applicationActionSession.action,
         createdAt: toUnixSeconds(applicationActionSession.createdAt),
@@ -157,7 +157,7 @@ export async function getApplicationActionSession(
 
   const applicationActionSession: ApplicationActionSession = {
     id: applicationActionSessionId,
-    authSessionId: record.sessionId!,
+    sessionId: record.sessionId!,
     secretHash: record.secretHash!,
     action: record.identifier!,
     operationId: record.targetId!,
@@ -260,7 +260,7 @@ export async function completeApplicationActionSession(
     where: {
       id: applicationActionSession.id,
       action: "application",
-      sessionId: applicationActionSession.authSessionId,
+      sessionId: applicationActionSession.sessionId,
       identifier: applicationActionSession.action,
       targetId: applicationActionSession.operationId,
       identityVerified: true,
@@ -308,7 +308,7 @@ export async function startApplicationAction(
   request: Request,
   { action, operationId }: ApplicationAction
 ): Promise<ApplicationActionStartResult> {
-  const { authSession } = await validateRequestAuthSessionToken(server)
+  const { session } = await validateRequestSessionToken(server)
 
   let applicationActionSession: ApplicationActionSession
   let applicationActionSessionSecret: Uint8Array
@@ -321,10 +321,10 @@ export async function startApplicationAction(
       applicationActionSessionSecret,
       identityVerificationSession,
       identityVerificationSessionSecret
-    } = await createApplicationActionSession(server, authSession.id, action, operationId))
+    } = await createApplicationActionSession(server, session.id, action, operationId))
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
-      throw new InvalidAuthSessionTokenError()
+      throw new InvalidSessionTokenError()
     }
 
     throw new Error(`failed to create application action session: ${String(error)}`)
@@ -334,8 +334,8 @@ export async function startApplicationAction(
     server,
     generateLongItemId(),
     getClientIPAddress(server, request),
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     applicationActionSession.id,
     applicationActionSession.action,
     server.identityVerification ? identityVerificationSession.id : null
@@ -362,7 +362,7 @@ export async function completeApplicationAction(
   request: Request,
   { action, operationId }: ApplicationAction
 ): Promise<ApplicationActionResult> {
-  const { authSession } = await validateRequestAuthSessionToken(server)
+  const { session } = await validateRequestSessionToken(server)
 
   const { applicationActionSession } = await validateRequestApplicationActionSessionToken(
     server,
@@ -370,7 +370,7 @@ export async function completeApplicationAction(
   )
 
   if (
-    applicationActionSession.authSessionId !== authSession.id ||
+    applicationActionSession.sessionId !== session.id ||
     applicationActionSession.action !== action ||
     applicationActionSession.operationId !== operationId
   ) {
@@ -395,8 +395,8 @@ export async function completeApplicationAction(
     server,
     generateLongItemId(),
     getClientIPAddress(server, request),
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     applicationActionSession.id,
     applicationActionSession.action
   )

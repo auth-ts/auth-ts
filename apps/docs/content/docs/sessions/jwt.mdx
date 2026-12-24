@@ -1,0 +1,260 @@
+---
+title: "Session JWTs"
+description: "Check who is signed in without the database, and connect Supabase, Neon or your own services."
+---
+
+Auth.ts reads the session from the database each time it checks who is signed in. With `session.jwt`, it can also create JWTs, which are signed and last 5 minutes:
+
+- **Your server** can check most requests without the database.
+- **Other services** can check who the user is without asking your server.
+
+It's off by default. There are no tables or columns to add.
+
+## Turn it on
+
+Create a secret with `openssl rand -base64 32` and pass it to `createAuth`:
+
+```ts title="src/lib/auth.ts"
+export const auth = createAuth({
+  // ...
+  setCookie,
+  session: {
+    jwt: { key: process.env.JWT_SECRET! }
+  }
+})
+```
+
+| Option      | Default  | What it does                                                                                                                    |
+| ----------- | -------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `key`       | Required | The secret or private key that signs the JWTs. Pass a list to [change it](#change-the-key).                                     |
+| `algorithm` | `HS256`  | `HS256` uses a secret. `ES256`, `EdDSA` and `RS256` use a private key and [publish the public key](#keys).                      |
+| `enabled`   | `true`   | `false` turns JWTs off for a while, such as during development. `validateRequestSessionJWT` then reads the database every time. |
+
+## Check a request without the database
+
+Use `validateRequestSessionJWT` where you only need to know who is asking, such as an endpoint that a page calls every few seconds:
+
+```ts
+const { userId, sessionId } = await auth.validateRequestSessionJWT(request)
+```
+
+The first check reads the database and saves a JWT in an `HttpOnly` cookie, using your [`setCookie`](/docs/installation#create-the-auth-server). The checks after it only read the cookies. After 5 minutes, the next check reads the database again, extends the session if it's time to, and saves a new JWT. You don't have to refresh anything yourself.
+
+If nobody is signed in, it throws `InvalidSessionTokenError`, like [`validateRequestSessionToken`](/docs/sessions/current).
+
+### When a session ends
+
+Signing out or switching accounts takes effect in that browser right away, because the JWT only works with the session cookie it was created for.
+
+If a session is ended from somewhere else, such as by [signing out another device](/docs/sessions/sign-out-device) or with [`deleteUserSessions`](/docs/sessions/everywhere#from-your-server), the JWT keeps working for up to 5 minutes. Use `validateRequestSessionToken` where that's too long, such as for payments, admin pages or changes to an account. All of Auth.ts's own actions already do.
+
+## Send a JWT to another service
+
+Check the session, then pass it to `createSessionJWT`:
+
+```ts
+const { session } = await auth.validateRequestSessionToken(request)
+
+const { jwt, expiresAt } = await auth.createSessionJWT(session, {
+  audience: "https://api.example.com",
+  claims: { role: "authenticated" }
+})
+```
+
+| Input      | What it does                                                                                    |
+| ---------- | ----------------------------------------------------------------------------------------------- |
+| `audience` | Who the JWT is for. The service should refuse any other.                                        |
+| `claims`   | Anything else the service needs. The user can read them, so don't put anything secret in there. |
+
+It works with every algorithm. Set `origin` in `createAuth` to your public address, because it's in the JWT as the issuer.
+
+These claims are always in it, and `claims` can't replace them. It can't set `nbf` or `jti` either.
+
+| Claim        | Value                                                               |
+| ------------ | ------------------------------------------------------------------- |
+| `iss`        | The URL of your auth route, such as `https://example.com/api/auth`. |
+| `sub`        | The user ID.                                                        |
+| `aud`        | Your `audience`.                                                    |
+| `sid`        | The session ID.                                                     |
+| `iat`, `exp` | When it was created, and when it ends, 5 minutes later at the most. |
+
+The service accepts it until `exp`, even if the user signs out before that.
+
+### Check it in your own apps
+
+`validateSessionJWT` checks a JWT wherever you got it, such as from a header, a WebSocket or a queue. It doesn't need a request or read the database, and works with every algorithm:
+
+```ts
+import { InvalidSessionJWTError } from "@auth-ts/auth"
+
+const jwt = request.headers.get("Authorization")?.replace("Bearer ", "") ?? ""
+
+try {
+  const { userId, sessionId, claims } = await auth.validateSessionJWT(jwt, {
+    audience: "https://api.example.com"
+  })
+} catch (error) {
+  if (error instanceof InvalidSessionJWTError) {
+    return new Response(null, { status: 401 })
+  }
+
+  throw error
+}
+```
+
+If another app of yours did, pass its auth route as `issuer`, such as `https://example.com/api/auth`. Both apps need the same key in `session.jwt`.
+
+It only takes JWTs from `createSessionJWT`, not the one in the cookie.
+
+An app without Auth.ts can use a library such as [`jose`](https://github.com/panva/jose), with the same secret for `HS256`:
+
+```ts
+import { jwtVerify } from "jose"
+
+const secret = new TextEncoder().encode(process.env.JWT_SECRET)
+
+const { payload } = await jwtVerify(jwt, secret, {
+  algorithms: ["HS256"],
+  issuer: "https://example.com/api/auth",
+  audience: "https://api.example.com"
+})
+
+const userId = payload.sub
+```
+
+An app with the secret can also create JWTs, so only share it between apps you run. For any other service, use a public key.
+
+## Keys
+
+With `ES256`, `EdDSA` or `RS256`, your private key signs the JWTs and any service can check them with the public key. Use `ES256` unless a service needs another one. Supabase and Neon both take it.
+
+```bash
+# ES256
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -outform DER | openssl base64 -A
+
+# EdDSA
+openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A
+
+# RS256
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -outform DER | openssl base64 -A
+```
+
+```ts title="src/lib/auth.ts"
+session: {
+  jwt: { algorithm: "ES256", key: process.env.JWT_PRIVATE_KEY! }
+}
+```
+
+The contents of a PKCS #8 `.pem` file work too. Your auth route then publishes the public key, at addresses that services ask for:
+
+| Address                                      | What it's for                              |
+| -------------------------------------------- | ------------------------------------------ |
+| `/api/auth/jwks.json`                        | The public keys, as a JWKS.                |
+| `/api/auth/.well-known/openid-configuration` | For services that ask for an "issuer URL". |
+
+With `HS256`, neither exists.
+
+This checks a JWT in another service:
+
+```ts
+import { createRemoteJWKSet, jwtVerify } from "jose"
+
+const keys = createRemoteJWKSet(new URL("https://example.com/api/auth/jwks.json"))
+
+const { payload } = await jwtVerify(jwt, keys, {
+  algorithms: ["ES256"],
+  issuer: "https://example.com/api/auth",
+  audience: "https://api.example.com"
+})
+```
+
+### Change the key
+
+**With `HS256`,** pass a list with the new secret first. The first one signs, and all of them are accepted. If other apps have the secret, give them the new one before you put it first. Remove the old one after 5 minutes:
+
+```ts
+jwt: {
+  key: [process.env.JWT_SECRET!, process.env.OLD_JWT_SECRET!]
+}
+```
+
+**With a public key,** other services keep a copy of your keys for a while, so publish the new one before you use it:
+
+1. Add the new key at the end of the list and deploy.
+2. Wait until the services have it. Allow an hour for Supabase and Neon.
+3. Move it to the front and deploy.
+4. Remove the old key after 5 minutes.
+
+If a key has leaked, replace it right away instead. JWTs are refused by the other services until they load the new key. Nobody has to sign in again on your site.
+
+## Use it in the browser
+
+Supabase and Neon can be called straight from the browser. Their clients take a function that returns a JWT:
+
+```ts title="src/lib/session-jwt.ts"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { auth } from "./auth"
+
+export const getJWT = createServerFn({ method: "POST" }).handler(async () => {
+  const { session } = await auth.validateRequestSessionToken(getRequest())
+
+  const { jwt } = await auth.createSessionJWT(session, {
+    audience: "authenticated",
+    claims: { role: "authenticated" }
+  })
+
+  return jwt
+})
+```
+
+They call it with every request, and each call reads the database. To save those calls, return `expiresAt` too and keep the JWT in the browser until shortly before then. Forget it when someone signs in, signs out or switches accounts, and never keep it in a variable on your server, where other users could get it.
+
+Both services need a [public key](#keys), and your auth route has to be on the internet, so they can load it. Both use `role` as the Postgres role for the request. Turn on row-level security for every table they can reach.
+
+### Supabase
+
+1. In the Supabase dashboard, add a [third-party auth](https://supabase.com/docs/guides/auth/third-party/custom-oidc) integration with your issuer URL, `https://example.com/api/auth`.
+2. Pass `getJWT` to the client:
+
+```ts
+import { createClient } from "@supabase/supabase-js"
+import { getJWT } from "./session-jwt"
+
+export const supabase = createClient(supabaseUrl, supabasePublishableKey, {
+  accessToken: () => getJWT()
+})
+```
+
+3. Compare the user ID in your policies. Auth.ts's IDs aren't UUIDs, so `auth.uid()` fails. Use a `text` column and read `sub` instead:
+
+```sql
+create policy "Users read their own notes" on notes
+for select to authenticated
+using ((select auth.jwt() ->> 'sub') = user_id);
+```
+
+Use `ES256` or `RS256`. Supabase doesn't accept `EdDSA` from other issuers yet.
+
+### Neon Data API
+
+1. On the Data API page in the Neon console, [add a provider](https://neon.com/docs/data-api/custom-authentication-providers), choose **Other**, and enter `https://example.com/api/auth/jwks.json` as the JWKS URL and `authenticated` as the audience.
+2. Pass `getJWT` to the client:
+
+```ts
+import { fetchWithToken, NeonPostgrestClient } from "@neon/postgrest-js"
+import { getJWT } from "./session-jwt"
+
+export const neon = new NeonPostgrestClient({
+  dataApiUrl,
+  options: { global: { fetch: fetchWithToken(() => getJWT()) } }
+})
+```
+
+3. Compare the user ID in your policies:
+
+```sql
+create policy "Users read their own notes" on notes
+for select to authenticated
+using (auth.user_id() = user_id);
+```

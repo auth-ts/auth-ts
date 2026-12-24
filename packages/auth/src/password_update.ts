@@ -12,7 +12,7 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import {
   createNotPasskeyOnlyCondition,
   createOtherSigninMethodCheck,
@@ -35,7 +35,7 @@ import {
 
 export interface PasswordUpdateSession {
   id: string
-  authSessionId: string
+  sessionId: string
   secretHash: Uint8Array
   identityVerified: boolean
   // Whether it was started without a password.
@@ -52,7 +52,7 @@ function compareSecretAgainstHash(
 
 export async function createPasswordUpdateSession(
   server: Server,
-  authSessionId: string,
+  sessionId: string,
   initialPassword: boolean,
   twoFactor: boolean
 ): Promise<{
@@ -70,7 +70,7 @@ export async function createPasswordUpdateSession(
 
   const passwordUpdateSession: PasswordUpdateSession = {
     id,
-    authSessionId,
+    sessionId,
     secretHash,
     identityVerified: false,
     initialPassword,
@@ -80,7 +80,7 @@ export async function createPasswordUpdateSession(
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
       server,
-      authSessionId,
+      sessionId,
       identityVerificationSessionVerifyingActionPasswordUpdate,
       passwordUpdateSession.id,
       now
@@ -89,11 +89,11 @@ export async function createPasswordUpdateSession(
   const identityVerificationRequired =
     twoFactor || (server.passwordlessIdentityVerification && initialPassword)
 
-  await insertUserVerification(server, authSessionId, [
+  await insertUserVerification(server, sessionId, [
     createUserVerificationInsertStep({
       id: passwordUpdateSession.id,
       action: initialPassword ? "initial_password_update" : "password_update",
-      authSessionId,
+      sessionId,
       secretHash: passwordUpdateSession.secretHash,
       createdAt: now
     }),
@@ -129,7 +129,7 @@ export async function getPasswordUpdateSession(
 
   const passwordUpdateSession: PasswordUpdateSession = {
     id: passwordUpdateSessionId,
-    authSessionId: record.sessionId!,
+    sessionId: record.sessionId!,
     secretHash: record.secretHash!,
     identityVerified: record.identityVerified,
     initialPassword: record.action === "initial_password_update",

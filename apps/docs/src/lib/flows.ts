@@ -33,9 +33,9 @@ export const stepLabels: Partial<Record<ActionName, string>> = {
   issue_oauth_account_connection_authorization_url: "Continue to the provider",
   start_oauth_account_disconnection: "Choose a connected account",
   confirm_oauth_account_disconnection: "Disconnect the account",
-  start_auth_session_deletion: "Choose what to sign out",
-  verify_auth_session_deletion_user_password: "Confirm your password",
-  confirm_auth_session_deletion: "Sign out",
+  start_session_deletion: "Choose what to sign out",
+  verify_session_deletion_user_password: "Confirm your password",
+  confirm_session_deletion: "Sign out",
   verify_application_action_user_password: "Confirm your password",
   start_account_deletion: "Start account deletion",
   confirm_account_deletion: "Delete the account",
@@ -101,7 +101,7 @@ export interface Flow {
     | "emailAddress"
     | "phoneNumber"
     | "username"
-    | "authSessionId"
+    | "sessionId"
     | "allOtherDevices"
     | "remove"
     | "forgetDevice"
@@ -212,14 +212,14 @@ const phoneReset: ActionName[] = [
   "set_password_reset_new_password"
 ]
 
-const signOutDevices = (title: string, identifier: "authSessionId" | "allOtherDevices"): Flow => {
+const signOutDevices = (title: string, identifier: "sessionId" | "allOtherDevices"): Flow => {
   const flow = change(
     title,
-    "start_auth_session_deletion",
-    ["confirm_auth_session_deletion"],
-    ["cancel_auth_session_deletion"],
+    "start_session_deletion",
+    ["confirm_session_deletion"],
+    ["cancel_session_deletion"],
     ["sign-out-devices/verify-password", "sign-out-devices/confirm"],
-    "verify_auth_session_deletion_user_password"
+    "verify_session_deletion_user_password"
   )
 
   return {
@@ -616,10 +616,10 @@ export const flows = {
       "Sign out one account": ["sign_out"],
       "Sign out all accounts": ["sign_out_all_accounts"]
     },
-    identifiers: { "Sign out one account": "authSessionId" },
+    identifiers: { "Sign out one account": "sessionId" },
     files: ["__root", "sign-in/index"]
   },
-  "sessions/sign-out-device": signOutDevices("Sign out another device", "authSessionId"),
+  "sessions/sign-out-device": signOutDevices("Sign out another device", "sessionId"),
   "sessions/sign-out-others": signOutDevices("Sign out all other devices", "allOtherDevices")
 } satisfies Record<string, Flow>
 

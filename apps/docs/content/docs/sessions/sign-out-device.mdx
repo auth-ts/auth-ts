@@ -11,30 +11,30 @@ Without that check, someone who gets hold of one signed-in browser could sign th
 
 ## The three IDs
 
-| ID                             | What it is                              | Where you get it                                                                  |
-| ------------------------------ | --------------------------------------- | --------------------------------------------------------------------------------- |
-| `authSessionId`                | The session to sign out                 | The `id` of a session from `getUserAuthSessions`                                  |
-| `targetAuthSessionId`          | The same ID, saved when the flow starts | `authSessionDeletionSession` on the confirmation page. Null for all other devices |
-| `authSessionDeletionSessionId` | This request to sign out                | The `id` of `authSessionDeletionSession`                                          |
+| ID                         | What it is                              | Where you get it                                                              |
+| -------------------------- | --------------------------------------- | ----------------------------------------------------------------------------- |
+| `sessionId`                | The session to sign out                 | The `id` of a session from `getUserSessions`                                  |
+| `targetSessionId`          | The same ID, saved when the flow starts | `sessionDeletionSession` on the confirmation page. Null for all other devices |
+| `sessionDeletionSessionId` | This request to sign out                | The `id` of `sessionDeletionSession`                                          |
 
-`authSessionDeletionSession` also has an `authSessionId`. That one is this device, where the request was started.
+`sessionDeletionSession` also has a `sessionId`. That one is this device, where the request was started.
 
 ## Start from the device list
 
-Load the sessions as on [the device list](/docs/sessions/devices). The button sends the `id` of the session to sign out as `authSessionId`:
+Load the sessions as on [the device list](/docs/sessions/devices). The button sends the `id` of the session to sign out as `sessionId`:
 
 ```tsx title="src/routes/account.tsx"
-const authSessions = Route.useLoaderData()
+const sessions = Route.useLoaderData()
 
-async function signOutDevice(authSessionId: string) {
-  const result = await authClient.sendAction("start_auth_session_deletion", { authSessionId })
+async function signOutDevice(sessionId: string) {
+  const result = await authClient.sendAction("start_session_deletion", { sessionId })
 
   if (result.ok) {
     window.location.href = "/verify-identity"
   }
 }
 
-return authSessions.map(({ id, userAgent, current }) => (
+return sessions.map(({ id, userAgent, current }) => (
   <p key={id}>
     {userAgent}
     {current ? " (this device)" : <button onClick={() => signOutDevice(id)}>Sign out</button>}
@@ -46,13 +46,10 @@ return authSessions.map(({ id, userAgent, current }) => (
 
 ## Ask if they're sure
 
-Then send the user to a page that shows the choice. It loads `authSessionDeletionSession`, finds the session with `targetAuthSessionId`, and passes on the `id` as `authSessionDeletionSessionId`.
+Then send the user to a page that shows the choice. It loads `sessionDeletionSession`, finds the session with `targetSessionId`, and passes on the `id` as `sessionDeletionSessionId`.
 
 ```tsx title="src/routes/sign-out-device.tsx"
-import {
-  InvalidAuthSessionDeletionSessionTokenError,
-  InvalidAuthSessionTokenError
-} from "@auth-ts/auth"
+import { InvalidSessionDeletionSessionTokenError, InvalidSessionTokenError } from "@auth-ts/auth"
 import { createFileRoute, redirect } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
@@ -61,30 +58,28 @@ import { authClient } from "../lib/auth-client"
 
 const loadChoice = createServerFn().handler(async () => {
   try {
-    const { authSession } = await auth.validateRequestAuthSessionToken(getRequest())
+    const { session } = await auth.validateRequestSessionToken(getRequest())
 
-    const { authSessionDeletionSession } =
-      await auth.validateRequestAuthSessionDeletionSessionToken(getRequest())
+    const { sessionDeletionSession } =
+      await auth.validateRequestSessionDeletionSessionToken(getRequest())
 
-    if (!authSessionDeletionSession.identityVerified) {
+    if (!sessionDeletionSession.identityVerified) {
       throw redirect({ href: "/verify-identity" })
     }
 
-    const authSessions = await auth.getUserAuthSessions(authSession.userId)
+    const sessions = await auth.getUserSessions(session.userId)
 
-    const targetAuthSession = authSessions.find(
-      ({ id }) => id === authSessionDeletionSession.targetAuthSessionId
-    )
+    const targetSession = sessions.find(({ id }) => id === sessionDeletionSession.targetSessionId)
 
     return {
-      authSessionDeletionSessionId: authSessionDeletionSession.id,
-      allOtherDevices: authSessionDeletionSession.allOtherDevices,
-      userAgent: targetAuthSession?.userAgent ?? "Unknown device"
+      sessionDeletionSessionId: sessionDeletionSession.id,
+      allOtherDevices: sessionDeletionSession.allOtherDevices,
+      userAgent: targetSession?.userAgent ?? "Unknown device"
     }
   } catch (error) {
     if (
-      error instanceof InvalidAuthSessionTokenError ||
-      error instanceof InvalidAuthSessionDeletionSessionTokenError
+      error instanceof InvalidSessionTokenError ||
+      error instanceof InvalidSessionDeletionSessionTokenError
     ) {
       throw redirect({ href: "/account" })
     }
@@ -99,11 +94,11 @@ export const Route = createFileRoute("/sign-out-device")({
 })
 
 function SignOutDevicePage() {
-  const { authSessionDeletionSessionId, allOtherDevices, userAgent } = Route.useLoaderData()
+  const { sessionDeletionSessionId, allOtherDevices, userAgent } = Route.useLoaderData()
 
   async function confirm() {
-    const result = await authClient.sendAction("confirm_auth_session_deletion", {
-      authSessionDeletionSessionId
+    const result = await authClient.sendAction("confirm_session_deletion", {
+      sessionDeletionSessionId
     })
 
     if (!result.ok && result.errorCode === "conflict") {
@@ -131,4 +126,4 @@ Signing out a device also forgets it if it was [remembered](/docs/account/two-fa
 
 ## If the device is gone
 
-If the device is already signed out, the start action returns `auth_session_not_found`. It returns the same for this device, which uses [sign out](/docs/sessions/sign-out). The user has an hour to finish, and each confirmation works once.
+If the device is already signed out, the start action returns `session_not_found`. It returns the same for this device, which uses [sign out](/docs/sessions/sign-out). The user has an hour to finish, and each confirmation works once.

@@ -8,6 +8,7 @@ import type {
 } from "./action_definitions"
 import type { ActionResult, ActionInputParameter } from "./client"
 import type { ActionHints } from "./action_hints"
+import type { SessionJWTOptions } from "./session_jwt"
 import type { OAuthProvider } from "./oauth"
 import type { AuthOptions } from "./server"
 import type { TOTPOptions } from "./two_factor_options"
@@ -153,6 +154,7 @@ export type UnknownNestedOption<C> =
   | { [K in NestedOption]: UnknownKey<Field<C, K>, Field<AuthOptions, K>> }[NestedOption]
   | UnknownKey<TwoFactorField<C>, TwoFactorField<AuthOptions>>
   | UnknownKey<Field<TwoFactorField<C>, "totp">, TOTPOptions>
+  | UnknownKey<Field<Field<C, "session">, "jwt">, SessionJWTOptions>
 
 type ProblemKey<P> = [P] extends [never] ? "options" | "valid" : "options" | "invalid"
 
@@ -264,7 +266,7 @@ type SignOutInput<Available> = [
   ? Record<string, never>
   : Omit<
       ActionInput<"sign_out">,
-      | ("accountSwitching" extends Available ? never : "authSessionId")
+      | ("accountSwitching" extends Available ? never : "sessionId")
       | ("allowRememberDevice" extends Available ? never : "forgetDevice")
     >
 

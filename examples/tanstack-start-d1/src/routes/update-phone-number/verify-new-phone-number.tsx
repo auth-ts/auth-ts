@@ -7,12 +7,12 @@ import { authClient } from "../../lib/auth-client"
 import { normalizeVerificationCode } from "../../lib/base"
 import { getPhoneNumberUpdateErrorRedirect } from "../../lib/phone-number-update"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/update_phone_number_verify_new_phone_number.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSession } = await requireAuthSession()
+  const { session } = await requireSession()
 
   const { phoneNumberUpdateSession } = await redirectOnError(
     auth.validateRequestPhoneNumberUpdateSessionToken(getRequest()),
@@ -21,7 +21,7 @@ const loadPage = createServerFn().handler(async () => {
     "phone_number_update_session_token"
   )
 
-  if (phoneNumberUpdateSession.authSessionId !== authSession.id) {
+  if (phoneNumberUpdateSession.sessionId !== session.id) {
     redirectTo("/account", "phone_number_update_session_token")
   }
 

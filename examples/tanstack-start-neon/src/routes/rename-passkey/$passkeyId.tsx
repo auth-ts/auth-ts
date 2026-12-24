@@ -4,17 +4,17 @@ import { createServerFn } from "@tanstack/react-start"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/rename_passkey.css?url"
 
 const loadPage = createServerFn()
   .validator((passkeyId: string) => passkeyId)
   .handler(async ({ data: passkeyId }) => {
-    const { authSession } = await requireAuthSession()
+    const { session } = await requireSession()
     const passkey = await redirectOnError(auth.getPasskey(passkeyId), ItemNotFoundError, "/account")
 
-    if (passkey.userId !== authSession.userId) {
+    if (passkey.userId !== session.userId) {
       redirectTo("/account")
     }
 
@@ -44,7 +44,7 @@ function RenamePasskeyPage() {
       const result = await authClient.sendAction("rename_passkey", { passkeyId, passkeyName })
 
       if (!result.ok) {
-        if (result.errorCode === "invalid_auth_session_token") {
+        if (result.errorCode === "invalid_session_token") {
           alert("Your session has expired.")
           await navigate({ to: "/sign-in" })
           return

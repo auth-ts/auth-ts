@@ -11,7 +11,7 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -28,7 +28,7 @@ import {
 
 export interface TwoFactorDeletionSession {
   id: string
-  authSessionId: string
+  sessionId: string
   secretHash: Uint8Array
   identityVerified: boolean
   // What it removes. The other methods stay.
@@ -40,7 +40,7 @@ export interface TwoFactorDeletionSession {
 
 export async function createTwoFactorDeletionSession(
   server: Server,
-  authSessionId: string,
+  sessionId: string,
   twoFactorMethod: TwoFactorMethod
 ): Promise<{
   twoFactorDeletionSessionId: string
@@ -55,7 +55,7 @@ export async function createTwoFactorDeletionSession(
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
       server,
-      authSessionId,
+      sessionId,
       identityVerificationSessionVerifyingActionTwoFactorDeletion,
       twoFactorDeletionSessionId,
       now
@@ -63,11 +63,11 @@ export async function createTwoFactorDeletionSession(
 
   // The method can be removed after it was read. Confirming a removal without a method would still end
   // every other pending change.
-  await insertUserVerification(server, authSessionId, [
+  await insertUserVerification(server, sessionId, [
     createUserVerificationInsertStep({
       id: twoFactorDeletionSessionId,
       action: "two_factor_deletion",
-      authSessionId,
+      sessionId,
       secretHash: hashSessionSecret(twoFactorDeletionSessionSecret),
       identifier: twoFactorMethod,
       check: {
@@ -113,7 +113,7 @@ export async function getTwoFactorDeletionSession(
 
   const twoFactorDeletionSession: TwoFactorDeletionSession = {
     id: twoFactorDeletionSessionId,
-    authSessionId: record.sessionId!,
+    sessionId: record.sessionId!,
     secretHash: record.secretHash!,
     identityVerified: record.identityVerified,
     twoFactorMethod: record.identifier as TwoFactorMethod,

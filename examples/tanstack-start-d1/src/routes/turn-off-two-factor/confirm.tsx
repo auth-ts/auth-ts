@@ -5,13 +5,13 @@ import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { twoFactorMethodNames } from "../../lib/two-factor"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/confirm.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSession } = await requireAuthSession()
+  const { session } = await requireSession()
 
   const { twoFactorDeletionSession } = await redirectOnError(
     auth.validateRequestTwoFactorDeletionSessionToken(getRequest()),
@@ -20,7 +20,7 @@ const loadPage = createServerFn().handler(async () => {
     "two_factor_deletion_session_token"
   )
 
-  if (twoFactorDeletionSession.authSessionId !== authSession.id) {
+  if (twoFactorDeletionSession.sessionId !== session.id) {
     redirectTo("/account", "two_factor_deletion_session_token")
   }
 
@@ -53,7 +53,7 @@ function TurnOffTwoFactorConfirmPage() {
       const result = await authClient.sendAction(action, { twoFactorDeletionSessionId })
 
       if (!result.ok) {
-        if (result.errorCode === "invalid_auth_session_token") {
+        if (result.errorCode === "invalid_session_token") {
           alert("Your session has expired.")
           await navigate({ to: "/sign-in" })
           return

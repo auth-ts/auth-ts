@@ -55,14 +55,14 @@ export const startDataExport = createServerFn({ method: "POST" }).handler(async 
 
 export const loadDataExport = createServerFn().handler(async () => {
   const request = getRequest()
-  const { authSession } = await auth.validateRequestAuthSessionToken(request)
+  const { session } = await auth.validateRequestSessionToken(request)
 
   const { applicationActionSession } =
     await auth.validateRequestApplicationActionSessionToken(request)
 
-  const { authSessionId, action, operationId, identityVerified } = applicationActionSession
+  const { sessionId, action, operationId, identityVerified } = applicationActionSession
 
-  if (authSessionId !== authSession.id || action !== "export_data") {
+  if (sessionId !== session.id || action !== "export_data") {
     throw new Error("data export not found")
   }
 
@@ -73,11 +73,11 @@ export const exportData = createServerFn({ method: "POST" })
   .validator((operationId: string) => operationId)
   .handler(async ({ data: operationId }) => {
     const request = getRequest()
-    const { authSession } = await auth.validateRequestAuthSessionToken(request)
+    const { session } = await auth.validateRequestSessionToken(request)
 
     await auth.completeApplicationAction(request, { action: "export_data", operationId })
 
-    const { emailAddress, name } = await auth.getUser(authSession.userId)
+    const { emailAddress, name } = await auth.getUser(session.userId)
     return { emailAddress, name }
   })
 ```
@@ -142,32 +142,30 @@ export const startProjectDeletion = createServerFn({ method: "POST" })
   .validator((projectId: string) => projectId)
   .handler(async ({ data: projectId }) => {
     const request = getRequest()
-    const { authSession } = await auth.validateRequestAuthSessionToken(request)
-    await getOwnProject(projectId, authSession.userId)
+    const { session } = await auth.validateRequestSessionToken(request)
+    await getOwnProject(projectId, session.userId)
 
     const operationId = crypto.randomUUID()
 
-    await db
-      .insert(projectDeletion)
-      .values({ id: operationId, projectId, userId: authSession.userId })
+    await db.insert(projectDeletion).values({ id: operationId, projectId, userId: session.userId })
 
     await auth.startApplicationAction(request, { action: "delete_project", operationId })
   })
 
 export const loadProjectDeletion = createServerFn().handler(async () => {
   const request = getRequest()
-  const { authSession } = await auth.validateRequestAuthSessionToken(request)
+  const { session } = await auth.validateRequestSessionToken(request)
 
   const { applicationActionSession } =
     await auth.validateRequestApplicationActionSessionToken(request)
 
   const { action, operationId, identityVerified } = applicationActionSession
 
-  if (applicationActionSession.authSessionId !== authSession.id || action !== "delete_project") {
+  if (applicationActionSession.sessionId !== session.id || action !== "delete_project") {
     throw new Error("project deletion not found")
   }
 
-  const deletion = await getProjectDeletion(operationId, authSession.userId)
+  const deletion = await getProjectDeletion(operationId, session.userId)
 
   return { operationId, identityVerified, projectName: deletion.project.name }
 })
@@ -176,16 +174,16 @@ export const deleteProject = createServerFn({ method: "POST" })
   .validator((operationId: string) => operationId)
   .handler(async ({ data: operationId }) => {
     const request = getRequest()
-    const { authSession } = await auth.validateRequestAuthSessionToken(request)
+    const { session } = await auth.validateRequestSessionToken(request)
 
     // Check again. They may not own it anymore.
-    const deletion = await getProjectDeletion(operationId, authSession.userId)
+    const deletion = await getProjectDeletion(operationId, session.userId)
 
     await auth.completeApplicationAction(request, { action: "delete_project", operationId })
 
     await db
       .delete(project)
-      .where(and(eq(project.id, deletion.project.id), eq(project.ownerId, authSession.userId)))
+      .where(and(eq(project.id, deletion.project.id), eq(project.ownerId, session.userId)))
   })
 ```
 
@@ -207,10 +205,7 @@ export function DeleteProjectButton({ projectId }: { projectId: string }) {
 After a code or a passkey, `verifiedAction` is `application_action`. A provider returns them to your `redirectURL`, and a password returns no `verifiedAction`, because your password page already knows what comes next. Either way, send them to the last page, which shows the project and asks if they're sure:
 
 ```tsx title="src/routes/delete-project.tsx"
-import {
-  InvalidApplicationActionSessionTokenError,
-  InvalidAuthSessionTokenError
-} from "@auth-ts/auth"
+import { InvalidApplicationActionSessionTokenError, InvalidSessionTokenError } from "@auth-ts/auth"
 import { createFileRoute, redirect } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { authClient } from "../lib/auth-client"
@@ -224,7 +219,7 @@ const loadPage = createServerFn().handler(async () => {
 
     return deletion
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) throw redirect({ href: "/sign-in" })
+    if (error instanceof InvalidSessionTokenError) throw redirect({ href: "/sign-in" })
 
     if (error instanceof InvalidApplicationActionSessionTokenError) {
       throw redirect({ href: "/projects" })
@@ -323,12 +318,12 @@ If `setCookie` throws, starting fails and you can start again. Finishing doesn't
 
 | Error                                       | Thrown by                   | What to do                                                                    |
 | ------------------------------------------- | --------------------------- | ----------------------------------------------------------------------------- |
-| `InvalidAuthSessionTokenError`              | Starting and finishing      | Send them to sign in.                                                         |
+| `InvalidSessionTokenError`                  | Starting and finishing      | Send them to sign in.                                                         |
 | `InvalidApplicationActionSessionTokenError` | Validating and finishing    | It expired, or was used, cancelled or replaced. Ask them to start again.      |
 | `IdentityNotVerifiedError`                  | `completeApplicationAction` | Send them to your identity page.                                              |
 | Any other                                   | All three                   | A mistake in your code, such as a wrong name, or a problem with the database. |
 
-`validateRequestApplicationActionSessionToken` doesn't check who is signed in. Compare its `authSessionId` with the current session, as above.
+`validateRequestApplicationActionSessionToken` doesn't check who is signed in. Compare its `sessionId` with the current session, as above.
 
 ## Expiry and cancelling
 

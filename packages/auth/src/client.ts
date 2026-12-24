@@ -30,12 +30,12 @@ export interface AuthClientOptions {
   basePath?: string
   fetch?: (url: string, init: RequestInit) => Promise<Response>
   /**
-   * For account switching: the ID of the auth session the page shows. If another account is active by
-   * then, actions that read the current auth session change nothing and return
-   * invalid_auth_session_token. Actions that don't read it ignore this, such as sign_in,
-   * switch_account and sign_out with an authSessionId.
+   * For account switching: the ID of the session the page shows. If another account is active by
+   * then, actions that read the current session change nothing and return
+   * invalid_session_token. Actions that don't read it ignore this, such as sign_in,
+   * switch_account and sign_out with a sessionId.
    */
-  getAuthSessionId?: () => string | undefined
+  getSessionId?: () => string | undefined
 }
 
 /** Pass `typeof auth` to suggest only configured actions. Use a type-only import for the server. */
@@ -56,7 +56,7 @@ export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
         credentials: "include",
         body: JSON.stringify({
           action,
-          authSessionId: options.getAuthSessionId?.(),
+          sessionId: options.getSessionId?.(),
           values: values ?? {}
         })
       })

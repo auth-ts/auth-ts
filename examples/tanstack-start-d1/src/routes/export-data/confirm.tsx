@@ -6,12 +6,12 @@ import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { exportData } from "../../lib/data-export"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/export_data_confirm.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSession } = await requireAuthSession()
+  const { session } = await requireSession()
 
   const { applicationActionSession } = await redirectOnError(
     auth.validateRequestApplicationActionSessionToken(getRequest()),
@@ -21,7 +21,7 @@ const loadPage = createServerFn().handler(async () => {
   )
 
   if (
-    applicationActionSession.authSessionId !== authSession.id ||
+    applicationActionSession.sessionId !== session.id ||
     applicationActionSession.action !== "export_data"
   ) {
     redirectTo("/account", "application_action_session_token")
@@ -60,7 +60,7 @@ function ExportDataConfirmPage() {
   const { pending, run } = useAction()
 
   async function handleErrorCode(errorCode: string): Promise<string | void> {
-    if (errorCode === "invalid_auth_session_token") {
+    if (errorCode === "invalid_session_token") {
       alert("Your session has expired.")
       await navigate({ to: "/sign-in" })
       return

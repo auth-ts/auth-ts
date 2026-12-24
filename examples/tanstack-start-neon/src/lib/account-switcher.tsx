@@ -1,4 +1,4 @@
-import type { DeviceAuthSession } from "@auth-ts/auth"
+import type { DeviceSession } from "@auth-ts/auth"
 import {
   ArrowRightFromSquare,
   Check,
@@ -14,7 +14,7 @@ import { authClient } from "./auth-client"
 import { getErrorMessage } from "./messages"
 import { useAction } from "./use-action"
 
-function describeAccount(account: DeviceAuthSession): { name: string; detail: string | null } {
+function describeAccount(account: DeviceSession): { name: string; detail: string | null } {
   const identifier = account.emailAddress ?? account.phoneNumber
 
   const name =
@@ -26,7 +26,7 @@ function describeAccount(account: DeviceAuthSession): { name: string; detail: st
   return { name, detail: identifier === name ? null : identifier }
 }
 
-function Avatar({ account }: { account: DeviceAuthSession | undefined }) {
+function Avatar({ account }: { account: DeviceSession | undefined }) {
   const initial = account && describeAccount(account).name.charAt(0).toUpperCase()
 
   return (
@@ -42,7 +42,7 @@ function Avatar({ account }: { account: DeviceAuthSession | undefined }) {
   )
 }
 
-export function AccountSwitcher({ accounts }: { accounts: DeviceAuthSession[] }) {
+export function AccountSwitcher({ accounts }: { accounts: DeviceSession[] }) {
   const navigate = useNavigate()
   const router = useRouter()
   const menu = useRef<HTMLDivElement>(null)
@@ -53,19 +53,19 @@ export function AccountSwitcher({ accounts }: { accounts: DeviceAuthSession[] })
     return null
   }
 
-  function handleSwitch(account: DeviceAuthSession) {
+  function handleSwitch(account: DeviceSession) {
     if (account.current) {
       menu.current?.hidePopover()
       return
     }
 
     void run("switch", async () => {
-      const result = await authClient.sendAction("switch_account", { authSessionId: account.id })
+      const result = await authClient.sendAction("switch_account", { sessionId: account.id })
 
       if (!result.ok) {
         await router.invalidate()
 
-        return result.errorCode === "auth_session_not_found"
+        return result.errorCode === "session_not_found"
           ? "This account is signed out. Please sign in again."
           : getErrorMessage(result.errorCode)
       }
@@ -75,11 +75,11 @@ export function AccountSwitcher({ accounts }: { accounts: DeviceAuthSession[] })
     })
   }
 
-  function handleSignOut(account: DeviceAuthSession) {
+  function handleSignOut(account: DeviceSession) {
     void run("sign-out", async () => {
-      const result = await authClient.sendAction("sign_out", { authSessionId: account.id })
+      const result = await authClient.sendAction("sign_out", { sessionId: account.id })
 
-      if (!result.ok && result.errorCode !== "auth_session_not_found") {
+      if (!result.ok && result.errorCode !== "session_not_found") {
         return getErrorMessage(result.errorCode)
       }
 

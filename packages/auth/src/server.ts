@@ -1,13 +1,9 @@
 import { encodeBase64 } from "@oslojs/encoding"
 import type { ActionOption, AuthMethod } from "./action_definitions"
-import {
-  type ResolvedSessionOptions,
-  resolveSessionOptions,
-  type SessionOptions
-} from "./auth_session"
+import { type ResolvedSessionOptions, resolveSessionOptions, type SessionOptions } from "./session"
 import { cleanDatabase, cleanRateLimits } from "./database"
 import type { DatabaseAdapter } from "./database_adapter"
-import type { DeviceAuthSession } from "./device_auth_session"
+import type { DeviceSession } from "./device_session"
 import { createDrizzleAuthDatabase, type DrizzleDatabaseOptions } from "./drizzle"
 import type {
   EmailAddressOptions,
@@ -227,13 +223,13 @@ export interface Server extends SharedServer {
   origin: string
   requestOrigin: string
   webauthnRelyingPartyId: string
-  extendedAuthSessionToken: string | null
+  extendedSessionToken: string | null
   // With false, the cookies of this sign-in are session cookies.
   rememberMe: boolean
-  // Auth session and remembered device cookies to set, or to delete if the value is empty.
-  authSessionCookies: Map<string, string>
+  // Session and remembered device cookies to set, or to delete if the value is empty.
+  sessionCookies: Map<string, string>
   // The sessions on this device, once switching has read them.
-  deviceAuthSessions: DeviceAuthSession[] | null
+  deviceSessions: DeviceSession[] | null
   ipAddress: string | null
   ipCountry: string | null
   userAgent: string | null
@@ -703,13 +699,13 @@ export async function createServer(shared: SharedServer, request: Request): Prom
     origin,
     requestOrigin: shared.configuredOrigin ?? getCallbackOrigin(request),
     webauthnRelyingPartyId: new URL(origin).hostname,
-    extendedAuthSessionToken: null,
+    extendedSessionToken: null,
     rememberMe: true,
-    authSessionCookies: new Map(),
-    deviceAuthSessions: null,
-    ipAddress: getAuthSessionIPAddress(shared, request),
-    ipCountry: getAuthSessionIPCountry(shared, request),
-    userAgent: getAuthSessionUserAgent(request),
+    sessionCookies: new Map(),
+    deviceSessions: null,
+    ipAddress: getSessionIPAddress(shared, request),
+    ipCountry: getSessionIPCountry(shared, request),
+    userAgent: getSessionUserAgent(request),
     https(): boolean {
       if (shared.configuredOrigin !== null) {
         return origin.startsWith("https://") || shared.configuredOrigin.startsWith("https://")
@@ -762,12 +758,12 @@ export function getClientIPAddress(shared: SharedServer, request: Request): stri
 }
 
 // The longest IPv6 address, with an IPv4 address at its end, has 45 characters.
-function getAuthSessionIPAddress(shared: SharedServer, request: Request): string | null {
+function getSessionIPAddress(shared: SharedServer, request: Request): string | null {
   const clientIPAddress = getClientIPAddress(shared, request)
   return clientIPAddress === "" || clientIPAddress.length > 45 ? null : clientIPAddress
 }
 
-function getAuthSessionIPCountry(shared: SharedServer, request: Request): string | null {
+function getSessionIPCountry(shared: SharedServer, request: Request): string | null {
   if (shared.clientIPCountryHeader === null) {
     return null
   }
@@ -777,7 +773,7 @@ function getAuthSessionIPCountry(shared: SharedServer, request: Request): string
   return /^[A-Z]{2}$/.test(country) && country !== "XX" ? country : null
 }
 
-function getAuthSessionUserAgent(request: Request): string | null {
+function getSessionUserAgent(request: Request): string | null {
   const userAgent = request.headers.get("User-Agent") ?? ""
   return userAgent === "" ? null : userAgent.slice(0, 512)
 }

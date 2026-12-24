@@ -13,7 +13,7 @@ import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -31,7 +31,7 @@ import {
 
 export interface PhoneNumberUpdateSession {
   id: string
-  authSessionId: string
+  sessionId: string
   secretHash: Uint8Array
   identityVerified: boolean
   newPhoneNumber: string | null
@@ -50,7 +50,7 @@ function compareSecretAgainstHash(
 
 export async function createPhoneNumberUpdateSession(
   server: Server,
-  authSessionId: string
+  sessionId: string
 ): Promise<{
   phoneNumberUpdateSession: PhoneNumberUpdateSession
   phoneNumberUpdateSessionSecret: Uint8Array
@@ -63,7 +63,7 @@ export async function createPhoneNumberUpdateSession(
 
   const phoneNumberUpdateSession: PhoneNumberUpdateSession = {
     id: generateItemId(),
-    authSessionId,
+    sessionId,
     secretHash: hashSessionSecret(phoneNumberUpdateSessionSecret),
     identityVerified: false,
     newPhoneNumber: null,
@@ -76,17 +76,17 @@ export async function createPhoneNumberUpdateSession(
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
       server,
-      authSessionId,
+      sessionId,
       identityVerificationSessionVerifyingActionPhoneNumberUpdate,
       phoneNumberUpdateSession.id,
       now
     )
 
-  await insertUserVerification(server, authSessionId, [
+  await insertUserVerification(server, sessionId, [
     createUserVerificationInsertStep({
       id: phoneNumberUpdateSession.id,
       action: "phone_number_update",
-      authSessionId,
+      sessionId,
       secretHash: phoneNumberUpdateSession.secretHash,
       createdAt: now
     }),
@@ -129,7 +129,7 @@ export async function getPhoneNumberUpdateSession(
 
   const phoneNumberUpdateSession: PhoneNumberUpdateSession = {
     id: phoneNumberUpdateSessionId,
-    authSessionId: record.sessionId!,
+    sessionId: record.sessionId!,
     secretHash: record.secretHash!,
     identityVerified: record.identityVerified,
     newPhoneNumber: record.identifier,

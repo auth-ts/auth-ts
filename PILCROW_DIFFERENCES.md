@@ -1,6 +1,6 @@
 # Differences from Pilcrow's code
 
-`@auth-ts/auth` is a port of [Pilcrow's](https://auth.pilcrowonpaper.com) basic and passwordless example apps. For everything those apps do, the actions, error codes, function names and order of checks are his. That's 48 of our 119 actions. The others are additions in his style. This file lists everything that is different on purpose, and where it comes from:
+`@auth-ts/auth` is a port of [Pilcrow's](https://auth.pilcrowonpaper.com) basic and passwordless example apps. For everything those apps do, the actions, error codes, function names and order of checks are his, except that [`auth_session` is `session`](#auth_session-is-session). That's 48 of our 119 actions. The others are additions in his style. This file lists everything that is different on purpose, and where it comes from:
 
 - **His apps** are the two current ones, written in Go: [basic](https://github.com/pilcrowonpaper/basic-example.auth.pilcrowonpaper.com) and [passwordless](https://github.com/pilcrowonpaper/passwordless-example.auth.pilcrowonpaper.com).
 - **His book** is [auth.pilcrowonpaper.com](https://auth.pilcrowonpaper.com).
@@ -9,6 +9,21 @@
 - **Ours** is everything else.
 
 Where his apps and his book disagree, we follow the book.
+
+## `auth_session` is `session`
+
+His apps call a signed-in session an `auth_session`. Ours call it a `session` everywhere, because that's the name of our table. Lucia v3 and its examples use `session` too.
+
+| His                                | Ours                          |
+| ---------------------------------- | ----------------------------- |
+| `auth_session` table               | `session`                     |
+| `auth_session_token` cookie        | `session_token`               |
+| `invalid_auth_session_token` error | `invalid_session_token`       |
+| `validateRequestAuthSessionToken`  | `validateRequestSessionToken` |
+| `deleteUserAuthSessions`           | `deleteUserSessions`          |
+| `AuthSession`, `authSession`       | `Session`, `session`          |
+
+The other functions, types, log events and files follow the same rule. The sessions of unfinished tasks keep his names, such as `signup_session_token`. The names in the rest of this file are ours, unless it says otherwise.
 
 ## Bugs fixed
 
@@ -77,7 +92,7 @@ His apps store the code for a sign-up or a new email address as it is, and send 
 - **`setCookie`** lets `createAuth` do that during page loads.
 - **[`rememberMe: false`](#remember-me)** sends session cookies, without a lifetime.
 - **`cookies.domain`** shares one sign-in between subdomains.
-- **Cookie names start with `__Host-` on HTTPS,** or with `__Secure-` when `cookies.domain` is set. His have no prefix. `cookies.prefix` adds your own after that, such as `__Host-myapp_auth_session_token`, so several apps can share a host.
+- **Cookie names start with `__Host-` on HTTPS,** or with `__Secure-` when `cookies.domain` is set. His have no prefix. `cookies.prefix` adds your own after that, such as `__Host-myapp_session_token`, so several apps can share a host.
 
 ## Two apps in one library
 
@@ -87,8 +102,8 @@ His apps store the code for a sign-up or a new email address as it is, and send 
 - **The passwordless app's names win** where the two apps use different names or error codes for the same thing.
 - **Emails are functions you pass in,** with his names. His apps have the text built in and send it with Amazon SES. His text is in our examples and README. They are grouped under `emailAddress`, `password`, `passkey` and `signinCode`, and the ones for OAuth are under `emailAddress`. The notices, such as "new sign-in", are optional. His apps always send them.
 - **Accounts can have no password.** Signing in to one with a password returns `incorrect_password`, because he has no error code for it. "Forgot password" adds one, and so does [setting one while signed in](#managing-sign-in-methods).
-- **A password-only app can cancel at any time.** `cancel_email_address_update` and `cancel_account_deletion` work before you enter your password, as in his basic app. So do `cancel_phone_number_update` and `cancel_auth_session_deletion`. With passkeys, sign-in codes or OAuth, they return `identity_not_verified` until you confirm it's you. You can cancel the identity check instead, as in his passwordless app.
-- **No pages.** His server also renders HTML and redirects. The library exposes the functions his pages call, such as `validateRequestAuthSessionToken` and `getUser`, and your app does the rest. If something unexpected fails, they log it and throw an error with a request ID.
+- **A password-only app can cancel at any time.** `cancel_email_address_update` and `cancel_account_deletion` work before you enter your password, as in his basic app. So do `cancel_phone_number_update` and `cancel_session_deletion`. With passkeys, sign-in codes or OAuth, they return `identity_not_verified` until you confirm it's you. You can cancel the identity check instead, as in his passwordless app.
+- **No pages.** His server also renders HTML and redirects. The library exposes the functions his pages call, such as `validateRequestSessionToken` and `getUser`, and your app does the rest. If something unexpected fails, they log it and throw an error with a request ID.
 
 ## OAuth
 
@@ -161,7 +176,7 @@ Everyone with an account can sign in to his apps, and his book has nothing about
 - **It's checked again at each later step that signs in or uses something up:** the second step, the new password in a reset, and the start and end of account recovery. [Switching accounts](#account-switching) is checked too. A refusal changes nothing on the account, and doesn't use up the code it came with.
 - **Starting a sign-in or password reset isn't refused.** At that point nobody has proven anything.
 - **`signin_not_allowed` is the only new error code.** If your function throws, it's logged and you get `unexpected_error`.
-- **It doesn't affect signing up, open sessions or identity checks.** `deleteUserAuthSessions` ends the open sessions.
+- **It doesn't affect signing up, open sessions or identity checks.** `deleteUserSessions` ends the open sessions.
 
 ## Callbacks
 
@@ -330,6 +345,24 @@ The names come from products that have this feature:
 | `RememberedDevice`                                | [privacyIDEA](https://github.com/privacyidea/privacyidea/blob/v3.14.1/privacyidea/models/remembered_device.py)  |
 | `remembered_device_token`, `remembered_device.ts` | The same words, in the style of his cookies and files                                                           |
 
+## Session JWTs
+
+His apps read the session from the database for every request, and so does ours by default. `session.jwt` is based on the "Stateless tokens" page he wrote for Lucia, [which was later removed](https://github.com/lucia-auth/lucia/blob/5dbdccca6d0bdd50cbc27ca068f3144b4d886ff2/pages/sessions/stateless-tokens.md).
+
+From that page:
+
+- **A short JWT next to the session token.** It's signed with HS256 by default, and the session in the database still decides who is signed in.
+- **It lasts 5 minutes,** his maximum. It can't be changed.
+- **Public keys if other servers check it.** He suggests Ed25519 or ECDSA. Ours also has RS256.
+
+Ours:
+
+- **The JWT in the cookie only works with the session token it was created for.** It has a hash of the token's secret, so signing out or switching accounts takes effect right away in that browser.
+- **The cookie is `HttpOnly`,** and the server renews it with `setCookie`.
+- **JWTs for other services are separate.** `createSessionJWT` takes the session, like his `createSessionJWT`, and its JWTs aren't accepted as the cookie. `validateSessionJWT` checks them, and doesn't accept the one in the cookie.
+- **`/api/auth/jwks.json` and `/api/auth/.well-known/openid-configuration`** only exist with a public key.
+- **Every action, and `validateRequestSessionToken`, still read the database.**
+
 ## Remember me
 
 His apps and examples have nothing like this. It's an addition, and nothing changes without it. `rememberMe: false` sends the cookies of that sign-in as session cookies, which browsers usually delete when they close.
@@ -337,8 +370,8 @@ His apps and examples have nothing like this. It's an addition, and nothing chan
 - **Only the cookies change.** They have no `Max-Age` or `Expires`. The session on the server is the same, with the same 7 days.
 - **The token in the cookie ends with `.temporary`.** The server reads the choice from there when it sends the cookie again, switches accounts or finishes a sign-in with several steps. There is no column for it. Someone who edits it only changes how long their own browser keeps the cookie.
 - **It's passed once,** to `sign_in`, `start_email_code_signin`, `start_phone_code_signin`, `start_oauth_signin`, `verify_passkey_signin_webauthn_signature`, `start_signup`, `start_password_reset` or `start_account_recovery`. A passkey sign-in has no cookie before that, and its first action can run before the user has chosen.
-- **The active session gets a cookie of its own,** `auth_session_token_temporary`. The response to an older request can arrive late and set `auth_session_token` again, and that no longer replaces the new session.
-- **`auth_session_token_not_remembered` stays when the browser closes,** for 400 days. It only holds `true`. Without it, that late response could bring the older session back. Choosing a remembered session deletes it.
+- **The active session gets a cookie of its own,** `session_token_temporary`. The response to an older request can arrive late and set `session_token` again, and that no longer replaces the new session.
+- **`session_token_not_remembered` stays when the browser closes,** for 400 days. It only holds `true`. Without it, that late response could bring the older session back. Choosing a remembered session deletes it.
 - **It has nothing to do with [remembered devices](#remembered-devices),** which only skip the second step.
 
 ## Devices
@@ -348,10 +381,10 @@ His two apps can sign out this device or every device. Listing sessions and sign
 From his apps:
 
 - **`sign_out` and `sign_out_all_devices`** are unchanged, and need no identity check.
-- **The flow is a copy of deleting an account.** It has the same four actions, checks, error codes and log events: `start_auth_session_deletion`, `cancel_auth_session_deletion`, `verify_auth_session_deletion_user_password` and `confirm_auth_session_deletion`. The new verifying action is `auth_session_deletion`.
-- **`getUserAuthSessions`** is named after his `getUserPasskeys`.
-- **`deleteUserAuthSessions`** is his function. Ours is also on `auth`, so your server can sign someone out everywhere, and it deletes the unfinished changes tied to those sessions.
-- **`deleteAllAuthSessions`** is ours: `auth.deleteAllAuthSessions()` signs every user out everywhere and deletes all session-bound verifications and remembered devices for incident response (the caller must authorize first).
+- **The flow is a copy of deleting an account.** It has the same four actions, checks, error codes and log events: `start_session_deletion`, `cancel_session_deletion`, `verify_session_deletion_user_password` and `confirm_session_deletion`. The new verifying action is `session_deletion`.
+- **`getUserSessions`** is named after his `getUserPasskeys`.
+- **`deleteUserSessions`** is his `deleteUserAuthSessions`. Ours is also on `auth`, so your server can sign someone out everywhere, and it deletes the unfinished changes tied to those sessions.
+- **`deleteAllSessions`** is ours: `auth.deleteAllSessions()` signs every user out everywhere and deletes all session-bound verifications and remembered devices for incident response (the caller must authorize first).
 
 From his book:
 
@@ -368,7 +401,7 @@ Ours:
 - **Headers are cut or dropped if they're too long:** 512 characters for the user agent and 45 for the IP address.
 - **Signing out all other devices** uses the same flow, started with `allOtherDevices`. What to sign out is stored at the start and can't be changed when confirming. If one device was chosen and it's gone, nothing else is signed out.
 - **Confirming and cancelling take the ID of the choice the page shows.** If another tab has started a new one, they return `conflict`. His flows act on whichever one is in the cookie.
-- **`auth_session_not_found`** is returned for an expired session, another user's and the current one.
+- **`session_not_found`** is returned for an expired session, another user's and the current one.
 - **Signing out one device and all others are two operations.** Both are based on his account deletion.
 
 ## Account switching
@@ -382,16 +415,16 @@ From his apps:
 
 Ours:
 
-- **Two actions,** `switch_account` and `sign_out_all_accounts`. `sign_out` also takes an `authSessionId`, for another account in this browser. It needs no identity check, because the browser has that session's token. His device flow is for the other devices.
-- **`getDeviceAuthSessions`** returns the accounts in this browser. It doesn't extend their sessions.
-- **Each account has its own cookie,** named `auth_session_token_` and the session's ID. `auth_session_token` is still the active one.
-- **An extended session is sent as `auth_session_token_renewed`,** and only signing in, switching and signing out change `auth_session_token`. Otherwise a slow response could undo a switch.
+- **Two actions,** `switch_account` and `sign_out_all_accounts`. `sign_out` also takes a `sessionId`, for another account in this browser. It needs no identity check, because the browser has that session's token. His device flow is for the other devices.
+- **`getDeviceSessions`** returns the accounts in this browser. It doesn't extend their sessions.
+- **Each account has its own cookie,** named `session_token_` and the session's ID. `session_token` is still the active one.
+- **An extended session is sent as `session_token_renewed`,** and only signing in, switching and signing out change `session_token`. Otherwise a slow response could undo a switch.
 - **Five accounts at most.** One more returns `account_limit_reached`, before anything is created or used up. Two sign-ins at the same moment can end up with six. They all stay until the user signs out or a session expires, and no more can be added until there are fewer than five.
 - **Signing in again to an account that's already there** ends its old session in this browser.
 - **Signing out an account ends all of its sessions in this browser,** because two sign-ins at the same moment can leave it with several.
 - **Switching asks [`allowSignin`](#restricting-sign-in),** and a refusal keeps the current account active. It doesn't call `onSignin` or send a sign-in notice.
 - **Switching ends unfinished account changes** of the account you leave, and so does adding one.
-- **`createAuthClient` takes `getAuthSessionId`,** the session a page was loaded with. If another one is active, the action returns `invalid_auth_session_token` and no cookies are cleared.
+- **`createAuthClient` takes `getSessionId`,** the session a page was loaded with. If another one is active, the action returns `invalid_session_token` and no cookies are cleared.
 
 ## Application actions
 
@@ -416,14 +449,14 @@ Ours:
 ## Go to TypeScript
 
 - **Errors are thrown** instead of returned.
-- **Several return values become an object:** `const { authSession, authSessionToken } = …`
-- **JSON keys are camelCase,** such as `authSessionToken` instead of `auth_session_token`. Action names, error codes and base cookie names are unchanged.
+- **Several return values become an object:** `const { session, sessionToken } = …`
+- **JSON keys are camelCase,** such as `signupSessionToken` instead of `signup_session_token`. Action names, error codes and base cookie names are unchanged, except for [`session`](#auth_session-is-session).
 
 ## Endpoint
 
 - **The endpoint is `POST /api/auth/action`.** His is `/action`. `basePath` changes the `/api/auth` part.
 - **`trustedOrigins`** lets apps on other subdomains call one auth server. His apps only accept `Sec-Fetch-Site: same-origin`. We also accept an `Origin` on that list, which is how his book says to do it.
-- **`createAuthClient`** gives you a typed `sendAction` and takes `baseURL`, `basePath` and `fetch`, and `getAuthSessionId` for [account switching](#account-switching). By default your editor suggests every action. With `createAuthClient<typeof auth>()` it only suggests the ones you've set up on the server, and only takes the identifiers you've set up.
+- **`createAuthClient`** gives you a typed `sendAction` and takes `baseURL`, `basePath` and `fetch`, and `getSessionId` for [account switching](#account-switching). By default your editor suggests every action. With `createAuthClient<typeof auth>()` it only suggests the ones you've set up on the server, and only takes the identifiers you've set up.
 - **The site's address comes from the request, or a static `origin`.** His passwordless app reads it from an `ORIGIN` setting. Here you can leave `origin` out to read from the request, or set `origin` to fix the OAuth callback URL, fallback origin and `Secure` cookie flag (unless an HTTPS caller in `trustedOrigins` overrides the WebAuthn origin, relative redirects and `Secure` flag).
 - **Request IDs are always random.** His come from Railway's header when there is one.
 - **`clientIPAddressHeader`** changes which header has the visitor's IP address. The default is his, `X-Real-IP`.
@@ -444,7 +477,7 @@ Ours:
 - **Columns keep his names where we have the same one.** The exceptions are below. The ones we added are in his style. `plural` and `camelCase` change them all.
 - **`identity_verified` is the name everywhere.** His basic app calls it `user_identity_verified` and his passwordless app `identity_verified`.
 - **Flags are `BOOLEAN` on Postgres.** On SQLite they are `0` or `1`, as in his apps. He reads them with `ColumnBool`. Here the adapter turns them into `true` and `false`, so no function sees the numbers.
-- **`session` is the table of signed-in sessions.** His current apps call it `auth_session`. Lucia v3 and its examples call it `session`. The functions, cookies and error codes still say `auth_session`, as his do.
+- **`session` is the table of signed-in sessions.** His current apps call it `auth_session`. Lucia v3 and its examples call it `session`. [Everything else](#auth_session-is-session) uses that name too.
 
 | Added                                                          | Why                                                                                                                                                                                                |
 | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

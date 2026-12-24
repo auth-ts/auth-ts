@@ -259,16 +259,16 @@ import type { auth } from "./auth"
 
 ${
   c.accountSwitching
-    ? `let shownAuthSessionId: string | undefined
+    ? `let shownSessionId: string | undefined
 
 // Call this in your root route with the ID of the session the page shows. Without it, an old tab can
 // change an account that another tab switched to.
-export function setShownAuthSessionId(authSessionId: string | undefined) {
-  shownAuthSessionId = authSessionId
+export function setShownSessionId(sessionId: string | undefined) {
+  shownSessionId = sessionId
 }
 
 export const authClient = createAuthClient<typeof auth>({
-  getAuthSessionId: () => shownAuthSessionId
+  getSessionId: () => shownSessionId
 })`
     : "export const authClient = createAuthClient<typeof auth>()"
 }`,

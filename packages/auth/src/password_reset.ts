@@ -1,5 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { type AuthSession, createAuthSessionInsertInput, generateAuthSession } from "./auth_session"
+import { type Session, createSessionInsertInput, generateSession } from "./session"
 import { constantTimeCompare } from "./crypto"
 import { type Check, DatabaseConstraintError, parent } from "./database_adapter"
 import { generateEmailCode } from "./email_code"
@@ -9,7 +9,7 @@ import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createTwoFactorVerificationSessionsDeletionSteps } from "./two_factor"
@@ -409,8 +409,8 @@ export async function completePasswordReset(
   userId: string,
   newUserPassword: string
 ): Promise<{
-  authSession: AuthSession
-  authSessionSecret: Uint8Array
+  session: Session
+  sessionSecret: Uint8Array
   userEmailAddress: string | null
 }> {
   const newUserPasswordSalt = generateHashingSalt()
@@ -419,7 +419,7 @@ export async function completePasswordReset(
   // After hashing, which takes a while.
   const now = getCurrentTimeSecondPrecision()
 
-  const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
+  const { session, sessionSecret } = generateSession(server, userId, now)
 
   const where = {
     id: passwordResetSessionId,
@@ -448,7 +448,7 @@ export async function completePasswordReset(
   ]
 
   const user = { id: userId, ...createNotPasskeyOnlyCondition(server) }
-  const when: Check[] = [{ exists: "session", where: { id: authSession.id } }]
+  const when: Check[] = [{ exists: "session", where: { id: session.id } }]
 
   let count
   let updatedUser
@@ -473,7 +473,7 @@ export async function completePasswordReset(
       },
       {
         insert: "session",
-        ...createAuthSessionInsertInput(server, authSession, verified),
+        ...createSessionInsertInput(server, session, verified),
         from: { table: "user", where: user }
       },
       ...createTwoFactorVerificationSessionsDeletionSteps(server, userId, when),
@@ -492,7 +492,7 @@ export async function completePasswordReset(
     throw new ItemNotFoundError()
   }
 
-  return { authSession, authSessionSecret, userEmailAddress: updatedUser?.emailAddress ?? null }
+  return { session, sessionSecret, userEmailAddress: updatedUser?.emailAddress ?? null }
 }
 
 export async function deletePasswordResetSession(

@@ -6,13 +6,13 @@ import { useState } from "react"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import { useUsernameAvailability } from "../../lib/username"
 import stylesheet from "../../styles/update_username_set_new_username.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSession } = await requireAuthSession()
+  const { session } = await requireSession()
 
   const { usernameUpdateSession } = await redirectOnError(
     auth.validateRequestUsernameUpdateSessionToken(getRequest()),
@@ -21,7 +21,7 @@ const loadPage = createServerFn().handler(async () => {
     "username_update_session_token"
   )
 
-  if (usernameUpdateSession.authSessionId !== authSession.id) {
+  if (usernameUpdateSession.sessionId !== session.id) {
     redirectTo("/account", "username_update_session_token")
   }
 
@@ -29,11 +29,7 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/verify-identity")
   }
 
-  const user = await redirectOnError(
-    auth.getUser(authSession.userId),
-    ItemNotFoundError,
-    "/sign-in"
-  )
+  const user = await redirectOnError(auth.getUser(session.userId), ItemNotFoundError, "/sign-in")
 
   return { currentUsername: user.username, currentDisplayUsername: user.displayUsername }
 })
@@ -56,7 +52,7 @@ function UpdateUsernameSetNewUsernamePage() {
   const message = useUsernameAvailability(username, currentUsername, takenUsername)
 
   async function handleErrorCode(errorCode: string): Promise<string | void> {
-    if (errorCode === "invalid_auth_session_token") {
+    if (errorCode === "invalid_session_token") {
       alert("Your session has expired.")
       await navigate({ to: "/sign-in" })
       return

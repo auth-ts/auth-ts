@@ -1,5 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { type AuthSession, createAuthSessionInsertInput, generateAuthSession } from "./auth_session"
+import { type Session, createSessionInsertInput, generateSession } from "./session"
 import { constantTimeCompare } from "./crypto"
 import { type Check, DatabaseConstraintError, type WriteStep } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
@@ -15,7 +15,7 @@ import type { EncryptedOAuthTokens } from "./oauth_token_encryption"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createVerificationExpiration, deleteVerification } from "./verification"
@@ -226,9 +226,9 @@ export async function completeOAuthSignin(
   oauthUser: OAuthUser,
   tokens: EncryptedOAuthTokens,
   retainedRefreshToken: ReencryptedRefreshToken | null = null
-): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
+): Promise<{ session: Session; sessionSecret: Uint8Array }> {
   // Changes nothing if the sign-in was cancelled.
-  return await createOAuthSigninAuthSession(
+  return await createSessionFromOAuthSignin(
     server,
     oauthSigninSessionId,
     userId,
@@ -248,10 +248,10 @@ export async function completeOAuthSigninWithAccountConnection(
   userId: string,
   oauthUser: OAuthUser,
   tokens: EncryptedOAuthTokens
-): Promise<{ oauthAccountId: string; authSession: AuthSession; authSessionSecret: Uint8Array }> {
+): Promise<{ oauthAccountId: string; session: Session; sessionSecret: Uint8Array }> {
   const oauthAccountId = generateItemId()
 
-  const { authSession, authSessionSecret } = await createOAuthSigninAuthSession(
+  const { session, sessionSecret } = await createSessionFromOAuthSignin(
     server,
     oauthSigninSession.id,
     userId,
@@ -272,7 +272,7 @@ export async function completeOAuthSigninWithAccountConnection(
     ]
   )
 
-  return { oauthAccountId, authSession, authSessionSecret }
+  return { oauthAccountId, session, sessionSecret }
 }
 
 export async function completeOAuthSigninWithSignup(
@@ -281,13 +281,13 @@ export async function completeOAuthSigninWithSignup(
   emailAddress: string | null,
   oauthUser: OAuthUser,
   tokens: EncryptedOAuthTokens
-): Promise<{ oauthAccountId: string; authSession: AuthSession; authSessionSecret: Uint8Array }> {
+): Promise<{ oauthAccountId: string; session: Session; sessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
   const userId = generateItemId()
   const oauthAccountId = generateItemId()
 
-  const { authSession, authSessionSecret } = await createOAuthSigninAuthSession(
+  const { session, sessionSecret } = await createSessionFromOAuthSignin(
     server,
     oauthSigninSession.id,
     userId,
@@ -322,20 +322,20 @@ export async function completeOAuthSigninWithSignup(
     ]
   )
 
-  return { oauthAccountId, authSession, authSessionSecret }
+  return { oauthAccountId, session, sessionSecret }
 }
 
-async function createOAuthSigninAuthSession(
+async function createSessionFromOAuthSignin(
   server: Server,
   oauthSigninSessionId: string,
   userId: string,
   accountSteps: WriteStep[]
-): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
+): Promise<{ session: Session; sessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
-  const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
+  const { session, sessionSecret } = generateSession(server, userId, now)
 
-  const session = { id: oauthSigninSessionId, action: "oauth_signin" }
+  const signinSession = { id: oauthSigninSessionId, action: "oauth_signin" }
 
   let count: number | undefined
 
@@ -347,7 +347,7 @@ async function createOAuthSigninAuthSession(
         ? [
             {
               delete: "verification",
-              where: session,
+              where: signinSession,
               when: [{ exists: "user", where: { id: userId, passkeyOnly: true } }]
             } as const
           ]
@@ -355,12 +355,12 @@ async function createOAuthSigninAuthSession(
       ...accountSteps,
       {
         insert: "session",
-        ...createAuthSessionInsertInput(server, authSession, [
+        ...createSessionInsertInput(server, session, [
           createOAuthSigninSessionCheck(oauthSigninSessionId)
         ]),
         result: "count"
       },
-      { delete: "verification", where: session }
+      { delete: "verification", where: signinSession }
     ])
 
     count = results.at(-2)
@@ -376,7 +376,7 @@ async function createOAuthSigninAuthSession(
     throw new ItemNotFoundError()
   }
 
-  return { authSession, authSessionSecret }
+  return { session, sessionSecret }
 }
 
 export async function deleteOAuthSigninSession(

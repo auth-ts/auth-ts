@@ -1,6 +1,6 @@
 import type { ActionResultValues } from "./action_definitions"
 import type { ActionResult } from "./actions"
-import { type AuthSession, validateActionAuthSession } from "./auth_session"
+import { type Session, validateActionSession } from "./session"
 import { constantTimeCompare } from "./crypto"
 import { hashEmailCode } from "./email_code"
 import { sendNotificationEmail } from "./emails"
@@ -18,7 +18,7 @@ import {
   requestEventTwoFactorRegistrationVerificationFailed
 } from "./request_events"
 import { resetRateLimit, type Server } from "./server"
-import { createSessionToken } from "./session"
+import { createSessionToken } from "./session_token"
 import { createTOTPKeyURI, encodeTOTPKey, verifyTOTP } from "./totp"
 import { sendTwoFactorEmailCode, sendTwoFactorPhoneCode } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
@@ -52,17 +52,17 @@ async function validateActionTwoFactorRegistrationSession(
   requestId: string,
   clientIPAddress: string,
   actionName: string,
-  authSessionToken: string,
+  sessionToken: string,
   twoFactorRegistrationSessionToken: string
 ): Promise<
   | {
-      authSession: AuthSession
+      session: Session
       twoFactorRegistrationSession: TwoFactorRegistrationSession
       user: User
     }
   | {
       errorCode:
-        | "invalid_auth_session_token"
+        | "invalid_session_token"
         | "invalid_two_factor_registration_session_token"
         | "unexpected_error"
         | "session_mismatch"
@@ -70,19 +70,19 @@ async function validateActionTwoFactorRegistrationSession(
         | "conflict"
     }
 > {
-  const validated = await validateActionAuthSession(
+  const validated = await validateActionSession(
     server,
     requestId,
     clientIPAddress,
     actionName,
-    authSessionToken
+    sessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { authSession } = validated
+  const { session } = validated
   let twoFactorRegistrationSession: TwoFactorRegistrationSession
   let user: User
 
@@ -92,7 +92,7 @@ async function validateActionTwoFactorRegistrationSession(
       twoFactorRegistrationSessionToken
     )
 
-    user = await getUser(server, authSession.userId)
+    user = await getUser(server, session.userId)
   } catch (error) {
     if (error instanceof InvalidTwoFactorRegistrationSessionTokenError) {
       return { errorCode: "invalid_two_factor_registration_session_token" }
@@ -113,7 +113,7 @@ async function validateActionTwoFactorRegistrationSession(
     return { errorCode: "unexpected_error" }
   }
 
-  if (twoFactorRegistrationSession.authSessionId !== authSession.id) {
+  if (twoFactorRegistrationSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -121,31 +121,31 @@ async function validateActionTwoFactorRegistrationSession(
     return { errorCode: "identity_not_verified" }
   }
 
-  return { authSession, twoFactorRegistrationSession, user }
+  return { session, twoFactorRegistrationSession, user }
 }
 
 export async function startTwoFactorRegistrationAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string
+  sessionToken: string
 ): Promise<ActionResult<"start_two_factor_registration">> {
-  const validated = await validateActionAuthSession(
+  const validated = await validateActionSession(
     server,
     requestId,
     clientIPAddress,
     actionStartTwoFactorRegistration,
-    authSessionToken
+    sessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { authSession } = validated
+  const { session } = validated
 
   try {
-    const user = await getUser(server, authSession.userId)
+    const user = await getUser(server, session.userId)
 
     if (user.passkeyOnly) {
       return { errorCode: "passkey_required" }
@@ -160,11 +160,11 @@ export async function startTwoFactorRegistrationAction(
       twoFactorRegistrationSessionSecret,
       identityVerificationSession,
       identityVerificationSessionSecret
-    } = await createTwoFactorRegistrationSession(server, authSession.id)
+    } = await createTwoFactorRegistrationSession(server, session.id)
 
     logRequestEvent(server, requestEventTwoFactorRegistrationStarted, requestId, clientIPAddress, {
-      authSessionId: authSession.id,
-      userId: authSession.userId,
+      sessionId: session.id,
+      userId: session.userId,
       twoFactorRegistrationSessionId,
       identityVerificationSessionId: identityVerificationSession.id
     })
@@ -202,7 +202,7 @@ export async function cancelTwoFactorRegistrationAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   twoFactorRegistrationSessionToken: string
 ): Promise<ActionResult<"cancel_two_factor_registration">> {
   const validated = await validateActionTwoFactorRegistrationSession(
@@ -210,7 +210,7 @@ export async function cancelTwoFactorRegistrationAction(
     requestId,
     clientIPAddress,
     actionCancelTwoFactorRegistration,
-    authSessionToken,
+    sessionToken,
     twoFactorRegistrationSessionToken
   )
 
@@ -243,7 +243,7 @@ function logVerificationFailed(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSession: AuthSession,
+  session: Session,
   twoFactorRegistrationSessionId: string,
   verificationMethod: TwoFactorMethod
 ): void {
@@ -253,8 +253,8 @@ function logVerificationFailed(
     requestId,
     clientIPAddress,
     {
-      authSessionId: authSession.id,
-      userId: authSession.userId,
+      sessionId: session.id,
+      userId: session.userId,
       twoFactorRegistrationSessionId,
       verificationMethod
     }
@@ -266,7 +266,7 @@ async function completeRegistration(
   requestId: string,
   clientIPAddress: string,
   actionName: string,
-  authSession: AuthSession,
+  session: Session,
   twoFactorRegistrationSessionId: string,
   user: User,
   twoFactorMethod: TwoFactorMethod,
@@ -304,7 +304,7 @@ async function completeRegistration(
   }
 
   logRequestEvent(server, requestEventTwoFactorRegistrationCompleted, requestId, clientIPAddress, {
-    authSessionId: authSession.id,
+    sessionId: session.id,
     userId: user.id,
     twoFactorRegistrationSessionId,
     verificationMethod: twoFactorMethod
@@ -330,7 +330,7 @@ export async function issueTwoFactorRegistrationTOTPKeyAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   twoFactorRegistrationSessionToken: string
 ): Promise<ActionResult<"issue_two_factor_registration_totp_key">> {
   const validated = await validateActionTwoFactorRegistrationSession(
@@ -338,7 +338,7 @@ export async function issueTwoFactorRegistrationTOTPKeyAction(
     requestId,
     clientIPAddress,
     actionIssueTwoFactorRegistrationTOTPKey,
-    authSessionToken,
+    sessionToken,
     twoFactorRegistrationSessionToken
   )
 
@@ -385,7 +385,7 @@ export async function issueTwoFactorRegistrationEmailCodeAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   twoFactorRegistrationSessionToken: string
 ): Promise<ActionResult<"issue_two_factor_registration_email_code">> {
   const validated = await validateActionTwoFactorRegistrationSession(
@@ -393,7 +393,7 @@ export async function issueTwoFactorRegistrationEmailCodeAction(
     requestId,
     clientIPAddress,
     actionIssueTwoFactorRegistrationEmailCode,
-    authSessionToken,
+    sessionToken,
     twoFactorRegistrationSessionToken
   )
 
@@ -401,13 +401,13 @@ export async function issueTwoFactorRegistrationEmailCodeAction(
     return validated
   }
 
-  const { authSession, twoFactorRegistrationSession, user } = validated
+  const { session, twoFactorRegistrationSession, user } = validated
 
   if (user.emailAddress === null) {
     return { errorCode: "email_address_not_set" }
   }
 
-  if (!(await server.userEmailRateLimit.consume(authSession.userId))) {
+  if (!(await server.userEmailRateLimit.consume(session.userId))) {
     return { errorCode: "rate_limited" }
   }
 
@@ -442,7 +442,7 @@ export async function issueTwoFactorRegistrationPhoneCodeAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   twoFactorRegistrationSessionToken: string
 ): Promise<ActionResult<"issue_two_factor_registration_phone_code">> {
   const validated = await validateActionTwoFactorRegistrationSession(
@@ -450,7 +450,7 @@ export async function issueTwoFactorRegistrationPhoneCodeAction(
     requestId,
     clientIPAddress,
     actionIssueTwoFactorRegistrationPhoneCode,
-    authSessionToken,
+    sessionToken,
     twoFactorRegistrationSessionToken
   )
 
@@ -458,7 +458,7 @@ export async function issueTwoFactorRegistrationPhoneCodeAction(
     return validated
   }
 
-  const { authSession, twoFactorRegistrationSession, user } = validated
+  const { session, twoFactorRegistrationSession, user } = validated
 
   if (user.phoneNumber === null) {
     return { errorCode: "phone_number_not_set" }
@@ -470,7 +470,7 @@ export async function issueTwoFactorRegistrationPhoneCodeAction(
       clientIPAddress,
       server.userPhoneMessageIntervalRateLimit,
       server.userPhoneMessageRateLimit,
-      authSession.userId
+      session.userId
     ))
   ) {
     return { errorCode: "rate_limited" }
@@ -507,7 +507,7 @@ export async function verifyTwoFactorRegistrationTOTPAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   twoFactorRegistrationSessionToken: string,
   totp: string
 ): Promise<ActionResult<"verify_two_factor_registration_totp">> {
@@ -516,7 +516,7 @@ export async function verifyTwoFactorRegistrationTOTPAction(
     requestId,
     clientIPAddress,
     actionVerifyTwoFactorRegistrationTOTP,
-    authSessionToken,
+    sessionToken,
     twoFactorRegistrationSessionToken
   )
 
@@ -524,7 +524,7 @@ export async function verifyTwoFactorRegistrationTOTPAction(
     return validated
   }
 
-  const { authSession, twoFactorRegistrationSession, user } = validated
+  const { session, twoFactorRegistrationSession, user } = validated
 
   if (!twoFactorRegistrationSession.totpKeyIssued) {
     return { errorCode: "totp_key_not_issued" }
@@ -566,7 +566,7 @@ export async function verifyTwoFactorRegistrationTOTPAction(
       server,
       requestId,
       clientIPAddress,
-      authSession,
+      session,
       twoFactorRegistrationSession.id,
       "totp"
     )
@@ -579,7 +579,7 @@ export async function verifyTwoFactorRegistrationTOTPAction(
     requestId,
     clientIPAddress,
     actionVerifyTwoFactorRegistrationTOTP,
-    authSession,
+    session,
     twoFactorRegistrationSession.id,
     user,
     "totp",
@@ -604,7 +604,7 @@ export async function verifyTwoFactorRegistrationEmailCodeAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   twoFactorRegistrationSessionToken: string,
   emailCode: string
 ): Promise<ActionResult<"verify_two_factor_registration_email_code">> {
@@ -613,7 +613,7 @@ export async function verifyTwoFactorRegistrationEmailCodeAction(
     requestId,
     clientIPAddress,
     actionVerifyTwoFactorRegistrationEmailCode,
-    authSessionToken,
+    sessionToken,
     twoFactorRegistrationSessionToken
   )
 
@@ -621,7 +621,7 @@ export async function verifyTwoFactorRegistrationEmailCodeAction(
     return validated
   }
 
-  const { authSession, twoFactorRegistrationSession, user } = validated
+  const { session, twoFactorRegistrationSession, user } = validated
   const { emailCodeHash, emailCodeSalt } = twoFactorRegistrationSession
 
   if (emailCodeHash === null || emailCodeSalt === null) {
@@ -637,7 +637,7 @@ export async function verifyTwoFactorRegistrationEmailCodeAction(
       server,
       requestId,
       clientIPAddress,
-      authSession,
+      session,
       twoFactorRegistrationSession.id,
       "email_code"
     )
@@ -650,7 +650,7 @@ export async function verifyTwoFactorRegistrationEmailCodeAction(
     requestId,
     clientIPAddress,
     actionVerifyTwoFactorRegistrationEmailCode,
-    authSession,
+    session,
     twoFactorRegistrationSession.id,
     user,
     "email_code",
@@ -663,7 +663,7 @@ export async function verifyTwoFactorRegistrationPhoneCodeAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   twoFactorRegistrationSessionToken: string,
   phoneCode: string
 ): Promise<ActionResult<"verify_two_factor_registration_phone_code">> {
@@ -672,7 +672,7 @@ export async function verifyTwoFactorRegistrationPhoneCodeAction(
     requestId,
     clientIPAddress,
     actionVerifyTwoFactorRegistrationPhoneCode,
-    authSessionToken,
+    sessionToken,
     twoFactorRegistrationSessionToken
   )
 
@@ -680,7 +680,7 @@ export async function verifyTwoFactorRegistrationPhoneCodeAction(
     return validated
   }
 
-  const { authSession, twoFactorRegistrationSession, user } = validated
+  const { session, twoFactorRegistrationSession, user } = validated
   const { phoneCodeHash, phoneCodeSalt, phoneCodeCreatedAt } = twoFactorRegistrationSession
 
   if (phoneCodeHash === null || phoneCodeSalt === null || phoneCodeCreatedAt === null) {
@@ -699,7 +699,7 @@ export async function verifyTwoFactorRegistrationPhoneCodeAction(
       server,
       requestId,
       clientIPAddress,
-      authSession,
+      session,
       twoFactorRegistrationSession.id,
       "phone_code"
     )
@@ -712,7 +712,7 @@ export async function verifyTwoFactorRegistrationPhoneCodeAction(
     requestId,
     clientIPAddress,
     actionVerifyTwoFactorRegistrationPhoneCode,
-    authSession,
+    session,
     twoFactorRegistrationSession.id,
     user,
     "phone_code",

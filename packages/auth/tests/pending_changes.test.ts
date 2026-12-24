@@ -10,7 +10,7 @@ import {
   createTestApp,
   expectOk,
   generateRecoveryCodes,
-  getAuthSessionDeletionValues,
+  getSessionDeletionValues,
   getTwoFactorDeletionValues,
   minute,
   newPassword,
@@ -431,10 +431,10 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       "phone_number_update",
       "username_update",
       "password_update",
-      "auth_session_deletion",
+      "session_deletion",
       "account_deletion"
     ] as const) {
-      const values = change === "auth_session_deletion" ? { allOtherDevices: true } : {}
+      const values = change === "session_deletion" ? { allOtherDevices: true } : {}
       await expectOk(browser.run(`start_${change}`, values as never))
 
       await expectLock(() =>
@@ -449,7 +449,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     )
 
     await expectLock(() =>
-      expectOk(browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser)))
+      expectOk(browser.run("confirm_session_deletion", getSessionDeletionValues(browser)))
     )
 
     const visitor = app.openBrowser()
@@ -494,7 +494,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     await expectLock(() => browser.run("start_passkey_registration"))
     await expectLock(() => browser.run("start_passkey_deletion", { passkeyId }))
     await expectLock(() => browser.run("start_passkey_only_update", { passkeyOnly: true }))
-    await expectLock(() => browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectLock(() => browser.run("start_session_deletion", { allOtherDevices: true }))
     await expectLock(() => browser.run("start_oauth_account_disconnection", { oauthAccountId }))
     await expectLock(() => browser.run("start_two_factor_registration"))
 

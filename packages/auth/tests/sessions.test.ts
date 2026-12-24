@@ -7,7 +7,7 @@ import {
   type Browser,
   createTestApp,
   expectOk,
-  getAuthSessionId,
+  getSessionId,
   oauthURLs,
   password,
   registerPasskey,
@@ -52,7 +52,7 @@ async function startEveryFlow(
   await expectOk(browser.run("start_passkey_registration"))
   await expectOk(browser.run("start_email_address_update"))
   await expectOk(browser.run("start_phone_number_update"))
-  await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+  await expectOk(browser.run("start_session_deletion", { allOtherDevices: true }))
   await startApplicationAction(app, browser, "a")
   await expectOk(browser.run("start_account_deletion"))
   await expectOk(browser.run("start_password_update"))
@@ -65,7 +65,7 @@ async function startEveryFlow(
   await expectOk(browser.run("start_email_code_signin", { emailAddress }))
   await expectOk(browser.run("start_phone_code_signin", { phoneNumber }))
   await expectOk(browser.run("start_signup", { emailAddress: `new-${emailAddress}` }))
-  browser.cookies.delete(`__Host-auth_session_token_${getAuthSessionId(browser)}`)
+  browser.cookies.delete(`__Host-session_token_${getSessionId(browser)}`)
 
   expect([...browser.cookies.keys()].sort()).toEqual(
     Object.values(sessionTokenCookieNames)
@@ -116,9 +116,7 @@ describe.each(actions.filter(({ sessions }) => sessions.length > 0))("$name", (a
         expect(await action.run(browser)).toBe(`invalid_${sessionTokenCookieNames[session]}`)
         expect(browser.cookies.has(name)).toBe(false)
 
-        expect(browser.cookies.has("__Host-auth_session_token")).toBe(
-          session !== "authSessionToken"
-        )
+        expect(browser.cookies.has("__Host-session_token")).toBe(session !== "sessionToken")
       }
     }
   })
@@ -142,7 +140,7 @@ test.each(flowActions)("$name refuses another user's session", async ({ sessions
   browser.cookies.set(name, otherBrowser.cookies.get(name)!)
   expect(await run(browser)).toBe("session_mismatch")
   expect(browser.cookies.has(name)).toBe(false)
-  expect(browser.cookies.has("__Host-auth_session_token")).toBe(true)
+  expect(browser.cookies.has("__Host-session_token")).toBe(true)
 })
 
 test.each(actions)(
@@ -218,7 +216,7 @@ test("the functions for pages refuse a visitor without a session", async () => {
   const page = new Request("https://example.com/")
 
   const names = [
-    "validateRequestAuthSessionToken",
+    "validateRequestSessionToken",
     "validateRequestSignupSessionToken",
     "validateRequestEmailCodeSigninSessionToken",
     "validateRequestPhoneCodeSigninSessionToken",
@@ -227,7 +225,7 @@ test("the functions for pages refuse a visitor without a session", async () => {
     "validateRequestEmailAddressUpdateSessionToken",
     "validateRequestPasskeyRegistrationSessionToken",
     "validateRequestPasskeyDeletionSessionToken",
-    "validateRequestAuthSessionDeletionSessionToken",
+    "validateRequestSessionDeletionSessionToken",
     "validateRequestAccountDeletionSessionToken",
     "validateRequestPasswordUpdateSessionToken",
     "validateRequestPasswordResetToken",
@@ -270,11 +268,11 @@ const lastActions = [
   "cancel_email_address_update",
   "cancel_passkey_registration",
   "cancel_passkey_deletion",
-  "cancel_auth_session_deletion",
+  "cancel_session_deletion",
   "cancel_application_action",
   "cancel_account_deletion",
   "confirm_passkey_deletion",
-  "confirm_auth_session_deletion",
+  "confirm_session_deletion",
   "confirm_account_deletion",
   "set_password_update_new_password",
   "set_password_reset_new_password",

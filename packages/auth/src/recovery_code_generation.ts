@@ -12,7 +12,7 @@ import { generateItemId } from "./random"
 import { createRecoveryCodes } from "./recovery_code"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -25,7 +25,7 @@ import {
 
 export interface RecoveryCodeGenerationSession {
   id: string
-  authSessionId: string
+  sessionId: string
   secretHash: Uint8Array
   identityVerified: boolean
   createdAt: Date
@@ -40,7 +40,7 @@ function compareSecretAgainstHash(
 
 export async function createRecoveryCodeGenerationSession(
   server: Server,
-  authSessionId: string
+  sessionId: string
 ): Promise<{
   recoveryCodeGenerationSession: RecoveryCodeGenerationSession
   recoveryCodeGenerationSessionSecret: Uint8Array
@@ -53,7 +53,7 @@ export async function createRecoveryCodeGenerationSession(
 
   const recoveryCodeGenerationSession: RecoveryCodeGenerationSession = {
     id: generateItemId(),
-    authSessionId,
+    sessionId,
     secretHash: hashSessionSecret(recoveryCodeGenerationSessionSecret),
     identityVerified: false,
     createdAt: now
@@ -62,17 +62,17 @@ export async function createRecoveryCodeGenerationSession(
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
       server,
-      authSessionId,
+      sessionId,
       identityVerificationSessionVerifyingActionRecoveryCodeGeneration,
       recoveryCodeGenerationSession.id,
       now
     )
 
-  await insertUserVerification(server, authSessionId, [
+  await insertUserVerification(server, sessionId, [
     createUserVerificationInsertStep({
       id: recoveryCodeGenerationSession.id,
       action: "recovery_code_generation",
-      authSessionId,
+      sessionId,
       secretHash: recoveryCodeGenerationSession.secretHash,
       createdAt: now
     }),
@@ -106,7 +106,7 @@ export async function getRecoveryCodeGenerationSession(
 
   const recoveryCodeGenerationSession: RecoveryCodeGenerationSession = {
     id: recoveryCodeGenerationSessionId,
-    authSessionId: record.sessionId!,
+    sessionId: record.sessionId!,
     secretHash: record.secretHash!,
     identityVerified: record.identityVerified,
     createdAt: fromUnixSeconds(record.createdAt)

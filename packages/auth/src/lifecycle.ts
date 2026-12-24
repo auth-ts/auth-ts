@@ -20,7 +20,7 @@ export interface SignupCompletedInfo {
 
 export interface SigninCompletedInfo {
   userId: string
-  authSessionId: string
+  sessionId: string
   /** Empty if it isn't known. */
   clientIPAddress: string
   /** The body has already been read. */
@@ -75,12 +75,12 @@ export async function callOnSignin(
   clientIPAddress: string,
   actionName: string,
   userId: string,
-  authSessionId: string
+  sessionId: string
 ): Promise<void> {
   const { onSignin, request } = server
 
   try {
-    await onSignin?.({ userId, authSessionId, clientIPAddress, request })
+    await onSignin?.({ userId, sessionId, clientIPAddress, request })
   } catch (error) {
     logActionInternalError(
       server,

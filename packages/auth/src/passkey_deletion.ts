@@ -11,7 +11,7 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -24,7 +24,7 @@ import {
 
 export interface PasskeyDeletionSession {
   id: string
-  authSessionId: string
+  sessionId: string
   secretHash: Uint8Array
   passkeyId: string
   identityVerified: boolean
@@ -40,7 +40,7 @@ function compareSecretAgainstHash(
 
 export async function createPasskeyDeletionSession(
   server: Server,
-  authSessionId: string,
+  sessionId: string,
   passkeyId: string
 ): Promise<{
   passkeyDeletionSession: PasskeyDeletionSession
@@ -54,7 +54,7 @@ export async function createPasskeyDeletionSession(
 
   const passkeyDeletionSession: PasskeyDeletionSession = {
     id: generateItemId(),
-    authSessionId,
+    sessionId,
     secretHash: hashSessionSecret(passkeyDeletionSessionSecret),
     passkeyId,
     identityVerified: false,
@@ -64,17 +64,17 @@ export async function createPasskeyDeletionSession(
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
       server,
-      authSessionId,
+      sessionId,
       identityVerificationSessionVerifyingActionPasskeyDeletion,
       passkeyDeletionSession.id,
       now
     )
 
-  await insertUserVerification(server, authSessionId, [
+  await insertUserVerification(server, sessionId, [
     createUserVerificationInsertStep({
       id: passkeyDeletionSession.id,
       action: "passkey_deletion",
-      authSessionId,
+      sessionId,
       secretHash: passkeyDeletionSession.secretHash,
       target: { table: "passkey", id: passkeyId },
       createdAt: now
@@ -109,7 +109,7 @@ export async function getPasskeyDeletionSession(
 
   const passkeyDeletionSession: PasskeyDeletionSession = {
     id: passkeyDeletionSessionId,
-    authSessionId: record.sessionId!,
+    sessionId: record.sessionId!,
     secretHash: record.secretHash!,
     passkeyId: record.targetId!,
     identityVerified: record.identityVerified,

@@ -154,8 +154,8 @@ describe.each([
     expect(steps.length).toBeGreaterThan(0)
     expect(steps.filter((step) => /SCAN|Seq Scan/.test(step))).toEqual([])
 
-    const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-    expect(authSession.userId).toBe(userId)
+    const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+    expect(session.userId).toBe(userId)
     await app.database.close()
   })
 

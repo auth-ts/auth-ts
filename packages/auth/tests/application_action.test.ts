@@ -5,7 +5,7 @@ import {
   type AuthDatabase,
   IdentityNotVerifiedError,
   InvalidApplicationActionSessionTokenError,
-  InvalidAuthSessionTokenError
+  InvalidSessionTokenError
 } from "../src/index"
 import {
   advanceTime,
@@ -15,7 +15,7 @@ import {
   day,
   expectOk,
   generateRecoveryCodes,
-  getAuthSessionDeletionValues,
+  getSessionDeletionValues,
   hour,
   minute,
   openCallback,
@@ -99,10 +99,10 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
   test("starts, verifies and completes an operation", async () => {
     const { app, browser } = await setup({ createDatabase })
     await startApplicationAction(app, browser, "a")
-    const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
+    const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
 
     expect(await getSession(app, browser)).toMatchObject({
-      authSessionId: authSession.id,
+      sessionId: session.id,
       action: "export_data",
       operationId: "a",
       identityVerified: false,
@@ -119,7 +119,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     expect(result).toMatchObject({ ok: true, values: { verifiedAction: "application_action" } })
     expect(await getSession(app, browser)).toMatchObject({ identityVerified: true })
     await complete(app, browser, "a")
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
     expect(await app.database.countOperations("application_action")).toBe(0)
     expect(await app.database.countOperations("identity_verification")).toBe(0)
     await app.database.close()
@@ -249,12 +249,10 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     const signOutFromPhone = async () => {
       const phone = app.openBrowser()
       await expectOk(phone.run("sign_in", { emailAddress, password }))
-      await expectOk(phone.run("start_auth_session_deletion", { allOtherDevices: true }))
-      await expectOk(phone.run("verify_auth_session_deletion_user_password", { password }))
+      await expectOk(phone.run("start_session_deletion", { allOtherDevices: true }))
+      await expectOk(phone.run("verify_session_deletion_user_password", { password }))
 
-      await expectOk(
-        phone.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(phone))
-      )
+      await expectOk(phone.run("confirm_session_deletion", getSessionDeletionValues(phone)))
     }
 
     for (const end of [
@@ -275,7 +273,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       await end()
       expect(await app.database.countOperations("application_action")).toBeLessThanOrEqual(1)
       cookies.forEach((value, name) => browser.cookies.set(name, value))
-      await expect(complete(app, browser, "a")).rejects.toThrow(InvalidAuthSessionTokenError)
+      await expect(complete(app, browser, "a")).rejects.toThrow(InvalidSessionTokenError)
       await expect(getSession(app, browser)).rejects.toThrow(invalid)
     }
 
@@ -317,7 +315,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     expect(await app.database.countOperations("application_action")).toBe(0)
     expect(await app.database.countOperations("identity_verification")).toBe(0)
     await expect(complete(app, browser, "a")).rejects.toThrow(invalid)
-    await expect(complete(app, other, "a")).rejects.toThrow(InvalidAuthSessionTokenError)
+    await expect(complete(app, other, "a")).rejects.toThrow(InvalidSessionTokenError)
     await app.database.close()
   })
 })
@@ -426,7 +424,7 @@ describe("confirming it's you", () => {
     expect(await app.database.countOperations("identity_verification")).toBe(0)
     expect(browser.cookies.has(identityCookie)).toBe(false)
     await expectOk(browser.run("cancel_application_action", { operationId: "a" }))
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
     await startApplicationAction(app, browser, "b")
 
     await expectOk(
@@ -774,7 +772,7 @@ describe("the request", () => {
       }
 
       const request = app.openBrowser().submitPage()
-      await expect(app.auth[name](request, operation)).rejects.toThrow(InvalidAuthSessionTokenError)
+      await expect(app.auth[name](request, operation)).rejects.toThrow(InvalidSessionTokenError)
     }
 
     await expect(complete(app, browser, "a")).rejects.toThrow(invalid)
@@ -820,14 +818,12 @@ describe("cookies", () => {
     ])
   })
 
-  test("include the auth session when it was extended", async () => {
+  test("include the session when it was extended", async () => {
     const { app, browser } = await setup()
     advanceTime(day)
     await startApplicationAction(app, browser, "a")
 
-    expect(browser.setCookies.some((value) => value.startsWith("__Host-auth_session_token="))).toBe(
-      true
-    )
+    expect(browser.setCookies.some((value) => value.startsWith("__Host-session_token="))).toBe(true)
   })
 
   test("are set with setCookie, and then not returned", async () => {
@@ -838,7 +834,7 @@ describe("cookies", () => {
     expect([...headers]).toEqual([])
 
     expect(setCookie.mock.calls.map(([name]) => name)).toEqual([
-      "__Host-auth_session_token",
+      "__Host-session_token",
       cookie,
       identityCookie
     ])
@@ -900,7 +896,7 @@ test("logs what happened, without the operation", async () => {
 
   app.logs.length = 0
   await startApplicationAction(app, browser, "secret-operation")
-  const { id: applicationActionSessionId, authSessionId } = await getSession(app, browser)
+  const { id: applicationActionSessionId, sessionId } = await getSession(app, browser)
   const values = { operationId: "secret-operation" }
   await browser.run("verify_application_action_user_password", { ...values, password: "wrong" })
   await browser.run("verify_application_action_user_password", { ...values, password })
@@ -915,7 +911,7 @@ test("logs what happened, without the operation", async () => {
   ])
 
   expect(events.at(-1)!.tags).toEqual({
-    authSessionId,
+    sessionId,
     userId,
     applicationActionSessionId,
     applicationAction: "export_data"
@@ -934,9 +930,7 @@ test("nothing starts for a session that has just been deleted", async () => {
     return await transaction(statements)
   })
 
-  await expect(startApplicationAction(app, browser, "a")).rejects.toThrow(
-    InvalidAuthSessionTokenError
-  )
+  await expect(startApplicationAction(app, browser, "a")).rejects.toThrow(InvalidSessionTokenError)
 
   expect(await app.database.countOperations("application_action")).toBe(0)
   expect(await app.database.countOperations("identity_verification")).toBe(0)

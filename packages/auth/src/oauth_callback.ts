@@ -1,13 +1,13 @@
 import type { OAuthCallbackErrorCode, SessionTokenKey } from "./action_definitions"
 import {
-  type AuthSession,
-  getRequestAuthSessionToken,
-  InvalidAuthSessionTokenError,
-  validateAuthSessionToken
-} from "./auth_session"
+  type Session,
+  getRequestSessionToken,
+  InvalidSessionTokenError,
+  validateSessionToken
+} from "./session"
 import { setSessionTokenCookies } from "./cookies"
 import { constantTimeCompareStrings } from "./crypto"
-import { isAccountLimitReached } from "./device_auth_session"
+import { isAccountLimitReached } from "./device_session"
 import { verifyAccountIdentifierEmailAddressPattern } from "./email_address"
 import { notifySignedIn, sendOAuthAccountConnectedNotificationEmail } from "./emails"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
@@ -79,7 +79,7 @@ import {
 } from "./request_events"
 import { checkRemovedConfiguration } from "./removed_configuration"
 import type { Server } from "./server"
-import { createSessionToken, isTemporarySessionToken } from "./session"
+import { createSessionToken, isTemporarySessionToken } from "./session_token"
 import { isSignupAllowed } from "./signup"
 import { getUser, getUserByEmailAddress, type User } from "./user"
 
@@ -334,7 +334,7 @@ async function signIn(
       tokens
     )
 
-    const { authSession, authSessionSecret } = await completeOAuthSignin(
+    const { session, sessionSecret } = await completeOAuthSignin(
       server,
       oauthSigninSession.id,
       oauthAccount.id,
@@ -351,21 +351,14 @@ async function signIn(
       oauthSigninSession.id,
       oauthAccount.id,
       oauthAccount.userId,
-      authSession.id
+      session.id
     )
 
     await notifySignedIn(server, requestId, clientIPAddress, routeOAuthCallback, user)
 
-    await callOnSignin(
-      server,
-      requestId,
-      clientIPAddress,
-      routeOAuthCallback,
-      user.id,
-      authSession.id
-    )
+    await callOnSignin(server, requestId, clientIPAddress, routeOAuthCallback, user.id, session.id)
 
-    return signedIn(authSession, authSessionSecret)
+    return signedIn(session, sessionSecret)
   }
 
   const usableEmailAddress =
@@ -391,7 +384,7 @@ async function signIn(
   await checkAccountLimit(server, user === null ? null : user.id)
 
   if (user !== null) {
-    const { oauthAccountId, authSession, authSessionSecret } =
+    const { oauthAccountId, session, sessionSecret } =
       await completeOAuthSigninWithAccountConnection(
         server,
         oauthSigninSession,
@@ -407,22 +400,15 @@ async function signIn(
       oauthSigninSession.id,
       oauthAccountId,
       user.id,
-      authSession.id
+      session.id
     )
 
     await notifyOAuthAccountConnected(context, user, oauthSigninSession.provider, label)
     await notifySignedIn(server, requestId, clientIPAddress, routeOAuthCallback, user)
 
-    await callOnSignin(
-      server,
-      requestId,
-      clientIPAddress,
-      routeOAuthCallback,
-      user.id,
-      authSession.id
-    )
+    await callOnSignin(server, requestId, clientIPAddress, routeOAuthCallback, user.id, session.id)
 
-    return signedIn(authSession, authSessionSecret)
+    return signedIn(session, sessionSecret)
   }
 
   const verifiedEmailAddress = emailAddressVerified ? usableEmailAddress : null
@@ -443,7 +429,7 @@ async function signIn(
     throw new OAuthCallbackError("signup_not_allowed")
   }
 
-  const { oauthAccountId, authSession, authSessionSecret } = await completeOAuthSigninWithSignup(
+  const { oauthAccountId, session, sessionSecret } = await completeOAuthSigninWithSignup(
     server,
     oauthSigninSession,
     verifiedEmailAddress,
@@ -457,17 +443,17 @@ async function signIn(
     clientIPAddress,
     oauthSigninSession.id,
     oauthAccountId,
-    authSession.userId,
-    authSession.id
+    session.userId,
+    session.id
   )
 
   await callOnSignup(server, requestId, clientIPAddress, routeOAuthCallback, {
-    id: authSession.userId,
+    id: session.userId,
     emailAddress: verifiedEmailAddress,
     phoneNumber: null
   })
 
-  return signedIn(authSession, authSessionSecret)
+  return signedIn(session, sessionSecret)
 }
 
 async function checkAccountLimit(server: Server, userId: string | null): Promise<void> {
@@ -511,12 +497,9 @@ async function completeAccountConnection(
   }
 
   try {
-    const authSession = await validateAuthSessionToken(
-      server,
-      getRequestAuthSessionToken(server) ?? ""
-    )
+    const session = await validateSessionToken(server, getRequestSessionToken(server) ?? "")
 
-    if (oauthAccountConnectionSession.authSessionId !== authSession.id) {
+    if (oauthAccountConnectionSession.sessionId !== session.id) {
       throw new OAuthCallbackError("session_mismatch")
     }
 
@@ -535,7 +518,7 @@ async function completeAccountConnection(
     )
 
     if (existingOAuthAccount !== null) {
-      if (existingOAuthAccount.userId !== authSession.userId) {
+      if (existingOAuthAccount.userId !== session.userId) {
         throw new OAuthCallbackError("oauth_account_already_used")
       }
 
@@ -552,12 +535,12 @@ async function completeAccountConnection(
       return { sessionTokens }
     }
 
-    const user = await getUser(server, authSession.userId)
+    const user = await getUser(server, session.userId)
 
     const oauthAccount = await completeOAuthAccountConnection(
       server,
       oauthAccountConnectionSession,
-      authSession.userId,
+      session.userId,
       oauthUser,
       tokens
     )
@@ -566,8 +549,8 @@ async function completeAccountConnection(
       server,
       requestId,
       clientIPAddress,
-      authSession.id,
-      authSession.userId,
+      session.id,
+      session.userId,
       oauthAccountConnectionSession.id,
       oauthAccount.id
     )
@@ -613,17 +596,14 @@ async function completeOAuthIdentityVerification(
       throw new OAuthCallbackError("invalid_state")
     }
 
-    const authSession = await validateAuthSessionToken(
-      server,
-      getRequestAuthSessionToken(server) ?? ""
-    )
+    const session = await validateSessionToken(server, getRequestSessionToken(server) ?? "")
 
-    if (identityVerificationSession.authSessionId !== authSession.id) {
+    if (identityVerificationSession.sessionId !== session.id) {
       throw new OAuthCallbackError("session_mismatch")
     }
 
     const methodErrorCode = getIdentityVerificationMethodErrorCode(
-      await getUser(server, authSession.userId),
+      await getUser(server, session.userId),
       identityVerificationSession.verifyingAction,
       "oauth"
     )
@@ -642,13 +622,13 @@ async function completeOAuthIdentityVerification(
 
     const oauthAccount = await findOAuthAccount(server, attempt.provider, oauthUser.id)
 
-    if (oauthAccount === null || oauthAccount.userId !== authSession.userId) {
+    if (oauthAccount === null || oauthAccount.userId !== session.userId) {
       logIdentityVerificationOAuthVerificationFailedRequestEvent(
         server,
         requestId,
         clientIPAddress,
-        authSession.id,
-        authSession.userId,
+        session.id,
+        session.userId,
         identityVerificationSession.id,
         identityVerificationSession.verifyingAction,
         identityVerificationSession.verifyingActionId
@@ -680,8 +660,8 @@ async function completeOAuthIdentityVerification(
       server,
       requestId,
       clientIPAddress,
-      authSession.id,
-      authSession.userId,
+      session.id,
+      session.userId,
       identityVerificationSession.id,
       identityVerificationSession.verifyingAction,
       identityVerificationSession.verifyingActionId,
@@ -830,11 +810,11 @@ async function notifyOAuthAccountConnected(
   }
 }
 
-function signedIn(authSession: AuthSession, authSessionSecret: Uint8Array): CallbackResult {
+function signedIn(session: Session, sessionSecret: Uint8Array): CallbackResult {
   return {
     sessionTokens: {
       oauthSigninSessionToken: "",
-      authSessionToken: createSessionToken(authSession.id, authSessionSecret)
+      sessionToken: createSessionToken(session.id, sessionSecret)
     }
   }
 }
@@ -848,8 +828,8 @@ function getErrorCode(context: CallbackContext, error: unknown): OAuthCallbackEr
     return "conflict"
   }
 
-  if (error instanceof InvalidAuthSessionTokenError) {
-    return "invalid_auth_session_token"
+  if (error instanceof InvalidSessionTokenError) {
+    return "invalid_session_token"
   }
 
   logCallbackError(context, String(error))

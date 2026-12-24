@@ -5,12 +5,12 @@ import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/update_password_set_new_password.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSession } = await requireAuthSession()
+  const { session } = await requireSession()
 
   const { passwordUpdateSession } = await redirectOnError(
     auth.validateRequestPasswordUpdateSessionToken(getRequest()),
@@ -19,11 +19,11 @@ const loadPage = createServerFn().handler(async () => {
     "password_update_session_token"
   )
 
-  if (passwordUpdateSession.authSessionId !== authSession.id) {
+  if (passwordUpdateSession.sessionId !== session.id) {
     redirectTo("/account", "password_update_session_token")
   }
 
-  const user = await auth.getUser(authSession.userId)
+  const user = await auth.getUser(session.userId)
 
   if (!passwordUpdateSession.identityVerified) {
     redirectTo(
@@ -54,7 +54,7 @@ function UpdatePasswordSetNewPasswordPage() {
   const { pending, run } = useAction()
 
   async function handleErrorCode(errorCode: string): Promise<string | void> {
-    if (errorCode === "invalid_auth_session_token") {
+    if (errorCode === "invalid_session_token") {
       alert("Your session has expired.")
       await navigate({ to: "/sign-in" })
       return

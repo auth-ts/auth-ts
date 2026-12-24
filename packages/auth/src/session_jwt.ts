@@ -1,0 +1,551 @@
+import {
+  decodeBase64,
+  decodeBase64urlIgnorePadding,
+  encodeBase64urlNoPadding
+} from "@oslojs/encoding"
+import { type Session, getRequestSessionToken, validateRequestSessionToken } from "./session"
+import {
+  sessionJWTCookieName,
+  createCookieOptions,
+  getCookieName,
+  getServerCookie
+} from "./cookies"
+import { constantTimeCompareStrings, sha256 } from "./crypto"
+import type { Server, SharedServer } from "./server"
+import { hashSessionSecret, parseSessionToken } from "./session_token"
+import { toUnixSeconds } from "./time"
+
+export type SessionJWTAlgorithm = "HS256" | "ES256" | "EdDSA" | "RS256"
+
+export interface SessionJWTOptions {
+  /**
+   * Set to `false` to turn JWTs off for a while. `validateRequestSessionJWT` then reads the
+   * database every time.
+   */
+  enabled?: boolean
+  /**
+   * How JWTs are signed. `HS256` by default, with a secret that only your own apps have. With `ES256`,
+   * `EdDSA` or `RS256`, any service can check them with the public key in `/api/auth/jwks.json`.
+   */
+  algorithm?: SessionJWTAlgorithm
+  /**
+   * For `HS256`, at least 32 characters from `openssl rand -base64 32`. Otherwise a private key in
+   * PKCS #8 format. To change it, pass a list. The first one signs, and all of them are accepted.
+   */
+  key: string | string[]
+}
+
+export interface ResolvedSessionJWTOptions {
+  enabled: boolean
+  algorithm: SessionJWTAlgorithm
+  keys: string[]
+}
+
+export interface SessionJWTInput {
+  /** Who the JWT is for, such as the URL of the service. It should refuse any other. */
+  audience: string
+  /** Anything else the service needs, such as `{ role: "authenticated" }`. The user can read them. */
+  claims?: Record<string, unknown>
+  /** The address of your auth route. By default, `origin` and `basePath` from your options. */
+  issuer?: string
+}
+
+export interface SessionJWT {
+  jwt: string
+  expiresAt: Date
+}
+
+export interface VerifiedSession {
+  userId: string
+  sessionId: string
+}
+
+export interface SessionJWTValidation {
+  /** The same as when the JWT was created. */
+  audience: string
+  /**
+   * The auth route of the app that created it, such as `https://example.com/api/auth`. Your own by
+   * default, if you set `origin`.
+   */
+  issuer?: string
+}
+
+export interface VerifiedSessionJWT extends VerifiedSession {
+  /** Everything in the JWT, including your own claims. */
+  claims: Record<string, unknown>
+}
+
+export class InvalidSessionJWTError extends Error {
+  constructor() {
+    super("invalid session JWT")
+  }
+}
+
+export type PublicJWK = Record<string, string>
+
+interface JWTKey {
+  // Null for a secret, which has nothing public to derive it from.
+  id: string | null
+  signingKey: CryptoKey
+  verificationKey: CryptoKey
+  publicJWK: PublicJWK | null
+}
+
+// Ended sessions keep working for this long wherever only the JWT is checked. Pilcrow's maximum.
+const jwtDurationSeconds = 60 * 5
+const clockToleranceSeconds = 60
+const minSecretLength = 32
+
+// Neither can be mistaken for the other, even though the same key signs both.
+const cookieJWTType = "session+jwt"
+const serviceJWTType = "JWT"
+
+const reservedClaims = ["iss", "sub", "aud", "exp", "nbf", "iat", "jti", "sid"]
+
+const importAlgorithms = {
+  HS256: { name: "HMAC", hash: "SHA-256" },
+  ES256: { name: "ECDSA", namedCurve: "P-256" },
+  EdDSA: { name: "Ed25519" },
+  RS256: { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }
+}
+
+const signatureAlgorithms = {
+  HS256: { name: "HMAC" },
+  ES256: { name: "ECDSA", hash: "SHA-256" },
+  EdDSA: { name: "Ed25519" },
+  RS256: { name: "RSASSA-PKCS1-v1_5" }
+}
+
+// The members that define the key, in the order that RFC 7638 needs for its ID.
+const publicJWKMembers = {
+  ES256: ["crv", "kty", "x", "y"],
+  EdDSA: ["crv", "kty", "x"],
+  RS256: ["e", "kty", "n"]
+} as const
+
+function decodePrivateKey(key: string): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(decodeBase64(key.replace(/-----[A-Z ]+-----|\s/g, "")))
+}
+
+// A key that isn't there yet, such as during a build, fails when it is first used instead.
+export function resolveSessionJWTOptions(
+  options: SessionJWTOptions | undefined
+): ResolvedSessionJWTOptions | null {
+  if (options === undefined) {
+    return null
+  }
+
+  const { enabled = true, algorithm = "HS256", key } = options
+
+  if (!Object.hasOwn(importAlgorithms, algorithm)) {
+    throw new Error("session.jwt.algorithm must be HS256, ES256, EdDSA or RS256")
+  }
+
+  // The key isn't used while it's off, so it can be missing.
+  if (!enabled || key === undefined) {
+    return { enabled, algorithm, keys: [] }
+  }
+
+  const keys = Array.from([key].flat())
+
+  if (keys.length < 1) {
+    throw new Error("session.jwt.key must not be empty")
+  }
+
+  for (const value of keys) {
+    if (algorithm === "HS256") {
+      if (typeof value !== "string" || value.length < minSecretLength) {
+        throw new Error(`session.jwt.key must have at least ${minSecretLength} characters`)
+      }
+
+      // A private key here would mean that the algorithm was forgotten.
+      if (value.includes("PRIVATE KEY")) {
+        throw new Error("session.jwt.algorithm must be set to use a private key")
+      }
+
+      continue
+    }
+
+    try {
+      if (decodePrivateKey(value).length < 1) {
+        throw new Error("empty key")
+      }
+    } catch {
+      throw new Error(`session.jwt.key must be a private key for ${algorithm} in PKCS #8 format`)
+    }
+  }
+
+  return { enabled, algorithm, keys }
+}
+
+async function importSecret(secret: string): Promise<JWTKey> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    importAlgorithms.HS256,
+    false,
+    ["sign", "verify"]
+  )
+
+  return { id: null, signingKey: key, verificationKey: key, publicJWK: null }
+}
+
+async function importPrivateKey(
+  algorithm: keyof typeof publicJWKMembers,
+  privateKey: string
+): Promise<JWTKey> {
+  const importAlgorithm = importAlgorithms[algorithm]
+
+  try {
+    const encoded = decodePrivateKey(privateKey)
+
+    const exportableKey = await crypto.subtle.importKey("pkcs8", encoded, importAlgorithm, true, [
+      "sign"
+    ])
+
+    const jwk = (await crypto.subtle.exportKey("jwk", exportableKey)) as Record<string, unknown>
+
+    const publicJWK = Object.fromEntries(
+      publicJWKMembers[algorithm].map((member) => [member, String(jwk[member])])
+    )
+
+    if (algorithm === "RS256" && decodeBase64urlIgnorePadding(publicJWK.n!).length < 256) {
+      throw new Error("an RSA key needs at least 2048 bits")
+    }
+
+    return {
+      id: encodeBase64urlNoPadding(sha256(new TextEncoder().encode(JSON.stringify(publicJWK)))),
+      signingKey: await crypto.subtle.importKey("pkcs8", encoded, importAlgorithm, false, ["sign"]),
+      verificationKey: await crypto.subtle.importKey("jwk", publicJWK, importAlgorithm, false, [
+        "verify"
+      ]),
+      publicJWK
+    }
+  } catch (error) {
+    throw new Error(
+      `session.jwt.key isn't a private key for ${algorithm} in PKCS #8 format: ${String(error)}`
+    )
+  }
+}
+
+const importedKeys = new WeakMap<ResolvedSessionJWTOptions, JWTKey[]>()
+
+async function getKeys(options: ResolvedSessionJWTOptions): Promise<[JWTKey, ...JWTKey[]]> {
+  const { algorithm } = options
+
+  // Only finished keys are shared, because Workers can't wait for another request's promise.
+  const keys =
+    importedKeys.get(options) ??
+    (await Promise.all(
+      options.keys.map((key) =>
+        algorithm === "HS256" ? importSecret(key) : importPrivateKey(algorithm, key)
+      )
+    ))
+
+  const [signingKey, ...otherKeys] = keys
+
+  if (signingKey === undefined) {
+    throw new Error("session.jwt.key is not set")
+  }
+
+  importedKeys.set(options, keys)
+  return [signingKey, ...otherKeys]
+}
+
+function encodeJSON(value: object): string {
+  return encodeBase64urlNoPadding(new TextEncoder().encode(JSON.stringify(value)))
+}
+
+function decodeJSON(encoded: string): Record<string, unknown> {
+  const value: unknown = JSON.parse(
+    new TextDecoder("utf-8", { fatal: true }).decode(decodeBase64urlIgnorePadding(encoded))
+  )
+
+  if (typeof value !== "object" || value === null) {
+    throw new Error("not an object")
+  }
+
+  return value as Record<string, unknown>
+}
+
+async function signJWT(
+  algorithm: SessionJWTAlgorithm,
+  { id, signingKey }: JWTKey,
+  type: string,
+  claims: Record<string, unknown>
+): Promise<string> {
+  const header = { alg: algorithm, typ: type, ...(id !== null && { kid: id }) }
+  const content = `${encodeJSON(header)}.${encodeJSON(claims)}`
+
+  const signature = await crypto.subtle.sign(
+    signatureAlgorithms[algorithm],
+    signingKey,
+    new TextEncoder().encode(content)
+  )
+
+  return `${content}.${encodeBase64urlNoPadding(new Uint8Array(signature))}`
+}
+
+// Returns the claims of a JWT with a valid signature. Only the configured algorithm is accepted.
+async function verifyJWT(
+  options: ResolvedSessionJWTOptions,
+  type: string,
+  jwt: string
+): Promise<Record<string, unknown> | null> {
+  const keys = await getKeys(options)
+  const [encodedHeader, encodedClaims, encodedSignature, ...rest] = jwt.split(".")
+
+  if (encodedClaims === undefined || encodedSignature === undefined || rest.length > 0) {
+    return null
+  }
+
+  try {
+    const header = decodeJSON(encodedHeader!)
+    const signature = Uint8Array.from(decodeBase64urlIgnorePadding(encodedSignature))
+    const content = new TextEncoder().encode(`${encodedHeader}.${encodedClaims}`)
+
+    if (header.alg !== options.algorithm || header.typ !== type) {
+      return null
+    }
+
+    for (const { id, verificationKey } of keys) {
+      if (
+        (header.kid ?? null) === id &&
+        (await crypto.subtle.verify(
+          signatureAlgorithms[options.algorithm],
+          verificationKey,
+          signature,
+          content
+        ))
+      ) {
+        return decodeJSON(encodedClaims)
+      }
+    }
+  } catch {
+    // It's not a JWT.
+  }
+
+  return null
+}
+
+function hashSessionTokenSecret(sessionToken: string): string {
+  return encodeBase64urlNoPadding(hashSessionSecret(parseSessionToken(sessionToken).sessionSecret))
+}
+
+// A session can always be extended before the JWT expires, even if it's shorter than usual.
+function getCookieJWTDuration({ session }: SharedServer): number {
+  return Math.min(jwtDurationSeconds, session.expiresIn - session.updateAge)
+}
+
+function createExpiration(session: Session, now: number, duration: number): number {
+  return Math.min(now + duration, toUnixSeconds(session.expiresAt))
+}
+
+function isCurrent(expiresAt: unknown, duration: number): boolean {
+  const now = Date.now() / 1000
+
+  return (
+    typeof expiresAt === "number" &&
+    now < expiresAt &&
+    expiresAt <= now + duration + clockToleranceSeconds
+  )
+}
+
+// The JWT is only valid next to the session token it was created for. After signing out or switching
+// accounts, one that is still in the browser is useless, and so is one that arrives late.
+async function verifySessionJWT(
+  server: Server,
+  options: ResolvedSessionJWTOptions,
+  sessionToken: string,
+  jwt: string
+): Promise<VerifiedSession | null> {
+  const claims = await verifyJWT(options, cookieJWTType, jwt)
+
+  if (claims === null) {
+    return null
+  }
+
+  const { sub: userId, sid: sessionId, secretHash, exp: expiresAt } = claims
+
+  if (
+    typeof userId !== "string" ||
+    typeof sessionId !== "string" ||
+    typeof secretHash !== "string" ||
+    !isCurrent(expiresAt, getCookieJWTDuration(server))
+  ) {
+    return null
+  }
+
+  try {
+    return parseSessionToken(sessionToken).sessionId === sessionId &&
+      constantTimeCompareStrings(hashSessionTokenSecret(sessionToken), secretHash)
+      ? { userId, sessionId }
+      : null
+  } catch {
+    return null
+  }
+}
+
+export function checkSessionJWTOptions({ session, setCookie }: SharedServer): void {
+  if (session.jwt === null) {
+    throw new Error("validateRequestSessionJWT needs the session.jwt option")
+  }
+
+  if (session.jwt.enabled && setCookie === null) {
+    throw new Error("validateRequestSessionJWT needs the setCookie option")
+  }
+}
+
+/** Reads the database only when the browser has no valid JWT, and then sends a new one. */
+export async function validateRequestSessionJWT(server: Server): Promise<VerifiedSession> {
+  const options = server.session.jwt!
+
+  if (!options.enabled) {
+    const { session } = await validateRequestSessionToken(server)
+    return { userId: session.userId, sessionId: session.id }
+  }
+
+  const requestSessionToken = getRequestSessionToken(server)
+  const requestJWT = getServerCookie(server, sessionJWTCookieName)
+
+  if (requestSessionToken !== null && requestJWT !== null) {
+    const verified = await verifySessionJWT(server, options, requestSessionToken, requestJWT)
+
+    if (verified !== null) {
+      return verified
+    }
+  }
+
+  const { session, sessionToken } = await validateRequestSessionToken(server)
+  const now = toUnixSeconds(new Date())
+  const expiresAt = createExpiration(session, now, getCookieJWTDuration(server))
+  const [key] = await getKeys(options)
+
+  const jwt = await signJWT(options.algorithm, key, cookieJWTType, {
+    sub: session.userId,
+    sid: session.id,
+    secretHash: hashSessionTokenSecret(sessionToken),
+    iat: now,
+    exp: expiresAt
+  })
+
+  try {
+    await server.setCookie?.(getCookieName(server, sessionJWTCookieName), jwt, {
+      ...createCookieOptions(server, sessionJWTCookieName, jwt),
+      maxAge: expiresAt - now
+    })
+  } catch {
+    // Some frameworks can't set cookies while rendering. A later request sets it.
+  }
+
+  return { userId: session.userId, sessionId: session.id }
+}
+
+export function checkSessionJWTInput(
+  name: string,
+  shared: SharedServer,
+  { audience, claims = {}, issuer }: SessionJWTInput
+): void {
+  if (!shared.session.jwt?.enabled) {
+    throw new Error(`${name} needs the session.jwt option, turned on`)
+  }
+
+  if (typeof audience !== "string" || audience === "") {
+    throw new Error("audience must be a string that isn't empty")
+  }
+
+  // There's no request here to get it from.
+  if (getIssuer(shared, issuer) === null) {
+    throw new Error(`${name} needs the origin option or an issuer`)
+  }
+
+  const reservedClaim = reservedClaims.find((claim) => Object.hasOwn(claims, claim))
+
+  if (reservedClaim !== undefined) {
+    throw new Error(`claims can't include '${reservedClaim}'`)
+  }
+}
+
+/** For a session that was just checked in the database. */
+export async function createSessionJWT(
+  shared: SharedServer,
+  session: Session,
+  { audience, claims, issuer }: SessionJWTInput
+): Promise<SessionJWT> {
+  const options = shared.session.jwt!
+  const now = toUnixSeconds(new Date())
+  const expiresAt = createExpiration(session, now, jwtDurationSeconds)
+  const [key] = await getKeys(options)
+
+  const jwt = await signJWT(options.algorithm, key, serviceJWTType, {
+    ...claims,
+    iss: getIssuer(shared, issuer),
+    sub: session.userId,
+    aud: audience,
+    sid: session.id,
+    iat: now,
+    exp: expiresAt
+  })
+
+  return { jwt, expiresAt: new Date(expiresAt * 1000) }
+}
+
+function getIssuer(
+  { basePath, configuredOrigin }: SharedServer,
+  issuer: string | undefined
+): string | null {
+  return issuer ?? (configuredOrigin === null ? null : configuredOrigin + basePath)
+}
+
+/** For JWTs from `createSessionJWT`. Never reads the database. */
+export async function validateSessionJWT(
+  shared: SharedServer,
+  jwt: string,
+  { audience, issuer }: SessionJWTValidation
+): Promise<VerifiedSessionJWT> {
+  const claims =
+    typeof jwt === "string" ? await verifyJWT(shared.session.jwt!, serviceJWTType, jwt) : null
+
+  if (claims === null) {
+    throw new InvalidSessionJWTError()
+  }
+
+  const { iss, aud, sub: userId, sid: sessionId, exp: expiresAt } = claims
+
+  if (
+    iss !== getIssuer(shared, issuer) ||
+    aud !== audience ||
+    typeof userId !== "string" ||
+    typeof sessionId !== "string" ||
+    !isCurrent(expiresAt, jwtDurationSeconds)
+  ) {
+    throw new InvalidSessionJWTError()
+  }
+
+  return { userId, sessionId, claims }
+}
+
+export function hasPublicJWKs({ session }: SharedServer): boolean {
+  return session.jwt !== null && session.jwt.enabled && session.jwt.algorithm !== "HS256"
+}
+
+export async function getPublicJWKs({ session }: SharedServer): Promise<PublicJWK[]> {
+  const { algorithm } = session.jwt!
+  const keys = await getKeys(session.jwt!)
+
+  return keys.flatMap(({ id, publicJWK }) =>
+    id === null || publicJWK === null ? [] : [{ ...publicJWK, kid: id, alg: algorithm, use: "sig" }]
+  )
+}
+
+// Supabase finds the keys through this. It isn't an OpenID provider that people can sign in with.
+export function createOpenIDConfiguration(server: Server): Record<string, unknown> {
+  const issuer = server.requestOrigin + server.basePath
+
+  return {
+    issuer,
+    jwks_uri: `${issuer}/jwks.json`,
+    subject_types_supported: ["public"],
+    id_token_signing_alg_values_supported: [server.session.jwt!.algorithm]
+  }
+}
