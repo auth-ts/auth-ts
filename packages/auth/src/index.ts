@@ -492,14 +492,20 @@ const expectedErrors = [
   InvalidSignupSessionTokenError
 ]
 
-type ProviderUser<Providers extends Record<string, OAuthProvider>> = Providers extends unknown
-  ? Awaited<ReturnType<Providers[keyof Providers]["getUser"]>>
+// TypeScript adds the keys of the other side to flag ? { google } : { github }, as undefined.
+type InferredProviders = Record<string, OAuthProvider | undefined>
+type InferredOptions<Options = AuthOptions> = Options extends unknown
+  ? { [K in keyof Options]: K extends "oauth" ? InferredProviders | undefined : Options[K] }
+  : never
+
+type ProviderUser<Providers extends InferredProviders> = Providers extends unknown
+  ? Awaited<ReturnType<NonNullable<Providers[keyof Providers]>["getUser"]>>
   : never
 
 /** Configure authentication. Pass `typeof auth` to createAuthClient to narrow action suggestions. */
 export function createAuth<
-  TOAuthProviders extends Record<string, OAuthProvider> = Record<string, OAuthProvider>,
-  const Config extends AuthOptions = AuthOptions
+  TOAuthProviders extends InferredProviders = Record<string, OAuthProvider>,
+  const Config extends InferredOptions = AuthOptions
 >(
   options: AuthOptions &
     Config &
@@ -510,8 +516,8 @@ export function createAuth<
 
 // Keep accepting widened options objects and callers that specify the providers explicitly.
 export function createAuth<
-  TOAuthProviders extends Record<string, OAuthProvider> = Record<string, OAuthProvider>,
-  Config extends AuthOptions = AuthOptions
+  TOAuthProviders extends InferredProviders = Record<string, OAuthProvider>,
+  Config extends InferredOptions = AuthOptions
 >(
   // Config is only in the branch for an error, so options it doesn't know are still refused.
   options: unknown extends CheckConfiguration<ConfigurationProblem<Config>>
