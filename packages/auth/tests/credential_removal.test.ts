@@ -137,7 +137,7 @@ describe.each([
     const { length: emailCount } = app.emails
     const { length: textCount } = app.texts
     await expectOk(remove(browser, name))
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
     expect(await app.database.countOperations(`${name}_update`)).toBe(0)
     expect(app.texts).toHaveLength(textCount)
 
@@ -181,7 +181,7 @@ describe.each([
         : verifyIdentityWithEmailCode(app, browser))
 
       expect(await remove(browser, name)).toBe(`${name}_not_set`)
-      expect(browser.cookies.has(`${name}_update_session_token`)).toBe(true)
+      expect(browser.cookies.has(`__Host-${name}_update_session_token`)).toBe(true)
     }
 
     await app.database.close()
@@ -200,7 +200,7 @@ describe.each([
       })
     )
 
-    expect(browser.cookies.has("email_address_update_session_token")).toBe(true)
+    expect(browser.cookies.has("__Host-email_address_update_session_token")).toBe(true)
     expect(await remove(browser, "email_address")).toBe("new_email_address_already_set")
 
     await expectOk(
@@ -209,7 +209,7 @@ describe.each([
       })
     )
 
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
 
     await startVerifiedUpdate(app, browser, "phone_number")
 
@@ -217,7 +217,7 @@ describe.each([
       browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber: "+14155550199" })
     )
 
-    expect(browser.cookies.has("phone_number_update_session_token")).toBe(true)
+    expect(browser.cookies.has("__Host-phone_number_update_session_token")).toBe(true)
     expect(await remove(browser, "phone_number")).toBe("new_phone_number_already_set")
 
     await expectOk(
@@ -226,7 +226,7 @@ describe.each([
       })
     )
 
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
 
     expect(await app.auth.getUser(userId)).toMatchObject({
       emailAddress: "new@example.com",
@@ -383,7 +383,7 @@ test("changing a password still needs the current one", async () => {
   const browser = app.openBrowser()
   await signUp(app, browser)
   await expectOk(browser.run("start_password_update"))
-  expect(browser.cookies.has("identity_verification_session_token")).toBe(false)
+  expect(browser.cookies.has("__Host-identity_verification_session_token")).toBe(false)
   expect(await app.database.countOperations("identity_verification")).toBe(0)
 
   expect(await browser.run("verify_password_update_user_password", { password: newPassword })).toBe(
@@ -399,7 +399,7 @@ test("removing a password needs the current one", async () => {
   const browser = app.openBrowser()
   await signUp(app, browser)
   await expectOk(startUpdate(browser, "password"))
-  expect(browser.cookies.has("identity_verification_session_token")).toBe(false)
+  expect(browser.cookies.has("__Host-identity_verification_session_token")).toBe(false)
   expect(await app.database.countOperations("identity_verification")).toBe(0)
 
   expect(await browser.run("verify_password_update_user_password", { password: newPassword })).toBe(
@@ -478,7 +478,7 @@ test.each(kinds)("a $name can only be removed by its own update", async ({ name,
   const app = await createTestApp(everything)
   const browser = app.openBrowser()
   const userId = await createFullAccount(app, browser)
-  const cookie = `${name}_update_session_token`
+  const cookie = `__Host-${name}_update_session_token`
   await startVerifiedUpdate(app, browser, name)
 
   // Signed in to the same account somewhere else.
@@ -514,12 +514,12 @@ test("refuses to remove the last way to sign in", async () => {
   await expectOk(startUpdate(browser, "email_address"))
   await expectOk(browser.run("verify_email_address_update_user_password", { password }))
   expect(await remove(browser, "email_address")).toBe("last_signin_method")
-  expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
 
   await expectOk(browser.run("set_username", { username }))
   await startVerifiedUpdate(app, browser, "password")
   expect(await remove(browser, "password")).toBe("last_signin_method")
-  expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
 
   // The username and password are still enough.
   await expectOk(startUpdate(browser, "email_address"))
@@ -529,7 +529,7 @@ test("refuses to remove the last way to sign in", async () => {
   await expectOk(startUpdate(browser, "username"))
   await expectOk(browser.run("verify_username_update_user_password", { password }))
   expect(await remove(browser, "username")).toBe("last_signin_method")
-  expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
 
   const user = await app.auth.getUser(userId)
   expect(user.username).not.toBeNull()
@@ -542,7 +542,7 @@ test("password-only apps confirm with the password", async () => {
   const userId = await signUp(app, browser)
   await expectOk(browser.run("set_username", { username }))
   await expectOk(startUpdate(browser, "username"))
-  expect(browser.cookies.has("identity_verification_session_token")).toBe(false)
+  expect(browser.cookies.has("__Host-identity_verification_session_token")).toBe(false)
 
   expect(await browser.run("verify_username_update_user_password", { password: newPassword })).toBe(
     "incorrect_password"
@@ -696,12 +696,12 @@ test.each(kinds)("a $name removal can be cancelled", async ({ name, key }) => {
     browser.run(name === "password" ? "cancel_password_update" : "cancel_identity_verification")
   )
 
-  expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
   expect(await app.database.countOperations(`${name}_update`)).toBe(0)
 
   await startVerifiedUpdate(app, browser, name)
   await expectOk(browser.run(`cancel_${name}_update`))
-  expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
   expect(await app.database.countOperations(`${name}_update`)).toBe(0)
   expect((await app.auth.getUser(userId))[key]).not.toBeNull()
 })

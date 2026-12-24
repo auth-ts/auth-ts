@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest"
 import { InvalidOAuthAccessTokenError, ItemNotFoundError } from "../src/index"
+import { decryptOAuthToken, encryptOAuthTokens } from "../src/oauth_token_encryption"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -57,7 +58,7 @@ describe("connecting", () => {
     )
 
     expect(response.headers.get("Location")).toBe(`${origin}/account`)
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
     expect((await app.auth.getUser(userId)).emailAddress).toBe(emailAddress)
     const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
     expect(oauthAccount).toMatchObject({ provider: "acme", label: "octocat" })
@@ -117,13 +118,13 @@ describe("connecting", () => {
     expect(await signInWithOAuth(app, app.openBrowser(), user)).toBe("ok")
     expect(await connectOAuthAccount(app, browser, user)).toBe("oauth_account_already_used")
     expect(await app.auth.getUserOAuthAccounts(userId)).toEqual([])
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
   })
 
   test("needs the same signed-in session", async () => {
     const { app, browser, userId } = await createSignedInApp()
     let authorizationURL = await startOAuthAccountConnection(app, browser)
-    browser.cookies.delete("auth_session_token")
+    browser.cookies.delete("__Host-auth_session_token")
 
     expect(await openCallback(browser, app.provider.authorize(authorizationURL))).toBe(
       "invalid_auth_session_token"
@@ -132,7 +133,7 @@ describe("connecting", () => {
     const otherBrowser = app.openBrowser()
     await signUp(app, otherBrowser, { emailAddress: "other@example.com" })
     authorizationURL = await startOAuthAccountConnection(app, otherBrowser)
-    const connectionCookie = "oauth_account_connection_session_token"
+    const connectionCookie = "__Host-oauth_account_connection_session_token"
     browser.cookies.set(connectionCookie, otherBrowser.cookies.get(connectionCookie)!)
     await expectOk(browser.run("start_signup", { emailAddress: "third@example.com" }))
     const laterBrowser = app.openBrowser()
@@ -170,11 +171,11 @@ describe("connecting", () => {
     await expectOk(browser.run("cancel_identity_verification"))
     expect(await app.database.countOperations("oauth_account_connection")).toBe(0)
     expect(await app.database.countOperations("identity_verification")).toBe(0)
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
 
     await startOAuthAccountConnection(app, browser)
     await expectOk(browser.run("cancel_oauth_account_connection"))
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
 
     authorizationURL = await startOAuthAccountConnection(app, browser)
     advanceTime(hour)
@@ -315,7 +316,7 @@ describe("disconnecting", () => {
     })
 
     await expectOk(browser.run("confirm_oauth_account_disconnection"))
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
     expect(await app.auth.getUserOAuthAccounts(userId)).toMatchObject([{ label: "second" }])
 
     expect(app.emails.at(-1)).toEqual({
@@ -690,6 +691,43 @@ describe("tokens", () => {
     expect(await signInWithOAuth(laterApp, laterApp.openBrowser())).toBe("ok")
     expect(await getAccessToken()).toMatch(/^access-token-/)
   })
+
+  test("a refresh token from before the client secret changed needs the old secret", async () => {
+    const { config } = createProviderServer()
+    const oldClientSecret = "old-client-secret".padEnd(32, "x")
+
+    const { app, browser, userId } = await createSignedInApp({
+      methods: allMethodsWithOAuth,
+      oauth: { acme: { ...config, clientSecret: oldClientSecret } }
+    })
+
+    app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+
+    const redeploy = async (tokenEncryptionKey?: string[]) => {
+      const laterApp = await createTestApp({
+        methods: allMethodsWithOAuth,
+        oauth: { acme: { ...config, clientSecret: "new-client-secret", tokenEncryptionKey } },
+        createDatabase: async () => app.database
+      })
+
+      laterApp.provider.tokenResponse = { expires_in: 3600 }
+      return laterApp
+    }
+
+    // The provider doesn't send a new refresh token.
+    const withoutOldSecret = await redeploy()
+    expect(await signInWithOAuth(withoutOldSecret, withoutOldSecret.openBrowser())).toBe("ok")
+    const getAccessToken = () => withoutOldSecret.auth.getOAuthAccessToken(oauthAccount!.id)
+    expect(await getAccessToken()).toMatch(/^access-token-/)
+    advanceTime(hour)
+    await expect(getAccessToken()).rejects.toThrow("the client secret has changed")
+
+    const withOldSecret = await redeploy(["new-key".padEnd(32, "x"), oldClientSecret])
+
+    expect(await withOldSecret.auth.getOAuthAccessToken(oauthAccount!.id)).toMatch(/^access-token-/)
+  })
 })
 
 describe("getOAuthUser", () => {
@@ -744,5 +782,114 @@ describe("getOAuthUser", () => {
     await expect(app.auth.getOAuthUser(oauthAccount!.id)).rejects.toThrow("unexpected error")
     expect(await app.auth.getUserOAuthAccounts(userId)).toEqual([oauthAccount])
     await expect(app.auth.getOAuthUser("unknown")).rejects.toThrow(ItemNotFoundError)
+  })
+})
+
+describe("OAuth token security hardening", () => {
+  test.each<unknown>(["", "   ", "Infinity", 60 * 60 * 24 * 365 * 100 + 1, true, false])(
+    "ignores too large or invalid expires_in (%j)",
+    async (expiresIn) => {
+      const { app, browser } = await createSignedInApp()
+      app.provider.tokenResponse = { expires_in: expiresIn }
+      expect(await connectOAuthAccount(app, browser)).toBe("ok")
+
+      const [row] = await app.database.query("SELECT access_token_expires_at FROM oauth_account")
+      expect(row!.access_token_expires_at).toBeNull()
+    }
+  )
+
+  test.each<[unknown, number]>([
+    [3600, 3600],
+    ["3600", 3600],
+    [0, 0],
+    [-1, 0],
+    ["-100", 0]
+  ])("accepts valid expires_in (%j)", async (expiresIn, expectedSeconds) => {
+    advanceTime(0)
+    const { app, browser } = await createSignedInApp()
+    app.provider.tokenResponse = { expires_in: expiresIn }
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+
+    const [row] = await app.database.query("SELECT access_token_expires_at FROM oauth_account")
+    expect(row!.access_token_expires_at).toBe(Math.floor(Date.now() / 1000) + expectedSeconds)
+  })
+
+  test.each([0, -1, -100])("refreshes a token that already expired (%j)", async (expiresIn) => {
+    const { app, browser, userId } = await createSignedInApp()
+    app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: expiresIn }
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+
+    app.provider.tokenResponse = { expires_in: 3600 }
+    expect(await app.auth.getOAuthAccessToken(oauthAccount!.id)).toBe("access-token-2")
+    expect(app.provider.tokenRequests.at(-1)!.body.grant_type).toBe("refresh_token")
+  })
+
+  test.each([0, -1])(
+    "refuses a refreshed token that already expired (%j), and can refresh again",
+    async (expiresIn) => {
+      const { app, browser, userId } = await createSignedInApp()
+      app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 0 }
+      expect(await connectOAuthAccount(app, browser)).toBe("ok")
+      const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+
+      app.provider.tokenResponse = { refresh_token: "newer-token", expires_in: expiresIn }
+
+      await expect(app.auth.getOAuthAccessToken(oauthAccount!.id)).rejects.toThrow(
+        "unexpected error"
+      )
+
+      expect(JSON.stringify(app.logs.at(-1))).toContain("the provider returned an expired one")
+
+      app.provider.tokenResponse = { expires_in: 3600 }
+      expect(await app.auth.getOAuthAccessToken(oauthAccount!.id)).toBe("access-token-3")
+      expect(app.provider.tokenRequests.at(-1)!.body.refresh_token).toBe("newer-token")
+    }
+  )
+
+  test("rejects cross-provider oauth_account_connection callback mix-up", async () => {
+    const acme = createProviderServer()
+    const other = createProviderServer()
+
+    const app = await createTestApp({
+      methods: allMethodsWithOAuth,
+      oauth: { acme: acme.config, other: other.config },
+      rateLimit: false
+    })
+
+    const browser = app.openBrowser()
+    const userId = await signUp(app, browser)
+    const authorizationURL = await startOAuthAccountConnection(app, browser, "acme")
+    const callbackURL = new URL(acme.authorize(authorizationURL))
+    // Replay the valid acme state against the "other" provider callback path.
+    callbackURL.pathname = "/api/auth/callback/other"
+
+    expect(await openCallback(browser, callbackURL.href)).toBe("invalid_state")
+    expect(await app.auth.getUserOAuthAccounts(userId)).toEqual([])
+  })
+
+  test("decryptOAuthToken rejects bit-flipped IV, ciphertext, or auth tag", async () => {
+    const { config } = createProviderServer()
+
+    const encrypted = await encryptOAuthTokens(
+      config,
+      { accessToken: "secret-access-token", refreshToken: null, accessTokenExpiresAt: null },
+      "acme:user-1"
+    )
+
+    expect(await decryptOAuthToken(config, encrypted.accessToken, "acme:user-1")).toBe(
+      "secret-access-token"
+    )
+
+    const raw = Buffer.from(encrypted.accessToken, "base64")
+
+    for (const offset of [0, 12, raw.length - 1]) {
+      const tampered = Buffer.from(raw)
+      tampered[offset] = tampered[offset]! ^ 0x01
+
+      await expect(
+        decryptOAuthToken(config, tampered.toString("base64"), "acme:user-1")
+      ).rejects.toThrow()
+    }
   })
 })

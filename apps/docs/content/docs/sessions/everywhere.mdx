@@ -25,3 +25,13 @@ await auth.deleteUserAuthSessions(userId)
 It doesn't check who is calling, so check first that they're allowed to. Never expose it to the browser with a user ID that the browser sends. It also ends the user's unfinished account changes and forgets their [remembered devices](/docs/account/two-factor#remember-a-device), even if they aren't signed in anywhere.
 
 The user can still sign in again, and finish a sign-in or password reset they've already started. To keep them out, [suspend the account](/docs/sign-in/restrict#suspend-an-account) with `allowSignin` first.
+
+### Sign every user out (incident response)
+
+During a security incident — such as a suspected secret compromise or widespread session exposure — call `deleteAllAuthSessions` on the server to sign every user out everywhere:
+
+```ts
+await auth.deleteAllAuthSessions()
+```
+
+This deletes every active signed-in session, all session-bound verifications (unfinished account changes) and all remembered devices across all users. Like `deleteUserAuthSessions`, it does not check who is calling — verify that the caller is authorized first.

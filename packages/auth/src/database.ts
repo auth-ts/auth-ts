@@ -31,6 +31,7 @@ import {
   getColumnName,
   getTableName
 } from "./database_statements"
+import { stripErrorParams } from "./error_redaction"
 
 export interface AuthDatabaseDriver {
   /** Returns the rows, each with its values in the order of the columns. */
@@ -122,14 +123,16 @@ export class AuthDatabase implements DatabaseAdapter {
     const isPostgres = this.dialect === "postgresql"
 
     // Names in capitals aren't renamed.
-    const rows = await this.driver.query(
-      isPostgres
-        ? "SELECT 1 FROM PG_ATTRIBUTE WHERE ATTRELID = TO_REGCLASS($1) AND ATTNAME = $2"
-        : "SELECT 1 FROM PRAGMA_TABLE_INFO(?) WHERE NAME = ?",
-      [
-        quoteName(renameTable(getTableName(table), this.names), this.dialect),
-        renameColumn(getColumnName(table, field), this.names)
-      ]
+    const rows = await withConstraintError(() =>
+      this.driver.query(
+        isPostgres
+          ? "SELECT 1 FROM PG_ATTRIBUTE WHERE ATTRELID = TO_REGCLASS($1) AND ATTNAME = $2"
+          : "SELECT 1 FROM PRAGMA_TABLE_INFO(?) WHERE NAME = ?",
+        [
+          quoteName(renameTable(getTableName(table), this.names), this.dialect),
+          renameColumn(getColumnName(table, field), this.names)
+        ]
+      )
     )
 
     return rows.length > 0
@@ -139,9 +142,12 @@ export class AuthDatabase implements DatabaseAdapter {
 // Expired rows are ignored everywhere, so this only keeps the tables small.
 export async function cleanDatabase({
   database,
-  allowRememberDevice
+  allowRememberDevice,
+  session
 }: SharedServer): Promise<void> {
-  await database.transaction(createCleanupSteps(allowRememberDevice, toUnixSeconds(new Date())))
+  await database.transaction(
+    createCleanupSteps(allowRememberDevice, toUnixSeconds(new Date()), session.maxAge)
+  )
 }
 
 // Waits a day, because the clock of another server can be behind.
@@ -177,15 +183,17 @@ async function withConstraintError<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run()
   } catch (error) {
+    const sanitized = stripErrorParams(error)
+
     if (
-      error instanceof Error &&
+      sanitized instanceof Error &&
       /UNIQUE constraint failed|FOREIGN KEY constraint failed|violates unique constraint|violates foreign key constraint/.test(
-        error.message
+        sanitized.message
       )
     ) {
-      throw new DatabaseConstraintError(error.message, { cause: error })
+      throw new DatabaseConstraintError(sanitized.message, { cause: sanitized })
     }
 
-    throw error
+    throw sanitized
   }
 }

@@ -11,6 +11,7 @@ import { getRequestAuthSessionToken } from "./auth_session"
 import { activateDeviceAuthSession } from "./device_auth_session"
 import { rememberedDeviceDurationSeconds } from "./remembered_device"
 import type { Server } from "./server"
+import { getCookie, getCookieNames } from "./session"
 
 export interface CookieOptions {
   maxAge: number
@@ -19,6 +20,13 @@ export interface CookieOptions {
   path: "/"
   domain?: string
   secure: boolean
+}
+
+export interface CookiesOptions {
+  /** Your own prefix for the cookie names, such as `myapp` for `myapp_auth_session_token`. */
+  prefix?: string
+  /** Shares the cookies between subdomains, such as `example.com`. This host only by default. */
+  domain?: string
 }
 
 export type SetCookie = (name: string, value: string, options: CookieOptions) => unknown
@@ -33,6 +41,37 @@ export const deviceAuthSessionTokenCookiePrefix = "auth_session_token_"
 export const renewedAuthSessionTokenCookieName = "auth_session_token_renewed"
 // Followed by the user ID, so each account in a browser is remembered separately.
 export const rememberedDeviceTokenCookiePrefix = "remembered_device_token_"
+
+// Browsers only accept a cookie with one of these names over HTTPS, and with `__Host-` also only for
+// this host.
+export function getCookiePrefix(server: Server): string {
+  const securePrefix = server.cookieDomain === null ? "__Host-" : "__Secure-"
+  const prefix = server.https() ? securePrefix : ""
+  return server.cookiePrefix === null ? prefix : `${prefix}${server.cookiePrefix}_`
+}
+
+export function getCookieName(server: Server, name: string): string {
+  return getCookiePrefix(server) + name
+}
+
+// The names that end with an ID. An ID has no underscore, so the names of another app with a longer
+// prefix never match.
+export function getCookieNamesWithId(server: Server, namePrefix: string): string[] {
+  const prefix = getCookiePrefix(server)
+
+  return getCookieNames(server.request)
+    .filter((name) => name.startsWith(prefix + namePrefix))
+    .map((name) => name.slice(prefix.length))
+    .filter((name) => /^[a-z0-9]+$/.test(name.slice(namePrefix.length)))
+}
+
+export function getServerCookie(
+  server: Server,
+  name: string,
+  request: Request = server.request
+): string | null {
+  return getCookie(request, getCookieName(server, name))
+}
 
 export function getAuthSessionId(authSessionToken: string | null): string | null {
   return authSessionToken?.match(/^([a-z0-9]+)\.[A-Za-z0-9+/]+=*$/)?.[1] ?? null
@@ -159,7 +198,11 @@ export function getActionSessionTokens(
 export async function renewAuthSessionTokenCookie(server: Server): Promise<void> {
   try {
     for (const [name, value] of getExtendedAuthSessionCookies(server)) {
-      await server.setCookie?.(name, value, createCookieOptions(server, name, value))
+      await server.setCookie?.(
+        getCookieName(server, name),
+        value,
+        createCookieOptions(server, name, value)
+      )
     }
   } catch {
     // Some frameworks can't set cookies while rendering. A later request renews it.
@@ -186,7 +229,11 @@ export async function sendSessionTokenCookies(
     if (server.setCookie === null) {
       headers.append("Set-Cookie", serializeCookie(server, name, sessionToken))
     } else {
-      await server.setCookie(name, sessionToken, createCookieOptions(server, name, sessionToken))
+      await server.setCookie(
+        getCookieName(server, name),
+        sessionToken,
+        createCookieOptions(server, name, sessionToken)
+      )
     }
   }
 
@@ -239,7 +286,7 @@ export function serializeCookie(server: Server, name: string, value: string): st
   const domain = options.domain === undefined ? "" : `; Domain=${options.domain}`
   const secure = options.secure ? "; Secure" : ""
 
-  return `${name}=${value}; Max-Age=${options.maxAge}; HttpOnly; SameSite=Lax; Path=/${domain}${secure}`
+  return `${getCookieName(server, name)}=${value}; Max-Age=${options.maxAge}; HttpOnly; SameSite=Lax; Path=/${domain}${secure}`
 }
 
 function getCookieMaxAge(name: string, value: string): number {

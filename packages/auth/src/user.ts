@@ -6,6 +6,16 @@ import { argon2idKey } from "./hashing"
 import { fromUnixSeconds, toUnixSeconds } from "./time"
 import type { Server, SharedServer } from "./server"
 
+export interface PasswordValidationInfo {
+  password: string
+  emailAddress: string | null
+  phoneNumber: string | null
+  username: string | null
+  request: Request
+}
+
+export type ValidatePassword = (info: PasswordValidationInfo) => boolean | Promise<boolean>
+
 export interface User {
   id: string
   // Null until the user has a verified email address.
@@ -53,6 +63,7 @@ export async function verifyUserPasswordStrength(password: string): Promise<bool
   try {
     response = await fetch(url, {
       headers: { "Add-Padding": "true" },
+      redirect: "error",
       signal: AbortSignal.timeout(10_000)
     })
   } catch (error) {
@@ -85,7 +96,13 @@ export function verifyUserPasswordPattern(password: string): boolean {
   }
 
   for (const char of password) {
-    if (char < " " || char > "~") {
+    const codePoint = char.codePointAt(0)!
+
+    if (
+      codePoint < 0x20 ||
+      (codePoint >= 0x7f && codePoint <= 0x9f) ||
+      (codePoint >= 0xd800 && codePoint <= 0xdfff)
+    ) {
       return false
     }
   }

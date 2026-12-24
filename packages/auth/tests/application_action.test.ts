@@ -44,8 +44,8 @@ import { singleSteps } from "./helpers/steps"
 import { createPasskey } from "./helpers/passkey"
 
 const emailAddress = "user@example.com"
-const cookie = "application_action_session_token"
-const identityCookie = "identity_verification_session_token"
+const cookie = "__Host-application_action_session_token"
+const identityCookie = "__Host-identity_verification_session_token"
 const applicationActions = ["export_data", "delete_project"]
 const invalid = InvalidApplicationActionSessionTokenError
 
@@ -119,7 +119,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     expect(result).toMatchObject({ ok: true, values: { verifiedAction: "application_action" } })
     expect(await getSession(app, browser)).toMatchObject({ identityVerified: true })
     await complete(app, browser, "a")
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
     expect(await app.database.countOperations("application_action")).toBe(0)
     expect(await app.database.countOperations("identity_verification")).toBe(0)
     await app.database.close()
@@ -426,7 +426,7 @@ describe("confirming it's you", () => {
     expect(await app.database.countOperations("identity_verification")).toBe(0)
     expect(browser.cookies.has(identityCookie)).toBe(false)
     await expectOk(browser.run("cancel_application_action", { operationId: "a" }))
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
     await startApplicationAction(app, browser, "b")
 
     await expectOk(
@@ -800,7 +800,7 @@ describe("cookies", () => {
   const operation = { action: "export_data", operationId: "a" }
 
   test("are returned when there is no setCookie", async () => {
-    const { app, browser } = await setup({ cookieDomain: "example.com" })
+    const { app, browser } = await setup({ cookies: { domain: "example.com" } })
     await startApplicationAction(app, browser, "a")
     expect(browser.setCookies).toHaveLength(2)
 
@@ -816,7 +816,7 @@ describe("cookies", () => {
     await complete(app, browser, "a")
 
     expect(browser.setCookies).toEqual([
-      `${cookie}=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/; Domain=example.com; Secure`
+      "__Secure-application_action_session_token=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/; Domain=example.com; Secure"
     ])
   })
 
@@ -824,7 +824,10 @@ describe("cookies", () => {
     const { app, browser } = await setup()
     advanceTime(day)
     await startApplicationAction(app, browser, "a")
-    expect(browser.setCookies.some((value) => value.startsWith("auth_session_token="))).toBe(true)
+
+    expect(browser.setCookies.some((value) => value.startsWith("__Host-auth_session_token="))).toBe(
+      true
+    )
   })
 
   test("are set with setCookie, and then not returned", async () => {
@@ -835,7 +838,7 @@ describe("cookies", () => {
     expect([...headers]).toEqual([])
 
     expect(setCookie.mock.calls.map(([name]) => name)).toEqual([
-      "auth_session_token",
+      "__Host-auth_session_token",
       cookie,
       identityCookie
     ])

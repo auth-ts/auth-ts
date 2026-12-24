@@ -1,6 +1,7 @@
 import {
   type AuthDatabase,
   type AuthOptions,
+  type CookiesOptions,
   createAuth,
   type OAuthProvider,
   type PasswordOptions,
@@ -46,7 +47,6 @@ export const signinMethods = (providers: Record<string, OAuthProvider>): void =>
   createAuth({ database, oauth: {}, passkey: {} })
   // @ts-expect-error there are no providers
   createAuth({ database, emailAddress, oauth: {} })
-
   const variable = { database, emailAddress, passkey: {} }
   // @ts-expect-error a variable is no different
   createAuth(variable)
@@ -77,6 +77,32 @@ export const turnedOff = (): void => {
     password: { ...password, enabled: false },
     oauth: { acme: provider }
   })
+}
+
+export const cookieSettings = (cookies: CookiesOptions): void => {
+  const options = { database, emailAddress, password, oauth: { acme: provider } }
+
+  createAuth({ ...options, cookies })
+  createAuth({ ...options, cookies: {} })
+
+  createAuth({
+    ...options,
+    cookies: { prefix: "myapp", domain: "example.com" },
+    session: { expiresIn: 604800, updateAge: 3600, maxAge: 7776000 },
+    setCookie: (name, value, { maxAge, secure }) => {
+      name satisfies string
+      value satisfies string
+      maxAge satisfies number
+      secure satisfies boolean
+    }
+  })
+
+  // @ts-expect-error it's a name, not a switch
+  createAuth({ ...options, cookies: { prefix: true } })
+  // @ts-expect-error it's in cookies
+  createAuth({ ...options, cookiePrefix: "myapp" })
+  // @ts-expect-error it's in cookies
+  createAuth({ ...options, cookieDomain: "example.com" })
 }
 
 export const misspelled = (): void => {
@@ -122,6 +148,11 @@ export const misspelled = (): void => {
     // @ts-expect-error issuer
     password: { ...password, twoFactor: { totp: { ...totp, issur: "a" } } }
   })
+
+  // @ts-expect-error prefix
+  createAuth({ database, emailAddress, password, cookies: { prefx: "myapp" } })
+  // @ts-expect-error domain
+  createAuth({ database, emailAddress, password, cookies: { prefix: "myapp", domains: "a.com" } })
 
   // @ts-expect-error actionResult
   createAuth({ database, emailAddress, password, logs: { actionResults: true } })

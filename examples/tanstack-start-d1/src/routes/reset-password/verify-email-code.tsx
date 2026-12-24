@@ -117,7 +117,7 @@ function ResetPasswordVerifyEmailCodePage() {
         <input
           id="verify-email-code-form-code-input"
           name="email_code"
-          autoComplete="none"
+          autoComplete="one-time-code"
           required
         />
         <button id="verify-email-code-form-submit-button" disabled={pending !== null}>

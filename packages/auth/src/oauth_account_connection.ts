@@ -17,7 +17,8 @@ import {
 import type { EncryptedOAuthTokens } from "./oauth_token_encryption"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { getServerCookie } from "./cookies"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -214,9 +215,10 @@ export async function validateRequestOAuthAccountConnectionSessionToken(
   oauthAccountConnectionSession: OAuthAccountConnectionSession
   oauthAccountConnectionSessionToken: string
 }> {
-  const oauthAccountConnectionSessionToken = getCookie(
-    request,
-    oauthAccountConnectionSessionTokenCookieName
+  const oauthAccountConnectionSessionToken = getServerCookie(
+    server,
+    oauthAccountConnectionSessionTokenCookieName,
+    request
   )
 
   // The columns only exist with the option.

@@ -11,7 +11,8 @@ import {
 import type { Passkey } from "./passkey"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { getServerCookie } from "./cookies"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -195,9 +196,10 @@ export async function validateRequestPasskeyRegistrationSessionToken(
   passkeyRegistrationSession: PasskeyRegistrationSession
   passkeyRegistrationSessionToken: string
 }> {
-  const passkeyRegistrationSessionToken = getCookie(
-    request,
-    passkeyRegistrationSessionTokenCookieName
+  const passkeyRegistrationSessionToken = getServerCookie(
+    server,
+    passkeyRegistrationSessionTokenCookieName,
+    request
   )
 
   // The columns only exist with the option.

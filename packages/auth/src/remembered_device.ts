@@ -1,5 +1,5 @@
 import type { AuthSession } from "./auth_session"
-import { rememberedDeviceTokenCookiePrefix } from "./cookies"
+import { getCookieNamesWithId, getServerCookie, rememberedDeviceTokenCookiePrefix } from "./cookies"
 import { constantTimeCompare } from "./crypto"
 import type { WriteStep } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
@@ -8,8 +8,6 @@ import type { Server } from "./server"
 import {
   createSessionToken,
   generateSessionSecret,
-  getCookie,
-  getCookieNames,
   hashSessionSecret,
   parseSessionToken
 } from "./session"
@@ -39,7 +37,7 @@ export function createRememberedDevice(
     rememberedDeviceToken: createSessionToken(rememberedDeviceId, rememberedDeviceSecret),
     steps: [
       ...getReplacedCookieNames(server, userId).flatMap((name) =>
-        createReplacedDeviceDeletionSteps(getCookie(server.request, name), authSessionId)
+        createReplacedDeviceDeletionSteps(getServerCookie(server, name), authSessionId)
       ),
       {
         insert: "verification",
@@ -62,8 +60,8 @@ export function createRememberedDevice(
 function getReplacedCookieNames(server: Server, userId: string): string[] {
   const cookieName = rememberedDeviceTokenCookiePrefix + userId
 
-  const otherCookieNames = getCookieNames(server.request).filter(
-    (name) => name.startsWith(rememberedDeviceTokenCookiePrefix) && name !== cookieName
+  const otherCookieNames = getCookieNamesWithId(server, rememberedDeviceTokenCookiePrefix).filter(
+    (name) => name !== cookieName
   )
 
   return [cookieName, ...otherCookieNames.slice(0, 1 - maxRememberedDeviceCount)]
@@ -168,7 +166,7 @@ export async function validateRequestRememberedDeviceToken(
   }
 
   const cookieName = rememberedDeviceTokenCookiePrefix + userId
-  const rememberedDeviceToken = getCookie(server.request, cookieName)
+  const rememberedDeviceToken = getServerCookie(server, cookieName)
 
   if (rememberedDeviceToken === null) {
     return null
@@ -192,10 +190,7 @@ export async function validateRequestRememberedDeviceToken(
 
 // Not validated, so it only picks between the devices of a user who is signed in.
 export function getRequestRememberedDeviceId(server: Server, userId: string): string {
-  const rememberedDeviceToken = getCookie(
-    server.request,
-    rememberedDeviceTokenCookiePrefix + userId
-  )
+  const rememberedDeviceToken = getServerCookie(server, rememberedDeviceTokenCookiePrefix + userId)
 
   return rememberedDeviceToken?.split(".")[0] ?? ""
 }
