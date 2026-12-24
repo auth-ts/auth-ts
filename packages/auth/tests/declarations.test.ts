@@ -35,6 +35,8 @@ import {
   createAuth,
   type AccountDeletedInfo,
   type AuthDatabase,
+  type CookieOptions,
+  type CookiesOptions,
   type DeviceAuthSession,
   type OAuthProvider,
   type PasswordValidationInfo,
@@ -66,11 +68,16 @@ export const session: SessionOptions = {
 export const validatePassword: ValidatePassword = ({ password, emailAddress }: PasswordValidationInfo) =>
   emailAddress === null || !password.includes(emailAddress)
 
+export const cookies: CookiesOptions = { prefix: "myapp", domain: "example.com" }
+
+const setCookie = (name: string, value: string, options: CookieOptions) => void [name, value, options.secure]
+
 declare const google: OAuthProvider
 
 export const auth = createAuth({
   database,
-  cookiePrefix: true,
+  cookies,
+  setCookie,
   session,
   allowSignup: async (info) => info.provider === "google" || (await isInvited(info)),
   allowSignin: isActive,

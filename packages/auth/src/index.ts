@@ -181,7 +181,7 @@ export type {
   PasswordOptions,
   PasswordPhoneOptions
 } from "./server"
-export type { CookieOptions, SetCookie } from "./cookies"
+export type { CookieOptions, CookiesOptions, SetCookie } from "./cookies"
 export {
   type AuthDatabase,
   type AuthDatabaseDriver,

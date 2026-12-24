@@ -7,17 +7,16 @@ Give every app the same database and its own `/api/auth` route, as in [Installat
 
 ## Subdomains
 
-To sign in once for every subdomain, set `cookieDomain` to the domain they share:
+To sign in once for every subdomain, set `cookies.domain` to the domain they share:
 
 ```ts
 export const auth = createAuth({
-  cookieDomain: "example.com",
-  cookiePrefix: true
+  cookies: { domain: "example.com" }
   // your other settings
 })
 ```
 
-With `cookiePrefix: true`, cookies use the `__Secure-` prefix on HTTPS requests when `cookieDomain` is set (browsers forbid a `Domain` attribute on `__Host-` cookies). Without `cookieDomain`, `cookiePrefix: true` uses `__Host-`, locking cookies strictly to the issuing host.
+Every subdomain of `example.com` then gets the cookies and can set them, so only do this if you trust all of them. On HTTPS, [their names](/docs/sessions#cookie-names) start with `__Secure-` instead of `__Host-`.
 
 Apps on subdomains can also call one auth server instead of having their own route. List their exact HTTPS URLs in `trustedOrigins` on that server, and set `baseURL` in each app:
 

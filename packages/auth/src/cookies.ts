@@ -22,6 +22,13 @@ export interface CookieOptions {
   secure: boolean
 }
 
+export interface CookiesOptions {
+  /** Your own prefix for the cookie names, such as `myapp` for `myapp_auth_session_token`. */
+  prefix?: string
+  /** Shares the cookies between subdomains, such as `example.com`. This host only by default. */
+  domain?: string
+}
+
 export type SetCookie = (name: string, value: string, options: CookieOptions) => unknown
 
 // The longest browsers allow. The server decides when an auth session ends.
@@ -35,12 +42,12 @@ export const renewedAuthSessionTokenCookieName = "auth_session_token_renewed"
 // Followed by the user ID, so each account in a browser is remembered separately.
 export const rememberedDeviceTokenCookiePrefix = "remembered_device_token_"
 
-export function getCookiePrefix(server: Server): "" | "__Host-" | "__Secure-" {
-  if (!server.cookiePrefix || !server.https()) {
-    return ""
-  }
-
-  return server.cookieDomain === null ? "__Host-" : "__Secure-"
+// Browsers only accept a cookie with one of these names over HTTPS, and with `__Host-` also only for
+// this host.
+export function getCookiePrefix(server: Server): string {
+  const securePrefix = server.cookieDomain === null ? "__Host-" : "__Secure-"
+  const prefix = server.https() ? securePrefix : ""
+  return server.cookiePrefix === null ? prefix : `${prefix}${server.cookiePrefix}_`
 }
 
 export function getCookieName(server: Server, name: string): string {

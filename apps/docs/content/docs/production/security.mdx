@@ -37,7 +37,7 @@ Passwords accept printable Unicode characters (10 to 100 UTF-16 code units, no l
 
 ### Recommended ASVS 5.0 Level 2 configuration
 
-For high-assurance deployments targeting OWASP ASVS 5.0 Level 2, offer passkeys (optionally with `allowPasskeyOnly: true`) and/or passwords with TOTP two-step verification, cap absolute session lifetime with `session.maxAge`, enable HTTPS cookie prefixes, validate passwords against user context and enable structured audit logging:
+For high-assurance deployments targeting OWASP ASVS 5.0 Level 2, offer passkeys (optionally with `allowPasskeyOnly: true`) and/or passwords with TOTP two-step verification, cap absolute session lifetime with `session.maxAge`, validate passwords against user context and enable structured audit logging:
 
 ```ts title="src/lib/auth.ts"
 import { createAuth } from "@auth-ts/auth"
@@ -47,7 +47,6 @@ import { db } from "./database"
 export const auth = createAuth({
   database: { db },
   origin: "https://example.com",
-  cookiePrefix: true,
   emailAddress: {
     sendSignupEmailAddressVerificationCodeEmail,
     sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail,

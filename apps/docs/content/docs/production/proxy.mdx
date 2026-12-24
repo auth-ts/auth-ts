@@ -11,6 +11,8 @@ proxy_set_header X-Forwarded-Proto $scheme;
 proxy_set_header X-Real-IP $remote_addr;
 ```
 
+`X-Forwarded-Proto` has to be exactly `https` on HTTPS. Without it, pages look for [a cookie with another name](/docs/sessions#cookie-names) than the one that signing in sets, so people look signed out.
+
 If you don't want to derive the public origin from `Host` and `X-Forwarded-Proto`, set a static `origin` in `createAuth`:
 
 ```ts

@@ -1444,6 +1444,20 @@ session: {
 }
 ```
 
+### Cookie names
+
+On HTTPS, the names of the cookies start with `__Host-`, or with `__Secure-` if you share them between [subdomains](#subdomains) with `cookies.domain`. On HTTP, nothing is added.
+
+If several apps run on one host, give each one its own `prefix`:
+
+```ts
+cookies: {
+  prefix: "myapp"
+}
+```
+
+The signed-in cookie is then `__Host-myapp_auth_session_token` on HTTPS. Changing `prefix` or `domain`, or updating from a version without `__Host-` and `__Secure-`, can mean that people have to sign in again. It doesn't delete their old sessions. [The guide](https://authts.dev/docs/sessions#cookie-names) lists every name.
+
 ### Sign out other devices
 
 Three IDs are used along the way:
@@ -1885,24 +1899,23 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 
 ## Options
 
-| Option                  | Default                 | What it does                                                                                                                                                                                                                                                     |
-| ----------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `database`              | Required                | Your Drizzle database, as `{ db }`.                                                                                                                                                                                                                              |
-| `basePath`              | `/api/auth`             | Where the auth route lives. Set the same value in `createAuthClient`.                                                                                                                                                                                            |
-| `origin`                | From the request        | Static public origin (such as `"https://example.com"`) used for OAuth callbacks, `Secure` cookies and fallback origin instead of `Host` / `X-Forwarded-Proto`.                                                                                                   |
-| `trustedOrigins`        | `[]`                    | The addresses of other apps that can call this auth server.                                                                                                                                                                                                      |
-| `setCookie`             | None                    | Your framework's function for setting a cookie. Renews the session cookie.                                                                                                                                                                                       |
-| `cookieDomain`          | The current domain      | Shares the cookies between subdomains, such as `example.com`.                                                                                                                                                                                                    |
-| `cookiePrefix`          | `false`                 | Adds `__Host-` to cookie names on HTTPS, or `__Secure-` with `cookieDomain`. Changing it renames the cookies on HTTPS, so people sign in again, but it doesn't end their old sessions. See [the guide](https://authts.dev/docs/sessions#what-the-browser-keeps). |
-| `allowSignup`           | `true`                  | Who can create an account. See [Restrict sign-up](#restrict-sign-up).                                                                                                                                                                                            |
-| `session`               | 7 days, extended hourly | [How long sessions last](#change-how-long-sessions-last), as `{ expiresIn, updateAge, maxAge }` in seconds. `accountSwitching: true` turns on [account switching](#switch-between-accounts).                                                                     |
-| `password.validate`     | None                    | Your own [password check](#passwords).                                                                                                                                                                                                                           |
-| `applicationActions`    | None                    | Your own actions that need an identity check. See [Confirm your own actions](#confirm-your-own-actions).                                                                                                                                                         |
-| `rateLimit`             | `"database"`            | Where attempts are counted. See [Rate limits](#rate-limits).                                                                                                                                                                                                     |
-| `clientIPAddressHeader` | `X-Real-IP`             | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare.                                                                                                                                                                              |
-| `clientIPCountryHeader` | None                    | The header with the visitor's country, such as `CF-IPCountry` on Cloudflare. Adds a column. See [Devices](#devices).                                                                                                                                             |
-| `username`              | Off                     | Pass `{}` to turn on [usernames](#usernames).                                                                                                                                                                                                                    |
-| `logs`                  | Errors and cleanup runs | Which events are logged.                                                                                                                                                                                                                                         |
+| Option                  | Default                          | What it does                                                                                                                                                                                 |
+| ----------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `database`              | Required                         | Your Drizzle database, as `{ db }`.                                                                                                                                                          |
+| `basePath`              | `/api/auth`                      | Where the auth route lives. Set the same value in `createAuthClient`.                                                                                                                        |
+| `origin`                | From the request                 | Static public origin (such as `"https://example.com"`) used for OAuth callbacks, `Secure` cookies and fallback origin instead of `Host` / `X-Forwarded-Proto`.                               |
+| `trustedOrigins`        | `[]`                             | The addresses of other apps that can call this auth server.                                                                                                                                  |
+| `setCookie`             | None                             | Your framework's function for setting a cookie. Renews the session cookie.                                                                                                                   |
+| `cookies`               | This host, no prefix of your own | The names of the cookies, as `{ prefix, domain }`. See [Cookie names](#cookie-names).                                                                                                        |
+| `allowSignup`           | `true`                           | Who can create an account. See [Restrict sign-up](#restrict-sign-up).                                                                                                                        |
+| `session`               | 7 days, extended hourly          | [How long sessions last](#change-how-long-sessions-last), as `{ expiresIn, updateAge, maxAge }` in seconds. `accountSwitching: true` turns on [account switching](#switch-between-accounts). |
+| `password.validate`     | None                             | Your own [password check](#passwords).                                                                                                                                                       |
+| `applicationActions`    | None                             | Your own actions that need an identity check. See [Confirm your own actions](#confirm-your-own-actions).                                                                                     |
+| `rateLimit`             | `"database"`                     | Where attempts are counted. See [Rate limits](#rate-limits).                                                                                                                                 |
+| `clientIPAddressHeader` | `X-Real-IP`                      | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare.                                                                                                          |
+| `clientIPCountryHeader` | None                             | The header with the visitor's country, such as `CF-IPCountry` on Cloudflare. Adds a column. See [Devices](#devices).                                                                         |
+| `username`              | Off                              | Pass `{}` to turn on [usernames](#usernames).                                                                                                                                                |
+| `logs`                  | Errors and cleanup runs          | Which events are logged.                                                                                                                                                                     |
 
 `createAuthClient` takes `basePath`, `baseURL` and `fetch`. `baseURL` is the auth server's URL and defaults to the current site. Pass your own `fetch` to add headers, a timeout or logging. It also takes `getAuthSessionId`, for [account switching](#switch-between-accounts).
 
@@ -2078,11 +2091,11 @@ Give every app the same database and its own `/api/auth` route, as in [step 1](#
 
 ### Subdomains
 
-To sign in once for every subdomain, set `cookieDomain` to the domain they share:
+To sign in once for every subdomain, set `cookies.domain` to the domain they share:
 
 ```ts
 export const auth = createAuth({
-  cookieDomain: "example.com"
+  cookies: { domain: "example.com" }
   // your other settings
 })
 ```

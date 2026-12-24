@@ -5,7 +5,9 @@ import { auth } from "./auth"
 
 export function redirectTo(path: string, ...blankCookieNames: string[]): never {
   for (const name of blankCookieNames) {
+    // The name starts with __Host- on HTTPS.
     deleteCookie(name, { path: "/" })
+    deleteCookie(`__Host-${name}`, { path: "/", secure: true })
   }
 
   throw redirect({ href: path })

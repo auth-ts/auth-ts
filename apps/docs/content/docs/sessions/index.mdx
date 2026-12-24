@@ -55,7 +55,31 @@ The server sets an `HttpOnly` cookie for each session. The browser sends it auto
 
 Pass your framework’s `setCookie` function to [renew the cookie](/docs/installation#create-the-auth-server) when loading the [current user](/docs/sessions/current). Completing or canceling a flow clears its cookie. [Nightly cleanup](/docs/production/cleanup) removes expired records.
 
-Set `cookiePrefix: true` (`false` by default) to prefix cookie names with `__Host-` on HTTPS requests — or `__Secure-` when `cookieDomain` is set — so browsers enforce `Secure` (and host-only `Path=/` isolation for `__Host-`). Changing `cookiePrefix` changes cookie names on HTTPS, so existing users sign in again once after you turn it on.
+### Cookie names
+
+On HTTPS, the names start with `__Host-`, so browsers only accept them over HTTPS and only send them to this host. With `cookies.domain`, they start with `__Secure-` instead, because a `__Host-` cookie can't be shared between subdomains. On HTTP, such as on `localhost`, nothing is added.
+
+If several apps run on one host, give each one its own `prefix`, or signing in to one signs people out of the other. That includes apps on different ports of `localhost`:
+
+```ts
+cookies: {
+  prefix: "myapp"
+}
+```
+
+It comes after `__Host-` or `__Secure-`, with an underscore after it. These are the names of the signed-in cookie:
+
+| Site                        | Without `prefix`              | With `prefix: "myapp"`              |
+| --------------------------- | ----------------------------- | ----------------------------------- |
+| HTTP                        | `auth_session_token`          | `myapp_auth_session_token`          |
+| HTTPS                       | `__Host-auth_session_token`   | `__Host-myapp_auth_session_token`   |
+| HTTPS with `cookies.domain` | `__Secure-auth_session_token` | `__Secure-myapp_auth_session_token` |
+
+The other cookies follow the same rule. A prefix has 1 to 64 letters, digits, hyphens and underscores, and starts with a letter or digit. Otherwise `createAuth` throws an error.
+
+**Changing `prefix` or `domain` can sign people out,** because the server then looks for another name. So can updating from a version without `__Host-` and `__Secure-`. They only have to sign in again. Their old sessions aren't deleted, and stay in the [device list](/docs/sessions/devices) until they expire.
+
+### Clearing the cache
 
 On successful `sign_out`, `sign_out_all_devices`, `sign_out_all_accounts` and `confirm_account_deletion`, `auth.handleRequest` also sends `Clear-Site-Data: "cache"` so browsers clear cached authenticated responses.
 

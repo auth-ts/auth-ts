@@ -441,6 +441,12 @@ describe.each(examples)("%s form autocomplete, clipboard, and OAuth fetch harden
     }
   })
 
+  test("clears an ended flow's cookie under its name on HTTPS too", async () => {
+    const source = await readFile(resolve(examplesDirectory, example, "src/lib/session.ts"), "utf8")
+    expect(source).toContain('deleteCookie(name, { path: "/" })')
+    expect(source).toContain('deleteCookie(`__Host-${name}`, { path: "/", secure: true })')
+  })
+
   test("no route file blocks clipboard events or uses autoComplete='none'", async () => {
     const routesDirectory = resolve(examplesDirectory, example, "src/routes")
     const routeFiles = await listRouteFiles(example)

@@ -54,7 +54,7 @@ describe("password update", () => {
     ).toBe("weak_password")
 
     expect(await browser.run("set_password_update_new_password", { newPassword })).toBe("ok")
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
     expect(app.emails.at(-1)).toEqual({ type: "sendPasswordUpdatedEmail", emailAddress })
 
     const otherBrowser = app.openBrowser()
@@ -70,7 +70,7 @@ describe("password update", () => {
     await signUp(app, browser)
     await expectOk(browser.run("start_password_update"))
     await expectOk(browser.run("cancel_password_update"))
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
     await expectOk(browser.run("start_password_update"))
     advanceTime(hour)
 
@@ -120,7 +120,7 @@ describe("password reset", () => {
     ).toBe("weak_password")
 
     expect(await browser.run("set_password_reset_new_password", { newPassword })).toBe("ok")
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
     expect(app.emails.at(-1)).toEqual({ type: "sendPasswordUpdatedEmail", emailAddress })
 
     const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())

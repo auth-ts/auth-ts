@@ -51,7 +51,7 @@ import {
   type RateLimiter,
   unlimited
 } from "./ratelimit"
-import type { SetCookie } from "./cookies"
+import type { CookiesOptions, SetCookie } from "./cookies"
 import { Semaphore } from "./semaphore"
 import type { AllowSignup } from "./signup"
 import type { ValidatePassword } from "./user"
@@ -61,9 +61,7 @@ interface BaseAuthOptions extends LifecycleOptions {
   database: DrizzleDatabaseOptions | DatabaseAdapter
   origin?: string
   trustedOrigins?: string[]
-  cookieDomain?: string
-  /** Prefix cookie names with __Host- (or __Secure- when cookieDomain is set) on HTTPS requests. False by default. */
-  cookiePrefix?: boolean
+  cookies?: CookiesOptions
   setCookie?: SetCookie
   session?: SessionOptions
   basePath?: string
@@ -175,7 +173,7 @@ export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOp
   configuredOrigin: string | null
   trustedOrigins: string[]
   cookieDomain: string | null
-  cookiePrefix: boolean
+  cookiePrefix: string | null
   setCookie: SetCookie | null
   validatePassword: ValidatePassword | null
   allowSignup: AllowSignup
@@ -313,7 +311,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   checkTOTPEncryptionKey(twoFactorOptions?.totp)
   checkOAuthTokenEncryptionKeys(oauthProviders)
-  checkCookieDomain(options.cookieDomain)
+  checkCookieDomain(options.cookies?.domain)
+  checkCookiePrefix(options.cookies?.prefix)
 
   const twoFactorRegistration =
     enabledAuthMethods.password && twoFactor && twoFactorOptions.enabled !== false
@@ -424,8 +423,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     oauthProviders,
     configuredOrigin: options.origin === undefined ? null : parseOrigin(options.origin),
     trustedOrigins: (options.trustedOrigins ?? []).map(parseOrigin),
-    cookieDomain: options.cookieDomain ?? null,
-    cookiePrefix: options.cookiePrefix === true,
+    cookieDomain: options.cookies?.domain ?? null,
+    cookiePrefix: options.cookies?.prefix ?? null,
     setCookie: options.setCookie ?? null,
     validatePassword: options.password?.validate ?? null,
     allowSignup: options.allowSignup ?? true,
@@ -615,7 +614,20 @@ function checkCookieDomain(cookieDomain: string | undefined): void {
   }
 
   if (!cookieDomainPattern.test(cookieDomain)) {
-    throw new Error("cookieDomain must be a valid domain name")
+    throw new Error("cookies.domain must be a valid domain name")
+  }
+}
+
+function checkCookiePrefix(cookiePrefix: string | undefined): void {
+  if (cookiePrefix === undefined) {
+    return
+  }
+
+  // Browsers refuse some names that start with `__`, such as `__Host-` on HTTP.
+  if (typeof cookiePrefix !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(cookiePrefix)) {
+    throw new Error(
+      "cookies.prefix must be 1 to 64 letters, digits, hyphens and underscores, and start with a letter or digit"
+    )
   }
 }
 
