@@ -3,12 +3,11 @@ import { join } from "node:path"
 import { expect, test } from "vitest"
 import type { Dialect } from "../src/database_names"
 import { foundNothing, runCLI } from "./helpers/cli"
+import { copyHistory, histories } from "./helpers/cli_histories"
 import {
   authTables,
-  copyHistory,
   directory,
   expectCompared,
-  histories,
   read,
   run,
   withoutPasskeys,
