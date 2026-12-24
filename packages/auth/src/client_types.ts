@@ -8,6 +8,7 @@ import type {
 } from "./action_definitions"
 import type { ActionResult, ActionInputParameter } from "./client"
 import type { ActionHints } from "./action_hints"
+import type { AuthOptions } from "./server"
 
 // Widened settings retain all actions they might enable.
 type Field<C, K extends PropertyKey> = C extends unknown
@@ -105,7 +106,7 @@ type Enabled<C> =
 
 // createSharedServer throws these too, for settings that are only known when the app runs.
 interface NeedsSigninMethod {
-  "add password, signinCode or an oauth provider": never
+  "turn on password, signinCode or an oauth provider": never
 }
 
 interface NeedsIdentityVerification {
@@ -119,7 +120,7 @@ interface AlwaysOffersTOTP {
 /** `never` unless a setup can't work whatever its dynamic settings turn out to be. */
 export type ConfigurationProblem<C> = 0 extends 1 & C
   ? never // C is any.
-  : | ([Has<C, "password"> | Has<C, "signinCode"> | OAuth<C>] extends [never]
+  : | ([On<C, "password"> | On<C, "signinCode"> | OAuth<C>] extends [never]
         ? NeedsSigninMethod
         : never)
     | ([C] extends [AlwaysOffersTOTP]
@@ -127,6 +128,23 @@ export type ConfigurationProblem<C> = 0 extends 1 & C
           ? NeedsIdentityVerification
           : never
         : never)
+
+type UnknownKey<Options, Known> = Exclude<KeyOfUnion<Options>, KeyOfUnion<Known>>
+type TwoFactorField<C> = Field<Field<C, "password">, "twoFactor">
+
+type NestedOption =
+  | "emailAddress"
+  | "phoneNumber"
+  | "username"
+  | "password"
+  | "passkey"
+  | "signinCode"
+  | "session"
+
+/** `never` without misspelled options inside of these. */
+export type UnknownNestedOption<C> =
+  | { [K in NestedOption]: UnknownKey<Field<C, K>, Field<AuthOptions, K>> }[NestedOption]
+  | UnknownKey<TwoFactorField<C>, TwoFactorField<AuthOptions>>
 
 type ProblemKey<C> = [ConfigurationProblem<C>] extends [never]
   ? "options" | "valid"

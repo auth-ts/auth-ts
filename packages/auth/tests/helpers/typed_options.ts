@@ -63,6 +63,76 @@ export const signinMethods = (providers: Record<string, OAuthProvider>): void =>
   createAuth<typeof providers>({ database, oauth: providers })
 }
 
+export const turnedOff = (): void => {
+  // @ts-expect-error nobody can sign in
+  createAuth({ database, emailAddress, password: { ...password, enabled: false } })
+  // @ts-expect-error a passkey can only be added to an account
+  createAuth({ database, emailAddress, passkey: {}, signinCode: { ...signinCode, enabled: false } })
+  createAuth({ database, emailAddress, password: { ...password, enabled: flag } })
+
+  createAuth({
+    database,
+    emailAddress,
+    password: { ...password, enabled: false },
+    oauth: { acme: provider }
+  })
+}
+
+export const misspelled = (): void => {
+  // @ts-expect-error enabled
+  createAuth({ database, emailAddress, password: { ...password, enable: false } })
+
+  createAuth({
+    database,
+    emailAddress,
+    password,
+    // @ts-expect-error enabled
+    passkey: { allowPasskeyOnly: true, enable: false }
+  })
+
+  // @ts-expect-error enabled
+  createAuth({ database, emailAddress, signinCode: { ...signinCode, enable: false } })
+
+  createAuth({
+    database,
+    emailAddress,
+    password,
+    // @ts-expect-error accountSwitching
+    session: { expiresIn: 60, accountSwitchng: true }
+  })
+
+  createAuth({
+    database,
+    // @ts-expect-error sendIdentityVerificationEmailCode
+    emailAddress: { ...emailAddress, sendIdentityVerificationEmail: send },
+    password
+  })
+
+  createAuth({
+    database,
+    emailAddress,
+    // @ts-expect-error enabled
+    password: { ...password, twoFactor: { sendTwoFactorEmailCode: send, enable: false } }
+  })
+
+  // A variable can have the app's own properties, and the client still knows what is set up.
+  const withNote = { ...password, note: "a" }
+
+  const auth = createAuth({
+    database,
+    emailAddress,
+    password: withNote,
+    applicationActions: ["export_data"]
+  })
+
+  const client = createAuthClient<typeof auth>()
+  void client.sendAction("sign_in", { emailAddress: "a", password: "a" })
+  // @ts-expect-error passkeys aren't set up
+  void client.sendAction("start_passkey_signin")
+  // @ts-expect-error not in applicationActions
+  void auth.startApplicationAction(new Request("a"), { action: "export" })
+}
+
 export const dynamicSettings = (options: AuthOptions, code?: SigninCodeOptions): void => {
   createAuth(options)
   createAuth({ ...options, basePath: "/auth" })
