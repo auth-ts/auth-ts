@@ -1,4 +1,10 @@
-import { type ClientSession, type Document, MongoClient, type MongoClientOptions } from "mongodb"
+import {
+  type ClientSession,
+  type Document,
+  MongoClient,
+  type MongoClientOptions,
+  MongoError
+} from "mongodb"
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest"
 import { createCollections, MongoDatabase, runSteps } from "../src/adapters/mongodb"
 import { toCamelCase } from "../src/database_names"
@@ -132,8 +138,11 @@ test("the indexes are in the database that the adapter uses", async () => {
 
     expect(await getIds("user")).toEqual([])
   } finally {
-    await other.db().dropDatabase()
-    await other.close()
+    try {
+      await other.db().dropDatabase()
+    } finally {
+      await other.close()
+    }
   }
 })
 
@@ -581,11 +590,15 @@ test("with three members, a read sees what was just saved and a new primary save
     expect(records.map(({ id }) => id)).toEqual(expect.arrayContaining(saved))
     const counted = await reader.findOne("rateLimit", { where: { key: "a" }, select: ["count"] })
     expect(counted).toEqual({ count: records.length })
-    // A transaction that ran again after it was saved would find its own record.
-    expect(errors.filter((error) => error instanceof DatabaseConstraintError)).toEqual([])
+    // Only the server or the connection can fail a request. A transaction that ran again after it
+    // was saved would find its own record, which is a DatabaseConstraintError.
+    expect(errors.filter((error) => !(error instanceof MongoError))).toEqual([])
   } finally {
-    await other.close()
-    await members.stop()
+    try {
+      await other.close()
+    } finally {
+      await members.stop()
+    }
   }
 }, 120_000)
 
