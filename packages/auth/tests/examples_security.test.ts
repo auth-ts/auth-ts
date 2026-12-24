@@ -3,8 +3,10 @@ import { createRequire } from "node:module"
 import { dirname, resolve } from "node:path"
 import { afterEach, describe, expect, test, vi } from "vitest"
 
-const examples = ["tanstack-start-d1", "tanstack-start-neon"] as const
+const examples = ["tanstack-start-d1", "tanstack-start-mongodb", "tanstack-start-neon"] as const
 const examplesDirectory = resolve(import.meta.dirname, "../../../examples")
+
+vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }))
 
 function findExportTarget(entry: unknown): string | null {
   if (typeof entry === "string") {

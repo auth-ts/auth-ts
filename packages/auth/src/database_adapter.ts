@@ -200,6 +200,10 @@ export interface CountInput<K extends TableName> {
 export interface InsertInput<K extends TableName> {
   /** Inserts nothing without this record. It is the parent. */
   from?: Source
+  /**
+   * Without foreign keys, also write the user and the session it refers to. Otherwise another
+   * transaction can delete one of them at the same moment.
+   */
   values: Values<K>
   when?: readonly Check[]
   /**
@@ -215,7 +219,10 @@ export interface UpdateInput<K extends TableName> {
   where: Where<K>
   /** Without `from`, the updated record is the parent. */
   when?: readonly Check[]
-  /** An empty one still writes the record, so other transactions that write it have to wait. */
+  /**
+   * An empty one still writes the record, so other transactions that write it have to wait. If the
+   * database skips a write that changes nothing, also change a value of your own.
+   */
   set: Assignments<K>
 }
 
@@ -232,7 +239,9 @@ export type DeleteInput<K extends TableName> = {
   | {
       /**
        * For any number of expired records. Leaves out the ones another transaction is writing
-       * instead of waiting for it, and never counts them: `delete` returns 0.
+       * instead of waiting for it, and never counts them: `delete` returns 0. A transaction with only
+       * these can delete in parts, and an error doesn't have to undo the finished ones. Next to other
+       * steps it does, and the transaction can run again instead of leaving any out.
        */
       cleanup?: boolean
       cascade?: never
@@ -319,7 +328,7 @@ export type StepResults<S extends readonly Step[]> = { -readonly [P in keyof S]:
 /**
  * Stores what the library saves. Every value in an input is defined, and every field in it exists.
  * `insert`, `update` and `delete` return how many records they inserted, matched or deleted. Each
- * call is atomic, and so is a transaction.
+ * call is atomic, and so is a transaction. Only a `cleanup` can be saved in parts.
  */
 export interface DatabaseAdapter {
   findOne<
@@ -344,15 +353,18 @@ export interface DatabaseAdapter {
   delete<K extends TableName>(table: K, input: DeleteInput<K>): Promise<number>
   /**
    * Runs the steps in order. Each one sees what the ones before it changed, and one that matches
-   * nothing doesn't stop the others. An error undoes all of them. Transactions that write the same
-   * record run one after the other, and the later one sees everything the earlier one changed.
-   * There is one result for each step, in the same order. See `WriteResult` for the writes.
+   * nothing doesn't stop the others. An error undoes all of them, unless every one is a `cleanup`.
+   * Transactions that write the same record run one after the other, and the later one sees
+   * everything the earlier one changed. There is one result for each step, in the same order. See
+   * `WriteResult` for the writes.
    */
   transaction<const S extends readonly Step[]>(steps: S): Promise<StepResults<S>>
 }
 
 /** For a unique value that is already taken, or a user or session that doesn't exist. */
-export class DatabaseConstraintError extends Error {}
+export class DatabaseConstraintError extends Error {
+  public override name = "DatabaseConstraintError"
+}
 
 /**
  * The verifications that belong to another one and are deleted with it. Their `targetId` is its ID.

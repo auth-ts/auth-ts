@@ -8,10 +8,12 @@ After you change `packages/auth/src/schema.ts`, run this:
 pnpm update-examples
 ```
 
-It updates the tables in both examples:
+It updates the tables in the SQL examples:
 
 - **Neon** has no migrations. `pnpm dev` runs `drizzle-kit push`.
 - **D1** has a single migration, which is replaced each time. This also deletes the example's local database, so stop its dev server first.
+
+The MongoDB adapter reads `schema.ts` itself, so it needs no update. It creates new collections and indexes the next time `pnpm dev` runs in the example.
 
 A new column has to work for apps that already have users, on the SQL drizzle-kit writes by itself:
 
@@ -31,6 +33,28 @@ If `pnpm dev` says a table already exists in the D1 example, someone replaced th
 ```bash
 rm -rf examples/tanstack-start-d1/.cloudflare/state/v3/d1
 ```
+
+## Adding a database adapter
+
+The rules are in `packages/auth/src/database_adapter.ts` and in [Without SQL](apps/docs/content/docs/database.mdx#without-sql). `packages/auth/src/adapters/mongodb.ts` is a complete one. If yours imports a driver, give it its own path in `exports` and make the driver an optional peer dependency, so other apps don't need it. These tests run on every database, from `packages/auth/tests`:
+
+1. **Create a `TestDatabase`** in `helpers`, like `mongo_database.ts` does. Without SQL, `createDocumentTestDatabase` makes one from your adapter. Each test needs an empty database.
+2. **Add it to `cases`** in `database_adapter.test.ts`, for every method and rule.
+3. **Add it to `referenceCases`** there too if the database or your adapter checks references. These tests read `schema.ts`, so they also notice a missing default or reference.
+4. **Add it to `documentDatabases`** in `databases.test.ts`, or to `databases` if it uses SQL. This runs whole flows, such as signing up and deleting an account.
+
+Then run them with its name:
+
+```bash
+pnpm --filter @auth-ts/auth exec vitest run database_adapter databases -t "MongoDB"
+```
+
+They don't prove what happens between several connections. Write your own tests for that on a real server, such as those in `mongo_database.test.ts`:
+
+- Two requests write the same record, or use the last attempt of a limit.
+- A session is created while its user is deleted.
+- A cleanup finds a record that another transaction is writing, or stops halfway.
+- Queries use an index.
 
 ## Testing upgrades between releases
 
