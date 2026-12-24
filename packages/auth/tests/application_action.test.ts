@@ -380,6 +380,7 @@ test("the database checks the time again when it is completed", async () => {
   advanceTime(0)
   await startApplicationAction(app, browser, "a")
   await verifyIdentityWithEmailCode(app, browser)
+  advanceTime(1000)
   const { run } = singleSteps
 
   vi.spyOn(singleSteps, "run").mockImplementation(async function (this: AuthDatabase, step) {
