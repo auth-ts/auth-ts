@@ -92,7 +92,9 @@ export const auth = createAuth({
       scopes: ["openid", "email", "profile"],
       async getUser(accessToken) {
         const response = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
-          headers: { Authorization: `Bearer ${accessToken}` }
+          headers: { Authorization: `Bearer ${accessToken}` },
+          redirect: "error",
+          signal: AbortSignal.timeout(10_000)
         })
 
         if (!response.ok) {
@@ -135,8 +137,16 @@ export const auth = createAuth({
         }
 
         const [userResponse, emailsResponse] = await Promise.all([
-          fetch("https://api.github.com/user", { headers }),
-          fetch("https://api.github.com/user/emails", { headers })
+          fetch("https://api.github.com/user", {
+            headers,
+            redirect: "error",
+            signal: AbortSignal.timeout(10_000)
+          }),
+          fetch("https://api.github.com/user/emails", {
+            headers,
+            redirect: "error",
+            signal: AbortSignal.timeout(10_000)
+          })
         ])
 
         if (!userResponse.ok || !emailsResponse.ok) {
