@@ -2,10 +2,10 @@ import type {
   CheckConfiguration,
   ClientCapabilities,
   ConfigurationProblem,
-  InferProviders,
   KnownProviders,
   OptionsParameter,
-  UnknownNestedOption
+  UnknownNestedOption,
+  UnknownProviderKey
 } from "./client_types"
 import {
   type AccountDeletionSession,
@@ -509,10 +509,10 @@ type ProviderUser<Providers extends InferredProviders> = Providers extends unkno
 export function createAuth<
   TOAuthProviders extends InferredProviders = Record<string, OAuthProvider>,
   const Config extends InferredOptions = AuthOptions,
-  Providers = never
+  Database = never
 >(
   options: OptionsParameter<
-    Providers,
+    UnknownProviderKey<Config, TOAuthProviders, Database>,
     AuthOptions &
       Config &
       Record<Exclude<keyof Config, keyof AuthOptions>, never> & {
@@ -524,24 +524,24 @@ export function createAuth<
         oauth?: KnownProviders<TOAuthProviders> | undefined
       }
   > &
-    CheckConfiguration<ConfigurationProblem<Config> | UnknownNestedOption<Config>> &
-    InferProviders<Providers>
+    CheckConfiguration<ConfigurationProblem<Config> | UnknownNestedOption<Config>> & {
+      database: Database | object
+    }
 ): Auth<ProviderUser<TOAuthProviders>, ApplicationActionName<Config>> & ClientCapabilities<Config>
 
 // Keep accepting widened options objects and callers that specify the providers explicitly.
 export function createAuth<
   TOAuthProviders extends InferredProviders = Record<string, OAuthProvider>,
   Config extends InferredOptions = AuthOptions,
-  Providers = never
+  Database = never
 >(
   // Config is only in the branch for an error, so options it doesn't know are still refused.
   options: unknown extends CheckConfiguration<ConfigurationProblem<Config>>
     ? OptionsParameter<
-        Providers,
+        UnknownProviderKey<Config, TOAuthProviders, Database>,
         AuthOptions & { oauth?: TOAuthProviders | undefined },
         AuthOptions & { oauth?: KnownProviders<TOAuthProviders> | undefined }
-      > &
-        InferProviders<Providers>
+      > & { database: Database | object }
     : Config & ConfigurationProblem<Config>
 ): Auth<ProviderUser<TOAuthProviders>>
 

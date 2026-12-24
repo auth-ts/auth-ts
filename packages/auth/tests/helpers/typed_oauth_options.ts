@@ -222,7 +222,10 @@ export const extraFields = async (
 export const eitherConfiguration = async (
   mixed:
     | { database: AuthDatabase; oauth: { google: LabeledProvider } }
-    | { database: AuthDatabase; oauth: { github: OAuthProvider & { displayName: string } } }
+    | { database: AuthDatabase; oauth: { github: OAuthProvider & { displayName: string } } },
+  mixedFields:
+    | { database: AuthDatabase; oauth: { google: OAuthProvider & { displayName: string } } }
+    | { database: AuthDatabase; oauth: { google: Pick<LabeledProvider, keyof OAuthProvider> } }
 ): Promise<void> => {
   const oauthOptions = { database, oauth: { google } }
   const options = flag ? oauthOptions : { database, emailAddress, password }
@@ -231,6 +234,8 @@ export const eitherConfiguration = async (
   await createAuthClient<typeof auth>().sendAction("start_passkey_signin")
   // @ts-expect-error only google's user has a plan, and TypeScript infers just one side of a variable
   createAuth(mixed)
+  // @ts-expect-error the same, with the plan on the other side
+  createAuth(mixedFields)
 
   createAuth(
     // @ts-expect-error the same, with a computed name next to google
@@ -329,6 +334,17 @@ export const enabledProviderWrapper = <Provider extends OAuthProvider & { enable
 ): void => {
   // @ts-expect-error nobody can sign in
   createAuth({ database, oauth: { google: { ...provider, enabled: false } } })
+}
+
+export const addedProviderWrapper = <
+  Providers extends { github: OAuthProvider } | { apple: OAuthProvider }
+>(
+  providers: Providers
+): void => {
+  createAuth({ database, oauth: { ...providers, google } })
+  createAuth({ database, oauth: { google: labeled, ...providers } })
+  // @ts-expect-error enabled
+  createAuth({ database, oauth: { ...providers, google: { ...google, enable: false } } })
 }
 
 const configurationWrapper = <Options extends AuthOptions>(options: Options) =>
