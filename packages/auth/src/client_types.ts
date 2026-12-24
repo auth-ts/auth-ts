@@ -63,8 +63,8 @@ type AllowsRememberDevice<C, T = Field<Field<C, "password">, "twoFactor">> = [
 
 type KeyOfUnion<T> = T extends unknown ? keyof T : never
 type OAuth<C> = [KeyOfUnion<Field<C, "oauth">>] extends [never] ? never : Has<C, "oauth">
-type Provider<C, P = Field<C, "oauth">> = P extends unknown ? Exclude<P[keyof P], undefined> : never
-type EnabledOAuth<C> = Active<Provider<C>, "oauth">
+type ProviderOf<P> = P extends unknown ? Exclude<P[keyof P], undefined> : never
+type EnabledOAuth<C> = Active<ProviderOf<Field<C, "oauth">>, "oauth">
 
 type IdentityCode<
   C,
@@ -153,27 +153,6 @@ export type UnknownNestedOption<C> =
   | UnknownKey<TwoFactorField<C>, TwoFactorField<AuthOptions>>
   | UnknownKey<Field<TwoFactorField<C>, "totp">, TOTPOptions>
 
-/** `never` unless there are other options than ours. */
-export type UnknownOption<C> = {
-  [K in keyof C]-?: K extends keyof AuthOptions ? never : [C[K]] extends [never] ? never : K
-}[keyof C]
-
-// Inferring a provider makes its misspelled options known, which hides them in a condition. When one
-// has a field that isn't an option, this uses the parameter that leaves such fields out.
-export type OptionsParameter<C, Inferred, Known> = [
-  UnknownKey<Provider<C>, OAuthProvider>
-] extends [never]
-  ? Inferred
-  : Known
-
-type KnownProvider<P> = { [K in keyof P as K extends keyof OAuthProvider ? K : never]: P[K] }
-
-// A computed name on one side of a condition hides them too, unless AuthOptions checks it alone.
-export type KnownProviders<P> =
-  string extends Exclude<KeyOfUnion<P>, keyof P>
-    ? unknown
-    : { [Name in keyof P]: KnownProvider<P[Name]> }
-
 type ProblemKey<P> = [P] extends [never] ? "options" | "valid" : "options" | "invalid"
 
 // The functions compare equal when the options depend on a type parameter, which leaves the check to
@@ -185,6 +164,31 @@ export type CheckConfiguration<P> = {
       ? unknown
       : P
 }[ProblemKey<P>]
+
+type KnownProvider<P> = { [K in keyof P as K extends keyof OAuthProvider ? K : never]: P[K] }
+
+// A computed name on either side of a condition hides misspelled options, unless there is one type
+// for both sides.
+export type KnownProviders<P> =
+  string extends KeyOfUnion<P>
+    ? Record<string, KnownProvider<ProviderOf<P>>>
+    : { [Name in keyof P]: KnownProvider<P[Name]> }
+
+export type KnownOptions<C> = { [K in keyof C]: K extends "oauth" ? KnownProviders<C[K]> : C[K] }
+
+// Inferring a provider makes its misspelled options known, which hides them in a condition. When one
+// has a field that isn't an option, this uses the parameter that leaves such fields out. A provider
+// that depends on a type parameter only has to match AuthOptions, as in CheckConfiguration.
+export type OptionsParameter<
+  C,
+  Inferred,
+  Known,
+  P = UnknownKey<ProviderOf<Field<C, "oauth">>, OAuthProvider>
+> = [P] extends [never]
+  ? Inferred
+  : {
+      [K in ProblemKey<P>]: (() => ProblemKey<P>) extends () => K ? AuthOptions : Known
+    }[ProblemKey<P>]
 
 type Signup<E> =
   | ("emailAddress" extends E
