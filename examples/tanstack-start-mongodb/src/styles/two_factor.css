@@ -1,0 +1,52 @@
+#controls {
+  display: flex;
+  place-items: center;
+  gap: 1rem;
+  margin-top: 1rem;
+  flex-wrap: wrap;
+}
+
+#other-methods {
+  margin-top: 1.5rem;
+}
+
+#other-methods ul {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+#try-another-way-link,
+#send-code-button,
+#cancel-button {
+  margin-top: 1.5rem;
+}
+
+#qr-code {
+  width: 15rem;
+  margin: 1.5rem 0;
+  border-radius: 5px;
+}
+
+#totp-key {
+  font-family: ui-monospace, monospace;
+  margin: 0.5rem 0 1rem;
+  overflow-wrap: anywhere;
+}
+
+#remember-device {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+  font-size: 1rem;
+  font-weight: normal;
+}
+
+#remember-device input {
+  appearance: auto;
+  width: auto;
+  margin: 0;
+  accent-color: var(--button-color);
+}

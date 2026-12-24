@@ -5,8 +5,10 @@ import { createJiti } from "jiti"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import type { OAuthProvider } from "../src/index"
 
-const examples = ["tanstack-start-d1", "tanstack-start-neon"] as const
+const examples = ["tanstack-start-d1", "tanstack-start-mongodb", "tanstack-start-neon"] as const
 const examplesDirectory = resolve(import.meta.dirname, "../../../examples")
+
+vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }))
 
 function findExportTarget(entry: unknown): string | null {
   if (typeof entry === "string") {

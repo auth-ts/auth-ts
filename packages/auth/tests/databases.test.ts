@@ -36,6 +36,12 @@ import {
   createSQLiteDatabaseWithoutForeignKeys
 } from "./helpers/databases"
 import { createDocumentDatabase } from "./helpers/document_database"
+import {
+  createMongoDatabase,
+  type MongoServer,
+  startMongo,
+  startMongoTimeout
+} from "./helpers/mongo_database"
 import { createPasskey } from "./helpers/passkey"
 import {
   createSurrealDatabase,
@@ -69,19 +75,23 @@ afterEach(async () => {
   app = null
 })
 
+let mongo: MongoServer | null = null
 let surreal: SurrealServer | null = null
 
 beforeAll(async () => {
+  mongo = await startMongo()
   surreal = hasSurreal ? await startSurreal() : null
-})
+}, startMongoTimeout)
 
-afterAll(() => {
+afterAll(async () => {
+  await mongo?.stop()
   surreal?.process.kill()
 })
 
 // These name their records themselves.
 const documentDatabases: Record<string, CreateTestDatabase> = {
   "documents in memory": createDocumentDatabase,
+  MongoDB: () => createMongoDatabase(mongo!),
   ...(hasSurreal && { SurrealDB: () => createSurrealDatabase(surreal!) })
 }
 
