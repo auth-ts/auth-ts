@@ -691,6 +691,43 @@ describe("tokens", () => {
     expect(await signInWithOAuth(laterApp, laterApp.openBrowser())).toBe("ok")
     expect(await getAccessToken()).toMatch(/^access-token-/)
   })
+
+  test("a refresh token from before the client secret changed needs the old secret", async () => {
+    const { config } = createProviderServer()
+    const oldClientSecret = "old-client-secret".padEnd(32, "x")
+
+    const { app, browser, userId } = await createSignedInApp({
+      methods: allMethodsWithOAuth,
+      oauth: { acme: { ...config, clientSecret: oldClientSecret } }
+    })
+
+    app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+
+    const redeploy = async (tokenEncryptionKey?: string[]) => {
+      const laterApp = await createTestApp({
+        methods: allMethodsWithOAuth,
+        oauth: { acme: { ...config, clientSecret: "new-client-secret", tokenEncryptionKey } },
+        createDatabase: async () => app.database
+      })
+
+      laterApp.provider.tokenResponse = { expires_in: 3600 }
+      return laterApp
+    }
+
+    // The provider doesn't send a new refresh token.
+    const withoutOldSecret = await redeploy()
+    expect(await signInWithOAuth(withoutOldSecret, withoutOldSecret.openBrowser())).toBe("ok")
+    const getAccessToken = () => withoutOldSecret.auth.getOAuthAccessToken(oauthAccount!.id)
+    expect(await getAccessToken()).toMatch(/^access-token-/)
+    advanceTime(hour)
+    await expect(getAccessToken()).rejects.toThrow("the client secret has changed")
+
+    const withOldSecret = await redeploy(["new-key".padEnd(32, "x"), oldClientSecret])
+
+    expect(await withOldSecret.auth.getOAuthAccessToken(oauthAccount!.id)).toMatch(/^access-token-/)
+  })
 })
 
 describe("getOAuthUser", () => {
