@@ -2,9 +2,11 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
 import {
   getServerCookie,
+  notRememberedAuthSessionTokenCookieName,
   rememberedDeviceTokenCookiePrefix,
   renewAuthSessionTokenCookie,
-  renewedAuthSessionTokenCookieName
+  renewedAuthSessionTokenCookieName,
+  temporaryAuthSessionTokenCookieName
 } from "./cookies"
 import {
   type Check,
@@ -424,9 +426,20 @@ export async function validateAuthSessionToken(
 }
 
 export function getRequestAuthSessionToken(server: Server): string | null {
+  const temporaryAuthSessionToken = getServerCookie(server, temporaryAuthSessionTokenCookieName)
+
+  if (temporaryAuthSessionToken !== null) {
+    return temporaryAuthSessionToken
+  }
+
+  const remembered = getServerCookie(server, notRememberedAuthSessionTokenCookieName) === null
   const authSessionToken = getServerCookie(server, authSessionTokenCookieName)
 
-  return authSessionToken === null && server.accountSwitching
+  if (!server.accountSwitching) {
+    return remembered ? authSessionToken : null
+  }
+
+  return authSessionToken === null && remembered
     ? getServerCookie(server, renewedAuthSessionTokenCookieName)
     : authSessionToken
 }

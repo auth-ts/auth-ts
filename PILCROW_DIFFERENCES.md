@@ -75,7 +75,7 @@ His apps store the code for a sign-up or a new email address as it is, and send 
 - **The server sets the cookies, as `HttpOnly`.** In his apps, page scripts set them and send the tokens in the request body. Ours reads the tokens from the cookies, and they never reach the browser's JavaScript.
 - **The sign-in cookie lasts 400 days,** the longest Chrome and Firefox allow. The session on the server still ends after 7 days without use, or your `expiresIn`. The cookie is sent again whenever the session is extended.
 - **`setCookie`** lets `createAuth` do that during page loads.
-- **[`rememberMe: false`](#remember-me)** leaves out the lifetime of the cookies.
+- **[`rememberMe: false`](#remember-me)** sends session cookies, without a lifetime.
 - **`cookies.domain`** shares one sign-in between subdomains.
 - **Cookie names start with `__Host-` on HTTPS,** or with `__Secure-` when `cookies.domain` is set. His have no prefix. `cookies.prefix` adds your own after that, such as `__Host-myapp_auth_session_token`, so several apps can share a host.
 
@@ -337,6 +337,8 @@ His apps and examples have nothing like this. It's an addition, and nothing chan
 - **Only the cookies change.** They have no `Max-Age` or `Expires`. The session on the server is the same, with the same 7 days.
 - **The token in the cookie ends with `.temporary`.** The server reads the choice from there when it sends the cookie again, switches accounts or finishes a sign-in with several steps. There is no column for it. Someone who edits it only changes how long their own browser keeps the cookie.
 - **It's passed once,** to `sign_in`, `start_email_code_signin`, `start_phone_code_signin`, `start_oauth_signin`, `verify_passkey_signin_webauthn_signature`, `start_signup`, `start_password_reset` or `start_account_recovery`. A passkey sign-in has no cookie before that, and its first action can run before the user has chosen.
+- **The active session gets a cookie of its own,** `auth_session_token_temporary`. The response to an older request can arrive late and set `auth_session_token` again, and that no longer replaces the new session.
+- **`auth_session_token_not_remembered` stays when the browser closes,** for 400 days. It only holds `true`. Without it, that late response could bring the older session back. Choosing a remembered session deletes it.
 - **It has nothing to do with [remembered devices](#remembered-devices),** which only skip the second step.
 
 ## Devices

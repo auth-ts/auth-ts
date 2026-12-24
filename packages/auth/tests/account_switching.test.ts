@@ -9,6 +9,8 @@ import {
 import { createSigninMethodLockStep } from "../src/signin_method"
 import {
   advanceTime,
+  applyResponse,
+  copyBrowser,
   allMethodsWithOAuth,
   type Browser,
   createSignupPasskeyCredential,
@@ -101,18 +103,6 @@ async function getAccounts(app: TestApp, browser: Browser): Promise<(string | nu
 
 function getAuthCookies(browser: Browser): string[] {
   return [...browser.cookies.keys()].filter((name) => name.startsWith(mainCookie)).sort()
-}
-
-function copyBrowser(app: TestApp, browser: Browser): Browser {
-  const copy = app.openBrowser()
-  browser.cookies.forEach((value, name) => copy.cookies.set(name, value))
-  return copy
-}
-
-function applyResponse(browser: Browser, response: Browser): void {
-  const headers = new Headers()
-  response.setCookies.forEach((cookie) => headers.append("Set-Cookie", cookie))
-  browser.saveCookies(headers)
 }
 
 // Signs in to each account from the same cookies, as when the requests are sent at the same time.
@@ -1472,4 +1462,26 @@ describe("turning it on or off for an app in use", () => {
     const again = await on.getDeviceAuthSessions(browser.openPage())
     expect(again).toMatchObject([{ emailAddress: second, current: false }])
   })
+
+  test.each([true, false])(
+    "keeps a sign-in that ends with the browser, turned on: %s",
+    async (accountSwitching) => {
+      const app = await createApp({ session: { accountSwitching: !accountSwitching } })
+      const browser = app.openBrowser()
+      const userId = await signUp(app, browser)
+
+      await expectOk(
+        browser.run("sign_in", { emailAddress: "user@example.com", password, rememberMe: false })
+      )
+
+      const auth = redeploy(app, accountSwitching)
+      const { authSession } = await auth.validateRequestAuthSessionToken(browser.openPage())
+      expect(authSession.userId).toBe(userId)
+      browser.close()
+
+      await expect(auth.validateRequestAuthSessionToken(browser.openPage())).rejects.toThrow(
+        InvalidAuthSessionTokenError
+      )
+    }
+  )
 })
