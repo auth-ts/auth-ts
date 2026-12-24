@@ -131,7 +131,9 @@ export const auth = createAuth({
   },
   signinCode: { sendSigninEmailCode: send }
 })
-export const created: Promise<void> = createCollections(client.db())
+export const created: Promise<void> = createCollections(client)
+// @ts-expect-error pass the client here too, so both use the same database
+export const elsewhere = createCollections(client.db("other"))
 `
     )
 

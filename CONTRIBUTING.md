@@ -13,7 +13,7 @@ It updates the tables in the SQL examples:
 - **Neon** has no migrations. `pnpm dev` runs `drizzle-kit push`.
 - **D1** has a single migration, which is replaced each time. This also deletes the example's local database, so stop its dev server first.
 
-The MongoDB adapter reads `schema.ts` itself, so it needs no update. It creates new collections and indexes the next time `pnpm dev` runs in the example.
+The MongoDB adapter reads `schema.ts` itself, so it needs no update. It creates new collections and indexes the next time `pnpm dev` runs in the example. It only saves a default in new records, and `createCollections` never changes the ones that exist. A column with a default therefore also needs code that adds the value to them.
 
 A new column has to work for apps that already have users, on the SQL drizzle-kit writes by itself:
 
@@ -54,6 +54,7 @@ They don't prove what happens between several connections. Write your own tests 
 - Two requests write the same record, or use the last attempt of a limit.
 - A session is created while its user is deleted.
 - A cleanup finds a record that another transaction is writing, or stops halfway.
+- The primary changes while requests are saved, with more than one member.
 - Queries use an index.
 
 ## Testing upgrades between releases

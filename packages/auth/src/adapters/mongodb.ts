@@ -79,6 +79,7 @@ const bsonOptions: BSONSerializeOptions = {
   fieldsAsRaw: {}
 }
 
+const operators = ["in", "lt", "lte", "gt", "gte"]
 const matchesNothing = { _id: { $in: [] } }
 const cleanupBatchSize = 1000
 const writeConflict = 112
@@ -131,10 +132,13 @@ export class MongoDatabase implements DatabaseAdapter {
   }
 }
 
-/** Creates the collections and indexes that are missing. It never changes or deletes any data. */
-export async function createCollections(db: Db): Promise<void> {
+/**
+ * Creates the collections and indexes that are missing, in the database that `MongoDatabase` uses
+ * with this client. It never changes or deletes any data.
+ */
+export async function createCollections(client: MongoClient): Promise<void> {
   // Without this, a client with `w: 0` wouldn't notice that an index can't be created.
-  const database = db.client.db(db.databaseName, { writeConcern: { w: "majority" } })
+  const database = client.db(undefined, { writeConcern: { w: "majority" } })
 
   for (const { name, columns, indexes = [] } of tables) {
     const collection = await database.createCollection(toCamelCase(name))
@@ -649,6 +653,11 @@ function compileCondition(name: string, condition: unknown, parent: Parent): Doc
     }
 
     if (operator !== "not") {
+      // Any other name would reach MongoDB as one of its own operators.
+      if (!operators.includes(operator)) {
+        throw new Error(`'${operator}' is not an operator`)
+      }
+
       return [{ [name]: { [`$${operator}`]: getValue(value) } }]
     }
 
