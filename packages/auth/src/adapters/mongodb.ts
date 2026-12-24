@@ -488,6 +488,15 @@ class StepRunner {
       return await this.remove(table, await this.findVerificationIds(where, when))
     }
 
+    // The IDs of every record can be too many for one filter.
+    if (when === undefined && Object.keys(where).length < 1) {
+      for (const { table: name, field } of references.filter(({ target }) => target === table)) {
+        await this.delete({ delete: name, where: { [field]: { not: null } } } as DeleteStep)
+      }
+
+      return await this.deleteMany(table, {})
+    }
+
     return when === undefined && !isReferredTo(table)
       ? await this.deleteMany(table, compileWhere(table, where))
       : await this.remove(table, await this.findIds(table, where, when))

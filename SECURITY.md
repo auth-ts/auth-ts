@@ -20,18 +20,9 @@ Security fixes are provided for the latest minor release of `@auth-ts/auth`.
 | Latest minor release | Yes       |
 | Earlier releases     | No        |
 
-## Response timelines and remediation SLAs
+## Coordinated disclosure
 
-We aim to acknowledge private reports and remediate confirmed vulnerabilities in `@auth-ts/auth` and its production dependencies within the following timeframes:
-
-| Severity | Triage response | Target patch release |
-| -------- | --------------- | -------------------- |
-| Critical | 48 hours        | 7 days               |
-| High     | 72 hours        | 14 days              |
-| Medium   | 7 days          | 30 days              |
-| Low      | Best effort     | 90 days              |
-
-Please allow time for a fix and coordinated disclosure before publishing details.
+Please keep the details private until a fix is available, and agree with us on when to publish them.
 
 ## Secret and key rotation
 

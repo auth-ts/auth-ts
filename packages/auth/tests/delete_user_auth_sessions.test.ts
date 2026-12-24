@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "vitest"
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest"
 import { InvalidAuthSessionTokenError } from "../src/index"
 import {
   advanceTime,
@@ -17,6 +17,7 @@ import {
   type TestApp,
   verifyIdentityWithEmailCode
 } from "./helpers/app"
+import { createD1Database } from "./helpers/d1"
 import {
   accountOperations,
   createDrizzlePostgresDatabase,
@@ -24,6 +25,12 @@ import {
   createSQLiteDatabaseWithoutForeignKeys
 } from "./helpers/databases"
 import { createDocumentDatabase } from "./helpers/document_database"
+import {
+  createMongoDatabase,
+  type MongoServer,
+  startMongo,
+  startMongoTimeout
+} from "./helpers/mongo_database"
 import { verifySecondStep, verifyTwoFactorRegistration } from "./helpers/two_factor"
 
 const emailAddress = "user@example.com"
@@ -204,8 +211,20 @@ test("hides the reason for an error, and logs it", async () => {
   expect(app.logs).toMatchObject([{ type: "request_error", action: "deleteUserAuthSessions" }])
 })
 
+let mongo: MongoServer | null = null
+
+beforeAll(async () => {
+  mongo = await startMongo()
+}, startMongoTimeout)
+
+afterAll(async () => {
+  await mongo?.stop()
+})
+
 describe.each(
   Object.entries({
+    "Cloudflare D1": createD1Database,
+    MongoDB: () => createMongoDatabase(mongo!),
     SQLite: createSQLiteDatabase,
     "SQLite without foreign keys": createSQLiteDatabaseWithoutForeignKeys,
     Postgres: createDrizzlePostgresDatabase,
@@ -280,8 +299,59 @@ describe.each(
       "two_factor_required"
     )
 
+    expect(await app.database.count("two_factor")).toBe(1)
+
     // Calling again when empty is a no-op.
     await app.auth.deleteAllAuthSessions()
     expect(await app.database.count("session")).toBe(0)
   })
 })
+
+const failingDatabases = {
+  "Cloudflare D1": {
+    createDatabase: createD1Database,
+    fail: () =>
+      app.database.query(
+        "CREATE TRIGGER stop BEFORE DELETE ON session BEGIN SELECT RAISE(ABORT, 'stopped'); END"
+      ),
+    recover: () => app.database.query("DROP TRIGGER stop")
+  },
+  MongoDB: {
+    createDatabase: () => createMongoDatabase(mongo!),
+    // Lets both deletes of verifications through, and refuses the one of the sessions.
+    fail: () =>
+      mongo!.client.db("admin").command({
+        configureFailPoint: "failCommand",
+        mode: { skip: 2 },
+        data: { failCommands: ["delete"], errorCode: 2 }
+      }),
+    recover: () =>
+      mongo!.client.db("admin").command({ configureFailPoint: "failCommand", mode: "off" })
+  }
+}
+
+test.each(Object.entries(failingDatabases))(
+  "deleteAllAuthSessions deletes nothing on %s if it can't delete everything",
+  async (_, { createDatabase, fail, recover }) => {
+    app = await createTestApp({ createDatabase })
+    const browser = app.openBrowser()
+    const userId = await signUp(app, browser)
+    await expectOk(browser.run("start_account_deletion"))
+    await fail()
+
+    try {
+      await expect(app.auth.deleteAllAuthSessions()).rejects.toThrow("unexpected error")
+    } finally {
+      await recover()
+    }
+
+    const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
+    expect(authSession.userId).toBe(userId)
+    expect(await app.database.countOperations("account_deletion")).toBe(1)
+
+    await app.auth.deleteAllAuthSessions()
+    expect(await app.auth.getUserAuthSessions(userId)).toEqual([])
+    expect(await app.database.countOperations("account_deletion")).toBe(0)
+    expect(await app.database.count("user")).toBe(1)
+  }
+)
