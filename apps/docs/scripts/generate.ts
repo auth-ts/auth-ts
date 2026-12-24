@@ -514,7 +514,7 @@ mdx(
     inline("result.values") +
     ". Either way, " +
     inline("result.requestId") +
-    " is the ID your server [logs](/docs/options) for that request. A normal rejection gives you a typed " +
+    " is the ID your server [logs](/docs/options) with an unexpected error. A normal rejection gives you a typed " +
     inline("errorCode") +
     ". Network failures and non-2xx responses throw, including a disabled action (400) and the HTTP request limit (429). OAuth callbacks return redirect errors instead.\n\n## Handle both cases" +
     fence(

@@ -3,7 +3,7 @@ import type { ActionErrorCode, ActionInput, ActionName, ActionOutput } from "./a
 
 export type { ActionErrorCode, ActionInput, ActionName, ActionOutput } from "./action_definitions"
 
-/** `requestId` is also in the server's logs for this request. */
+/** The server logs `requestId` with unexpected errors, or with every result if `logs.actionResult` is on. */
 export type ActionResult<A extends ActionName> =
   | { ok: true; requestId: string; values: ActionOutput<A> }
   | { ok: false; requestId: string; errorCode: ActionErrorCode<A> }

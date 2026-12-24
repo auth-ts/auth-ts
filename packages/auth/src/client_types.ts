@@ -63,7 +63,7 @@ type AllowsRememberDevice<C, T = Field<Field<C, "password">, "twoFactor">> = [
 type KeyOfUnion<T> = T extends unknown ? keyof T : never
 type OAuth<C> = [KeyOfUnion<Field<C, "oauth">>] extends [never] ? never : Has<C, "oauth">
 type EnabledOAuth<C, P = Field<C, "oauth">> = P extends unknown
-  ? Active<P[keyof P], "oauth">
+  ? Active<Exclude<P[keyof P], undefined>, "oauth">
   : never
 
 type IdentityCode<

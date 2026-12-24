@@ -29,6 +29,10 @@ export const turnedOff = (): void => {
     oauth: { google: { ...google, enabled: false }, github: { ...github, enabled: false } }
   })
 
+  // @ts-expect-error nobody can sign in either way
+  createAuth({ database, oauth: { ...off, ...(flag && { github: off.google }) } })
+  // @ts-expect-error nobody can sign in either way
+  createAuth({ database, oauth: { ...(flag && off) } })
   // @ts-expect-error a passkey can only be added to an account
   createAuth({ database, emailAddress, passkey: {}, oauth: off })
   // @ts-expect-error passwords are off too
@@ -48,6 +52,7 @@ export const canSignIn = (
     oauth: { google: { ...google, enabled: false }, ...(flag && { github }) }
   })
 
+  createAuth({ database, oauth: { ...(flag && { github }) } })
   createAuth({ database, oauth: providers })
   createAuth({ database, oauth: either })
   createAuth({ database, emailAddress, signinCode, oauth: off })
