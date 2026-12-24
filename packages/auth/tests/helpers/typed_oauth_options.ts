@@ -1,4 +1,10 @@
-import { type AuthDatabase, createAuth, type OAuthProvider, type OAuthUser } from "../../src/index"
+import {
+  type AuthDatabase,
+  type AuthOptions,
+  createAuth,
+  type OAuthProvider,
+  type OAuthUser
+} from "../../src/index"
 import { createAuthClient } from "../../src/client"
 
 // Only compiled, against the source here and the published package in declarations.test.ts.
@@ -256,6 +262,12 @@ type EitherConfiguration =
   | LabeledConfiguration
   | { database: AuthDatabase; oauth: { github: LabeledProvider } }
 
+interface NamedConfiguration {
+  database: AuthDatabase
+  oauth: { google: OAuthProvider & { displayName: string } }
+  applicationActions: ["export"]
+}
+
 type IndexedProviders = Record<string, LabeledProvider> & {
   google: LabeledProvider & { enabled: true }
 }
@@ -277,6 +289,22 @@ export const namedConfiguration = async (options: LabeledConfiguration): Promise
     // @ts-expect-error google doesn't return the user that was named
     oauth: { google }
   })
+
+  createAuth<NamedConfiguration["oauth"], NamedConfiguration>({
+    database,
+    // @ts-expect-error displayName is required
+    oauth: { google },
+    applicationActions: ["export"]
+  })
+
+  // The providers were named without displayName, so nothing is narrowed.
+  const widened = createAuth<Record<string, OAuthProvider>, NamedConfiguration>({
+    database,
+    oauth: { google },
+    applicationActions: ["export"]
+  })
+
+  await widened.startApplicationAction(new Request("a"), { action: "import" })
 
   createAuth<IndexedProviders, { database: AuthDatabase; oauth: IndexedProviders }>({
     database,
@@ -301,6 +329,19 @@ export const enabledProviderWrapper = <Provider extends OAuthProvider & { enable
 ): void => {
   // @ts-expect-error nobody can sign in
   createAuth({ database, oauth: { google: { ...provider, enabled: false } } })
+}
+
+const configurationWrapper = <Options extends AuthOptions>(options: Options) =>
+  createAuth<Record<string, OAuthProvider>, Options>({
+    ...options,
+    applicationActions: ["import"],
+    passkey: {}
+  })
+
+export const addedOptions = async (): Promise<void> => {
+  const auth = configurationWrapper({ database, oauth: { google } })
+  await auth.startApplicationAction(new Request("a"), { action: "import" })
+  await createAuthClient<typeof auth>().sendAction("start_passkey_signin")
 }
 
 export const providersWrapper = <Providers extends Record<string, OAuthProvider>>(

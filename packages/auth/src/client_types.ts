@@ -167,7 +167,6 @@ export type CheckConfiguration<P> = {
 
 type KnownProvider<P> = { [K in keyof P as K extends keyof OAuthProvider ? K : never]: P[K] }
 export type KnownProviders<P> = { [Name in keyof P]: KnownProvider<P[Name]> }
-export type KnownOptions<C> = { [K in keyof C]: K extends "oauth" ? KnownProviders<C[K]> : C[K] }
 
 type UnknownProviderKey<P> =
   string extends KeyOfUnion<P> ? never : UnknownKey<ProviderOf<P>, OAuthProvider>
@@ -175,13 +174,24 @@ type UnknownProviderKey<P> =
 // Inferring a provider makes its misspelled options known, which hides them in a condition. When one
 // has a field that isn't an option, this uses the parameter that leaves such fields out. Providers
 // with computed names or that depend on a type parameter keep the inferred one.
-export type OptionsParameter<C, Inferred, Known, P = UnknownProviderKey<Field<C, "oauth">>> = [
-  P
-] extends [never]
+export type OptionsParameter<
+  Providers,
+  Inferred,
+  Known,
+  P = UnknownProviderKey<Exclude<Providers, undefined>>
+> = [P] extends [never]
   ? Inferred
   : {
       [K in ProblemKey<P>]: (() => ProblemKey<P>) extends () => K ? NoInfer<Inferred> : Known
     }[ProblemKey<P>]
+
+// Infers Providers without adding it to the parameter. It stays never when the caller names the
+// other types, so those are checked in full.
+export type InferProviders<Providers> = [Providers] extends [never]
+  ? unknown
+  : unknown extends Providers
+    ? { oauth?: Providers | undefined }
+    : unknown
 
 type Signup<E> =
   | ("emailAddress" extends E
