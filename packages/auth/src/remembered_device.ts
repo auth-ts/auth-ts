@@ -1,5 +1,5 @@
 import type { AuthSession } from "./auth_session"
-import { getCookiePrefix, getServerCookie, rememberedDeviceTokenCookiePrefix } from "./cookies"
+import { getCookieNamesWithId, getServerCookie, rememberedDeviceTokenCookiePrefix } from "./cookies"
 import { constantTimeCompare } from "./crypto"
 import type { WriteStep } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
@@ -8,7 +8,6 @@ import type { Server } from "./server"
 import {
   createSessionToken,
   generateSessionSecret,
-  getCookieNames,
   hashSessionSecret,
   parseSessionToken
 } from "./session"
@@ -60,17 +59,10 @@ export function createRememberedDevice(
 // The user's own cookie, and the ones over the limit. Browsers usually send the oldest first.
 function getReplacedCookieNames(server: Server, userId: string): string[] {
   const cookieName = rememberedDeviceTokenCookiePrefix + userId
-  const prefix = getCookiePrefix(server)
 
-  const otherCookieNames = getCookieNames(server.request).flatMap((rawName) => {
-    if (!rawName.startsWith(prefix)) {
-      return []
-    }
-
-    const name = rawName.slice(prefix.length)
-
-    return name.startsWith(rememberedDeviceTokenCookiePrefix) && name !== cookieName ? [name] : []
-  })
+  const otherCookieNames = getCookieNamesWithId(server, rememberedDeviceTokenCookiePrefix).filter(
+    (name) => name !== cookieName
+  )
 
   return [cookieName, ...otherCookieNames.slice(0, 1 - maxRememberedDeviceCount)]
 }

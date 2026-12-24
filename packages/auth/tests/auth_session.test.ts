@@ -245,6 +245,8 @@ describe("the names of the cookies", () => {
     { prefixes: ["myapp", "admin"] },
     { prefixes: ["myapp", undefined] },
     { prefixes: [undefined, "myapp"] },
+    { prefixes: ["shop", "shop_auth_session_token"] },
+    { prefixes: ["shop", "shop_remembered_device_token"] },
     { baseURL: http, prefixes: ["myapp", undefined] },
     { baseURL: http, prefixes: [undefined, "myapp"] }
   ])(
@@ -328,4 +330,39 @@ describe("the names of the cookies", () => {
       expect(await otherBrowser.run("sign_in", credentials)).toBe("ok")
     }
   )
+
+  test("remembering a device keeps the cookies of an app with a longer prefix", async () => {
+    const otherApp = await createTestApp({
+      cookies: { prefix: "shop_remembered_device_token" },
+      session: { accountSwitching: true },
+      rateLimit: false
+    })
+
+    const otherBrowser = otherApp.openBrowser()
+
+    for (const name of ["a", "b", "c", "d", "e"]) {
+      await signUp(otherApp, otherBrowser, { emailAddress: `${name}@example.com` })
+    }
+
+    const otherCookies = [...otherBrowser.cookies]
+
+    const app = await createTestApp({
+      cookies: { prefix: "shop" },
+      twoFactor: { methods: ["email_code"], allowRememberDevice: true },
+      rateLimit: false
+    })
+
+    const browser = app.openBrowser()
+    browser.cookies = otherBrowser.cookies
+    const userId = await signUp(app, browser, { emailAddress: "a@example.com" })
+    await expectOk(browser.run("start_two_factor_registration"))
+    await verifyIdentityWithEmailCode(app, browser)
+    await verifyTwoFactorRegistration(app, browser, "email_code")
+    await expectOk(browser.run("sign_out"))
+    await browser.run("sign_in", { emailAddress: "a@example.com", password })
+    await expectOk(verifySecondStep(app, browser, "email_code", "", { rememberDevice: true }))
+
+    expect(browser.cookies.has(`__Host-shop_remembered_device_token_${userId}`)).toBe(true)
+    expect([...browser.cookies]).toEqual(expect.arrayContaining(otherCookies))
+  })
 })

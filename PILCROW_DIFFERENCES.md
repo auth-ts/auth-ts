@@ -405,7 +405,7 @@ Ours:
 
 - **Errors are thrown** instead of returned.
 - **Several return values become an object:** `const { authSession, authSessionToken } = …`
-- **JSON keys are camelCase,** such as `authSessionToken` instead of `auth_session_token`. Action names, error codes and cookie names are unchanged.
+- **JSON keys are camelCase,** such as `authSessionToken` instead of `auth_session_token`. Action names, error codes and base cookie names are unchanged.
 
 ## Endpoint
 
