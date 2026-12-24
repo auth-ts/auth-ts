@@ -1,0 +1,12 @@
+main .auth-session-detail {
+  font-size: 0.8rem;
+  margin-top: 0.25rem;
+}
+
+#confirm-button {
+  margin-top: 1rem;
+}
+
+#cancel-button {
+  margin-top: 1.5rem;
+}

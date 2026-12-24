@@ -1,0 +1,64 @@
+import { MongoClient } from "mongodb"
+import { MongoMemoryReplSet } from "mongodb-memory-server-core"
+import { createCollections, MongoDatabase } from "../../src/adapters/mongodb"
+import { toCamelCase } from "../../src/database_names"
+import type { DatabaseAdapter } from "../../src/index"
+import { tables } from "../../src/schema"
+import { createDocumentTestDatabase, type TestDatabase } from "./databases"
+
+export interface MongoServer {
+  uri: string
+  client: MongoClient
+  clear(): Promise<void>
+  stop(): Promise<void>
+}
+
+// The first run downloads MongoDB.
+export const startMongoTimeout: number = 5 * 60 * 1000
+
+// A real server in a temporary folder. Only a replica set has transactions.
+export async function startMongo(): Promise<MongoServer> {
+  const server = await MongoMemoryReplSet.create({
+    // Lets a test make commands fail.
+    replSet: { storageEngine: "wiredTiger", args: ["--setParameter", "enableTestCommands=1"] }
+  })
+
+  const uri = server.getUri("test")
+  const client = new MongoClient(uri)
+
+  async function stop(): Promise<void> {
+    try {
+      await client.close()
+    } finally {
+      await server.stop()
+    }
+  }
+
+  try {
+    await createCollections(client.db())
+  } catch (error) {
+    await stop()
+    throw error
+  }
+
+  return {
+    uri,
+    client,
+    stop,
+    async clear() {
+      for (const { name } of tables) {
+        await client.db().collection(toCamelCase(name)).deleteMany()
+      }
+    }
+  }
+}
+
+export function createMongoAdapter(client: MongoClient): DatabaseAdapter {
+  return new MongoDatabase(client)
+}
+
+// Every test uses the same database, because creating the indexes takes longer than most tests.
+export async function createMongoDatabase({ client, clear }: MongoServer): Promise<TestDatabase> {
+  await clear()
+  return createDocumentTestDatabase(createMongoAdapter(client), async () => {})
+}

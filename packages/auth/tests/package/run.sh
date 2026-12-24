@@ -7,7 +7,7 @@ app=$(mktemp -d)
 trap 'rm -rf "$app"' EXIT
 
 cd "$(dirname "$0")"
-cp auth.ts flow.mjs "$app"
+cp auth.ts flow.mjs mongodb.mjs "$app"
 cd "$app"
 echo '{ "type": "module" }' > package.json
 
@@ -17,3 +17,15 @@ npm install --engine-strict --ignore-scripts --no-audit --no-fund \
 npx --no @auth-ts/auth generate
 npx --no drizzle-kit generate --dialect postgresql --schema auth-schema.ts
 node flow.mjs
+
+# Everything else works without the driver.
+if [ -e node_modules/mongodb ]; then
+  echo "npm installed mongodb, but it's optional" >&2
+  exit 1
+fi
+
+# The oldest version of each range. npm refuses one that the package doesn't allow.
+for version in 6.22.0 7.9.0 8.0.0; do
+  npm install --ignore-scripts --no-audit --no-fund "mongodb@$version"
+  node mongodb.mjs
+done

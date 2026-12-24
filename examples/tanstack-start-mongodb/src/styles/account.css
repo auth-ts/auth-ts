@@ -1,0 +1,117 @@
+section {
+  padding-bottom: 3rem;
+}
+
+h2 {
+  font-size: 1.5rem;
+  font-weight: bold;
+  margin-bottom: 1rem;
+}
+
+#account-info-user-id {
+  margin-bottom: 0.5rem;
+}
+
+#account-info-email-address {
+  margin-bottom: 1rem;
+}
+
+#account-info-phone-number,
+#account-info-username {
+  margin-top: 1.5rem;
+  margin-bottom: 1rem;
+}
+
+#passkeys-description,
+#oauth-accounts-description,
+#auth-sessions-description,
+#recovery-codes-description,
+#passkey-only-description,
+#two-factor-description,
+.identity-verification-unavailable {
+  margin-bottom: 1rem;
+}
+
+#two-factor-methods-list,
+#passkeys-list,
+#oauth-accounts-list,
+#auth-sessions-list {
+  border-radius: 5px;
+  border: 1px solid var(--input-border-color);
+  margin-bottom: 1rem;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+#two-factor-methods-list > li,
+#passkeys-list > li,
+#oauth-accounts-list > li,
+#auth-sessions-list > li {
+  display: flex;
+  place-items: center;
+  place-content: space-between;
+  padding: 1rem;
+  border-bottom: 1px solid var(--input-border-color);
+}
+
+#two-factor-methods-list > li:last-child,
+#passkeys-list > li:last-child,
+#oauth-accounts-list > li:last-child,
+#auth-sessions-list > li:last-child {
+  border-bottom: none;
+}
+
+#two-factor-methods-list > li,
+#auth-sessions-list > li {
+  gap: 1rem;
+}
+
+#two-factor-methods-list p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#auth-sessions-list svg {
+  flex-shrink: 0;
+}
+
+#auth-sessions-list > li > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#auth-sessions-list button {
+  flex-shrink: 0;
+}
+
+.current-auth-session {
+  color: var(--link-color);
+  font-size: 0.8rem;
+  font-weight: bold;
+  margin-left: 0.25rem;
+}
+
+#auth-sessions-list .auth-session-detail {
+  color: var(--disabled-color);
+  font-size: 0.8rem;
+  margin-top: 0.25rem;
+}
+
+.controls,
+#sign-out-controls,
+#connect-account-controls {
+  display: flex;
+  place-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+#export-data-description,
+#delete-account-description {
+  margin-bottom: 1rem;
+}
+
+#update-password-description {
+  margin-bottom: 1rem;
+}
