@@ -27,7 +27,7 @@ If the second command can't connect, wait a few seconds and run it again.
 You can use a [MongoDB Atlas](https://www.mongodb.com/docs/atlas/getting-started/) cluster instead. Its clusters are replica sets.
 
 1. Create a database user that can read and write one database, such as `auth`.
-2. Allow your IP address under **Network Access**. Workers have no fixed IP addresses, so a deployed app needs `0.0.0.0/0`. Use a long random password.
+2. Allow your IP address under **Network Access**. Workers have no fixed IP addresses, so a deployed app needs `0.0.0.0/0`. That lets anyone try to connect to every cluster in the Atlas project, so give the app its own project, and use a long random password.
 3. Copy the connection string and add the database name before the `?`, such as `mongodb+srv://USER:PASSWORD@HOST/auth?retryWrites=true`. Without it, everything goes in `test`.
 
 ## Run it
