@@ -10,7 +10,7 @@ The adapter comes from `@auth-ts/auth/adapters/mongodb`. The rest is part of thi
 
 ## Start MongoDB
 
-The app needs transactions, so MongoDB has to run as a replica set. One member is enough for development:
+The app needs MongoDB 7 or newer, and transactions, so it has to run as a replica set. One member is enough for development:
 
 ```bash
 docker run --name auth-mongodb --detach --publish 127.0.0.1:27017:27017 mongo:8 --replSet rs0
