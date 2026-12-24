@@ -330,8 +330,7 @@ His apps and examples have nothing like this. It's an addition, and nothing chan
 
 - **Only the cookies change.** They have no `Max-Age` or `Expires`. The session on the server is the same, with the same 7 days.
 - **The token in the cookie ends with `.temporary`.** The server reads the choice from there when it sends the cookie again, switches accounts or finishes a sign-in with several steps. There is no column for it. Someone who edits it only changes how long their own browser keeps the cookie.
-- **It's passed once,** to `sign_in`, `start_email_code_signin`, `start_phone_code_signin`, `start_oauth_signin` or `verify_passkey_signin_webauthn_signature`. A passkey sign-in has no cookie before that, and its first action can run before the user has chosen.
-- **Signing up, resetting a password and recovering an account don't take it.** Those keep the 400 days.
+- **It's passed once,** to `sign_in`, `start_email_code_signin`, `start_phone_code_signin`, `start_oauth_signin`, `verify_passkey_signin_webauthn_signature`, `start_signup`, `start_password_reset` or `start_account_recovery`. A passkey sign-in has no cookie before that, and its first action can run before the user has chosen.
 - **It has nothing to do with [remembered devices](#remembered-devices),** which only skip the second step.
 
 ## Devices

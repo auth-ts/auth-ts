@@ -30,7 +30,7 @@ export type AccountIdentifier =
 
 export interface Actions {
   start_signup: {
-    values: UserIdentifier
+    values: UserIdentifier & { rememberMe?: boolean }
     result: { signupSessionToken: string }
     errorCode:
       | "invalid_email_address"
@@ -837,7 +837,7 @@ export interface Actions {
       | "conflict"
   }
   start_account_recovery: {
-    values: { recoveryCode: string }
+    values: { recoveryCode: string; rememberMe?: boolean }
     result: { accountRecoverySessionToken: string }
     errorCode:
       | "unexpected_error"
@@ -1088,7 +1088,7 @@ export interface Actions {
       | "conflict"
   }
   start_password_reset: {
-    values: AccountIdentifier
+    values: AccountIdentifier & { rememberMe?: boolean }
     result: { passwordResetSessionToken: string }
     errorCode:
       | "invalid_email_address"

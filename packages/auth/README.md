@@ -1422,13 +1422,13 @@ Both are in seconds. `expiresIn` is how long a session lasts from when it's crea
 
 ### Remember me
 
-People stay signed in after they close the browser. To let them choose, add a checkbox to your sign-in form and pass it as `rememberMe`:
+People stay signed in after they close the browser. To let them choose, add a checkbox to your form and pass it as `rememberMe`:
 
 ```ts
 await authClient.sendAction("sign_in", { emailAddress, password, rememberMe: false })
 ```
 
-With `false`, the browser deletes the cookie when it closes. `start_email_code_signin`, `start_phone_code_signin`, `start_oauth_signin` and `verify_passkey_signin_webauthn_signature` take it too.
+With `false`, the browser deletes the cookie when it closes. `start_email_code_signin`, `start_phone_code_signin`, `start_oauth_signin` and `verify_passkey_signin_webauthn_signature` take it too. So do `start_signup`, `start_password_reset` and `start_account_recovery`, which sign people in when they finish.
 
 Browsers can bring these cookies back when they restore tabs, so people on a shared computer should still sign out. The session on the server lasts as long as any other. [The guide](https://authts.dev/docs/sign-in/remember-me) has the details.
 
