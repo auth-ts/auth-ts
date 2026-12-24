@@ -167,7 +167,9 @@ export async function runSteps(client: MongoClient, steps: readonly Step[]): Pro
       return steps.map((step) => getWriteResult(step, 0))
     }
 
-    if (steps.length === 1 && isRead(steps[0]!)) {
+    // With a direct connection the driver also reads from a secondary, which can be behind. A
+    // secondary refuses transactions.
+    if (steps.length === 1 && isRead(steps[0]!) && client.options.directConnection !== true) {
       return [await new StepRunner(db).run(steps[0]!)]
     }
 
