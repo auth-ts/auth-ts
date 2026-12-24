@@ -934,7 +934,9 @@ describe("Core hardening controls", () => {
   })
 
   test("validates cookies.domain at startup", () => {
-    for (const valid of ["example.com", ".example.com", "sub.example.com", "localhost"]) {
+    const longest = `${"a.".repeat(126)}a`
+
+    for (const valid of ["example.com", ".example.com", "sub.example.com", "localhost", longest]) {
       expect(() => createAuth({ ...minimalOptions(), cookies: { domain: valid } })).not.toThrow()
     }
 
@@ -947,11 +949,16 @@ describe("Core hardening controls", () => {
       "-example.com",
       "example-.com",
       "example.com.",
-      `${"a".repeat(64)}.com`
+      `${"a".repeat(64)}.com`,
+      `${longest}a`,
+      false,
+      42,
+      null,
+      ["example.com"]
     ]) {
       expect(
-        () => createAuth({ ...minimalOptions(), cookies: { domain: invalid } }),
-        invalid
+        () => createAuth({ ...minimalOptions(), cookies: { domain: invalid as string } }),
+        String(invalid)
       ).toThrow("cookies.domain must be a valid domain name")
     }
   })

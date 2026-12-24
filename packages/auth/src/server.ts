@@ -606,14 +606,14 @@ function checkTOTPEncryptionKey(totp: TOTPOptions | undefined): void {
 }
 
 const cookieDomainPattern =
-  /^\.?[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/
+  /^\.?(?=.{1,253}$)[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/
 
 function checkCookieDomain(cookieDomain: string | undefined): void {
   if (cookieDomain === undefined) {
     return
   }
 
-  if (!cookieDomainPattern.test(cookieDomain)) {
+  if (typeof cookieDomain !== "string" || !cookieDomainPattern.test(cookieDomain)) {
     throw new Error("cookies.domain must be a valid domain name")
   }
 }
