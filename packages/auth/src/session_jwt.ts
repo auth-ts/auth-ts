@@ -158,6 +158,21 @@ function isAudience(value: unknown): boolean {
   return typeof value === "string" && value !== ""
 }
 
+// In a PEM file, or as DER in base64, where every PKCS #8 key begins with a length and version 0.
+function isPrivateKey(key: string): boolean {
+  if (key.includes("PRIVATE KEY")) {
+    return true
+  }
+
+  try {
+    const [type, length = 0, ...rest] = decodePrivateKey(key)
+    const version = rest.slice(length < 0x80 ? 0 : length & 0x7f)
+    return type === 0x30 && [2, 1, 0, 0x30].every((byte, index) => version[index] === byte)
+  } catch {
+    return false
+  }
+}
+
 // A key that isn't there yet, such as during a build, fails when it is first used instead.
 export function resolveSessionJWTOptions(
   options: SessionJWTOptions | undefined
@@ -219,7 +234,7 @@ export function resolveSessionJWTOptions(
       }
 
       // A private key here would mean that the algorithm was forgotten.
-      if (value.includes("PRIVATE KEY")) {
+      if (isPrivateKey(value)) {
         throw new Error("session.jwt.algorithm must be set to use a private key")
       }
 

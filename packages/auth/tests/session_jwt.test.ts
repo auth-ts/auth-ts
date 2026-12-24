@@ -713,6 +713,11 @@ describe("options", () => {
       { key: `-----BEGIN PRIVATE KEY-----\n${secret}` },
       "algorithm must be set"
     ],
+    ...Object.values(privateKeys).map((key): [string, unknown, string] => [
+      `one in base64 without an algorithm, ${key.slice(0, 8)}`,
+      { key },
+      "algorithm must be set"
+    ]),
     ["a secret instead of a private key", { algorithm: "ES256", key: secret }, "PKCS #8"],
     ["an empty private key", { algorithm: "ES256", key: "" }, "PKCS #8"],
     ["a JWT that ends too soon", { key: secret, expiresIn: 59 }, "from 60 to 604800"],

@@ -665,6 +665,31 @@ test("only removes two-step verification when asked", async ({ run, read, write 
   expect(await read("auth-schema.ts")).not.toMatch(/two_factor|totp|recovery/)
 })
 
+test("takes options from the bindings of a Worker", async ({ run, read, write }) => {
+  await write("src/lib/auth.ts", config)
+  await run("generate")
+  const expected = await read("src/lib/auth-schema.ts")
+
+  const options = `
+    origin: env.ORIGIN,
+    trustedOrigins: [env.ORIGIN],
+    cookies: { domain: env.DOMAIN },
+    session: { jwt: { key: [env.JWT_SECRET_KEY, env.OLD_JWT_SECRET_KEY], issuer: env.ISSUER } },
+    rateLimit:`
+
+  await write("src/lib/auth.ts", config.replace("rateLimit:", options))
+  expect(await run("generate")).toMatchObject({ code: 0 })
+  expect(await read("src/lib/auth-schema.ts")).toBe(expected)
+
+  // Text that is there is still checked.
+  await write(
+    "src/lib/auth.ts",
+    config.replace("rateLimit:", 'session: { jwt: { key: "short" } }, rateLimit:')
+  )
+
+  expect((await run("generate")).output).toContain("at least 32 characters")
+})
+
 test("says what is wrong", async ({ run, write }) => {
   expect((await run()).output).toContain("Usage:")
   expect((await run("--help")).code).toBe(0)
