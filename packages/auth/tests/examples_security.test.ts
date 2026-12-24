@@ -8,6 +8,21 @@ import type { OAuthProvider } from "../src/index"
 const examples = ["tanstack-start-d1", "tanstack-start-mongodb", "tanstack-start-neon"] as const
 const examplesDirectory = resolve(import.meta.dirname, "../../../examples")
 
+const passwordInputs: Record<string, [name: string, autoComplete: string]> = {
+  "delete-account/verify-password.tsx": ["password", "current-password"],
+  "export-data/verify-password.tsx": ["password", "current-password"],
+  "reset-password/set-new-password.tsx": ["new_password", "new-password"],
+  "sign-in/index.tsx": ["password", "current-password"],
+  "sign-out-devices/verify-password.tsx": ["password", "current-password"],
+  "sign-up/set-password.tsx": ["password", "new-password"],
+  "update-email-address/verify-password.tsx": ["password", "current-password"],
+  "update-password/set-new-password.tsx": ["new_password", "new-password"],
+  "update-password/verify-password.tsx": ["password", "current-password"],
+  "update-phone-number/verify-password.tsx": ["password", "current-password"],
+  "update-username/verify-password.tsx": ["password", "current-password"],
+  "verify-identity/verify-password.tsx": ["password", "current-password"]
+}
+
 vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }))
 
 function findExportTarget(entry: unknown): string | null {
@@ -397,46 +412,33 @@ describe.each(examples)("%s TOTP encryption key fallback", (example) => {
 })
 
 describe.each(examples)("%s form autocomplete, clipboard, and OAuth fetch hardening", (example) => {
-  test("every password input sets current-password or new-password and is paired with a username input", async () => {
+  test("every password input hides the password and is paired with a username input", async () => {
     const routesDirectory = resolve(examplesDirectory, example, "src/routes")
-    const routeFiles = await listRouteFiles(example)
-    expect(routeFiles.length).toBeGreaterThan(0)
+    const foundRoutes: string[] = []
 
-    let passwordInputCount = 0
-    let passwordRouteCount = 0
-
-    for (const file of routeFiles) {
+    for (const file of await listRouteFiles(example)) {
       const source = await readFile(resolve(routesDirectory, file), "utf8")
-      const inputs = extractInputElements(source)
 
-      const passwordInputs = inputs.filter((input) =>
-        /\btype=(?:"password"|'password'|\{"password"\}|\{'password'\})/.test(input)
-      )
-
-      for (const passwordInput of passwordInputs) {
-        passwordInputCount += 1
-
-        expect(passwordInput, `${example}/${file}`).toMatch(
-          /\bautoComplete=(?:"(?:current-password|new-password)"|'(?:current-password|new-password)')/
-        )
-      }
-
-      if (passwordInputs.length > 0) {
-        passwordRouteCount += 1
-
-        const hasUsernameInput = inputs.some((input) =>
-          /\bautoComplete=(?:"username(?: webauthn)?"|'username(?: webauthn)?')/.test(input)
-        )
-
-        expect(
-          hasUsernameInput,
-          `${example}/${file} is missing an autoComplete="username" input`
-        ).toBe(true)
+      if (extractInputElements(source).some((input) => input.includes('type="password"'))) {
+        foundRoutes.push(file)
       }
     }
 
-    expect(passwordInputCount).toBeGreaterThan(0)
-    expect(passwordRouteCount).toBeGreaterThan(0)
+    expect(foundRoutes).toEqual(Object.keys(passwordInputs))
+
+    for (const [file, [name, autoComplete]] of Object.entries(passwordInputs)) {
+      const source = await readFile(resolve(routesDirectory, file), "utf8")
+      const inputs = extractInputElements(source)
+      const matches = inputs.filter((input) => input.includes(` name="${name}"`))
+      expect(matches, `${example}/${file}`).toHaveLength(1)
+      expect(matches[0], `${example}/${file}`).toContain(' type="password"')
+      expect(matches[0], `${example}/${file}`).toContain(` autoComplete="${autoComplete}"`)
+
+      expect(
+        inputs.some((input) => / autoComplete="username(?: webauthn)?"/.test(input)),
+        `${example}/${file} is missing an autoComplete="username" input`
+      ).toBe(true)
+    }
   })
 
   test("no route file blocks clipboard events or uses autoComplete='none'", async () => {
