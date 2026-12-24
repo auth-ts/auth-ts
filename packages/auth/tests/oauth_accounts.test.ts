@@ -469,6 +469,8 @@ describe("tokens", () => {
     await expect(getAccessToken()).rejects.toThrow("unexpected error")
     respond("invalid_client", 401)
     await expect(getAccessToken()).rejects.toThrow("unexpected error")
+    respond("invalid_grant", 302)
+    await expect(getAccessToken()).rejects.toThrow("unexpected error")
     expect(await getAccessToken()).toBe("access-token-2")
 
     advanceTime(hour)

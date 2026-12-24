@@ -79,7 +79,7 @@ import {
 } from "./request_events"
 import { checkRemovedConfiguration } from "./removed_configuration"
 import type { Server } from "./server"
-import { createSessionToken } from "./session"
+import { createSessionToken, isTemporarySessionToken } from "./session"
 import { isSignupAllowed } from "./signup"
 import { getUser, getUserByEmailAddress, type User } from "./user"
 
@@ -142,13 +142,13 @@ export async function handleOAuthCallback(
     session.state !== null &&
     constantTimeCompareStrings(state, session.state)
 
-  let oauthSigninSession: OAuthSigninSession | null
+  let oauthSignin: Awaited<ReturnType<typeof getRequestOAuthSigninSession>>
   let oauthAccountConnectionSession: OAuthAccountConnectionSession | null
   let identityVerification: Awaited<ReturnType<typeof getRequestIdentityVerificationSession>>
 
   try {
     await checkRemovedConfiguration(server)
-    oauthSigninSession = await getRequestOAuthSigninSession(server, request)
+    oauthSignin = await getRequestOAuthSigninSession(server, request)
     oauthAccountConnectionSession = await getRequestOAuthAccountConnectionSession(server, request)
     identityVerification = await getRequestIdentityVerificationSession(server, request)
   } catch (error) {
@@ -156,8 +156,10 @@ export async function handleOAuthCallback(
     return await redirect(context, "/", { errorCode: "unexpected_error", sessionTokens: {} })
   }
 
-  if (oauthSigninSession !== null && matches(oauthSigninSession)) {
+  if (oauthSignin !== null && matches(oauthSignin.oauthSigninSession)) {
+    const { oauthSigninSession, oauthSigninSessionToken } = oauthSignin
     const { redirectURL, errorURL } = oauthSigninSession
+    server.rememberMe = !isTemporarySessionToken(oauthSigninSessionToken)
     const result = await completeSignin(context, params, provider, oauthSigninSession)
     return await redirect(context, result.errorCode === undefined ? redirectURL : errorURL, result)
   }
@@ -199,10 +201,9 @@ export async function handleOAuthCallback(
 async function getRequestOAuthSigninSession(
   server: Server,
   request: Request
-): Promise<OAuthSigninSession | null> {
+): Promise<{ oauthSigninSession: OAuthSigninSession; oauthSigninSessionToken: string } | null> {
   try {
-    const { oauthSigninSession } = await validateRequestOAuthSigninSessionToken(server, request)
-    return oauthSigninSession
+    return await validateRequestOAuthSigninSessionToken(server, request)
   } catch (error) {
     if (error instanceof InvalidOAuthSigninSessionTokenError) {
       return null

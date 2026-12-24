@@ -459,13 +459,13 @@ describe.each(examples)("%s form autocomplete, clipboard, and OAuth fetch harden
     }
   })
 
-  test("google.getUser and github.getUser pass redirect: 'error' and a timeout signal to every fetch", async () => {
+  test("google.getUser and github.getUser pass redirect: 'manual' and a timeout signal to every fetch", async () => {
     const { source, providers } = await readExampleOAuthProviders(example)
     const fetchCalls = extractFetchCalls(source)
     expect(fetchCalls.length).toBeGreaterThan(0)
 
     for (const fetchCall of fetchCalls) {
-      expect(fetchCall).toMatch(/\bredirect:\s*"error"/)
+      expect(fetchCall).toMatch(/\bredirect:\s*"manual"/)
       expect(fetchCall).toMatch(/\bsignal:\s*AbortSignal\.timeout\(/)
     }
 
@@ -501,7 +501,7 @@ describe.each(examples)("%s form autocomplete, clipboard, and OAuth fetch harden
     expect(recordedCalls).toHaveLength(fetchCalls.length)
 
     for (const call of recordedCalls) {
-      expect(call.init?.redirect, `${example} ${call.url}`).toBe("error")
+      expect(call.init?.redirect, `${example} ${call.url}`).toBe("manual")
       expect(call.init?.signal, `${example} ${call.url}`).toBeInstanceOf(AbortSignal)
     }
   })

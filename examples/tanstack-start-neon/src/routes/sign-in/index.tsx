@@ -40,6 +40,7 @@ function SignInPage() {
   const { pending, run } = useAction()
   const [identifier, setIdentifier] = useState("")
   const [password, setPassword] = useState("")
+  const rememberMeInput = useRef<HTMLInputElement>(null)
 
   const attempt = useRef<{
     id: string
@@ -49,13 +50,18 @@ function SignInPage() {
 
   const conditionalRequest = useRef<AbortController>(null)
 
+  function isRememberMeChecked() {
+    return rememberMeInput.current!.checked
+  }
+
   async function completePasskeySignin(
     passkeySigninAttemptId: string,
     credential: PublicKeyCredential
   ): Promise<string | void> {
     const result = await authClient.sendAction("verify_passkey_signin_webauthn_signature", {
       passkeySigninAttemptId,
-      ...getAssertionValues(credential)
+      ...getAssertionValues(credential),
+      rememberMe: isRememberMeChecked()
     })
 
     if (!result.ok) {
@@ -174,7 +180,10 @@ function SignInPage() {
 
     if (password === "" && "phoneNumber" in userIdentifier) {
       void run("phone-code", async () => {
-        const result = await authClient.sendAction("start_phone_code_signin", userIdentifier)
+        const result = await authClient.sendAction("start_phone_code_signin", {
+          ...userIdentifier,
+          rememberMe: isRememberMeChecked()
+        })
 
         if (!result.ok) {
           return getErrorMessage(result.errorCode)
@@ -188,7 +197,10 @@ function SignInPage() {
 
     if (password === "" && "emailAddress" in userIdentifier) {
       void run("email-code", async () => {
-        const result = await authClient.sendAction("start_email_code_signin", userIdentifier)
+        const result = await authClient.sendAction("start_email_code_signin", {
+          ...userIdentifier,
+          rememberMe: isRememberMeChecked()
+        })
 
         if (!result.ok) {
           return getErrorMessage(result.errorCode)
@@ -207,7 +219,8 @@ function SignInPage() {
 
       const result = await authClient.sendAction("sign_in", {
         ...userIdentifier,
-        password
+        password,
+        rememberMe: isRememberMeChecked()
       })
 
       if (!result.ok && result.errorCode === "two_factor_required") {
@@ -222,6 +235,13 @@ function SignInPage() {
       window.location.assign("/account")
     })
   }
+
+  const rememberMeCheckbox = (
+    <label className="remember-me">
+      <input ref={rememberMeInput} type="checkbox" defaultChecked />
+      Stay signed in
+    </label>
+  )
 
   return (
     <>
@@ -249,12 +269,16 @@ function SignInPage() {
             value={password}
             onChange={(event) => setPassword(event.target.value)}
           />
+          {rememberMeCheckbox}
           <button id="sign-in-form-submit-button" disabled={pending !== null}>
             Continue
           </button>
         </form>
       ) : (
-        <p>This demo doesn't send emails or texts. Sign in with GitHub to create an account.</p>
+        <>
+          <p>This demo doesn't send emails or texts. Sign in with GitHub to create an account.</p>
+          {rememberMeCheckbox}
+        </>
       )}
       <button
         id="sign-in-with-passkey-button"
@@ -264,7 +288,11 @@ function SignInPage() {
       >
         Sign in with passkeys
       </button>
-      <OAuthButtons providers={data.oauthProviders} addAccount={addAccount} />
+      <OAuthButtons
+        providers={data.oauthProviders}
+        addAccount={addAccount}
+        isRememberMeChecked={isRememberMeChecked}
+      />
       <div id="links">
         {canSendCodes ? (
           <>

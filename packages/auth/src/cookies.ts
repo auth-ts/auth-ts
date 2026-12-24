@@ -11,7 +11,12 @@ import { getRequestAuthSessionToken } from "./auth_session"
 import { activateDeviceAuthSession } from "./device_auth_session"
 import { rememberedDeviceDurationSeconds } from "./remembered_device"
 import type { Server } from "./server"
-import { getCookie, getCookieNames } from "./session"
+import {
+  createTemporarySessionToken,
+  getCookie,
+  getCookieNames,
+  isTemporarySessionToken
+} from "./session"
 
 export interface CookieOptions {
   maxAge: number
@@ -39,6 +44,12 @@ const sessionTokenCookieMaxAge = 60 * 60 * 24
 // also has a cookie of its own.
 export const deviceAuthSessionTokenCookiePrefix = "auth_session_token_"
 export const renewedAuthSessionTokenCookieName = "auth_session_token_renewed"
+// Holds the active session after signing in with rememberMe: false. A slow response that extends a
+// remembered session never sets it.
+export const temporaryAuthSessionTokenCookieName = "auth_session_token_temporary"
+// Stays when the browser closes. Without it, that slow response could bring the remembered session
+// back. Choosing a remembered session deletes it.
+export const notRememberedAuthSessionTokenCookieName = "auth_session_token_not_remembered"
 // Followed by the user ID, so each account in a browser is remembered separately.
 export const rememberedDeviceTokenCookiePrefix = "remembered_device_token_"
 
@@ -74,15 +85,36 @@ export function getServerCookie(
 }
 
 export function getAuthSessionId(authSessionToken: string | null): string | null {
-  return authSessionToken?.match(/^([a-z0-9]+)\.[A-Za-z0-9+/]+=*$/)?.[1] ?? null
+  return authSessionToken?.match(/^([a-z0-9]+)\.[A-Za-z0-9+/]+=*(?:\.temporary)?$/)?.[1] ?? null
 }
 
-// Extending a session never sets auth_session_token, so a slow response can't undo a switch. The
-// renewed cookie takes over once the browser drops the first one.
+export function setActiveAuthSessionCookies(server: Server, authSessionToken: string): void {
+  const cookies = server.authSessionCookies
+
+  if (isTemporarySessionToken(authSessionToken)) {
+    endCookie(server, sessionTokenCookieNames.authSessionToken)
+    cookies.set(temporaryAuthSessionTokenCookieName, authSessionToken)
+    cookies.set(notRememberedAuthSessionTokenCookieName, "true")
+  } else {
+    cookies.set(sessionTokenCookieNames.authSessionToken, authSessionToken)
+    endCookie(server, temporaryAuthSessionTokenCookieName)
+    endCookie(server, notRememberedAuthSessionTokenCookieName)
+  }
+}
+
+export function endCookie(server: Server, name: string): void {
+  if (getServerCookie(server, name) !== null) {
+    server.authSessionCookies.set(name, "")
+  }
+}
+
+// With accountSwitching on, extending a session never sets auth_session_token, so a slow response
+// can't undo a switch. The renewed cookie takes over once the browser drops the first one.
 function getExtendedAuthSessionCookies(server: Server): [name: string, value: string][] {
   const { extendedAuthSessionToken } = server
 
-  if (extendedAuthSessionToken === null) {
+  // Without a Max-Age, there is nothing to renew.
+  if (extendedAuthSessionToken === null || isTemporarySessionToken(extendedAuthSessionToken)) {
     return []
   }
 
@@ -107,6 +139,7 @@ function endDeviceAuthSessionCookie(server: Server): void {
 
 export function endActiveAuthSessionCookies(server: Server): void {
   server.authSessionCookies.set(sessionTokenCookieNames.authSessionToken, "")
+  endCookie(server, temporaryAuthSessionTokenCookieName)
 
   if (server.accountSwitching) {
     server.authSessionCookies.set(renewedAuthSessionTokenCookieName, "")
@@ -122,7 +155,9 @@ export async function setSessionTokenCookies(
   headers: Headers,
   sessionTokens: Partial<Record<SessionTokenKey, string>>
 ): Promise<void> {
-  const { authSessionToken, ...otherSessionTokens } = sessionTokens
+  const { authSessionToken, ...otherSessionTokens } = server.rememberMe
+    ? sessionTokens
+    : createTemporarySessionTokens(sessionTokens)
 
   if (authSessionToken === "") {
     endActiveAuthSessionCookies(server)
@@ -135,7 +170,7 @@ export async function setSessionTokenCookies(
       authSessionToken
     )
   } else if (authSessionToken !== undefined) {
-    server.authSessionCookies.set(sessionTokenCookieNames.authSessionToken, authSessionToken)
+    setActiveAuthSessionCookies(server, authSessionToken)
   }
 
   const cookies = new Map([...getExtendedAuthSessionCookies(server), ...server.authSessionCookies])
@@ -147,6 +182,17 @@ export async function setSessionTokenCookies(
   for (const [name, value] of cookies) {
     headers.append("Set-Cookie", serializeCookie(server, name, value))
   }
+}
+
+function createTemporarySessionTokens(
+  sessionTokens: Partial<Record<SessionTokenKey, string>>
+): Partial<Record<SessionTokenKey, string>> {
+  return Object.fromEntries(
+    Object.entries(sessionTokens).map(([key, sessionToken]) => [
+      key,
+      sessionToken === "" ? "" : createTemporarySessionToken(sessionToken)
+    ])
+  )
 }
 
 export function getActionSessionTokens(
@@ -283,10 +329,11 @@ function getEndedSessionTokenKeys(
 
 export function serializeCookie(server: Server, name: string, value: string): string {
   const options = createCookieOptions(server, name, value)
+  const maxAge = isTemporarySessionToken(value) ? "" : `; Max-Age=${options.maxAge}`
   const domain = options.domain === undefined ? "" : `; Domain=${options.domain}`
   const secure = options.secure ? "; Secure" : ""
 
-  return `${getCookieName(server, name)}=${value}; Max-Age=${options.maxAge}; HttpOnly; SameSite=Lax; Path=/${domain}${secure}`
+  return `${getCookieName(server, name)}=${value}${maxAge}; HttpOnly; SameSite=Lax; Path=/${domain}${secure}`
 }
 
 function getCookieMaxAge(name: string, value: string): number {

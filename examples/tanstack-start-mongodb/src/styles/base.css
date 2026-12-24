@@ -335,6 +335,22 @@ form button:disabled {
   cursor: default;
 }
 
+.remember-me {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+  font-size: 1rem;
+  font-weight: normal;
+}
+
+.remember-me input {
+  appearance: auto;
+  width: auto;
+  margin: 0;
+  accent-color: var(--button-color);
+}
+
 /* reset */
 
 * {

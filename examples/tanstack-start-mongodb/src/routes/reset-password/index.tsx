@@ -18,12 +18,15 @@ function ResetPasswordPage() {
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    const accountIdentifier = getAccountIdentifier(
-      new FormData(event.currentTarget).get("identifier") as string
-    )
+    const formData = new FormData(event.currentTarget)
+    const accountIdentifier = getAccountIdentifier(formData.get("identifier") as string)
+    const rememberMe = formData.has("remember-me")
 
     void run("submit", async () => {
-      const result = await authClient.sendAction("start_password_reset", accountIdentifier)
+      const result = await authClient.sendAction("start_password_reset", {
+        ...accountIdentifier,
+        rememberMe
+      })
 
       if (!result.ok) {
         return getErrorMessage(result.errorCode)
@@ -56,6 +59,10 @@ function ResetPasswordPage() {
           required
           maxLength={100}
         />
+        <label className="remember-me">
+          <input name="remember-me" type="checkbox" defaultChecked />
+          Stay signed in
+        </label>
         <button id="reset-password-form-submit-button" disabled={pending !== null}>
           Continue
         </button>

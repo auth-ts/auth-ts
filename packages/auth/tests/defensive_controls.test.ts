@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite"
 import { PGlite, types } from "@electric-sql/pglite"
 import { drizzle as drizzleNodeSQLite } from "drizzle-orm/node-sqlite"
 import { drizzle as drizzlePGlite } from "drizzle-orm/pglite"
+import { convertV4MiniflareOptions, Miniflare } from "miniflare"
 import { afterEach, describe, expect, inject, test, vi } from "vitest"
 import { type ActionName, createAuthClient } from "../src/client"
 import { createAuthDatabase } from "../src/database"
@@ -879,7 +880,7 @@ describe("Core hardening controls", () => {
     password: { sendPasswordResetEmailCodeEmail: send }
   })
 
-  test("HIBP fetch sends redirect: 'error'", async () => {
+  test("the leaked password check refuses redirects", async () => {
     const app = await createTestApp({ rateLimit: false })
     trackDatabase(app.database)
     const browser = app.openBrowser()
@@ -888,16 +889,43 @@ describe("Core hardening controls", () => {
     const previousFetch = globalThis.fetch
     let hibpRedirect: RequestRedirect | undefined
 
+    let redirected = true
+
     vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
       if (String(input).startsWith("https://api.pwnedpasswords.com/range/")) {
         hibpRedirect = init?.redirect
+
+        if (redirected) {
+          return new Response(null, { status: 302, headers: { Location: "https://example.com" } })
+        }
       }
 
       return await previousFetch(input, init)
     })
 
+    expect(await browser.run("set_signup_password", { password })).toBe("unexpected_error")
+    expect(hibpRedirect).toBe("manual")
+    redirected = false
     await expectOk(browser.run("set_signup_password", { password }))
-    expect(hibpRedirect).toBe("error")
+  })
+
+  test("Cloudflare Workers support the redirect option of our requests", async () => {
+    const miniflare = new Miniflare(
+      convertV4MiniflareOptions({
+        modules: true,
+        compatibilityDate: "2026-11-01",
+        script: `export default {
+          fetch: () => Response.json(new Request("https://example.com", { redirect: "manual" }).redirect)
+        }`
+      })
+    )
+
+    try {
+      const response = await miniflare.dispatchFetch("https://example.com")
+      expect(await response.json()).toBe("manual")
+    } finally {
+      await miniflare.dispose()
+    }
   })
 
   test("validates cookies.prefix at startup", () => {

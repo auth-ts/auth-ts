@@ -95,6 +95,34 @@ export const optionalInputs = async (): Promise<void> => {
   await configured.sendAction("sign_out", { authSessionId: "a" })
 }
 
+export const rememberMe = async (): Promise<void> => {
+  const client = createAuthClient()
+  const configured = createAuthClient<typeof auth>()
+  const values = { emailAddress: "a@example.com", password: "example" }
+  await client.sendAction("sign_in", { ...values, rememberMe: false })
+  await configured.sendAction("sign_in", { ...values, rememberMe: false })
+  await client.sendAction("start_phone_code_signin", { phoneNumber: "+1", rememberMe: false })
+  await client.sendAction("start_email_code_signin", { emailAddress: "a", rememberMe: true })
+  await client.sendAction("start_oauth_signin", { provider: "acme", rememberMe: false })
+  await client.sendAction("start_signup", { emailAddress: "a", rememberMe: false })
+  await configured.sendAction("start_signup", { emailAddress: "a", rememberMe: false })
+  await client.sendAction("start_password_reset", { username: "a", rememberMe: false })
+  await configured.sendAction("start_password_reset", { emailAddress: "a", rememberMe: false })
+  await client.sendAction("start_account_recovery", { recoveryCode: "a", rememberMe: false })
+  // @ts-expect-error not a boolean
+  await client.sendAction("sign_in", { ...values, rememberMe: "false" })
+  // @ts-expect-error not a boolean
+  await configured.sendAction("sign_in", { ...values, rememberMe: 30 })
+  // @ts-expect-error passed to verify_passkey_signin_webauthn_signature
+  await client.sendAction("start_passkey_signin", { rememberMe: false })
+
+  await client.sendAction("verify_email_code_signin_email_code", {
+    emailCode: "a",
+    // @ts-expect-error passed to start_email_code_signin
+    rememberMe: false
+  })
+}
+
 export const unions = async (action: "sign_in" | "cancel_signup"): Promise<void> => {
   const client = createAuthClient()
   const configured = createAuthClient<typeof auth>()

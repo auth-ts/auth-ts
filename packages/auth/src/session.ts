@@ -15,11 +15,24 @@ export function createSessionToken(sessionId: string, sessionSecret: Uint8Array)
   return sessionId + "." + encodeBase64(sessionSecret)
 }
 
+// Ends the token in a session cookie, one without a Max-Age. The cookie is all that differs.
+const temporarySessionTokenSuffix = ".temporary"
+
+export function createTemporarySessionToken(sessionToken: string): string {
+  return sessionToken + temporarySessionTokenSuffix
+}
+
+export function isTemporarySessionToken(sessionToken: string): boolean {
+  return sessionToken.endsWith(temporarySessionTokenSuffix)
+}
+
 export function parseSessionToken(sessionToken: string): {
   sessionId: string
   sessionSecret: Uint8Array
 } {
-  const sessionTokenParts = sessionToken.split(".")
+  const sessionTokenParts = isTemporarySessionToken(sessionToken)
+    ? sessionToken.slice(0, -temporarySessionTokenSuffix.length).split(".")
+    : sessionToken.split(".")
 
   if (sessionTokenParts.length !== 2) {
     throw new Error("invalid part count")

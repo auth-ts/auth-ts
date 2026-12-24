@@ -38,12 +38,12 @@ function SignUpPage() {
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    const userIdentifier = getUserIdentifier(
-      new FormData(event.currentTarget).get("identifier") as string
-    )
+    const formData = new FormData(event.currentTarget)
+    const userIdentifier = getUserIdentifier(formData.get("identifier") as string)
+    const rememberMe = formData.has("remember-me")
 
     void run("submit", async () => {
-      const result = await authClient.sendAction("start_signup", userIdentifier)
+      const result = await authClient.sendAction("start_signup", { ...userIdentifier, rememberMe })
 
       if (!result.ok) {
         return getErrorMessage(result.errorCode)
@@ -68,6 +68,10 @@ function SignUpPage() {
       <form id="sign-up-form" onSubmit={handleSubmit}>
         <label htmlFor="sign-up-form-identifier-input">Email address or phone number</label>
         <input id="sign-up-form-identifier-input" name="identifier" required maxLength={100} />
+        <label className="remember-me">
+          <input name="remember-me" type="checkbox" defaultChecked />
+          Stay signed in
+        </label>
         <button id="sign-up-form-submit-button" disabled={pending !== null}>
           Continue
         </button>

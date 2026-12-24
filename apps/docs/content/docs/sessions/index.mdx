@@ -51,7 +51,9 @@ Only signed-in sessions change. Sign-ups, codes, password resets and account cha
 
 The server sets an `HttpOnly` cookie for each session. The browser sends it automatically. The signed-in cookie has a maximum age of 400 days and the temporary cookies have a maximum age of one day. The server checks the database lifetimes on every validation, so a cookie that outlives its session is refused.
 
-`expiresIn` and `updateAge` don't change the cookies. The signed-in cookie is sent again each time the session is extended, and is gone 400 days after that. So a longer `expiresIn` doesn't keep people signed in for longer, and with an `updateAge` of 400 days or more, even people who use your app every day are signed out.
+With [`rememberMe: false`](/docs/sign-in/remember-me), the cookies that hold a session have no maximum age during that sign-in or after it, so the browser usually deletes them when it closes. The signed-in cookie is then `auth_session_token_temporary`, and it isn't sent again when the session is extended.
+
+`expiresIn` and `updateAge` don't change the cookies. The signed-in cookie of a remembered session is sent again each time the session is extended, and is gone 400 days after that. So a longer `expiresIn` doesn't keep people signed in for longer, and with an `updateAge` of 400 days or more, even people who use your app every day are signed out.
 
 Pass your framework’s `setCookie` function to [renew the cookie](/docs/installation#create-the-auth-server) when loading the [current user](/docs/sessions/current). Completing or canceling a flow clears its cookie. [Nightly cleanup](/docs/production/cleanup) removes expired records.
 
