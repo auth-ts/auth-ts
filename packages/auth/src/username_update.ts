@@ -10,7 +10,8 @@ import {
 } from "./identity_verification"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { getServerCookie } from "./cookies"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
 import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -167,7 +168,11 @@ export async function validateRequestUsernameUpdateSessionToken(
   usernameUpdateSession: UsernameUpdateSession
   usernameUpdateSessionToken: string
 }> {
-  const usernameUpdateSessionToken = getCookie(request, usernameUpdateSessionTokenCookieName)
+  const usernameUpdateSessionToken = getServerCookie(
+    server,
+    usernameUpdateSessionTokenCookieName,
+    request
+  )
 
   if (usernameUpdateSessionToken === null) {
     throw new InvalidUsernameUpdateSessionTokenError()

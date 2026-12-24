@@ -215,10 +215,16 @@ import {
   cancelApplicationAction,
   verifyApplicationActionUserPassword
 } from "./application_actions"
-import { logActionErrorResult, logActionInternalError, logActionSuccessResult } from "./logging"
+import {
+  logActionErrorResult,
+  logActionInternalError,
+  logActionSuccessResult,
+  logRequestRejected
+} from "./logging"
 import {
   getActionSessionTokens,
   getAuthSessionId,
+  getServerCookie,
   isSessionTokenKey,
   setSessionTokenCookies
 } from "./cookies"
@@ -298,7 +304,6 @@ import { handleOAuthCallback } from "./oauth_callback"
 import { generateLongItemId } from "./random"
 import { getClientIPAddressRateLimitKey } from "./ratelimit"
 import { checkRemovedConfiguration } from "./removed_configuration"
-import { getCookie } from "./session"
 import {
   createServer,
   getClientIPAddress,
@@ -324,10 +329,14 @@ class ActionValues<A extends ActionName> {
     this.pageAuthSessionId = pageAuthSessionId
   }
 
+  private getOwn(key: string): unknown {
+    return Object.hasOwn(this.object, key) ? this.object[key] : undefined
+  }
+
   getSessionToken(key: keyof ActionValuesOf<A> & SessionTokenKey): string {
     if (key !== "authSessionToken") {
       this.sessionTokenKeys.push(key)
-      return getCookie(this.server.request, sessionTokenCookieNames[key]) ?? ""
+      return getServerCookie(this.server, sessionTokenCookieNames[key]) ?? ""
     }
 
     const authSessionToken = getRequestAuthSessionToken(this.server)
@@ -345,7 +354,7 @@ class ActionValues<A extends ActionName> {
   }
 
   getSignOutAuthSessionId(): string | null {
-    const { authSessionId } = this.object
+    const authSessionId = this.getOwn("authSessionId")
 
     if (authSessionId === undefined) {
       return null
@@ -360,7 +369,7 @@ class ActionValues<A extends ActionName> {
   }
 
   getString(key: keyof ActionInput<A> & string): string {
-    const value = this.object[key]
+    const value = this.getOwn(key)
 
     if (typeof value !== "string") {
       throw new InvalidActionValuesError()
@@ -370,15 +379,16 @@ class ActionValues<A extends ActionName> {
   }
 
   getStringOrNull(key: keyof ActionInput<A> & string): string | null {
-    return this.object[key] === null ? null : this.getString(key)
+    return this.getOwn(key) === null ? null : this.getString(key)
   }
 
   getStringOrDefault(key: keyof ActionInput<A> & string, defaultValue: string): string {
-    return this.object[key] === undefined ? defaultValue : this.getString(key)
+    return this.getOwn(key) === undefined ? defaultValue : this.getString(key)
   }
 
   getUserIdentifier(options: { emailAddress: boolean; phoneNumber: boolean }): UserIdentifier {
-    const { emailAddress, phoneNumber } = this.object
+    const emailAddress = this.getOwn("emailAddress")
+    const phoneNumber = this.getOwn("phoneNumber")
 
     if (options.emailAddress && typeof emailAddress === "string" && phoneNumber === undefined) {
       return { emailAddress }
@@ -396,7 +406,9 @@ class ActionValues<A extends ActionName> {
     phoneNumber: boolean
     username: boolean
   }): AccountIdentifier {
-    const { emailAddress, phoneNumber, username } = this.object
+    const emailAddress = this.getOwn("emailAddress")
+    const phoneNumber = this.getOwn("phoneNumber")
+    const username = this.getOwn("username")
 
     if (username === undefined) {
       return this.getUserIdentifier(options)
@@ -415,7 +427,8 @@ class ActionValues<A extends ActionName> {
   }
 
   getTargetAuthSessionId(): string | null {
-    const { authSessionId, allOtherDevices } = this.object
+    const authSessionId = this.getOwn("authSessionId")
+    const allOtherDevices = this.getOwn("allOtherDevices")
 
     if (typeof authSessionId === "string" && allOtherDevices === undefined) {
       return authSessionId
@@ -429,7 +442,7 @@ class ActionValues<A extends ActionName> {
   }
 
   getBoolean(key: keyof ActionInput<A> & string): boolean {
-    const value = this.object[key]
+    const value = this.getOwn(key)
 
     if (typeof value !== "boolean") {
       throw new InvalidActionValuesError()
@@ -439,7 +452,7 @@ class ActionValues<A extends ActionName> {
   }
 
   getBooleanOrDefault(key: keyof ActionInput<A> & string, defaultValue: boolean): boolean {
-    return this.object[key] === undefined ? defaultValue : this.getBoolean(key)
+    return this.getOwn(key) === undefined ? defaultValue : this.getBoolean(key)
   }
 
   getBase64(key: keyof ActionInput<A> & string): Uint8Array {
@@ -471,6 +484,19 @@ export async function handleRequest(shared: SharedServer, request: Request): Pro
     response.headers.set("Vary", "Origin")
   }
 
+  response.headers.set("X-Content-Type-Options", "nosniff")
+  response.headers.set("Referrer-Policy", "no-referrer")
+
+  if (response.status !== 204) {
+    if (!response.headers.has("Content-Security-Policy")) {
+      response.headers.set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+    }
+
+    if (!response.headers.has("Cache-Control")) {
+      response.headers.set("Cache-Control", "no-cache, no-store, must-revalidate")
+    }
+  }
+
   return response
 }
 
@@ -482,6 +508,7 @@ async function route(shared: SharedServer, request: Request): Promise<Response> 
     clientIPAddress !== "" &&
     !(await shared.requestRateLimit.consume(getClientIPAddressRateLimitKey(clientIPAddress)))
   ) {
+    logRequestRejected(shared, requestId, clientIPAddress, 429, "rate_limited")
     return new Response(null, { status: 429 })
   }
 
@@ -543,12 +570,14 @@ async function actionRoute(
   clientIPAddress: string
 ): Promise<Response> {
   if (!isTrustedRequest(server, request)) {
+    logRequestRejected(server, requestId, clientIPAddress, 403, "untrusted_origin")
     return new Response(null, { status: 403 })
   }
 
   const contentTypeHeader = request.headers.get("Content-Type")
 
   if (contentTypeHeader === null) {
+    logRequestRejected(server, requestId, clientIPAddress, 415, "invalid_content_type")
     return new Response(null, { status: 415 })
   }
 
@@ -557,6 +586,7 @@ async function actionRoute(
     .map((part) => part.trim().toLowerCase())
 
   if (mediaType !== "application/json") {
+    logRequestRejected(server, requestId, clientIPAddress, 415, "invalid_content_type")
     return new Response(null, { status: 415 })
   }
 
@@ -564,6 +594,7 @@ async function actionRoute(
     const [name, value] = parameter.split("=").map((part) => part.trim())
 
     if (name === "charset" && value?.replaceAll('"', "") !== "utf-8") {
+      logRequestRejected(server, requestId, clientIPAddress, 415, "invalid_content_type")
       return new Response(null, { status: 415 })
     }
   }
@@ -573,18 +604,19 @@ async function actionRoute(
   try {
     body = JSON.parse(await readBody(request))
   } catch {
+    logRequestRejected(server, requestId, clientIPAddress, 400, "invalid_request_body")
     return new Response(null, { status: 400 })
   }
 
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    logRequestRejected(server, requestId, clientIPAddress, 400, "invalid_request_body")
     return new Response(null, { status: 400 })
   }
 
-  const { action, authSessionId, values } = body as {
-    action?: unknown
-    authSessionId?: unknown
-    values?: unknown
-  }
+  const record = body as Record<string, unknown>
+  const action = Object.hasOwn(record, "action") ? record.action : undefined
+  const authSessionId = Object.hasOwn(record, "authSessionId") ? record.authSessionId : undefined
+  const values = Object.hasOwn(record, "values") ? record.values : undefined
 
   if (
     typeof action !== "string" ||
@@ -593,6 +625,7 @@ async function actionRoute(
     values === null ||
     Array.isArray(values)
   ) {
+    logRequestRejected(server, requestId, clientIPAddress, 400, "invalid_request_body")
     return new Response(null, { status: 400 })
   }
 
@@ -602,6 +635,7 @@ async function actionRoute(
   } as ActionRequest
 
   if (!Object.hasOwn(actionAuthMethods, actionName)) {
+    logRequestRejected(server, requestId, clientIPAddress, 400, "unknown_action")
     return new Response(null, { status: 400 })
   }
 
@@ -610,6 +644,7 @@ async function actionRoute(
       false ||
     actionOptions[actionName]?.some((option) => server[option]) === false
   ) {
+    logRequestRejected(server, requestId, clientIPAddress, 400, "disabled_action")
     return new Response(null, { status: 400 })
   }
 
@@ -2168,10 +2203,12 @@ async function actionRoute(
       )
     } else {
       actionName satisfies never
+      logRequestRejected(server, requestId, clientIPAddress, 400, "unknown_action")
       return new Response(null, { status: 400 })
     }
   } catch (error) {
     if (error instanceof InvalidActionValuesError) {
+      logRequestRejected(server, requestId, clientIPAddress, 400, "invalid_action_values")
       return new Response(null, { status: 400 })
     }
 
@@ -2203,6 +2240,15 @@ async function actionRoute(
       status: 200,
       headers
     })
+  }
+
+  if (
+    actionName === actionSignOut ||
+    actionName === actionSignOutAllDevices ||
+    actionName === actionSignOutAllAccounts ||
+    actionName === actionConfirmAccountDeletion
+  ) {
+    headers.set("Clear-Site-Data", '"cache"')
   }
 
   logActionSuccessResult(server, requestId, clientIPAddress, actionName)

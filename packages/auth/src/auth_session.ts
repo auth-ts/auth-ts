@@ -1,6 +1,7 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
 import {
+  getServerCookie,
   rememberedDeviceTokenCookiePrefix,
   renewAuthSessionTokenCookie,
   renewedAuthSessionTokenCookieName
@@ -15,7 +16,7 @@ import { ItemConflictError, ItemNotFoundError, PasskeyRequiredError } from "./er
 import { logActionInternalError } from "./logging"
 import { createRememberedDeviceDeletionStep } from "./remembered_device"
 import type { Server, SharedServer } from "./server"
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
 import { generateItemId } from "./random"
 import {
   createNotPasskeyOnlyCondition,
@@ -57,13 +58,26 @@ export interface SessionOptions {
   expiresIn?: number
   /** Seconds before a session in use can be extended again. An hour by default. */
   updateAge?: number
+  /** Maximum total seconds a session can last from when it was created, even if kept active. Unlimited by default. */
+  maxAge?: number
   /** Whether a browser can be signed in to up to five accounts and switch between them. */
   accountSwitching?: boolean
 }
 
+export interface ResolvedSessionOptions {
+  expiresIn: number
+  updateAge: number
+  maxAge: number | null
+  accountSwitching: boolean
+}
+
 const maxSessionOptionSeconds = 60 * 60 * 24 * 365 * 100
 
-function checkSeconds(name: "expiresIn" | "updateAge", seconds: number, minSeconds: number): void {
+function checkSeconds(
+  name: "expiresIn" | "updateAge" | "maxAge",
+  seconds: number,
+  minSeconds: number
+): void {
   if (!Number.isInteger(seconds) || seconds < minSeconds || seconds > maxSessionOptionSeconds) {
     throw new Error(
       `session.${name} must be a whole number of seconds, from ${minSeconds} to ${maxSessionOptionSeconds}`
@@ -74,8 +88,9 @@ function checkSeconds(name: "expiresIn" | "updateAge", seconds: number, minSecon
 export function resolveSessionOptions({
   expiresIn = 60 * 60 * 24 * 7,
   updateAge,
+  maxAge,
   accountSwitching = false
-}: SessionOptions = {}): Required<SessionOptions> {
+}: SessionOptions = {}): ResolvedSessionOptions {
   // Times are stored in whole seconds, so a shorter session could never be extended.
   checkSeconds("expiresIn", expiresIn, 2)
 
@@ -87,15 +102,34 @@ export function resolveSessionOptions({
     throw new Error(`session.updateAge must be less than session.expiresIn, which is ${expiresIn}`)
   }
 
+  if (maxAge !== undefined) {
+    checkSeconds("maxAge", maxAge, 2)
+
+    if (maxAge < expiresIn) {
+      throw new Error(`session.maxAge must be at least session.expiresIn, which is ${expiresIn}`)
+    }
+  }
+
   return {
     expiresIn,
     updateAge: updateAge ?? Math.min(60 * 60, Math.floor(expiresIn / 2)),
+    maxAge: maxAge ?? null,
     accountSwitching
   }
 }
 
-export function createAuthSessionExpiration(server: Server, now: Date): Date {
-  return new Date(now.getTime() + server.session.expiresIn * 1000)
+export function createAuthSessionExpiration(
+  server: Server,
+  now: Date,
+  createdAt: Date = now
+): Date {
+  const slidingExpiresAt = now.getTime() + server.session.expiresIn * 1000
+
+  if (server.session.maxAge === null) {
+    return new Date(slidingExpiresAt)
+  }
+
+  return new Date(Math.min(slidingExpiresAt, createdAt.getTime() + server.session.maxAge * 1000))
 }
 
 export const authSessionTokenCookieName: string = sessionTokenCookieNames.authSessionToken
@@ -272,7 +306,11 @@ export async function getAuthSession(server: Server, authSessionId: string): Pro
     secretHash: record.secretHash
   }
 
-  if (Date.now() >= authSession.expiresAt.getTime()) {
+  if (
+    Date.now() >= authSession.expiresAt.getTime() ||
+    (server.session.maxAge !== null &&
+      Date.now() >= authSession.createdAt.getTime() + server.session.maxAge * 1000)
+  ) {
     throw new ItemNotFoundError()
   }
 
@@ -283,8 +321,14 @@ export async function getUserAuthSessions(
   server: SharedServer,
   userId: string
 ): Promise<AuthSessionInfo[]> {
+  const now = toUnixSeconds(new Date())
+
   const records = await server.database.findMany("session", {
-    where: { userId, expiresAt: { gt: toUnixSeconds(new Date()) } },
+    where: {
+      userId,
+      expiresAt: { gt: now },
+      ...(server.session.maxAge !== null && { createdAt: { gt: now - server.session.maxAge } })
+    },
     select: getAuthSessionInfoFields(server),
     orderBy: [
       ["updatedAt", "desc"],
@@ -337,7 +381,7 @@ export async function validateAuthSessionToken(
   if (now.getTime() >= authSession.updatedAt.getTime() + server.session.updateAge * 1000) {
     const previouslyUpdatedAt = authSession.updatedAt
     authSession.updatedAt = now
-    authSession.expiresAt = createAuthSessionExpiration(server, now)
+    authSession.expiresAt = createAuthSessionExpiration(server, now, authSession.createdAt)
     authSession.ipAddress = server.ipAddress
     authSession.ipCountry = server.ipCountry
     authSession.userAgent = server.userAgent
@@ -373,10 +417,10 @@ export async function validateAuthSessionToken(
 }
 
 export function getRequestAuthSessionToken(server: Server): string | null {
-  const authSessionToken = getCookie(server.request, authSessionTokenCookieName)
+  const authSessionToken = getServerCookie(server, authSessionTokenCookieName)
 
   return authSessionToken === null && server.accountSwitching
-    ? getCookie(server.request, renewedAuthSessionTokenCookieName)
+    ? getServerCookie(server, renewedAuthSessionTokenCookieName)
     : authSessionToken
 }
 
@@ -485,5 +529,15 @@ export async function deleteUserAuthSessions(server: SharedServer, userId: strin
       where: { userId, or: [{ sessionId: { not: null } }, { action: "remembered_device" }] }
     },
     { delete: "session", where: { userId } }
+  ])
+}
+
+export async function deleteAllAuthSessions(server: SharedServer): Promise<void> {
+  await server.database.transaction([
+    {
+      delete: "verification",
+      where: { or: [{ sessionId: { not: null } }, { action: "remembered_device" }] }
+    },
+    { delete: "session", where: {} }
   ])
 }

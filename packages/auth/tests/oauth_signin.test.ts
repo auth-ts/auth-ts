@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest"
+import { describe, expect, test, vi } from "vitest"
 import type { OAuthUser } from "../src/index"
 import {
   advanceTime,
@@ -422,6 +422,173 @@ describe("provider errors", () => {
     expect(await app.database.count("user")).toBe(0)
     expect(app.logs[0]).toMatchObject({ message: expect.stringContaining("getUser must return") })
   })
+
+  test.each(["octo\x00cat", "octo\ncat", "octo\rcat", "octo\x1fcat", "octo\x7fcat"])(
+    "rejects control characters in OAuthUser.label (%j)",
+    async (label) => {
+      const app = await createApp()
+      expect(await signInWithOAuth(app, app.openBrowser(), { label })).toBe("unexpected_error")
+      expect(await app.database.count("user")).toBe(0)
+
+      expect(app.logs[0]).toMatchObject({
+        message: expect.stringContaining("getUser returned an invalid label")
+      })
+    }
+  )
+
+  test.each([
+    "javascript:alert(1)",
+    "data:image/svg+xml,<svg/>",
+    "vbscript:msgbox(1)",
+    "/relative.png",
+    "not-a-url",
+    "https://acme.test/a.png\r\n"
+  ])("rejects invalid OAuthUser.picture URL (%j)", async (picture) => {
+    const app = await createApp()
+    expect(await signInWithOAuth(app, app.openBrowser(), { picture })).toBe("unexpected_error")
+    expect(await app.database.count("user")).toBe(0)
+
+    expect(app.logs[0]).toMatchObject({
+      message: expect.stringContaining("getUser returned an invalid picture URL")
+    })
+  })
+
+  test("accepts http and https OAuthUser.picture URLs", async () => {
+    const app = await createApp()
+
+    expect(
+      await signInWithOAuth(app, app.openBrowser(), {
+        id: "1",
+        emailAddress: "a@example.com",
+        picture: "http://acme.test/a.png"
+      })
+    ).toBe("ok")
+
+    expect(
+      await signInWithOAuth(app, app.openBrowser(), {
+        id: "2",
+        emailAddress: "b@example.com",
+        picture: "https://acme.test/b.png"
+      })
+    ).toBe("ok")
+  })
+
+  test("rejects duplicate state, code, and error callback query parameters", async () => {
+    const app = await createApp()
+
+    // Duplicate state fails with invalid_state and does not hit the token endpoint.
+    const stateBrowser = app.openBrowser()
+    const stateCallbackURL = new URL(app.provider.authorize(await startOAuthSignin(stateBrowser)))
+    stateCallbackURL.searchParams.append("state", "second-state")
+    const stateResponse = await stateBrowser.visit(stateCallbackURL.href)
+    expect(stateResponse.status).toBe(302)
+    expect(stateResponse.headers.get("Location")).toBe(`${origin}/?error=invalid_state`)
+    expect(app.provider.tokenRequests).toHaveLength(0)
+
+    // Duplicate code fails closed with unexpected_error.
+    const codeBrowser = app.openBrowser()
+    const codeCallbackURL = new URL(app.provider.authorize(await startOAuthSignin(codeBrowser)))
+    codeCallbackURL.searchParams.append("code", "second-code")
+    expect(await openCallback(codeBrowser, codeCallbackURL.href)).toBe("unexpected_error")
+
+    expect(app.logs.at(-1)).toMatchObject({
+      message: expect.stringContaining("duplicate query parameters")
+    })
+
+    // Duplicate error fails closed with unexpected_error.
+    const errorBrowser = app.openBrowser()
+    const errorCallbackURL = new URL(app.provider.deny(await startOAuthSignin(errorBrowser)))
+    errorCallbackURL.searchParams.append("error", "other_error")
+    expect(await openCallback(errorBrowser, errorCallbackURL.href)).toBe("unexpected_error")
+
+    expect(app.logs.at(-1)).toMatchObject({
+      message: expect.stringContaining("duplicate query parameters")
+    })
+  })
+
+  test("sends redirect: 'error' on outbound token exchange fetch", async () => {
+    const app = await createApp()
+    const previousFetch = globalThis.fetch
+    let tokenRedirect: RequestRedirect | undefined
+
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      if (String(input) === app.provider.config.tokenURL) {
+        tokenRedirect = init?.redirect
+      }
+
+      return await previousFetch(input, init)
+    })
+
+    expect(await signInWithOAuth(app, app.openBrowser())).toBe("ok")
+    expect(tokenRedirect).toBe("error")
+
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      if (String(input) === app.provider.config.tokenURL && init?.redirect === "error") {
+        throw new TypeError("redirect is not allowed")
+      }
+
+      return await previousFetch(input, init)
+    })
+
+    expect(await signInWithOAuth(app, app.openBrowser())).toBe("unexpected_error")
+  })
+
+  test("isolates accounts with the same providerUserId across different providers", async () => {
+    const acme = createProviderServer()
+    const other = createProviderServer()
+
+    const otherConfig = {
+      ...other.config,
+      authorizationURL: "https://other.test/authorize",
+      tokenURL: "https://other.test/token",
+      getUser: async (accessToken: string) => {
+        const response = await other.fetch("https://other.test/user", {
+          headers: { Authorization: `Bearer ${accessToken}` }
+        })
+
+        return (await response.json()) as OAuthUser
+      }
+    }
+
+    const app = await createApp({ oauth: { acme: acme.config, other: otherConfig } })
+    const previousFetch = globalThis.fetch
+
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      if (String(input).startsWith("https://acme.test/")) {
+        return await acme.fetch(input, init)
+      }
+
+      if (String(input).startsWith("https://other.test/")) {
+        return await other.fetch(input, init)
+      }
+
+      return await previousFetch(input, init)
+    })
+
+    const browserA = app.openBrowser()
+    const authUrlA = await startOAuthSignin(browserA, "acme")
+
+    expect(
+      await openCallback(
+        browserA,
+        acme.authorize(authUrlA, { id: "same-id", emailAddress: "a@example.com" })
+      )
+    ).toBe("ok")
+
+    const browserB = app.openBrowser()
+    const authUrlB = await startOAuthSignin(browserB, "other")
+
+    expect(
+      await openCallback(
+        browserB,
+        other.authorize(authUrlB, { id: "same-id", emailAddress: "b@example.com" })
+      )
+    ).toBe("ok")
+
+    const userA = await getUserId(app, browserA)
+    const userB = await getUserId(app, browserB)
+    expect(userA).not.toBe(userB)
+  })
 })
 
 describe("starting", () => {
@@ -463,6 +630,8 @@ describe("starting", () => {
       "https://example.com@evil.com",
       "http://example.com",
       "javascript:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "vbscript:msgbox(1)",
       "https://"
     ]) {
       expect(await run(url)).toBe("invalid_redirect_url")
@@ -607,9 +776,7 @@ test("nothing sent to the browser has a token, the client secret or the verifier
   const sent = JSON.stringify([result, ...headers, ...headers.getSetCookie(), app.logs])
   secrets.forEach((secret) => expect(sent).not.toContain(secret))
 
-  const events = app.logs
-    .filter(({ type }) => type === "action_event")
-    .map(({ message }) => message)
+  const events = app.logs.filter(({ type }) => type === "action_event").map(({ event }) => event)
 
-  expect(events).toHaveLength(2)
+  expect(events).toEqual(["oauth_signin_started", "oauth_signin_completed_with_signup"])
 })

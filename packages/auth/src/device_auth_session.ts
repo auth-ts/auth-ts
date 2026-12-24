@@ -11,6 +11,8 @@ import {
 } from "./auth_session"
 import {
   getAuthSessionId,
+  getCookiePrefix,
+  getServerCookie,
   deviceAuthSessionTokenCookiePrefix,
   endActiveAuthSessionCookies,
   renewedAuthSessionTokenCookieName
@@ -20,7 +22,7 @@ import { parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import { logActionInternalError } from "./logging"
 import type { Server } from "./server"
-import { getCookie, getCookieNames, hashSessionSecret, parseSessionToken } from "./session"
+import { getCookieNames, hashSessionSecret, parseSessionToken } from "./session"
 import { toUnixSeconds } from "./time"
 
 export interface DeviceAuthSession {
@@ -39,13 +41,24 @@ const maxAccountCount = 5
 const maxDeviceAuthSessionTokenCount = 20
 
 function getDeviceCookieNames(server: Server): string[] {
-  return server.accountSwitching
-    ? getCookieNames(server.request).filter(
-        (name) =>
-          name.startsWith(deviceAuthSessionTokenCookiePrefix) &&
-          name !== renewedAuthSessionTokenCookieName
-      )
-    : []
+  if (!server.accountSwitching) {
+    return []
+  }
+
+  const prefix = getCookiePrefix(server)
+
+  return getCookieNames(server.request).flatMap((rawName) => {
+    if (!rawName.startsWith(prefix)) {
+      return []
+    }
+
+    const name = rawName.slice(prefix.length)
+
+    return name.startsWith(deviceAuthSessionTokenCookiePrefix) &&
+      name !== renewedAuthSessionTokenCookieName
+      ? [name]
+      : []
+  })
 }
 
 // The tokens this browser sent by session ID, starting with the active one. Not validated yet.
@@ -59,7 +72,7 @@ function getDeviceAuthSessionTokens(server: Server): Map<string, string> {
   }
 
   for (const cookieName of getDeviceCookieNames(server)) {
-    const authSessionToken = getCookie(server.request, cookieName)
+    const authSessionToken = getServerCookie(server, cookieName)
     const authSessionId = getAuthSessionId(authSessionToken)
 
     if (
@@ -85,10 +98,13 @@ async function validateDeviceAuthSessionTokens(
     return []
   }
 
+  const now = toUnixSeconds(new Date())
+
   const records = await server.database.findMany("session", {
     where: {
       id: { in: [...authSessionTokens.keys()] },
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: now },
+      ...(server.session.maxAge !== null && { createdAt: { gt: now - server.session.maxAge } })
     },
     select: ["id", "userId", "secretHash"],
     include: {
@@ -207,7 +223,7 @@ export async function activateDeviceAuthSession(
     ]
 
     for (const key of accountChangeKeys) {
-      if (getCookie(server.request, sessionTokenCookieNames[key]) !== null) {
+      if (getServerCookie(server, sessionTokenCookieNames[key]) !== null) {
         cookies.set(sessionTokenCookieNames[key], "")
       }
     }
