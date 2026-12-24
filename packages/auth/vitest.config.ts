@@ -37,11 +37,16 @@ function slowestFirst(files: TestSpecification[]): TestSpecification[] {
 // Vitest splits files by a hash of their path, and starts the largest ones first. Neither says how
 // long they take.
 class Sequencer extends BaseSequencer {
-  // Every shard makes the same list and takes its own turns, so each file is in exactly one.
+  // Every shard makes the same list and takes its own turns, so each file is in exactly one. The
+  // order of the turns is reversed each round, so the shard with the slowest file isn't always first.
   override async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
     const { index, count } = this.ctx.config.shard!
     const byPath = files.toSorted((a, b) => (a.moduleId < b.moduleId ? -1 : 1))
-    return slowestFirst(byPath).filter((_, position) => position % count === index - 1)
+
+    return slowestFirst(byPath).filter((_, position) => {
+      const turn = position % (count * 2)
+      return turn === index - 1 || turn === count * 2 - index
+    })
   }
 
   override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
