@@ -317,11 +317,7 @@ export async function getAuthSession(server: Server, authSessionId: string): Pro
     secretHash: record.secretHash
   }
 
-  if (
-    Date.now() >= authSession.expiresAt.getTime() ||
-    (server.session.maxAge !== null &&
-      Date.now() >= authSession.createdAt.getTime() + server.session.maxAge * 1000)
-  ) {
+  if (Date.now() >= authSession.expiresAt.getTime()) {
     throw new ItemNotFoundError()
   }
 

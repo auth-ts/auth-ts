@@ -1042,6 +1042,19 @@ describe("Core hardening controls", () => {
     expect((caught as { code?: string }).code).toBe("E_CUSTOM")
     expect(serializeError(caught)).not.toContain(sentinel)
 
+    // The query that looks for an optional column runs first, and also redacts .params.
+    const caughtOptional = await db
+      .findOne("user", {
+        where: { id: "u1" },
+        select: ["id"],
+        optional: ["twoFactorEnabled"]
+      })
+      .catch((error: unknown) => error)
+
+    expect(caughtOptional).toBeInstanceOf(Error)
+    expect("params" in (caughtOptional as object)).toBe(false)
+    expect((caughtOptional as { code?: string }).code).toBe("E_CUSTOM")
+
     // Constraint errors also redact .params from their cause.
     const constraintErr = Object.assign(new Error("UNIQUE constraint failed: user.email_address"), {
       params: [sentinel]
