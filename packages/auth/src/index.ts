@@ -487,6 +487,10 @@ const expectedErrors = [
   InvalidSignupSessionTokenError
 ]
 
+type ProviderUser<Providers extends Record<string, OAuthProvider>> = Providers extends unknown
+  ? Awaited<ReturnType<Providers[keyof Providers]["getUser"]>>
+  : never
+
 /** Configure authentication. Pass `typeof auth` to createAuthClient to narrow action suggestions. */
 export function createAuth<
   TOAuthProviders extends Record<string, OAuthProvider> = Record<string, OAuthProvider>,
@@ -495,13 +499,9 @@ export function createAuth<
   options: AuthOptions &
     Config &
     Record<Exclude<keyof Config, keyof AuthOptions>, never> & {
-      oauth?: TOAuthProviders
+      oauth?: TOAuthProviders | undefined
     } & CheckConfiguration<Config>
-): Auth<
-  Awaited<ReturnType<TOAuthProviders[keyof TOAuthProviders]["getUser"]>>,
-  ApplicationActionName<Config>
-> &
-  ClientCapabilities<Config>
+): Auth<ProviderUser<TOAuthProviders>, ApplicationActionName<Config>> & ClientCapabilities<Config>
 
 // Keep accepting widened options objects and callers that specify the providers explicitly.
 export function createAuth<
@@ -510,9 +510,9 @@ export function createAuth<
 >(
   // Config is only in the branch for an error, so options it doesn't know are still refused.
   options: unknown extends CheckConfiguration<Config>
-    ? AuthOptions & { oauth?: TOAuthProviders }
+    ? AuthOptions & { oauth?: TOAuthProviders | undefined }
     : Config & ConfigurationProblem<Config>
-): Auth<Awaited<ReturnType<TOAuthProviders[keyof TOAuthProviders]["getUser"]>>>
+): Auth<ProviderUser<TOAuthProviders>>
 
 export function createAuth(options: AuthOptions): Auth {
   const shared = createSharedServer(options)

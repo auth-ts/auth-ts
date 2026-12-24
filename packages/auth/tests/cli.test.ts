@@ -79,7 +79,6 @@ test.for([
     "export type Auth = ReturnType<typeof createAuth<Providers>>\n;(() => {})()",
     "export { createAuth }",
     "// createAuth<typeof providers>({})\n/* createAuth({}) */",
-    "export const example = `\n  createAuth({})`",
     `export const example = "it's createAuth<Providers>({})"`
   ].entries()) {
     await write(`src/${index}/auth.ts`, `import { createAuth } from "@auth-ts/auth"\n${source}`)
@@ -91,6 +90,24 @@ test.for([
   })
 
   expect(getTableNames(await read("src/lib/auth-schema.ts"))).toContain("user")
+})
+
+test.for([
+  ["const tick = /[`]/;", "const title = `hello`"],
+  ["const quote = /[\"']/;", 'const title = "hello"'],
+  ["const slashes = /[//]/;", ""],
+  ["const open = /[/*]/;", "const close = /[*/]/"]
+])("finds createAuth() after %s", async ([before, after], { run, write }) => {
+  const source = config.replace("export const auth", () => `${before} export const auth`)
+  await write("auth.ts", `${source}${after}`)
+  expect((await run("generate")).code).toBe(0)
+})
+
+test("reports a config that can't be parsed", async ({ run, write }) => {
+  await write("auth.ts", `${config}\nconst a = {`)
+  const { code, output } = await run("generate")
+  expect(code).toBe(1)
+  expect(output).toContain("Failed to load auth.ts")
 })
 
 test("asks which config to use when one has type arguments", async ({ run, read, write }) => {

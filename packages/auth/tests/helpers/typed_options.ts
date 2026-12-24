@@ -66,6 +66,8 @@ export const signinMethods = (providers: Record<string, OAuthProvider>): void =>
 export const dynamicSettings = (options: AuthOptions, code?: SigninCodeOptions): void => {
   createAuth(options)
   createAuth({ ...options, basePath: "/auth" })
+  // @ts-expect-error misspelled
+  createAuth({ ...options, basePat: "/auth" })
   createAuth({ database, emailAddress, passkey: {}, signinCode: code })
   createAuth({ database, emailAddress, passkey: {}, password: flag ? password : undefined })
   createAuth({ database, emailAddress, passkey: {}, ...(flag ? { signinCode } : {}) })
@@ -91,6 +93,7 @@ export const providerUnion = (
 ): void => {
   const auth = createAuth({ database, oauth: providers })
   void createAuthClient<typeof auth>().sendAction("start_oauth_signin", { provider: "acme" })
+  void auth.getOAuthUser("a").then(({ id }) => id satisfies string)
   createAuth({ database, oauth: maybeNone })
 }
 
