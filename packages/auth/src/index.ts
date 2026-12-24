@@ -510,17 +510,15 @@ export function createAuth<
 >(
   options: OptionsParameter<
     Config,
+    TOAuthProviders,
     AuthOptions &
       Config &
       Record<Exclude<keyof Config, keyof AuthOptions>, never> & {
         oauth?: TOAuthProviders | undefined
-      }
+      },
+    AuthOptions & CheckConfiguration<Exclude<keyof Config, keyof AuthOptions>>
   > &
-    CheckConfiguration<
-      | ConfigurationProblem<Config>
-      | UnknownNestedOption<Config>
-      | Exclude<keyof Config, keyof AuthOptions>
-    >
+    CheckConfiguration<ConfigurationProblem<Config> | UnknownNestedOption<Config>>
 ): Auth<ProviderUser<TOAuthProviders>, ApplicationActionName<Config>> & ClientCapabilities<Config>
 
 // Keep accepting widened options objects and callers that specify the providers explicitly.
@@ -530,7 +528,11 @@ export function createAuth<
 >(
   // Config is only in the branch for an error, so options it doesn't know are still refused.
   options: unknown extends CheckConfiguration<ConfigurationProblem<Config>>
-    ? OptionsParameter<Config, AuthOptions & { oauth?: TOAuthProviders | undefined }>
+    ? OptionsParameter<
+        Config,
+        TOAuthProviders,
+        AuthOptions & { oauth?: TOAuthProviders | undefined }
+      >
     : Config & ConfigurationProblem<Config>
 ): Auth<ProviderUser<TOAuthProviders>>
 
