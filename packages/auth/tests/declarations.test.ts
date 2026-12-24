@@ -203,15 +203,32 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
 
     expect(exact.status, exact.stdout + exact.stderr).toBe(0)
 
-    // The source itself isn't written for this mode, so only look at the errors in the options.
-    const source = spawnSync(
-      process.execPath,
-      [tsc, "--project", root, "--exactOptionalPropertyTypes"],
-      { cwd: root, encoding: "utf8" }
+    // Other source files may have errors in this mode, so only the ones in the fixture count. The error
+    // in canary.ts only exists in this mode, and shows that the files were checked.
+    await writeFile(
+      join(dir, "canary.ts"),
+      "export const canary: { optional?: string } = { optional: undefined }"
     )
 
-    expect(source.stdout).toContain("src/")
-    expect(source.stdout).not.toContain("tests/helpers/typed_oauth_options.ts")
+    await writeFile(
+      join(dir, "tsconfig.source.json"),
+      JSON.stringify({
+        extends: "../tsconfig.json",
+        compilerOptions: { exactOptionalPropertyTypes: true },
+        files: ["../tests/helpers/typed_oauth_options.ts", "canary.ts"],
+        include: []
+      })
+    )
+
+    const source = spawnSync(
+      process.execPath,
+      [tsc, "--project", join(dir, "tsconfig.source.json")],
+      { cwd: dir, encoding: "utf8" }
+    )
+
+    expect(source.stdout, source.stderr).toContain("canary.ts(1,14): error TS2375")
+    expect(source.stdout).not.toContain("typed_oauth_options.ts")
+
     const client = await readFile(join(dir, "client.d.ts"), "utf8")
     const server = await readFile(join(dir, "auth.d.ts"), "utf8")
     expect(server).toContain("ClientCapabilities")
