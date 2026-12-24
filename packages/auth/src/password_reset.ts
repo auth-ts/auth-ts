@@ -277,7 +277,11 @@ export async function getPasswordResetUserPhoneNumber(
     where: { id: passwordResetSessionId, action: { in: passwordResetActions } },
     select: ["id"],
     include: {
-      user: { table: "user", where: { id: parent("userId") }, select: ["phoneNumber"] }
+      user: {
+        table: "user",
+        where: { id: parent("userId") },
+        select: server.phoneNumber ? ["phoneNumber"] : []
+      }
     }
   })
 
@@ -343,7 +347,8 @@ export async function validateRequestPasswordResetToken(
     request
   )
 
-  if (passwordResetSessionToken === null) {
+  // The columns only exist with the option.
+  if (passwordResetSessionToken === null || !server.authMethods.password) {
     throw new InvalidPasswordResetTokenError()
   }
 

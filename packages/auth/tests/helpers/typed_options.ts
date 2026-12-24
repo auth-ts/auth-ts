@@ -1,0 +1,329 @@
+import {
+  type AuthDatabase,
+  type AuthOptions,
+  createAuth,
+  type OAuthProvider,
+  type PasswordOptions,
+  type SigninCodeOptions
+} from "../../src/index"
+import { createAuthClient } from "../../src/client"
+
+// Only compiled, against the source here and the published package in declarations.test.ts.
+declare const database: AuthDatabase
+declare const provider: OAuthProvider
+declare const flag: boolean
+
+const send = async (): Promise<void> => {}
+
+const withoutIdentity = {
+  sendSignupEmailAddressVerificationCodeEmail: send,
+  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send
+}
+
+const phoneWithoutIdentity = {
+  sendSignupPhoneNumberVerificationCode: send,
+  sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send
+}
+
+const emailAddress = { ...withoutIdentity, sendIdentityVerificationEmailCode: send }
+const phoneNumber = { ...phoneWithoutIdentity, sendIdentityVerificationPhoneCode: send }
+const password = { sendPasswordResetEmailCodeEmail: send }
+const signinCode = { sendSigninEmailCode: send }
+const totp = { issuer: "Example", encryptionKey: "a" }
+
+export const signinMethods = (providers: Record<string, OAuthProvider>): void => {
+  // @ts-expect-error nobody can sign in
+  createAuth({ database, emailAddress })
+  // @ts-expect-error a passkey can only be added to an account
+  createAuth({ database, emailAddress, passkey: {} })
+  // @ts-expect-error a passkey can only be added to an account
+  createAuth({ database, phoneNumber, passkey: { allowPasskeyOnly: true } })
+  // @ts-expect-error a passkey can only be added to an account
+  createAuth({ database, emailAddress, phoneNumber, passkey: {}, username: {} })
+  // @ts-expect-error there are no providers
+  createAuth({ database, oauth: {} })
+  // @ts-expect-error there are no providers
+  createAuth({ database, oauth: {}, passkey: {} })
+  // @ts-expect-error there are no providers
+  createAuth({ database, emailAddress, oauth: {} })
+
+  const variable = { database, emailAddress, passkey: {} }
+  // @ts-expect-error a variable is no different
+  createAuth(variable)
+  const withOtherProperties = { database, emailAddress, passkey: {}, appName: "Test" }
+  // @ts-expect-error neither is one with the app's own properties
+  createAuth(withOtherProperties)
+
+  createAuth({ database, emailAddress, passkey: {}, signinCode })
+  createAuth({ database, emailAddress, passkey: {}, password })
+  createAuth({ database, emailAddress, passkey: {}, password, oauth: {} })
+  createAuth({ database, emailAddress, passkey: {}, oauth: { acme: provider } })
+  createAuth({ database, oauth: { acme: provider } })
+  createAuth({ database, oauth: { acme: { ...provider, enabled: false }, other: provider } })
+  createAuth({ database, oauth: providers })
+  createAuth<typeof providers>({ database, oauth: providers })
+}
+
+export const turnedOff = (): void => {
+  // @ts-expect-error nobody can sign in
+  createAuth({ database, emailAddress, password: { ...password, enabled: false } })
+  // @ts-expect-error a passkey can only be added to an account
+  createAuth({ database, emailAddress, passkey: {}, signinCode: { ...signinCode, enabled: false } })
+  createAuth({ database, emailAddress, password: { ...password, enabled: flag } })
+
+  createAuth({
+    database,
+    emailAddress,
+    password: { ...password, enabled: false },
+    oauth: { acme: provider }
+  })
+}
+
+export const misspelled = (): void => {
+  // @ts-expect-error enabled
+  createAuth({ database, emailAddress, password: { ...password, enable: false } })
+
+  createAuth({
+    database,
+    emailAddress,
+    password,
+    // @ts-expect-error enabled
+    passkey: { allowPasskeyOnly: true, enable: false }
+  })
+
+  // @ts-expect-error enabled
+  createAuth({ database, emailAddress, signinCode: { ...signinCode, enable: false } })
+
+  createAuth({
+    database,
+    emailAddress,
+    password,
+    // @ts-expect-error accountSwitching
+    session: { expiresIn: 60, accountSwitchng: true }
+  })
+
+  createAuth({
+    database,
+    // @ts-expect-error sendIdentityVerificationEmailCode
+    emailAddress: { ...emailAddress, sendIdentityVerificationEmail: send },
+    password
+  })
+
+  createAuth({
+    database,
+    emailAddress,
+    // @ts-expect-error enabled
+    password: { ...password, twoFactor: { sendTwoFactorEmailCode: send, enable: false } }
+  })
+
+  createAuth({
+    database,
+    emailAddress,
+    // @ts-expect-error issuer
+    password: { ...password, twoFactor: { totp: { ...totp, issur: "a" } } }
+  })
+
+  // @ts-expect-error actionResult
+  createAuth({ database, emailAddress, password, logs: { actionResults: true } })
+}
+
+// A variable can have the app's own properties. The client then allows every action.
+export const ownProperties = (passkey: object): void => {
+  const withNote = { ...password, note: "a" }
+  createAuth({ database, emailAddress, password: withNote })
+  const options = { database, emailAddress, password, passkey, note: "a" }
+  const auth = createAuth(options)
+
+  void createAuthClient<typeof auth>().sendAction("start_passkey_only_update", {
+    passkeyOnly: true
+  })
+}
+
+export const dynamicSettings = (options: AuthOptions, code?: SigninCodeOptions): void => {
+  createAuth(options)
+  createAuth({ ...options, basePath: "/auth" })
+  // @ts-expect-error misspelled
+  createAuth({ ...options, basePat: "/auth" })
+  createAuth({ database, emailAddress, passkey: {}, signinCode: code })
+  createAuth({ database, emailAddress, passkey: {}, password: flag ? password : undefined })
+  createAuth({ database, emailAddress, passkey: {}, ...(flag ? { signinCode } : {}) })
+  createAuth({ database, emailAddress, passkey: {}, ...(flag && { password }) })
+  createAuth({ database, oauth: { ...(flag && { acme: provider }) } })
+  createAuth({ database, emailAddress, signinCode: { ...signinCode, enabled: flag } })
+  createAuth({ database, emailAddress, signinCode, password: { ...password, enabled: false } })
+
+  const withOtherProperties = {
+    database,
+    emailAddress,
+    passkey: {},
+    appName: "Test",
+    ...(flag && { password })
+  }
+
+  createAuth(withOtherProperties)
+}
+
+export const providerUnion = (
+  providers: { acme: OAuthProvider } | { other: OAuthProvider },
+  maybeNone: { acme: OAuthProvider } | {}
+): void => {
+  const auth = createAuth({ database, oauth: providers })
+  void createAuthClient<typeof auth>().sendAction("start_oauth_signin", { provider: "acme" })
+  void auth.getOAuthUser("a").then(({ id }) => id satisfies string)
+  createAuth({ database, oauth: maybeNone })
+}
+
+// What these get is only known where they are called.
+export const wrapper = <Options extends AuthOptions>(options: Options): void => {
+  createAuth(options)
+  createAuth({ ...options, basePath: "/auth" })
+}
+
+export const passwordWrapper = <Password extends PasswordOptions>(password: Password): void => {
+  createAuth({ database, emailAddress, password })
+  createAuth({ database, emailAddress, password: { ...password, enabled: flag } })
+}
+
+export const signinCodeWrapper = <SigninCode extends SigninCodeOptions>(
+  signinCode: SigninCode
+): void => {
+  createAuth({ database, emailAddress, signinCode })
+  createAuth({ database, emailAddress, signinCode, passkey: {} })
+}
+
+export const untyped = (anything: any): void => {
+  createAuth({ database, emailAddress, password: anything })
+  const auth = createAuth(anything)
+  void createAuthClient<typeof auth>().sendAction("start_passkey_signin")
+}
+
+export const providersWrapper = <Providers extends Record<string, OAuthProvider>>(
+  providers: Providers
+): void => {
+  createAuth({ database, oauth: providers })
+  createAuth({ database, emailAddress, passkey: {}, oauth: providers })
+}
+
+export const secondSteps = (): void => {
+  // @ts-expect-error a stolen password could add an authenticator app
+  createAuth({
+    database,
+    emailAddress: withoutIdentity,
+    password: { ...password, twoFactor: { totp } }
+  })
+
+  // @ts-expect-error a stolen password could add an authenticator app
+  createAuth({
+    database,
+    phoneNumber: phoneWithoutIdentity,
+    password: { sendPasswordResetPhoneCode: send, twoFactor: { totp } }
+  })
+
+  // @ts-expect-error a stolen password could add an authenticator app
+  createAuth({
+    database,
+    emailAddress: withoutIdentity,
+    phoneNumber: phoneWithoutIdentity,
+    password: { ...password, twoFactor: { enabled: true, totp } }
+  })
+
+  const variable = {
+    database,
+    emailAddress: withoutIdentity,
+    password: { ...password, twoFactor: { totp } }
+  }
+
+  // @ts-expect-error a variable is no different
+  createAuth(variable)
+
+  // It might be off, so only createSharedServer can tell.
+  createAuth({
+    database,
+    emailAddress: withoutIdentity,
+    password: { ...password, twoFactor: { enabled: flag, totp } }
+  })
+
+  createAuth({
+    database,
+    emailAddress: withoutIdentity,
+    password: { ...password, twoFactor: flag ? { totp } : undefined }
+  })
+
+  createAuth({
+    database,
+    emailAddress: withoutIdentity,
+    password: { ...password, enabled: flag, twoFactor: { totp } }
+  })
+
+  const widened = {
+    database,
+    emailAddress: withoutIdentity,
+    password: { ...password, twoFactor: { enabled: false, totp } }
+  }
+
+  createAuth(widened)
+
+  createAuth({ database, emailAddress, password: { ...password, twoFactor: { totp } } })
+
+  createAuth({
+    database,
+    emailAddress: withoutIdentity,
+    phoneNumber,
+    password: { ...password, twoFactor: { totp } }
+  })
+
+  createAuth({
+    database,
+    emailAddress: withoutIdentity,
+    password: { ...password, twoFactor: { totp, sendTwoFactorEmailCode: send } }
+  })
+
+  createAuth({
+    database,
+    emailAddress: withoutIdentity,
+    password: { ...password, twoFactor: { totp, enabled: false } }
+  })
+
+  createAuth({
+    database,
+    emailAddress: withoutIdentity,
+    password: {
+      ...password,
+      twoFactor: { totp, ...(flag && { sendTwoFactorEmailCode: send }) }
+    }
+  })
+
+  createAuth({
+    database,
+    emailAddress: { ...withoutIdentity, ...(flag && { sendIdentityVerificationEmailCode: send }) },
+    password: { ...password, twoFactor: flag ? { totp } : undefined }
+  })
+}
+
+export const callbacks = (): void => {
+  const auth = createAuth({
+    database,
+    emailAddress,
+    signinCode: {
+      sendSigninEmailCode: async (address, code) => {
+        address satisfies string
+        code satisfies string
+      }
+    },
+    oauth: {
+      acme: {
+        ...provider,
+        getUser: async (token) => ({ ...(await provider.getUser(token)), a: 1 })
+      }
+    },
+    onSignin: ({ userId }) => {
+      userId satisfies string
+    },
+    applicationActions: ["export_data"]
+  })
+
+  // @ts-expect-error not in applicationActions
+  void auth.startApplicationAction(new Request("a"), { action: "export" })
+  void auth.getOAuthUser("a").then(({ a }) => a satisfies number)
+  void createAuthClient<typeof auth>().sendAction("start_oauth_signin", { provider: "acme" })
+}

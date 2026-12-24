@@ -202,7 +202,8 @@ export async function validateRequestPasskeyRegistrationSessionToken(
     request
   )
 
-  if (passkeyRegistrationSessionToken === null) {
+  // The columns only exist with the option.
+  if (passkeyRegistrationSessionToken === null || !server.authMethods.passkey) {
     throw new InvalidPasskeyRegistrationSessionTokenError()
   }
 

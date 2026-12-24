@@ -366,7 +366,8 @@ export async function validateRequestSignupSessionToken(
 ): Promise<{ signupSession: SignupSession; signupSessionToken: string }> {
   const signupSessionToken = getServerCookie(server, signupSessionTokenCookieName, request)
 
-  if (signupSessionToken === null) {
+  // The columns only exist with the option.
+  if (signupSessionToken === null || (!server.emailAddress && !server.phoneNumber)) {
     throw new InvalidSignupSessionTokenError()
   }
 

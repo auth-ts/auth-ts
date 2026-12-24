@@ -187,7 +187,8 @@ export async function validateRequestOAuthSigninSessionToken(
     request
   )
 
-  if (oauthSigninSessionToken === null) {
+  // The columns only exist with the option.
+  if (oauthSigninSessionToken === null || !server.authMethods.oauth) {
     throw new InvalidOAuthSigninSessionTokenError()
   }
 

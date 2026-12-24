@@ -221,7 +221,8 @@ export async function validateRequestOAuthAccountConnectionSessionToken(
     request
   )
 
-  if (oauthAccountConnectionSessionToken === null) {
+  // The columns only exist with the option.
+  if (oauthAccountConnectionSessionToken === null || !server.authMethods.oauth) {
     throw new InvalidOAuthAccountConnectionSessionTokenError()
   }
 

@@ -1,12 +1,15 @@
 import type {
   ActionName,
   ActionInput,
+  ActionInputKey,
   AvailableActions,
   AuthMethod,
   ActionOption
 } from "./action_definitions"
 import type { ActionResult, ActionInputParameter } from "./client"
 import type { ActionHints } from "./action_hints"
+import type { AuthOptions } from "./server"
+import type { TOTPOptions } from "./two_factor_options"
 
 // Widened settings retain all actions they might enable.
 type Field<C, K extends PropertyKey> = C extends unknown
@@ -15,7 +18,8 @@ type Field<C, K extends PropertyKey> = C extends unknown
     : never
   : never
 type Has<C, K extends string> = [Field<C, K>] extends [never] ? never : K
-type On<C, K extends string> = [Field<C, K>] extends [{ enabled: false }] ? never : Has<C, K>
+type Active<T, K> = T extends { enabled: false } ? never : K
+type On<C, K extends string> = Active<Field<C, K>, K>
 type Sends<C, K extends string, F extends string, Feature extends string> = [On<C, K>] extends [
   never
 ]
@@ -56,7 +60,11 @@ type AllowsRememberDevice<C, T = Field<Field<C, "password">, "twoFactor">> = [
   ? never
   : Has<T, "allowRememberDevice">
 
-type OAuth<C> = [keyof Field<C, "oauth">] extends [never] ? never : Has<C, "oauth">
+type KeyOfUnion<T> = T extends unknown ? keyof T : never
+type OAuth<C> = [KeyOfUnion<Field<C, "oauth">>] extends [never] ? never : Has<C, "oauth">
+type EnabledOAuth<C, P = Field<C, "oauth">> = P extends unknown
+  ? Active<Exclude<P[keyof P], undefined>, "oauth">
+  : never
 
 type IdentityCode<
   C,
@@ -101,6 +109,62 @@ type Enabled<C> =
   | Sends<C, "password", "sendPasswordResetEmailCodeEmail", "passwordResetEmailCode">
   | Sends<C, "password", "sendPasswordResetPhoneCode", "passwordResetPhoneCode">
 
+// createSharedServer throws these too, for settings that are only known when the app runs.
+interface NeedsSigninMethod {
+  "turn on password, signinCode or an oauth provider": never
+}
+
+interface NeedsIdentityVerification {
+  "add sendIdentityVerificationEmailCode or sendIdentityVerificationPhoneCode when totp is the only second step": never
+}
+
+interface AlwaysOffersTOTP {
+  password: { enabled?: true; twoFactor: { enabled?: true; totp: object } }
+}
+
+/** `never` unless a setup can't work whatever its dynamic settings turn out to be. */
+export type ConfigurationProblem<C> = 0 extends 1 & C
+  ? never // C is any.
+  : | ([On<C, "password"> | On<C, "signinCode"> | EnabledOAuth<C>] extends [never]
+        ? NeedsSigninMethod
+        : never)
+    | ([C] extends [AlwaysOffersTOTP]
+        ? [Extract<IdentityVerification<C>, `identityVerification${string}Code`>] extends [never]
+          ? NeedsIdentityVerification
+          : never
+        : never)
+
+type UnknownKey<Options, Known> = Exclude<KeyOfUnion<Options>, KeyOfUnion<Known>>
+type TwoFactorField<C> = Field<Field<C, "password">, "twoFactor">
+
+type NestedOption =
+  | "emailAddress"
+  | "phoneNumber"
+  | "username"
+  | "password"
+  | "passkey"
+  | "signinCode"
+  | "session"
+  | "logs"
+
+/** `never` without misspelled options inside of these. */
+export type UnknownNestedOption<C> =
+  | { [K in NestedOption]: UnknownKey<Field<C, K>, Field<AuthOptions, K>> }[NestedOption]
+  | UnknownKey<TwoFactorField<C>, TwoFactorField<AuthOptions>>
+  | UnknownKey<Field<TwoFactorField<C>, "totp">, TOTPOptions>
+
+type ProblemKey<P> = [P] extends [never] ? "options" | "valid" : "options" | "invalid"
+
+// The functions compare equal when the options depend on a type parameter, which leaves the check to
+// createSharedServer.
+export type CheckConfiguration<P> = {
+  [K in ProblemKey<P>]: (() => ProblemKey<P>) extends () => K
+    ? unknown
+    : [P] extends [never]
+      ? unknown
+      : P
+}[ProblemKey<P>]
+
 type Signup<E> =
   | ("emailAddress" extends E
       ? Extract<E, "password" | "passkey" | "signinEmailCode"> extends never
@@ -139,6 +203,18 @@ interface ActionIdentifiers {
   }
 }
 
+type Values<Input> = {} extends Input ? [values?: Input] : [values: Input]
+
+type ValuesForAll<Boxed> = Intersect<Boxed> extends { input: infer Input } ? Values<Input> : never
+
+// An action that can be one of several needs values that all of them accept. The functions compare
+// equal when A is a type parameter, so that a function can be generic over the action.
+export type InputParameter<A extends ActionName, Inputs extends Record<A, unknown>> = {
+  [K in A]: (() => A) extends () => K
+    ? Values<Inputs[K]>
+    : ValuesForAll<{ [N in A]: { input: Inputs[N] } }[A]>
+}[A]
+
 type SignOutInput<Available> = [
   Extract<Available, "accountSwitching" | "allowRememberDevice">
 ] extends [never]
@@ -149,24 +225,24 @@ type SignOutInput<Available> = [
       | ("allowRememberDevice" extends Available ? never : "forgetDevice")
     >
 
+type InputFor<
+  A extends ActionName,
+  Available extends Capability
+> = A extends keyof ActionIdentifiers
+  ? Extract<ActionInput<A>, ActionIdentifiers[A][Available & keyof ActionIdentifiers[A]]>
+  : A extends "sign_out"
+    ? SignOutInput<Available>
+    : "rememberDevice" extends ActionInputKey<A>
+      ? "allowRememberDevice" extends Available
+        ? ActionInput<A>
+        : Omit<ActionInput<A>, "rememberDevice">
+      : ActionInput<A>
+
 type ParametersFor<A extends ActionName, Available extends Capability> = [Capability] extends [
   Available
 ]
   ? ActionInputParameter<A>
-  : A extends keyof ActionIdentifiers
-    ? [
-        values: Extract<
-          ActionInput<A>,
-          ActionIdentifiers[A][Available & keyof ActionIdentifiers[A]]
-        >
-      ]
-    : A extends "sign_out"
-      ? [values?: SignOutInput<Available>]
-      : "allowRememberDevice" extends Available
-        ? ActionInputParameter<A>
-        : "rememberDevice" extends keyof ActionInput<A>
-          ? [values: Omit<ActionInput<A>, "rememberDevice">]
-          : ActionInputParameter<A>
+  : InputParameter<A, { [K in A]: InputFor<K, Available> }>
 
 export type ArgumentsFor<A extends ActionName, Available extends Capability = Capability> = [
   action: A,

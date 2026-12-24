@@ -1,4 +1,9 @@
-import type { ClientCapabilities } from "./client_types"
+import type {
+  CheckConfiguration,
+  ClientCapabilities,
+  ConfigurationProblem,
+  UnknownNestedOption
+} from "./client_types"
 import {
   type AccountDeletionSession,
   InvalidAccountDeletionSessionTokenError,
@@ -432,12 +437,15 @@ export interface Auth<
   deleteUserAuthSessions(userId: string): Promise<void>
   /** Signs every user out everywhere. Check that the caller is allowed to first. */
   deleteAllAuthSessions(): Promise<void>
+  /** Empty without the `passkey` option. */
   getUserPasskeys(userId: string): Promise<Passkey[]>
   getUserPasskeyCount(userId: string): Promise<number>
   getPasskey(passkeyId: string): Promise<Passkey>
+  /** 0 without `passkey.allowPasskeyOnly` and `password.twoFactor`. */
   getUserRecoveryCodeCount(userId: string): Promise<number>
   /** What the user set up for two-step verification, even if you no longer offer it. Empty when it's off. */
   getUserTwoFactorMethods(userId: string): Promise<TwoFactorMethod[]>
+  /** Empty without the `oauth` option. */
   getUserOAuthAccounts(userId: string): Promise<OAuthAccount[]>
   getOAuthAccount(oauthAccountId: string): Promise<OAuthAccount>
   getOAuthAccessToken(oauthAccountId: string): Promise<string>
@@ -453,6 +461,7 @@ export interface Auth<
   ): Promise<string>
   getPasswordResetUserPhoneNumber(passwordResetSessionId: string): Promise<string>
   getWebauthnAuthenticatorName(authenticatorId: Uint8Array): string | null
+  /** Needs the `passkey` option. */
   createPasskeySigninAttempt(): Promise<PasskeySigninAttempt>
 }
 
@@ -486,26 +495,38 @@ const expectedErrors = [
   InvalidSignupSessionTokenError
 ]
 
+// TypeScript adds the keys of the other side to flag ? { google } : { github }, as undefined.
+type InferredProviders = Record<string, OAuthProvider | undefined>
+type InferredOptions<Options = AuthOptions> = Options extends unknown
+  ? { [K in keyof Options]: K extends "oauth" ? InferredProviders | undefined : Options[K] }
+  : never
+
+type ProviderUser<Providers extends InferredProviders> = Providers extends unknown
+  ? Awaited<ReturnType<NonNullable<Providers[keyof Providers]>["getUser"]>>
+  : never
+
 /** Configure authentication. Pass `typeof auth` to createAuthClient to narrow action suggestions. */
 export function createAuth<
-  TOAuthProviders extends Record<string, OAuthProvider> = Record<string, OAuthProvider>,
-  const Config extends AuthOptions = AuthOptions
+  TOAuthProviders extends InferredProviders = Record<string, OAuthProvider>,
+  const Config extends InferredOptions = AuthOptions
 >(
   options: AuthOptions &
     Config &
-    Record<Exclude<keyof Config, keyof AuthOptions>, never> & { oauth?: TOAuthProviders }
-): Auth<
-  Awaited<ReturnType<TOAuthProviders[keyof TOAuthProviders]["getUser"]>>,
-  ApplicationActionName<Config>
-> &
-  ClientCapabilities<Config>
+    Record<Exclude<keyof Config, keyof AuthOptions>, never> & {
+      oauth?: TOAuthProviders | undefined
+    } & CheckConfiguration<ConfigurationProblem<Config> | UnknownNestedOption<Config>>
+): Auth<ProviderUser<TOAuthProviders>, ApplicationActionName<Config>> & ClientCapabilities<Config>
 
 // Keep accepting widened options objects and callers that specify the providers explicitly.
 export function createAuth<
-  TOAuthProviders extends Record<string, OAuthProvider> = Record<string, OAuthProvider>
+  TOAuthProviders extends InferredProviders = Record<string, OAuthProvider>,
+  Config extends InferredOptions = AuthOptions
 >(
-  options: AuthOptions & { oauth?: TOAuthProviders }
-): Auth<Awaited<ReturnType<TOAuthProviders[keyof TOAuthProviders]["getUser"]>>>
+  // Config is only in the branch for an error, so options it doesn't know are still refused.
+  options: unknown extends CheckConfiguration<ConfigurationProblem<Config>>
+    ? AuthOptions & { oauth?: TOAuthProviders | undefined }
+    : Config & ConfigurationProblem<Config>
+): Auth<ProviderUser<TOAuthProviders>>
 
 export function createAuth(options: AuthOptions): Auth {
   const shared = createSharedServer(options)
@@ -715,7 +736,13 @@ export function createAuth(options: AuthOptions): Auth {
         getPasswordResetUserPhoneNumber(shared, passwordResetSessionId)
       ),
     getWebauthnAuthenticatorName,
-    createPasskeySigninAttempt: () =>
-      run("createPasskeySigninAttempt", createPasskeySigninAttempt(shared))
+    async createPasskeySigninAttempt() {
+      // Outside of run, so the message reaches whoever is writing the call.
+      if (!shared.authMethods.passkey) {
+        throw new Error("createPasskeySigninAttempt needs the passkey option")
+      }
+
+      return await run("createPasskeySigninAttempt", createPasskeySigninAttempt(shared))
+    }
   }
 }

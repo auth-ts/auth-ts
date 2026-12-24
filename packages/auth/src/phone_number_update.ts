@@ -198,7 +198,8 @@ export async function validateRequestPhoneNumberUpdateSessionToken(
     request
   )
 
-  if (phoneNumberUpdateSessionToken === null) {
+  // The columns only exist with the option.
+  if (phoneNumberUpdateSessionToken === null || !server.phoneNumber) {
     throw new InvalidPhoneNumberUpdateSessionTokenError()
   }
 

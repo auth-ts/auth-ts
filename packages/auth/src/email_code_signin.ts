@@ -188,7 +188,8 @@ export async function validateRequestEmailCodeSigninSessionToken(
     request
   )
 
-  if (emailCodeSigninSessionToken === null) {
+  // The columns only exist with the option.
+  if (emailCodeSigninSessionToken === null || !server.authMethods.signinCode) {
     throw new InvalidEmailCodeSigninSessionTokenError()
   }
 

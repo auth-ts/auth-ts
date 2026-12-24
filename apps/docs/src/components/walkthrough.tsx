@@ -142,13 +142,16 @@ function Simulation({
     recoveryCodes: ["K7QWM3XPV9RTB2HNJ6DFY8GC", "…"]
   }
 
+  const requestId = "yx6zrs3p49jefkfnd7ef6gx86hnc6ztc"
+
   const response = error
-    ? { ok: false, errorCode: error }
+    ? { ok: false, requestId, errorCode: error }
     : {
         ok: true,
+        requestId,
         values: Object.fromEntries(
           outputs.map((output) => {
-            const key = output.split(":")[0]
+            const key = output.split(/\??:/)[0]
             return [key, returned[key] ?? "example"]
           })
         )
@@ -249,7 +252,9 @@ export function Walkthrough({ id }: { id: FlowKey }) {
           <p>
             <strong>Returns </strong>
             <code>
-              {data.outputs.length ? data.outputs.join(", ") : "{ ok: true, values: {} }"}
+              {data.outputs.length
+                ? data.outputs.join(", ")
+                : "{ ok: true, requestId: string, values: {} }"}
             </code>
           </p>
           <details key={name}>

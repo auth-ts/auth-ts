@@ -368,6 +368,7 @@ test("ends the same way when the operation ID was made for it", async () => {
 
 test("can still be completed just before the hour is over", async () => {
   const { app, browser } = await setup()
+  advanceTime(0)
   await startApplicationAction(app, browser, "a")
   await verifyIdentityWithEmailCode(app, browser)
   advanceTime(hour - 2000)
@@ -376,8 +377,10 @@ test("can still be completed just before the hour is over", async () => {
 
 test("the database checks the time again when it is completed", async () => {
   const { app, browser } = await setup()
+  advanceTime(0)
   await startApplicationAction(app, browser, "a")
   await verifyIdentityWithEmailCode(app, browser)
+  advanceTime(1000)
   const { run } = singleSteps
 
   vi.spyOn(singleSteps, "run").mockImplementation(async function (this: AuthDatabase, step) {
