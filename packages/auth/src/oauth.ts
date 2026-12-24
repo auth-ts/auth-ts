@@ -155,7 +155,8 @@ async function requestTokens(provider: OAuthProvider, body: URLSearchParams): Pr
     method: "POST",
     headers,
     body,
-    redirect: "error",
+    // Cloudflare Workers refuse "error". The status check below refuses redirects.
+    redirect: "manual",
     signal: AbortSignal.timeout(20 * 1000)
   })
 
