@@ -159,6 +159,7 @@ import type { TwoFactorMethod } from "./two_factor_options"
 import { handleRequest } from "./routes"
 import {
   type AuthOptions,
+  type AuthOptionsInput,
   clearDataBackgroundJob,
   createServer,
   createSharedServer,
@@ -498,7 +499,7 @@ const expectedErrors = [
 
 // TypeScript adds the keys of the other side to flag ? { google } : { github }, as undefined.
 type InferredProviders = Record<string, OAuthProvider | undefined>
-type InferredOptions<Options = AuthOptions> = Options extends unknown
+type InferredOptions<Options = AuthOptionsInput> = Options extends unknown
   ? { [K in keyof Options]: K extends "oauth" ? InferredProviders | undefined : Options[K] }
   : never
 
@@ -509,7 +510,7 @@ type ProviderUser<Providers extends InferredProviders> = Providers extends unkno
 /** Configure authentication. Pass `typeof auth` to createAuthClient to narrow action suggestions. */
 export function createAuth<
   TOAuthProviders extends InferredProviders = Record<string, OAuthProvider>,
-  const Config extends InferredOptions = AuthOptions,
+  const Config extends InferredOptions = AuthOptionsInput,
   InferredKeys extends keyof AuthOptions = never
 >(
   options: OptionsParameter<Config, TOAuthProviders, InferredKeys> &
@@ -519,7 +520,7 @@ export function createAuth<
 // Keep accepting widened options objects and callers that specify the providers explicitly.
 export function createAuth<
   TOAuthProviders extends InferredProviders = Record<string, OAuthProvider>,
-  Config extends InferredOptions = AuthOptions,
+  Config extends InferredOptions = AuthOptionsInput,
   InferredKeys extends keyof AuthOptions = never
 >(
   // Config is only in the branch for an error, so options it doesn't know are still refused.
