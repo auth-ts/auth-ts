@@ -47,7 +47,7 @@ test("signs up with a password", async () => {
   const user = await app.auth.getUser(authSession.userId)
   expect(user).toMatchObject({ emailAddress: "user@example.com", name: null, picture: null })
   expect(user.passwordHash).toHaveLength(32)
-  expect(browser.cookies.has("signup_session_token")).toBe(false)
+  expect(browser.cookies.has("__Host-signup_session_token")).toBe(false)
   expect(await app.database.countOperations("signup")).toBe(0)
 })
 
@@ -152,7 +152,15 @@ test("needs a verified email address before a password, passkey or neither", asy
 test.each([
   ["invalid_password", "short"],
   ["invalid_password", ` ${password}`],
-  ["invalid_password", `${password}é`],
+  ["invalid_password", `${password} `],
+  ["invalid_password", `${password}\u0000`],
+  ["invalid_password", `${password}\n`],
+  ["invalid_password", `${password}\t`],
+  ["invalid_password", `${password}\u007f`],
+  ["invalid_password", `${password}\u0080`],
+  ["invalid_password", `${password}\u009f`],
+  ["invalid_password", `${password}\uD800`],
+  ["invalid_password", `${password}\uDC00`],
   ["weak_password", leakedPassword]
 ])("returns %s for the password %j", async (errorCode, value) => {
   const app = await createTestApp()
@@ -161,6 +169,22 @@ test.each([
   expect(await browser.run("set_signup_password", { password: value })).toBe(errorCode)
   expect(await app.database.count("user")).toBe(0)
 })
+
+test.each([`${password}é`, "日本語パスワード1234", "correct 🐴 battery"])(
+  "accepts printable Unicode password %j",
+  async (unicodePassword) => {
+    const app = await createTestApp()
+    const browser = app.openBrowser()
+    await verifySignupEmailAddress(app, browser, "user@example.com")
+    expect(await browser.run("set_signup_password", { password: unicodePassword })).toBe("ok")
+
+    expect(
+      await app
+        .openBrowser()
+        .run("sign_in", { emailAddress: "user@example.com", password: unicodePassword })
+    ).toBe("ok")
+  }
+)
 
 test("needs a passkey before its name, and takes only one", async () => {
   const app = await createTestApp()

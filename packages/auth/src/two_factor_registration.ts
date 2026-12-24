@@ -12,7 +12,8 @@ import {
 } from "./identity_verification"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { getServerCookie } from "./cookies"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
 import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
@@ -188,9 +189,10 @@ export async function validateRequestTwoFactorRegistrationSessionToken(
   twoFactorRegistrationSession: TwoFactorRegistrationSession
   twoFactorRegistrationSessionToken: string
 }> {
-  const twoFactorRegistrationSessionToken = getCookie(
-    request,
-    sessionTokenCookieNames.twoFactorRegistrationSessionToken
+  const twoFactorRegistrationSessionToken = getServerCookie(
+    server,
+    sessionTokenCookieNames.twoFactorRegistrationSessionToken,
+    request
   )
 
   // The table only exists with the option.
@@ -240,7 +242,7 @@ export async function getTwoFactorRegistrationSessionTOTPKey(
   server: Server,
   twoFactorRegistrationSessionId: string,
   userId: string
-): Promise<Uint8Array> {
+): Promise<{ totpKey: Uint8Array; encryptedTOTPKey: Uint8Array }> {
   const record = await server.database.findOne("verification", {
     where: { id: twoFactorRegistrationSessionId, action: "two_factor_registration" },
     select: ["totpKey"]
@@ -251,7 +253,7 @@ export async function getTwoFactorRegistrationSessionTOTPKey(
   }
 
   const { totpKey } = await decryptTOTPKey(server, userId, record.totpKey)
-  return totpKey
+  return { totpKey, encryptedTOTPKey: record.totpKey }
 }
 
 export async function issueTwoFactorRegistrationSessionEmailCode(
@@ -314,7 +316,8 @@ export async function completeTwoFactorRegistration(
   userId: string,
   twoFactorMethod: TwoFactorMethod,
   // The key and the time step of the code that verified it.
-  totpCredential: { totpKey: Uint8Array; timeStep: number } | null
+  totpCredential: { totpKey: Uint8Array; encryptedTOTPKey: Uint8Array; timeStep: number } | null,
+  codeHash: Uint8Array | null = null
 ): Promise<string[] | null> {
   const now = getCurrentTimeSecondPrecision()
 
@@ -325,9 +328,24 @@ export async function completeTwoFactorRegistration(
         id: twoFactorRegistrationSessionId,
         action: "two_factor_registration",
         userId,
-        identityVerified: true
+        identityVerified: true,
+        ...(totpCredential !== null && { totpKey: totpCredential.encryptedTOTPKey })
       }
     },
+    ...(twoFactorMethod !== "totp" && codeHash !== null
+      ? [
+          {
+            exists: "verification",
+            where: {
+              targetId: twoFactorRegistrationSessionId,
+              action: `two_factor_registration_${twoFactorMethod}` as
+                | "two_factor_registration_email_code"
+                | "two_factor_registration_phone_code",
+              codeHash
+            }
+          } as const
+        ]
+      : []),
     {
       exists: "user",
       where: {

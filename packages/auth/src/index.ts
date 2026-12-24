@@ -26,6 +26,7 @@ import {
 import {
   type AuthSession,
   type AuthSessionInfo,
+  deleteAllAuthSessions,
   deleteUserAuthSessions,
   getUserAuthSessions,
   InvalidAuthSessionTokenError,
@@ -180,7 +181,7 @@ export type {
   PasswordOptions,
   PasswordPhoneOptions
 } from "./server"
-export type { CookieOptions, SetCookie } from "./cookies"
+export type { CookieOptions, CookiesOptions, SetCookie } from "./cookies"
 export {
   type AuthDatabase,
   type AuthDatabaseDriver,
@@ -214,7 +215,7 @@ export type { Passkey } from "./passkey"
 export type { PasskeySigninAttempt } from "./passkey_signin"
 export type { RateLimitConfig } from "./ratelimit"
 export type { TOTPOptions, TwoFactorMethod } from "./two_factor_options"
-export type { User } from "./user"
+export type { PasswordValidationInfo, User, ValidatePassword } from "./user"
 export { ItemNotFoundError } from "./errors"
 export {
   type AccountDeletionSession,
@@ -435,6 +436,8 @@ export interface Auth<
   getDeviceAuthSessions(request: Request): Promise<DeviceAuthSession[]>
   /** Signs a user out everywhere. Check that the caller is allowed to first. */
   deleteUserAuthSessions(userId: string): Promise<void>
+  /** Signs every user out everywhere. Check that the caller is allowed to first. */
+  deleteAllAuthSessions(): Promise<void>
   /** Empty without the `passkey` option. */
   getUserPasskeys(userId: string): Promise<Passkey[]>
   getUserPasskeyCount(userId: string): Promise<number>
@@ -686,6 +689,7 @@ export function createAuth(options: AuthOptions): Auth {
     getDeviceAuthSessions: validateRequest("getDeviceAuthSessions", getDeviceAuthSessions),
     deleteUserAuthSessions: (userId) =>
       run("deleteUserAuthSessions", deleteUserAuthSessions(shared, userId)),
+    deleteAllAuthSessions: () => run("deleteAllAuthSessions", deleteAllAuthSessions(shared)),
     getUserPasskeys: (userId) => run("getUserPasskeys", getUserPasskeys(shared, userId)),
     getUserPasskeyCount: (userId) =>
       run("getUserPasskeyCount", getUserPasskeyCount(shared, userId)),

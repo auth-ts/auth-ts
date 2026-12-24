@@ -65,8 +65,14 @@ async function startEveryFlow(
   await expectOk(browser.run("start_email_code_signin", { emailAddress }))
   await expectOk(browser.run("start_phone_code_signin", { phoneNumber }))
   await expectOk(browser.run("start_signup", { emailAddress: `new-${emailAddress}` }))
-  browser.cookies.delete(`auth_session_token_${getAuthSessionId(browser)}`)
-  expect([...browser.cookies.keys()].sort()).toEqual(Object.values(sessionTokenCookieNames).sort())
+  browser.cookies.delete(`__Host-auth_session_token_${getAuthSessionId(browser)}`)
+
+  expect([...browser.cookies.keys()].sort()).toEqual(
+    Object.values(sessionTokenCookieNames)
+      .map((name) => `__Host-${name}`)
+      .sort()
+  )
+
   return browser
 }
 
@@ -92,7 +98,7 @@ describe.each(actions.filter(({ sessions }) => sessions.length > 0))("$name", (a
     const cookies = new Map(browser.cookies)
 
     for (const session of action.sessions) {
-      const name = sessionTokenCookieNames[session]
+      const name = `__Host-${sessionTokenCookieNames[session]}`
       const [id] = cookies.get(name)!.split(".")
       const wrongSecret = `${id}.${Buffer.alloc(32).toString("base64")}`
       const others = [...cookies.keys()].filter((cookie) => cookie !== name)
@@ -107,9 +113,12 @@ describe.each(actions.filter(({ sessions }) => sessions.length > 0))("$name", (a
           browser.cookies.set(name, token)
         }
 
-        expect(await action.run(browser)).toBe(`invalid_${name}`)
+        expect(await action.run(browser)).toBe(`invalid_${sessionTokenCookieNames[session]}`)
         expect(browser.cookies.has(name)).toBe(false)
-        expect(browser.cookies.has("auth_session_token")).toBe(session !== "authSessionToken")
+
+        expect(browser.cookies.has("__Host-auth_session_token")).toBe(
+          session !== "authSessionToken"
+        )
       }
     }
   })
@@ -129,11 +138,11 @@ test.each(flowActions)("$name refuses another user's session", async ({ sessions
 
   const browser = await startEveryFlow(app, emailAddress)
   const otherBrowser = await startEveryFlow(app, "other@example.com", "+14155550124")
-  const name = sessionTokenCookieNames[sessions[1]!]
+  const name = `__Host-${sessionTokenCookieNames[sessions[1]!]}`
   browser.cookies.set(name, otherBrowser.cookies.get(name)!)
   expect(await run(browser)).toBe("session_mismatch")
   expect(browser.cookies.has(name)).toBe(false)
-  expect(browser.cookies.has("auth_session_token")).toBe(true)
+  expect(browser.cookies.has("__Host-auth_session_token")).toBe(true)
 })
 
 test.each(actions)(

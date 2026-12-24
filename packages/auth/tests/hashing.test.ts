@@ -1,5 +1,9 @@
+import { createHash } from "node:crypto"
+import { readFile } from "node:fs/promises"
+import { createRequire } from "node:module"
 import type * as NodeCrypto from "node:crypto"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import { argon2Wasm } from "../src/argon2_wasm"
 
 const salt = Uint8Array.from({ length: 32 }, (_, index) => index)
 
@@ -52,4 +56,17 @@ test("Argon2 gives the same hash natively, in WebAssembly and in JavaScript", as
 
   expect(await hash(passwords)).toEqual(native)
   expect(instantiate).not.toHaveBeenCalled()
+})
+
+test("embedded argon2Wasm is valid WebAssembly and matches installed @phi-ag/argon2", async () => {
+  const embeddedBytes = Buffer.from(argon2Wasm, "base64")
+  expect(WebAssembly.validate(embeddedBytes)).toBe(true)
+
+  const require = createRequire(import.meta.url)
+  const installedBytes = await readFile(require.resolve("@phi-ag/argon2/argon2.wasm"))
+
+  const embeddedHash = createHash("sha256").update(embeddedBytes).digest("hex")
+  const installedHash = createHash("sha256").update(installedBytes).digest("hex")
+
+  expect(embeddedHash).toBe(installedHash)
 })

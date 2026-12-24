@@ -196,7 +196,8 @@ describe.each([
     ],
     [
       "a provider",
-      (browser) => expectOk(signInWithOAuth(app, browser, { name: "Ada", picture: "/a.png" }))
+      (browser) =>
+        expectOk(signInWithOAuth(app, browser, { name: "Ada", picture: "https://acme.test/a.png" }))
     ]
   ])("a new user with %s was updated when they were created", async (_, run) => {
     // Both are in whole seconds.
@@ -501,10 +502,23 @@ describe.each([
 
     await expectChanged(userId, () => signIn({ name: "Ada" }))
     await expectUnchanged(userId, () => signIn({ name: "Grace" }))
-    await expectChanged(userId, () => connect("2", { name: "Grace", picture: "/a.png" }))
-    await expectUnchanged(userId, () => signIn({ name: "Grace", picture: "/b.png" }))
-    await expectUnchanged(userId, () => connect("3", { name: "Grace", picture: "/b.png" }))
-    expect(await app.auth.getUser(userId)).toMatchObject({ name: "Ada", picture: "/a.png" })
+
+    await expectChanged(userId, () =>
+      connect("2", { name: "Grace", picture: "https://acme.test/a.png" })
+    )
+
+    await expectUnchanged(userId, () =>
+      signIn({ name: "Grace", picture: "https://acme.test/b.png" })
+    )
+
+    await expectUnchanged(userId, () =>
+      connect("3", { name: "Grace", picture: "https://acme.test/b.png" })
+    )
+
+    expect(await app.auth.getUser(userId)).toMatchObject({
+      name: "Ada",
+      picture: "https://acme.test/a.png"
+    })
 
     await expectUnchanged(userId, async () => {
       const [account] = await app.auth.getUserOAuthAccounts(userId)

@@ -28,8 +28,26 @@ export interface TwoFactorProof {
   createUseSteps(when: Check[]): WriteStep[]
 }
 
-// Emailed and texted codes end with the session they belong to.
-export const sentCodeProof: TwoFactorProof = { when: [], createUseSteps: () => [] }
+// Sending another code while one is being checked makes the first one useless.
+export function createSentCodeProof(
+  twoFactorVerificationSessionId: string,
+  method: "email_code" | "phone_code",
+  codeHash: Uint8Array
+): TwoFactorProof {
+  return {
+    when: [
+      {
+        exists: "verification",
+        where: {
+          targetId: twoFactorVerificationSessionId,
+          action: `two_factor_verification_${method}`,
+          codeHash
+        }
+      }
+    ],
+    createUseSteps: () => []
+  }
+}
 
 // Authenticator apps are first, since nothing has to be sent.
 const twoFactorMethods: TwoFactorMethod[] = ["totp", "email_code", "phone_code"]

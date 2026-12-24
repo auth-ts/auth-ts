@@ -24,9 +24,9 @@ import {
 import { resetRateLimit, type Server } from "./server"
 import { createSessionToken } from "./session"
 import {
+  createSentCodeProof,
   sendTwoFactorEmailCode,
   sendTwoFactorPhoneCode,
-  sentCodeProof,
   type TwoFactorProof,
   verifyUserRecoveryCode,
   verifyUserTOTP
@@ -544,7 +544,7 @@ export async function verifyTwoFactorVerificationEmailCodeAction(
     twoFactorVerificationSession,
     user,
     "email_code",
-    sentCodeProof,
+    createSentCodeProof(twoFactorVerificationSession.id, "email_code", emailCodeHash),
     rememberDevice
   )
 }
@@ -609,7 +609,7 @@ export async function verifyTwoFactorVerificationPhoneCodeAction(
     twoFactorVerificationSession,
     user,
     "phone_code",
-    sentCodeProof,
+    createSentCodeProof(twoFactorVerificationSession.id, "phone_code", phoneCodeHash),
     rememberDevice
   )
 

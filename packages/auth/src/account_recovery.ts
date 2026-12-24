@@ -10,7 +10,8 @@ import {
   hashRecoveryCode
 } from "./recovery_code"
 import type { Server } from "./server"
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { getServerCookie } from "./cookies"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createVerificationExpiration, deleteVerification } from "./verification"
@@ -184,7 +185,11 @@ export async function validateRequestAccountRecoverySessionToken(
   accountRecoverySession: AccountRecoverySession
   accountRecoverySessionToken: string
 }> {
-  const accountRecoverySessionToken = getCookie(request, accountRecoverySessionTokenCookieName)
+  const accountRecoverySessionToken = getServerCookie(
+    server,
+    accountRecoverySessionTokenCookieName,
+    request
+  )
 
   // The columns only exist with the option.
   if (accountRecoverySessionToken === null || !server.passkeyOnlyTables) {

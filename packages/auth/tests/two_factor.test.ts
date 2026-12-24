@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
+import { argon2idKey } from "../src/hashing"
 import { IdentityNotVerifiedError, type TwoFactorMethod } from "../src/index"
 import { getAuthDatabase } from "../src/server"
 import {
@@ -38,6 +39,7 @@ import {
 } from "./helpers/databases"
 import { createDocumentDatabase } from "./helpers/document_database"
 import { createPasskey } from "./helpers/passkey"
+import { runBefore } from "./helpers/steps"
 import {
   getTOTP,
   getTOTPKey,
@@ -136,7 +138,7 @@ describe.each(
     const { browser, userId, recoveryCodes, totpKey } = await createAccount(app, method)
     expect(recoveryCodes).toHaveLength(10)
     expect(await getTwoFactorMethods(app, userId)).toEqual([method])
-    expect(browser.cookies.has("two_factor_registration_session_token")).toBe(false)
+    expect(browser.cookies.has("__Host-two_factor_registration_session_token")).toBe(false)
     expect(app.lastCode("sendTwoFactorRegisteredNotificationEmail")).toBe(method)
 
     // Signs in with each identifier.
@@ -145,10 +147,10 @@ describe.each(
       const visitor = app.openBrowser()
       app.emails.length = 0
       expect(await visitor.run("sign_in", { ...identifier, password })).toBe("two_factor_required")
-      expect([...visitor.cookies.keys()]).toEqual(["two_factor_verification_session_token"])
+      expect([...visitor.cookies.keys()]).toEqual(["__Host-two_factor_verification_session_token"])
       expect(app.emails).toEqual([])
       expect(await verifySecondStep(app, visitor, method, totpKey)).toBe("ok")
-      expect([...visitor.cookies.keys()]).toEqual(["auth_session_token"])
+      expect([...visitor.cookies.keys()]).toEqual(["__Host-auth_session_token"])
       expect(app.emails.at(-1)!.type).toBe("sendSignedInNotificationEmail")
     }
 
@@ -189,10 +191,10 @@ describe.each(
 
     expect(await verifySecondStep(app, resetBrowser, method, totpKey)).toBe("ok")
 
-    expect([...resetBrowser.cookies.keys()]).toEqual(["password_reset_session_token"])
+    expect([...resetBrowser.cookies.keys()]).toEqual(["__Host-password_reset_session_token"])
 
     await expectOk(resetBrowser.run("set_password_reset_new_password", { newPassword }))
-    expect([...resetBrowser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...resetBrowser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
 
     // Changes the password back.
     advanceTime(5 * minute)
@@ -657,8 +659,8 @@ describe("the second step", () => {
     })
 
     visitor.cookies.set(
-      "auth_session_token",
-      visitor.cookies.get("two_factor_verification_session_token")!
+      "__Host-auth_session_token",
+      visitor.cookies.get("__Host-two_factor_verification_session_token")!
     )
 
     expect(await visitor.run("start_account_deletion")).toBe("invalid_auth_session_token")
@@ -859,7 +861,7 @@ describe("password reset", () => {
       await expectOk(visitor.run("verify_password_reset_phone_code", { phoneCode }))
     }
 
-    expect([...visitor.cookies.keys()]).toEqual(["password_reset_session_token"])
+    expect([...visitor.cookies.keys()]).toEqual(["__Host-password_reset_session_token"])
 
     const { passwordResetSession } = await app.auth.validateRequestPasswordResetToken(
       visitor.openPage()
@@ -898,7 +900,7 @@ describe("password reset", () => {
     for (const action of ["cancel_two_factor_verification", "cancel_password_reset"] as const) {
       const visitor = await startReset({ emailAddress })
       await expectOk(visitor.run(action))
-      expect(visitor.cookies.has("password_reset_session_token")).toBe(false)
+      expect(visitor.cookies.has("__Host-password_reset_session_token")).toBe(false)
       expect(await app.database.countOperations("password_reset")).toBe(0)
       expect(await app.database.countOperations("two_factor_verification")).toBe(0)
       advanceTime(minute)
@@ -916,7 +918,7 @@ describe("password reset", () => {
     )
 
     expect(await verifySecondStep(app, visitor, "totp", totpKey)).toBe("conflict")
-    expect(visitor.cookies.has("auth_session_token")).toBe(false)
+    expect(visitor.cookies.has("__Host-auth_session_token")).toBe(false)
     expect(await app.database.count("session")).toBe(sessions)
   })
 
@@ -1095,7 +1097,7 @@ describe("identity checks", () => {
     ).toBe("identity_not_verified")
 
     await expectOk(browser.run("cancel_identity_verification"))
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
     expect(await app.database.countOperations("two_factor_deletion")).toBe(0)
   })
 })
@@ -1615,9 +1617,254 @@ describe("password-only apps", () => {
     const userId = await signUp(app, browser)
     expect(await getTwoFactorMethods(app, userId)).toEqual([])
     await expectOk(browser.run("start_password_update"))
-    expect([...browser.cookies.keys()]).not.toContain("identity_verification_session_token")
+    expect([...browser.cookies.keys()]).not.toContain("__Host-identity_verification_session_token")
     await expectOk(browser.run("verify_password_update_user_password", { password }))
     await expectOk(browser.run("set_password_update_new_password", { newPassword }))
     expect((await app.database.tables()).join()).not.toMatch(/two_factor|totp|recovery|identity/)
+  })
+})
+
+describe("2FA code storage and mid-flight reissue CAS", () => {
+  test("stores issued 2FA email and phone codes as Argon2id hashes, not plaintext", async () => {
+    app = await createTestApp({ ...everything, rateLimit: false })
+    const { browser } = await createAccount(app, "email_code")
+
+    await expectOk(browser.run("start_two_factor_registration"))
+    expect(await verifyIdentity(app, browser, "email_code", "")).toBe("ok")
+    await expectOk(browser.run("issue_two_factor_registration_phone_code"))
+    const phoneRegCode = app.lastCode("sendTwoFactorPhoneCode")
+
+    const [phoneRegRow] = await app.database.query(
+      "SELECT code_hash, code_salt FROM verification WHERE action = 'two_factor_registration_phone_code'"
+    )
+
+    const expectedPhoneRegHash = await argon2idKey(
+      phoneRegCode,
+      new Uint8Array(phoneRegRow!.code_salt as Uint8Array)
+    )
+
+    expect(Buffer.from(phoneRegRow!.code_hash as Uint8Array)).toEqual(
+      Buffer.from(expectedPhoneRegHash)
+    )
+
+    expect(Buffer.from(phoneRegRow!.code_hash as Uint8Array).toString("utf8")).not.toContain(
+      phoneRegCode
+    )
+
+    await expectOk(
+      browser.run("verify_two_factor_registration_phone_code", { phoneCode: phoneRegCode })
+    )
+
+    const visitor = app.openBrowser()
+    expect(await visitor.run("sign_in", { emailAddress, password })).toBe("two_factor_required")
+    await expectOk(visitor.run("issue_two_factor_verification_email_code"))
+    const emailSignInCode = app.lastCode("sendTwoFactorEmailCode")
+
+    const [emailVerRow] = await app.database.query(
+      "SELECT code_hash, code_salt FROM verification WHERE action = 'two_factor_verification_email_code'"
+    )
+
+    const expectedEmailHash = await argon2idKey(
+      emailSignInCode,
+      new Uint8Array(emailVerRow!.code_salt as Uint8Array)
+    )
+
+    expect(Buffer.from(emailVerRow!.code_hash as Uint8Array)).toEqual(
+      Buffer.from(expectedEmailHash)
+    )
+  })
+
+  test("2FA email and phone verification return conflict if code is reissued mid-flight", async () => {
+    app = await createTestApp({ ...everything, rateLimit: false })
+    const { browser } = await createAccount(app, "email_code")
+    await expectOk(browser.run("start_two_factor_registration"))
+    expect(await verifyIdentity(app, browser, "email_code", "")).toBe("ok")
+    await verifyTwoFactorRegistration(app, browser, "phone_code")
+
+    // 1. Email code mid-flight reissue during sign-in 2FA.
+    const emailVisitor = app.openBrowser()
+
+    expect(await emailVisitor.run("sign_in", { emailAddress, password })).toBe(
+      "two_factor_required"
+    )
+
+    await expectOk(emailVisitor.run("issue_two_factor_verification_email_code"))
+    const firstEmailCode = app.lastCode("sendTwoFactorEmailCode")
+
+    const emailRace = runBefore(
+      (step) => "insert" in step && step.insert === "session",
+      () => expectOk(emailVisitor.run("issue_two_factor_verification_email_code"))
+    )
+
+    expect(
+      await emailVisitor.run("verify_two_factor_verification_email_code", {
+        emailCode: firstEmailCode
+      })
+    ).toBe("conflict")
+
+    vi.restoreAllMocks()
+    expect(emailRace.hasRun()).toBe(true)
+    expect(emailVisitor.cookies.has("__Host-auth_session_token")).toBe(false)
+
+    const secondEmailCode = app.lastCode("sendTwoFactorEmailCode")
+
+    await expectOk(
+      emailVisitor.run("verify_two_factor_verification_email_code", {
+        emailCode: secondEmailCode
+      })
+    )
+
+    // 2. Phone code mid-flight reissue during sign-in 2FA.
+    const phoneVisitor = app.openBrowser()
+
+    expect(await phoneVisitor.run("sign_in", { emailAddress, password })).toBe(
+      "two_factor_required"
+    )
+
+    await expectOk(phoneVisitor.run("issue_two_factor_verification_phone_code"))
+    const firstPhoneCode = app.lastCode("sendTwoFactorPhoneCode")
+
+    const phoneRace = runBefore(
+      (step) => "insert" in step && step.insert === "session",
+      () => expectOk(phoneVisitor.run("issue_two_factor_verification_phone_code"))
+    )
+
+    expect(
+      await phoneVisitor.run("verify_two_factor_verification_phone_code", {
+        phoneCode: firstPhoneCode
+      })
+    ).toBe("conflict")
+
+    vi.restoreAllMocks()
+    expect(phoneRace.hasRun()).toBe(true)
+    expect(phoneVisitor.cookies.has("__Host-auth_session_token")).toBe(false)
+
+    const secondPhoneCode = app.lastCode("sendTwoFactorPhoneCode")
+
+    await expectOk(
+      phoneVisitor.run("verify_two_factor_verification_phone_code", {
+        phoneCode: secondPhoneCode
+      })
+    )
+
+    // 3. Phone code mid-flight reissue during password reset 2FA.
+    const resetBrowser = app.openBrowser()
+    await expectOk(resetBrowser.run("start_password_reset", { emailAddress }))
+
+    expect(
+      await resetBrowser.run("verify_password_reset_email_code", {
+        emailCode: app.lastCode("sendPasswordResetEmailCodeEmail")
+      })
+    ).toBe("two_factor_required")
+
+    await expectOk(resetBrowser.run("issue_two_factor_verification_phone_code"))
+    const firstResetPhoneCode = app.lastCode("sendTwoFactorPhoneCode")
+
+    const resetRace = runBefore(
+      (step) =>
+        "insert" in step &&
+        step.insert === "verification" &&
+        step.values.action === "password_reset_two_factor",
+      () => expectOk(resetBrowser.run("issue_two_factor_verification_phone_code"))
+    )
+
+    expect(
+      await resetBrowser.run("verify_two_factor_verification_phone_code", {
+        phoneCode: firstResetPhoneCode
+      })
+    ).toBe("conflict")
+
+    vi.restoreAllMocks()
+    expect(resetRace.hasRun()).toBe(true)
+
+    const secondResetPhoneCode = app.lastCode("sendTwoFactorPhoneCode")
+
+    await expectOk(
+      resetBrowser.run("verify_two_factor_verification_phone_code", {
+        phoneCode: secondResetPhoneCode
+      })
+    )
+  })
+
+  test("2FA registration email, phone, and TOTP return conflict if reissued mid-flight", async () => {
+    app = await createTestApp({ ...everything, rateLimit: false })
+    const browser = app.openBrowser()
+    const userId = await signUp(app, browser)
+    await app.database.query(`UPDATE user SET phone_number = '${phoneNumber}'`)
+
+    // 1. Registration email code mid-flight reissue.
+    await expectOk(browser.run("start_two_factor_registration"))
+    await verifyIdentityWithEmailCode(app, browser)
+    await expectOk(browser.run("issue_two_factor_registration_email_code"))
+    const firstEmailCode = app.lastCode("sendTwoFactorEmailCode")
+
+    const emailRace = runBefore(
+      (step) => "insert" in step && step.insert === "twoFactor",
+      () => expectOk(browser.run("issue_two_factor_registration_email_code"))
+    )
+
+    expect(
+      await browser.run("verify_two_factor_registration_email_code", {
+        emailCode: firstEmailCode
+      })
+    ).toBe("conflict")
+
+    vi.restoreAllMocks()
+    expect(emailRace.hasRun()).toBe(true)
+    expect(await getTwoFactorMethods(app, userId)).toEqual([])
+
+    // 2. Registration phone code mid-flight reissue.
+    await expectOk(browser.run("issue_two_factor_registration_phone_code"))
+    const firstPhoneCode = app.lastCode("sendTwoFactorPhoneCode")
+
+    const phoneRace = runBefore(
+      (step) => "insert" in step && step.insert === "twoFactor",
+      () => expectOk(browser.run("issue_two_factor_registration_phone_code"))
+    )
+
+    expect(
+      await browser.run("verify_two_factor_registration_phone_code", {
+        phoneCode: firstPhoneCode
+      })
+    ).toBe("conflict")
+
+    vi.restoreAllMocks()
+    expect(phoneRace.hasRun()).toBe(true)
+    expect(await getTwoFactorMethods(app, userId)).toEqual([])
+
+    // 3. Registration TOTP key mid-flight reissue.
+    const firstTotpResult = await browser.sendAction("issue_two_factor_registration_totp_key")
+    expect(firstTotpResult.ok).toBe(true)
+    const firstTotpKey = firstTotpResult.ok ? firstTotpResult.values.totpKey : ""
+    let secondTotpKey = ""
+
+    const totpRace = runBefore(
+      (step) => "insert" in step && step.insert === "twoFactor",
+      async () => {
+        const reissued = await browser.sendAction("issue_two_factor_registration_totp_key")
+        expect(reissued.ok).toBe(true)
+        secondTotpKey = reissued.ok ? reissued.values.totpKey : ""
+      }
+    )
+
+    expect(
+      await browser.run("verify_two_factor_registration_totp", {
+        totp: getTOTP(firstTotpKey)
+      })
+    ).toBe("conflict")
+
+    vi.restoreAllMocks()
+    expect(totpRace.hasRun()).toBe(true)
+    expect(secondTotpKey).not.toBe("")
+    expect(await getTwoFactorMethods(app, userId)).toEqual([])
+
+    // The newly reissued TOTP key completes registration cleanly.
+    await expectOk(
+      browser.run("verify_two_factor_registration_totp", {
+        totp: getTOTP(secondTotpKey)
+      })
+    )
+
+    expect(await getTwoFactorMethods(app, userId)).toEqual(["totp"])
   })
 })

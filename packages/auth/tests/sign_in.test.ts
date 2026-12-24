@@ -58,7 +58,7 @@ test("signs in with an email code", async () => {
   )
 
   expect(await browser.run("verify_email_code_signin_email_code", { emailCode })).toBe("ok")
-  expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
 
   const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
   expect(authSession.userId).toBe(userId)

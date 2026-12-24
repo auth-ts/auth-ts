@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { describe, expect, test, vi } from "vitest"
 import type { AuthMethod } from "../src/action_definitions"
 import { AuthDatabase } from "../src/database"
@@ -186,7 +187,7 @@ describe.each([
     const visitor = app.openBrowser()
 
     await expectOk(visitor.run("start_account_recovery", { recoveryCode: recoveryCodes[0]! }))
-    expect([...visitor.cookies.keys()]).toEqual(["account_recovery_session_token"])
+    expect([...visitor.cookies.keys()]).toEqual(["__Host-account_recovery_session_token"])
     expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(9)
 
     expect(
@@ -208,7 +209,7 @@ describe.each([
       throw new Error(result.errorCode)
     }
 
-    expect([...visitor.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...visitor.cookies.keys()]).toEqual(["__Host-auth_session_token"])
     expect(result.values).not.toHaveProperty("authSessionToken")
     expect(result.values.recoveryCodes).toHaveLength(10)
     expect(result.values.recoveryCodes.some((code) => recoveryCodes.includes(code))).toBe(false)
@@ -417,7 +418,7 @@ test("turning it on needs a passkey, recovery codes and a passkey check", async 
   expect(await browser.run("confirm_passkey_only_update")).toBe("recovery_codes_not_set")
   await generateRecoveryCodes(app, browser)
   await expectOk(browser.run("confirm_passkey_only_update"))
-  expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
 })
 
 test.each(["cancel_identity_verification", "cancel_passkey_only_update"] as const)(
@@ -432,7 +433,7 @@ test.each(["cancel_identity_verification", "cancel_passkey_only_update"] as cons
     }
 
     await expectOk(browser.run(action))
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
     expect(await app.database.countOperations("passkey_only_update")).toBe(0)
     expect((await app.auth.getUser(userId)).passkeyOnly).toBe(false)
   }
@@ -630,11 +631,30 @@ test("recovery codes are stored hashed and stay out of the logs", async () => {
   expect(new Set(recoveryCodes).size).toBe(10)
   expect(recoveryCodes.every((code) => /^[A-HJ-NP-Z2-9]{24}$/.test(code))).toBe(true)
 
+  // Verify recovery codes are stored as raw SHA-256 hashes (never plaintext) and generated via CSPRNG.
+  const storedHashes = (await app.database.query("SELECT code_hash FROM recovery_code")).map(
+    (row) => Buffer.from(row.code_hash as Uint8Array).toString("hex")
+  )
+
+  const expectedHashes = recoveryCodes.map((code) =>
+    createHash("sha256").update(code).digest("hex")
+  )
+
+  expect(storedHashes.sort()).toEqual(expectedHashes.sort())
+
   await expectOk(
     app.openBrowser().run("start_account_recovery", { recoveryCode: recoveryCodes[0]! })
   )
 
+  const getRandomValuesSpy = vi.spyOn(crypto, "getRandomValues")
   const newCodes = await generateRecoveryCodes(app, browser, passkey)
+
+  const fifteenByteCalls = getRandomValuesSpy.mock.calls.filter(
+    ([buffer]) => buffer instanceof Uint8Array && buffer.byteLength === 15
+  )
+
+  expect(fifteenByteCalls).toHaveLength(10)
+  getRandomValuesSpy.mockRestore()
   expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(10)
   // Replacing the codes also ends a recovery that used an old one.
   expect(await app.database.countOperations("account_recovery")).toBe(0)
@@ -732,8 +752,8 @@ describe("account recovery", () => {
     const { visitor } = await startRecovery(app)
 
     visitor.cookies.set(
-      "auth_session_token",
-      visitor.cookies.get("account_recovery_session_token")!
+      "__Host-auth_session_token",
+      visitor.cookies.get("__Host-account_recovery_session_token")!
     )
 
     expect(await visitor.run("start_account_deletion")).toBe("invalid_auth_session_token")

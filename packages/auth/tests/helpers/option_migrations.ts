@@ -7,7 +7,7 @@ import {
   renameTable
 } from "../../src/database_names"
 import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "../../src/schema"
-import { type D1, type D1Database, openD1 } from "./d1"
+import { type D1, type D1Database, openD1, runD1Batch } from "./d1"
 import { type DrizzleVersion, generateMigrations } from "./migrations"
 import { openPostgres } from "./postgres"
 
@@ -189,13 +189,7 @@ export function createSQLite(path = ":memory:"): MigratedDatabase {
 export function createD1(d1: D1Database): MigratedDatabase {
   return {
     // Like a migration, a batch is one transaction.
-    run: (statements) =>
-      d1.batch(
-        statements
-          .split(/--> statement-breakpoint|;\n/)
-          .filter((statement) => statement.trim() !== "")
-          .map((statement) => d1.prepare(statement))
-      ),
+    run: (statements) => runD1Batch(d1, statements.split(/--> statement-breakpoint|;\n/)),
     query: async (statement) => (await d1.prepare(statement).all()).results,
     close: async () => {}
   }

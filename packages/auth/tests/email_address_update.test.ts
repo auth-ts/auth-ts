@@ -63,7 +63,7 @@ test("changes the email address", async () => {
     emailAddress
   })
 
-  expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
   expect(await app.database.countOperations("email_address_update")).toBe(0)
 
   const otherBrowser = app.openBrowser()
@@ -83,7 +83,7 @@ test("can be confirmed with the password", async () => {
   ).toBe("incorrect_password")
 
   expect(await browser.run("verify_email_address_update_user_password", { password })).toBe("ok")
-  expect(browser.cookies.has("identity_verification_session_token")).toBe(false)
+  expect(browser.cookies.has("__Host-identity_verification_session_token")).toBe(false)
   expect(await app.database.countOperations("identity_verification")).toBe(0)
 
   expect(await browser.run("verify_email_address_update_user_password", { password })).toBe(
@@ -289,7 +289,7 @@ describe.each([
     expect(await app.database.countOperations("email_address_update")).toBe(0)
 
     for (const browser of browsers) {
-      expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+      expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
     }
 
     await app.database.close()

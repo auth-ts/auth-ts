@@ -109,7 +109,7 @@ async function rememberDevice(account: Account, method?: TwoFactorMethod): Promi
   return browser
 }
 
-const getCookieName = ({ userId }: Account) => `remembered_device_token_${userId}`
+const getCookieName = ({ userId }: Account) => `__Host-remembered_device_token_${userId}`
 const countDevices = () => app.database.countOperations("remembered_device")
 
 function getDevices(): Promise<Record<string, unknown>[]> {
@@ -343,7 +343,7 @@ describe("the choice", () => {
     await signIn(browser)
     await expectOk(verifySecondStep(app, browser, "totp", account.totpKey, values))
     expect(await countDevices()).toBe(0)
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
   })
 
   test("only accepts a boolean", async () => {
@@ -396,7 +396,7 @@ describe("the choice", () => {
     )
 
     expect(await countDevices()).toBe(0)
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
   })
 
   test("a password reset remembers nothing, and still needs the second step", async () => {
@@ -433,7 +433,7 @@ describe("the choice", () => {
 
 describe("the token", () => {
   test("is stored as a hash, in a cookie the page can't read", async () => {
-    app = await createTestApp({ ...options, cookieDomain: "example.com" })
+    app = await createTestApp({ ...options, cookies: { domain: "example.com" } })
     const account = await createAccount()
     const browser = app.openBrowser()
     await signIn(browser)
@@ -445,11 +445,12 @@ describe("the token", () => {
     })
 
     expect(result).toMatchObject({ ok: true, values: { verifiedAction: "signin" } })
-    const token = browser.cookies.get(getCookieName(account))!
+    const cookieName = `__Secure-remembered_device_token_${account.userId}`
+    const token = browser.cookies.get(cookieName)!
     const [id, secret] = token.split(".")
 
     expect(browser.setCookies).toContain(
-      `${getCookieName(account)}=${token}; Max-Age=2592000; HttpOnly; SameSite=Lax; Path=/; Domain=example.com; Secure`
+      `${cookieName}=${token}; Max-Age=2592000; HttpOnly; SameSite=Lax; Path=/; Domain=example.com; Secure`
     )
 
     const [device] = await getDevices()
@@ -491,8 +492,8 @@ describe("the token", () => {
     const token = browser.cookies.get(getCookieName(account))!
     const thief = app.openBrowser()
     thief.cookies.set(getCookieName(account), token)
-    thief.cookies.set("auth_session_token", token)
-    thief.cookies.set(`auth_session_token_${token.split(".")[0]}`, token)
+    thief.cookies.set("__Host-auth_session_token", token)
+    thief.cookies.set(`__Host-auth_session_token_${token.split(".")[0]}`, token)
 
     await expect(app.auth.validateRequestAuthSessionToken(thief.openPage())).rejects.toThrow(
       "invalid auth session token"
@@ -632,14 +633,14 @@ describe("the token", () => {
     const [device] = await getDevices()
     const account = await createAccount()
     const browser = app.openBrowser()
-    browser.cookies.set("remembered_device_token_other", `${device!.id as string}.AAAA`)
+    browser.cookies.set("__Host-remembered_device_token_other", `${device!.id as string}.AAAA`)
 
     for (let index = 0; index < 4; index++) {
-      browser.cookies.set(`remembered_device_token_other${index}`, "a.AAAA")
+      browser.cookies.set(`__Host-remembered_device_token_other${index}`, "a.AAAA")
     }
 
     await signInWithSecondStep(browser, account)
-    expect(browser.cookies.has("remembered_device_token_other")).toBe(false)
+    expect(browser.cookies.has("__Host-remembered_device_token_other")).toBe(false)
     expect(await countDevices()).toBe(2)
     await expectOk(signIn(otherBrowser, otherEmailAddress))
   })
@@ -650,13 +651,15 @@ describe("the token", () => {
     const browser = app.openBrowser()
 
     for (let index = 0; index < 6; index++) {
-      browser.cookies.set(`remembered_device_token_other${index}`, "a.AAAA")
+      browser.cookies.set(`__Host-remembered_device_token_other${index}`, "a.AAAA")
     }
 
     await signInWithSecondStep(browser, account)
 
-    expect([...browser.cookies.keys()].filter((name) => name.startsWith("remembered"))).toEqual([
-      ...[2, 3, 4, 5].map((index) => `remembered_device_token_other${index}`),
+    expect(
+      [...browser.cookies.keys()].filter((name) => name.startsWith("__Host-remembered"))
+    ).toEqual([
+      ...[2, 3, 4, 5].map((index) => `__Host-remembered_device_token_other${index}`),
       getCookieName(account)
     ])
   })
@@ -1073,7 +1076,12 @@ describe("account switching", () => {
     const { first, browser, firstId } = await setup()
     const tab = copyBrowser(browser)
     await expectOk(signIn(tab))
-    tab.cookies.set(`auth_session_token_${firstId}`, browser.cookies.get("auth_session_token")!)
+
+    tab.cookies.set(
+      `__Host-auth_session_token_${firstId}`,
+      browser.cookies.get("__Host-auth_session_token")!
+    )
+
     const elsewhere = await rememberDevice(first)
     await expectOk(tab.run("sign_out", { forgetDevice: true }))
     expect(await getDevices()).toMatchObject([{ target_id: getAuthSessionId(elsewhere) }])
