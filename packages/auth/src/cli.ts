@@ -90,35 +90,20 @@ function findConfigFiles(directory: string): string[] {
   )
 }
 
-const commentsAndStrings =
-  /\/\*[\s\S]*?\*\/|\/\/.*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`/g
-
 function callsCreateAuth(source: string): boolean {
-  const code = source.replace(commentsAndStrings, " ")
-
-  return (
-    /from\s*["']@auth-ts\/auth["']/.test(source) &&
-    Array.from(code.matchAll(/\bcreateAuth\s*(?=[<(])/g)).some(({ 0: name, index }) =>
-      isCall(code.slice(index + name.length))
-    )
-  )
-}
-
-// Skips type arguments, which can have their own, such as <Record<string, OAuthProvider>>.
-function isCall(source: string): boolean {
-  let depth = 0
-
-  for (const char of source.replaceAll("=>", "")) {
-    if (char === "<") {
-      depth++
-    } else if (char === ">") {
-      depth--
-    } else if (depth < 1 && char.trim() !== "") {
-      return char === "("
-    }
+  if (!/from\s*["']@auth-ts\/auth["']/.test(source)) {
+    return false
   }
 
-  return false
+  // Leaves out comments and types. A call becomes (0, _auth.createAuth)(). Loading a file that can't
+  // be parsed says why.
+  const code = createJiti(import.meta.url).transform({
+    source,
+    ts: true,
+    babel: { comments: false }
+  })
+
+  return /\bcreateAuth\)?\s*\(|__JITI_ERROR__/.test(code)
 }
 
 function getConfigFile(config: string | undefined): string {
