@@ -14,7 +14,7 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -28,7 +28,7 @@ import {
 
 export interface EmailAddressUpdateSession {
   id: string
-  authSessionId: string
+  sessionId: string
   secretHash: Uint8Array
   identityVerified: boolean
   newEmailAddress: string | null
@@ -51,7 +51,7 @@ function compareSecretAgainstHash(
 
 export async function createEmailAddressUpdateSession(
   server: Server,
-  authSessionId: string
+  sessionId: string
 ): Promise<{
   emailAddressUpdateSession: EmailAddressUpdateSession
   emailAddressUpdateSessionSecret: Uint8Array
@@ -64,7 +64,7 @@ export async function createEmailAddressUpdateSession(
 
   const emailAddressUpdateSession: EmailAddressUpdateSession = {
     id: generateItemId(),
-    authSessionId,
+    sessionId,
     secretHash: hashSessionSecret(emailAddressUpdateSessionSecret),
     identityVerified: false,
     newEmailAddress: null,
@@ -76,17 +76,17 @@ export async function createEmailAddressUpdateSession(
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
       server,
-      authSessionId,
+      sessionId,
       identityVerificationSessionVerifyingActionEmailAddressUpdate,
       emailAddressUpdateSession.id,
       now
     )
 
-  await insertUserVerification(server, authSessionId, [
+  await insertUserVerification(server, sessionId, [
     createUserVerificationInsertStep({
       id: emailAddressUpdateSession.id,
       action: "email_address_update",
-      authSessionId,
+      sessionId,
       secretHash: emailAddressUpdateSession.secretHash,
       createdAt: now
     }),
@@ -140,7 +140,7 @@ export async function getEmailAddressUpdateSession(
 
   return {
     id: emailAddressUpdateSessionId,
-    authSessionId: record.sessionId!,
+    sessionId: record.sessionId!,
     secretHash: record.secretHash!,
     identityVerified: record.identityVerified,
     newEmailAddress: record.identifier,

@@ -306,7 +306,7 @@ export function Configurator() {
                 <Link {...docsLink("sessions/account-switching")}>Build the account switcher</Link>,
                 then{" "}
                 <Link {...docsLink("sessions/account-switching")} hash="other-tabs">
-                  call <code>setShownAuthSessionId</code> in your root route
+                  call <code>setShownSessionId</code> in your root route
                 </Link>
                 , so an old tab can't change the wrong account.
               </p>

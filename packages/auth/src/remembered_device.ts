@@ -1,4 +1,4 @@
-import type { AuthSession } from "./auth_session"
+import type { Session } from "./session"
 import { getCookieNamesWithId, getServerCookie, rememberedDeviceTokenCookiePrefix } from "./cookies"
 import { constantTimeCompare } from "./crypto"
 import type { WriteStep } from "./database_adapter"
@@ -10,7 +10,7 @@ import {
   generateSessionSecret,
   hashSessionSecret,
   parseSessionToken
-} from "./session"
+} from "./session_token"
 import { toUnixSeconds } from "./time"
 
 // Replaces the second step of signing in with a password. It never signs anyone in by itself.
@@ -25,10 +25,10 @@ export const rememberedDeviceDurationSeconds: number = 60 * 60 * 24 * 30
 
 const maxRememberedDeviceCount = 5
 
-// The steps run in the transaction that inserts the auth session.
+// The steps run in the transaction that inserts the session.
 export function createRememberedDevice(
   server: Server,
-  { id: authSessionId, userId, createdAt }: AuthSession
+  { id: sessionId, userId, createdAt }: Session
 ): { rememberedDeviceToken: string; steps: WriteStep[] } {
   const rememberedDeviceId = generateItemId()
   const rememberedDeviceSecret = generateSessionSecret()
@@ -37,15 +37,15 @@ export function createRememberedDevice(
     rememberedDeviceToken: createSessionToken(rememberedDeviceId, rememberedDeviceSecret),
     steps: [
       ...getReplacedCookieNames(server, userId).flatMap((name) =>
-        createReplacedDeviceDeletionSteps(getServerCookie(server, name), authSessionId)
+        createReplacedDeviceDeletionSteps(getServerCookie(server, name), sessionId)
       ),
       {
         insert: "verification",
-        from: { table: "session", where: { id: authSessionId } },
+        from: { table: "session", where: { id: sessionId } },
         values: {
           id: rememberedDeviceId,
           action: "remembered_device",
-          targetId: authSessionId,
+          targetId: sessionId,
           userId,
           secretHash: hashSessionSecret(rememberedDeviceSecret),
           createdAt: toUnixSeconds(createdAt),
@@ -70,24 +70,25 @@ function getReplacedCookieNames(server: Server, userId: string): string[] {
 // The device can belong to another account, so the secret has to match.
 function createReplacedDeviceDeletionSteps(
   rememberedDeviceToken: string | null,
-  authSessionId: string
+  sessionId: string
 ): WriteStep[] {
   if (rememberedDeviceToken === null) {
     return []
   }
 
   try {
-    const { sessionId, sessionSecret } = parseSessionToken(rememberedDeviceToken)
+    const { sessionId: rememberedDeviceId, sessionSecret } =
+      parseSessionToken(rememberedDeviceToken)
 
     return [
       {
         delete: "verification",
         where: {
-          id: sessionId,
+          id: rememberedDeviceId,
           action: "remembered_device",
           secretHash: hashSessionSecret(sessionSecret)
         },
-        when: [{ exists: "session", where: { id: authSessionId } }]
+        when: [{ exists: "session", where: { id: sessionId } }]
       }
     ]
   } catch {
@@ -184,7 +185,7 @@ export async function validateRequestRememberedDeviceToken(
     }
   }
 
-  server.authSessionCookies.set(cookieName, "")
+  server.sessionCookies.set(cookieName, "")
   return null
 }
 
@@ -201,27 +202,24 @@ export function setRememberedDeviceTokenCookie(
   rememberedDeviceToken: string
 ): void {
   for (const name of getReplacedCookieNames(server, userId)) {
-    server.authSessionCookies.set(name, "")
+    server.sessionCookies.set(name, "")
   }
 
-  server.authSessionCookies.set(rememberedDeviceTokenCookiePrefix + userId, rememberedDeviceToken)
+  server.sessionCookies.set(rememberedDeviceTokenCookiePrefix + userId, rememberedDeviceToken)
 }
 
-// The one in this browser, and the ones that belong to the auth sessions.
+// The one in this browser, and the ones that belong to the sessions.
 export function createRememberedDeviceDeletionStep(
   server: Server,
   userId: string,
-  authSessionIds: string[]
+  sessionIds: string[]
 ): WriteStep {
   return {
     delete: "verification",
     where: {
       userId,
       action: "remembered_device",
-      or: [
-        { id: getRequestRememberedDeviceId(server, userId) },
-        { targetId: { in: authSessionIds } }
-      ]
+      or: [{ id: getRequestRememberedDeviceId(server, userId) }, { targetId: { in: sessionIds } }]
     }
   }
 }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { InvalidAuthSessionTokenError } from "@auth-ts/auth"
+import { InvalidSessionTokenError } from "@auth-ts/auth"
 import { createAuthClient } from "@auth-ts/auth/client"
 import { migrate } from "drizzle-orm/pglite/migrator"
 import { auth, codes, db } from "./auth.ts"
@@ -45,8 +45,8 @@ async function run(action, values) {
 }
 
 async function getSignedInUser() {
-  const { authSession } = await auth.validateRequestAuthSessionToken(openPage())
-  return await auth.getUser(authSession.userId)
+  const { session } = await auth.validateRequestSessionToken(openPage())
+  return await auth.getUser(session.userId)
 }
 
 await migrate(db, { migrationsFolder: "drizzle" })
@@ -63,14 +63,14 @@ const user = await getSignedInUser()
 assert.equal(user.emailAddress, emailAddress)
 
 assert.equal(await run("sign_out"), "ok")
-await assert.rejects(getSignedInUser(), InvalidAuthSessionTokenError)
+await assert.rejects(getSignedInUser(), InvalidSessionTokenError)
 
 assert.equal(
   await run("sign_in", { emailAddress, password: "wrong password" }),
   "incorrect_password"
 )
 
-await assert.rejects(getSignedInUser(), InvalidAuthSessionTokenError)
+await assert.rejects(getSignedInUser(), InvalidSessionTokenError)
 
 assert.equal(await run("sign_in", { emailAddress, password }), "ok")
 assert.equal((await getSignedInUser()).id, user.id)

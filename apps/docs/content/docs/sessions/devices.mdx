@@ -3,16 +3,16 @@ title: "List devices"
 description: "Show where a user is signed in, and which one is this device."
 ---
 
-`auth.getUserAuthSessions(userId)` returns the user's unexpired sessions, last used first. Take the user ID from the validated session, never from the browser.
+`auth.getUserSessions(userId)` returns the user's unexpired sessions, last used first. Take the user ID from the validated session, never from the browser.
 
 ```tsx title="src/routes/account.tsx"
 const loadDevices = createServerFn().handler(async () => {
-  const { authSession } = await auth.validateRequestAuthSessionToken(getRequest())
-  const authSessions = await auth.getUserAuthSessions(authSession.userId)
+  const { session } = await auth.validateRequestSessionToken(getRequest())
+  const sessions = await auth.getUserSessions(session.userId)
 
-  return authSessions.map((userAuthSession) => ({
-    ...userAuthSession,
-    current: userAuthSession.id === authSession.id
+  return sessions.map((userSession) => ({
+    ...userSession,
+    current: userSession.id === session.id
   }))
 })
 ```
@@ -47,7 +47,7 @@ const countryNames = new Intl.DisplayNames("en", { type: "region" })
 const country = ipCountry === null ? null : countryNames.of(ipCountry)
 ```
 
-The [example app](https://github.com/auth-ts/auth-ts/blob/main/examples/tanstack-start-d1/src/lib/auth-sessions.tsx) also turns the `User-Agent` into a name such as "Safari on iPhone".
+The [example app](https://github.com/auth-ts/auth-ts/blob/main/examples/tanstack-start-d1/src/lib/sessions.tsx) also turns the `User-Agent` into a name such as "Safari on iPhone".
 
 ## Limits and privacy
 

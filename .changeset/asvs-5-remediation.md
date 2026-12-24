@@ -5,10 +5,10 @@
 Add OWASP ASVS 5.0.0 configuration options and incident-response controls:
 
 - Add optional `session.maxAge` (whole integer `2..3153600000`, `>= session.expiresIn`, unlimited by default) to cap the total lifetime of a session from creation even while active.
-- Add `cookies: { prefix, domain }`. `prefix` is your own name for the cookies, such as `myapp` for `__Host-myapp_auth_session_token`, so several apps can share a host. **Compatibility note:** `domain` replaces `cookieDomain`, which is removed.
+- Add `cookies: { prefix, domain }`. `prefix` is your own name for the cookies, such as `myapp` for `__Host-myapp_session_token`, so several apps can share a host. **Compatibility note:** `domain` replaces `cookieDomain`, which is removed.
 - Start cookie names with `__Host-` on HTTPS, or with `__Secure-` when `cookies.domain` is set. **Compatibility note:** this renames the cookies on HTTPS, so people can have to sign in again. Their old sessions aren't deleted. Behind a proxy, `X-Forwarded-Proto` or `origin` now has to be right for people to stay signed in.
 - Add optional `password.validate` (`ValidatePassword`) callback receiving `{ password, emailAddress, phoneNumber, username, request }` for context-specific password checks. Returning `false` returns `"weak_password"`; throwing logs `action_internal_error` and returns `"unexpected_error"`.
-- Add `auth.deleteAllAuthSessions()` to sign every user out everywhere and delete all session-bound verifications and remembered devices during incident response.
+- Add `auth.deleteAllSessions()` to sign every user out everywhere and delete all session-bound verifications and remembered devices during incident response.
 
 Harden authentication, HTTP responses, outbound requests and logging:
 

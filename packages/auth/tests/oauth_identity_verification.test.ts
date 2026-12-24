@@ -52,10 +52,7 @@ test("confirms every action, and nothing else", async () => {
     ["email_address_update", () => browser.run("start_email_address_update")],
     ["passkey_registration", () => browser.run("start_passkey_registration")],
     ["passkey_deletion", () => browser.run("start_passkey_deletion", { passkeyId })],
-    [
-      "auth_session_deletion",
-      () => browser.run("start_auth_session_deletion", { allOtherDevices: true })
-    ],
+    ["session_deletion", () => browser.run("start_session_deletion", { allOtherDevices: true })],
     ["account_deletion", () => browser.run("start_account_deletion")],
     [
       "oauth_account_connection",
@@ -97,7 +94,7 @@ test("confirms every action, and nothing else", async () => {
   expect(events).toHaveLength(flows.length)
 
   expect(events[0]!.tags).toEqual({
-    authSessionId: expect.any(String),
+    sessionId: expect.any(String),
     userId,
     identityVerificationSessionId: expect.any(String),
     emailAddressUpdateSessionId: expect.any(String),
@@ -208,29 +205,23 @@ describe("starting", () => {
     await expectOk(browser.run("start_account_deletion"))
     const callbackURL = app.provider.authorize(await startOAuthIdentityVerification(browser))
     const values = { provider: "acme", ...oauthURLs }
-    const authSessionToken = browser.cookies.get("__Host-auth_session_token")!
+    const sessionToken = browser.cookies.get("__Host-session_token")!
 
     const phone = app.openBrowser()
     expect(await signInWithOAuth(app, phone)).toBe("ok")
 
-    browser.cookies.set(
-      "__Host-auth_session_token",
-      phone.cookies.get("__Host-auth_session_token")!
-    )
+    browser.cookies.set("__Host-session_token", phone.cookies.get("__Host-session_token")!)
 
     expect(await openCallback(browser, callbackURL)).toBe("session_mismatch")
     expect(await isIdentityVerified(app)).toBe(false)
 
-    browser.cookies.set("__Host-auth_session_token", authSessionToken)
+    browser.cookies.set("__Host-session_token", sessionToken)
     const secondCallbackURL = app.provider.authorize(await startOAuthIdentityVerification(browser))
-    browser.cookies.delete("__Host-auth_session_token")
-    expect(await openCallback(browser, secondCallbackURL)).toBe("invalid_auth_session_token")
+    browser.cookies.delete("__Host-session_token")
+    expect(await openCallback(browser, secondCallbackURL)).toBe("invalid_session_token")
     expect(await isIdentityVerified(app)).toBe(false)
 
-    browser.cookies.set(
-      "__Host-auth_session_token",
-      phone.cookies.get("__Host-auth_session_token")!
-    )
+    browser.cookies.set("__Host-session_token", phone.cookies.get("__Host-session_token")!)
 
     expect(await browser.run("issue_identity_verification_oauth_authorization_url", values)).toBe(
       "session_mismatch"

@@ -11,7 +11,7 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -23,7 +23,7 @@ import {
 
 export interface AccountDeletionSession {
   id: string
-  authSessionId: string
+  sessionId: string
   secretHash: Uint8Array
   identityVerified: boolean
   createdAt: Date
@@ -38,7 +38,7 @@ function compareSecretAgainstHash(
 
 export async function createAccountDeletionSession(
   server: Server,
-  authSessionId: string
+  sessionId: string
 ): Promise<{
   accountDeletionSession: AccountDeletionSession
   accountDeletionSessionSecret: Uint8Array
@@ -51,7 +51,7 @@ export async function createAccountDeletionSession(
 
   const accountDeletionSession: AccountDeletionSession = {
     id: generateItemId(),
-    authSessionId,
+    sessionId,
     secretHash: hashSessionSecret(accountDeletionSessionSecret),
     identityVerified: false,
     createdAt: now
@@ -60,17 +60,17 @@ export async function createAccountDeletionSession(
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
       server,
-      authSessionId,
+      sessionId,
       identityVerificationSessionVerifyingActionAccountDeletion,
       accountDeletionSession.id,
       now
     )
 
-  await insertUserVerification(server, authSessionId, [
+  await insertUserVerification(server, sessionId, [
     createUserVerificationInsertStep({
       id: accountDeletionSession.id,
       action: "account_deletion",
-      authSessionId,
+      sessionId,
       secretHash: accountDeletionSession.secretHash,
       createdAt: now
     }),
@@ -106,7 +106,7 @@ export async function getAccountDeletionSession(
 
   const accountDeletionSession: AccountDeletionSession = {
     id: accountDeletionSessionId,
-    authSessionId: record.sessionId!,
+    sessionId: record.sessionId!,
     secretHash: record.secretHash!,
     identityVerified: record.identityVerified,
     createdAt: fromUnixSeconds(record.createdAt)

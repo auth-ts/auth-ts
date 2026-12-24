@@ -1,37 +1,37 @@
-import { InvalidAuthSessionDeletionSessionTokenError, ItemNotFoundError } from "@auth-ts/auth"
+import { InvalidSessionDeletionSessionTokenError, ItemNotFoundError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/sign_out_devices_verify_password.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSession } = await requireAuthSession()
+  const { session } = await requireSession()
 
-  const { authSessionDeletionSession } = await redirectOnError(
-    auth.validateRequestAuthSessionDeletionSessionToken(getRequest()),
-    InvalidAuthSessionDeletionSessionTokenError,
+  const { sessionDeletionSession } = await redirectOnError(
+    auth.validateRequestSessionDeletionSessionToken(getRequest()),
+    InvalidSessionDeletionSessionTokenError,
     "/account",
-    "auth_session_deletion_session_token"
+    "session_deletion_session_token"
   )
 
-  if (authSessionDeletionSession.authSessionId !== authSession.id) {
-    redirectTo("/account", "auth_session_deletion_session_token")
+  if (sessionDeletionSession.sessionId !== session.id) {
+    redirectTo("/account", "session_deletion_session_token")
   }
 
-  if (authSessionDeletionSession.identityVerified) {
+  if (sessionDeletionSession.identityVerified) {
     redirectTo("/sign-out-devices/confirm")
   }
 
   const user = await redirectOnError(
-    auth.getUser(authSession.userId),
+    auth.getUser(session.userId),
     ItemNotFoundError,
     "/sign-in",
-    "auth_session_deletion_session_token"
+    "session_deletion_session_token"
   )
 
   return {
@@ -54,14 +54,14 @@ function SignOutDevicesVerifyPasswordPage() {
   const { pending, run } = useAction()
 
   async function handleErrorCode(errorCode: string): Promise<string | void> {
-    if (errorCode === "invalid_auth_session_token") {
+    if (errorCode === "invalid_session_token") {
       alert("Your session has expired.")
       await navigate({ to: "/sign-in" })
       return
     }
 
     if (
-      errorCode === "invalid_auth_session_deletion_session_token" ||
+      errorCode === "invalid_session_deletion_session_token" ||
       errorCode === "session_mismatch"
     ) {
       alert("Your session has expired.")
@@ -77,7 +77,7 @@ function SignOutDevicesVerifyPasswordPage() {
     const password = new FormData(event.currentTarget).get("password") as string
 
     void run("submit", async () => {
-      const result = await authClient.sendAction("verify_auth_session_deletion_user_password", {
+      const result = await authClient.sendAction("verify_session_deletion_user_password", {
         password
       })
 

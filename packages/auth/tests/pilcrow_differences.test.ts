@@ -7,7 +7,7 @@ import {
   createTestApp,
   type EmailType,
   expectOk,
-  getAuthSessionDeletionValues,
+  getSessionDeletionValues,
   hour,
   newPassword,
   password,
@@ -138,13 +138,13 @@ describe("bugs fixed", () => {
     const actions = [
       ["cancel_signup", "__Host-signup_session_token"],
       ["cancel_email_code_signin", "__Host-email_code_signin_session_token"],
-      ["cancel_identity_verification", "__Host-auth_session_token"],
-      ["cancel_email_address_update", "__Host-auth_session_token"],
-      ["cancel_passkey_registration", "__Host-auth_session_token"],
-      ["cancel_passkey_deletion", "__Host-auth_session_token"],
-      ["cancel_auth_session_deletion", "__Host-auth_session_token"],
-      ["cancel_account_deletion", "__Host-auth_session_token"],
-      ["cancel_password_update", "__Host-auth_session_token"],
+      ["cancel_identity_verification", "__Host-session_token"],
+      ["cancel_email_address_update", "__Host-session_token"],
+      ["cancel_passkey_registration", "__Host-session_token"],
+      ["cancel_passkey_deletion", "__Host-session_token"],
+      ["cancel_session_deletion", "__Host-session_token"],
+      ["cancel_account_deletion", "__Host-session_token"],
+      ["cancel_password_update", "__Host-session_token"],
       ["cancel_password_reset", "__Host-password_reset_session_token"]
     ] as const
 
@@ -152,8 +152,7 @@ describe("bugs fixed", () => {
       const browser = app.openBrowser()
       browser.cookies.set(cookieName, cookie)
 
-      const values =
-        action === "cancel_auth_session_deletion" ? { authSessionDeletionSessionId: "a" } : {}
+      const values = action === "cancel_session_deletion" ? { sessionDeletionSessionId: "a" } : {}
 
       expect(await browser.run(action, values as never)).toBe("unexpected_error")
       expect(app.logs.at(-1)).toMatchObject({ type: "action_internal_error", action })
@@ -282,7 +281,7 @@ describe("a notice that can't be sent doesn't fail the action", () => {
     app.logs.length = 0
 
     expect(await run(app, browser)).toBe("ok")
-    await app.auth.validateRequestAuthSessionToken(browser.openPage())
+    await app.auth.validateRequestSessionToken(browser.openPage())
 
     expect(app.logs.at(-1)).toMatchObject({
       type: "action_internal_error",
@@ -352,11 +351,9 @@ test("a password-only app can cancel before you enter your password", async () =
   expect(await browser.run("cancel_email_address_update")).toBe("ok")
   await expectOk(browser.run("start_account_deletion"))
   expect(await browser.run("cancel_account_deletion")).toBe("ok")
-  await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+  await expectOk(browser.run("start_session_deletion", { allOtherDevices: true }))
 
-  expect(
-    await browser.run("cancel_auth_session_deletion", getAuthSessionDeletionValues(browser))
-  ).toBe("ok")
+  expect(await browser.run("cancel_session_deletion", getSessionDeletionValues(browser))).toBe("ok")
 })
 
 test("an app with passwords and OAuth cancels the identity check too", async () => {
@@ -368,7 +365,7 @@ test("an app with passwords and OAuth cancels the identity check too", async () 
     await expectOk(browser.run(`start_${flow}`))
     expect(await browser.run(`cancel_${flow}`)).toBe("identity_not_verified")
     await expectOk(browser.run("cancel_identity_verification"))
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
     expect(await app.database.countOperations(flow)).toBe(0)
   }
 })

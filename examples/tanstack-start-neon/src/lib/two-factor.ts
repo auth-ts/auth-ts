@@ -30,7 +30,7 @@ export function getTwoFactorVerificationErrorRedirect(errorCode: string): string
 }
 
 export function getTwoFactorRegistrationErrorRedirect(errorCode: string): string | null {
-  if (errorCode === "invalid_auth_session_token") {
+  if (errorCode === "invalid_session_token") {
     alert("Your session has expired.")
     return "/sign-in"
   }

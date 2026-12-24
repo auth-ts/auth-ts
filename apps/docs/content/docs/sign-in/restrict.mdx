@@ -19,7 +19,7 @@ When you suspend someone, save that first. Then sign them out everywhere:
 
 ```ts
 await suspendUser(userId)
-await auth.deleteUserAuthSessions(userId)
+await auth.deleteUserSessions(userId)
 ```
 
 They can't sign in again until you remove the suspension:

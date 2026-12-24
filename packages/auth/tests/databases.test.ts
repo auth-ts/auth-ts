@@ -8,7 +8,7 @@ import {
   createTestApp,
   expectOk,
   generateRecoveryCodes,
-  getAuthSessionDeletionValues,
+  getSessionDeletionValues,
   getUserId,
   hour,
   newPassword,
@@ -309,32 +309,28 @@ describe.each(cases)(
       expect(await app.database.countOperations("signup")).toBe(0)
 
       await expectOk(signinBrowser.run("sign_in", { emailAddress: newEmailAddress, password }))
-      const [authSession] = await app.auth.getUserAuthSessions(userId)
+      const [session] = await app.auth.getUserSessions(userId)
 
-      expect(authSession).toMatchObject({
-        createdAt: authSession!.updatedAt,
+      expect(session).toMatchObject({
+        createdAt: session!.updatedAt,
         ipAddress: "203.0.113.1",
         ipCountry: "US",
         userAgent: "Test browser"
       })
 
-      await expectOk(browser.run("start_auth_session_deletion", { authSessionId: authSession!.id }))
+      await expectOk(browser.run("start_session_deletion", { sessionId: session!.id }))
 
-      await expectOk(browser.run("verify_auth_session_deletion_user_password", { password }))
+      await expectOk(browser.run("verify_session_deletion_user_password", { password }))
 
-      await expectOk(
-        browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser))
-      )
+      await expectOk(browser.run("confirm_session_deletion", getSessionDeletionValues(browser)))
 
-      expect(await signinBrowser.run("sign_out")).toBe("invalid_auth_session_token")
-      await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+      expect(await signinBrowser.run("sign_out")).toBe("invalid_session_token")
+      await expectOk(browser.run("start_session_deletion", { allOtherDevices: true }))
       await verifyIdentityWithEmailCode(app, browser)
 
-      await expectOk(
-        browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser))
-      )
+      await expectOk(browser.run("confirm_session_deletion", getSessionDeletionValues(browser)))
 
-      expect(await app.auth.getUserAuthSessions(userId)).toHaveLength(1)
+      expect(await app.auth.getUserSessions(userId)).toHaveLength(1)
 
       await expectOk(browser.run("start_account_deletion"))
       await expectOk(browser.run("verify_account_deletion_user_password", { password }))
@@ -413,7 +409,7 @@ describe.each(cases)(
       const newPasskey = createPasskey()
       await registerAccountRecoveryPasskey(app, visitor, newPasskey)
       await expectOk(visitor.run("set_account_recovery_passkey_name", { passkeyName: "Phone" }))
-      expect(await browser.run("sign_out")).toBe("invalid_auth_session_token")
+      expect(await browser.run("sign_out")).toBe("invalid_session_token")
       expect((await app.auth.getUserPasskeys(userId)).map(({ name }) => name)).toEqual(["Phone"])
 
       await expectOk(visitor.run("start_email_address_update"))

@@ -8,14 +8,14 @@ import { authClient } from "../../lib/auth-client"
 import { normalizeEmailCode } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { RecoveryCodes } from "../../lib/recovery-codes"
-import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { getTwoFactorRegistrationErrorRedirect } from "../../lib/two-factor"
 import { useAction } from "../../lib/use-action"
 import recoveryCodesStylesheet from "../../styles/recovery_codes.css?url"
 import stylesheet from "../../styles/two_factor.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSession } = await requireAuthSession()
+  const { session } = await requireSession()
 
   const { twoFactorRegistrationSession } = await redirectOnError(
     auth.validateRequestTwoFactorRegistrationSessionToken(getRequest()),
@@ -24,7 +24,7 @@ const loadPage = createServerFn().handler(async () => {
     "two_factor_registration_session_token"
   )
 
-  if (twoFactorRegistrationSession.authSessionId !== authSession.id) {
+  if (twoFactorRegistrationSession.sessionId !== session.id) {
     redirectTo("/account", "two_factor_registration_session_token")
   }
 
@@ -36,7 +36,7 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/set-up-two-factor")
   }
 
-  const user = await auth.getUser(authSession.userId)
+  const user = await auth.getUser(session.userId)
   return { userEmailAddress: user.emailAddress }
 })
 

@@ -1,5 +1,5 @@
 import type { ActionResult } from "./actions"
-import { type AuthSession, validateActionAuthSession } from "./auth_session"
+import { type Session, validateActionSession } from "./session"
 import { sendNotificationEmail } from "./emails"
 import { ItemNotFoundError } from "./errors"
 import { emailTypePasskeyOnlyUpdatedNotification, logActionInternalError } from "./logging"
@@ -19,7 +19,7 @@ import {
   logPasskeyRenamedRequestEvent
 } from "./request_events"
 import type { Server } from "./server"
-import { createSessionToken } from "./session"
+import { createSessionToken } from "./session_token"
 import { getUser } from "./user"
 
 export const actionRenamePasskey = "rename_passkey"
@@ -31,30 +31,30 @@ export async function renamePasskeyAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   passkeyId: string,
   passkeyName: string
 ): Promise<ActionResult<"rename_passkey">> {
-  const validated = await validateActionAuthSession(
+  const validated = await validateActionSession(
     server,
     requestId,
     clientIPAddress,
     actionRenamePasskey,
-    authSessionToken
+    sessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { authSession } = validated
+  const { session } = validated
 
   if (!verifyPasskeyNamePattern(passkeyName)) {
     return { errorCode: "invalid_passkey_name" }
   }
 
   try {
-    await setPasskeyName(server, passkeyId, authSession.userId, passkeyName)
+    await setPasskeyName(server, passkeyId, session.userId, passkeyName)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "passkey_not_found" }
@@ -75,8 +75,8 @@ export async function renamePasskeyAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     passkeyId
   )
 
@@ -88,32 +88,32 @@ async function validateActionPasskeyOnlyUpdateSession(
   requestId: string,
   clientIPAddress: string,
   actionName: string,
-  authSessionToken: string,
+  sessionToken: string,
   passkeyOnlyUpdateSessionToken: string
 ): Promise<
-  | { authSession: AuthSession; passkeyOnlyUpdateSession: PasskeyOnlyUpdateSession }
+  | { session: Session; passkeyOnlyUpdateSession: PasskeyOnlyUpdateSession }
   | {
       errorCode:
-        | "invalid_auth_session_token"
+        | "invalid_session_token"
         | "invalid_passkey_only_update_session_token"
         | "unexpected_error"
         | "session_mismatch"
         | "identity_not_verified"
     }
 > {
-  const validated = await validateActionAuthSession(
+  const validated = await validateActionSession(
     server,
     requestId,
     clientIPAddress,
     actionName,
-    authSessionToken
+    sessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { authSession } = validated
+  const { session } = validated
 
   let passkeyOnlyUpdateSession
 
@@ -138,7 +138,7 @@ async function validateActionPasskeyOnlyUpdateSession(
     return { errorCode: "unexpected_error" }
   }
 
-  if (passkeyOnlyUpdateSession.authSessionId !== authSession.id) {
+  if (passkeyOnlyUpdateSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -146,34 +146,34 @@ async function validateActionPasskeyOnlyUpdateSession(
     return { errorCode: "identity_not_verified" }
   }
 
-  return { authSession, passkeyOnlyUpdateSession }
+  return { session, passkeyOnlyUpdateSession }
 }
 
 export async function startPasskeyOnlyUpdateAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   passkeyOnly: boolean
 ): Promise<ActionResult<"start_passkey_only_update">> {
-  const validated = await validateActionAuthSession(
+  const validated = await validateActionSession(
     server,
     requestId,
     clientIPAddress,
     actionStartPasskeyOnlyUpdate,
-    authSessionToken
+    sessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { authSession } = validated
+  const { session } = validated
 
   let user
 
   try {
-    user = await getUser(server, authSession.userId)
+    user = await getUser(server, session.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -199,8 +199,8 @@ export async function startPasskeyOnlyUpdateAction(
     let userRecoveryCodeCount: number
 
     try {
-      userPasskeyCount = await getUserPasskeyCount(server, authSession.userId)
-      userRecoveryCodeCount = await getUserRecoveryCodeCount(server, authSession.userId)
+      userPasskeyCount = await getUserPasskeyCount(server, session.userId)
+      userRecoveryCodeCount = await getUserRecoveryCodeCount(server, session.userId)
     } catch (error) {
       logActionInternalError(
         server,
@@ -233,7 +233,7 @@ export async function startPasskeyOnlyUpdateAction(
       passkeyOnlyUpdateSessionSecret,
       identityVerificationSession,
       identityVerificationSessionSecret
-    } = await createPasskeyOnlyUpdateSession(server, authSession.id, passkeyOnly))
+    } = await createPasskeyOnlyUpdateSession(server, session.id, passkeyOnly))
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -254,8 +254,8 @@ export async function startPasskeyOnlyUpdateAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     passkeyOnlyUpdateSession.id,
     passkeyOnly,
     identityVerificationSession.id
@@ -279,7 +279,7 @@ export async function cancelPasskeyOnlyUpdateAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   passkeyOnlyUpdateSessionToken: string
 ): Promise<ActionResult<"cancel_passkey_only_update">> {
   const validated = await validateActionPasskeyOnlyUpdateSession(
@@ -287,7 +287,7 @@ export async function cancelPasskeyOnlyUpdateAction(
     requestId,
     clientIPAddress,
     actionCancelPasskeyOnlyUpdate,
-    authSessionToken,
+    sessionToken,
     passkeyOnlyUpdateSessionToken
   )
 
@@ -322,7 +322,7 @@ export async function confirmPasskeyOnlyUpdateAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   passkeyOnlyUpdateSessionToken: string
 ): Promise<ActionResult<"confirm_passkey_only_update">> {
   const validated = await validateActionPasskeyOnlyUpdateSession(
@@ -330,7 +330,7 @@ export async function confirmPasskeyOnlyUpdateAction(
     requestId,
     clientIPAddress,
     actionConfirmPasskeyOnlyUpdate,
-    authSessionToken,
+    sessionToken,
     passkeyOnlyUpdateSessionToken
   )
 
@@ -338,12 +338,12 @@ export async function confirmPasskeyOnlyUpdateAction(
     return validated
   }
 
-  const { authSession, passkeyOnlyUpdateSession } = validated
+  const { session, passkeyOnlyUpdateSession } = validated
 
   let user
 
   try {
-    user = await getUser(server, authSession.userId)
+    user = await getUser(server, session.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -367,8 +367,8 @@ export async function confirmPasskeyOnlyUpdateAction(
     let userRecoveryCodeCount: number
 
     try {
-      userPasskeyCount = await getUserPasskeyCount(server, authSession.userId)
-      userRecoveryCodeCount = await getUserRecoveryCodeCount(server, authSession.userId)
+      userPasskeyCount = await getUserPasskeyCount(server, session.userId)
+      userRecoveryCodeCount = await getUserRecoveryCodeCount(server, session.userId)
     } catch (error) {
       logActionInternalError(
         server,
@@ -394,8 +394,8 @@ export async function confirmPasskeyOnlyUpdateAction(
     await completePasskeyOnlyUpdate(
       server,
       passkeyOnlyUpdateSession.id,
-      authSession.id,
-      authSession.userId,
+      session.id,
+      session.userId,
       passkeyOnly
     )
   } catch (error) {
@@ -418,8 +418,8 @@ export async function confirmPasskeyOnlyUpdateAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     passkeyOnlyUpdateSession.id,
     passkeyOnly
   )

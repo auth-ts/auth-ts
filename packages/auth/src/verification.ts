@@ -41,7 +41,7 @@ export type UserAction =
   | Exclude<VerifyingAction, "application_action">
   | "initial_password_update"
   | "passkey_only_removal"
-  | "other_auth_sessions_deletion"
+  | "other_sessions_deletion"
   | "application"
 
 const userActions: Record<VerifyingAction, readonly UserAction[]> = {
@@ -53,7 +53,7 @@ const userActions: Record<VerifyingAction, readonly UserAction[]> = {
   passkey_deletion: ["passkey_deletion"],
   passkey_only_update: ["passkey_only_update", "passkey_only_removal"],
   recovery_code_generation: ["recovery_code_generation"],
-  auth_session_deletion: ["auth_session_deletion", "other_auth_sessions_deletion"],
+  session_deletion: ["session_deletion", "other_sessions_deletion"],
   account_deletion: ["account_deletion"],
   oauth_account_connection: ["oauth_account_connection"],
   oauth_account_disconnection: ["oauth_account_disconnection"],
@@ -110,13 +110,11 @@ export function createUserActionsDeletionStep(
 }
 
 // What the sessions started, and what was started to end them.
-export function createAuthSessionVerificationsCondition(
-  authSessionIds: string[]
-): Where<"verification"> {
+export function createSessionVerificationsCondition(sessionIds: string[]): Where<"verification"> {
   return {
     or: [
-      { sessionId: { in: authSessionIds } },
-      { action: "auth_session_deletion", targetId: { in: authSessionIds } }
+      { sessionId: { in: sessionIds } },
+      { action: "session_deletion", targetId: { in: sessionIds } }
     ]
   }
 }
@@ -124,7 +122,7 @@ export function createAuthSessionVerificationsCondition(
 export interface UserVerification {
   id: string
   action: UserAction
-  authSessionId: string
+  sessionId: string
   secretHash: Uint8Array
   // Has to belong to the same user.
   target?: { table: "passkey" | "oauthAccount" | "session"; id: string } | null
@@ -135,11 +133,11 @@ export interface UserVerification {
   createdAt: Date
 }
 
-// Inserts nothing if the auth session is gone or the check doesn't pass.
+// Inserts nothing if the session is gone or the check doesn't pass.
 export function createUserVerificationInsertStep({
   id,
   action,
-  authSessionId,
+  sessionId,
   secretHash,
   target = null,
   identifier,
@@ -148,13 +146,13 @@ export function createUserVerificationInsertStep({
 }: UserVerification): InsertStep<"verification"> {
   return {
     insert: "verification",
-    from: { table: "session", where: { id: authSessionId } },
+    from: { table: "session", where: { id: sessionId } },
     values: {
       id,
       action,
       targetId: target?.id ?? null,
       userId: parent("userId"),
-      sessionId: authSessionId,
+      sessionId: sessionId,
       secretHash,
       ...(identifier !== undefined && { identifier }),
       createdAt: toUnixSeconds(createdAt),
@@ -170,10 +168,10 @@ export function createUserVerificationInsertStep({
 }
 
 // Changes nothing. See createVerificationUserLockStep.
-export function createAuthSessionUserLockStep(authSessionId: string): UpdateStep<"user"> {
+export function createSessionUserLockStep(sessionId: string): UpdateStep<"user"> {
   return {
     update: "user",
-    from: { table: "session", where: { id: authSessionId } },
+    from: { table: "session", where: { id: sessionId } },
     where: { id: parent("userId") },
     set: {}
   }
@@ -218,14 +216,14 @@ export async function insertUserCodeVerification(
 // user too. On Postgres it could otherwise miss one that is being started.
 export async function insertUserVerification(
   server: Server,
-  authSessionId: string,
+  sessionId: string,
   [insertStep, ...steps]: [InsertStep<"verification"> | UpdateStep<"session">, ...WriteStep[]]
 ): Promise<void> {
   let count
 
   try {
     ;[, count] = await server.database.transaction([
-      createAuthSessionUserLockStep(authSessionId),
+      createSessionUserLockStep(sessionId),
       { ...insertStep, result: "count" },
       ...steps
     ])
@@ -252,7 +250,7 @@ export function createVerificationDeletionStep(
 
 // A request can still extend a session that expired while it ran. After this long none is left, and
 // everything the session started has expired too.
-const authSessionCleanupDelaySeconds = 2 * verificationDurationSeconds
+const sessionCleanupDelaySeconds = 2 * verificationDurationSeconds
 
 // For records of many users at once, which can't all be locked. The next cleanup finds the ones that
 // another request is using. Whatever belongs to a verification expires with it.
@@ -275,11 +273,11 @@ export function createCleanupSteps(
       delete: "session",
       where:
         sessionMaxAge === null
-          ? { expiresAt: { lte: now - authSessionCleanupDelaySeconds } }
+          ? { expiresAt: { lte: now - sessionCleanupDelaySeconds } }
           : {
               or: [
-                { expiresAt: { lte: now - authSessionCleanupDelaySeconds } },
-                { createdAt: { lte: now - sessionMaxAge - authSessionCleanupDelaySeconds } }
+                { expiresAt: { lte: now - sessionCleanupDelaySeconds } },
+                { createdAt: { lte: now - sessionMaxAge - sessionCleanupDelaySeconds } }
               ]
             },
       when: [{ missing: "verification", where: { sessionId: parent("id") } }],

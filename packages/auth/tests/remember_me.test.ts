@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest"
-import { InvalidAuthSessionTokenError, type SetCookie } from "../src/index"
+import { InvalidSessionTokenError, type SetCookie } from "../src/index"
 import {
   advanceTime,
   applyResponse,
@@ -10,7 +10,7 @@ import {
   day,
   expectOk,
   generateRecoveryCodes,
-  getAuthSessionId,
+  getSessionId,
   getUserId,
   hour,
   minute,
@@ -32,10 +32,10 @@ import { verifySecondStep, verifyTwoFactorRegistration } from "./helpers/two_fac
 const first = "user@example.com"
 const second = "second@example.com"
 const phoneNumber = "+14155550123"
-const mainCookie = "__Host-auth_session_token"
-const renewedCookie = "__Host-auth_session_token_renewed"
-const temporaryCookie = "__Host-auth_session_token_temporary"
-const notRememberedCookie = "__Host-auth_session_token_not_remembered"
+const mainCookie = "__Host-session_token"
+const renewedCookie = "__Host-session_token_renewed"
+const temporaryCookie = "__Host-session_token_temporary"
+const notRememberedCookie = "__Host-session_token_not_remembered"
 const authMaxAge = 400 * 24 * 60 * 60
 const flowMaxAge = 24 * 60 * 60
 const switching: TestAppOptions = { session: { accountSwitching: true } }
@@ -71,7 +71,7 @@ const signIn = (browser: Browser, input: Input = {}, emailAddress = first) =>
   browser.run("sign_in", { emailAddress, password, ...input })
 
 const getAccounts = async (browser: Browser) =>
-  (await app.auth.getDeviceAuthSessions(browser.openPage())).map(
+  (await app.auth.getDeviceSessions(browser.openPage())).map(
     ({ emailAddress, current }) => `${current ? "*" : ""}${emailAddress}`
   )
 
@@ -377,12 +377,12 @@ describe.each(choices)("rememberMe: %s", (_, input, persistent) => {
     await setup()
     const browser = app.openBrowser()
     await expectOk(signIn(browser, input))
-    const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-    expect(authSession.expiresAt.getTime() - authSession.createdAt.getTime()).toBe(7 * day)
+    const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+    expect(session.expiresAt.getTime() - session.createdAt.getTime()).toBe(7 * day)
     advanceTime(7 * day)
 
-    await expect(app.auth.validateRequestAuthSessionToken(browser.openPage())).rejects.toThrow(
-      InvalidAuthSessionTokenError
+    await expect(app.auth.validateRequestSessionToken(browser.openPage())).rejects.toThrow(
+      InvalidSessionTokenError
     )
   })
 
@@ -426,7 +426,7 @@ describe.each(choices)("rememberMe: %s", (_, input, persistent) => {
     for (let i = 0; i < 3; i++) {
       advanceTime(4 * day)
       setCookie.mockClear()
-      await app.auth.validateRequestAuthSessionToken(browser.openPage())
+      await app.auth.validateRequestSessionToken(browser.openPage())
 
       // A cookie that ends with the browser never has to be sent again.
       expect(setCookie.mock.calls).toStrictEqual(
@@ -450,8 +450,8 @@ describe.each(choices)("rememberMe: %s", (_, input, persistent) => {
     const owner = await setup()
     const browser = app.openBrowser()
     await expectOk(signIn(browser, input))
-    await app.auth.deleteUserAuthSessions(await getUserId(app, owner))
-    expect(await browser.run("get_webauthn_credential_ids")).toBe("invalid_auth_session_token")
+    await app.auth.deleteUserSessions(await getUserId(app, owner))
+    expect(await browser.run("get_webauthn_credential_ids")).toBe("invalid_session_token")
     expect(browser.setCookies).toEqual(getEndedCookies(persistent))
   })
 })
@@ -590,9 +590,9 @@ describe("several accounts in one browser", () => {
     await signUp(app, app.openBrowser(), { emailAddress: second })
     const browser = app.openBrowser()
     await expectOk(signIn(browser, firstInput))
-    const firstId = getAuthSessionId(browser)
+    const firstId = getSessionId(browser)
     await expectOk(signIn(browser, secondInput, second))
-    const secondId = getAuthSessionId(browser)
+    const secondId = getSessionId(browser)
     return { browser, firstId, secondId }
   }
 
@@ -621,14 +621,14 @@ describe("several accounts in one browser", () => {
     expectCookies(secondId, firstId)
 
     for (let i = 0; i < 2; i++) {
-      await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+      await expectOk(browser.run("switch_account", { sessionId: firstId }))
       expectCookies(firstId, secondId)
-      await expectOk(browser.run("switch_account", { authSessionId: secondId }))
+      await expectOk(browser.run("switch_account", { sessionId: secondId }))
       expectCookies(secondId, firstId)
     }
 
     advanceTime(2 * hour)
-    await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+    await expectOk(browser.run("switch_account", { sessionId: firstId }))
     expectCookies(firstId, secondId)
 
     browser.close()
@@ -649,7 +649,7 @@ describe("several accounts in one browser", () => {
       [firstId, true],
       [secondId, false]
     ] as const) {
-      await expectOk(browser.run("switch_account", { authSessionId: id }))
+      await expectOk(browser.run("switch_account", { sessionId: id }))
       advanceTime(2 * hour)
       await expectOk(browser.run("get_webauthn_credential_ids"))
       expect(browser.setCookies).toHaveLength(persistent ? 2 : 0)
@@ -662,7 +662,7 @@ describe("several accounts in one browser", () => {
 
     browser.close()
     expect(await getAccounts(browser)).toEqual([first])
-    await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+    await expectOk(browser.run("switch_account", { sessionId: firstId }))
     expectCookie(browser, mainCookie, authMaxAge)
     expect(await getAccounts(browser)).toEqual([`*${first}`])
   })
@@ -674,7 +674,7 @@ describe("several accounts in one browser", () => {
     await expectOk(signIn(browser, { rememberMe: false }))
     advanceTime(2 * hour)
     setCookie.mockClear()
-    await app.auth.validateRequestAuthSessionToken(browser.openPage())
+    await app.auth.validateRequestSessionToken(browser.openPage())
     expect(setCookie).not.toHaveBeenCalled()
     browser.close()
     expect([...browser.cookies.keys()]).toEqual([notRememberedCookie])
@@ -687,7 +687,7 @@ describe("several accounts in one browser", () => {
     expect(browser.cookies.has(`${mainCookie}_${firstId}`)).toBe(false)
     await expectOk(signIn(browser, {}, second))
     expectCookie(browser, mainCookie, authMaxAge)
-    expectCookie(browser, `${mainCookie}_${getAuthSessionId(browser)}`, authMaxAge)
+    expectCookie(browser, `${mainCookie}_${getSessionId(browser)}`, authMaxAge)
     browser.close()
     expect(await getAccounts(browser)).toEqual([`*${second}`])
   })
@@ -718,9 +718,9 @@ describe("several accounts in one browser", () => {
 
   test("a temporary account can be signed out while another is active", async () => {
     const { browser, firstId, secondId } = await signInToBoth({ rememberMe: false }, {})
-    await expectOk(browser.run("sign_out", { authSessionId: firstId }))
+    await expectOk(browser.run("sign_out", { sessionId: firstId }))
     expect(browser.cookies.has(`${mainCookie}_${firstId}`)).toBe(false)
-    expect(getAuthSessionId(browser)).toBe(secondId)
+    expect(getSessionId(browser)).toBe(secondId)
     expect(await getAccounts(browser)).toEqual([`*${second}`])
   })
 })
@@ -745,7 +745,7 @@ describe.each([
         }
 
         setCookie.mockClear()
-        await app.auth.validateRequestAuthSessionToken(slow.openPage())
+        await app.auth.validateRequestSessionToken(slow.openPage())
         const calls = [...setCookie.mock.calls]
         expect(calls.length).toBeGreaterThan(0)
         return () => applySetCookie(browser, { mock: { calls } })
@@ -758,11 +758,11 @@ describe.each([
       }
 
       const getSessionId = async (browser: Browser) =>
-        (await app.auth.validateRequestAuthSessionToken(browser.openPage())).authSession.id
+        (await app.auth.validateRequestSessionToken(browser.openPage())).session.id
 
       const expectSignedOut = (browser: Browser) =>
-        expect(app.auth.validateRequestAuthSessionToken(browser.openPage())).rejects.toThrow(
-          InvalidAuthSessionTokenError
+        expect(app.auth.validateRequestSessionToken(browser.openPage())).rejects.toThrow(
+          InvalidSessionTokenError
         )
 
       test("keeps a newer temporary sign-in, which still ends with the browser", async () => {
@@ -810,14 +810,14 @@ describe.each([
         })
 
         const arrive = await extend(browser)
-        await expectOk(browser.run("switch_account", { authSessionId: secondId }))
+        await expectOk(browser.run("switch_account", { sessionId: secondId }))
         arrive()
         expect(await getAccounts(browser)).toEqual([`*${second}`, first])
         browser.close()
         expect(await getAccounts(browser)).toEqual([first])
         await expectSignedOut(browser)
 
-        await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+        await expectOk(browser.run("switch_account", { sessionId: firstId }))
         browser.close()
         expect(await getAccounts(browser)).toEqual([`*${first}`])
       })
@@ -828,8 +828,8 @@ describe.each([
         })
 
         const arrive = await extend(browser)
-        await expectOk(browser.run("switch_account", { authSessionId: secondId }))
-        await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+        await expectOk(browser.run("switch_account", { sessionId: secondId }))
+        await expectOk(browser.run("switch_account", { sessionId: firstId }))
         arrive()
         expect(await getAccounts(browser)).toEqual([`*${first}`, second])
         browser.close()
@@ -850,7 +850,7 @@ describe.each([
       test("doesn't pick an account after signing out of a temporary one", async () => {
         const { browser, extend, secondId } = await startWithAccounts({ rememberMe: false })
         const arrive = await extend(browser)
-        await expectOk(browser.run("switch_account", { authSessionId: secondId }))
+        await expectOk(browser.run("switch_account", { sessionId: secondId }))
         await expectOk(browser.run("sign_out"))
         arrive()
         expect(await getAccounts(browser)).toEqual([first])

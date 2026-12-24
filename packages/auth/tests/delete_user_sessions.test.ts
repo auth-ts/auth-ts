@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest"
-import { InvalidAuthSessionTokenError } from "../src/index"
+import { InvalidSessionTokenError } from "../src/index"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -64,11 +64,10 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     return browser
   }
 
-  const validate = (browser: Browser) =>
-    app.auth.validateRequestAuthSessionToken(browser.openPage())
+  const validate = (browser: Browser) => app.auth.validateRequestSessionToken(browser.openPage())
 
   const expectSignedOut = (browser: Browser) =>
-    expect(validate(browser)).rejects.toThrow(InvalidAuthSessionTokenError)
+    expect(validate(browser)).rejects.toThrow(InvalidSessionTokenError)
 
   test("signs a user out everywhere, and nobody else", async () => {
     await createApp()
@@ -78,31 +77,28 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     const otherUserId = await signUp(app, other, { emailAddress: "other@example.com" })
     await expectOk(other.run("start_account_deletion"))
 
-    expect(await app.auth.deleteUserAuthSessions(userId)).toBeUndefined()
+    expect(await app.auth.deleteUserSessions(userId)).toBeUndefined()
     await expectSignedOut(laptop)
 
     const browsers = [await signIn(), await signIn(), await signIn()]
-    expect(await app.auth.getUserAuthSessions(userId)).toHaveLength(3)
-    await app.auth.deleteUserAuthSessions(userId)
+    expect(await app.auth.getUserSessions(userId)).toHaveLength(3)
+    await app.auth.deleteUserSessions(userId)
     for (const browser of browsers) await expectSignedOut(browser)
-    expect(await app.auth.getUserAuthSessions(userId)).toEqual([])
+    expect(await app.auth.getUserSessions(userId)).toEqual([])
 
-    expect((await validate(other)).authSession.userId).toBe(otherUserId)
+    expect((await validate(other)).session.userId).toBe(otherUserId)
     expect(await app.database.countOperations("account_deletion")).toBe(1)
   })
 
   test("does nothing without sessions, however often it's called", async () => {
     await createApp()
     const userId = await signUp(app, app.openBrowser())
-    await app.auth.deleteUserAuthSessions(userId)
-    await app.auth.deleteUserAuthSessions(userId)
-    await app.auth.deleteUserAuthSessions("a")
+    await app.auth.deleteUserSessions(userId)
+    await app.auth.deleteUserSessions(userId)
+    await app.auth.deleteUserSessions("a")
     await signIn()
 
-    await Promise.all([
-      app.auth.deleteUserAuthSessions(userId),
-      app.auth.deleteUserAuthSessions(userId)
-    ])
+    await Promise.all([app.auth.deleteUserSessions(userId), app.auth.deleteUserSessions(userId)])
 
     expect(await app.database.count("session")).toBe(0)
     expect(await app.database.count("user")).toBe(1)
@@ -130,7 +126,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       browser.run("start_oauth_account_connection", { provider: "acme", ...oauthURLs })
     )
 
-    await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectOk(browser.run("start_session_deletion", { allOtherDevices: true }))
     await startApplicationAction(app, browser, "a")
     await expectOk(browser.run("start_account_deletion"))
 
@@ -138,7 +134,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       expect(await app.database.countOperations(operation), operation).toBeGreaterThan(0)
     }
 
-    await app.auth.deleteUserAuthSessions(userId)
+    await app.auth.deleteUserSessions(userId)
     expect(await app.database.countOperations(...accountOperations)).toBe(0)
 
     // It was started without a session.
@@ -159,7 +155,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
 
     await Promise.allSettled([
       ...browsers.map(validate),
-      app.auth.deleteUserAuthSessions(userId),
+      app.auth.deleteUserSessions(userId),
       ...browsers.map(validate)
     ])
 
@@ -170,12 +166,12 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
   test("lets the user sign in again, and sign out themselves", async () => {
     await createApp()
     const userId = await signUp(app, app.openBrowser())
-    await app.auth.deleteUserAuthSessions(userId)
+    await app.auth.deleteUserSessions(userId)
     const laptop = await signIn()
     const phone = await signIn()
     await expectOk(laptop.run("sign_out"))
     await expectSignedOut(laptop)
-    expect((await validate(phone)).authSession.userId).toBe(userId)
+    expect((await validate(phone)).session.userId).toBe(userId)
     const tablet = await signIn()
     await expectOk(phone.run("sign_out_all_devices"))
     await expectSignedOut(tablet)
@@ -188,27 +184,27 @@ test("a signed-out browser can't finish what it started", async () => {
   const userId = await signUp(app, browser)
   await expectOk(browser.run("start_email_address_update"))
   await verifyIdentityWithEmailCode(app, browser)
-  await app.auth.deleteUserAuthSessions(userId)
+  await app.auth.deleteUserSessions(userId)
 
   expect(
     await browser.run("set_email_address_update_new_email_address", {
       newEmailAddress: "new@example.com"
     })
-  ).toBe("invalid_auth_session_token")
+  ).toBe("invalid_session_token")
 })
 
 test("only touches the tables of the configured methods", async () => {
   app = await createTestApp({ methods: ["password"] })
   const userId = await signUp(app, app.openBrowser())
-  await app.auth.deleteUserAuthSessions(userId)
-  expect(await app.auth.getUserAuthSessions(userId)).toEqual([])
+  await app.auth.deleteUserSessions(userId)
+  expect(await app.auth.getUserSessions(userId)).toEqual([])
 })
 
 test("hides the reason for an error, and logs it", async () => {
   app = await createTestApp()
   await app.database.query("DROP TABLE verification")
-  await expect(app.auth.deleteUserAuthSessions("a")).rejects.toThrow(/^unexpected error/)
-  expect(app.logs).toMatchObject([{ type: "request_error", action: "deleteUserAuthSessions" }])
+  await expect(app.auth.deleteUserSessions("a")).rejects.toThrow(/^unexpected error/)
+  expect(app.logs).toMatchObject([{ type: "request_error", action: "deleteUserSessions" }])
 })
 
 let mongo: MongoServer | null = null
@@ -230,7 +226,7 @@ describe.each(
     Postgres: createDrizzlePostgresDatabase,
     DocumentDatabase: createDocumentDatabase
   })
-)("deleteAllAuthSessions on %s", (_, createDatabase) => {
+)("deleteAllSessions on %s", (_, createDatabase) => {
   test("signs every user out everywhere, clears session verifications and remembered devices, and keeps accounts", async () => {
     app = await createTestApp({
       methods: allMethodsWithOAuth,
@@ -274,16 +270,16 @@ describe.each(
     expect(await app.database.countOperations("remembered_device")).toBe(1)
     expect(await app.database.countOperations("signup")).toBe(1)
 
-    await app.auth.deleteAllAuthSessions()
+    await app.auth.deleteAllSessions()
 
     for (const browser of [alice, aliceSecond, remembered, bob]) {
-      await expect(app.auth.validateRequestAuthSessionToken(browser.openPage())).rejects.toThrow(
-        InvalidAuthSessionTokenError
+      await expect(app.auth.validateRequestSessionToken(browser.openPage())).rejects.toThrow(
+        InvalidSessionTokenError
       )
     }
 
-    expect(await app.auth.getUserAuthSessions(aliceId)).toEqual([])
-    expect(await app.auth.getUserAuthSessions(bobId)).toEqual([])
+    expect(await app.auth.getUserSessions(aliceId)).toEqual([])
+    expect(await app.auth.getUserSessions(bobId)).toEqual([])
     expect(await app.database.count("session")).toBe(0)
     expect(await app.database.count("user")).toBe(2)
 
@@ -302,7 +298,7 @@ describe.each(
     expect(await app.database.count("two_factor")).toBe(1)
 
     // Calling again when empty is a no-op.
-    await app.auth.deleteAllAuthSessions()
+    await app.auth.deleteAllSessions()
     expect(await app.database.count("session")).toBe(0)
   })
 })
@@ -331,7 +327,7 @@ const failingDatabases = {
 }
 
 test.each(Object.entries(failingDatabases))(
-  "deleteAllAuthSessions deletes nothing on %s if it can't delete everything",
+  "deleteAllSessions deletes nothing on %s if it can't delete everything",
   async (_, { createDatabase, fail, recover }) => {
     app = await createTestApp({ createDatabase })
     const browser = app.openBrowser()
@@ -340,17 +336,17 @@ test.each(Object.entries(failingDatabases))(
     await fail()
 
     try {
-      await expect(app.auth.deleteAllAuthSessions()).rejects.toThrow("unexpected error")
+      await expect(app.auth.deleteAllSessions()).rejects.toThrow("unexpected error")
     } finally {
       await recover()
     }
 
-    const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-    expect(authSession.userId).toBe(userId)
+    const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+    expect(session.userId).toBe(userId)
     expect(await app.database.countOperations("account_deletion")).toBe(1)
 
-    await app.auth.deleteAllAuthSessions()
-    expect(await app.auth.getUserAuthSessions(userId)).toEqual([])
+    await app.auth.deleteAllSessions()
+    expect(await app.auth.getUserSessions(userId)).toEqual([])
     expect(await app.database.countOperations("account_deletion")).toBe(0)
     expect(await app.database.count("user")).toBe(1)
   }

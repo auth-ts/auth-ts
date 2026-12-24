@@ -1,53 +1,51 @@
-import { InvalidAuthSessionDeletionSessionTokenError } from "@auth-ts/auth"
+import { InvalidSessionDeletionSessionTokenError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
-import { AuthSessionDetails, describeAuthSession } from "../../lib/auth-sessions"
+import { SessionDetails, describeSession } from "../../lib/sessions"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/sign_out_devices_confirm.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSession } = await requireAuthSession()
+  const { session } = await requireSession()
 
-  const { authSessionDeletionSession } = await redirectOnError(
-    auth.validateRequestAuthSessionDeletionSessionToken(getRequest()),
-    InvalidAuthSessionDeletionSessionTokenError,
+  const { sessionDeletionSession } = await redirectOnError(
+    auth.validateRequestSessionDeletionSessionToken(getRequest()),
+    InvalidSessionDeletionSessionTokenError,
     "/account",
-    "auth_session_deletion_session_token"
+    "session_deletion_session_token"
   )
 
-  if (authSessionDeletionSession.authSessionId !== authSession.id) {
-    redirectTo("/account", "auth_session_deletion_session_token")
+  if (sessionDeletionSession.sessionId !== session.id) {
+    redirectTo("/account", "session_deletion_session_token")
   }
 
-  if (!authSessionDeletionSession.identityVerified) {
+  if (!sessionDeletionSession.identityVerified) {
     redirectTo("/verify-identity")
   }
 
-  if (authSessionDeletionSession.allOtherDevices) {
+  if (sessionDeletionSession.allOtherDevices) {
     return {
-      authSessionDeletionSessionId: authSessionDeletionSession.id,
-      targetAuthSession: null
+      sessionDeletionSessionId: sessionDeletionSession.id,
+      targetSession: null
     }
   }
 
-  const authSessions = await auth.getUserAuthSessions(authSession.userId)
+  const sessions = await auth.getUserSessions(session.userId)
 
-  const targetAuthSession = authSessions.find(
-    ({ id }) => id === authSessionDeletionSession.targetAuthSessionId
-  )
+  const targetSession = sessions.find(({ id }) => id === sessionDeletionSession.targetSessionId)
 
-  if (targetAuthSession === undefined) {
-    return redirectTo("/account", "auth_session_deletion_session_token")
+  if (targetSession === undefined) {
+    return redirectTo("/account", "session_deletion_session_token")
   }
 
   return {
-    authSessionDeletionSessionId: authSessionDeletionSession.id,
-    targetAuthSession: describeAuthSession(targetAuthSession)
+    sessionDeletionSessionId: sessionDeletionSession.id,
+    targetSession: describeSession(targetSession)
   }
 })
 
@@ -61,24 +59,24 @@ export const Route = createFileRoute("/sign-out-devices/confirm")({
 })
 
 function SignOutDevicesConfirmPage() {
-  const { authSessionDeletionSessionId, targetAuthSession } = Route.useLoaderData()
+  const { sessionDeletionSessionId, targetSession } = Route.useLoaderData()
   const navigate = useNavigate()
   const router = useRouter()
   const { pending, run } = useAction()
 
-  function send(action: "confirm_auth_session_deletion" | "cancel_auth_session_deletion") {
+  function send(action: "confirm_session_deletion" | "cancel_session_deletion") {
     void run(action, async () => {
-      const result = await authClient.sendAction(action, { authSessionDeletionSessionId })
+      const result = await authClient.sendAction(action, { sessionDeletionSessionId })
 
       if (!result.ok) {
-        if (result.errorCode === "invalid_auth_session_token") {
+        if (result.errorCode === "invalid_session_token") {
           alert("Your session has expired.")
           await navigate({ to: "/sign-in" })
           return
         }
 
         if (
-          result.errorCode === "invalid_auth_session_deletion_session_token" ||
+          result.errorCode === "invalid_session_deletion_session_token" ||
           result.errorCode === "session_mismatch"
         ) {
           alert("Your session has expired.")
@@ -102,16 +100,16 @@ function SignOutDevicesConfirmPage() {
 
   return (
     <>
-      <h1>{targetAuthSession === null ? "Sign out of all other devices" : "Sign out a device"}</h1>
-      {targetAuthSession === null ? (
+      <h1>{targetSession === null ? "Sign out of all other devices" : "Sign out a device"}</h1>
+      {targetSession === null ? (
         <p>
           Are you sure you want to sign out of all other devices? You will stay signed in on this
           one. If you use two-step verification, other remembered devices will also be forgotten.
         </p>
       ) : (
         <>
-          <p>Are you sure you want to sign out {targetAuthSession.name}?</p>
-          <AuthSessionDetails authSession={targetAuthSession} />
+          <p>Are you sure you want to sign out {targetSession.name}?</p>
+          <SessionDetails session={targetSession} />
         </>
       )}
       <div id="controls">
@@ -119,15 +117,15 @@ function SignOutDevicesConfirmPage() {
           id="confirm-button"
           className="block-button"
           disabled={pending !== null}
-          onClick={() => send("confirm_auth_session_deletion")}
+          onClick={() => send("confirm_session_deletion")}
         >
-          {targetAuthSession === null ? "Sign out of all other devices" : "Sign out"}
+          {targetSession === null ? "Sign out of all other devices" : "Sign out"}
         </button>
         <button
           id="cancel-button"
           className="link-button"
           disabled={pending !== null}
-          onClick={() => send("cancel_auth_session_deletion")}
+          onClick={() => send("cancel_session_deletion")}
         >
           Cancel
         </button>

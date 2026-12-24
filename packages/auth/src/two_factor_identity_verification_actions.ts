@@ -1,6 +1,6 @@
 import type { VerifyingAction } from "./action_definitions"
 import type { ActionResult } from "./actions"
-import { validateActionAuthSession } from "./auth_session"
+import { validateActionSession } from "./session"
 import { constantTimeCompare } from "./crypto"
 import { ItemNotFoundError } from "./errors"
 import {
@@ -41,32 +41,32 @@ async function validateActionIdentityVerificationSession(
   requestId: string,
   clientIPAddress: string,
   actionName: string,
-  authSessionToken: string,
+  sessionToken: string,
   identityVerificationSessionToken: string
 ): Promise<
   | { identityVerificationSession: IdentityVerificationSession; user: User }
   | {
       errorCode:
-        | "invalid_auth_session_token"
+        | "invalid_session_token"
         | "invalid_identity_verification_session_token"
         | "unexpected_error"
         | "session_mismatch"
         | "conflict"
     }
 > {
-  const validated = await validateActionAuthSession(
+  const validated = await validateActionSession(
     server,
     requestId,
     clientIPAddress,
     actionName,
-    authSessionToken
+    sessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { authSession } = validated
+  const { session } = validated
 
   try {
     const identityVerificationSession = await validateIdentityVerificationSessionToken(
@@ -74,11 +74,11 @@ async function validateActionIdentityVerificationSession(
       identityVerificationSessionToken
     )
 
-    if (identityVerificationSession.authSessionId !== authSession.id) {
+    if (identityVerificationSession.sessionId !== session.id) {
       return { errorCode: "session_mismatch" }
     }
 
-    const user = await getUser(server, authSession.userId)
+    const user = await getUser(server, session.userId)
     return { identityVerificationSession, user }
   } catch (error) {
     if (error instanceof InvalidIdentityVerificationSessionTokenError) {
@@ -116,7 +116,7 @@ export async function verifyIdentityVerificationUserPasswordAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   identityVerificationSessionToken: string,
   password: string
 ): Promise<ActionResult<"verify_identity_verification_user_password">> {
@@ -125,7 +125,7 @@ export async function verifyIdentityVerificationUserPasswordAction(
     requestId,
     clientIPAddress,
     actionVerifyIdentityVerificationUserPassword,
-    authSessionToken,
+    sessionToken,
     identityVerificationSessionToken
   )
 
@@ -206,7 +206,7 @@ export async function verifyIdentityVerificationTOTPAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   identityVerificationSessionToken: string,
   totp: string
 ): Promise<ActionResult<"verify_identity_verification_totp">> {
@@ -215,7 +215,7 @@ export async function verifyIdentityVerificationTOTPAction(
     requestId,
     clientIPAddress,
     actionVerifyIdentityVerificationTOTP,
-    authSessionToken,
+    sessionToken,
     identityVerificationSessionToken
   )
 
@@ -323,7 +323,7 @@ export async function verifyIdentityVerificationRecoveryCodeAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   identityVerificationSessionToken: string,
   recoveryCode: string
 ): Promise<ActionResult<"verify_identity_verification_recovery_code">> {
@@ -332,7 +332,7 @@ export async function verifyIdentityVerificationRecoveryCodeAction(
     requestId,
     clientIPAddress,
     actionVerifyIdentityVerificationRecoveryCode,
-    authSessionToken,
+    sessionToken,
     identityVerificationSessionToken
   )
 

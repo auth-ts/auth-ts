@@ -1,5 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { type AuthSession, createAuthSessionInsertInput, generateAuthSession } from "./auth_session"
+import { type Session, createSessionInsertInput, generateSession } from "./session"
 import { constantTimeCompare } from "./crypto"
 import {
   type Check,
@@ -17,7 +17,7 @@ import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import type { User } from "./user"
 import {
@@ -562,7 +562,7 @@ export async function completeSignupWithoutPasskeyRegistration(
   server: Server,
   signupSession: SignupSession,
   userPassword: string | null
-): Promise<{ user: User; authSession: AuthSession; authSessionSecret: Uint8Array }> {
+): Promise<{ user: User; session: Session; sessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
   let userPasswordHash: Uint8Array | null = null
@@ -589,7 +589,7 @@ export async function completeSignupWithoutPasskeyRegistration(
     updatedAt: now
   }
 
-  const { authSession, authSessionSecret } = generateAuthSession(server, user.id, now)
+  const { session, sessionSecret } = generateSession(server, user.id, now)
   const signupCondition = createSignupSessionCondition(signupSession)
   const when: Check[] = [{ exists: "verification", where: signupCondition }]
 
@@ -605,7 +605,7 @@ export async function completeSignupWithoutPasskeyRegistration(
         ),
         result: "count"
       },
-      { insert: "session", ...createAuthSessionInsertInput(server, authSession, when) },
+      { insert: "session", ...createSessionInsertInput(server, session, when) },
       createVerificationDeletionStep(signupCondition, [{ exists: "user", where: { id: user.id } }])
     ])
   } catch (error) {
@@ -620,7 +620,7 @@ export async function completeSignupWithoutPasskeyRegistration(
     throw new ItemNotFoundError()
   }
 
-  return { user, authSession, authSessionSecret }
+  return { user, session, sessionSecret }
 }
 
 export async function completeSignupWithPasskeyRegistration(
@@ -630,8 +630,8 @@ export async function completeSignupWithPasskeyRegistration(
 ): Promise<{
   user: User
   passkey: Passkey
-  authSession: AuthSession
-  authSessionSecret: Uint8Array
+  session: Session
+  sessionSecret: Uint8Array
 }> {
   const {
     passkeyWebauthnCredentialId: webauthnCredentialId,
@@ -671,7 +671,7 @@ export async function completeSignupWithPasskeyRegistration(
     createdAt: now
   }
 
-  const { authSession, authSessionSecret } = generateAuthSession(server, user.id, now)
+  const { session, sessionSecret } = generateSession(server, user.id, now)
   const signupCondition = createSignupSessionCondition(signupSession)
   const when: Check[] = [{ exists: "verification", where: signupCondition }]
 
@@ -686,7 +686,7 @@ export async function completeSignupWithPasskeyRegistration(
         values: { ...passkey, createdAt: toUnixSeconds(now) },
         when
       },
-      { insert: "session", ...createAuthSessionInsertInput(server, authSession, when) },
+      { insert: "session", ...createSessionInsertInput(server, session, when) },
       createVerificationDeletionStep(signupCondition, [{ exists: "user", where: { id: user.id } }])
     ])
   } catch (error) {
@@ -701,7 +701,7 @@ export async function completeSignupWithPasskeyRegistration(
     throw new ItemNotFoundError()
   }
 
-  return { user, passkey, authSession, authSessionSecret }
+  return { user, passkey, session, sessionSecret }
 }
 
 export async function deleteSignupSession(server: Server, signupSessionId: string): Promise<void> {

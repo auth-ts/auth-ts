@@ -7,12 +7,12 @@ import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
 import { RecoveryCodes } from "../../lib/recovery-codes"
-import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/recovery_codes.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSession } = await requireAuthSession()
+  const { session } = await requireSession()
 
   const { recoveryCodeGenerationSession } = await redirectOnError(
     auth.validateRequestRecoveryCodeGenerationSessionToken(getRequest()),
@@ -21,7 +21,7 @@ const loadPage = createServerFn().handler(async () => {
     "recovery_code_generation_session_token"
   )
 
-  if (recoveryCodeGenerationSession.authSessionId !== authSession.id) {
+  if (recoveryCodeGenerationSession.sessionId !== session.id) {
     redirectTo("/account", "recovery_code_generation_session_token")
   }
 
@@ -29,7 +29,7 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/verify-identity")
   }
 
-  return { recoveryCodeCount: await auth.getUserRecoveryCodeCount(authSession.userId) }
+  return { recoveryCodeCount: await auth.getUserRecoveryCodeCount(session.userId) }
 })
 
 export const Route = createFileRoute("/recovery-codes/generate")({
@@ -48,7 +48,7 @@ function RecoveryCodesGeneratePage() {
   const { pending, run } = useAction()
 
   async function handleErrorCode(errorCode: string): Promise<string | void> {
-    if (errorCode === "invalid_auth_session_token") {
+    if (errorCode === "invalid_session_token") {
       alert("Your session has expired.")
       await navigate({ to: "/sign-in" })
       return

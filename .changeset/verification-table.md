@@ -2,7 +2,7 @@
 "@auth-ts/auth": minor
 ---
 
-Keep temporary records in one `verification` table: every pending operation, and remembered devices. Each has its own expiration. The largest schema goes from 31 tables to 8, and an app with email addresses and passwords has 4. Signed-in sessions are in `session` instead of `auth_session`.
+Keep temporary records in one `verification` table: every pending operation, and remembered devices. Each has its own expiration. The largest schema goes from 31 tables to 8, and an app with email addresses and passwords has 4. Signed-in sessions are in `session` instead of `session`.
 
 The schema only has the columns your app uses. `user.email_address` needs `emailAddress` or a provider in `oauth`, `session.ip_country` needs `clientIPCountryHeader`, and the columns for codes, passkeys, OAuth and authenticator apps need those methods.
 

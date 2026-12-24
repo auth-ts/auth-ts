@@ -1,15 +1,15 @@
 import {
   IdentityNotVerifiedError,
   InvalidApplicationActionSessionTokenError,
-  InvalidAuthSessionTokenError
+  InvalidSessionTokenError
 } from "@auth-ts/auth"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "./auth"
 
 function getErrorCode(error: unknown): string {
-  if (error instanceof InvalidAuthSessionTokenError) {
-    return "invalid_auth_session_token"
+  if (error instanceof InvalidSessionTokenError) {
+    return "invalid_session_token"
   }
 
   if (error instanceof InvalidApplicationActionSessionTokenError) {
@@ -24,16 +24,16 @@ function getErrorCode(error: unknown): string {
 }
 
 export const startDataExport = createServerFn({ method: "POST" })
-  .validator((authSessionId: string) => authSessionId)
-  .handler(async ({ data: authSessionId }) => {
+  .validator((sessionId: string) => sessionId)
+  .handler(async ({ data: sessionId }) => {
     const request = getRequest()
 
     try {
       // Another tab may have switched accounts since the page was loaded.
-      const { authSession } = await auth.validateRequestAuthSessionToken(request)
+      const { session } = await auth.validateRequestSessionToken(request)
 
-      if (authSession.id !== authSessionId) {
-        return { errorCode: "invalid_auth_session_token" }
+      if (session.id !== sessionId) {
+        return { errorCode: "invalid_session_token" }
       }
 
       // Every export gets a new operation ID, so one confirmation is only good for one export.
@@ -52,8 +52,8 @@ export const exportData = createServerFn({ method: "POST" })
     let userId: string
 
     try {
-      const { authSession } = await auth.validateRequestAuthSessionToken(request)
-      userId = authSession.userId
+      const { session } = await auth.validateRequestSessionToken(request)
+      userId = session.userId
       await auth.completeApplicationAction(request, { action: "export_data", operationId })
     } catch (error) {
       return { errorCode: getErrorCode(error), dataExport: null }
@@ -63,7 +63,7 @@ export const exportData = createServerFn({ method: "POST" })
     const user = await auth.getUser(userId)
     const passkeys = await auth.getUserPasskeys(userId)
     const oauthAccounts = await auth.getUserOAuthAccounts(userId)
-    const authSessions = await auth.getUserAuthSessions(userId)
+    const sessions = await auth.getUserSessions(userId)
 
     return {
       errorCode: null,
@@ -77,7 +77,7 @@ export const exportData = createServerFn({ method: "POST" })
         },
         passkeys: passkeys.map(({ id, name }) => ({ id, name })),
         connectedAccounts: oauthAccounts.map(({ provider, label }) => ({ provider, label })),
-        activeSessions: authSessions.map(({ ipAddress, ipCountry, userAgent, createdAt }) => ({
+        activeSessions: sessions.map(({ ipAddress, ipCountry, userAgent, createdAt }) => ({
           ipAddress,
           ipCountry,
           userAgent,

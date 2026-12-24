@@ -161,7 +161,7 @@ A remembered device isn't a signed-in session. A session signs someone in. A rem
 | They [sign out and forget this device](/docs/sessions/sign-out#forget-this-device)                          | This one is forgotten, for that account                               |
 | They [sign out another device](/docs/sessions/sign-out-device)                                              | That one is forgotten, if they last signed in there with the password |
 | They [sign out all other devices](/docs/sessions/sign-out-others)                                           | All but this one are forgotten                                        |
-| They [sign out everywhere](/docs/sessions/everywhere), or your server calls `deleteUserAuthSessions`        | All are forgotten                                                     |
+| They [sign out everywhere](/docs/sessions/everywhere), or your server calls `deleteUserSessions`            | All are forgotten                                                     |
 | The password is changed, removed or reset                                                                   | All are forgotten                                                     |
 | A method is added, replaced or removed, or the email address or phone number that gets its codes is changed | All are forgotten                                                     |
 | They recover the account or [allow only passkeys](/docs/account/passkey-only)                               | All are forgotten                                                     |

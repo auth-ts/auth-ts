@@ -7,8 +7,8 @@ import {
   day,
   expectOk,
   generateRecoveryCodes,
-  getAuthSessionDeletionValues,
-  getAuthSessionId,
+  getSessionDeletionValues,
+  getSessionId,
   minute,
   newPassword,
   password,
@@ -154,8 +154,8 @@ describe.each(Object.entries(databases))("on %s", (_, databaseOptions) => {
       app.emails.length = 0
       await expectOk(browser.run("sign_in", { ...identifier, password }))
       expect(app.emails.map(({ type }) => type)).toEqual(["sendSignedInNotificationEmail"])
-      const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-      expect(authSession.userId).toBe(account.userId)
+      const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+      expect(session.userId).toBe(account.userId)
       expect(await countDevices()).toBe(1)
     }
 
@@ -173,19 +173,17 @@ describe.each(Object.entries(databases))("on %s", (_, databaseOptions) => {
     const remember = () => rememberDevice(account, "email_code")
 
     await remember()
-    await app.auth.deleteUserAuthSessions(userId)
+    await app.auth.deleteUserSessions(userId)
     expect(await countDevices()).toBe(0)
 
     await signInWithSecondStep(browser, account, { method: "email_code" })
     const other = await remember()
     await remember()
-    await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectOk(browser.run("start_session_deletion", { allOtherDevices: true }))
     await expectOk(browser.run("verify_identity_verification_user_password", { password }))
     await verifyIdentityWithEmailCode(app, browser)
 
-    await expectOk(
-      browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser))
-    )
+    await expectOk(browser.run("confirm_session_deletion", getSessionDeletionValues(browser)))
 
     expect(await countDevices()).toBe(1)
     expect(await signIn(other)).toBe("two_factor_required")
@@ -216,7 +214,7 @@ describe.each(Object.entries(databases))("on %s", (_, databaseOptions) => {
 
     await Promise.all([
       ...Array.from({ length: 3 }, () => signIn(copyBrowser(browser))),
-      app.auth.deleteUserAuthSessions(account.userId)
+      app.auth.deleteUserSessions(account.userId)
     ])
 
     expect(await countDevices()).toBe(0)
@@ -343,7 +341,7 @@ describe("the choice", () => {
     await signIn(browser)
     await expectOk(verifySecondStep(app, browser, "totp", account.totpKey, values))
     expect(await countDevices()).toBe(0)
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
   })
 
   test("only accepts a boolean", async () => {
@@ -396,7 +394,7 @@ describe("the choice", () => {
     )
 
     expect(await countDevices()).toBe(0)
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
   })
 
   test("a password reset remembers nothing, and still needs the second step", async () => {
@@ -459,7 +457,7 @@ describe("the token", () => {
     expect(columns).toEqual({
       id,
       action: "remembered_device",
-      target_id: getAuthSessionId(browser),
+      target_id: getSessionId(browser),
       user_id: account.userId,
       session_id: null,
       expires_at: Number(createdAt) + 30 * 24 * 60 * 60,
@@ -480,7 +478,7 @@ describe("the token", () => {
 
     const digest = await crypto.subtle.digest("SHA-256", Buffer.from(secret!, "base64"))
     expect(Buffer.from(secretHash as Uint8Array)).toEqual(Buffer.from(digest))
-    expect(token).not.toContain(getAuthSessionId(browser))
+    expect(token).not.toContain(getSessionId(browser))
     expect(JSON.stringify([result, app.logs])).not.toContain(secret)
     expect(JSON.stringify([result, app.logs])).not.toContain(id)
   })
@@ -492,14 +490,14 @@ describe("the token", () => {
     const token = browser.cookies.get(getCookieName(account))!
     const thief = app.openBrowser()
     thief.cookies.set(getCookieName(account), token)
-    thief.cookies.set("__Host-auth_session_token", token)
-    thief.cookies.set(`__Host-auth_session_token_${token.split(".")[0]}`, token)
+    thief.cookies.set("__Host-session_token", token)
+    thief.cookies.set(`__Host-session_token_${token.split(".")[0]}`, token)
 
-    await expect(app.auth.validateRequestAuthSessionToken(thief.openPage())).rejects.toThrow(
-      "invalid auth session token"
+    await expect(app.auth.validateRequestSessionToken(thief.openPage())).rejects.toThrow(
+      "invalid session token"
     )
 
-    expect(await app.auth.getDeviceAuthSessions(thief.openPage())).toEqual([])
+    expect(await app.auth.getDeviceSessions(thief.openPage())).toEqual([])
 
     expect(await thief.run("sign_in", { emailAddress, password: "wrong password" })).toBe(
       "incorrect_password"
@@ -544,11 +542,11 @@ describe("the token", () => {
       advanceTime(day)
       await expectOk(signIn(browser))
       expect(browser.setCookies.join()).not.toContain("remembered_device")
-      await app.auth.validateRequestAuthSessionToken(browser.openPage())
+      await app.auth.validateRequestSessionToken(browser.openPage())
     }
 
     expect(await getDevices()).toMatchObject([
-      { id: device!.id, expires_at: device!.expires_at, target_id: getAuthSessionId(browser) }
+      { id: device!.id, expires_at: device!.expires_at, target_id: getSessionId(browser) }
     ])
 
     advanceTime(day)
@@ -687,7 +685,7 @@ describe("signing in on a remembered device", () => {
     await expectOk(signIn(browser))
 
     expect(onSignin.mock.calls).toMatchObject([
-      [{ userId: account.userId, authSessionId: getAuthSessionId(browser) }]
+      [{ userId: account.userId, sessionId: getSessionId(browser) }]
     ])
 
     for (let index = 0; index < 5; index++) {
@@ -722,7 +720,7 @@ describe("signing in on a remembered device", () => {
         const result = await run.call(this as never, step)
 
         if (JSON.stringify(step).includes("remembered_device")) {
-          await app.auth.deleteUserAuthSessions(account.userId)
+          await app.auth.deleteUserSessions(account.userId)
         }
 
         return result
@@ -824,15 +822,11 @@ describe("forgetting", () => {
     const second = await rememberDevice(account)
     await expectOk(signIn(first))
 
-    await expectOk(
-      browser.run("start_auth_session_deletion", { authSessionId: getAuthSessionId(first) })
-    )
+    await expectOk(browser.run("start_session_deletion", { sessionId: getSessionId(first) }))
 
     await verifyIdentity(browser, totpKey)
 
-    await expectOk(
-      browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser))
-    )
+    await expectOk(browser.run("confirm_session_deletion", getSessionDeletionValues(browser)))
 
     expect(await signIn(first)).toBe("two_factor_required")
     await expectOk(signIn(second))
@@ -845,12 +839,10 @@ describe("forgetting", () => {
     const signedOut = await rememberDevice(account)
     await expectOk(signedOut.run("sign_out"))
     expect(await signInWithOAuth(app, browser, { emailAddress })).toBe("ok")
-    await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectOk(browser.run("start_session_deletion", { allOtherDevices: true }))
     await verifyIdentity(browser, account.totpKey)
 
-    await expectOk(
-      browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser))
-    )
+    await expectOk(browser.run("confirm_session_deletion", getSessionDeletionValues(browser)))
 
     expect(await countDevices()).toBe(1)
     await expectOk(signIn(browser))
@@ -1027,21 +1019,21 @@ describe("account switching", () => {
     const first = await createAccount()
     const second = await createAccount("totp", otherEmailAddress)
     const browser = await rememberDevice(first)
-    const firstId = getAuthSessionId(browser)
+    const firstId = getSessionId(browser)
     return { first, second, browser, firstId }
   }
 
   test("each account in a browser is remembered separately", async () => {
     const { first, second, browser, firstId } = await setup()
     await signInWithSecondStep(browser, second, { address: otherEmailAddress })
-    const secondId = getAuthSessionId(browser)
+    const secondId = getSessionId(browser)
     const devices = await getDevices()
     expect(new Set(devices.map((device) => device.target_id))).toEqual(new Set([firstId, secondId]))
 
-    await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+    await expectOk(browser.run("switch_account", { sessionId: firstId }))
     expect(await getDevices()).toEqual(devices)
 
-    await expectOk(browser.run("sign_out", { authSessionId: firstId, forgetDevice: true }))
+    await expectOk(browser.run("sign_out", { sessionId: firstId, forgetDevice: true }))
     expect(await getDevices()).toMatchObject([{ user_id: second.userId, target_id: secondId }])
     expect(browser.cookies.has(getCookieName(first))).toBe(false)
     expect(browser.cookies.has(getCookieName(second))).toBe(true)
@@ -1057,14 +1049,14 @@ describe("account switching", () => {
   test("signing in again moves the device to the new session", async () => {
     const { browser, firstId } = await setup()
     await expectOk(signIn(browser))
-    expect(getAuthSessionId(browser)).not.toBe(firstId)
-    expect(await getDevices()).toMatchObject([{ target_id: getAuthSessionId(browser) }])
+    expect(getSessionId(browser)).not.toBe(firstId)
+    expect(await getDevices()).toMatchObject([{ target_id: getSessionId(browser) }])
   })
 
   test("signing out one or all accounts keeps the devices", async () => {
     const { second, browser, firstId } = await setup()
     await signInWithSecondStep(browser, second, { address: otherEmailAddress })
-    await expectOk(browser.run("sign_out", { authSessionId: firstId }))
+    await expectOk(browser.run("sign_out", { sessionId: firstId }))
     await expectOk(signIn(browser))
     await expectOk(browser.run("sign_out_all_accounts"))
     expect(await countDevices()).toBe(2)
@@ -1077,14 +1069,11 @@ describe("account switching", () => {
     const tab = copyBrowser(browser)
     await expectOk(signIn(tab))
 
-    tab.cookies.set(
-      `__Host-auth_session_token_${firstId}`,
-      browser.cookies.get("__Host-auth_session_token")!
-    )
+    tab.cookies.set(`__Host-session_token_${firstId}`, browser.cookies.get("__Host-session_token")!)
 
     const elsewhere = await rememberDevice(first)
     await expectOk(tab.run("sign_out", { forgetDevice: true }))
-    expect(await getDevices()).toMatchObject([{ target_id: getAuthSessionId(elsewhere) }])
+    expect(await getDevices()).toMatchObject([{ target_id: getSessionId(elsewhere) }])
     expect(await signIn(browser)).toBe("two_factor_required")
     await expectOk(signIn(elsewhere))
   })
@@ -1094,12 +1083,10 @@ describe("account switching", () => {
     await rememberDevice(first)
     await signInWithSecondStep(browser, second, { address: otherEmailAddress })
     await expectOk(signIn(browser))
-    await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectOk(browser.run("start_session_deletion", { allOtherDevices: true }))
     await verifyIdentity(browser, first.totpKey)
 
-    await expectOk(
-      browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser))
-    )
+    await expectOk(browser.run("confirm_session_deletion", getSessionDeletionValues(browser)))
 
     expect((await getDevices()).map((device) => device.user_id)).toEqual([
       first.userId,

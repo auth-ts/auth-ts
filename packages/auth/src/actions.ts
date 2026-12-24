@@ -11,16 +11,16 @@ import {
 } from "./account_deletion"
 import type { ActionErrorCode, ActionName, ActionResultValues } from "./action_definitions"
 import {
-  type AuthSession,
-  createAuthSession,
-  deleteAuthSession,
-  deleteUserAuthSessions,
-  InvalidAuthSessionTokenError,
-  validateAuthSessionToken
-} from "./auth_session"
-import { deleteAuthSessionDeletionSession } from "./auth_session_deletion"
+  type Session,
+  createSession,
+  deleteSession,
+  deleteUserSessions,
+  InvalidSessionTokenError,
+  validateSessionToken
+} from "./session"
+import { deleteSessionDeletionSession } from "./session_deletion"
 import { constantTimeCompare } from "./crypto"
-import { isAccountLimitReached, signOutDeviceAccount } from "./device_auth_session"
+import { isAccountLimitReached, signOutDeviceAccount } from "./device_session"
 import { verifyAccountIdentifierEmailAddressPattern } from "./email_address"
 import {
   completeEmailAddressRemoval,
@@ -72,7 +72,7 @@ import {
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionAccountDeletion,
   identityVerificationSessionVerifyingActionApplicationAction,
-  identityVerificationSessionVerifyingActionAuthSessionDeletion,
+  identityVerificationSessionVerifyingActionSessionDeletion,
   identityVerificationSessionVerifyingActionEmailAddressUpdate,
   identityVerificationSessionVerifyingActionOAuthAccountConnection,
   identityVerificationSessionVerifyingActionOAuthAccountDisconnection,
@@ -208,7 +208,7 @@ import {
 } from "./request_events"
 import type { Server } from "./server"
 import { checkOtherSigninMethod } from "./signin_method"
-import { createSessionToken } from "./session"
+import { createSessionToken } from "./session_token"
 import {
   checkSignupSessionIdentifierAvailability,
   completeSignupWithoutPasskeyRegistration,
@@ -808,11 +808,11 @@ export async function setSignupPasswordAction(
   }
 
   let user
-  let authSession
-  let authSessionSecret: Uint8Array
+  let session
+  let sessionSecret: Uint8Array
 
   try {
-    ;({ user, authSession, authSessionSecret } = await completeSignupWithoutPasskeyRegistration(
+    ;({ user, session, sessionSecret } = await completeSignupWithoutPasskeyRegistration(
       server,
       signupSession,
       password
@@ -841,12 +841,12 @@ export async function setSignupPasswordAction(
     signupSession.emailAddress,
     signupSession.phoneNumber,
     user.id,
-    authSession.id
+    session.id
   )
 
   await callOnSignup(server, requestId, clientIPAddress, actionSetSignupPassword, user)
 
-  return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
+  return { values: { sessionToken: createSessionToken(session.id, sessionSecret) } }
 }
 
 export async function completeSignupWithoutPasskeyRegistrationAction(
@@ -942,11 +942,11 @@ export async function completeSignupWithoutPasskeyRegistrationAction(
   }
 
   let user
-  let authSession
-  let authSessionSecret: Uint8Array
+  let session
+  let sessionSecret: Uint8Array
 
   try {
-    ;({ user, authSession, authSessionSecret } = await completeSignupWithoutPasskeyRegistration(
+    ;({ user, session, sessionSecret } = await completeSignupWithoutPasskeyRegistration(
       server,
       signupSession,
       null
@@ -975,7 +975,7 @@ export async function completeSignupWithoutPasskeyRegistrationAction(
     signupSession.emailAddress,
     signupSession.phoneNumber,
     user.id,
-    authSession.id
+    session.id
   )
 
   await callOnSignup(
@@ -986,7 +986,7 @@ export async function completeSignupWithoutPasskeyRegistrationAction(
     user
   )
 
-  return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
+  return { values: { sessionToken: createSessionToken(session.id, sessionSecret) } }
 }
 
 export async function setSignupPasskeyWebauthnCredentialAction(
@@ -1288,12 +1288,15 @@ export async function setSignupPasskeyNameAction(
 
   let user
   let passkey
-  let authSession
-  let authSessionSecret: Uint8Array
+  let session
+  let sessionSecret: Uint8Array
 
   try {
-    ;({ user, passkey, authSession, authSessionSecret } =
-      await completeSignupWithPasskeyRegistration(server, signupSession, passkeyName))
+    ;({ user, passkey, session, sessionSecret } = await completeSignupWithPasskeyRegistration(
+      server,
+      signupSession,
+      passkeyName
+    ))
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
       return { errorCode: "conflict" }
@@ -1319,12 +1322,12 @@ export async function setSignupPasskeyNameAction(
     signupSession.phoneNumber,
     user.id,
     passkey.id,
-    authSession.id
+    session.id
   )
 
   await callOnSignup(server, requestId, clientIPAddress, actionSetSignupPasskeyName, user)
 
-  return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
+  return { values: { sessionToken: createSessionToken(session.id, sessionSecret) } }
 }
 
 export async function signInAction(
@@ -1430,15 +1433,11 @@ export async function signInUserAction(
     }
   }
 
-  let authSession
-  let authSessionSecret: Uint8Array
+  let session
+  let sessionSecret: Uint8Array
 
   try {
-    ;({ authSession, authSessionSecret } = await createAuthSession(
-      server,
-      user.id,
-      rememberedDevice?.id
-    ))
+    ;({ session, sessionSecret } = await createSession(server, user.id, rememberedDevice?.id))
   } catch (error) {
     if (error instanceof PasskeyRequiredError) {
       return { errorCode: "passkey_required" }
@@ -1467,29 +1466,29 @@ export async function signInUserAction(
     return { errorCode: "unexpected_error" }
   }
 
-  logSignedInRequestEvent(server, requestId, clientIPAddress, user.id, authSession.id)
+  logSignedInRequestEvent(server, requestId, clientIPAddress, user.id, session.id)
 
   await notifySignedIn(server, requestId, clientIPAddress, actionSignIn, user)
 
-  await callOnSignin(server, requestId, clientIPAddress, actionSignIn, user.id, authSession.id)
+  await callOnSignin(server, requestId, clientIPAddress, actionSignIn, user.id, session.id)
 
-  return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
+  return { values: { sessionToken: createSessionToken(session.id, sessionSecret) } }
 }
 
 export async function signOutAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   forgetDevice: boolean
 ): Promise<ActionResult<"sign_out">> {
-  let authSession
+  let session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -1497,7 +1496,7 @@ export async function signOutAction(
       requestId,
       clientIPAddress,
       actionSignOut,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -1505,9 +1504,9 @@ export async function signOutAction(
 
   try {
     if (server.accountSwitching) {
-      await signOutDeviceAccount(server, authSession.id, forgetDevice)
+      await signOutDeviceAccount(server, session.id, forgetDevice)
     } else {
-      await deleteAuthSession(server, authSession, forgetDevice ? authSession.userId : null)
+      await deleteSession(server, session, forgetDevice ? session.userId : null)
     }
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
@@ -1519,7 +1518,7 @@ export async function signOutAction(
       requestId,
       clientIPAddress,
       actionSignOut,
-      `failed to delete auth session: ${String(error)}`
+      `failed to delete session: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -1532,15 +1531,15 @@ export async function signOutAllDevicesAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string
+  sessionToken: string
 ): Promise<ActionResult<"sign_out_all_devices">> {
-  let authSession
+  let session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -1548,14 +1547,14 @@ export async function signOutAllDevicesAction(
       requestId,
       clientIPAddress,
       actionSignOutAllDevices,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
   }
 
   try {
-    await deleteUserAuthSessions(server, authSession.userId)
+    await deleteUserSessions(server, session.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -1566,7 +1565,7 @@ export async function signOutAllDevicesAction(
       requestId,
       clientIPAddress,
       actionSignOutAllDevices,
-      `failed to delete user auth sessions: ${String(error)}`
+      `failed to delete user sessions: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -1807,11 +1806,11 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
     return { errorCode: "account_limit_reached" }
   }
 
-  let authSession
-  let authSessionSecret: Uint8Array
+  let session
+  let sessionSecret: Uint8Array
 
   try {
-    ;({ authSession, authSessionSecret } = await completePasskeySignin(
+    ;({ session, sessionSecret } = await completePasskeySignin(
       server,
       passkeySigninAttempt.id,
       passkey.userId,
@@ -1840,13 +1839,13 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
     passkeySigninAttempt.id,
     passkey.id,
     passkey.userId,
-    authSession.id
+    session.id
   )
 
   let user
 
   try {
-    user = await getUser(server, authSession.userId)
+    user = await getUser(server, session.userId)
   } catch (error) {
     logActionInternalError(
       server,
@@ -1889,10 +1888,10 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
     clientIPAddress,
     actionVerifyPasskeySigninWebauthnSignature,
     passkey.userId,
-    authSession.id
+    session.id
   )
 
-  return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
+  return { values: { sessionToken: createSessionToken(session.id, sessionSecret) } }
 }
 
 export async function startEmailCodeSigninAction(
@@ -2139,11 +2138,11 @@ export async function verifyEmailCodeSigninEmailCodeAction(
     return { errorCode: "account_limit_reached" }
   }
 
-  let authSession
-  let authSessionSecret: Uint8Array
+  let session
+  let sessionSecret: Uint8Array
 
   try {
-    ;({ authSession, authSessionSecret } = await completeEmailCodeSigninSession(
+    ;({ session, sessionSecret } = await completeEmailCodeSigninSession(
       server,
       emailCodeSigninSession.id,
       emailCodeSigninSession.userId
@@ -2171,7 +2170,7 @@ export async function verifyEmailCodeSigninEmailCodeAction(
     emailCodeSigninSession.id,
     emailCodeSigninSession.userId,
     userEmailAddress,
-    authSession.id
+    session.id
   )
 
   try {
@@ -2202,25 +2201,25 @@ export async function verifyEmailCodeSigninEmailCodeAction(
     clientIPAddress,
     actionVerifyEmailCodeSigninEmailCode,
     emailCodeSigninSession.userId,
-    authSession.id
+    session.id
   )
 
-  return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
+  return { values: { sessionToken: createSessionToken(session.id, sessionSecret) } }
 }
 
 export async function getWebauthnCredentialIdsAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string
+  sessionToken: string
 ): Promise<ActionResult<"get_webauthn_credential_ids">> {
-  let authSession
+  let session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -2228,7 +2227,7 @@ export async function getWebauthnCredentialIdsAction(
       requestId,
       clientIPAddress,
       actionGetWebauthnCredentialIds,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -2237,7 +2236,7 @@ export async function getWebauthnCredentialIdsAction(
   let passkeys
 
   try {
-    passkeys = await getUserPasskeys(server, authSession.userId)
+    passkeys = await getUserPasskeys(server, session.userId)
   } catch (error) {
     logActionInternalError(
       server,
@@ -2279,16 +2278,16 @@ export async function cancelIdentityVerificationAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   identityVerificationSessionToken: string
 ): Promise<ActionResult<"cancel_identity_verification">> {
-  let authSession: AuthSession
+  let session: Session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -2296,7 +2295,7 @@ export async function cancelIdentityVerificationAction(
       requestId,
       clientIPAddress,
       actionCancelIdentityVerification,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -2325,7 +2324,7 @@ export async function cancelIdentityVerificationAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (identityVerificationSession.authSessionId !== authSession.id) {
+  if (identityVerificationSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -2413,12 +2412,9 @@ export async function cancelIdentityVerificationAction(
       }
 
       break
-    case identityVerificationSessionVerifyingActionAuthSessionDeletion:
+    case identityVerificationSessionVerifyingActionSessionDeletion:
       try {
-        await deleteAuthSessionDeletionSession(
-          server,
-          identityVerificationSession.verifyingActionId
-        )
+        await deleteSessionDeletionSession(server, identityVerificationSession.verifyingActionId)
       } catch (error) {
         if (error instanceof ItemNotFoundError) {
           return { errorCode: "conflict" }
@@ -2429,7 +2425,7 @@ export async function cancelIdentityVerificationAction(
           requestId,
           clientIPAddress,
           actionCancelIdentityVerification,
-          `failed to delete auth session deletion session: ${String(error)}`
+          `failed to delete session deletion session: ${String(error)}`
         )
 
         return { errorCode: "unexpected_error" }
@@ -2652,20 +2648,20 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   identityVerificationSessionToken: string,
   webauthnCredentialId: Uint8Array,
   webauthnAuthenticatorData: Uint8Array,
   webauthnClientDataJSON: Uint8Array,
   webauthnSignature: Uint8Array
 ): Promise<ActionResult<"verify_identity_verification_passkey_webauthn_signature">> {
-  let authSession: AuthSession
+  let session: Session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -2673,7 +2669,7 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
       requestId,
       clientIPAddress,
       actionVerifyIdentityVerificationPasskeyWebauthnSignature,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -2702,7 +2698,7 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (identityVerificationSession.authSessionId !== authSession.id) {
+  if (identityVerificationSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -2716,7 +2712,7 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
   let user
 
   try {
-    user = await getUser(server, authSession.userId)
+    user = await getUser(server, session.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -2763,7 +2759,7 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (passkey.userId !== authSession.userId) {
+  if (passkey.userId !== session.userId) {
     return { errorCode: "user_mismatch" }
   }
 
@@ -2821,8 +2817,8 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
       server,
       requestId,
       clientIPAddress,
-      authSession.id,
-      authSession.userId,
+      session.id,
+      session.userId,
       identityVerificationSession.id,
       identityVerificationSession.verifyingAction,
       identityVerificationSession.verifyingActionId,
@@ -2858,8 +2854,8 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     identityVerificationSession.id,
     identityVerificationSession.verifyingAction,
     identityVerificationSession.verifyingActionId,
@@ -2873,16 +2869,16 @@ export async function issueIdentityVerificationEmailCodeAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   identityVerificationSessionToken: string
 ): Promise<ActionResult<"issue_identity_verification_email_code">> {
-  let authSession: AuthSession
+  let session: Session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -2890,7 +2886,7 @@ export async function issueIdentityVerificationEmailCodeAction(
       requestId,
       clientIPAddress,
       actionIssueIdentityVerificationEmailCode,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -2919,14 +2915,14 @@ export async function issueIdentityVerificationEmailCodeAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (identityVerificationSession.authSessionId !== authSession.id) {
+  if (identityVerificationSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
   let user
 
   try {
-    user = await getUser(server, authSession.userId)
+    user = await getUser(server, session.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -2954,7 +2950,7 @@ export async function issueIdentityVerificationEmailCodeAction(
     return { errorCode: methodErrorCode }
   }
 
-  if (!(await server.userEmailRateLimit.consume(authSession.userId))) {
+  if (!(await server.userEmailRateLimit.consume(session.userId))) {
     return { errorCode: "rate_limited" }
   }
 
@@ -2994,8 +2990,8 @@ export async function issueIdentityVerificationEmailCodeAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     identityVerificationSession.id,
     identityVerificationSession.verifyingAction,
     identityVerificationSession.verifyingActionId,
@@ -3031,16 +3027,16 @@ export async function revokeIdentityVerificationEmailCodeAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   identityVerificationSessionToken: string
 ): Promise<ActionResult<"revoke_identity_verification_email_code">> {
-  let authSession: AuthSession
+  let session: Session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -3048,7 +3044,7 @@ export async function revokeIdentityVerificationEmailCodeAction(
       requestId,
       clientIPAddress,
       actionRevokeIdentityVerificationEmailCode,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -3077,7 +3073,7 @@ export async function revokeIdentityVerificationEmailCodeAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (identityVerificationSession.authSessionId !== authSession.id) {
+  if (identityVerificationSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -3110,17 +3106,17 @@ export async function verifyIdentityVerificationEmailCodeAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   identityVerificationSessionToken: string,
   emailCode: string
 ): Promise<ActionResult<"verify_identity_verification_email_code">> {
-  let authSession: AuthSession
+  let session: Session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -3128,7 +3124,7 @@ export async function verifyIdentityVerificationEmailCodeAction(
       requestId,
       clientIPAddress,
       actionVerifyIdentityVerificationEmailCode,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -3180,14 +3176,14 @@ export async function verifyIdentityVerificationEmailCodeAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (identityVerificationSession.authSessionId !== authSession.id) {
+  if (identityVerificationSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
   let user
 
   try {
-    user = await getUser(server, authSession.userId)
+    user = await getUser(server, session.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -3231,9 +3227,7 @@ export async function verifyIdentityVerificationEmailCodeAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (
-    !(await server.userEmailCodeVerificationAuthenticationRateLimit.consume(authSession.userId))
-  ) {
+  if (!(await server.userEmailCodeVerificationAuthenticationRateLimit.consume(session.userId))) {
     return { errorCode: "rate_limited" }
   }
 
@@ -3248,8 +3242,8 @@ export async function verifyIdentityVerificationEmailCodeAction(
       server,
       requestId,
       clientIPAddress,
-      authSession.id,
-      authSession.userId,
+      session.id,
+      session.userId,
       identityVerificationSession.id,
       identityVerificationSession.verifyingAction,
       identityVerificationSession.verifyingActionId,
@@ -3295,8 +3289,8 @@ export async function verifyIdentityVerificationEmailCodeAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     identityVerificationSession.id,
     identityVerificationSession.verifyingAction,
     identityVerificationSession.verifyingActionId,
@@ -3310,15 +3304,15 @@ export async function startEmailAddressUpdateAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string
+  sessionToken: string
 ): Promise<ActionResult<"start_email_address_update">> {
-  let authSession: AuthSession
+  let session: Session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -3326,7 +3320,7 @@ export async function startEmailAddressUpdateAction(
       requestId,
       clientIPAddress,
       actionStartEmailAddressUpdate,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -3343,7 +3337,7 @@ export async function startEmailAddressUpdateAction(
       emailAddressUpdateSessionSecret,
       identityVerificationSession,
       identityVerificationSessionSecret
-    } = await createEmailAddressUpdateSession(server, authSession.id))
+    } = await createEmailAddressUpdateSession(server, session.id))
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -3364,8 +3358,8 @@ export async function startEmailAddressUpdateAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     emailAddressUpdateSession.id,
     server.identityVerification ? identityVerificationSession.id : null
   )
@@ -3390,16 +3384,16 @@ export async function cancelEmailAddressUpdateAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   emailAddressUpdateSessionToken: string
 ): Promise<ActionResult<"cancel_email_address_update">> {
-  let authSession: AuthSession
+  let session: Session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -3407,7 +3401,7 @@ export async function cancelEmailAddressUpdateAction(
       requestId,
       clientIPAddress,
       actionCancelEmailAddressUpdate,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -3436,7 +3430,7 @@ export async function cancelEmailAddressUpdateAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (emailAddressUpdateSession.authSessionId !== authSession.id) {
+  if (emailAddressUpdateSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -3469,17 +3463,17 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   emailAddressUpdateSessionToken: string,
   password: string
 ): Promise<ActionResult<"verify_email_address_update_user_password">> {
-  let authSession: AuthSession
+  let session: Session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -3487,7 +3481,7 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
       requestId,
       clientIPAddress,
       actionVerifyEmailAddressUpdateUserPassword,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -3516,7 +3510,7 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (emailAddressUpdateSession.authSessionId !== authSession.id) {
+  if (emailAddressUpdateSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -3527,7 +3521,7 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
   let user
 
   try {
-    user = await getUser(server, authSession.userId)
+    user = await getUser(server, session.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -3563,8 +3557,8 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
       server,
       requestId,
       clientIPAddress,
-      authSession.id,
-      authSession.userId,
+      session.id,
+      session.userId,
       emailAddressUpdateSession.id
     )
 
@@ -3578,8 +3572,8 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
       server,
       requestId,
       clientIPAddress,
-      authSession.id,
-      authSession.userId,
+      session.id,
+      session.userId,
       emailAddressUpdateSession.id
     )
 
@@ -3590,8 +3584,8 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     emailAddressUpdateSession.id
   )
 
@@ -3620,17 +3614,17 @@ export async function setEmailAddressUpdateNewEmailAddressAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   emailAddressUpdateSessionToken: string,
   newEmailAddress: string | null
 ): Promise<ActionResult<"set_email_address_update_new_email_address">> {
-  let authSession: AuthSession
+  let session: Session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -3638,7 +3632,7 @@ export async function setEmailAddressUpdateNewEmailAddressAction(
       requestId,
       clientIPAddress,
       actionSetEmailAddressUpdateNewEmailAddress,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -3667,7 +3661,7 @@ export async function setEmailAddressUpdateNewEmailAddressAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (emailAddressUpdateSession.authSessionId !== authSession.id) {
+  if (emailAddressUpdateSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -3684,7 +3678,7 @@ export async function setEmailAddressUpdateNewEmailAddressAction(
     let twoFactorMethods: TwoFactorMethod[] = []
 
     try {
-      user = await getUser(server, authSession.userId)
+      user = await getUser(server, session.userId)
 
       if (user.twoFactorEnabled) {
         twoFactorMethods = await getUserTwoFactorMethods(server, user.id)
@@ -3719,7 +3713,7 @@ export async function setEmailAddressUpdateNewEmailAddressAction(
       emailAddress = await completeEmailAddressRemoval(
         server,
         emailAddressUpdateSession.id,
-        authSession.userId
+        session.userId
       )
     } catch (error) {
       if (error instanceof LastSigninMethodError) {
@@ -3745,8 +3739,8 @@ export async function setEmailAddressUpdateNewEmailAddressAction(
       server,
       requestId,
       clientIPAddress,
-      authSession.id,
-      authSession.userId,
+      session.id,
+      session.userId,
       emailAddressUpdateSession.id,
       emailAddress
     )
@@ -3849,16 +3843,16 @@ export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeActio
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   emailAddressUpdateSessionToken: string
 ): Promise<ActionResult<"send_email_address_update_new_email_address_verification_code">> {
-  let authSession: AuthSession
+  let session: Session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -3866,7 +3860,7 @@ export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeActio
       requestId,
       clientIPAddress,
       actionSendEmailAddressUpdateNewEmailAddressVerificationCode,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -3895,7 +3889,7 @@ export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeActio
     return { errorCode: "unexpected_error" }
   }
 
-  if (emailAddressUpdateSession.authSessionId !== authSession.id) {
+  if (emailAddressUpdateSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -3972,17 +3966,17 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   emailAddressUpdateSessionToken: string,
   verificationCode: string
 ): Promise<ActionResult<"verify_email_address_update_new_email_address_verification_code">> {
-  let authSession: AuthSession
+  let session: Session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -3990,7 +3984,7 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
       requestId,
       clientIPAddress,
       actionVerifyEmailAddressUpdateNewEmailAddressVerificationCode,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -4020,7 +4014,7 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
     return { errorCode: "unexpected_error" }
   }
 
-  if (emailAddressUpdateSession.authSessionId !== authSession.id) {
+  if (emailAddressUpdateSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -4071,8 +4065,8 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
       server,
       requestId,
       clientIPAddress,
-      authSession.id,
-      authSession.userId,
+      session.id,
+      session.userId,
       emailAddressUpdateSession.id,
       emailAddressUpdateSession.newEmailAddress
     )
@@ -4090,7 +4084,7 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
     oldUserEmailAddress = await completeEmailAddressUpdate(
       server,
       emailAddressUpdateSession,
-      authSession.userId,
+      session.userId,
       newEmailAddressVerificationCodeHash
     )
   } catch (error) {
@@ -4111,7 +4105,7 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
 
   // Another request already gave the user this address, so this change has ended too.
   if (oldUserEmailAddress === emailAddressUpdateSession.newEmailAddress) {
-    server.authSessionCookies.set(emailAddressUpdateSessionTokenCookieName, "")
+    server.sessionCookies.set(emailAddressUpdateSessionTokenCookieName, "")
     return { errorCode: "email_address_already_used" }
   }
 
@@ -4119,8 +4113,8 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     emailAddressUpdateSession.id,
     emailAddressUpdateSession.newEmailAddress
   )
@@ -4171,15 +4165,15 @@ export async function startPasskeyRegistrationAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string
+  sessionToken: string
 ): Promise<ActionResult<"start_passkey_registration">> {
-  let authSession
+  let session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -4187,7 +4181,7 @@ export async function startPasskeyRegistrationAction(
       requestId,
       clientIPAddress,
       actionStartPasskeyRegistration,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -4196,7 +4190,7 @@ export async function startPasskeyRegistrationAction(
   let userPasskeyCount: number
 
   try {
-    userPasskeyCount = await getUserPasskeyCount(server, authSession.userId)
+    userPasskeyCount = await getUserPasskeyCount(server, session.userId)
   } catch (error) {
     logActionInternalError(
       server,
@@ -4224,7 +4218,7 @@ export async function startPasskeyRegistrationAction(
       passkeyRegistrationSessionSecret,
       identityVerificationSession,
       identityVerificationSessionSecret
-    } = await createPasskeyRegistrationSession(server, authSession.id))
+    } = await createPasskeyRegistrationSession(server, session.id))
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -4245,8 +4239,8 @@ export async function startPasskeyRegistrationAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     passkeyRegistrationSession.id,
     identityVerificationSession.id
   )
@@ -4268,16 +4262,16 @@ export async function cancelPasskeyRegistrationAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   passkeyRegistrationSessionToken: string
 ): Promise<ActionResult<"cancel_passkey_registration">> {
-  let authSession
+  let session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -4285,7 +4279,7 @@ export async function cancelPasskeyRegistrationAction(
       requestId,
       clientIPAddress,
       actionCancelPasskeyRegistration,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -4314,7 +4308,7 @@ export async function cancelPasskeyRegistrationAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (passkeyRegistrationSession.authSessionId !== authSession.id) {
+  if (passkeyRegistrationSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -4347,18 +4341,18 @@ export async function setPasskeyRegistrationPasskeyWebauthnCredentialAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   passkeyRegistrationSessionToken: string,
   webauthnAuthenticatorData: Uint8Array,
   webauthnClientDataJSON: Uint8Array
 ): Promise<ActionResult<"set_passkey_registration_passkey_webauthn_credential">> {
-  let authSession
+  let session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -4366,7 +4360,7 @@ export async function setPasskeyRegistrationPasskeyWebauthnCredentialAction(
       requestId,
       clientIPAddress,
       actionSetPasskeyRegistrationPasskeyWebauthnCredential,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -4395,7 +4389,7 @@ export async function setPasskeyRegistrationPasskeyWebauthnCredentialAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (passkeyRegistrationSession.authSessionId !== authSession.id) {
+  if (passkeyRegistrationSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -4503,17 +4497,17 @@ export async function setPasskeyRegistrationPasskeyNameAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   passkeyRegistrationSessionToken: string,
   passkeyName: string
 ): Promise<ActionResult<"set_passkey_registration_passkey_name">> {
-  let authSession
+  let session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -4521,7 +4515,7 @@ export async function setPasskeyRegistrationPasskeyNameAction(
       requestId,
       clientIPAddress,
       actionSetPasskeyRegistrationPasskeyName,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -4550,7 +4544,7 @@ export async function setPasskeyRegistrationPasskeyNameAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (passkeyRegistrationSession.authSessionId !== authSession.id) {
+  if (passkeyRegistrationSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -4593,7 +4587,7 @@ export async function setPasskeyRegistrationPasskeyNameAction(
   let userPasskeyCount: number
 
   try {
-    userPasskeyCount = await getUserPasskeyCount(server, authSession.userId)
+    userPasskeyCount = await getUserPasskeyCount(server, session.userId)
   } catch (error) {
     logActionInternalError(
       server,
@@ -4636,7 +4630,7 @@ export async function setPasskeyRegistrationPasskeyNameAction(
   let user
 
   try {
-    user = await getUser(server, authSession.userId)
+    user = await getUser(server, session.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -4659,7 +4653,7 @@ export async function setPasskeyRegistrationPasskeyNameAction(
     passkey = await completePasskeyRegistration(
       server,
       passkeyRegistrationSession,
-      authSession.userId,
+      session.userId,
       passkeyName
     )
   } catch (error) {
@@ -4682,8 +4676,8 @@ export async function setPasskeyRegistrationPasskeyNameAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     passkeyRegistrationSession.id,
     passkey.id
   )
@@ -4719,16 +4713,16 @@ export async function startPasskeyDeletionAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   passkeyId: string
 ): Promise<ActionResult<"start_passkey_deletion">> {
-  let authSession
+  let session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -4736,7 +4730,7 @@ export async function startPasskeyDeletionAction(
       requestId,
       clientIPAddress,
       actionStartPasskeyDeletion,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -4762,14 +4756,14 @@ export async function startPasskeyDeletionAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (passkey.userId !== authSession.userId) {
+  if (passkey.userId !== session.userId) {
     return { errorCode: "passkey_not_found" }
   }
 
   let otherSigninMethodAvailable: boolean
 
   try {
-    otherSigninMethodAvailable = await checkOtherSigninMethod(server, authSession.userId, {
+    otherSigninMethodAvailable = await checkOtherSigninMethod(server, session.userId, {
       passkeyId: passkey.id
     })
   } catch (error) {
@@ -4799,7 +4793,7 @@ export async function startPasskeyDeletionAction(
       passkeyDeletionSessionSecret,
       identityVerificationSession,
       identityVerificationSessionSecret
-    } = await createPasskeyDeletionSession(server, authSession.id, passkey.id))
+    } = await createPasskeyDeletionSession(server, session.id, passkey.id))
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -4820,8 +4814,8 @@ export async function startPasskeyDeletionAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     passkeyDeletionSession.id,
     passkeyDeletionSession.passkeyId,
     identityVerificationSession.id
@@ -4844,16 +4838,16 @@ export async function cancelPasskeyDeletionAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   passkeyDeletionSessionToken: string
 ): Promise<ActionResult<"cancel_passkey_deletion">> {
-  let authSession
+  let session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -4861,7 +4855,7 @@ export async function cancelPasskeyDeletionAction(
       requestId,
       clientIPAddress,
       actionCancelPasskeyDeletion,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -4890,7 +4884,7 @@ export async function cancelPasskeyDeletionAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (passkeyDeletionSession.authSessionId !== authSession.id) {
+  if (passkeyDeletionSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -4923,16 +4917,16 @@ export async function confirmPasskeyDeletionAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   passkeyDeletionSessionToken: string
 ): Promise<ActionResult<"confirm_passkey_deletion">> {
-  let authSession
+  let session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -4940,7 +4934,7 @@ export async function confirmPasskeyDeletionAction(
       requestId,
       clientIPAddress,
       actionConfirmPasskeyDeletion,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -4969,7 +4963,7 @@ export async function confirmPasskeyDeletionAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (passkeyDeletionSession.authSessionId !== authSession.id) {
+  if (passkeyDeletionSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -4980,7 +4974,7 @@ export async function confirmPasskeyDeletionAction(
   let user
 
   try {
-    user = await getUser(server, authSession.userId)
+    user = await getUser(server, session.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -5003,7 +4997,7 @@ export async function confirmPasskeyDeletionAction(
     passkeyName = await completePasskeyDeletion(
       server,
       passkeyDeletionSession.id,
-      authSession.userId,
+      session.userId,
       passkeyDeletionSession.passkeyId
     )
   } catch (error) {
@@ -5030,8 +5024,8 @@ export async function confirmPasskeyDeletionAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     passkeyDeletionSession.id,
     passkeyDeletionSession.passkeyId
   )
@@ -5067,15 +5061,15 @@ export async function startAccountDeletionAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string
+  sessionToken: string
 ): Promise<ActionResult<"start_account_deletion">> {
-  let authSession
+  let session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -5083,7 +5077,7 @@ export async function startAccountDeletionAction(
       requestId,
       clientIPAddress,
       actionStartAccountDeletion,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -5100,7 +5094,7 @@ export async function startAccountDeletionAction(
       accountDeletionSessionSecret,
       identityVerificationSession,
       identityVerificationSessionSecret
-    } = await createAccountDeletionSession(server, authSession.id))
+    } = await createAccountDeletionSession(server, session.id))
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -5121,8 +5115,8 @@ export async function startAccountDeletionAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     accountDeletionSession.id,
     server.identityVerification ? identityVerificationSession.id : null
   )
@@ -5148,16 +5142,16 @@ export async function cancelAccountDeletionAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   accountDeletionSessionToken: string
 ): Promise<ActionResult<"cancel_account_deletion">> {
-  let authSession
+  let session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -5165,7 +5159,7 @@ export async function cancelAccountDeletionAction(
       requestId,
       clientIPAddress,
       actionCancelAccountDeletion,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -5194,7 +5188,7 @@ export async function cancelAccountDeletionAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (accountDeletionSession.authSessionId !== authSession.id) {
+  if (accountDeletionSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -5227,17 +5221,17 @@ export async function verifyAccountDeletionUserPasswordAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   accountDeletionSessionToken: string,
   password: string
 ): Promise<ActionResult<"verify_account_deletion_user_password">> {
-  let authSession
+  let session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -5274,7 +5268,7 @@ export async function verifyAccountDeletionUserPasswordAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (accountDeletionSession.authSessionId !== authSession.id) {
+  if (accountDeletionSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -5285,7 +5279,7 @@ export async function verifyAccountDeletionUserPasswordAction(
   let user
 
   try {
-    user = await getUser(server, authSession.userId)
+    user = await getUser(server, session.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -5321,8 +5315,8 @@ export async function verifyAccountDeletionUserPasswordAction(
       server,
       requestId,
       clientIPAddress,
-      authSession.id,
-      authSession.userId,
+      session.id,
+      session.userId,
       accountDeletionSession.id
     )
 
@@ -5336,8 +5330,8 @@ export async function verifyAccountDeletionUserPasswordAction(
       server,
       requestId,
       clientIPAddress,
-      authSession.id,
-      authSession.userId,
+      session.id,
+      session.userId,
       accountDeletionSession.id
     )
 
@@ -5366,8 +5360,8 @@ export async function verifyAccountDeletionUserPasswordAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     accountDeletionSession.id
   )
 
@@ -5378,16 +5372,16 @@ export async function confirmAccountDeletionAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   accountDeletionSessionToken: string
 ): Promise<ActionResult<"confirm_account_deletion">> {
-  let authSession
+  let session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -5395,7 +5389,7 @@ export async function confirmAccountDeletionAction(
       requestId,
       clientIPAddress,
       actionConfirmAccountDeletion,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -5424,7 +5418,7 @@ export async function confirmAccountDeletionAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (accountDeletionSession.authSessionId !== authSession.id) {
+  if (accountDeletionSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -5433,7 +5427,7 @@ export async function confirmAccountDeletionAction(
   }
 
   try {
-    await completeAccountDeletion(server, accountDeletionSession.id, authSession.userId)
+    await completeAccountDeletion(server, accountDeletionSession.id, session.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -5454,8 +5448,8 @@ export async function confirmAccountDeletionAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     accountDeletionSession.id
   )
 
@@ -5464,7 +5458,7 @@ export async function confirmAccountDeletionAction(
     requestId,
     clientIPAddress,
     actionConfirmAccountDeletion,
-    authSession.userId
+    session.userId
   )
 
   return { values: {} }
@@ -5484,15 +5478,15 @@ export async function startPasswordUpdateSessionAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string
+  sessionToken: string
 ): Promise<ActionResult<"start_password_update">> {
-  let authSession
+  let session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -5509,7 +5503,7 @@ export async function startPasswordUpdateSessionAction(
   let user
 
   try {
-    user = await getUser(server, authSession.userId)
+    user = await getUser(server, session.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -5550,7 +5544,7 @@ export async function startPasswordUpdateSessionAction(
       identityVerificationSessionSecret
     } = await createPasswordUpdateSession(
       server,
-      authSession.id,
+      session.id,
       initialPassword,
       user.twoFactorEnabled
     ))
@@ -5574,8 +5568,8 @@ export async function startPasswordUpdateSessionAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     passwordUpdateSession.id,
     identityVerificationSession?.id ?? null
   )
@@ -5601,16 +5595,16 @@ export async function cancelPasswordUpdateSessionAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   passwordUpdateSessionToken: string
 ): Promise<ActionResult<"cancel_password_update">> {
-  let authSession
+  let session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -5647,7 +5641,7 @@ export async function cancelPasswordUpdateSessionAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (passwordUpdateSession.authSessionId !== authSession.id) {
+  if (passwordUpdateSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -5676,17 +5670,17 @@ export async function verifyPasswordUpdateSessionUserPasswordAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   passwordUpdateSessionToken: string,
   password: string
 ): Promise<ActionResult<"verify_password_update_user_password">> {
-  let authSession
+  let session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -5723,7 +5717,7 @@ export async function verifyPasswordUpdateSessionUserPasswordAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (passwordUpdateSession.authSessionId !== authSession.id) {
+  if (passwordUpdateSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -5734,10 +5728,10 @@ export async function verifyPasswordUpdateSessionUserPasswordAction(
   let user
 
   try {
-    user = await getUser(server, authSession.userId)
+    user = await getUser(server, session.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
-      return { errorCode: "invalid_auth_session_token" }
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -5771,8 +5765,8 @@ export async function verifyPasswordUpdateSessionUserPasswordAction(
       server,
       requestId,
       clientIPAddress,
-      authSession.id,
-      authSession.userId,
+      session.id,
+      session.userId,
       passwordUpdateSession.id
     )
 
@@ -5783,8 +5777,8 @@ export async function verifyPasswordUpdateSessionUserPasswordAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     passwordUpdateSession.id
   )
 
@@ -5813,17 +5807,17 @@ export async function setPasswordUpdateSessionNewPasswordAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   passwordUpdateSessionToken: string,
   newPassword: string | null
 ): Promise<ActionResult<"set_password_update_new_password">> {
-  let authSession
+  let session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -5860,7 +5854,7 @@ export async function setPasswordUpdateSessionNewPasswordAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (passwordUpdateSession.authSessionId !== authSession.id) {
+  if (passwordUpdateSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -5872,7 +5866,7 @@ export async function setPasswordUpdateSessionNewPasswordAction(
     let user
 
     try {
-      user = await getUser(server, authSession.userId)
+      user = await getUser(server, session.userId)
     } catch (error) {
       if (error instanceof ItemNotFoundError) {
         return { errorCode: "conflict" }
@@ -5894,7 +5888,7 @@ export async function setPasswordUpdateSessionNewPasswordAction(
     }
 
     try {
-      await completePasswordRemoval(server, passwordUpdateSession.id, authSession.userId)
+      await completePasswordRemoval(server, passwordUpdateSession.id, session.userId)
     } catch (error) {
       if (error instanceof LastSigninMethodError) {
         return { errorCode: "last_signin_method" }
@@ -5919,8 +5913,8 @@ export async function setPasswordUpdateSessionNewPasswordAction(
       server,
       requestId,
       clientIPAddress,
-      authSession.id,
-      authSession.userId,
+      session.id,
+      session.userId,
       passwordUpdateSession.id
     )
 
@@ -5945,7 +5939,7 @@ export async function setPasswordUpdateSessionNewPasswordAction(
 
   if (server.validatePassword !== null) {
     try {
-      user = await getUser(server, authSession.userId)
+      user = await getUser(server, session.userId)
     } catch (error) {
       if (error instanceof ItemNotFoundError) {
         return { errorCode: "conflict" }
@@ -6001,13 +5995,13 @@ export async function setPasswordUpdateSessionNewPasswordAction(
     return { errorCode: "weak_password" }
   }
 
-  if (!(await server.userSetPasswordRateLimit.consume(authSession.userId))) {
+  if (!(await server.userSetPasswordRateLimit.consume(session.userId))) {
     return { errorCode: "rate_limited" }
   }
 
   if (user === undefined) {
     try {
-      user = await getUser(server, authSession.userId)
+      user = await getUser(server, session.userId)
     } catch (error) {
       logActionInternalError(
         server,
@@ -6025,7 +6019,7 @@ export async function setPasswordUpdateSessionNewPasswordAction(
     await completePasswordUpdateSession(
       server,
       passwordUpdateSession.id,
-      authSession.userId,
+      session.userId,
       newPassword
     )
   } catch (error) {
@@ -6048,8 +6042,8 @@ export async function setPasswordUpdateSessionNewPasswordAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     passwordUpdateSession.id
   )
 
@@ -6514,13 +6508,13 @@ export async function setPasswordResetNewPasswordAction(
     return { errorCode: "account_limit_reached" }
   }
 
-  let authSession
-  let authSessionSecret: Uint8Array
+  let session
+  let sessionSecret: Uint8Array
   // A reset by phone goes on when the email address changes, so it can be another one by now.
   let userEmailAddress: string | null
 
   try {
-    ;({ authSession, authSessionSecret, userEmailAddress } = await completePasswordReset(
+    ;({ session, sessionSecret, userEmailAddress } = await completePasswordReset(
       server,
       passwordResetSession.id,
       passwordResetSession.userId,
@@ -6549,7 +6543,7 @@ export async function setPasswordResetNewPasswordAction(
     passwordResetSession.id,
     passwordResetSession.userId,
     userEmailAddress,
-    authSession.id
+    session.id
   )
 
   if (userEmailAddress !== null) {
@@ -6582,8 +6576,8 @@ export async function setPasswordResetNewPasswordAction(
     clientIPAddress,
     actionSetPasswordResetNewPassword,
     passwordResetSession.userId,
-    authSession.id
+    session.id
   )
 
-  return { values: { authSessionToken: createSessionToken(authSession.id, authSessionSecret) } }
+  return { values: { sessionToken: createSessionToken(session.id, sessionSecret) } }
 }

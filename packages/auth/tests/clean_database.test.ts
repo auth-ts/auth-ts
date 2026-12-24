@@ -52,7 +52,7 @@ test.each([
   await app.database.query(`UPDATE user SET phone_number = '+14155550123'`)
   await expectOk(browser.run("start_phone_number_update"))
   await expectOk(browser.run("start_phone_code_signin", { phoneNumber: "+14155550123" }))
-  await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+  await expectOk(browser.run("start_session_deletion", { allOtherDevices: true }))
   await startApplicationAction(app, browser, "a")
   await expectOk(browser.run("start_account_deletion"))
   await expectOk(browser.run("start_password_update"))
@@ -139,7 +139,7 @@ test.each([
     await expectOk(browser.run("start_email_address_update"))
     await expectOk(browser.run("start_phone_number_update"))
     await expectOk(browser.run("start_password_update"))
-    await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectOk(browser.run("start_session_deletion", { allOtherDevices: true }))
     await startApplicationAction(app, browser, "a")
     await expectOk(browser.run("start_account_deletion"))
     await expectOk(browser.run("start_oauth_account_disconnection", { oauthAccountId }))
@@ -236,7 +236,7 @@ test("leaves out what another request is using on Postgres", async () => {
     targetId = "NULL"
   ) =>
     app.database.query(
-      `INSERT INTO verification (id, action, user_id, session_id, target_id, created_at, expires_at) VALUES ('${id}', '${targetId === "NULL" ? "application" : "auth_session_deletion"}', '${userId}', '${sessionId}', ${targetId}, 0, ${expiresAt})`
+      `INSERT INTO verification (id, action, user_id, session_id, target_id, created_at, expires_at) VALUES ('${id}', '${targetId === "NULL" ? "application" : "session_deletion"}', '${userId}', '${sessionId}', ${targetId}, 0, ${expiresAt})`
     )
 
   // A request that started before it expired can still extend this session, and another device is

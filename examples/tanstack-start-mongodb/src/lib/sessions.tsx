@@ -1,4 +1,4 @@
-import type { AuthSessionInfo } from "@auth-ts/auth"
+import type { SessionInfo } from "@auth-ts/auth"
 import { ClientOnly } from "@tanstack/react-router"
 
 // Browsers can send anything here, so this is a guess to show, never something to check.
@@ -39,7 +39,7 @@ function describeUserAgent(userAgent: string | null): { name: string; mobile: bo
 
 const countryNames = new Intl.DisplayNames("en", { type: "region" })
 
-export interface AuthSessionDescription {
+export interface SessionDescription {
   id: string
   name: string
   mobile: boolean
@@ -48,8 +48,8 @@ export interface AuthSessionDescription {
   updatedAt: Date
 }
 
-export function describeAuthSession(authSession: AuthSessionInfo): AuthSessionDescription {
-  const { id, ipAddress, ipCountry, userAgent, createdAt, updatedAt } = authSession
+export function describeSession(session: SessionInfo): SessionDescription {
+  const { id, ipAddress, ipCountry, userAgent, createdAt, updatedAt } = session
   const country = ipCountry === null ? null : countryNames.of(ipCountry)
 
   return {
@@ -72,17 +72,15 @@ function LocalTime({ date }: { date: Date }) {
   )
 }
 
-export function AuthSessionDetails({ authSession }: { authSession: AuthSessionDescription }) {
+export function SessionDetails({ session }: { session: SessionDescription }) {
   return (
     <>
-      {authSession.location === null ? null : (
-        <p className="auth-session-detail">{authSession.location}</p>
-      )}
-      <p className="auth-session-detail">
-        Signed in: <LocalTime date={authSession.createdAt} />
+      {session.location === null ? null : <p className="session-detail">{session.location}</p>}
+      <p className="session-detail">
+        Signed in: <LocalTime date={session.createdAt} />
       </p>
-      <p className="auth-session-detail">
-        Last active: around <LocalTime date={authSession.updatedAt} />
+      <p className="session-detail">
+        Last active: around <LocalTime date={session.updatedAt} />
       </p>
     </>
   )

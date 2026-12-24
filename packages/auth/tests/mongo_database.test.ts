@@ -548,7 +548,7 @@ test("signing everyone out never reads or sends the session IDs", async () => {
       createDocumentTestDatabase(createMongoAdapter(monitored), async () => {})
   })
 
-  await app.auth.deleteAllAuthSessions()
+  await app.auth.deleteAllSessions()
 
   expect(commands.map((command) => Object.keys(command)[0])).toEqual([
     "delete",

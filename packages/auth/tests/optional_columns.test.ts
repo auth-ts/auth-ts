@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest"
 import { type AuthMethod, sessionTokenCookieNames } from "../src/action_definitions"
 import { type Dialect, renameColumn, renameTable } from "../src/database_names"
-import { InvalidAuthSessionTokenError, ItemNotFoundError, type TwoFactorMethod } from "../src/index"
+import { InvalidSessionTokenError, ItemNotFoundError, type TwoFactorMethod } from "../src/index"
 import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "../src/schema"
 import { getAuthDatabase } from "../src/server"
 import {
@@ -11,7 +11,7 @@ import {
   createTestApp,
   day,
   expectOk,
-  getAuthSessionId,
+  getSessionId,
   getUserId,
   minute,
   newPassword,
@@ -262,7 +262,7 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
       const browser = app.openBrowser({ headers })
       await signUp(browser, 1)
       const userId = await getUserId(app, browser)
-      const authSessionId = getAuthSessionId(browser)
+      const sessionId = getSessionId(browser)
 
       const emailAddress = configuration.emailAddress
         ? "user1@example.com"
@@ -280,16 +280,16 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
 
       await signUp(browser, 2)
 
-      expect(await app.auth.getDeviceAuthSessions(browser.openPage())).toEqual([
+      expect(await app.auth.getDeviceSessions(browser.openPage())).toEqual([
         expect.objectContaining({ current: true }),
-        expect.objectContaining({ id: authSessionId, emailAddress, phoneNumber, current: false })
+        expect.objectContaining({ id: sessionId, emailAddress, phoneNumber, current: false })
       ])
 
-      await expectOk(browser.run("switch_account", { authSessionId }))
+      await expectOk(browser.run("switch_account", { sessionId }))
       expect(await getUserId(app, browser)).toBe(userId)
 
       const getDetails = async () =>
-        (await app.auth.getUserAuthSessions(userId)).map(({ ipCountry, userAgent }) => ({
+        (await app.auth.getUserSessions(userId)).map(({ ipCountry, userAgent }) => ({
           ipCountry,
           userAgent
         }))
@@ -297,9 +297,9 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
       expect(await getDetails()).toEqual([{ ipCountry, userAgent: "Test browser" }])
 
       advanceTime(2 * day)
-      const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-      expect(authSession).toMatchObject({ ipCountry, userAgent: "Test browser" })
-      expect(authSession.updatedAt.getTime()).toBeGreaterThan(authSession.createdAt.getTime())
+      const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+      expect(session).toMatchObject({ ipCountry, userAgent: "Test browser" })
+      expect(session.updatedAt.getTime()).toBeGreaterThan(session.createdAt.getTime())
       expect(await getDetails()).toEqual([{ ipCountry, userAgent: "Test browser" }])
     })
 
@@ -390,8 +390,8 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
       }
 
       for (const browser of browsers) {
-        const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-        expect(authSession.ipCountry).toBe(ipCountry)
+        const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+        expect(session.ipCountry).toBe(ipCountry)
       }
     })
 
@@ -442,16 +442,19 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
         }
       })
 
-      const validators = Object.keys(auth).filter((name) => name.startsWith("validateRequest"))
+      const validators = Object.keys(auth).filter((name) => /^validateRequest.+Token$/.test(name))
       expect(validators).toHaveLength(24)
 
-      for (const name of validators as Extract<keyof typeof auth, `validateRequest${string}`>[]) {
+      for (const name of validators as Extract<
+        keyof typeof auth,
+        `validateRequest${string}Token`
+      >[]) {
         await expect(auth[name](request), name).rejects.toThrow(/^invalid .+ token$/)
       }
 
       await auth.cleanDatabase()
-      await auth.deleteUserAuthSessions(userId)
-      expect(await auth.getUserAuthSessions(userId)).toEqual([])
+      await auth.deleteUserSessions(userId)
+      expect(await auth.getUserSessions(userId)).toEqual([])
     })
 
     // Without another method, the password confirms it's you.
@@ -496,8 +499,8 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
         await verifyIdentity(browser)
         await expectOk(browser.run("confirm_account_deletion"))
 
-        await expect(app.auth.validateRequestAuthSessionToken(browser.openPage())).rejects.toThrow(
-          InvalidAuthSessionTokenError
+        await expect(app.auth.validateRequestSessionToken(browser.openPage())).rejects.toThrow(
+          InvalidSessionTokenError
         )
       }
     )
@@ -520,11 +523,9 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
 
       await expectOk(verifySecondStep(app, otherBrowser, "totp", totpKey))
 
-      const { authSession } = await app.auth.validateRequestAuthSessionToken(
-        otherBrowser.openPage()
-      )
+      const { session } = await app.auth.validateRequestSessionToken(otherBrowser.openPage())
 
-      expect(authSession.ipCountry).toBe(ipCountry)
+      expect(session.ipCountry).toBe(ipCountry)
     })
   })
 

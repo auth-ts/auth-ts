@@ -11,7 +11,7 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -24,7 +24,7 @@ import {
 
 export interface UsernameUpdateSession {
   id: string
-  authSessionId: string
+  sessionId: string
   secretHash: Uint8Array
   identityVerified: boolean
   createdAt: Date
@@ -39,7 +39,7 @@ function compareSecretAgainstHash(
 
 export async function createUsernameUpdateSession(
   server: Server,
-  authSessionId: string,
+  sessionId: string,
   currentUsername: string
 ): Promise<{
   usernameUpdateSession: UsernameUpdateSession
@@ -53,7 +53,7 @@ export async function createUsernameUpdateSession(
 
   const usernameUpdateSession: UsernameUpdateSession = {
     id: generateItemId(),
-    authSessionId,
+    sessionId,
     secretHash: hashSessionSecret(usernameUpdateSessionSecret),
     identityVerified: false,
     createdAt: now
@@ -62,17 +62,17 @@ export async function createUsernameUpdateSession(
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
       server,
-      authSessionId,
+      sessionId,
       identityVerificationSessionVerifyingActionUsernameUpdate,
       usernameUpdateSession.id,
       now
     )
 
-  await insertUserVerification(server, authSessionId, [
+  await insertUserVerification(server, sessionId, [
     createUserVerificationInsertStep({
       id: usernameUpdateSession.id,
       action: "username_update",
-      authSessionId,
+      sessionId,
       secretHash: usernameUpdateSession.secretHash,
       // The one a removal is for.
       identifier: currentUsername,
@@ -110,7 +110,7 @@ export async function getUsernameUpdateSession(
 
   const usernameUpdateSession: UsernameUpdateSession = {
     id: usernameUpdateSessionId,
-    authSessionId: record.sessionId!,
+    sessionId: record.sessionId!,
     secretHash: record.secretHash!,
     identityVerified: record.identityVerified,
     createdAt: fromUnixSeconds(record.createdAt)

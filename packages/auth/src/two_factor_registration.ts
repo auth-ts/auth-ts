@@ -13,7 +13,7 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
@@ -33,7 +33,7 @@ import {
 
 export interface TwoFactorRegistrationSession {
   id: string
-  authSessionId: string
+  sessionId: string
   secretHash: Uint8Array
   identityVerified: boolean
   totpKeyIssued: boolean
@@ -47,7 +47,7 @@ export interface TwoFactorRegistrationSession {
 
 export async function createTwoFactorRegistrationSession(
   server: Server,
-  authSessionId: string
+  sessionId: string
 ): Promise<{
   twoFactorRegistrationSessionId: string
   twoFactorRegistrationSessionSecret: Uint8Array
@@ -61,17 +61,17 @@ export async function createTwoFactorRegistrationSession(
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
       server,
-      authSessionId,
+      sessionId,
       identityVerificationSessionVerifyingActionTwoFactorRegistration,
       twoFactorRegistrationSessionId,
       now
     )
 
-  await insertUserVerification(server, authSessionId, [
+  await insertUserVerification(server, sessionId, [
     createUserVerificationInsertStep({
       id: twoFactorRegistrationSessionId,
       action: "two_factor_registration",
-      authSessionId,
+      sessionId,
       secretHash: hashSessionSecret(twoFactorRegistrationSessionSecret),
       createdAt: now
     }),
@@ -118,7 +118,7 @@ export async function getTwoFactorRegistrationSession(
 
   const twoFactorRegistrationSession: TwoFactorRegistrationSession = {
     id: twoFactorRegistrationSessionId,
-    authSessionId: record.sessionId!,
+    sessionId: record.sessionId!,
     secretHash: record.secretHash!,
     identityVerified: record.identityVerified,
     totpKeyIssued: server.twoFactorTOTP && record.totpKey !== null,

@@ -3,6 +3,7 @@
   "pages": [
     "index",
     "current",
+    "jwt",
     "devices",
     "sign-out",
     "sign-out-device",

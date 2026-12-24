@@ -11,7 +11,7 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   createUserVerificationInsertStep,
@@ -23,7 +23,7 @@ import {
 
 export interface PasskeyOnlyUpdateSession {
   id: string
-  authSessionId: string
+  sessionId: string
   secretHash: Uint8Array
   // Whether to turn it on.
   passkeyOnly: boolean
@@ -40,7 +40,7 @@ function compareSecretAgainstHash(
 
 export async function createPasskeyOnlyUpdateSession(
   server: Server,
-  authSessionId: string,
+  sessionId: string,
   passkeyOnly: boolean
 ): Promise<{
   passkeyOnlyUpdateSession: PasskeyOnlyUpdateSession
@@ -54,7 +54,7 @@ export async function createPasskeyOnlyUpdateSession(
 
   const passkeyOnlyUpdateSession: PasskeyOnlyUpdateSession = {
     id: generateItemId(),
-    authSessionId,
+    sessionId,
     secretHash: hashSessionSecret(passkeyOnlyUpdateSessionSecret),
     passkeyOnly,
     identityVerified: false,
@@ -64,17 +64,17 @@ export async function createPasskeyOnlyUpdateSession(
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
       server,
-      authSessionId,
+      sessionId,
       identityVerificationSessionVerifyingActionPasskeyOnlyUpdate,
       passkeyOnlyUpdateSession.id,
       now
     )
 
-  await insertUserVerification(server, authSessionId, [
+  await insertUserVerification(server, sessionId, [
     createUserVerificationInsertStep({
       id: passkeyOnlyUpdateSession.id,
       action: passkeyOnly ? "passkey_only_update" : "passkey_only_removal",
-      authSessionId,
+      sessionId,
       secretHash: passkeyOnlyUpdateSession.secretHash,
       createdAt: now
     }),
@@ -108,7 +108,7 @@ export async function getPasskeyOnlyUpdateSession(
 
   const passkeyOnlyUpdateSession: PasskeyOnlyUpdateSession = {
     id: passkeyOnlyUpdateSessionId,
-    authSessionId: record.sessionId!,
+    sessionId: record.sessionId!,
     secretHash: record.secretHash!,
     passkeyOnly: record.action === "passkey_only_update",
     identityVerified: record.identityVerified,
@@ -188,7 +188,7 @@ export async function validateRequestPasskeyOnlyUpdateSessionToken(
 export async function completePasskeyOnlyUpdate(
   server: Server,
   passkeyOnlyUpdateSessionId: string,
-  authSessionId: string,
+  sessionId: string,
   userId: string,
   passkeyOnly: boolean
 ): Promise<void> {
@@ -219,7 +219,7 @@ export async function completePasskeyOnlyUpdate(
       result: "count"
     },
     ...(passkeyOnly
-      ? createPasskeyOnlyCleanupSteps(passkeyOnlyUpdateSessionId, authSessionId, userId, [
+      ? createPasskeyOnlyCleanupSteps(passkeyOnlyUpdateSessionId, sessionId, userId, [
           verified,
           { exists: "user", where: { id: userId, passkeyOnly: true } }
         ])
@@ -241,16 +241,16 @@ export async function completePasskeyOnlyUpdate(
   }
 }
 
-// Ends everything that another sign-in method may have started, except the current auth session.
+// Ends everything that another sign-in method may have started, except the current session.
 function createPasskeyOnlyCleanupSteps(
   passkeyOnlyUpdateSessionId: string,
-  authSessionId: string,
+  sessionId: string,
   userId: string,
   when: Check[]
 ): WriteStep[] {
   return [
     { delete: "verification", where: { userId, id: { not: passkeyOnlyUpdateSessionId } }, when },
-    { delete: "session", where: { userId, id: { not: authSessionId } }, when }
+    { delete: "session", where: { userId, id: { not: sessionId } }, when }
   ]
 }
 

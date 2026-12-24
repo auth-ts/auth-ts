@@ -9,8 +9,8 @@ import {
   setAccountRecoverySessionPasskeyWebauthnCredential,
   validateAccountRecoverySessionToken
 } from "./account_recovery"
-import type { AuthSession } from "./auth_session"
-import { isAccountLimitReached } from "./device_auth_session"
+import type { Session } from "./session"
+import { isAccountLimitReached } from "./device_session"
 import { sendNotificationEmail } from "./emails"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { callOnSignin, isSigninAllowed } from "./lifecycle"
@@ -25,7 +25,7 @@ import {
   logAccountRecoveryStartedRequestEvent
 } from "./request_events"
 import type { Server } from "./server"
-import { createSessionToken } from "./session"
+import { createSessionToken } from "./session_token"
 import { getUser } from "./user"
 import {
   validatePasskeyRegistrationWebauthnAuthenticator,
@@ -551,11 +551,11 @@ export async function setAccountRecoveryPasskeyNameAction(
 
   let passkeyId: string
   let recoveryCodes: string[]
-  let authSession: AuthSession
-  let authSessionSecret: Uint8Array
+  let session: Session
+  let sessionSecret: Uint8Array
 
   try {
-    ;({ passkeyId, recoveryCodes, authSession, authSessionSecret } = await completeAccountRecovery(
+    ;({ passkeyId, recoveryCodes, session, sessionSecret } = await completeAccountRecovery(
       server,
       accountRecoverySession.id,
       accountRecoverySession.userId,
@@ -588,7 +588,7 @@ export async function setAccountRecoveryPasskeyNameAction(
     accountRecoverySession.userId,
     accountRecoverySession.id,
     passkeyId,
-    authSession.id
+    session.id
   )
 
   await sendNotificationEmail(
@@ -607,12 +607,12 @@ export async function setAccountRecoveryPasskeyNameAction(
     clientIPAddress,
     actionSetAccountRecoveryPasskeyName,
     user.id,
-    authSession.id
+    session.id
   )
 
   return {
     values: {
-      authSessionToken: createSessionToken(authSession.id, authSessionSecret),
+      sessionToken: createSessionToken(session.id, sessionSecret),
       recoveryCodes
     }
   }

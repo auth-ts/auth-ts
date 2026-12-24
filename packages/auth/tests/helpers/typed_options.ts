@@ -130,6 +130,14 @@ export const misspelled = (): void => {
 
   createAuth({
     database,
+    emailAddress,
+    password,
+    // @ts-expect-error algorithm
+    session: { jwt: { key: "a", algoritm: "ES256" } }
+  })
+
+  createAuth({
+    database,
     // @ts-expect-error sendIdentityVerificationEmailCode
     emailAddress: { ...emailAddress, sendIdentityVerificationEmail: send },
     password
@@ -176,6 +184,8 @@ export const dynamicSettings = (options: AuthOptions, code?: SigninCodeOptions):
   // @ts-expect-error misspelled
   createAuth({ ...options, basePat: "/auth" })
   createAuth({ database, emailAddress, passkey: {}, signinCode: code })
+  createAuth({ ...options, session: { jwt: { algorithm: "ES256", key: ["a", "b"] } } })
+  createAuth({ ...options, session: { jwt: flag ? { key: "a" } : undefined } })
   createAuth({ database, emailAddress, passkey: {}, password: flag ? password : undefined })
   createAuth({ database, emailAddress, passkey: {}, ...(flag ? { signinCode } : {}) })
   createAuth({ database, emailAddress, passkey: {}, ...(flag && { password }) })

@@ -35,18 +35,22 @@ import {
   createAuth,
   type AccountDeletedInfo,
   type AuthDatabase,
+  type SessionJWT,
   type CookieOptions,
   type CookiesOptions,
-  type DeviceAuthSession,
+  type DeviceSession,
   type OAuthProvider,
   type PasswordValidationInfo,
+  type SessionJWTOptions,
   type SessionOptions,
   type SigninCompletedInfo,
   type SigninInfo,
   type SignupCompletedInfo,
   type SignupInfo,
   type TwoFactorMethod,
-  type ValidatePassword
+  type ValidatePassword,
+  type VerifiedSession,
+  type VerifiedSessionJWT
 } from "@auth-ts/auth"
 
 declare const database: AuthDatabase
@@ -55,10 +59,13 @@ const send = async () => {}
 export const isInvited = async ({ emailAddress }: SignupInfo) => emailAddress !== null
 export const isActive = async ({ userId, request }: SigninInfo) => userId !== request.url
 export const onSignup = ({ userId }: SignupCompletedInfo) => void userId
-export const onSignin = async ({ authSessionId, clientIPAddress }: SigninCompletedInfo) => {}
+export const onSignin = async ({ sessionId, clientIPAddress }: SigninCompletedInfo) => {}
 export const onAccountDeleted = async ({ userId }: AccountDeletedInfo) => {}
 
+export const jwt: SessionJWTOptions = { algorithm: "ES256", key: ["a", "b"] }
+
 export const session: SessionOptions = {
+  jwt,
   expiresIn: 60 * 60 * 24 * 30,
   updateAge: 60 * 60 * 24,
   maxAge: 60 * 60 * 24 * 90,
@@ -110,10 +117,16 @@ export const auth = createAuth({
   applicationActions: ["export_data", "delete_project"]
 })
 
-export const getAccounts = (request: Request): Promise<DeviceAuthSession[]> => auth.getDeviceAuthSessions(request)
+export const getAccounts = (request: Request): Promise<DeviceSession[]> => auth.getDeviceSessions(request)
 export const getMethods = (userId: string): Promise<TwoFactorMethod[]> => auth.getUserTwoFactorMethods(userId)
-export const signedOut: Promise<void> = auth.deleteUserAuthSessions("a")
-export const allSignedOut: Promise<void> = auth.deleteAllAuthSessions()
+export const getUser = (request: Request): Promise<VerifiedSession> => auth.validateRequestSessionJWT(request)
+export const getJWT = async (request: Request): Promise<SessionJWT> => {
+  const { session } = await auth.validateRequestSessionToken(request)
+  return await auth.createSessionJWT(session, { audience: "a", claims: { role: "authenticated" } })
+}
+export const checkJWT = (jwt: string): Promise<VerifiedSessionJWT> => auth.validateSessionJWT(jwt, { audience: "a" })
+export const signedOut: Promise<void> = auth.deleteUserSessions("a")
+export const allSignedOut: Promise<void> = auth.deleteAllSessions()
 
 export const exportData = async (request: Request, operationId: string) => {
   // @ts-expect-error not in applicationActions
@@ -169,7 +182,7 @@ const compatible: AuthClient = authClient
 void configuredClient.sendAction("verify_two_factor_verification_totp", { totp: "000000", rememberDevice: true })
 // @ts-expect-error no text codes
 void configuredClient.sendAction("issue_two_factor_verification_phone_code")
-void configuredClient.sendAction("sign_out", { authSessionId: "a", forgetDevice: true })
+void configuredClient.sendAction("sign_out", { sessionId: "a", forgetDevice: true })
 configuredClient.sendAction("cancel_application_action", { operationId: "a" })
 `
     )

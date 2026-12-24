@@ -119,7 +119,7 @@ test("Cloudflare D1", async () => {
   }
 
   const loadPage = async (browser: Browser) => {
-    await app.auth.validateRequestAuthSessionToken(browser.openPage())
+    await app.auth.validateRequestSessionToken(browser.openPage())
   }
 
   const browser = app.openBrowser()
@@ -231,7 +231,7 @@ test("Cloudflare D1", async () => {
     )
   )
 
-  await measure("sign a user out of 301 sessions", () => app.auth.deleteUserAuthSessions(userId))
+  await measure("sign a user out of 301 sessions", () => app.auth.deleteUserSessions(userId))
 
   const total = { roundTrips: 0, statements: 0, rowsRead: 0, rowsWritten: 0 }
 

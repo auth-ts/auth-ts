@@ -2,13 +2,13 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import { AuthDatabase } from "../src/database"
 import type { TwoFactorMethod } from "../src/index"
 import { createSigninMethodLockStep } from "../src/signin_method"
-import { createAuthSessionUserLockStep } from "../src/verification"
+import { createSessionUserLockStep } from "../src/verification"
 import {
   advanceTime,
   type Browser,
   createTestApp,
   expectOk,
-  getAuthSessionId,
+  getSessionId,
   minute,
   newPassword,
   password,
@@ -583,7 +583,7 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
       expect(transactions.mock.calls[0]![0][0]).toEqual(statement)
     }
 
-    const sessionLock = createAuthSessionUserLockStep(getAuthSessionId(browser))
+    const sessionLock = createSessionUserLockStep(getSessionId(browser))
     await expectLock(() => browser.run("start_two_factor_registration"), "ok", sessionLock)
     await expectLock(() => browser.run("start_recovery_code_generation"), "ok", sessionLock)
 

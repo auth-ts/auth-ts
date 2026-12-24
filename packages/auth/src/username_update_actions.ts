@@ -1,5 +1,5 @@
 import type { ActionResult } from "./actions"
-import { type AuthSession, validateActionAuthSession } from "./auth_session"
+import { type Session, validateActionSession } from "./session"
 import { constantTimeCompare } from "./crypto"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
@@ -15,7 +15,7 @@ import {
   logUsernameUpdateUserPasswordVerifiedRequestEvent
 } from "./request_events"
 import type { Server } from "./server"
-import { createSessionToken } from "./session"
+import { createSessionToken } from "./session_token"
 import { getUser, hashUserPassword, verifyUsernamePattern } from "./user"
 import {
   completeUsernameRemoval,
@@ -38,31 +38,31 @@ async function validateActionUsernameUpdateSession(
   requestId: string,
   clientIPAddress: string,
   actionName: string,
-  authSessionToken: string,
+  sessionToken: string,
   usernameUpdateSessionToken: string
 ): Promise<
-  | { authSession: AuthSession; usernameUpdateSession: UsernameUpdateSession }
+  | { session: Session; usernameUpdateSession: UsernameUpdateSession }
   | {
       errorCode:
-        | "invalid_auth_session_token"
+        | "invalid_session_token"
         | "invalid_username_update_session_token"
         | "unexpected_error"
         | "session_mismatch"
     }
 > {
-  const validated = await validateActionAuthSession(
+  const validated = await validateActionSession(
     server,
     requestId,
     clientIPAddress,
     actionName,
-    authSessionToken
+    sessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { authSession } = validated
+  const { session } = validated
 
   let usernameUpdateSession
 
@@ -87,37 +87,37 @@ async function validateActionUsernameUpdateSession(
     return { errorCode: "unexpected_error" }
   }
 
-  if (usernameUpdateSession.authSessionId !== authSession.id) {
+  if (usernameUpdateSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
-  return { authSession, usernameUpdateSession }
+  return { session, usernameUpdateSession }
 }
 
 export async function startUsernameUpdateAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string
+  sessionToken: string
 ): Promise<ActionResult<"start_username_update">> {
-  const validated = await validateActionAuthSession(
+  const validated = await validateActionSession(
     server,
     requestId,
     clientIPAddress,
     actionStartUsernameUpdate,
-    authSessionToken
+    sessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { authSession } = validated
+  const { session } = validated
 
   let user
 
   try {
-    user = await getUser(server, authSession.userId)
+    user = await getUser(server, session.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -152,7 +152,7 @@ export async function startUsernameUpdateAction(
       identityVerificationSessionSecret
     } = await createUsernameUpdateSession(
       server,
-      authSession.id,
+      session.id,
       user.displayUsername ?? user.username
     ))
   } catch (error) {
@@ -175,8 +175,8 @@ export async function startUsernameUpdateAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     usernameUpdateSession.id,
     server.identityVerification ? identityVerificationSession.id : null
   )
@@ -201,7 +201,7 @@ export async function cancelUsernameUpdateAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   usernameUpdateSessionToken: string
 ): Promise<ActionResult<"cancel_username_update">> {
   const validated = await validateActionUsernameUpdateSession(
@@ -209,7 +209,7 @@ export async function cancelUsernameUpdateAction(
     requestId,
     clientIPAddress,
     actionCancelUsernameUpdate,
-    authSessionToken,
+    sessionToken,
     usernameUpdateSessionToken
   )
 
@@ -244,7 +244,7 @@ export async function verifyUsernameUpdateUserPasswordAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   usernameUpdateSessionToken: string,
   password: string
 ): Promise<ActionResult<"verify_username_update_user_password">> {
@@ -253,7 +253,7 @@ export async function verifyUsernameUpdateUserPasswordAction(
     requestId,
     clientIPAddress,
     actionVerifyUsernameUpdateUserPassword,
-    authSessionToken,
+    sessionToken,
     usernameUpdateSessionToken
   )
 
@@ -261,7 +261,7 @@ export async function verifyUsernameUpdateUserPasswordAction(
     return validated
   }
 
-  const { authSession, usernameUpdateSession } = validated
+  const { session, usernameUpdateSession } = validated
 
   if (usernameUpdateSession.identityVerified) {
     return { errorCode: "user_identity_already_verified" }
@@ -270,7 +270,7 @@ export async function verifyUsernameUpdateUserPasswordAction(
   let user
 
   try {
-    user = await getUser(server, authSession.userId)
+    user = await getUser(server, session.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -306,8 +306,8 @@ export async function verifyUsernameUpdateUserPasswordAction(
       server,
       requestId,
       clientIPAddress,
-      authSession.id,
-      authSession.userId,
+      session.id,
+      session.userId,
       usernameUpdateSession.id
     )
 
@@ -321,8 +321,8 @@ export async function verifyUsernameUpdateUserPasswordAction(
       server,
       requestId,
       clientIPAddress,
-      authSession.id,
-      authSession.userId,
+      session.id,
+      session.userId,
       usernameUpdateSession.id
     )
 
@@ -333,8 +333,8 @@ export async function verifyUsernameUpdateUserPasswordAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     usernameUpdateSession.id
   )
 
@@ -363,7 +363,7 @@ export async function setUsernameUpdateNewUsernameAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   usernameUpdateSessionToken: string,
   newUsername: string | null
 ): Promise<ActionResult<"set_username_update_new_username">> {
@@ -372,7 +372,7 @@ export async function setUsernameUpdateNewUsernameAction(
     requestId,
     clientIPAddress,
     actionSetUsernameUpdateNewUsername,
-    authSessionToken,
+    sessionToken,
     usernameUpdateSessionToken
   )
 
@@ -380,7 +380,7 @@ export async function setUsernameUpdateNewUsernameAction(
     return validated
   }
 
-  const { authSession, usernameUpdateSession } = validated
+  const { session, usernameUpdateSession } = validated
 
   if (!usernameUpdateSession.identityVerified) {
     return { errorCode: "identity_not_verified" }
@@ -390,7 +390,7 @@ export async function setUsernameUpdateNewUsernameAction(
     let user
 
     try {
-      user = await getUser(server, authSession.userId)
+      user = await getUser(server, session.userId)
     } catch (error) {
       if (error instanceof ItemNotFoundError) {
         return { errorCode: "conflict" }
@@ -412,7 +412,7 @@ export async function setUsernameUpdateNewUsernameAction(
     }
 
     try {
-      await completeUsernameRemoval(server, usernameUpdateSession.id, authSession.userId)
+      await completeUsernameRemoval(server, usernameUpdateSession.id, session.userId)
     } catch (error) {
       if (error instanceof LastSigninMethodError) {
         return { errorCode: "last_signin_method" }
@@ -437,8 +437,8 @@ export async function setUsernameUpdateNewUsernameAction(
       server,
       requestId,
       clientIPAddress,
-      authSession.id,
-      authSession.userId,
+      session.id,
+      session.userId,
       usernameUpdateSession.id
     )
 
@@ -449,12 +449,12 @@ export async function setUsernameUpdateNewUsernameAction(
     return { errorCode: "invalid_username" }
   }
 
-  if (!(await server.userSetUsernameRateLimit.consume(authSession.userId))) {
+  if (!(await server.userSetUsernameRateLimit.consume(session.userId))) {
     return { errorCode: "rate_limited" }
   }
 
   try {
-    await completeUsernameUpdate(server, usernameUpdateSession.id, authSession.userId, newUsername)
+    await completeUsernameUpdate(server, usernameUpdateSession.id, session.userId, newUsername)
   } catch (error) {
     if (error instanceof ItemConflictError) {
       return { errorCode: "username_already_used" }
@@ -479,8 +479,8 @@ export async function setUsernameUpdateNewUsernameAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     usernameUpdateSession.id,
     newUsername
   )

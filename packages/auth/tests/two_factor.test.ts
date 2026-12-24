@@ -150,7 +150,7 @@ describe.each(
       expect([...visitor.cookies.keys()]).toEqual(["__Host-two_factor_verification_session_token"])
       expect(app.emails).toEqual([])
       expect(await verifySecondStep(app, visitor, method, totpKey)).toBe("ok")
-      expect([...visitor.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+      expect([...visitor.cookies.keys()]).toEqual(["__Host-session_token"])
       expect(app.emails.at(-1)!.type).toBe("sendSignedInNotificationEmail")
     }
 
@@ -194,7 +194,7 @@ describe.each(
     expect([...resetBrowser.cookies.keys()]).toEqual(["__Host-password_reset_session_token"])
 
     await expectOk(resetBrowser.run("set_password_reset_new_password", { newPassword }))
-    expect([...resetBrowser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...resetBrowser.cookies.keys()]).toEqual(["__Host-session_token"])
 
     // Changes the password back.
     advanceTime(5 * minute)
@@ -642,12 +642,12 @@ describe("the second step", () => {
     )
   })
 
-  test("the pending session isn't an auth session", async () => {
+  test("the pending session isn't a signed-in session", async () => {
     app = await createTestApp(everything)
     await createAccount(app, "email_code")
     const visitor = app.openBrowser()
     await visitor.run("sign_in", { emailAddress, password })
-    await expect(app.auth.validateRequestAuthSessionToken(visitor.openPage())).rejects.toThrow()
+    await expect(app.auth.validateRequestSessionToken(visitor.openPage())).rejects.toThrow()
 
     const { twoFactorVerificationSession } =
       await app.auth.validateRequestTwoFactorVerificationSessionToken(visitor.openPage())
@@ -659,11 +659,11 @@ describe("the second step", () => {
     })
 
     visitor.cookies.set(
-      "__Host-auth_session_token",
+      "__Host-session_token",
       visitor.cookies.get("__Host-two_factor_verification_session_token")!
     )
 
-    expect(await visitor.run("start_account_deletion")).toBe("invalid_auth_session_token")
+    expect(await visitor.run("start_account_deletion")).toBe("invalid_session_token")
   })
 
   test("cancelling, expiry and cleanup end it", async () => {
@@ -918,7 +918,7 @@ describe("password reset", () => {
     )
 
     expect(await verifySecondStep(app, visitor, "totp", totpKey)).toBe("conflict")
-    expect(visitor.cookies.has("__Host-auth_session_token")).toBe(false)
+    expect(visitor.cookies.has("__Host-session_token")).toBe(false)
     expect(await app.database.count("session")).toBe(sessions)
   })
 
@@ -1097,7 +1097,7 @@ describe("identity checks", () => {
     ).toBe("identity_not_verified")
 
     await expectOk(browser.run("cancel_identity_verification"))
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
     expect(await app.database.countOperations("two_factor_deletion")).toBe(0)
   })
 })
@@ -1704,7 +1704,7 @@ describe("2FA code storage and mid-flight reissue CAS", () => {
 
     vi.restoreAllMocks()
     expect(emailRace.hasRun()).toBe(true)
-    expect(emailVisitor.cookies.has("__Host-auth_session_token")).toBe(false)
+    expect(emailVisitor.cookies.has("__Host-session_token")).toBe(false)
 
     const secondEmailCode = app.lastCode("sendTwoFactorEmailCode")
 
@@ -1737,7 +1737,7 @@ describe("2FA code storage and mid-flight reissue CAS", () => {
 
     vi.restoreAllMocks()
     expect(phoneRace.hasRun()).toBe(true)
-    expect(phoneVisitor.cookies.has("__Host-auth_session_token")).toBe(false)
+    expect(phoneVisitor.cookies.has("__Host-session_token")).toBe(false)
 
     const secondPhoneCode = app.lastCode("sendTwoFactorPhoneCode")
 

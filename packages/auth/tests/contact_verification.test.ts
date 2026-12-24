@@ -291,7 +291,7 @@ describe.each(cases)("$text", ({ createDatabase, names, flow, both }) => {
 
     await expectOk(browser.run(flow.send))
     advanceTime(5 * minute)
-    expect(await verify(app.lastCode(flow.type))).toMatch(/^invalid_\w+_session_token$/)
+    expect(await verify(app.lastCode(flow.type))).toMatch(/^invalid_(\w+_)?session_token$/)
   })
 
   test("a new one doesn't bring back attempts, and there's a limit to them", async () => {

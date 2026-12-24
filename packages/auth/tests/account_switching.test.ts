@@ -3,7 +3,7 @@ import type { ActionName } from "../src/client"
 import {
   type AuthDatabase,
   createAuth,
-  InvalidAuthSessionTokenError,
+  InvalidSessionTokenError,
   type TwoFactorMethod
 } from "../src/index"
 import { createSigninMethodLockStep } from "../src/signin_method"
@@ -18,8 +18,8 @@ import {
   day,
   expectOk,
   generateRecoveryCodes,
-  getAuthSessionDeletionValues,
-  getAuthSessionId,
+  getSessionDeletionValues,
+  getSessionId,
   getUserId,
   hour,
   minute,
@@ -54,8 +54,8 @@ const first = "first@example.com"
 const second = "second@example.com"
 const third = "third@example.com"
 const phoneNumber = "+14155550123"
-const mainCookie = "__Host-auth_session_token"
-const renewedCookie = "__Host-auth_session_token_renewed"
+const mainCookie = "__Host-session_token"
+const renewedCookie = "__Host-session_token_renewed"
 const apps: TestApp[] = []
 
 afterEach(async () => {
@@ -79,22 +79,22 @@ async function setup(options: TestAppOptions = {}) {
   const app = await createApp(options)
   const browser = app.openBrowser()
   const firstUserId = await signUp(app, browser, { emailAddress: first })
-  const firstId = getAuthSessionId(browser)
+  const firstId = getSessionId(browser)
   const secondUserId = await signUp(app, browser, { emailAddress: second })
-  const secondId = getAuthSessionId(browser)
+  const secondId = getSessionId(browser)
   return { app, browser, firstUserId, firstId, secondUserId, secondId }
 }
 
 // The active account first and marked, then the others by email address.
 async function getAccounts(app: TestApp, browser: Browser): Promise<(string | null)[]> {
-  const authSessions = await app.auth.getDeviceAuthSessions(browser.openPage())
-  const active = authSessions.filter(({ current }) => current)
-  expect(active).toEqual(authSessions.slice(0, active.length))
+  const sessions = await app.auth.getDeviceSessions(browser.openPage())
+  const active = sessions.filter(({ current }) => current)
+  expect(active).toEqual(sessions.slice(0, active.length))
   expect(active.length).toBeLessThanOrEqual(1)
 
   return [
     ...active.map(({ emailAddress }) => `*${emailAddress}`),
-    ...authSessions
+    ...sessions
       .slice(active.length)
       .map(({ emailAddress }) => emailAddress)
       .sort((a, b) => String(a).localeCompare(String(b)))
@@ -157,7 +157,7 @@ describe("when it is off", () => {
     expect(await app.database.count("session")).toBe(2)
 
     for (const action of ["switch_account", "sign_out", "sign_out_all_accounts"] as const) {
-      await expect(browser.run(action, { authSessionId: firstId })).rejects.toThrow("400")
+      await expect(browser.run(action, { sessionId: firstId })).rejects.toThrow("400")
     }
 
     expect(await getAccounts(app, browser)).toEqual([`*${second}`])
@@ -188,7 +188,7 @@ describe.each([
     await expectOk(browser.run("set_username", { username: "Second_Name" }))
     const profile = { emailAddress: null, phoneNumber: null, displayUsername: null }
 
-    expect(await app.auth.getDeviceAuthSessions(browser.openPage())).toEqual([
+    expect(await app.auth.getDeviceSessions(browser.openPage())).toEqual([
       {
         ...profile,
         id: secondId,
@@ -210,19 +210,19 @@ describe.each([
       }
     ])
 
-    await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+    await expectOk(browser.run("switch_account", { sessionId: firstId }))
     expect(await getUserId(app, browser)).toBe(firstUserId)
     expect(await getAccounts(app, browser)).toEqual([`*${first}`, second])
 
     const name = { name: "A", picture: "/a.png" }
     await app.database.query(`UPDATE user SET name = 'A', picture = '/a.png'`)
-    expect(await app.auth.getDeviceAuthSessions(browser.openPage())).toMatchObject([name, name])
+    expect(await app.auth.getDeviceSessions(browser.openPage())).toMatchObject([name, name])
 
     await verifySignupPhoneNumber(app, browser, phoneNumber)
     await expectOk(browser.run("set_signup_password", { password }))
     expect(await getAccounts(app, browser)).toHaveLength(3)
 
-    await expectOk(browser.run("sign_out", { authSessionId: secondId }))
+    await expectOk(browser.run("sign_out", { sessionId: secondId }))
     await expectOk(browser.run("sign_out_all_accounts"))
     expect(await getAccounts(app, browser)).toEqual([])
     expect(browser.cookies.size).toBe(0)
@@ -238,23 +238,23 @@ describe.each([
       const phone = app.openBrowser()
       const secondUserId = await signUp(app, phone, { emailAddress: second })
       await signUp(app, browser, { emailAddress: first })
-      const firstId = getAuthSessionId(browser)
+      const firstId = getSessionId(browser)
 
       await signInAtOnce(app, browser, [second, second])
-      expect(await app.auth.getUserAuthSessions(secondUserId)).toHaveLength(3)
+      expect(await app.auth.getUserSessions(secondUserId)).toHaveLength(3)
       expect(await getAccounts(app, browser)).toEqual([`*${second}`, first])
 
       if (chosen === "another account") {
-        await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+        await expectOk(browser.run("switch_account", { sessionId: firstId }))
       }
 
-      const accounts = await app.auth.getDeviceAuthSessions(browser.openPage())
+      const accounts = await app.auth.getDeviceSessions(browser.openPage())
       const { id } = accounts.find(({ emailAddress }) => emailAddress === second)!
 
       await expectOk(
         chosen === "the current account"
           ? browser.run("sign_out")
-          : browser.run("sign_out", { authSessionId: id })
+          : browser.run("sign_out", { sessionId: id })
       )
 
       const active = chosen === "another account"
@@ -264,7 +264,7 @@ describe.each([
         active ? [mainCookie, `${mainCookie}_${firstId}`] : [`${mainCookie}_${firstId}`]
       )
 
-      expect(await app.auth.getUserAuthSessions(secondUserId)).toHaveLength(1)
+      expect(await app.auth.getUserSessions(secondUserId)).toHaveLength(1)
       expect(await getAccounts(app, phone)).toEqual([`*${second}`])
     }
   )
@@ -284,11 +284,11 @@ describe.each([
       await expectOk(signIn(emailAddress))
     }
 
-    const firstId = getAuthSessionId(browser)
+    const firstId = getSessionId(browser)
     await signInAtOnce(app, browser, emailAddresses.slice(4, 6))
     expect(await getAccounts(app, browser)).toHaveLength(6)
 
-    await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+    await expectOk(browser.run("switch_account", { sessionId: firstId }))
     await expectOk(signIn("a@example.com"))
     expect(await getAccounts(app, browser)).toHaveLength(6)
     expect(await signIn("g@example.com")).toBe("account_limit_reached")
@@ -325,19 +325,19 @@ describe.each([
     const cookies = new Map(browser.cookies)
     // Long enough for switching to extend the session.
     advanceTime(2 * hour)
-    const [before] = await app.auth.getUserAuthSessions(firstUserId)
+    const [before] = await app.auth.getUserSessions(firstUserId)
 
     for (const [answer, errorCode] of [
       [false, "signin_not_allowed"],
       ["throws", "unexpected_error"]
     ] as const) {
       answers.set(firstUserId, answer)
-      expect(await browser.run("switch_account", { authSessionId: firstId })).toBe(errorCode)
+      expect(await browser.run("switch_account", { sessionId: firstId })).toBe(errorCode)
       expect(browser.setCookies).toEqual([])
       expect(browser.cookies).toEqual(cookies)
     }
 
-    expect(await app.auth.getUserAuthSessions(firstUserId)).toEqual([before])
+    expect(await app.auth.getUserSessions(firstUserId)).toEqual([before])
     expect(app.logs).toMatchObject([{ type: "action_internal_error", action: "switch_account" }])
 
     // Neither listing accounts nor using or signing out of one asks.
@@ -348,11 +348,11 @@ describe.each([
     expect(checks).toEqual([])
 
     answers.set(firstUserId, true)
-    await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+    await expectOk(browser.run("switch_account", { sessionId: firstId }))
     expect(checks).toEqual([{ userId: firstUserId, request: expect.any(Request) }])
-    const [after] = await app.auth.getUserAuthSessions(firstUserId)
+    const [after] = await app.auth.getUserSessions(firstUserId)
     expect(after!.expiresAt.getTime()).toBeGreaterThan(before!.expiresAt.getTime())
-    await expectOk(browser.run("sign_out", { authSessionId: secondId }))
+    await expectOk(browser.run("sign_out", { sessionId: secondId }))
     expect(checks).toHaveLength(1)
 
     expect(onSignup).not.toHaveBeenCalled()
@@ -371,11 +371,9 @@ test("an account that is signed out while allowSignin runs doesn't become active
     }
   })
 
-  revoke = () => app.auth.deleteUserAuthSessions(firstUserId)
+  revoke = () => app.auth.deleteUserSessions(firstUserId)
 
-  expect(await browser.run("switch_account", { authSessionId: firstId })).toBe(
-    "auth_session_not_found"
-  )
+  expect(await browser.run("switch_account", { sessionId: firstId })).toBe("session_not_found")
 
   expect(await getAccounts(app, browser)).toEqual([`*${second}`])
 })
@@ -410,7 +408,7 @@ test("adding an account calls onSignup or onSignin once", async () => {
   const userId = await signUp(app, browser, { emailAddress: second })
   expect(onSignup.mock.calls).toMatchObject([[{ emailAddress: first }], [{ userId }]])
   await expectOk(browser.run("sign_in", { emailAddress: first, password }))
-  expect(onSignin.mock.calls).toMatchObject([[{ authSessionId: getAuthSessionId(browser) }]])
+  expect(onSignin.mock.calls).toMatchObject([[{ sessionId: getSessionId(browser) }]])
   expect(onSignup).toHaveBeenCalledTimes(2)
 })
 
@@ -419,10 +417,10 @@ test.each([
   ["Drizzle on Postgres", createDrizzlePostgresDatabase]
 ])("lists accounts without phone numbers and usernames, on %s", async (_, createDatabase) => {
   const { app, browser, firstId, firstUserId } = await setup({ createDatabase })
-  await expectOk(browser.run("switch_account", { authSessionId: firstId }))
-  const [authSession] = await app.auth.getDeviceAuthSessions(browser.openPage())
+  await expectOk(browser.run("switch_account", { sessionId: firstId }))
+  const [session] = await app.auth.getDeviceSessions(browser.openPage())
 
-  expect(authSession).toEqual({
+  expect(session).toEqual({
     id: firstId,
     userId: firstUserId,
     emailAddress: first,
@@ -435,13 +433,13 @@ test.each([
 })
 
 describe("cookies", () => {
-  test("keep the settings of the auth session cookie", async () => {
+  test("keep the settings of the session cookie", async () => {
     const app = await createApp({ cookies: { domain: "example.com" } })
     const browser = app.openBrowser()
     await signUp(app, browser, { emailAddress: first })
 
     const cookies = browser.setCookies.filter((cookie) =>
-      /^__Secure-auth_session_token\w*=[^;]/.test(cookie)
+      /^__Secure-session_token\w*=[^;]/.test(cookie)
     )
 
     expect(cookies).toHaveLength(2)
@@ -455,9 +453,9 @@ describe("cookies", () => {
 
   test("never reach the page", async () => {
     const { app, browser, firstId } = await setup()
-    const result = await browser.sendAction("switch_account", { authSessionId: firstId })
+    const result = await browser.sendAction("switch_account", { sessionId: firstId })
     expect(result).toEqual({ ok: true, requestId: expect.any(String), values: {} })
-    const accounts = JSON.stringify(await app.auth.getDeviceAuthSessions(browser.openPage()))
+    const accounts = JSON.stringify(await app.auth.getDeviceSessions(browser.openPage()))
 
     for (const token of browser.cookies.values()) {
       expect(accounts).not.toContain(token.split(".")[1])
@@ -467,10 +465,10 @@ describe("cookies", () => {
   test("of sessions that ended are deleted with the next sign-in or switch", async () => {
     const { app, browser, firstId, secondId, secondUserId } = await setup()
     await signUp(app, browser, { emailAddress: third })
-    await app.auth.deleteUserAuthSessions(secondUserId)
+    await app.auth.deleteUserSessions(secondUserId)
     browser.cookies.set(`${mainCookie}_junk`, "junk")
     expect(await getAccounts(app, browser)).toEqual([`*${third}`, first])
-    await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+    await expectOk(browser.run("switch_account", { sessionId: firstId }))
     expect(browser.cookies.has(`${mainCookie}_${secondId}`)).toBe(false)
     expect(browser.cookies.has(`${mainCookie}_junk`)).toBe(false)
     expect(getAuthCookies(browser)).toHaveLength(3)
@@ -492,9 +490,9 @@ describe("cookies", () => {
       other.cookies.set(name, value)
       expect(await getAccounts(app, other)).toEqual([`*${third}`])
 
-      for (const authSessionId of [firstId, secondId, "a", ""]) {
-        expect(await other.run("switch_account", { authSessionId })).toBe("auth_session_not_found")
-        expect(await other.run("sign_out", { authSessionId })).toBe("auth_session_not_found")
+      for (const sessionId of [firstId, secondId, "a", ""]) {
+        expect(await other.run("switch_account", { sessionId })).toBe("session_not_found")
+        expect(await other.run("sign_out", { sessionId })).toBe("session_not_found")
       }
 
       other.cookies.delete(name)
@@ -571,13 +569,13 @@ describe("adding an account", () => {
     await expectOk(signIn(app, browser))
     expect(await getAccounts(app, browser)).toEqual([`*${third}`, first, second])
     expect(getAuthCookies(browser)).toHaveLength(4)
-    await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+    await expectOk(browser.run("switch_account", { sessionId: firstId }))
     await expectOk(signIn(app, browser))
     expect(await getAccounts(app, browser)).toEqual([`*${third}`, first, second])
     expect(getAuthCookies(browser)).toHaveLength(4)
 
     // The other browser keeps its own session, except after a password reset.
-    const sessions = await app.auth.getUserAuthSessions(userId)
+    const sessions = await app.auth.getUserSessions(userId)
     expect(sessions.length).toBeLessThanOrEqual(2)
     expect(app.logs).toEqual([])
   })
@@ -682,7 +680,7 @@ describe("adding an account", () => {
       return await transaction(steps)
     }
 
-    await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+    await expectOk(browser.run("switch_account", { sessionId: firstId }))
     database.transaction = transaction
     expect(await getAccounts(app, browser)).toEqual([`*${first}`, second])
     expect(app.logs).toMatchObject([{ type: "action_internal_error", action: "switch_account" }])
@@ -759,9 +757,9 @@ describe("queries", () => {
 
   test("switching reads the sessions twice", async () => {
     const { app, browser, recorded, count } = await setupAccounts()
-    const [, { id }] = (await app.auth.getDeviceAuthSessions(browser.openPage())) as [any, any]
+    const [, { id }] = (await app.auth.getDeviceSessions(browser.openPage())) as [any, any]
     recorded.clear()
-    await expectOk(browser.run("switch_account", { authSessionId: id }))
+    await expectOk(browser.run("switch_account", { sessionId: id }))
     expect(count()).toEqual({ reads: 2, transactions: [2] })
   })
 
@@ -806,7 +804,7 @@ describe("the limit of five accounts", () => {
 
     for (const name of ["a", "b", "c", "d", "e"]) {
       await signUp(app, browser, { emailAddress: `${name}@example.com` })
-      ids.push(getAuthSessionId(browser))
+      ids.push(getSessionId(browser))
     }
 
     browser.cookies.set("__Host-signup_session_token", signup)
@@ -880,7 +878,7 @@ describe("the limit of five accounts", () => {
     const values = { emailAddress: "sixth@example.com", password }
     const recoveryCode = recoveryCodes![0]!
     const removed = copyBrowser(app, browser)
-    await expectOk(removed.run("sign_out", { authSessionId: ids[0]! }))
+    await expectOk(removed.run("sign_out", { sessionId: ids[0]! }))
     expect(await removed.run("sign_in", values)).toBe("two_factor_required")
     await signUp(app, removed, { emailAddress: "f@example.com" })
 
@@ -919,27 +917,23 @@ describe("switching", () => {
     }
 
     const list = async () =>
-      (await app.auth.getDeviceAuthSessions(browser.openPage())).map((a) => a.emailAddress)
+      (await app.auth.getDeviceSessions(browser.openPage())).map((a) => a.emailAddress)
 
     expect(await list()).toEqual([third, second, first])
 
-    const [, , { id }] = (await app.auth.getDeviceAuthSessions(browser.openPage())) as [
-      any,
-      any,
-      any
-    ]
+    const [, , { id }] = (await app.auth.getDeviceSessions(browser.openPage())) as [any, any, any]
 
-    await expectOk(browser.run("switch_account", { authSessionId: id }))
+    await expectOk(browser.run("switch_account", { sessionId: id }))
     expect(await list()).toEqual([first, third, second])
   })
 
   test("isn't a sign-in", async () => {
     const { app, browser, firstUserId, firstId } = await setup()
-    const [before] = await app.auth.getUserAuthSessions(firstUserId)
+    const [before] = await app.auth.getUserSessions(firstUserId)
     const emails = app.emails.length
     advanceTime(60 * 1000)
-    await expectOk(browser.run("switch_account", { authSessionId: firstId }))
-    expect(await app.auth.getUserAuthSessions(firstUserId)).toEqual([before])
+    await expectOk(browser.run("switch_account", { sessionId: firstId }))
+    expect(await app.auth.getUserSessions(firstUserId)).toEqual([before])
     expect(app.emails).toHaveLength(emails)
     expect(await app.database.count("session")).toBe(2)
   })
@@ -948,19 +942,17 @@ describe("switching", () => {
     const { app, browser, secondId } = await setup()
     await expectOk(browser.run("start_email_address_update"))
     const cookies = new Map(browser.cookies)
-    await expectOk(browser.run("switch_account", { authSessionId: secondId }))
+    await expectOk(browser.run("switch_account", { sessionId: secondId }))
     expect(browser.cookies).toEqual(cookies)
     await verifyIdentityWithEmailCode(app, browser)
   })
 
   test("to an account that expired or was signed out keeps the active one", async () => {
     const { app, browser, firstId, firstUserId } = await setup()
-    await app.auth.deleteUserAuthSessions(firstUserId)
+    await app.auth.deleteUserSessions(firstUserId)
     const cookies = new Map(browser.cookies)
 
-    expect(await browser.run("switch_account", { authSessionId: firstId })).toBe(
-      "auth_session_not_found"
-    )
+    expect(await browser.run("switch_account", { sessionId: firstId })).toBe("session_not_found")
 
     expect(browser.cookies).toEqual(cookies)
     expect(await getAccounts(app, browser)).toEqual([`*${second}`])
@@ -969,12 +961,12 @@ describe("switching", () => {
   test("only accepts a string", async () => {
     const { browser } = await setup()
 
-    for (const authSessionId of [undefined, null, 1, ["a"]]) {
-      await expect(browser.run("switch_account", { authSessionId } as never)).rejects.toThrow("400")
+    for (const sessionId of [undefined, null, 1, ["a"]]) {
+      await expect(browser.run("switch_account", { sessionId } as never)).rejects.toThrow("400")
     }
 
-    for (const authSessionId of [null, 1, ["a"]]) {
-      await expect(browser.run("sign_out", { authSessionId } as never)).rejects.toThrow("400")
+    for (const sessionId of [null, 1, ["a"]]) {
+      await expect(browser.run("sign_out", { sessionId } as never)).rejects.toThrow("400")
     }
   })
 
@@ -990,7 +982,7 @@ describe("switching", () => {
           Origin: origin,
           Cookie: browser.openPage().headers.get("Cookie")!
         },
-        body: JSON.stringify({ action: "switch_account", values: { authSessionId: firstId } })
+        body: JSON.stringify({ action: "switch_account", values: { sessionId: firstId } })
       })
 
       return (await app.auth.handleRequest({ request })).status
@@ -1006,14 +998,14 @@ describe("sessions expire on their own", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-01") })
     const setCookie = vi.fn()
     const { app, browser, firstId, firstUserId, secondUserId } = await setup({ setCookie })
-    const load = async (userId: string) => (await app.auth.getUserAuthSessions(userId))[0]!
+    const load = async (userId: string) => (await app.auth.getUserSessions(userId))[0]!
     const before = await Promise.all([firstUserId, secondUserId].map(load))
     advanceTime(2 * hour)
     expect(await getAccounts(app, browser)).toEqual([`*${second}`, first])
     expect(await Promise.all([firstUserId, secondUserId].map(load))).toEqual(before)
     expect(setCookie).not.toHaveBeenCalled()
 
-    await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+    await expectOk(browser.run("switch_account", { sessionId: firstId }))
     const extended = await load(firstUserId)
     expect(extended.expiresAt.getTime()).toBe(before[0]!.expiresAt.getTime() + 2 * hour)
     expect(extended.createdAt).toEqual(before[0]!.createdAt)
@@ -1032,13 +1024,13 @@ describe("sessions expire on their own", () => {
     await app.database.query(`UPDATE session SET expires_at = 1 WHERE id = '${secondId}'`)
     expect(await getAccounts(app, browser)).toEqual([first])
 
-    await expect(app.auth.validateRequestAuthSessionToken(browser.openPage())).rejects.toThrow(
-      InvalidAuthSessionTokenError
+    await expect(app.auth.validateRequestSessionToken(browser.openPage())).rejects.toThrow(
+      InvalidSessionTokenError
     )
 
-    expect(await browser.run("start_password_update")).toBe("invalid_auth_session_token")
+    expect(await browser.run("start_password_update")).toBe("invalid_session_token")
     expect(await getAccounts(app, browser)).toEqual([first])
-    await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+    await expectOk(browser.run("switch_account", { sessionId: firstId }))
     expect(await getAccounts(app, browser)).toEqual([`*${first}`])
   })
 
@@ -1050,9 +1042,9 @@ describe("sessions expire on their own", () => {
     })
 
     advanceTime(61 * 1000)
-    await expectOk(browser.run("switch_account", { authSessionId: firstId }))
-    const [authSession] = await app.auth.getUserAuthSessions(firstUserId)
-    expect(authSession!.expiresAt.getTime()).toBe(Date.now() + hour)
+    await expectOk(browser.run("switch_account", { sessionId: firstId }))
+    const [extended] = await app.auth.getUserSessions(firstUserId)
+    expect(extended!.expiresAt.getTime()).toBe(Date.now() + hour)
   })
 })
 
@@ -1061,7 +1053,7 @@ describe("renewing cookies", () => {
     const setCookie = vi.fn()
     const { app, browser, secondId, secondUserId } = await setup({ setCookie })
     advanceTime(2 * hour)
-    await app.auth.validateRequestAuthSessionToken(browser.openPage())
+    await app.auth.validateRequestSessionToken(browser.openPage())
     const token = browser.cookies.get(mainCookie)!
 
     expect(setCookie.mock.calls).toEqual([
@@ -1083,7 +1075,7 @@ describe("renewing cookies", () => {
     advanceTime(2 * hour)
     const slow = copyBrowser(app, browser)
     await expectOk(slow.run("start_email_address_update"))
-    await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+    await expectOk(browser.run("switch_account", { sessionId: firstId }))
     applyResponse(browser, slow)
     expect(await getUserId(app, browser)).toBe(firstUserId)
 
@@ -1093,9 +1085,9 @@ describe("renewing cookies", () => {
 
     // Neither does the response for a session that ended.
     const signedOut = copyBrowser(app, browser)
-    await expectOk(browser.run("switch_account", { authSessionId: secondId }))
-    await app.auth.deleteUserAuthSessions(firstUserId)
-    expect(await signedOut.run("start_password_update")).toBe("invalid_auth_session_token")
+    await expectOk(browser.run("switch_account", { sessionId: secondId }))
+    await app.auth.deleteUserSessions(firstUserId)
+    expect(await signedOut.run("start_password_update")).toBe("invalid_session_token")
     applyResponse(browser, signedOut)
     expect(await getAccounts(app, browser)).toEqual([`*${second}`])
   })
@@ -1108,19 +1100,19 @@ describe("signing out", () => {
     expect(await getAccounts(app, browser)).toEqual([first])
     expect(getAuthCookies(browser)).toEqual([`${mainCookie}_${firstId}`])
 
-    await expect(app.auth.validateRequestAuthSessionToken(browser.openPage())).rejects.toThrow(
-      InvalidAuthSessionTokenError
+    await expect(app.auth.validateRequestSessionToken(browser.openPage())).rejects.toThrow(
+      InvalidSessionTokenError
     )
 
-    expect(await browser.run("sign_out")).toBe("invalid_auth_session_token")
-    await expectOk(browser.run("sign_out", { authSessionId: firstId }))
+    expect(await browser.run("sign_out")).toBe("invalid_session_token")
+    await expectOk(browser.run("sign_out", { sessionId: firstId }))
     expect(await getAccounts(app, browser)).toEqual([])
     expect(browser.cookies.size).toBe(0)
   })
 
   test("of the current account by its ID is the same", async () => {
     const { app, browser, firstId, secondId } = await setup()
-    await expectOk(browser.run("sign_out", { authSessionId: secondId }))
+    await expectOk(browser.run("sign_out", { sessionId: secondId }))
     expect(await getAccounts(app, browser)).toEqual([first])
     expect(getAuthCookies(browser)).toEqual([`${mainCookie}_${firstId}`])
   })
@@ -1130,10 +1122,10 @@ describe("signing out", () => {
     const phone = app.openBrowser()
     await expectOk(phone.run("sign_in", { emailAddress: first, password }))
     await expectOk(browser.run("start_email_address_update"))
-    await expectOk(browser.run("sign_out", { authSessionId: firstId }))
+    await expectOk(browser.run("sign_out", { sessionId: firstId }))
     expect(await getAccounts(app, browser)).toEqual([`*${second}`])
     await verifyIdentityWithEmailCode(app, browser)
-    expect(await app.auth.getUserAuthSessions(firstUserId)).toHaveLength(1)
+    expect(await app.auth.getUserSessions(firstUserId)).toHaveLength(1)
     expect(await getAccounts(app, phone)).toEqual([`*${first}`])
   })
 
@@ -1175,12 +1167,12 @@ describe("signing out", () => {
     const { app, browser, firstId, firstUserId } = await setup()
     const phone = app.openBrowser()
     await expectOk(phone.run("sign_in", { emailAddress: first, password }))
-    await expectOk(phone.run("start_auth_session_deletion", { authSessionId: firstId }))
+    await expectOk(phone.run("start_session_deletion", { sessionId: firstId }))
     await verifyIdentityWithEmailCode(app, phone)
 
-    await expectOk(phone.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(phone)))
+    await expectOk(phone.run("confirm_session_deletion", getSessionDeletionValues(phone)))
     expect(await getAccounts(app, browser)).toEqual([`*${second}`])
-    await app.auth.deleteUserAuthSessions(firstUserId)
+    await app.auth.deleteUserSessions(firstUserId)
     expect(await getAccounts(app, phone)).toEqual([])
   })
 
@@ -1204,7 +1196,7 @@ describe("unfinished account changes", () => {
     ["start_passkey_only_update", { passkeyOnly: true }],
     ["start_recovery_code_generation", {}],
     ["start_two_factor_registration", {}],
-    ["start_auth_session_deletion", { allOtherDevices: true }],
+    ["start_session_deletion", { allOtherDevices: true }],
     ["start_account_deletion", {}],
     ["start_oauth_account_connection", { provider: "acme", redirectURL: "/", errorURL: "/" }]
   ]
@@ -1232,7 +1224,7 @@ describe("unfinished account changes", () => {
 
     await startApplicationAction(app, browser, "a")
     const stale = copyBrowser(app, browser)
-    await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+    await expectOk(browser.run("switch_account", { sessionId: firstId }))
     expect([...browser.cookies.keys()].sort()).toEqual(authCookies)
 
     const kept = ["user", "session", "passkey", "recovery_code"]
@@ -1250,9 +1242,9 @@ describe("unfinished account changes", () => {
       }
     })
 
-    for (const authSessionId of [firstId, secondId]) {
+    for (const sessionId of [firstId, secondId]) {
       const cookies = new Map(browser.cookies)
-      browser.cookies.set(mainCookie, cookies.get(`${mainCookie}_${authSessionId}`)!)
+      browser.cookies.set(mainCookie, cookies.get(`${mainCookie}_${sessionId}`)!)
 
       expect(await browser.run("confirm_account_deletion")).toBe(
         "invalid_account_deletion_session_token"
@@ -1279,12 +1271,12 @@ describe("unfinished account changes", () => {
     const phone = app.openBrowser()
     await expectOk(phone.run("sign_in", { emailAddress: first, password }))
     await expectOk(phone.run("start_account_deletion"))
-    await expectOk(phone.run("start_auth_session_deletion", { authSessionId: firstId }))
+    await expectOk(phone.run("start_session_deletion", { sessionId: firstId }))
 
-    for (const authSessionId of [firstId, secondId]) {
+    for (const sessionId of [firstId, secondId]) {
       const page = copyBrowser(app, browser)
-      page.cookies.set(mainCookie, browser.cookies.get(`${mainCookie}_${authSessionId}`)!)
-      const username = authSessionId === firstId ? "first" : "second"
+      page.cookies.set(mainCookie, browser.cookies.get(`${mainCookie}_${sessionId}`)!)
+      const username = sessionId === firstId ? "first" : "second"
       await expectOk(page.run("set_username", { username }))
       await registerPasskey(app, page)
       await generateRecoveryCodes(app, page)
@@ -1334,7 +1326,7 @@ describe("unfinished account changes", () => {
     await startApplicationAction(app, browser, "a")
     await verifyIdentityWithEmailCode(app, browser)
     const token = browser.cookies.get("__Host-application_action_session_token")!
-    await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+    await expectOk(browser.run("switch_account", { sessionId: firstId }))
     browser.cookies.set("__Host-application_action_session_token", token)
 
     await expect(
@@ -1349,11 +1341,11 @@ describe("unfinished account changes", () => {
 describe("a page that still shows another account", () => {
   test("can't change the active one", async () => {
     const { app, browser, firstId, firstUserId, secondId } = await setup()
-    const page = app.openBrowser({ authSessionId: secondId })
+    const page = app.openBrowser({ sessionId: secondId })
     page.cookies = browser.cookies
     await expectOk(page.run("start_password_update"))
 
-    await expectOk(browser.run("switch_account", { authSessionId: firstId }))
+    await expectOk(browser.run("switch_account", { sessionId: firstId }))
     await expectOk(browser.run("start_email_address_update"))
     await verifyIdentityWithEmailCode(app, browser)
     const cookies = new Map(browser.cookies)
@@ -1364,7 +1356,7 @@ describe("a page that still shows another account", () => {
       ["sign_out_all_devices", {}],
       ["set_email_address_update_new_email_address", { newEmailAddress: "new@example.com" }]
     ] as const) {
-      expect(await page.run(action, values as never)).toBe("invalid_auth_session_token")
+      expect(await page.run(action, values as never)).toBe("invalid_session_token")
     }
 
     // The active account can carry on.
@@ -1372,7 +1364,7 @@ describe("a page that still shows another account", () => {
     expect(await getUserId(app, browser)).toBe(firstUserId)
 
     // These say which account they are for.
-    await expectOk(page.run("sign_out", { authSessionId: secondId }))
+    await expectOk(page.run("sign_out", { sessionId: secondId }))
     expect(await getAccounts(app, browser)).toEqual([`*${first}`])
     await expectOk(page.run("sign_in", { emailAddress: second, password }))
     expect(await getAccounts(app, browser)).toEqual([`*${second}`, first])
@@ -1387,7 +1379,7 @@ describe("a page that still shows another account", () => {
         ...Object.fromEntries(browser.submitPage().headers),
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({ action: "sign_out", authSessionId: 1, values: {} })
+      body: JSON.stringify({ action: "sign_out", sessionId: 1, values: {} })
     })
 
     expect((await app.auth.handleRequest({ request })).status).toBe(400)
@@ -1435,7 +1427,7 @@ describe("turning it on or off for an app in use", () => {
       return await response.json()
     }
 
-    expect(await on.getDeviceAuthSessions(browser.openPage())).toMatchObject([
+    expect(await on.getDeviceSessions(browser.openPage())).toMatchObject([
       { emailAddress: first, current: true }
     ])
 
@@ -1444,22 +1436,22 @@ describe("turning it on or off for an app in use", () => {
       ok: true
     })
 
-    const accounts = await on.getDeviceAuthSessions(browser.openPage())
+    const accounts = await on.getDeviceSessions(browser.openPage())
     expect(accounts.map(({ emailAddress }) => emailAddress)).toEqual([second, first])
 
-    expect(await send(on, "switch_account", { authSessionId: accounts[1]!.id })).toMatchObject({
+    expect(await send(on, "switch_account", { sessionId: accounts[1]!.id })).toMatchObject({
       ok: true
     })
 
     const off = redeploy(app, false)
-    const { authSession } = await off.validateRequestAuthSessionToken(browser.openPage())
-    expect(authSession.userId).toBe(firstUserId)
-    expect(await off.getDeviceAuthSessions(browser.openPage())).toHaveLength(1)
+    const { session } = await off.validateRequestSessionToken(browser.openPage())
+    expect(session.userId).toBe(firstUserId)
+    expect(await off.getDeviceSessions(browser.openPage())).toHaveLength(1)
     expect(await send(off, "sign_out", {})).toMatchObject({ ok: true })
-    expect(await off.getDeviceAuthSessions(browser.openPage())).toEqual([])
+    expect(await off.getDeviceSessions(browser.openPage())).toEqual([])
 
     // The other session is still valid, so turning it on again brings it back.
-    const again = await on.getDeviceAuthSessions(browser.openPage())
+    const again = await on.getDeviceSessions(browser.openPage())
     expect(again).toMatchObject([{ emailAddress: second, current: false }])
   })
 
@@ -1475,12 +1467,12 @@ describe("turning it on or off for an app in use", () => {
       )
 
       const auth = redeploy(app, accountSwitching)
-      const { authSession } = await auth.validateRequestAuthSessionToken(browser.openPage())
-      expect(authSession.userId).toBe(userId)
+      const { session } = await auth.validateRequestSessionToken(browser.openPage())
+      expect(session.userId).toBe(userId)
       browser.close()
 
-      await expect(auth.validateRequestAuthSessionToken(browser.openPage())).rejects.toThrow(
-        InvalidAuthSessionTokenError
+      await expect(auth.validateRequestSessionToken(browser.openPage())).rejects.toThrow(
+        InvalidSessionTokenError
       )
     }
   )
@@ -1501,8 +1493,8 @@ describe("turning it on or off for an app in use", () => {
       browser.close()
 
       await expect(
-        redeploy(app, true).validateRequestAuthSessionToken(browser.openPage())
-      ).rejects.toThrow(InvalidAuthSessionTokenError)
+        redeploy(app, true).validateRequestSessionToken(browser.openPage())
+      ).rejects.toThrow(InvalidSessionTokenError)
     }
   )
 })

@@ -5,11 +5,7 @@ import {
   startPasswordResetAction,
   signInUserAction
 } from "./actions"
-import {
-  type AuthSession,
-  InvalidAuthSessionTokenError,
-  validateAuthSessionToken
-} from "./auth_session"
+import { type Session, InvalidSessionTokenError, validateSessionToken } from "./session"
 import { ItemConflictError, ItemNotFoundError, UsernameAlreadySetError } from "./errors"
 import { logActionInternalError } from "./logging"
 import { startPhoneNumberPasswordResetAction } from "./phone_number_actions"
@@ -54,16 +50,16 @@ export async function setUsernameAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   username: string
 ): Promise<ActionResult<"set_username">> {
-  let authSession: AuthSession
+  let session: Session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -71,7 +67,7 @@ export async function setUsernameAction(
       requestId,
       clientIPAddress,
       actionSetUsername,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -81,12 +77,12 @@ export async function setUsernameAction(
     return { errorCode: "invalid_username" }
   }
 
-  if (!(await server.userSetUsernameRateLimit.consume(authSession.userId))) {
+  if (!(await server.userSetUsernameRateLimit.consume(session.userId))) {
     return { errorCode: "rate_limited" }
   }
 
   try {
-    await setUserUsername(server, authSession.userId, username)
+    await setUserUsername(server, session.userId, username)
   } catch (error) {
     if (error instanceof ItemConflictError) {
       return { errorCode: "username_already_used" }
@@ -115,8 +111,8 @@ export async function setUsernameAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     username
   )
 
