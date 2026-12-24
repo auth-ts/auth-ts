@@ -1,12 +1,14 @@
 import type { ClientSession, Document, MongoClient } from "mongodb"
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest"
 import { indexes, push } from "../../../examples/tanstack-start-mongodb/scripts/push"
+import { MongoDatabase, runSteps } from "../../../examples/tanstack-start-mongodb/src/lib/mongodb"
 import { toCamelCase } from "../src/database_names"
 import {
   type DatabaseAdapter,
   DatabaseConstraintError,
   type InsertStep,
   parent,
+  type Step,
   type Values
 } from "../src/index"
 import { DatabaseLimit } from "../src/ratelimit"
@@ -105,6 +107,38 @@ test("adding the indexes again changes nothing", async () => {
   expect(await getIds("user")).toEqual(["a"])
 })
 
+test("the methods send steps that a transaction could have", async () => {
+  const sent: (readonly Step[])[] = []
+
+  const recorded = new MongoDatabase((steps) => {
+    sent.push(steps)
+    return runSteps(client, steps)
+  })
+
+  await recorded.insert("user", { values: { id: "a", createdAt: 1, updatedAt: 1 } })
+  const where = { passkeyOnly: true }
+  const input = { where, select: ["id"], optional: ["passkeyOnly"] } as const
+  expect(await recorded.findOne("user", input)).toBeNull()
+  expect(await recorded.update("user", { where: { id: "a" }, set: where })).toBe(1)
+  expect(await recorded.findOne("user", input)).toEqual({ id: "a" })
+  await database.transaction([createVerification("x"), createVerification("y")])
+  expect(await recorded.delete("verification", { where: { id: "x" } })).toBe(1)
+  expect(await recorded.delete("verification", { where: {}, cleanup: true })).toBe(0)
+  expect(await getIds("verification")).toEqual([])
+  const cleanup = { delete: "verification", where: {}, cleanup: true } as const
+  expect(await recorded.transaction([cleanup])).toStrictEqual([undefined])
+
+  // toStrictEqual also notices a key without a value.
+  expect(sent.slice(1)).toStrictEqual([
+    [{ findOne: "user", where, select: ["id"] }],
+    [{ update: "user", where: { id: "a" }, set: where, result: "count" }],
+    [{ findOne: "user", where, select: ["id"] }],
+    [{ delete: "verification", where: { id: "x" }, result: "count" }],
+    [cleanup],
+    [cleanup]
+  ])
+})
+
 test("text is never read as a field or an operator", async () => {
   await database.transaction([createUser("a", { name: "$username", username: "ada" })])
   const where = { id: "a", name: "$username" }
@@ -115,92 +149,6 @@ test("text is never read as a field or an operator", async () => {
   expect(await database.insert("user", { values, onConflict })).toBe(1)
   expect(await database.count("user", { where: { name: "$$ROOT" } })).toBe(1)
   await expect(database.count("user", { where: { id: undefined as never } })).rejects.toThrow()
-})
-
-test("nothing can refer to a user or session that doesn't exist", async () => {
-  await database.transaction([createUser("a")])
-
-  for (const step of [
-    createSession("1", "none"),
-    createVerification("x", { userId: "none" }),
-    createVerification("x", { userId: "a", sessionId: "none" })
-  ]) {
-    await expect(database.transaction([createUser("b"), step])).rejects.toThrow(
-      DatabaseConstraintError
-    )
-  }
-
-  await database.transaction([createVerification("x")])
-
-  await expect(
-    database.update("verification", { where: { id: "x" }, set: { userId: "none" } })
-  ).rejects.toThrow(DatabaseConstraintError)
-
-  expect(await getIds("user")).toEqual(["a"])
-})
-
-test("only checks the user and session that are saved", async () => {
-  await database.transaction([createUser("a"), createUser("b"), createSession("1", "a")])
-
-  const insert = (userId: string, onConflict: InsertStep<"session">["onConflict"]) =>
-    database.insert("session", { values: createSession("1", userId).values, onConflict })
-
-  const getUserId = async () =>
-    (await database.findOne("session", { where: { id: "1" }, select: ["userId"] }))!.userId
-
-  expect(await insert("none", [])).toBe(0)
-  expect(await insert("none", [{ set: { expiresAt: 2 } }])).toBe(1)
-
-  const branches = [
-    { where: { expiresAt: 1 }, set: { userId: "none" } },
-    { where: { expiresAt: 2 }, set: { userId: "b" } }
-  ]
-
-  expect(await insert("a", branches)).toBe(1)
-  expect(await getUserId()).toBe("b")
-  await expect(insert("a", [{ set: { userId: "none" } }])).rejects.toThrow(DatabaseConstraintError)
-  expect(await getUserId()).toBe("b")
-
-  const { values } = createVerification("x", { userId: "a", sessionId: "1" })
-  await database.insert("verification", { values })
-
-  for (const set of [{ userId: "none" }, { sessionId: "none" }]) {
-    const onConflict = [{ where: { userId: "b" }, set: {} }, { set }]
-
-    await expect(
-      database.transaction([createUser("c"), { insert: "verification", values, onConflict }])
-    ).rejects.toThrow(DatabaseConstraintError)
-  }
-
-  const select = ["userId", "sessionId"] as const
-
-  expect(await database.findOne("verification", { where: { id: "x" }, select })).toEqual({
-    userId: "a",
-    sessionId: "1"
-  })
-
-  expect(await getIds("user")).toEqual(["a", "b"])
-  await database.delete("session", { where: {} })
-  await expect(insert("none", [])).rejects.toThrow(DatabaseConstraintError)
-  expect(await getIds("session")).toEqual([])
-})
-
-test("a session always has a user", async () => {
-  await database.transaction([createVerification("x")])
-
-  await expect(
-    database.transaction([
-      createUser("a"),
-      {
-        ...createSession("1", "a"),
-        from: { table: "verification", where: { id: "x" } },
-        values: { ...createSession("1", "a").values, userId: parent("userId") }
-      }
-    ])
-  ).rejects.toThrow("a user ID is missing")
-
-  expect(await getIds("user")).toEqual([])
-  expect(await getIds("session")).toEqual([])
 })
 
 test("a limit doesn't have to be a whole number", async () => {
@@ -214,38 +162,6 @@ test("a limit doesn't have to be a whole number", async () => {
     })
 
   expect([await count(0.5), await count(1), await count(1.5)]).toEqual([0, 0, 1])
-})
-
-test("deleting a user deletes everything that refers to it", async () => {
-  const createAll = (userId: string) => [
-    createUser(userId),
-    createSession(`session-${userId}`, userId),
-    createVerification(`user-${userId}`, { userId }),
-    createVerification(`session-${userId}`, { sessionId: `session-${userId}` }),
-    {
-      insert: "passkey",
-      values: {
-        id: userId,
-        userId,
-        webauthnCredentialId: new TextEncoder().encode(userId),
-        webauthnAuthenticatorId: bytes,
-        cosePublicKey: bytes,
-        name: "Laptop",
-        createdAt: 1
-      }
-    } as const,
-    { insert: "twoFactor", values: { id: userId, userId, method: "email", createdAt: 1 } } as const
-  ]
-
-  await database.transaction([...createAll("a"), ...createAll("b")])
-  expect(await database.delete("user", { where: { id: "a" } })).toBe(1)
-  expect(await getIds("user")).toEqual(["b"])
-  expect(await getIds("session")).toEqual(["session-b"])
-  expect(await getIds("verification")).toEqual(["session-b", "user-b"])
-  expect(await database.count("passkey", { where: {} })).toBe(1)
-  expect(await database.count("twoFactor", { where: {} })).toBe(1)
-  expect(await database.delete("session", { where: { id: "session-b" } })).toBe(1)
-  expect(await getIds("verification")).toEqual(["user-b"])
 })
 
 test("a session can't be left behind by deleting its user at the same moment", async () => {

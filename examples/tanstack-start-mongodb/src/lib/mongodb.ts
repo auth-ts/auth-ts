@@ -7,6 +7,7 @@ import {
   relatedVerificationActions,
   type Source,
   type Step,
+  type StepResults,
   type TableName
 } from "@auth-ts/auth"
 import {
@@ -66,7 +67,8 @@ export class MongoDatabase implements DatabaseAdapter {
     this.runSteps = runSteps
   }
 
-  public findOne: DatabaseAdapter["findOne"] = (table, input) =>
+  // Every field exists in MongoDB, so `optional` needs no check, and a step can't have it.
+  public findOne: DatabaseAdapter["findOne"] = (table, { optional: _optional, ...input }) =>
     this.run({ findOne: table, ...input } as Step)
 
   public findMany: DatabaseAdapter["findMany"] = (table, input) =>
@@ -81,15 +83,23 @@ export class MongoDatabase implements DatabaseAdapter {
   public update: DatabaseAdapter["update"] = (table, input) =>
     this.run({ update: table, ...input, result: "count" } as Step)
 
-  public delete: DatabaseAdapter["delete"] = (table, input) =>
-    this.run({ delete: table, ...input, result: "count" } as Step)
+  public delete: DatabaseAdapter["delete"] = async (table, { cleanup, ...input }) => {
+    if (cleanup === true) {
+      await this.run({ delete: table, ...input, cleanup } as Step)
+      return 0
+    }
 
-  public transaction: DatabaseAdapter["transaction"] = async (steps) =>
-    (await this.runSteps(steps)) as never
+    return await this.run({ delete: table, ...input, result: "count" } as Step)
+  }
 
-  private async run(step: Step): Promise<any> {
+  public transaction: DatabaseAdapter["transaction"] = async <const S extends readonly Step[]>(
+    steps: S
+  ) => (await this.runSteps(steps)) as StepResults<S>
+
+  // The result of a step has the type that its method returns.
+  private async run<T>(step: Step): Promise<T> {
     const [result] = await this.runSteps([step])
-    return result
+    return result as T
   }
 }
 

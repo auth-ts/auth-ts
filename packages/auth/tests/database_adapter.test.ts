@@ -44,6 +44,7 @@ import {
   type SurrealServer
 } from "./helpers/surreal_database"
 import { advanceTime, minute } from "./helpers/app"
+import { testReferences } from "./helpers/reference_tests"
 import { getStatement } from "./helpers/steps"
 
 let mongo: MongoServer | null = null
@@ -102,6 +103,14 @@ const cases: Case[] = [
   { name: "documents in memory", open: createDocumentDatabase },
   { name: "MongoDB", open: () => createMongoDatabase(mongo!) },
   ...(hasSurreal ? [{ name: "SurrealDB", open: () => createSurrealDatabase(surreal!) }] : [])
+]
+
+// These check references themselves.
+const referenceCases: Case[] = [
+  { name: "SQLite", open: () => createSQLiteDatabase(everything) },
+  { name: "Drizzle on Cloudflare D1", open: () => createDrizzleD1Database(everything) },
+  { name: "Drizzle 1.0 on Postgres", open: () => createDrizzlePostgresDatabase(everything) },
+  { name: "MongoDB", open: () => createMongoDatabase(mongo!) }
 ]
 
 const bytes = (...values: number[]) => new Uint8Array(values)
@@ -1239,4 +1248,8 @@ describe.each(cases)("$name", ({ open }) => {
       expect(await getRecord()).toBeNull()
       expect(await limit.consume("a")).toBe(true)
     }))
+})
+
+describe.each(referenceCases)("$name checks references", ({ open }) => {
+  testReferences(open)
 })
