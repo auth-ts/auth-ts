@@ -11,7 +11,7 @@ import {
 } from "./auth_session"
 import {
   getAuthSessionId,
-  getCookiePrefix,
+  getCookieNamesWithId,
   getServerCookie,
   deviceAuthSessionTokenCookiePrefix,
   endActiveAuthSessionCookies,
@@ -22,7 +22,7 @@ import { parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import { logActionInternalError } from "./logging"
 import type { Server } from "./server"
-import { getCookieNames, hashSessionSecret, parseSessionToken } from "./session"
+import { hashSessionSecret, parseSessionToken } from "./session"
 import { toUnixSeconds } from "./time"
 
 export interface DeviceAuthSession {
@@ -45,20 +45,9 @@ function getDeviceCookieNames(server: Server): string[] {
     return []
   }
 
-  const prefix = getCookiePrefix(server)
-
-  return getCookieNames(server.request).flatMap((rawName) => {
-    if (!rawName.startsWith(prefix)) {
-      return []
-    }
-
-    const name = rawName.slice(prefix.length)
-
-    return name.startsWith(deviceAuthSessionTokenCookiePrefix) &&
-      name !== renewedAuthSessionTokenCookieName
-      ? [name]
-      : []
-  })
+  return getCookieNamesWithId(server, deviceAuthSessionTokenCookiePrefix).filter(
+    (name) => name !== renewedAuthSessionTokenCookieName
+  )
 }
 
 // The tokens this browser sent by session ID, starting with the active one. Not validated yet.

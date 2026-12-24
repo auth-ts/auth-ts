@@ -11,7 +11,7 @@ import { getRequestAuthSessionToken } from "./auth_session"
 import { activateDeviceAuthSession } from "./device_auth_session"
 import { rememberedDeviceDurationSeconds } from "./remembered_device"
 import type { Server } from "./server"
-import { getCookie } from "./session"
+import { getCookie, getCookieNames } from "./session"
 
 export interface CookieOptions {
   maxAge: number
@@ -52,6 +52,17 @@ export function getCookiePrefix(server: Server): string {
 
 export function getCookieName(server: Server, name: string): string {
   return getCookiePrefix(server) + name
+}
+
+// The names that end with an ID. An ID has no underscore, so the names of another app with a longer
+// prefix never match.
+export function getCookieNamesWithId(server: Server, namePrefix: string): string[] {
+  const prefix = getCookiePrefix(server)
+
+  return getCookieNames(server.request)
+    .filter((name) => name.startsWith(prefix + namePrefix))
+    .map((name) => name.slice(prefix.length))
+    .filter((name) => /^[a-z0-9]+$/.test(name.slice(namePrefix.length)))
 }
 
 export function getServerCookie(
