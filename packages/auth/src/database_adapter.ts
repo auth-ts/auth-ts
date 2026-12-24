@@ -328,7 +328,7 @@ export type StepResults<S extends readonly Step[]> = { -readonly [P in keyof S]:
 /**
  * Stores what the library saves. Every value in an input is defined, and every field in it exists.
  * `insert`, `update` and `delete` return how many records they inserted, matched or deleted. Each
- * call is atomic, and so is a transaction.
+ * call is atomic, and so is a transaction. Only a `cleanup` can be saved in parts.
  */
 export interface DatabaseAdapter {
   findOne<
@@ -353,9 +353,10 @@ export interface DatabaseAdapter {
   delete<K extends TableName>(table: K, input: DeleteInput<K>): Promise<number>
   /**
    * Runs the steps in order. Each one sees what the ones before it changed, and one that matches
-   * nothing doesn't stop the others. An error undoes all of them. Transactions that write the same
-   * record run one after the other, and the later one sees everything the earlier one changed.
-   * There is one result for each step, in the same order. See `WriteResult` for the writes.
+   * nothing doesn't stop the others. An error undoes all of them, unless every one is a `cleanup`.
+   * Transactions that write the same record run one after the other, and the later one sees
+   * everything the earlier one changed. There is one result for each step, in the same order. See
+   * `WriteResult` for the writes.
    */
   transaction<const S extends readonly Step[]>(steps: S): Promise<StepResults<S>>
 }

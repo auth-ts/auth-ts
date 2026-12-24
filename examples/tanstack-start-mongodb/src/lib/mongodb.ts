@@ -44,6 +44,10 @@ const references: Partial<Record<TableName, Record<string, TableName>>> = {
   recoveryCode: { userId: "user" }
 }
 
+const referring = Object.entries(references).flatMap(([table, fields]) =>
+  Object.entries(fields).map(([field, target]) => ({ table: table as TableName, field, target }))
+)
+
 const transactionOptions: TransactionOptions = {
   readPreference: "primary",
   readConcern: { level: "snapshot" },
@@ -271,7 +275,7 @@ class StepRunner {
   private async findIds(
     table: TableName,
     where: Where,
-    when: readonly Check[] | undefined
+    when?: readonly Check[]
   ): Promise<string[]> {
     const pipeline = [...compileConditions(table, where, when), { $project: { _id: 1 } }]
     return (await this.aggregate(table, pipeline)).map(({ _id }) => _id)
@@ -320,7 +324,10 @@ class StepRunner {
       }
     }
 
-    await this.lockReferences(table, document)
+    if (table !== "verification" && references[table] !== undefined && !("userId" in document)) {
+      throw new Error("a user ID is missing")
+    }
+
     const writeId = new ObjectId()
     const { _id, ...fields } = document
 
@@ -330,6 +337,7 @@ class StepRunner {
         { session: this.session }
       )
 
+      await this.lockReferences(table, document)
       return 1
     }
 
@@ -352,6 +360,16 @@ class StepRunner {
       ],
       { session: this.session }
     )
+
+    if (upsertedCount > 0) {
+      await this.lockReferences(table, document)
+    } else if (
+      modifiedCount > 0 &&
+      onConflict.some(({ set }) => Object.keys(references[table] ?? {}).some((name) => name in set))
+    ) {
+      const saved = await this.getCollection(table).findOne({ _id }, { session: this.session })
+      await this.lockReferences(table, saved!)
+    }
 
     return upsertedCount + modifiedCount
   }
@@ -388,16 +406,13 @@ class StepRunner {
   }
 
   private async delete({ delete: table, where, when, cascade }: DeleteStep): Promise<number> {
-    if (when === undefined && cascade !== true) {
-      return await this.remove(table, compileWhere(table, where))
+    if (cascade === true) {
+      return await this.remove(table, await this.findVerificationIds(where, when))
     }
 
-    const ids =
-      cascade === true
-        ? await this.findVerificationIds(where, when)
-        : await this.findIds(table, where, when)
-
-    return await this.remove(table, { _id: { $in: ids } })
+    return when === undefined && !isReferredTo(table)
+      ? await this.deleteMany(table, compileWhere(table, where))
+      : await this.remove(table, await this.findIds(table, where, when))
   }
 
   private async findVerificationIds(
@@ -426,36 +441,27 @@ class StepRunner {
   }
 
   // Also deletes the records that refer to them, without counting those.
-  private async remove(table: TableName, filter: Document): Promise<number> {
-    const referring = Object.entries(references).flatMap(([name, fields]) =>
-      Object.keys(fields)
-        .filter((field) => fields[field] === table)
-        .map((field) => [name as TableName, field] as const)
-    )
-
-    if (referring.length < 1) {
-      const options = { session: this.session }
-      return (await this.getCollection(table).deleteMany(filter, options)).deletedCount
-    }
-
-    const documents = await this.aggregate(table, [{ $match: filter }, { $project: { _id: 1 } }])
-
-    if (documents.length < 1) {
+  private async remove(table: TableName, ids: readonly string[]): Promise<number> {
+    if (ids.length < 1) {
       return 0
     }
 
-    const ids = documents.map(({ _id }) => _id)
+    for (const { table: name, field } of referring.filter(({ target }) => target === table)) {
+      const where = { [field]: { in: ids } }
 
-    for (const [name, field] of referring) {
-      await this.remove(name, { [field]: { $in: ids } })
+      if (isReferredTo(name)) {
+        await this.remove(name, await this.findIds(name, where))
+      } else {
+        await this.deleteMany(name, compileWhere(name, where))
+      }
     }
 
-    const result = await this.getCollection(table).deleteMany(
-      { _id: { $in: ids } },
-      { session: this.session }
-    )
+    return await this.deleteMany(table, { _id: { $in: [...ids] } })
+  }
 
-    return result.deletedCount
+  private async deleteMany(table: TableName, filter: Document): Promise<number> {
+    const options = { session: this.session }
+    return (await this.getCollection(table).deleteMany(filter, options)).deletedCount
   }
 
   // Writes them, so that a transaction that deletes one of them can't be saved too.
@@ -478,6 +484,10 @@ class StepRunner {
       }
     }
   }
+}
+
+function isReferredTo(table: TableName): boolean {
+  return referring.some(({ target }) => target === table)
 }
 
 function isRead(step: Step): boolean {
@@ -609,7 +619,7 @@ function compileChecks(table: TableName, when: readonly Check[]): Document[] {
     const related =
       "exists" in check ? check.exists : "missing" in check ? check.missing : check.count
 
-    const limit = "lt" in check ? check.lt : 1
+    const limit = "lt" in check ? Math.ceil(check.lt) : 1
 
     if (limit < 1) {
       return matchesNothing
@@ -624,7 +634,7 @@ function compileChecks(table: TableName, when: readonly Check[]): Document[] {
     checks.length < 1 ? {} : { $and: checks.map(compileCheck) }
 
   const filter = compileGroup(when)
-  return [...lookups, { $match: filter }]
+  return when.length < 1 ? [] : [...lookups, { $match: filter }]
 }
 
 function compileLookup(
