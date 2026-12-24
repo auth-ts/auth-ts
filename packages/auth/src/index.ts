@@ -2,7 +2,6 @@ import type {
   CheckConfiguration,
   ClientCapabilities,
   ConfigurationProblem,
-  KnownProviders,
   OptionsParameter,
   UnknownNestedOption
 } from "./client_types"
@@ -508,23 +507,9 @@ type ProviderUser<Providers extends InferredProviders> = Providers extends unkno
 export function createAuth<
   TOAuthProviders extends InferredProviders = Record<string, OAuthProvider>,
   const Config extends InferredOptions = AuthOptions,
-  Inferred = never
+  InferredKeys extends keyof AuthOptions = never
 >(
-  options: OptionsParameter<
-    Config,
-    TOAuthProviders,
-    Inferred,
-    AuthOptions &
-      Config &
-      Record<Exclude<keyof Config, keyof AuthOptions>, never> & {
-        oauth?: TOAuthProviders | undefined
-      },
-    AuthOptions &
-      Omit<Config, "oauth"> &
-      Record<Exclude<keyof Config, keyof AuthOptions>, never> & {
-        oauth?: KnownProviders<TOAuthProviders> | undefined
-      }
-  > &
+  options: OptionsParameter<Config, TOAuthProviders, InferredKeys> &
     CheckConfiguration<ConfigurationProblem<Config> | UnknownNestedOption<Config>>
 ): Auth<ProviderUser<TOAuthProviders>, ApplicationActionName<Config>> & ClientCapabilities<Config>
 
@@ -532,17 +517,11 @@ export function createAuth<
 export function createAuth<
   TOAuthProviders extends InferredProviders = Record<string, OAuthProvider>,
   Config extends InferredOptions = AuthOptions,
-  Inferred = never
+  InferredKeys extends keyof AuthOptions = never
 >(
   // Config is only in the branch for an error, so options it doesn't know are still refused.
   options: unknown extends CheckConfiguration<ConfigurationProblem<Config>>
-    ? OptionsParameter<
-        Config,
-        TOAuthProviders,
-        Inferred,
-        AuthOptions & { oauth?: TOAuthProviders | undefined },
-        AuthOptions & { oauth?: KnownProviders<TOAuthProviders> | undefined }
-      >
+    ? OptionsParameter<Config, TOAuthProviders, InferredKeys, {}>
     : Config & ConfigurationProblem<Config>
 ): Auth<ProviderUser<TOAuthProviders>>
 

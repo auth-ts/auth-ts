@@ -165,33 +165,37 @@ export type CheckConfiguration<P> = {
       : P
 }[ProblemKey<P>]
 
+type AuthInput<Config, Providers> = AuthOptions &
+  Config &
+  Record<Exclude<keyof Config, keyof AuthOptions>, never> & { oauth?: Providers | undefined }
+
 type KnownProvider<P> = { [K in keyof P as K extends keyof OAuthProvider ? K : never]: P[K] }
-export type KnownProviders<P> = { [Name in keyof P]: KnownProvider<P[Name]> }
+type KnownProviders<P> = { [Name in keyof P]: KnownProvider<P[Name]> }
 
 type UnknownProviderKey<P> =
   string extends KeyOfUnion<P> ? never : UnknownKey<ProviderOf<P>, OAuthProvider>
 
-// Inferring a provider makes its misspelled options known, which hides them in a condition. When one
-// has a field that isn't an option, this is Known, which leaves such fields out. It is Options when a
-// name is computed, when the options need more than TOAuthProviders, when they depend on a type
-// parameter, and when the call names its types. Inferred stays never then, and is string otherwise,
-// because every object has toString.
+// Pick infers the option keys without inferring the values twice. When the caller supplies
+// type arguments, InferredKeys keeps its default of never so their provider types stay intact.
+// For an inline provider with extra fields, check just the known options so a typo in one
+// branch of a conditional can't make itself a valid option.
 export type OptionsParameter<
-  C,
+  Config,
   TOAuthProviders,
-  Inferred,
-  Options,
-  Known,
-  P = [Inferred] extends [never]
+  InferredKeys extends keyof AuthOptions,
+  Shape = Config,
+  Options = AuthInput<Shape, TOAuthProviders>,
+  Known = AuthInput<Omit<Shape, "oauth">, KnownProviders<TOAuthProviders>>,
+  P = [InferredKeys] extends [never]
     ? never
-    : [Field<C, "oauth">] extends [TOAuthProviders]
-      ? UnknownProviderKey<Field<C, "oauth">>
+    : [Field<Config, "oauth">] extends [TOAuthProviders]
+      ? UnknownProviderKey<Field<Config, "oauth">>
       : never
 > = [P] extends [never]
   ? Options
   : {
       [K in ProblemKey<P>]: (() => ProblemKey<P>) extends () => K
-        ? NoInfer<Options> & { toString?(): Inferred | string }
+        ? NoInfer<Options> & Pick<AuthOptions, InferredKeys>
         : Known
     }[ProblemKey<P>]
 
