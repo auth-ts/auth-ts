@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest"
 import { getIdentityVerificationMethods as getD1Methods } from "../../../examples/tanstack-start-d1/src/lib/identity"
+import { getIdentityVerificationMethods as getMongoDBMethods } from "../../../examples/tanstack-start-mongodb/src/lib/identity"
 import { getIdentityVerificationMethods as getNeonMethods } from "../../../examples/tanstack-start-neon/src/lib/identity"
 import {
   allMethodsWithOAuth,
@@ -808,6 +809,7 @@ test("an account with only a username and password has to add an email address b
       canSendCodes: true
     }
 
+    expect(getMongoDBMethods(options)).toEqual(getD1Methods(options))
     expect(getNeonMethods(options)).toEqual(getD1Methods(options))
     return getD1Methods(options)
   }

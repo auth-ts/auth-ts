@@ -78,6 +78,7 @@ async function getOnlyAccount(app: TestApp): Promise<Record<string, unknown>> {
 const sources = {
   README: readREADME,
   "the D1 example": () => readExample("tanstack-start-d1"),
+  "the MongoDB example": () => readExample("tanstack-start-mongodb"),
   "the Neon example": () => readExample("tanstack-start-neon")
 }
 

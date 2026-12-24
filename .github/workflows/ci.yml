@@ -56,6 +56,11 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The MongoDB server that the tests download.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/auth/package.json') }}
       - run: pnpm --filter @auth-ts/auth test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - id: passed
         run: echo "shard-${{ matrix.shard }}=${{ strategy.job-total }}" >> "$GITHUB_OUTPUT"
@@ -78,6 +83,18 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @auth-ts/auth build
       - run: pnpm --filter @auth-ts/auth pack --out "$RUNNER_TEMP/auth.tgz"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/auth/package.json') }}
+      # The other jobs use version 8.
+      - working-directory: packages/auth
+        run: |
+          for driver in mongodb-6 mongodb-7; do
+            export MONGODB_DRIVER=$driver
+            pnpm test mongo_database
+            pnpm test database_adapter databases -t MongoDB
+          done
       - &use-package
         run: packages/auth/tests/package/run.sh "$RUNNER_TEMP/auth.tgz"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

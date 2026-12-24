@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
-import { join, resolve } from "node:path"
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { join, normalize, resolve } from "node:path"
 import { build } from "tsdown"
 import { expect, test } from "vitest"
 
@@ -110,6 +110,32 @@ export const exportData = async (request: Request, operationId: string) => {
     )
 
     await writeFile(
+      join(dir, "mongodb.ts"),
+      `
+import { createAuth } from "@auth-ts/auth"
+import { createCollections, MongoDatabase, runSteps } from "@auth-ts/auth/adapters/mongodb"
+import { MongoClient } from "mongodb"
+
+const client = new MongoClient("mongodb://localhost")
+const send = async () => {}
+export const database = new MongoDatabase(client)
+export const remote = new MongoDatabase((steps) => runSteps(client, steps))
+// @ts-expect-error pass the client, not its database
+export const wrong = new MongoDatabase(client.db())
+export const auth = createAuth({
+  database,
+  emailAddress: {
+    sendSignupEmailAddressVerificationCodeEmail: send,
+    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
+    sendIdentityVerificationEmailCode: send
+  },
+  signinCode: { sendSigninEmailCode: send }
+})
+export const created: Promise<void> = createCollections(client.db())
+`
+    )
+
+    await writeFile(
       join(dir, "client.ts"),
       `
 import {createAuthClient, type AuthClient} from "@auth-ts/auth/client"
@@ -186,6 +212,26 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
       })
     )
 
+    const drivers = ["mongodb-6", "mongodb-7", "mongodb"]
+    const getDriverTypes = (driver: string) => join(root, "node_modules", driver, "mongodb.d.ts")
+
+    for (const driver of drivers) {
+      await writeFile(
+        join(dir, `tsconfig.${driver}.json`),
+        JSON.stringify({
+          extends: "./tsconfig.json",
+          compilerOptions: {
+            // The types of the driver need these.
+            types: ["node"],
+            skipLibCheck: true,
+            noEmit: true,
+            paths: { mongodb: [getDriverTypes(driver)] }
+          },
+          files: ["mongodb.ts"]
+        })
+      )
+    }
+
     const tsc = resolve(root, "../../node_modules/typescript/bin/tsc")
 
     const result = spawnSync(process.execPath, [tsc, "--project", dir], {
@@ -202,6 +248,24 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
     )
 
     expect(exact.status, exact.stdout + exact.stderr).toBe(0)
+
+    for (const driver of drivers) {
+      const { status, stdout, stderr } = spawnSync(
+        process.execPath,
+        [tsc, "--project", join(dir, `tsconfig.${driver}.json`), "--listFiles"],
+        { cwd: dir, encoding: "utf8" }
+      )
+
+      expect(status, stdout + stderr).toBe(0)
+
+      const loaded = stdout
+        .split(/\r?\n/)
+        .map(normalize)
+        .filter((file) => file.endsWith(join("mongodb", "mongodb.d.ts")))
+
+      expect(loaded).toEqual([await realpath(getDriverTypes(driver))])
+    }
+
     const client = await readFile(join(dir, "client.d.ts"), "utf8")
     const server = await readFile(join(dir, "auth.d.ts"), "utf8")
     expect(server).toContain("ClientCapabilities")
