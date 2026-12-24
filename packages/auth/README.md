@@ -376,7 +376,7 @@ On any other host, call `auth.cleanDatabase()` from its daily scheduler.
 
 Start your app and open `/sign-up`. The code is printed in the terminal.
 
-The [example app](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1) also has passwords, passkeys, usernames, Google and GitHub, password reset and account settings. There's a [Neon version](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-neon) too.
+The [example app](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1) also has passwords, passkeys, usernames, Google and GitHub, password reset and account settings. There are [Neon](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-neon) and [MongoDB](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-mongodb) versions too.
 
 ## Phone numbers
 

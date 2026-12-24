@@ -32,6 +32,12 @@ import {
 } from "./helpers/databases"
 import { createDocumentDatabase, DocumentDatabase } from "./helpers/document_database"
 import {
+  createMongoDatabase,
+  type MongoServer,
+  startMongo,
+  startMongoTimeout
+} from "./helpers/mongo_database"
+import {
   createSurrealDatabase,
   hasSurreal,
   startSurreal,
@@ -40,13 +46,16 @@ import {
 import { advanceTime, minute } from "./helpers/app"
 import { getStatement } from "./helpers/steps"
 
+let mongo: MongoServer | null = null
 let surreal: SurrealServer | null = null
 
 beforeAll(async () => {
+  mongo = await startMongo()
   surreal = hasSurreal ? await startSurreal() : null
-})
+}, startMongoTimeout)
 
-afterAll(() => {
+afterAll(async () => {
+  await mongo?.stop()
   surreal?.process.kill()
 })
 
@@ -91,6 +100,7 @@ const cases: Case[] = [
     }))
   ),
   { name: "documents in memory", open: createDocumentDatabase },
+  { name: "MongoDB", open: () => createMongoDatabase(mongo!) },
   ...(hasSurreal ? [{ name: "SurrealDB", open: () => createSurrealDatabase(surreal!) }] : [])
 ]
 
