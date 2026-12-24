@@ -1,6 +1,7 @@
 import {
   type AuthDatabase,
   createAuth,
+  type OAuthProvider,
   type PasswordEmailAndPhoneOptions,
   type PasswordOptions,
   type PasswordPhoneOptions
@@ -8,6 +9,7 @@ import {
 
 // Only compiled, against the source here and the published package in declarations.test.ts.
 declare const database: AuthDatabase
+declare const google: OAuthProvider
 
 const send = async (): Promise<void> => {}
 
@@ -71,3 +73,40 @@ export const refused = (): unknown[] => [
   // @ts-expect-error a password reset needs a sender
   { twoFactor: { totp } } satisfies PasswordEmailAndPhoneOptions
 ]
+
+// The functions still know their parameters when emailAddress or phoneNumber comes from a spread.
+export const spread = (): void => {
+  const withEmail = { database, emailAddress }
+  const withPhone = { database, phoneNumber }
+  const oauth = { google }
+
+  createAuth({
+    ...withEmail,
+    oauth,
+    password: {
+      sendPasswordResetEmailCodeEmail: async (address, code) => void [address, code],
+      validate: (info) => info.password.length > 10,
+      twoFactor: { sendTwoFactorEmailCode: async (address, code) => void [address, code] }
+    },
+    signinCode: { sendSigninEmailCode: async (address, code) => void [address, code] }
+  })
+
+  createAuth({
+    ...withPhone,
+    oauth,
+    password: {
+      sendPasswordResetPhoneCode: async (number, code) => void [number, code],
+      validate: (info) => info.password.length > 10
+    },
+    signinCode: { sendSigninPhoneCode: async (number, code) => void [number, code] }
+  })
+
+  // @ts-expect-error misspelled
+  createAuth({ ...withEmail, oauth, password: { ...annotatedPassword, validat: () => true } })
+  // @ts-expect-error a password reset needs a sender
+  createAuth({ ...withEmail, oauth, password: { validate: () => true } })
+  // @ts-expect-error passwords need emailAddress or phoneNumber
+  createAuth({ database, oauth, password: annotatedPassword })
+  // @ts-expect-error codes need emailAddress or phoneNumber
+  createAuth({ database, oauth, signinCode: { sendSigninEmailCode: send } })
+}

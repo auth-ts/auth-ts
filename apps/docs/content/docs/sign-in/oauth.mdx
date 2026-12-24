@@ -269,7 +269,7 @@ tokenEncryptionKey: [
 ]
 ```
 
-Without `tokenEncryptionKey`, changing `clientSecret` still lets everyone sign in, but their stored tokens can't be read until they do.
+Without `tokenEncryptionKey`, changing `clientSecret` still lets everyone sign in, but the tokens stored before can't be read. Signing in again replaces the access token. The refresh token is only replaced if the provider sends a new one, and without that, access stops once the new access token expires. To keep the stored tokens, set `tokenEncryptionKey` to `[newKey, oldClientSecret]` when you change the secret. This works if the old secret has at least 32 characters.
 
 ## Add your own provider
 
