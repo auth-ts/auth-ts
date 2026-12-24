@@ -145,7 +145,7 @@ session: {
 }
 ```
 
-The contents of a PKCS #8 `.pem` file work too. Your auth route then publishes the public key, at addresses that services ask for:
+The contents of a PKCS #8 `.pem` file work too. Your auth route then publishes the public key at these addresses. It's worked out from your private key, so there's no file or route to add:
 
 | Address                                      | What it's for                              |
 | -------------------------------------------- | ------------------------------------------ |
@@ -189,14 +189,15 @@ If a key has leaked, replace it right away instead. JWTs are refused by the othe
 
 ## Use it in the browser
 
-Supabase and Neon can be called straight from the browser. Their clients take a function that returns a JWT:
+Supabase and Neon can be called straight from the browser. Their clients take a function that returns a JWT, and call it with every request. Keep the JWT for 4 minutes, so that most requests don't need your server. This uses [TanStack Query](https://tanstack.com/query):
 
 ```ts title="src/lib/session-jwt.ts"
+import type { QueryClient } from "@tanstack/react-query"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "./auth"
 
-export const getJWT = createServerFn({ method: "POST" }).handler(async () => {
+const createJWT = createServerFn({ method: "POST" }).handler(async () => {
   const { session } = await auth.validateRequestSessionToken(getRequest())
 
   const { jwt } = await auth.createSessionJWT(session, {
@@ -206,24 +207,38 @@ export const getJWT = createServerFn({ method: "POST" }).handler(async () => {
 
   return jwt
 })
+
+export function getJWT(queryClient: QueryClient) {
+  return queryClient.fetchQuery({
+    queryKey: ["session-jwt"],
+    queryFn: () => createJWT(),
+    staleTime: 4 * 60 * 1000
+  })
+}
 ```
 
-They call it with every request, and each call reads the database. To save those calls, return `expiresAt` too and keep the JWT in the browser until shortly before then. Forget it when someone signs in, signs out or switches accounts, and never keep it in a variable on your server, where other users could get it.
+Requests made at the same time share one call. The JWT is only kept in memory, so loading the page again gets a new one.
+
+- **Forget it when the user changes.** Call `queryClient.clear()` after someone signs in, signs out or switches accounts. It also removes the previous user's data. [Other open tabs](/docs/sessions/account-switching#other-tabs) keep their own copy.
+- **Create a `QueryClient` for each request on your server,** such as in `getRouter`. If requests share one, a user can get someone else's JWT.
 
 Both services need a [public key](#keys), and your auth route has to be on the internet, so they can load it. Both use `role` as the Postgres role for the request. Turn on row-level security for every table they can reach.
 
 ### Supabase
 
 1. In the Supabase dashboard, add a [third-party auth](https://supabase.com/docs/guides/auth/third-party/custom-oidc) integration with your issuer URL, `https://example.com/api/auth`.
-2. Pass `getJWT` to the client:
+2. Pass `getJWT` to the client, and create the client next to your `QueryClient`:
 
 ```ts
+import type { QueryClient } from "@tanstack/react-query"
 import { createClient } from "@supabase/supabase-js"
 import { getJWT } from "./session-jwt"
 
-export const supabase = createClient(supabaseUrl, supabasePublishableKey, {
-  accessToken: () => getJWT()
-})
+export function createSupabase(queryClient: QueryClient) {
+  return createClient(supabaseUrl, supabasePublishableKey, {
+    accessToken: () => getJWT(queryClient)
+  })
+}
 ```
 
 3. Compare the user ID in your policies. Auth.ts's IDs aren't UUIDs, so `auth.uid()` fails. Use a `text` column and read `sub` instead:
@@ -239,16 +254,19 @@ Use `ES256` or `RS256`. Supabase doesn't accept `EdDSA` from other issuers yet.
 ### Neon Data API
 
 1. On the Data API page in the Neon console, [add a provider](https://neon.com/docs/data-api/custom-authentication-providers), choose **Other**, and enter `https://example.com/api/auth/jwks.json` as the JWKS URL and `authenticated` as the audience.
-2. Pass `getJWT` to the client:
+2. Pass `getJWT` to the client, and create the client next to your `QueryClient`:
 
 ```ts
+import type { QueryClient } from "@tanstack/react-query"
 import { fetchWithToken, NeonPostgrestClient } from "@neon/postgrest-js"
 import { getJWT } from "./session-jwt"
 
-export const neon = new NeonPostgrestClient({
-  dataApiUrl,
-  options: { global: { fetch: fetchWithToken(() => getJWT()) } }
-})
+export function createNeon(queryClient: QueryClient) {
+  return new NeonPostgrestClient({
+    dataApiUrl,
+    options: { global: { fetch: fetchWithToken(() => getJWT(queryClient)) } }
+  })
+}
 ```
 
 3. Compare the user ID in your policies:
@@ -258,3 +276,16 @@ create policy "Users read their own notes" on notes
 for select to authenticated
 using (auth.user_id() = user_id);
 ```
+
+### Local development
+
+Supabase and Neon can't load your public key from `localhost`. Use a tunnel that gives your computer a public HTTPS address, such as [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) or [ngrok](https://ngrok.com/docs). Pick one whose address stays the same, or you have to add it to the service again each time.
+
+1. Start the tunnel to your dev server, such as `http://localhost:3000`.
+2. Set `origin` to the tunnel's address while developing, and open your app there instead of on `localhost`.
+3. If you use Vite, add the tunnel's hostname to [`server.allowedHosts`](https://vite.dev/config/server-options#server-allowedhosts). It refuses other hosts.
+4. Add the tunnel's address to the service, with `/api/auth` or `/api/auth/jwks.json` after it as above. Open the `jwks.json` one in your browser to check that it works.
+
+Use a separate Supabase project or Neon branch for this, and a different private key from production. Otherwise anyone who gets your development key can read your real data. For Supabase, it has to be a hosted project, because its [local CLI doesn't support custom OIDC](https://supabase.com/docs/guides/auth/third-party/custom-oidc).
+
+If you only use `validateRequestSessionJWT` or `validateSessionJWT`, `localhost` works and you don't need any of this.
