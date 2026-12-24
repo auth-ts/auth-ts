@@ -103,7 +103,7 @@ function callsCreateAuth(source: string): boolean {
     babel: { comments: false }
   })
 
-  return /\bcreateAuth\)?\s*\(|__JITI_ERROR__/.test(code)
+  return /\bcreateAuth\s*\(|\(0,\s*[\w$]+\.createAuth\)\s*\(|^exports\.__JITI_ERROR__/.test(code)
 }
 
 function getConfigFile(config: string | undefined): string {
