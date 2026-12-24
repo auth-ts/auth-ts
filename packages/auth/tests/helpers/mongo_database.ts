@@ -19,7 +19,11 @@ export const startMongoTimeout: number = 5 * 60 * 1000
 
 // A real server in a temporary folder. Only a replica set has transactions.
 export async function startMongo(): Promise<MongoServer> {
-  const server = await MongoMemoryReplSet.create({ replSet: { storageEngine: "wiredTiger" } })
+  const server = await MongoMemoryReplSet.create({
+    // Lets a test make commands fail.
+    replSet: { storageEngine: "wiredTiger", args: ["--setParameter", "enableTestCommands=1"] }
+  })
+
   const client = new MongoClient(server.getUri("test"))
   await push(client.db())
 

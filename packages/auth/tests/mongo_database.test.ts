@@ -139,6 +139,83 @@ test("nothing can refer to a user or session that doesn't exist", async () => {
   expect(await getIds("user")).toEqual(["a"])
 })
 
+test("only checks the user and session that are saved", async () => {
+  await database.transaction([createUser("a"), createUser("b"), createSession("1", "a")])
+
+  const insert = (userId: string, onConflict: InsertStep<"session">["onConflict"]) =>
+    database.insert("session", { values: createSession("1", userId).values, onConflict })
+
+  const getUserId = async () =>
+    (await database.findOne("session", { where: { id: "1" }, select: ["userId"] }))!.userId
+
+  expect(await insert("none", [])).toBe(0)
+  expect(await insert("none", [{ set: { expiresAt: 2 } }])).toBe(1)
+
+  const branches = [
+    { where: { expiresAt: 1 }, set: { userId: "none" } },
+    { where: { expiresAt: 2 }, set: { userId: "b" } }
+  ]
+
+  expect(await insert("a", branches)).toBe(1)
+  expect(await getUserId()).toBe("b")
+  await expect(insert("a", [{ set: { userId: "none" } }])).rejects.toThrow(DatabaseConstraintError)
+  expect(await getUserId()).toBe("b")
+
+  const { values } = createVerification("x", { userId: "a", sessionId: "1" })
+  await database.insert("verification", { values })
+
+  for (const set of [{ userId: "none" }, { sessionId: "none" }]) {
+    const onConflict = [{ where: { userId: "b" }, set: {} }, { set }]
+
+    await expect(
+      database.transaction([createUser("c"), { insert: "verification", values, onConflict }])
+    ).rejects.toThrow(DatabaseConstraintError)
+  }
+
+  const select = ["userId", "sessionId"] as const
+
+  expect(await database.findOne("verification", { where: { id: "x" }, select })).toEqual({
+    userId: "a",
+    sessionId: "1"
+  })
+
+  expect(await getIds("user")).toEqual(["a", "b"])
+  await database.delete("session", { where: {} })
+  await expect(insert("none", [])).rejects.toThrow(DatabaseConstraintError)
+  expect(await getIds("session")).toEqual([])
+})
+
+test("a session always has a user", async () => {
+  await database.transaction([createVerification("x")])
+
+  await expect(
+    database.transaction([
+      createUser("a"),
+      {
+        ...createSession("1", "a"),
+        from: { table: "verification", where: { id: "x" } },
+        values: { ...createSession("1", "a").values, userId: parent("userId") }
+      }
+    ])
+  ).rejects.toThrow("a user ID is missing")
+
+  expect(await getIds("user")).toEqual([])
+  expect(await getIds("session")).toEqual([])
+})
+
+test("a limit doesn't have to be a whole number", async () => {
+  await database.transaction([createUser("a")])
+
+  const count = (lt: number) =>
+    database.update("user", {
+      where: { id: "a" },
+      when: [{ count: "user", where: {}, lt }],
+      set: {}
+    })
+
+  expect([await count(0.5), await count(1), await count(1.5)]).toEqual([0, 0, 1])
+})
+
 test("deleting a user deletes everything that refers to it", async () => {
   const createAll = (userId: string) => [
     createUser(userId),
@@ -273,6 +350,43 @@ test("a cleanup only leaves out what another transaction is writing", async () =
   const where = { expiresAt: { lte: 1 } }
   expect(await database.delete("verification", { where, cleanup: true })).toBe(0)
   expect(await getIds("verification")).toEqual(["new"])
+})
+
+test("a cleanup that stops halfway is finished by the next one", async () => {
+  await client
+    .db()
+    .collection<{ _id: string } & Document>("verification")
+    .insertMany(
+      Array.from({ length: 1500 }, (_, index) => ({
+        _id: String(index),
+        action: "signup",
+        createdAt: 1,
+        expiresAt: index < 1200 ? 1 : 2
+      }))
+    )
+
+  const cleanUp = () =>
+    database.delete("verification", { where: { expiresAt: { lte: 1 } }, cleanup: true })
+
+  const admin = client.db("admin")
+
+  // The first batch is saved, and the server stops during the second one.
+  await admin.command({
+    configureFailPoint: "failCommand",
+    mode: { skip: 1 },
+    data: { failCommands: ["delete"], errorCode: 11600 }
+  })
+
+  try {
+    await expect(cleanUp()).rejects.toThrow()
+  } finally {
+    await admin.command({ configureFailPoint: "failCommand", mode: "off" })
+  }
+
+  expect(await database.count("verification", { where: {} })).toBe(500)
+  await cleanUp()
+  expect(await database.count("verification", { where: {} })).toBe(300)
+  expect(await database.count("verification", { where: { expiresAt: 2 } })).toBe(300)
 })
 
 test("a cleanup next to other steps is undone with them", async () => {
