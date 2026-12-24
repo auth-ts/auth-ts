@@ -314,7 +314,7 @@ export {
 export { type SignupInfo, type SignupSession, InvalidSignupSessionTokenError } from "./signup"
 
 type ApplicationActionName<Config> = Config extends { applicationActions?: infer Names }
-  ? Exclude<Names, undefined> extends readonly (infer Name extends string)[]
+  ? Names extends readonly (infer Name extends string)[]
     ? Name
     : never
   : never
