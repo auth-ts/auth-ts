@@ -340,7 +340,7 @@ On Postgres, put `user` in double quotes. On SQLite, don't create the `user` or 
 
 ## MongoDB
 
-`@auth-ts/auth/adapters/mongodb` uses the official driver, version 8. On Node.js, the driver needs version 22.24 or newer. Only apps that import the adapter need it:
+`@auth-ts/auth/adapters/mongodb` uses the official driver: version 8, 7 from 7.9, or 6 from 6.22. On Node.js, version 8 needs Node.js 22.24 or newer. Only apps that import the adapter need the driver:
 
 ```bash
 pnpm add mongodb

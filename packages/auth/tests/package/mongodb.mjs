@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { DatabaseConstraintError } from "@auth-ts/auth"
 import { MongoDatabase, runSteps } from "@auth-ts/auth/adapters/mongodb"
 import { MongoServerError } from "mongodb"
+import driver from "mongodb/package.json" with { type: "json" }
 
 // Fails like MongoDB does when a unique value is taken, so this needs no server.
 const client = {
@@ -21,4 +22,4 @@ for (const database of [
   )
 }
 
-console.log(`Loaded the MongoDB adapter on Node ${process.version}.`)
+console.log(`Loaded the MongoDB adapter with driver ${driver.version} on Node ${process.version}.`)
