@@ -2,6 +2,7 @@ import type {
   CheckConfiguration,
   ClientCapabilities,
   ConfigurationProblem,
+  OptionsParameter,
   UnknownNestedOption
 } from "./client_types"
 import {
@@ -311,10 +312,10 @@ export {
 } from "./two_factor_deletion"
 export { type SignupInfo, type SignupSession, InvalidSignupSessionTokenError } from "./signup"
 
-type ApplicationActionName<Config> = Config extends { applicationActions?: infer Names }
-  ? Exclude<Names, undefined> extends readonly (infer Name extends string)[]
-    ? Name
-    : never
+type ApplicationActionName<Config> = Config extends {
+  applicationActions?: infer Names extends readonly string[] | undefined
+}
+  ? NonNullable<Names>[number]
   : never
 
 export interface Auth<
@@ -505,23 +506,22 @@ type ProviderUser<Providers extends InferredProviders> = Providers extends unkno
 /** Configure authentication. Pass `typeof auth` to createAuthClient to narrow action suggestions. */
 export function createAuth<
   TOAuthProviders extends InferredProviders = Record<string, OAuthProvider>,
-  const Config extends InferredOptions = AuthOptions
+  const Config extends InferredOptions = AuthOptions,
+  InferredKeys extends keyof AuthOptions = never
 >(
-  options: AuthOptions &
-    Config &
-    Record<Exclude<keyof Config, keyof AuthOptions>, never> & {
-      oauth?: TOAuthProviders | undefined
-    } & CheckConfiguration<ConfigurationProblem<Config> | UnknownNestedOption<Config>>
+  options: OptionsParameter<Config, TOAuthProviders, InferredKeys> &
+    CheckConfiguration<ConfigurationProblem<Config> | UnknownNestedOption<Config>>
 ): Auth<ProviderUser<TOAuthProviders>, ApplicationActionName<Config>> & ClientCapabilities<Config>
 
 // Keep accepting widened options objects and callers that specify the providers explicitly.
 export function createAuth<
   TOAuthProviders extends InferredProviders = Record<string, OAuthProvider>,
-  Config extends InferredOptions = AuthOptions
+  Config extends InferredOptions = AuthOptions,
+  InferredKeys extends keyof AuthOptions = never
 >(
   // Config is only in the branch for an error, so options it doesn't know are still refused.
   options: unknown extends CheckConfiguration<ConfigurationProblem<Config>>
-    ? AuthOptions & { oauth?: TOAuthProviders | undefined }
+    ? OptionsParameter<Config, TOAuthProviders, InferredKeys, {}>
     : Config & ConfigurationProblem<Config>
 ): Auth<ProviderUser<TOAuthProviders>>
 
