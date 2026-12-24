@@ -9,7 +9,7 @@ import type {
 import type { ActionResult, ActionInputParameter } from "./client"
 import type { ActionHints } from "./action_hints"
 import type { OAuthProvider } from "./oauth"
-import type { AuthOptions, AuthOptionsInput } from "./server"
+import type { AuthOptions } from "./server"
 import type { TOTPOptions } from "./two_factor_options"
 
 // Widened settings retain all actions they might enable.
@@ -165,12 +165,7 @@ export type CheckConfiguration<P> = {
       : P
 }[ProblemKey<P>]
 
-// TypeScript picks the options that a spread is for by comparing the properties in this order, and
-// only finds the types of every callback if these come first.
-type AuthInput<Config, Providers> = {
-  emailAddress?: unknown
-  phoneNumber?: unknown
-} & AuthOptionsInput &
+type AuthInput<Config, Providers> = AuthOptions &
   Config &
   Record<Exclude<keyof Config, keyof AuthOptions>, never> & { oauth?: Providers | undefined }
 
@@ -209,7 +204,7 @@ export type OptionsParameter<
   Options,
   Known,
   NoInfer<Choose<UnknownProviderKey<TOAuthProviders>, Options, Known, Options>> &
-    Pick<AuthOptionsInput, InferredKeys>
+    Pick<AuthOptions, InferredKeys>
 >
 
 type Signup<E> =

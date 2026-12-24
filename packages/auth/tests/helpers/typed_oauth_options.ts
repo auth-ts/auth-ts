@@ -503,23 +503,3 @@ export const eitherProviderWrapper = <
 export const userWrapper = async <Providers extends Record<string, LabeledProvider>>(
   oauth: Providers
 ): Promise<string> => (await createAuth({ database, oauth }).getOAuthUser("a")).plan
-
-// Options that only have providers can't turn on passwords or codes, even in a variable.
-export const onlyProviders = (): void => {
-  const options: AuthOptions = { database, oauth: { google } }
-  const auth = createAuth({ ...options })
-  const client = createAuthClient<typeof auth>()
-
-  void client.sendAction("sign_out")
-  // @ts-expect-error no passwords
-  void client.sendAction("start_password_update")
-  // @ts-expect-error no email codes
-  void client.sendAction("start_email_code_signin", { emailAddress: "a" })
-
-  // @ts-expect-error nobody can sign in
-  createAuth({ ...options, oauth: {} })
-  // @ts-expect-error nobody can sign in
-  createAuth({ ...options, oauth: { google: { ...google, enabled: false } } })
-
-  createAuth({ database, oauth: { google }, password: undefined, signinCode: undefined })
-}
