@@ -1,4 +1,9 @@
-import type { CheckConfiguration, ClientCapabilities, ConfigurationProblem } from "./client_types"
+import type {
+  CheckConfiguration,
+  ClientCapabilities,
+  ConfigurationProblem,
+  UnknownNestedOption
+} from "./client_types"
 import {
   type AccountDeletionSession,
   InvalidAccountDeletionSessionTokenError,
@@ -500,19 +505,21 @@ export function createAuth<
     Config &
     Record<Exclude<keyof Config, keyof AuthOptions>, never> & {
       oauth?: TOAuthProviders | undefined
-    } & CheckConfiguration<Config>
+    } & CheckConfiguration<Config> &
+    // The next overload reports these.
+    ([UnknownNestedOption<Config>] extends [never] ? unknown : never)
 ): Auth<ProviderUser<TOAuthProviders>, ApplicationActionName<Config>> & ClientCapabilities<Config>
 
 // Keep accepting widened options objects and callers that specify the providers explicitly.
 export function createAuth<
   TOAuthProviders extends Record<string, OAuthProvider> = Record<string, OAuthProvider>,
-  Config extends AuthOptions = AuthOptions
+  const Config extends AuthOptions = AuthOptions
 >(
   // Config is only in the branch for an error, so options it doesn't know are still refused.
   options: unknown extends CheckConfiguration<Config>
     ? AuthOptions & { oauth?: TOAuthProviders | undefined }
     : Config & ConfigurationProblem<Config>
-): Auth<ProviderUser<TOAuthProviders>>
+): Auth<ProviderUser<TOAuthProviders>, ApplicationActionName<Config>> & ClientCapabilities<Config>
 
 export function createAuth(options: AuthOptions): Auth {
   const shared = createSharedServer(options)
