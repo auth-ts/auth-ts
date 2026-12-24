@@ -7,6 +7,8 @@ declare const google: OAuthProvider
 declare const github: OAuthProvider
 declare const flag: boolean
 declare const name: string
+declare const other: string
+declare const providers: Record<string, OAuthProvider>
 
 const send = async (): Promise<void> => {}
 
@@ -40,10 +42,7 @@ export const turnedOff = (): void => {
   createAuth({ database, emailAddress, password: { ...password, enabled: false }, oauth: off })
 }
 
-export const canSignIn = (
-  providers: Record<string, OAuthProvider>,
-  either: { google: OAuthProvider } | { github: OAuthProvider }
-): void => {
+export const canSignIn = (either: { google: OAuthProvider } | { github: OAuthProvider }): void => {
   createAuth({ database, oauth: { google: { ...google, enabled: true } } })
   createAuth({ database, oauth: { google: { ...google, enabled: false }, github } })
   createAuth({ database, oauth: { google: { ...google, enabled: flag } } })
@@ -178,6 +177,18 @@ export const misspelled = (): void => {
 
   createAuth({
     database,
+    // @ts-expect-error enabled, with computed names on both sides
+    oauth: flag ? { [name]: { ...google, enable: false } } : { [other]: github }
+  })
+
+  createAuth({
+    database,
+    // @ts-expect-error scopes, with a record on the other side
+    oauth: flag ? providers : { [name]: { ...google, scope: [] } }
+  })
+
+  createAuth({
+    database,
     // @ts-expect-error enabled, with a computed name and no condition
     oauth: { [name]: { ...google, enable: false } }
   })
@@ -245,6 +256,13 @@ export const eitherConfiguration = async (
   await createAuthClient<typeof auth>().sendAction("start_passkey_signin")
   // @ts-expect-error only google's user has a plan, and TypeScript infers just one side of a variable
   createAuth(mixed)
+
+  createAuth(
+    // @ts-expect-error the same, with a computed name next to google
+    flag
+      ? { database, oauth: flag ? { [name]: labeled } : { google: labeled } }
+      : { database, oauth: { github } }
+  )
 }
 
 declare const brand: unique symbol
@@ -265,7 +283,20 @@ export const brandedConfiguration = async (
   await createAuthClient<typeof auth>().sendAction("start_passkey_signin")
 }
 
-export const namedConfiguration = (options: LabeledConfiguration): void => {
+type EitherConfiguration =
+  | LabeledConfiguration
+  | { database: AuthDatabase; oauth: { github: LabeledProvider } }
+
+export const namedConfiguration = async (options: LabeledConfiguration): Promise<void> => {
+  // The side for github has no applicationActions, so they aren't checked against google's.
+  const auth = createAuth<EitherConfiguration["oauth"], EitherConfiguration>({
+    database,
+    oauth: { google: labeled },
+    applicationActions: ["import"]
+  })
+
+  await auth.startApplicationAction(new Request("a"), { action: "import" })
+
   createAuth<LabeledConfiguration["oauth"], LabeledConfiguration>(options)
 
   createAuth<LabeledConfiguration["oauth"], LabeledConfiguration>({
