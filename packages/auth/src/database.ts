@@ -123,14 +123,16 @@ export class AuthDatabase implements DatabaseAdapter {
     const isPostgres = this.dialect === "postgresql"
 
     // Names in capitals aren't renamed.
-    const rows = await this.driver.query(
-      isPostgres
-        ? "SELECT 1 FROM PG_ATTRIBUTE WHERE ATTRELID = TO_REGCLASS($1) AND ATTNAME = $2"
-        : "SELECT 1 FROM PRAGMA_TABLE_INFO(?) WHERE NAME = ?",
-      [
-        quoteName(renameTable(getTableName(table), this.names), this.dialect),
-        renameColumn(getColumnName(table, field), this.names)
-      ]
+    const rows = await withConstraintError(() =>
+      this.driver.query(
+        isPostgres
+          ? "SELECT 1 FROM PG_ATTRIBUTE WHERE ATTRELID = TO_REGCLASS($1) AND ATTNAME = $2"
+          : "SELECT 1 FROM PRAGMA_TABLE_INFO(?) WHERE NAME = ?",
+        [
+          quoteName(renameTable(getTableName(table), this.names), this.dialect),
+          renameColumn(getColumnName(table, field), this.names)
+        ]
+      )
     )
 
     return rows.length > 0

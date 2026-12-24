@@ -196,6 +196,24 @@ describe("after changing the settings", () => {
     const [listed] = await capped.auth.getUserAuthSessions(userId)
     expect(listed?.expiresAt.getTime()).toBe(createdAt + 2 * hour)
   })
+
+  test("a session ended only by maxAge comes back without it, unless it's deleted", async () => {
+    const { app, browser } = await setup()
+    const { userId, expiresAt } = await use(app, browser)
+    const capped = redeploy(app, { expiresIn: hourSeconds, maxAge: 2 * hourSeconds })
+
+    advanceTime(3 * hour)
+    await expect(use(capped, browser)).rejects.toThrow(InvalidAuthSessionTokenError)
+    expect(await capped.auth.getUserAuthSessions(userId)).toEqual([])
+
+    const [listed] = await app.auth.getUserAuthSessions(userId)
+    expect(listed?.expiresAt).toEqual(expiresAt)
+    expect((await use(app, browser)).userId).toBe(userId)
+
+    await capped.auth.deleteUserAuthSessions(userId)
+    await expect(use(app, browser)).rejects.toThrow(InvalidAuthSessionTokenError)
+    expect(await app.auth.getUserAuthSessions(userId)).toEqual([])
+  })
 })
 
 test("sign-ups and account changes still last an hour", async () => {

@@ -285,7 +285,8 @@ His older Lucia examples have two-step verification with authenticator apps: [on
 - **An email address or phone number that gets codes can't be removed** until its method is, only changed. It returns `used_for_two_factor`. Removing the password turns two-step verification off.
 - **The recovery codes are the ones for passkey-only accounts.** The first set comes with setting it up, if there are none left.
 - **A code from an app works once,** as [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238.html) says, and for up to 30 seconds after the app stops showing it.
-- **`encryptionKey` can be a list,** so you can change it. Updating a TOTP key on rotation and verifying/consuming a 2FA `codeHash` use compare-and-swap guards so concurrent replacements or rotations cannot overwrite or bypass each other.
+- **`encryptionKey` can be a list,** so you can change it. A key is encrypted again with the first one the next time its app's code is used.
+- **A code or key that was replaced can't finish a request already checking it.** Using an emailed or texted code checks that its hash is still the stored one, and finishing the setup of an app does the same with its pending key.
 - **Texted codes have the same limit as codes from an app:** 3 tries, until there were none for an hour, for both verification and registration. At one a minute, someone with the password could guess 6 digits if they kept trying for a year. Email codes are longer and have the usual 5, with a separate counter for registration too.
 - **`enabled: false`** stops new setups and nothing else. If a method is left out, people use their other ones, or a recovery code if they have no other. If `twoFactor` is missing while someone still uses it, every action is refused and the reason is logged. `generate` doesn't drop the columns and tables unless you pass `--allow-removal`.
 
