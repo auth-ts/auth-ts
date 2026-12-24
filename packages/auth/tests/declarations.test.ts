@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process"
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
-import { join, resolve } from "node:path"
+import { join, normalize, resolve } from "node:path"
 import { build } from "tsdown"
 import { expect, test } from "vitest"
 
@@ -258,9 +258,12 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
 
       expect(status, stdout + stderr).toBe(0)
 
-      expect(stdout.split("\n").filter((file) => file.endsWith("/mongodb/mongodb.d.ts"))).toEqual([
-        await realpath(getDriverTypes(driver))
-      ])
+      const loaded = stdout
+        .split(/\r?\n/)
+        .map(normalize)
+        .filter((file) => file.endsWith(join("mongodb", "mongodb.d.ts")))
+
+      expect(loaded).toEqual([await realpath(getDriverTypes(driver))])
     }
 
     const client = await readFile(join(dir, "client.d.ts"), "utf8")
