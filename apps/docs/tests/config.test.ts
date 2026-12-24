@@ -130,20 +130,38 @@ test("application actions are off unless they are turned on", () => {
 test("each generated call sends only the identifier chosen in the guide", () => {
   expect(actions.start_signup.calls.map((sample) => sample.args)).toEqual([
     ["emailAddress"],
-    ["phoneNumber"]
+    ["phoneNumber"],
+    ["emailAddress", "rememberMe"]
   ])
 
   expect(actions.start_password_reset.calls.map((sample) => sample.args)).toEqual([
     ["emailAddress"],
     ["phoneNumber"],
-    ["username"]
+    ["username"],
+    ["emailAddress", "rememberMe"]
   ])
 
   expect(actions.sign_in.calls.map((sample) => sample.args)).toEqual([
     ["emailAddress", "password"],
     ["phoneNumber", "password"],
-    ["username", "password"]
+    ["username", "password"],
+    ["emailAddress", "password", "rememberMe"]
   ])
+
+  for (const name of [
+    "start_signup",
+    "sign_in",
+    "start_email_code_signin",
+    "start_phone_code_signin",
+    "start_oauth_signin",
+    "verify_passkey_signin_webauthn_signature",
+    "start_password_reset",
+    "start_account_recovery"
+  ] as const) {
+    const [call, ...others] = actions[name].calls
+    expect(call.call).not.toContain("rememberMe")
+    expect(others.at(-1)!.call).toContain("rememberMe: false")
+  }
 
   for (const name of ["check_username_availability", "set_username"] as const) {
     expect(actions[name].calls.map((sample) => sample.args)).toEqual([["username"]])
@@ -516,6 +534,6 @@ test("Cloudflare proxy headers are only added for Cloudflare D1", () => {
 
 test("generated OAuth providers refuse redirects and set request timeouts", () => {
   const source = configure({ ...initial, google: true, github: true }).files["src/lib/auth.ts"]
-  expect(source.match(/redirect: "error"/g)).toHaveLength(3)
+  expect(source.match(/redirect: "manual"/g)).toHaveLength(3)
   expect(source.match(/signal: AbortSignal\.timeout\(10_000\)/g)).toHaveLength(3)
 })

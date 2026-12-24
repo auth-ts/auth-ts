@@ -513,7 +513,7 @@ describe("provider errors", () => {
     })
   })
 
-  test("sends redirect: 'error' on outbound token exchange fetch", async () => {
+  test("refuses redirects from the token endpoint", async () => {
     const app = await createApp()
     const previousFetch = globalThis.fetch
     let tokenRedirect: RequestRedirect | undefined
@@ -527,11 +527,11 @@ describe("provider errors", () => {
     })
 
     expect(await signInWithOAuth(app, app.openBrowser())).toBe("ok")
-    expect(tokenRedirect).toBe("error")
+    expect(tokenRedirect).toBe("manual")
 
     vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
-      if (String(input) === app.provider.config.tokenURL && init?.redirect === "error") {
-        throw new TypeError("redirect is not allowed")
+      if (String(input) === app.provider.config.tokenURL) {
+        return new Response(null, { status: 302, headers: { Location: "https://example.com" } })
       }
 
       return await previousFetch(input, init)

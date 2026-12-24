@@ -93,7 +93,7 @@ export const auth = createAuth({
       async getUser(accessToken) {
         const response = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
           headers: { Authorization: `Bearer ${accessToken}` },
-          redirect: "error",
+          redirect: "manual",
           signal: AbortSignal.timeout(10_000)
         })
 
@@ -139,12 +139,12 @@ export const auth = createAuth({
         const [userResponse, emailsResponse] = await Promise.all([
           fetch("https://api.github.com/user", {
             headers,
-            redirect: "error",
+            redirect: "manual",
             signal: AbortSignal.timeout(10_000)
           }),
           fetch("https://api.github.com/user/emails", {
             headers,
-            redirect: "error",
+            redirect: "manual",
             signal: AbortSignal.timeout(10_000)
           })
         ])

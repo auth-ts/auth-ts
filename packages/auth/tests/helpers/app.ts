@@ -136,6 +136,8 @@ export interface Browser {
   // A POST request to the app's own server.
   submitPage(): Request
   saveCookies(headers: Headers): void
+  // Deletes the cookies that have no lifetime.
+  close(): void
   // Opens a URL of the library the way a redirect from another site does.
   visit(url: string): Promise<Response>
 }
@@ -399,8 +401,16 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
         } else {
           browser.cookies.set(name, pair!.slice(name.length + 1))
         }
+
+        if (cookie.includes("Max-Age=")) {
+          temporaryCookies.delete(name)
+        } else {
+          temporaryCookies.add(name)
+        }
       }
     }
+
+    const temporaryCookies = new Set<string>()
 
     const client = createAuthClient({
       baseURL,
@@ -426,6 +436,10 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       openPage: () => new Request(baseURL, { headers: getHeaders() }),
       submitPage: () => new Request(baseURL, { method: "POST", headers: getHeaders() }),
       saveCookies,
+      close() {
+        temporaryCookies.forEach((name) => browser.cookies.delete(name))
+        temporaryCookies.clear()
+      },
       visit(url) {
         const { Origin: _, ...sent } = getHeaders()
         return send(new Request(url, { headers: { ...sent, "Sec-Fetch-Site": "cross-site" } }))
@@ -799,9 +813,27 @@ export async function startApplicationAction(
   return result.operationId
 }
 
+// The same cookies, as when several requests are sent at once.
+export function copyBrowser(app: TestApp, browser: Browser): Browser {
+  const copy = app.openBrowser()
+  browser.cookies.forEach((value, name) => copy.cookies.set(name, value))
+  return copy
+}
+
+export function applyResponse(browser: Browser, response: Browser): void {
+  const headers = new Headers()
+  response.setCookies.forEach((cookie) => headers.append("Set-Cookie", cookie))
+  browser.saveCookies(headers)
+}
+
 // The auth session of the active account.
 export function getAuthSessionId(browser: Browser): string {
-  const name = [...browser.cookies.keys()].find((name) => name.endsWith("auth_session_token"))
+  const names = [...browser.cookies.keys()]
+
+  const name =
+    names.find((name) => name.endsWith("auth_session_token_temporary")) ??
+    names.find((name) => name.endsWith("auth_session_token"))
+
   return browser.cookies.get(name ?? "")?.split(".")[0] ?? ""
 }
 

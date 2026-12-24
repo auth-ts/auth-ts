@@ -30,7 +30,7 @@ export type AccountIdentifier =
 
 export interface Actions {
   start_signup: {
-    values: UserIdentifier
+    values: UserIdentifier & { rememberMe?: boolean }
     result: { signupSessionToken: string }
     errorCode:
       | "invalid_email_address"
@@ -160,7 +160,7 @@ export interface Actions {
       | "account_limit_reached"
   }
   sign_in: {
-    values: AccountIdentifier & { password: string }
+    values: AccountIdentifier & { password: string; rememberMe?: boolean }
     result: { authSessionToken: string }
     errorCode:
       | "invalid_email_address"
@@ -267,7 +267,7 @@ export interface Actions {
       | "conflict"
   }
   start_email_code_signin: {
-    values: { emailAddress: string }
+    values: { emailAddress: string; rememberMe?: boolean }
     result: { emailCodeSigninSessionToken: string }
     errorCode:
       | "invalid_email_address"
@@ -295,7 +295,7 @@ export interface Actions {
       | "account_limit_reached"
   }
   start_phone_code_signin: {
-    values: { phoneNumber: string }
+    values: { phoneNumber: string; rememberMe?: boolean }
     result: { phoneCodeSigninSessionToken: string }
     errorCode:
       | "invalid_phone_number"
@@ -339,6 +339,7 @@ export interface Actions {
       webauthnAuthenticatorData: string
       webauthnClientDataJSON: string
       webauthnSignature: string
+      rememberMe?: boolean
     }
     result: { authSessionToken: string }
     errorCode:
@@ -836,7 +837,7 @@ export interface Actions {
       | "conflict"
   }
   start_account_recovery: {
-    values: { recoveryCode: string }
+    values: { recoveryCode: string; rememberMe?: boolean }
     result: { accountRecoverySessionToken: string }
     errorCode:
       | "unexpected_error"
@@ -1087,7 +1088,7 @@ export interface Actions {
       | "conflict"
   }
   start_password_reset: {
-    values: AccountIdentifier
+    values: AccountIdentifier & { rememberMe?: boolean }
     result: { passwordResetSessionToken: string }
     errorCode:
       | "invalid_email_address"
@@ -1146,7 +1147,7 @@ export interface Actions {
       | "account_limit_reached"
   }
   start_oauth_signin: {
-    values: { provider: string; redirectURL?: string; errorURL?: string }
+    values: { provider: string; redirectURL?: string; errorURL?: string; rememberMe?: boolean }
     result: { oauthSigninSessionToken: string; authorizationURL: string }
     errorCode:
       | "oauth_provider_not_found"

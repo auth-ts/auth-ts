@@ -155,9 +155,15 @@ async function requestTokens(provider: OAuthProvider, body: URLSearchParams): Pr
     method: "POST",
     headers,
     body,
-    redirect: "error",
+    // By default, Cloudflare Workers refuse "error".
+    redirect: "manual",
     signal: AbortSignal.timeout(20 * 1000)
   })
+
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel()
+    throw new Error(`the token endpoint returned status code ${response.status}`)
+  }
 
   let result: unknown
 

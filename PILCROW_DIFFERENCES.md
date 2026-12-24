@@ -58,7 +58,7 @@ The book doesn't give a number of days for sessions. 7 is our choice. It suggest
 - **Resetting a password takes one code** if the account has no two-step verification, by email as in his basic app, or by text. His book says to generally ask for a second factor too. Accounts with two-step verification need both, [with one exception](#two-step-verification).
 - **Passwords allow printable Unicode** instead of only printable ASCII (10–100 UTF-16 code units, no leading or trailing space, rejecting ASCII/C1 control characters `< 0x20`, `0x7f..0x9f` and lone surrogates `0xd800..0xdfff`).
 - **`password.validate`** is an optional callback (`{ password, emailAddress, phoneNumber, username, request } => boolean | Promise<boolean>`) for context-specific weak-password checks alongside Have I Been Pwned. Returning `false` returns `weak_password`; throwing logs `action_internal_error` and returns `unexpected_error`.
-- **Outbound `fetch()` calls refuse redirects.** Requests to `api.pwnedpasswords.com` and OAuth token endpoints pass `redirect: "error"` so redirects are never followed automatically.
+- **Outbound `fetch()` calls refuse redirects.** Requests to `api.pwnedpasswords.com` and OAuth token endpoints pass `redirect: "manual"`, so redirects are never followed, and their status code is refused. Cloudflare Workers don't support `"error"` by default.
 
 ## Verification codes
 
@@ -73,8 +73,9 @@ His apps store the code for a sign-up or a new email address as it is, and send 
 ## Cookies
 
 - **The server sets the cookies, as `HttpOnly`.** In his apps, page scripts set them and send the tokens in the request body. Ours reads the tokens from the cookies, and they never reach the browser's JavaScript.
-- **The sign-in cookie lasts 400 days,** the longest Chrome and Firefox allow. The session on the server still ends after 7 days without use, or your `expiresIn`. The cookie is sent again whenever the session is extended.
+- **The sign-in cookie lasts 400 days,** the longest Chrome and Firefox allow. The session on the server still ends after 7 days without use, or your `expiresIn`. The cookie is sent again whenever the session is extended, unless it came from `rememberMe: false`.
 - **`setCookie`** lets `createAuth` do that during page loads.
+- **[`rememberMe: false`](#remember-me)** sends session cookies, without a lifetime.
 - **`cookies.domain`** shares one sign-in between subdomains.
 - **Cookie names start with `__Host-` on HTTPS,** or with `__Secure-` when `cookies.domain` is set. His have no prefix. `cookies.prefix` adds your own after that, such as `__Host-myapp_auth_session_token`, so several apps can share a host.
 
@@ -104,7 +105,7 @@ These are ours, in the style of his apps:
 - **Nine actions.** `start_oauth_signin`, `cancel_oauth_signin`, `issue_identity_verification_oauth_authorization_url`, and three each to connect and disconnect an account. They have his kind of names, checks, error codes and log events.
 - **Connecting and disconnecting need his identity check,** as adding and deleting a passkey do. The new verifying actions are `oauth_account_connection` and `oauth_account_disconnection`. Connecting can take up to an hour in all, like his other flows.
 - **`GET /api/auth/callback/:provider`** is the only endpoint that redirects, because the provider sends the browser there. The URLs it redirects to come from the start action, and have to be on your site or in `trustedOrigins`. `redirectURL` and `errorURL` can each be left out, and are then `/` on the site that started. The callback rejects duplicate `state`, `code` and `error` query parameters (HTTP parameter pollution protection).
-- **Token endpoint and `OAuthUser` hardening.** Token exchange and refresh requests set `redirect: "error"`, enforce bounds on `expires_in` from provider token responses, and validate `OAuthUser` fields returned by `getUser` before saving.
+- **Token endpoint and `OAuthUser` hardening.** Token exchange and refresh requests set `redirect: "manual"`, enforce bounds on `expires_in` from provider token responses, and validate `OAuthUser` fields returned by `getUser` before saving.
 - **State and PKCE are always both used.** His examples use one or the other. They are kept in the database, and a cookie holds a session token as in his other flows. His examples keep them in cookies.
 - **Connected accounts are found by the provider's user ID.** A new email address at the provider doesn't change the one in your app.
 - **On the first sign-in with a provider account,** we look up its email address if it passes the same checks as at sign-up. If it matches an existing account, we connect the two when the provider has verified the address and refuse the sign-in when it hasn't. `automaticLinking: false` in a provider's settings refuses both. You can then only connect it yourself, after an identity check.
@@ -328,6 +329,17 @@ The names come from products that have this feature:
 | `remembered_device`                               | [Cisco Duo](https://duo.com/docs/adminapi)                                                                      |
 | `RememberedDevice`                                | [privacyIDEA](https://github.com/privacyidea/privacyidea/blob/v3.14.1/privacyidea/models/remembered_device.py)  |
 | `remembered_device_token`, `remembered_device.ts` | The same words, in the style of his cookies and files                                                           |
+
+## Remember me
+
+His apps and examples have nothing like this. It's an addition, and nothing changes without it. `rememberMe: false` sends the cookies of that sign-in as session cookies, which browsers usually delete when they close.
+
+- **Only the cookies change.** They have no `Max-Age` or `Expires`. The session on the server is the same, with the same 7 days.
+- **The token in the cookie ends with `.temporary`.** The server reads the choice from there when it sends the cookie again, switches accounts or finishes a sign-in with several steps. There is no column for it. Someone who edits it only changes how long their own browser keeps the cookie.
+- **It's passed once,** to `sign_in`, `start_email_code_signin`, `start_phone_code_signin`, `start_oauth_signin`, `verify_passkey_signin_webauthn_signature`, `start_signup`, `start_password_reset` or `start_account_recovery`. A passkey sign-in has no cookie before that, and its first action can run before the user has chosen.
+- **The active session gets a cookie of its own,** `auth_session_token_temporary`. The response to an older request can arrive late and set `auth_session_token` again, and that no longer replaces the new session.
+- **`auth_session_token_not_remembered` stays when the browser closes,** for 400 days. It only holds `true`. Without it, that late response could bring the older session back. Choosing a remembered session deletes it.
+- **It has nothing to do with [remembered devices](#remembered-devices),** which only skip the second step.
 
 ## Devices
 

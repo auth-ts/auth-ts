@@ -31,12 +31,15 @@ function RecoverAccountPage() {
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    const recoveryCode = normalizeEmailCode(
-      new FormData(event.currentTarget).get("recovery_code") as string
-    )
+    const formData = new FormData(event.currentTarget)
+    const recoveryCode = normalizeEmailCode(formData.get("recovery_code") as string)
+    const rememberMe = formData.has("remember-me")
 
     void run("submit", async () => {
-      const result = await authClient.sendAction("start_account_recovery", { recoveryCode })
+      const result = await authClient.sendAction("start_account_recovery", {
+        recoveryCode,
+        rememberMe
+      })
 
       if (!result.ok) {
         return getErrorMessage(result.errorCode)
@@ -65,6 +68,10 @@ function RecoverAccountPage() {
           spellCheck={false}
           required
         />
+        <label className="remember-me">
+          <input name="remember-me" type="checkbox" defaultChecked />
+          Stay signed in
+        </label>
         <button id="recover-account-form-submit-button" disabled={pending !== null}>
           Continue
         </button>

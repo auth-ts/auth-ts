@@ -1,4 +1,13 @@
 {
   "title": "Sign in",
-  "pages": ["email", "phone", "password", "two-factor", "passkey", "oauth", "restrict"]
+  "pages": [
+    "email",
+    "phone",
+    "password",
+    "two-factor",
+    "passkey",
+    "oauth",
+    "remember-me",
+    "restrict"
+  ]
 }

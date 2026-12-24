@@ -670,7 +670,7 @@ export const auth = createAuth({
       async getUser(accessToken) {
         const response = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
           headers: { Authorization: `Bearer ${accessToken}` },
-          redirect: "error",
+          redirect: "manual",
           signal: AbortSignal.timeout(10_000)
         })
 
@@ -732,12 +732,12 @@ github: {
     const [userResponse, emailsResponse] = await Promise.all([
       fetch("https://api.github.com/user", {
         headers,
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(10_000)
       }),
       fetch("https://api.github.com/user/emails", {
         headers,
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(10_000)
       })
     ])
@@ -875,7 +875,7 @@ export const auth = createAuth({
       async getUser(accessToken) {
         const response = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
           headers: { Authorization: `Bearer ${accessToken}` },
-          redirect: "error",
+          redirect: "manual",
           signal: AbortSignal.timeout(10_000)
         })
 
@@ -958,7 +958,7 @@ export const auth = createAuth({
       async getUser(accessToken) {
         const response = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
           headers: { Authorization: `Bearer ${accessToken}` },
-          redirect: "error",
+          redirect: "manual",
           signal: AbortSignal.timeout(10_000)
         })
 
@@ -1159,7 +1159,7 @@ acme: {
   async getUser(accessToken) {
     const response = await fetch("https://acme.com/api/me", {
       headers: { Authorization: `Bearer ${accessToken}` },
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(10_000)
     })
 
@@ -1443,6 +1443,18 @@ session: {
   maxAge: 60 * 60 * 24 * 90
 }
 ```
+
+### Remember me
+
+People stay signed in after they close the browser. To let them choose, add a checkbox to your form and pass it as `rememberMe`:
+
+```ts
+await authClient.sendAction("sign_in", { emailAddress, password, rememberMe: false })
+```
+
+With `false`, the browser usually deletes the cookie when it closes. `start_email_code_signin`, `start_phone_code_signin`, `start_oauth_signin` and `verify_passkey_signin_webauthn_signature` take it too. So do `start_signup`, `start_password_reset` and `start_account_recovery`, which sign people in when they finish.
+
+Browsers can bring these cookies back when they restore tabs, so people on a shared computer should still sign out. The session on the server lasts as long as any other. [The guide](https://authts.dev/docs/sign-in/remember-me) has the details.
 
 ### Cookie names
 

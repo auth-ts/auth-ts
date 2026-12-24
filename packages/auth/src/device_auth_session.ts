@@ -15,7 +15,11 @@ import {
   getServerCookie,
   deviceAuthSessionTokenCookiePrefix,
   endActiveAuthSessionCookies,
-  renewedAuthSessionTokenCookieName
+  endCookie,
+  notRememberedAuthSessionTokenCookieName,
+  renewedAuthSessionTokenCookieName,
+  setActiveAuthSessionCookies,
+  temporaryAuthSessionTokenCookieName
 } from "./cookies"
 import { constantTimeCompare } from "./crypto"
 import { parent } from "./database_adapter"
@@ -46,7 +50,8 @@ function getDeviceCookieNames(server: Server): string[] {
   }
 
   return getCookieNamesWithId(server, deviceAuthSessionTokenCookiePrefix).filter(
-    (name) => name !== renewedAuthSessionTokenCookieName
+    (name) =>
+      name !== renewedAuthSessionTokenCookieName && name !== temporaryAuthSessionTokenCookieName
   )
 }
 
@@ -197,7 +202,7 @@ export async function activateDeviceAuthSession(
   const authSessionTokens = getDeviceAuthSessionTokens(server)
   const previousAuthSessionId = getAuthSessionId(getRequestAuthSessionToken(server))
 
-  cookies.set(authSessionTokenCookieName, authSessionToken)
+  setActiveAuthSessionCookies(server, authSessionToken)
   cookies.set(renewedAuthSessionTokenCookieName, "")
 
   if (previousAuthSessionId !== null && previousAuthSessionId !== authSessionId) {
@@ -319,4 +324,7 @@ export async function signOutAllDeviceAccounts(server: Server): Promise<void> {
   ]) {
     server.authSessionCookies.set(cookieName, "")
   }
+
+  endCookie(server, temporaryAuthSessionTokenCookieName)
+  endCookie(server, notRememberedAuthSessionTokenCookieName)
 }

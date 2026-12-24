@@ -10,7 +10,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
   /** Set the signed-in user's first username, or change its capitalization. To change it, call start_username_update. */
   set_username(...args: ArgumentsFor<"set_username">): ResultFor<"set_username">
 
-  /** Start sign-up with one configured email address or phone number. Enter the verification code before choosing a credential. */
+  /** Start sign-up with one configured email address or phone number. Enter the verification code before choosing a credential. Pass rememberMe: false for cookies that usually end when the browser closes. */
   start_signup(...args: ArgumentsFor<"start_signup", Available>): ResultFor<"start_signup">
 
   /** End this sign-up. Start again with start_signup. */
@@ -56,7 +56,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"set_signup_passkey_name">
   ): ResultFor<"set_signup_passkey_name">
 
-  /** Sign in with a password and one identifier. Use a configured email address, phone number or username. */
+  /** Sign in with a password and one identifier. Use a configured email address, phone number or username. Pass rememberMe: false for cookies that usually end when the browser closes. */
   sign_in(...args: ArgumentsFor<"sign_in", Available>): ResultFor<"sign_in">
 
   /** End the current session and its unfinished account changes. With account switching, pass authSessionId to sign out one account on this browser. With allowRememberDevice, pass forgetDevice to ask for the second step at the next sign-in. */
@@ -75,7 +75,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"sign_out_all_devices">
   ): ResultFor<"sign_out_all_devices">
 
-  /** Send a sign-in code by email. It lasts one hour. Next, call verify_email_code_signin_email_code. */
+  /** Send a sign-in code by email. It lasts one hour. Next, call verify_email_code_signin_email_code. Pass rememberMe: false for cookies that usually end when the browser closes. */
   start_email_code_signin(
     ...args: ArgumentsFor<"start_email_code_signin">
   ): ResultFor<"start_email_code_signin">
@@ -90,7 +90,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"verify_email_code_signin_email_code">
   ): ResultFor<"verify_email_code_signin_email_code">
 
-  /** Send a sign-in code by text. It lasts 10 minutes. Next, call verify_phone_code_signin_phone_code. */
+  /** Send a sign-in code by text. It lasts 10 minutes. Next, call verify_phone_code_signin_phone_code. Pass rememberMe: false for cookies that usually end when the browser closes. */
   start_phone_code_signin(
     ...args: ArgumentsFor<"start_phone_code_signin">
   ): ResultFor<"start_phone_code_signin">
@@ -115,7 +115,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"cancel_passkey_signin">
   ): ResultFor<"cancel_passkey_signin">
 
-  /** Finish sign-in using the attempt ID and the authenticator’s assertion. */
+  /** Finish sign-in using the attempt ID and the authenticator’s assertion. Pass rememberMe: false for cookies that usually end when the browser closes. */
   verify_passkey_signin_webauthn_signature(
     ...args: ArgumentsFor<"verify_passkey_signin_webauthn_signature">
   ): ResultFor<"verify_passkey_signin_webauthn_signature">
@@ -335,7 +335,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"set_password_update_new_password">
   ): ResultFor<"set_password_update_new_password">
 
-  /** Request a reset code by configured email address, phone number or username. Hide the destination for username resets. */
+  /** Request a reset code by configured email address, phone number or username. Hide the destination for username resets. Pass rememberMe: false for cookies that usually end when the browser closes. */
   start_password_reset(
     ...args: ArgumentsFor<"start_password_reset", Available>
   ): ResultFor<"start_password_reset">
@@ -360,7 +360,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"set_password_reset_new_password">
   ): ResultFor<"set_password_reset_new_password">
 
-  /** Get authorizationURL for a provider. Navigate there to sign in or create an account. The user comes back to redirectURL, or to errorURL with ?error=. Both default to /. */
+  /** Get authorizationURL for a provider. Navigate there to sign in or create an account. The user comes back to redirectURL, or to errorURL with ?error=. Both default to /. Pass rememberMe: false for cookies that usually end when the browser closes. */
   start_oauth_signin(...args: ArgumentsFor<"start_oauth_signin">): ResultFor<"start_oauth_signin">
 
   /** End the current OAuth sign-in attempt. */
@@ -451,7 +451,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
     ...args: ArgumentsFor<"confirm_recovery_code_generation">
   ): ResultFor<"confirm_recovery_code_generation">
 
-  /** Use a recovery code when every passkey is lost. Only for accounts that need a passkey. Next, register a new one. */
+  /** Use a recovery code when every passkey is lost. Only for accounts that need a passkey. Next, register a new one. Pass rememberMe: false for cookies that usually end when the browser closes. */
   start_account_recovery(
     ...args: ArgumentsFor<"start_account_recovery">
   ): ResultFor<"start_account_recovery">
