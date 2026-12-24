@@ -107,7 +107,9 @@ const user = await auth.getUser(authSession.userId)
 const enrolled = user.twoFactorEnabled || user.passkeyOnly
 ```
 
-Until `enrolled` is `true`, only let people sign out or set up [two-step verification](/docs/account/two-factor#set-it-up) or [passkeys](/docs/account/passkey-only). Check it on every request, because people can turn both off again. Sessions from before they enrolled stay signed in, so offer to [sign out all other devices](/docs/sessions/sign-out-others).
+Until `enrolled` is `true`, only let people sign out, or set up [two-step verification](/docs/account/two-factor#set-it-up) or [passkey-only sign-in](/docs/account/passkey-only). Passkey-only sign-in also needs the pages to [add a passkey](/docs/account/add-passkey), [create recovery codes](/docs/account/recovery-codes) and [confirm it's them](/docs/account/verify). Check `enrolled` on every request, because people can turn both off again.
+
+Turning on passkey-only sign-in signs out every other device. Setting up two-step verification doesn't, so offer to [sign out all other devices](/docs/sessions/sign-out-others) after it.
 
 Two-step verification only protects passwords. `signinCode` and `oauth` sign people in without the second step, which is why they aren't in this configuration. If you add them, `twoFactorEnabled` no longer means that every sign-in needs two factors.
 
