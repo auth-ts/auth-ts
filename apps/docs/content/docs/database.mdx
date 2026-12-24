@@ -378,4 +378,6 @@ The types in your editor describe the rest. These rules keep accounts safe:
 - **Use these defaults** when a value is left out: `false` for `twoFactorEnabled`, `passkeyOnly` and `identityVerified`, and `null` for the others.
 - **Follow `cascade` when you delete a verification.** It also deletes the ones whose `targetId` is its ID and whose `action` is in `relatedVerificationActions`, and what belongs to those.
 
+The [MongoDB example](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-mongodb) has a complete adapter in `src/lib/mongodb.ts`.
+
 There's no schema to generate, so `auth-ts generate` only works with Drizzle and `createAuthDatabase`.

@@ -8,10 +8,12 @@ After you change `packages/auth/src/schema.ts`, run this:
 pnpm update-examples
 ```
 
-It updates the tables in both examples:
+It updates the tables in the SQL examples:
 
 - **Neon** has no migrations. `pnpm dev` runs `drizzle-kit push`.
 - **D1** has a single migration, which is replaced each time. This also deletes the example's local database, so stop its dev server first.
+
+The MongoDB example isn't generated. If you add a table or an index, or change a reference or a default, change `scripts/push.ts` and `src/lib/mongodb.ts` there too. `mongo_database.test.ts` fails if an index is missing.
 
 A new column has to work for apps that already have users, on the SQL drizzle-kit writes by itself:
 
