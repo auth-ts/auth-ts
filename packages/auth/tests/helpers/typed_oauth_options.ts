@@ -246,6 +246,37 @@ export const eitherConfiguration = async (
   )
 }
 
+export const actionsOnOneSide = async (request: Request): Promise<void> => {
+  const auth = createAuth(
+    flag
+      ? { database, oauth: { google } }
+      : { database, oauth: { google }, applicationActions: ["export"] }
+  )
+
+  await auth.startApplicationAction(request, { action: "export" })
+  // @ts-expect-error not in applicationActions
+  await auth.startApplicationAction(request, { action: "import" })
+
+  const extended = createAuth(
+    flag
+      ? { database, oauth: { google: labeled } }
+      : {
+          database,
+          oauth: { google: { ...google, getUser: (token) => google.getUser(token) } },
+          applicationActions: ["export"]
+        }
+  )
+
+  await extended.startApplicationAction(request, { action: "export" })
+  // @ts-expect-error not in applicationActions
+  await extended.startApplicationAction(request, { action: "import" })
+  const user = await extended.getOAuthUser("a")
+  isFalse<IsAny<typeof user>>()
+  if ("plan" in user) user.plan satisfies string
+  // @ts-expect-error only one side's user has it
+  void user.plan
+}
+
 declare const brand: unique symbol
 
 interface LabeledConfiguration {
