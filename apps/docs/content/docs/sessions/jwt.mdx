@@ -3,7 +3,7 @@ title: "Session JWTs"
 description: "Check who is signed in without the database, and connect Supabase, Neon or your own services."
 ---
 
-Auth.ts reads the session from the database each time it checks who is signed in. With `session.jwt`, it can also create JWTs, which are signed and last 5 minutes:
+Auth.ts reads the session from the database each time it checks who is signed in. With `session.jwt`, it can also create JWTs, which are signed and last 5 minutes by default:
 
 - **Your server** can check most requests without the database.
 - **Other services** can check who the user is without asking your server.
@@ -29,6 +29,19 @@ export const auth = createAuth({
 | `key`       | Required | The secret or private key that signs the JWTs. Pass a list to [change it](#change-the-key).                                     |
 | `algorithm` | `HS256`  | `HS256` uses a secret. `ES256`, `EdDSA` and `RS256` use a private key and [publish the public key](#keys).                      |
 | `enabled`   | `true`   | `false` turns JWTs off for a while, such as during development. `validateRequestSessionJWT` then reads the database every time. |
+| `expiresIn` | `300`    | How many seconds they last. [Read this](#change-how-long-they-last) before you raise it.                                        |
+| `issuer`    | `origin` | Who the JWTs for other services are from, as a URL. [Supabase](#supabase) needs the address of your auth route here.            |
+| `audience`  | `origin` | Who the JWTs for other services are for, if a call doesn't say.                                                                 |
+
+### Change how long they last
+
+Set `expiresIn` in seconds, from 60 to 604,800, which is 7 days. This lasts 15 minutes:
+
+```ts
+jwt: { key: process.env.JWT_SECRET_KEY!, expiresIn: 60 * 15 }
+```
+
+It applies to both the cookie and the JWTs for other services. A longer time means fewer database reads, but someone who is signed out from another device or by you keeps access for that long. A JWT never outlasts its session.
 
 ## Check a request without the database
 
@@ -38,7 +51,7 @@ Use `validateRequestSessionJWT` where you only need to know who is asking, such 
 const { userId, sessionId } = await auth.validateRequestSessionJWT(request)
 ```
 
-The first check reads the database and saves a JWT in an `HttpOnly` cookie, using your [`setCookie`](/docs/installation#create-the-auth-server). The checks after it only read the cookies. After 5 minutes, the next check reads the database again, extends the session if it's time to, and saves a new JWT. You don't have to refresh anything yourself.
+The first check reads the database and saves a JWT in an `HttpOnly` cookie, using your [`setCookie`](/docs/installation#create-the-auth-server). The checks after it only read the cookies. After 5 minutes, or your `expiresIn`, the next check reads the database again, extends the session if it's time to, and saves a new JWT. You don't have to refresh anything yourself.
 
 If nobody is signed in, it throws `InvalidSessionTokenError`, like [`validateRequestSessionToken`](/docs/sessions/current).
 
@@ -46,7 +59,7 @@ If nobody is signed in, it throws `InvalidSessionTokenError`, like [`validateReq
 
 Signing out or switching accounts takes effect in that browser right away, because the JWT only works with the session cookie it was created for.
 
-If a session is ended from somewhere else, such as by [signing out another device](/docs/sessions/sign-out-device) or with [`deleteUserSessions`](/docs/sessions/everywhere#from-your-server), the JWT keeps working for up to 5 minutes. Use `validateRequestSessionToken` where that's too long, such as for payments, admin pages or changes to an account. All of Auth.ts's own actions already do.
+If a session is ended from somewhere else, such as by [signing out another device](/docs/sessions/sign-out-device) or with [`deleteUserSessions`](/docs/sessions/everywhere#from-your-server), the JWT keeps working until it ends, up to 5 minutes later by default. Use `validateRequestSessionToken` where that's too long, such as for payments, admin pages or changes to an account. All of Auth.ts's own actions already do.
 
 ## Send a JWT to another service
 
@@ -61,28 +74,36 @@ const { jwt, expiresAt } = await auth.createSessionJWT(session, {
 })
 ```
 
-| Input      | What it does                                                                                    |
-| ---------- | ----------------------------------------------------------------------------------------------- |
-| `audience` | Who the JWT is for. The service should refuse any other.                                        |
-| `claims`   | Anything else the service needs. The user can read them, so don't put anything secret in there. |
+| Input      | What it does                                                                                                  |
+| ---------- | ------------------------------------------------------------------------------------------------------------- |
+| `audience` | Who the JWT is for. The service should refuse any other. By default, `session.jwt.audience` or your `origin`. |
+| `claims`   | Anything else the service needs. The user can read them, so don't put anything secret in there.               |
 
-It works with every algorithm. Set `origin` in `createAuth` to your public address, because it's in the JWT as the issuer.
+It works with every algorithm. Set `origin` in `createAuth` to your public address, because it's in the JWT as the issuer. To use another one, set `session.jwt.issuer`.
+
+Everything in the second argument is optional. If you only use one service, set `session.jwt.audience` once and leave it out of your calls:
+
+```ts
+const { jwt } = await auth.createSessionJWT(session)
+```
+
+With several services, give each its own `audience`. Otherwise one that gets a JWT can use it on the others.
 
 These claims are always in it, and `claims` can't replace them. It can't set `nbf` or `jti` either.
 
-| Claim        | Value                                                               |
-| ------------ | ------------------------------------------------------------------- |
-| `iss`        | The URL of your auth route, such as `https://example.com/api/auth`. |
-| `sub`        | The user ID.                                                        |
-| `aud`        | Your `audience`.                                                    |
-| `sid`        | The session ID.                                                     |
-| `iat`, `exp` | When it was created, and when it ends, 5 minutes later at the most. |
+| Claim        | Value                                                                      |
+| ------------ | -------------------------------------------------------------------------- |
+| `iss`        | Your `issuer`, or `origin` if you don't set one.                           |
+| `sub`        | The user ID.                                                               |
+| `aud`        | The `audience`.                                                            |
+| `sid`        | The session ID.                                                            |
+| `iat`, `exp` | When it was created, and when it ends, your `expiresIn` later at the most. |
 
 The service accepts it until `exp`, even if the user signs out before that.
 
 ### Check it in your own apps
 
-`validateSessionJWT` checks a JWT wherever you got it, such as from a header, a WebSocket or a queue. It doesn't need a request or read the database, and works with every algorithm:
+`validateSessionJWT` checks a JWT wherever you got it, such as from a header, a WebSocket or a queue. It doesn't need a request or read the database, and works with every algorithm. The `audience` has the same default as in `createSessionJWT`:
 
 ```ts
 import { InvalidSessionJWTError } from "@auth-ts/auth"
@@ -102,7 +123,7 @@ try {
 }
 ```
 
-If another app of yours did, pass its auth route as `issuer`, such as `https://example.com/api/auth`. Both apps need the same key in `session.jwt`.
+If another app of yours did, pass its issuer, such as `issuer: "https://example.com"`. Both apps need the same key in `session.jwt`.
 
 It only takes JWTs from `createSessionJWT`, not the one in the cookie.
 
@@ -115,7 +136,7 @@ const secret = new TextEncoder().encode(process.env.JWT_SECRET_KEY)
 
 const { payload } = await jwtVerify(jwt, secret, {
   algorithms: ["HS256"],
-  issuer: "https://example.com/api/auth",
+  issuer: "https://example.com",
   audience: "https://api.example.com"
 })
 
@@ -163,7 +184,7 @@ const keys = createRemoteJWKSet(new URL("https://example.com/api/auth/jwks.json"
 
 const { payload } = await jwtVerify(jwt, keys, {
   algorithms: ["ES256"],
-  issuer: "https://example.com/api/auth",
+  issuer: "https://example.com",
   audience: "https://api.example.com"
 })
 ```
@@ -187,7 +208,7 @@ export const Route = createFileRoute("/.well-known/jwks.json")({
 
 It only has public keys, and throws an error with `HS256`. If you upload them, do it again each time you [change the key](#change-the-key).
 
-Neon only needs the new address. Supabase finds the keys through your issuer URL, so also host a `/.well-known/openid-configuration` under the new one:
+Neon only needs the new address. Supabase finds the keys through your issuer URL, so set a new one and host a `/.well-known/openid-configuration` under it:
 
 ```json
 {
@@ -198,11 +219,11 @@ Neon only needs the new address. Supabase finds the keys through your issuer URL
 }
 ```
 
-Then pass the same `issuer` to `createSessionJWT` and `validateSessionJWT`. The addresses in your auth route keep working.
+Then set the same URL as `session.jwt.issuer`. The addresses in your auth route keep working.
 
 ### Change the key
 
-**With `HS256`,** pass a list with the new secret first. The first one signs, and all of them are accepted. If other apps have the secret, give them the new one before you put it first. Remove the old one after 5 minutes:
+**With `HS256`,** pass a list with the new secret first. The first one signs, and all of them are accepted. If other apps have the secret, give them the new one before you put it first. Remove the old one once its JWTs have ended, after 5 minutes or your `expiresIn`:
 
 ```ts
 jwt: {
@@ -215,7 +236,7 @@ jwt: {
 1. Add the new key at the end of the list and deploy.
 2. Wait until the services have it. Allow an hour for Supabase and Neon.
 3. Move it to the front and deploy.
-4. Remove the old key after 5 minutes.
+4. Remove the old key once its JWTs have ended, after 5 minutes or your `expiresIn`.
 
 If a key has leaked, replace it right away instead. JWTs are refused by the other services until they load the new key. Nobody has to sign in again on your site.
 
@@ -249,7 +270,7 @@ export function getJWT(queryClient: QueryClient) {
 }
 ```
 
-Requests made at the same time share one call. The JWT is only kept in memory, so loading the page again gets a new one.
+If you change `expiresIn`, set `staleTime` to a minute less. Requests made at the same time share one call. The JWT is only kept in memory, so loading the page again gets a new one.
 
 - **Forget it when the user changes.** Call `queryClient.clear()` after someone signs in, signs out or switches accounts. It also removes the previous user's data. [Other open tabs](/docs/sessions/account-switching#other-tabs) keep their own copy.
 - **Create a `QueryClient` for each request on your server,** such as in `getRouter`. If requests share one, a user can get someone else's JWT.
@@ -258,8 +279,18 @@ Both services need a [public key](#keys), and your auth route has to be on the i
 
 ### Supabase
 
-1. In the Supabase dashboard, add a [third-party auth](https://supabase.com/docs/guides/auth/third-party/custom-oidc) integration with your issuer URL, `https://example.com/api/auth`.
-2. Pass `getJWT` to the client, and create the client next to your `QueryClient`:
+1. Set `issuer` to the address of your auth route. Supabase looks for your keys under it:
+
+```ts title="src/lib/auth.ts"
+jwt: {
+  algorithm: "ES256",
+  key: process.env.JWT_PRIVATE_KEY!,
+  issuer: "https://example.com/api/auth"
+}
+```
+
+2. In the Supabase dashboard, add a [third-party auth](https://supabase.com/docs/guides/auth/third-party/custom-oidc) integration with the same issuer URL.
+3. Pass `getJWT` to the client, and create the client next to your `QueryClient`:
 
 ```ts
 import type { QueryClient } from "@tanstack/react-query"
@@ -273,7 +304,7 @@ export function createSupabase(queryClient: QueryClient) {
 }
 ```
 
-3. Compare the user ID in your policies. Auth.ts's IDs aren't UUIDs, so `auth.uid()` fails. Use a `text` column and read `sub` instead:
+4. Compare the user ID in your policies. Auth.ts's IDs aren't UUIDs, so `auth.uid()` fails. Use a `text` column and read `sub` instead:
 
 ```sql
 create policy "Users read their own notes" on notes
@@ -314,7 +345,7 @@ using (auth.user_id() = user_id);
 Supabase and Neon can't load your public key from `localhost`. Use a tunnel that gives your computer a public HTTPS address, such as [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) or [ngrok](https://ngrok.com/docs). Pick one whose address stays the same, or you have to add it to the service again each time.
 
 1. Start the tunnel to your dev server, such as `http://localhost:3000`.
-2. Set `origin` to the tunnel's address while developing, and open your app there instead of on `localhost`.
+2. Set `origin` to the tunnel's address while developing, and `issuer` to the same with `/api/auth` for Supabase. Then open your app there instead of on `localhost`.
 3. If you use Vite, add the tunnel's hostname to [`server.allowedHosts`](https://vite.dev/config/server-options#server-allowedhosts). It refuses other hosts.
 4. Add the tunnel's address to the service, with `/api/auth` or `/api/auth/jwks.json` after it as above. Open the `jwks.json` one in your browser to check that it works.
 

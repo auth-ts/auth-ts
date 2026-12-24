@@ -352,7 +352,7 @@ His apps read the session from the database for every request, and so does ours 
 From that page:
 
 - **A short JWT next to the session token.** It's signed with HS256 by default, and the session in the database still decides who is signed in.
-- **It lasts 5 minutes,** his maximum. It can't be changed.
+- **It lasts 5 minutes,** his maximum. `session.jwt.expiresIn` can change that, from 1 minute to 7 days, which is Supabase's maximum for its own.
 - **Public keys if other servers check it.** He suggests Ed25519 or ECDSA. Ours also has RS256.
 
 Ours:

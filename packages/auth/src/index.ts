@@ -369,22 +369,23 @@ export interface Auth<
   }>
   validateRequestSessionToken(request: Request): Promise<{ session: Session; sessionToken: string }>
   /**
-   * Who sent the request, without reading the database if this was checked in the last 5 minutes.
-   * Someone who was signed out from elsewhere can pass for that long, so only use it to read data.
+   * Who sent the request, without reading the database again until `session.jwt.expiresIn` has
+   * passed, 5 minutes by default. Someone who was signed out from elsewhere can pass for that long,
+   * so only use it to read data.
    * Needs `session.jwt` and `setCookie`.
    */
   validateRequestSessionJWT(request: Request): Promise<VerifiedSession>
   /**
-   * Creates a JWT that another service accepts for 5 minutes, even if the user signs out before that.
-   * Pass the session from `validateRequestSessionToken`. Needs `session.jwt`, and `origin` or an
-   * `issuer`.
+   * Creates a JWT that another service accepts until `session.jwt.expiresIn` has passed, 5 minutes by
+   * default, even if the user signs out before that.
+   * Pass the session from `validateRequestSessionToken`. Needs `session.jwt` and `origin`.
    */
-  createSessionJWT(session: Session, input: SessionJWTInput): Promise<SessionJWT>
+  createSessionJWT(session: Session, input?: SessionJWTInput): Promise<SessionJWT>
   /**
    * Checks a JWT from `createSessionJWT`, without a request or the database. Needs
-   * `session.jwt`, and `origin` or an `issuer`.
+   * `session.jwt` and `origin`.
    */
-  validateSessionJWT(jwt: string, options: SessionJWTValidation): Promise<VerifiedSessionJWT>
+  validateSessionJWT(jwt: string, options?: SessionJWTValidation): Promise<VerifiedSessionJWT>
   /**
    * The public keys that `/api/auth/jwks.json` has, to serve them from somewhere else. Needs
    * `session.jwt` with `ES256`, `EdDSA` or `RS256`.

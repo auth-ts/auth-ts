@@ -436,15 +436,15 @@ for (const m of members("index", "Auth")) {
               getUserSessions:
                 "List the unexpired sessions of an authenticated user, last used first. It never returns secrets. [List devices](/docs/sessions/devices)",
               validateRequestSessionJWT:
-                "Check who sent the request, and only read the database when the last check was more than 5 minutes ago. Someone who was signed out from elsewhere can pass for that long. Catch " +
+                "Check who sent the request, and only read the database when the last check was more than 5 minutes ago, or your session.jwt.expiresIn. Someone who was signed out from elsewhere can pass for that long. Catch " +
                 inline("InvalidSessionTokenError") +
                 ". It needs session.jwt and setCookie. [Session JWTs](/docs/sessions/jwt)",
               createSessionJWT:
-                "Create a JWT for another service that lasts up to 5 minutes. Pass the session from validateRequestSessionToken. It needs session.jwt, and origin or an issuer. [Send a JWT to another service](/docs/sessions/jwt#send-a-jwt-to-another-service)",
+                "Create a JWT for another service that lasts 5 minutes, or your session.jwt.expiresIn. Pass the session from validateRequestSessionToken. It needs session.jwt and origin. [Send a JWT to another service](/docs/sessions/jwt#send-a-jwt-to-another-service)",
               validateSessionJWT:
                 "Check a JWT from createSessionJWT without a request or the database. Catch " +
                 inline("InvalidSessionJWTError") +
-                ". It needs session.jwt, and origin or an issuer. [Check it in your own apps](/docs/sessions/jwt#check-it-in-your-own-apps)",
+                ". It needs session.jwt and origin. [Check it in your own apps](/docs/sessions/jwt#check-it-in-your-own-apps)",
               getJWKS:
                 "Get the public keys that " +
                 inline("/api/auth/jwks.json") +
