@@ -186,6 +186,12 @@ type Intersect<U> = (U extends unknown ? (arg: U) => void : never) extends (arg:
   ? I
   : never
 
+// TypeScript misses a misspelled option in flag ? { google } : { github } when the parameter includes
+// the union it infers from that, so then AuthOptions checks it alone.
+export type OptionsParameter<C, Inferred, P = Field<C, "oauth">> = [P] extends [Intersect<P>]
+  ? Inferred
+  : AuthOptions
+
 type Capability = AuthMethod | ActionOption
 
 type Email = { emailAddress: string }

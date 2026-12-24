@@ -2,6 +2,7 @@ import type {
   CheckConfiguration,
   ClientCapabilities,
   ConfigurationProblem,
+  OptionsParameter,
   UnknownNestedOption
 } from "./client_types"
 import {
@@ -493,37 +494,33 @@ const expectedErrors = [
 ]
 
 // TypeScript adds the keys of the other side to flag ? { google } : { github }, as undefined.
-type InferredProviders = Record<string, OAuthProvider | undefined> | undefined
+type InferredProviders = Record<string, OAuthProvider | undefined>
 type InferredOptions<Options = AuthOptions> = Options extends unknown
-  ? { [K in keyof Options]: K extends "oauth" ? InferredProviders : Options[K] }
+  ? { [K in keyof Options]: K extends "oauth" ? InferredProviders | undefined : Options[K] }
   : never
 
-// TypeScript misses a misspelled option in flag ? { google } : { github } when the parameter includes
-// the inferred type, so these infer from the options but leave checking a provider to OAuthProvider.
-type ProvidersParameter<Providers> = [Providers] extends [never]
-  ? object | { oauth: Providers }
-  : { oauth?: { [K in keyof Providers]: ProviderParameter<NonNullable<Providers[K]>> } | undefined }
-type ProviderParameter<Provider> = OAuthProvider & Pick<Provider, "getUser" & keyof Provider>
-type ConfigParameter<Config> = [Config] extends [never]
-  ? Config
-  : { [K in keyof Config]: K extends "oauth" ? unknown : Config[K] }
-
-type ProviderUser<Providers extends InferredProviders> = [Providers] extends [undefined]
-  ? OAuthUser
-  : Providers extends object
-    ? Awaited<ReturnType<NonNullable<Providers[keyof Providers]>["getUser"]>>
-    : never
+type ProviderUser<Providers extends InferredProviders> = Providers extends unknown
+  ? Awaited<ReturnType<NonNullable<Providers[keyof Providers]>["getUser"]>>
+  : never
 
 /** Configure authentication. Pass `typeof auth` to createAuthClient to narrow action suggestions. */
 export function createAuth<
   TOAuthProviders extends InferredProviders = Record<string, OAuthProvider>,
   const Config extends InferredOptions = AuthOptions
 >(
-  options: AuthOptions &
-    ConfigParameter<Config> &
-    Record<Exclude<keyof Config, keyof AuthOptions>, never> &
-    ProvidersParameter<TOAuthProviders> &
-    CheckConfiguration<ConfigurationProblem<Config> | UnknownNestedOption<Config>>
+  options: OptionsParameter<
+    Config,
+    AuthOptions &
+      Config &
+      Record<Exclude<keyof Config, keyof AuthOptions>, never> & {
+        oauth?: TOAuthProviders | undefined
+      }
+  > &
+    CheckConfiguration<
+      | ConfigurationProblem<Config>
+      | UnknownNestedOption<Config>
+      | Exclude<keyof Config, keyof AuthOptions>
+    >
 ): Auth<ProviderUser<TOAuthProviders>, ApplicationActionName<Config>> & ClientCapabilities<Config>
 
 // Keep accepting widened options objects and callers that specify the providers explicitly.
@@ -533,7 +530,7 @@ export function createAuth<
 >(
   // Config is only in the branch for an error, so options it doesn't know are still refused.
   options: unknown extends CheckConfiguration<ConfigurationProblem<Config>>
-    ? AuthOptions & ProvidersParameter<TOAuthProviders>
+    ? OptionsParameter<Config, AuthOptions & { oauth?: TOAuthProviders | undefined }>
     : Config & ConfigurationProblem<Config>
 ): Auth<ProviderUser<TOAuthProviders>>
 
