@@ -63,6 +63,82 @@ test("finds auth.ts and writes the tables it needs", async ({ run, read, write }
   expect(await read("src/lib/auth-schema.ts")).toBe(schema)
 })
 
+test.for([
+  "<typeof providers>",
+  " <Record<string, OAuthProvider>> ",
+  "<\n  Record<string, { getUser: (token: string) => Promise<OAuthUser> }>\n>",
+  " ",
+  "<typeof providers> /* a > b */ ",
+  '<Record<"(" | ">", OAuthProvider>> // the "config\n'
+])("finds createAuth%s()", async (typeArguments, { run, read, write }) => {
+  await write("src/lib/auth.ts", config.replace("createAuth({", `createAuth${typeArguments}({`))
+
+  // These mention it without calling it.
+  for (const [index, source] of [
+    "export type Auth = ReturnType<typeof createAuth>\n;(() => {})()",
+    "export type Auth = ReturnType<typeof createAuth<Providers>>\n;(() => {})()",
+    "export { createAuth }",
+    "// createAuth<typeof providers>({})\n/* createAuth({}) */",
+    `export const example = "it's createAuth<Providers>({})"`,
+    "export const pattern = /(createAuth)(a)/",
+    'export const marker = "__JITI_ERROR__"'
+  ].entries()) {
+    await write(`src/${index}/auth.ts`, `import { createAuth } from "@auth-ts/auth"\n${source}`)
+  }
+
+  expect(await run("generate")).toEqual({
+    code: 0,
+    output: `Wrote src/lib/auth-schema.ts${foundNothing}`
+  })
+
+  expect(getTableNames(await read("src/lib/auth-schema.ts"))).toContain("user")
+})
+
+test.for([
+  ["const tick = /[`]/;", "const title = `hello`"],
+  ["const quote = /[\"']/;", 'const title = "hello"'],
+  ["const slashes = /[//]/;", ""],
+  ["const open = /[/*]/;", "const close = /[*/]/"]
+])("finds createAuth() after %s", async ([before, after], { run, write }) => {
+  const source = config.replace("export const auth", () => `${before} export const auth`)
+  await write("auth.ts", `${source}${after}`)
+  expect((await run("generate")).code).toBe(0)
+})
+
+test("reports a config that can't be parsed", async ({ run, write }) => {
+  await write("auth.ts", `${config}\nconst a = {`)
+  const { code, output } = await run("generate")
+  expect(code).toBe(1)
+  expect(output).toContain("Failed to load auth.ts")
+})
+
+test("asks which config to use when one has type arguments", async ({ run, read, write }) => {
+  const generic = config.replace("createAuth({", "createAuth<Record<string, never>>({")
+  await write("a/auth.ts", config)
+  await write("b/auth.ts", generic)
+  await write("b/server.ts", generic)
+
+  expect(await run("generate")).toEqual({
+    code: 1,
+    output: "Found more than one auth.ts. Choose one with --config:\n  a/auth.ts\n  b/auth.ts"
+  })
+
+  expect((await run("generate", "--config", "b/server.ts")).code).toBe(0)
+  expect(getTableNames(await read("b/auth-schema.ts"))).toContain("user")
+})
+
+test("still refuses to remove data with type arguments", async ({ run, read, write }) => {
+  const generic = config.replace("createAuth({", "createAuth<Record<string, never>>({")
+  await write("auth.ts", generic.replace("password:", "passkey: {},\n  password:"))
+  await run("generate")
+  const schema = await read("auth-schema.ts")
+  await write("auth.ts", generic)
+  const { code, output } = await run("generate")
+  expect(code).toBe(1)
+  expect(output).toContain("Your config no longer needs passkey")
+  expect(await read("auth-schema.ts")).toBe(schema)
+})
+
 test("leaves out the columns for codes when the app sends none", async ({ run, read, write }) => {
   const provider = `{
     clientId: "",

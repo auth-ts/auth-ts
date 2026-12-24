@@ -91,7 +91,19 @@ function findConfigFiles(directory: string): string[] {
 }
 
 function callsCreateAuth(source: string): boolean {
-  return /from\s*["']@auth-ts\/auth["']/.test(source) && /\bcreateAuth\s*\(/.test(source)
+  if (!/from\s*["']@auth-ts\/auth["']/.test(source)) {
+    return false
+  }
+
+  // Leaves out comments and types. A call becomes (0, _auth.createAuth)(). Loading a file that can't
+  // be parsed says why.
+  const code = createJiti(import.meta.url).transform({
+    source,
+    ts: true,
+    babel: { comments: false }
+  })
+
+  return /\bcreateAuth\s*\(|\(0,\s*[\w$]+\.createAuth\)\s*\(|^exports\.__JITI_ERROR__/.test(code)
 }
 
 function getConfigFile(config: string | undefined): string {

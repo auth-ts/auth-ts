@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, test } from "vitest"
-import type { AuthMethod } from "../src/action_definitions"
+import { type AuthMethod, sessionTokenCookieNames } from "../src/action_definitions"
 import { type Dialect, renameColumn, renameTable } from "../src/database_names"
 import { InvalidAuthSessionTokenError, ItemNotFoundError, type TwoFactorMethod } from "../src/index"
 import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "../src/schema"
+import { getAuthDatabase } from "../src/server"
 import {
   advanceTime,
   type Browser,
@@ -16,6 +17,7 @@ import {
   newPassword,
   password,
   signInWithOAuth,
+  signUp as signUpWithPassword,
   type TestApp,
   type TestAppOptions,
   verifyIdentityWithEmailCode,
@@ -31,6 +33,7 @@ import {
   createSQLiteDatabase
 } from "./helpers/databases"
 import { createPasskey, type TestPasskey } from "./helpers/passkey"
+import { createProviderServer } from "./helpers/provider"
 import { verifySecondStep, verifyTwoFactorRegistration } from "./helpers/two_factor"
 
 interface Configuration {
@@ -392,6 +395,65 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
       }
     })
 
+    test("every server function works without the tables of other features", async () => {
+      const browser = app.openBrowser({ headers })
+      await signUp(browser, 1)
+      const userId = await getUserId(app, browser)
+      const { auth } = app
+
+      expect(await auth.getUserPasskeys(userId)).toEqual([])
+      expect(await auth.getUserPasskeyCount(userId)).toBe(0)
+      expect(await auth.getUserRecoveryCodeCount(userId)).toBe(0)
+      expect(await auth.getUserTwoFactorMethods(userId)).toEqual([])
+
+      expect(await auth.getUserOAuthAccounts(userId)).toHaveLength(
+        configuration.emailAddress || configuration.phoneNumber ? 0 : 1
+      )
+
+      for (const name of [
+        "getPasskey",
+        "getOAuthAccount",
+        "getOAuthAccessToken",
+        "getOAuthUser",
+        "getEmailCodeSigninSessionUserEmailAddress",
+        "getIdentityVerificationSessionUserEmailAddress",
+        "getPasswordResetUserEmailAddress",
+        "getPhoneCodeSigninSessionUserPhoneNumber",
+        "getIdentityVerificationSessionUserPhoneNumber",
+        "getPasswordResetUserPhoneNumber"
+      ] as const) {
+        await expect(auth[name]("a"), name).rejects.toThrow(ItemNotFoundError)
+      }
+
+      if (methods.includes("passkey")) {
+        expect((await auth.createPasskeySigninAttempt()).challenge).toHaveLength(32)
+      } else {
+        await expect(auth.createPasskeySigninAttempt()).rejects.toThrow(
+          "createPasskeySigninAttempt needs the passkey option"
+        )
+      }
+
+      // A browser can still have cookies from before a feature was removed.
+      const request = new Request(app.openBrowser().openPage(), {
+        headers: {
+          Cookie: Object.values(sessionTokenCookieNames)
+            .map((name) => `${name}=a.AAAA`)
+            .join("; ")
+        }
+      })
+
+      const validators = Object.keys(auth).filter((name) => name.startsWith("validateRequest"))
+      expect(validators).toHaveLength(24)
+
+      for (const name of validators as Extract<keyof typeof auth, `validateRequest${string}`>[]) {
+        await expect(auth[name](request), name).rejects.toThrow(/^invalid .+ token$/)
+      }
+
+      await auth.cleanDatabase()
+      await auth.deleteUserAuthSessions(userId)
+      expect(await auth.getUserAuthSessions(userId)).toEqual([])
+    })
+
     // Without another method, the password confirms it's you.
     const passwordOnly = methods.every((method) => method === "password")
 
@@ -464,6 +526,111 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
 
       expect(authSession.ipCountry).toBe(ipCountry)
     })
+  })
+
+  test("a feature that is turned off keeps its records", async () => {
+    const options: TestAppOptions = { names, methods: ["password", "signinCode"] }
+    const { config: provider } = createProviderServer()
+
+    const app = await createTestApp({
+      ...options,
+      createDatabase,
+      methods: ["password", "signinCode", "passkey", "oauth"],
+      allowPasskeyOnly: true,
+      twoFactor: totp
+    })
+
+    const createDatabaseAgain = { createDatabase: async () => app.database }
+    const userId = await signUpWithPassword(app, app.openBrowser())
+    const database = getAuthDatabase(app.database)
+    const record = { userId, createdAt: 1 }
+    const bytes = new Uint8Array(16)
+
+    await database.insert("passkey", {
+      values: {
+        ...record,
+        id: "a",
+        name: "Laptop",
+        webauthnCredentialId: bytes,
+        webauthnAuthenticatorId: bytes,
+        cosePublicKey: bytes
+      }
+    })
+
+    await database.insert("oauthAccount", {
+      values: {
+        ...record,
+        id: "a",
+        provider: "acme",
+        providerUserId: "1",
+        label: "a",
+        accessToken: "a"
+      }
+    })
+
+    await database.insert("recoveryCode", { values: { ...record, id: "a", codeHash: bytes } })
+
+    const { auth } = await createTestApp({
+      ...options,
+      ...createDatabaseAgain,
+      methods: ["password", "signinCode", "oauth"],
+      disabledMethods: ["passkey"],
+      oauth: { acme: { ...provider, enabled: false } }
+    })
+
+    expect(await auth.getUserPasskeyCount(userId)).toBe(1)
+    expect(await auth.getUserPasskeys(userId)).toMatchObject([{ id: "a", name: "Laptop" }])
+    expect(await auth.getPasskey("a")).toMatchObject({ userId })
+    expect(await auth.getUserOAuthAccounts(userId)).toMatchObject([{ provider: "acme" }])
+    expect(await auth.getOAuthAccount("a")).toMatchObject({ userId })
+    // This one has neither option that saves recovery codes.
+    expect(await auth.getUserRecoveryCodeCount(userId)).toBe(0)
+
+    // Both options save them in the same table.
+    for (const recoveryCodeOptions of [
+      { disabledMethods: ["passkey" as const], allowPasskeyOnly: true },
+      { twoFactor: { ...totp, enabled: false } }
+    ]) {
+      const { auth } = await createTestApp({
+        ...options,
+        ...createDatabaseAgain,
+        ...recoveryCodeOptions
+      })
+
+      expect(await auth.getUserRecoveryCodeCount(userId)).toBe(1)
+    }
+
+    await app.database.close()
+  })
+
+  test("a missing table is an error when the feature is configured", async () => {
+    const app = await createTestApp({
+      names,
+      methods: ["password", "signinCode", "passkey", "oauth"],
+      twoFactor: totp,
+      createDatabase: ({ authMethods, ...config }) =>
+        createDatabase({
+          ...config,
+          authMethods: { ...authMethods, passkey: false, oauth: false },
+          twoFactor: false
+        })
+    })
+
+    for (const name of [
+      "getUserPasskeys",
+      "getUserPasskeyCount",
+      "getPasskey",
+      "getUserOAuthAccounts",
+      "getOAuthAccount",
+      "getUserRecoveryCodeCount",
+      "getUserTwoFactorMethods",
+      "createPasskeySigninAttempt"
+    ] as const) {
+      await expect(app.auth[name]("a"), name).rejects.toThrow("unexpected error")
+      expect(app.logs.at(-1)).toMatchObject({ type: "request_error" })
+    }
+
+    await app.database.close()
   })
 
   test("an identity check from before passkeys can't use one", async () => {
