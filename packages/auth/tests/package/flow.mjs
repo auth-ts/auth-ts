@@ -82,4 +82,5 @@ assert.equal(await run("verify_email_code_signin_email_code", { emailCode: codes
 
 assert.equal((await getSignedInUser()).id, user.id)
 
+await db.$client.close()
 console.log(`Signed up, signed out and signed in on Node ${process.version}.`)

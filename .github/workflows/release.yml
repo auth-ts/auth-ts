@@ -9,35 +9,69 @@ concurrency:
 permissions: {}
 
 jobs:
-  test:
+  test-node-24:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    strategy:
+    env:
+      NODE_VERSION: 24
+    strategy: &shards
       fail-fast: false
       matrix:
-        node: [22, 24]
-    outputs:
-      node-22: ${{ steps.passed.outputs.node-22 }}
-      node-24: ${{ steps.passed.outputs.node-24 }}
-    steps:
+        shard: [1, 2, 3, 4, 5, 6]
+    outputs: &shard-outputs
+      shard-1: ${{ steps.passed.outputs.shard-1 }}
+      shard-2: ${{ steps.passed.outputs.shard-2 }}
+      shard-3: ${{ steps.passed.outputs.shard-3 }}
+      shard-4: ${{ steps.passed.outputs.shard-4 }}
+      shard-5: ${{ steps.passed.outputs.shard-5 }}
+      shard-6: ${{ steps.passed.outputs.shard-6 }}
+    steps: &test-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ matrix.node }}
+          node-version: ${{ env.NODE_VERSION }}
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @auth-ts/auth test
+      - run: pnpm --filter @auth-ts/auth test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - id: passed
-        run: echo "node-${{ matrix.node }}=passed" >> "$GITHUB_OUTPUT"
+        run: echo "shard-${{ matrix.shard }}=${{ strategy.job-total }}" >> "$GITHUB_OUTPUT"
+
+  test-node-22:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      NODE_VERSION: 22
+    strategy: *shards
+    outputs: *shard-outputs
+    steps: *test-steps
+
+  # GitHub calls a job a success when it found no runner, so each one reports how many ran.
+  check:
+    needs: [test-node-24, test-node-22]
+    runs-on: ubuntu-latest
+    outputs:
+      passed: ${{ steps.passed.outputs.passed }}
+    steps:
+      - run: |
+          jq --exit-status '
+            all(
+              .result == "success" and
+              (.outputs | length as $count | $count > 0 and all(. == "\($count)"))
+            )
+          ' <<< "$NEEDS"
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+      - id: passed
+        run: echo "passed=1" >> "$GITHUB_OUTPUT"
 
   # Runs every test on 26 itself, before it publishes.
   release:
-    needs: test
-    # GitHub calls a job a success when it found no runner, so each version has to report.
-    if: needs.test.outputs.node-22 == 'passed' && needs.test.outputs.node-24 == 'passed'
+    needs: check
+    if: needs.check.outputs.passed == '1'
     runs-on: ubuntu-latest
     # npm trusted publishing is bound to this.
     environment:
