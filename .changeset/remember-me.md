@@ -2,9 +2,9 @@
 "@auth-ts/auth": minor
 ---
 
-Add `rememberMe` to signing in. With `false`, the browser deletes the sign-in cookies when it closes. With `true` or without it, nothing changes.
+Add `rememberMe` to signing in, signing up, password resets and account recovery. With `false`, the browser deletes the sign-in cookies when it closes. With `true` or without it, nothing changes.
 
-Pass it to `sign_in`, `start_email_code_signin`, `start_phone_code_signin`, `start_oauth_signin` or `verify_passkey_signin_webauthn_signature`. Second steps, redirects, renewals and account switching keep the choice. The session on the server lasts just as long.
+Pass it to `sign_in`, `start_email_code_signin`, `start_phone_code_signin`, `start_oauth_signin`, `verify_passkey_signin_webauthn_signature`, `start_signup`, `start_password_reset` or `start_account_recovery`. Second steps, redirects, renewals and account switching keep the choice. The session on the server lasts just as long.
 
 `maxAge` in `CookieOptions` is now optional, because `setCookie` gets none for these cookies.
 

@@ -130,13 +130,15 @@ test("application actions are off unless they are turned on", () => {
 test("each generated call sends only the identifier chosen in the guide", () => {
   expect(actions.start_signup.calls.map((sample) => sample.args)).toEqual([
     ["emailAddress"],
-    ["phoneNumber"]
+    ["phoneNumber"],
+    ["emailAddress", "rememberMe"]
   ])
 
   expect(actions.start_password_reset.calls.map((sample) => sample.args)).toEqual([
     ["emailAddress"],
     ["phoneNumber"],
-    ["username"]
+    ["username"],
+    ["emailAddress", "rememberMe"]
   ])
 
   expect(actions.sign_in.calls.map((sample) => sample.args)).toEqual([
@@ -147,11 +149,14 @@ test("each generated call sends only the identifier chosen in the guide", () => 
   ])
 
   for (const name of [
+    "start_signup",
     "sign_in",
     "start_email_code_signin",
     "start_phone_code_signin",
     "start_oauth_signin",
-    "verify_passkey_signin_webauthn_signature"
+    "verify_passkey_signin_webauthn_signature",
+    "start_password_reset",
+    "start_account_recovery"
   ] as const) {
     const [call, ...others] = actions[name].calls
     expect(call.call).not.toContain("rememberMe")

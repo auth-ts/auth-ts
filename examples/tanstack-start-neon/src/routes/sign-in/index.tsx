@@ -237,7 +237,7 @@ function SignInPage() {
   }
 
   const rememberMeCheckbox = (
-    <label id="remember-me">
+    <label className="remember-me">
       <input ref={rememberMeInput} type="checkbox" defaultChecked />
       Stay signed in
     </label>

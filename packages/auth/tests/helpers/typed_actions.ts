@@ -104,6 +104,11 @@ export const rememberMe = async (): Promise<void> => {
   await client.sendAction("start_phone_code_signin", { phoneNumber: "+1", rememberMe: false })
   await client.sendAction("start_email_code_signin", { emailAddress: "a", rememberMe: true })
   await client.sendAction("start_oauth_signin", { provider: "acme", rememberMe: false })
+  await client.sendAction("start_signup", { emailAddress: "a", rememberMe: false })
+  await configured.sendAction("start_signup", { emailAddress: "a", rememberMe: false })
+  await client.sendAction("start_password_reset", { username: "a", rememberMe: false })
+  await configured.sendAction("start_password_reset", { emailAddress: "a", rememberMe: false })
+  await client.sendAction("start_account_recovery", { recoveryCode: "a", rememberMe: false })
   // @ts-expect-error not a boolean
   await client.sendAction("sign_in", { ...values, rememberMe: "false" })
   // @ts-expect-error not a boolean

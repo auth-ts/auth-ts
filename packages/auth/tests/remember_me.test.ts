@@ -2,10 +2,12 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import { InvalidAuthSessionTokenError, type SetCookie } from "../src/index"
 import {
   advanceTime,
+  createSignupPasskeyCredential,
   type Browser,
   createTestApp,
   day,
   expectOk,
+  generateRecoveryCodes,
   getAuthSessionId,
   getUserId,
   hour,
@@ -14,6 +16,7 @@ import {
   oauthURLs,
   openCallback,
   password,
+  registerAccountRecoveryPasskey,
   registerPasskey,
   signUp,
   startOAuthAccountConnection,
@@ -244,6 +247,108 @@ describe.each(choices)("rememberMe: %s", (_, input, persistent) => {
     }
   )
 
+  test("signing up", async () => {
+    await setup()
+    const passkey = createPasskey()
+
+    for (const [identifier, finish] of [
+      [{ emailAddress: "a@example.com" }, "password"],
+      [{ emailAddress: "b@example.com" }, "passkey"],
+      [{ phoneNumber }, "neither"]
+    ] as const) {
+      const browser = app.openBrowser()
+      await expectOk(browser.run("start_signup", { ...identifier, ...input }))
+      expectCookie(browser, "signup_session_token", persistent ? flowMaxAge : null)
+
+      await expectOk(
+        "phoneNumber" in identifier
+          ? browser.run("verify_signup_phone_number_verification_code", {
+              verificationCode: app.lastCode("sendSignupPhoneNumberVerificationCode")
+            })
+          : browser.run("verify_signup_email_address_verification_code", {
+              verificationCode: app.lastCode("sendSignupEmailAddressVerificationCodeEmail")
+            })
+      )
+
+      if (finish === "password") {
+        await expectOk(browser.run("set_signup_password", { password }))
+      } else if (finish === "passkey") {
+        const credential = await createSignupPasskeyCredential(app, browser, passkey)
+        await expectOk(browser.run("set_signup_passkey_webauthn_credential", credential))
+        await expectOk(browser.run("set_signup_passkey_name", { passkeyName: "My passkey" }))
+      } else {
+        await expectOk(browser.run("complete_signup_without_passkey_registration"))
+      }
+
+      expect([...browser.cookies.keys()]).toEqual([mainCookie])
+      await expectSignedIn(browser, persistent)
+    }
+  })
+
+  test("resetting a password", async () => {
+    const owner = await setup()
+    await app.database.query(`UPDATE user SET phone_number = '${phoneNumber}'`)
+    await expectOk(owner.run("set_username", { username: "davey" }))
+
+    for (const identifier of [{ emailAddress: first }, { phoneNumber }, { username: "davey" }]) {
+      const browser = app.openBrowser()
+      await expectOk(browser.run("start_password_reset", { ...identifier, ...input }))
+      expectCookie(browser, "password_reset_session_token", persistent ? flowMaxAge : null)
+
+      await expectOk(
+        "phoneNumber" in identifier
+          ? browser.run("verify_password_reset_phone_code", {
+              phoneCode: app.lastCode("sendPasswordResetPhoneCode")
+            })
+          : browser.run("verify_password_reset_email_code", {
+              emailCode: app.lastCode("sendPasswordResetEmailCodeEmail")
+            })
+      )
+
+      await expectOk(browser.run("set_password_reset_new_password", { newPassword }))
+      expect([...browser.cookies.keys()]).toEqual([mainCookie])
+      await expectSignedIn(browser, persistent)
+    }
+  })
+
+  test("resetting a password with a second step", async () => {
+    const owner = await setup()
+    await expectOk(owner.run("start_two_factor_registration"))
+    await verifyIdentityWithEmailCode(app, owner)
+    const { totpKey } = await verifyTwoFactorRegistration(app, owner, "totp")
+    advanceTime(minute)
+    const browser = app.openBrowser()
+    await expectOk(browser.run("start_password_reset", { emailAddress: first, ...input }))
+    const emailCode = app.lastCode("sendPasswordResetEmailCodeEmail")
+
+    expect(await browser.run("verify_password_reset_email_code", { emailCode })).toBe(
+      "two_factor_required"
+    )
+
+    const flowCookie = "two_factor_verification_session_token"
+    expectCookie(browser, flowCookie, persistent ? flowMaxAge : null)
+    await expectOk(verifySecondStep(app, browser, "totp", totpKey))
+    await expectOk(browser.run("set_password_reset_new_password", { newPassword }))
+    expect([...browser.cookies.keys()]).toEqual([mainCookie])
+    await expectSignedIn(browser, persistent)
+  })
+
+  test("recovering an account", async () => {
+    const owner = await setup({ allowPasskeyOnly: true })
+    await registerPasskey(app, owner, createPasskey())
+    const [recoveryCode] = await generateRecoveryCodes(app, owner)
+    await app.database.query("UPDATE user SET passkey_only = TRUE")
+    const browser = app.openBrowser()
+
+    await expectOk(browser.run("start_account_recovery", { recoveryCode: recoveryCode!, ...input }))
+
+    expectCookie(browser, "account_recovery_session_token", persistent ? flowMaxAge : null)
+    await registerAccountRecoveryPasskey(app, browser, createPasskey())
+    await expectOk(browser.run("set_account_recovery_passkey_name", { passkeyName: "New" }))
+    expect([...browser.cookies.keys()]).toEqual([mainCookie])
+    await expectSignedIn(browser, persistent)
+  })
+
   test("doesn't change how long the session lasts", async () => {
     await setup()
     const browser = app.openBrowser()
@@ -349,6 +454,14 @@ test.each([null, "false", 0, {}])("refuses %j as rememberMe", async (rememberMe)
 
   await expect(
     browser.run("start_email_code_signin", { emailAddress: first, ...input })
+  ).rejects.toThrow("400")
+
+  await expect(browser.run("start_signup", { emailAddress: second, ...input })).rejects.toThrow(
+    "400"
+  )
+
+  await expect(
+    browser.run("start_password_reset", { emailAddress: first, ...input })
   ).rejects.toThrow("400")
 
   await expect(startOAuthSignin(browser, input)).rejects.toThrow("400")

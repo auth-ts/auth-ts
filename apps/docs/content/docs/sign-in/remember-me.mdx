@@ -25,7 +25,7 @@ There's nothing to turn on, and no tables or columns to add.
 
 ## Where to pass it
 
-Pass it once for each sign-in:
+Pass it once, when they start:
 
 | Sign-in                                          | Action                                                                                                        |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
@@ -35,9 +35,15 @@ Pass it once for each sign-in:
 | [Google, GitHub and others](/docs/sign-in/oauth) | [`start_oauth_signin`](/docs/reference/action/start_oauth_signin)                                             |
 | [Passkey](/docs/sign-in/passkey)                 | [`verify_passkey_signin_webauthn_signature`](/docs/reference/action/verify_passkey_signin_webauthn_signature) |
 
-The steps after that keep the choice, so don't pass it again when they enter a code, come back from Google or finish the [second step](/docs/sign-in/two-factor). An account created by signing in with a provider keeps it too.
+These sign people in when they finish, so they take it too:
 
-Signing up, [resetting a password](/docs/account/reset) and [recovering an account](/docs/account/recover) don't take `rememberMe`. People stay signed in after those.
+| Flow                                           | Action                                                                    |
+| ---------------------------------------------- | ------------------------------------------------------------------------- |
+| [Signing up](/docs/sign-up/email)              | [`start_signup`](/docs/reference/action/start_signup)                     |
+| [Resetting a password](/docs/account/reset)    | [`start_password_reset`](/docs/reference/action/start_password_reset)     |
+| [Recovering an account](/docs/account/recover) | [`start_account_recovery`](/docs/reference/action/start_account_recovery) |
+
+The steps after that keep the choice, so don't pass it again when they enter a code, come back from Google or finish the [second step](/docs/sign-in/two-factor). A passkey sign-in takes it at the end instead, because autofill starts it before they've chosen.
 
 ## What it doesn't do
 

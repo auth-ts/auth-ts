@@ -631,6 +631,8 @@ async function actionRoute(
         phoneNumber: server.signupPhoneNumber
       })
 
+      server.rememberMe = actionValues.getBooleanOrDefault("rememberMe", true)
+
       result =
         phoneNumber === undefined
           ? await startSignupAction(server, requestId, clientIPAddress, emailAddress)
@@ -1488,6 +1490,8 @@ async function actionRoute(
         username: server.username
       })
 
+      server.rememberMe = actionValues.getBooleanOrDefault("rememberMe", true)
+
       if (identifier.username !== undefined) {
         result = await startUsernamePasswordResetAction(
           server,
@@ -1810,6 +1814,7 @@ async function actionRoute(
       )
     } else if (actionName === actionStartAccountRecovery) {
       const recoveryCode = actionValues.getString("recoveryCode")
+      server.rememberMe = actionValues.getBooleanOrDefault("rememberMe", true)
 
       result = await startAccountRecoveryAction(server, requestId, clientIPAddress, recoveryCode)
     } else if (actionName === actionCancelAccountRecovery) {
