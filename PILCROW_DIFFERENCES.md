@@ -50,12 +50,15 @@ Where his apps and his book disagree, we follow the book.
 | Email domains                | Can contain underscores                             | Can't                                                                                                                   |
 | After changing your password | Other devices stay signed in, and you aren't asked. | The example asks if you want to sign out of all devices.                                                                |
 
-The book doesn't give a number of days for sessions. 7 is our choice. It suggests extending them hourly or daily. You can change both with `session: { expiresIn, updateAge }`, which are ours. Better Auth uses the same two names. [Lucia v3](https://v3.lucia-auth.com/basics/sessions) had one option, `sessionExpiresIn`, and extended a session once half of it had passed. We only do that for sessions under 2 hours, unless you set `updateAge`.
+The book doesn't give a number of days for sessions. 7 is our choice. It suggests extending them hourly or daily. You can change both with `session: { expiresIn, updateAge }`, which are ours, and add an optional absolute lifetime cap with `session: { maxAge }` (whole seconds `2..3153600000`, `>= session.expiresIn`, unlimited by default). Better Auth uses the same first two names. [Lucia v3](https://v3.lucia-auth.com/basics/sessions) had one option, `sessionExpiresIn`, and extended a session once half of it had passed. We only do that for sessions under 2 hours, unless you set `updateAge`.
 
 ## Different from his book
 
 - **Password hashing can run on the main thread.** His book says to move it off the main thread in JavaScript. Node versions with built-in Argon2 do that. Cloudflare Workers, Bun and older Node versions don't have it, so the hash runs in WebAssembly or JavaScript on the main thread.
 - **Resetting a password takes one code** if the account has no two-step verification, by email as in his basic app, or by text. His book says to generally ask for a second factor too. Accounts with two-step verification need both, [with one exception](#two-step-verification).
+- **Passwords allow printable Unicode** instead of only printable ASCII (10–100 UTF-16 code units, no leading or trailing space, rejecting ASCII/C1 control characters `< 0x20`, `0x7f..0x9f` and lone surrogates `0xd800..0xdfff`).
+- **`password.validate`** is an optional callback (`{ password, emailAddress, phoneNumber, username, request } => boolean | Promise<boolean>`) for context-specific weak-password checks alongside Have I Been Pwned. Returning `false` returns `weak_password`; throwing logs `action_internal_error` and returns `unexpected_error`.
+- **Outbound `fetch()` calls refuse redirects.** Requests to `api.pwnedpasswords.com` and OAuth token endpoints pass `redirect: "error"` so redirects are never followed automatically.
 
 ## Verification codes
 
@@ -73,6 +76,7 @@ His apps store the code for a sign-up or a new email address as it is, and send 
 - **The sign-in cookie lasts 400 days,** the longest Chrome and Firefox allow. The session on the server still ends after 7 days without use, or your `expiresIn`. The cookie is sent again whenever the session is extended.
 - **`setCookie`** lets `createAuth` do that during page loads.
 - **`cookieDomain`** shares one sign-in between subdomains.
+- **`cookiePrefix`** (`false` by default) prefixes cookie names with `__Host-` on HTTPS requests, or `__Secure-` when `cookieDomain` is set.
 
 ## Two apps in one library
 
@@ -99,7 +103,8 @@ These are ours, in the style of his apps:
 
 - **Nine actions.** `start_oauth_signin`, `cancel_oauth_signin`, `issue_identity_verification_oauth_authorization_url`, and three each to connect and disconnect an account. They have his kind of names, checks, error codes and log events.
 - **Connecting and disconnecting need his identity check,** as adding and deleting a passkey do. The new verifying actions are `oauth_account_connection` and `oauth_account_disconnection`. Connecting can take up to an hour in all, like his other flows.
-- **`GET /api/auth/callback/:provider`** is the only endpoint that redirects, because the provider sends the browser there. The URLs it redirects to come from the start action, and have to be on your site or in `trustedOrigins`. `redirectURL` and `errorURL` can each be left out, and are then `/` on the site that started.
+- **`GET /api/auth/callback/:provider`** is the only endpoint that redirects, because the provider sends the browser there. The URLs it redirects to come from the start action, and have to be on your site or in `trustedOrigins`. `redirectURL` and `errorURL` can each be left out, and are then `/` on the site that started. The callback rejects duplicate `state`, `code` and `error` query parameters (HTTP parameter pollution protection).
+- **Token endpoint and `OAuthUser` hardening.** Token exchange and refresh requests set `redirect: "error"`, enforce bounds on `expires_in` from provider token responses, and validate `OAuthUser` fields returned by `getUser` before saving.
 - **State and PKCE are always both used.** His examples use one or the other. They are kept in the database, and a cookie holds a session token as in his other flows. His examples keep them in cookies.
 - **Connected accounts are found by the provider's user ID.** A new email address at the provider doesn't change the one in your app.
 - **On the first sign-in with a provider account,** we look up its email address if it passes the same checks as at sign-up. If it matches an existing account, we connect the two when the provider has verified the address and refuse the sign-in when it hasn't. `automaticLinking: false` in a provider's settings refuses both. You can then only connect it yourself, after an identity check.
@@ -280,7 +285,7 @@ His older Lucia examples have two-step verification with authenticator apps: [on
 - **An email address or phone number that gets codes can't be removed** until its method is, only changed. It returns `used_for_two_factor`. Removing the password turns two-step verification off.
 - **The recovery codes are the ones for passkey-only accounts.** The first set comes with setting it up, if there are none left.
 - **A code from an app works once,** as [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238.html) says, and for up to 30 seconds after the app stops showing it.
-- **`encryptionKey` can be a list,** so you can change it.
+- **`encryptionKey` can be a list,** so you can change it. Updating a TOTP key on rotation and verifying/consuming a 2FA `codeHash` use compare-and-swap guards so concurrent replacements or rotations cannot overwrite or bypass each other.
 - **Texted codes have the same limit as codes from an app:** 3 tries, until there were none for an hour, for both verification and registration. At one a minute, someone with the password could guess 6 digits if they kept trying for a year. Email codes are longer and have the usual 5, with a separate counter for registration too.
 - **`enabled: false`** stops new setups and nothing else. If a method is left out, people use their other ones, or a recovery code if they have no other. If `twoFactor` is missing while someone still uses it, every action is refused and the reason is logged. `generate` doesn't drop the columns and tables unless you pass `--allow-removal`.
 
@@ -333,6 +338,7 @@ From his apps:
 - **The flow is a copy of deleting an account.** It has the same four actions, checks, error codes and log events: `start_auth_session_deletion`, `cancel_auth_session_deletion`, `verify_auth_session_deletion_user_password` and `confirm_auth_session_deletion`. The new verifying action is `auth_session_deletion`.
 - **`getUserAuthSessions`** is named after his `getUserPasskeys`.
 - **`deleteUserAuthSessions`** is his function. Ours is also on `auth`, so your server can sign someone out everywhere, and it deletes the unfinished changes tied to those sessions.
+- **`deleteAllAuthSessions`** is ours: `auth.deleteAllAuthSessions()` signs every user out everywhere and deletes all session-bound verifications and remembered devices for incident response (the caller must authorize first).
 
 From his book:
 
@@ -410,12 +416,13 @@ Ours:
 - **`clientIPAddressHeader`** changes which header has the visitor's IP address. The default is his, `X-Real-IP`.
 - **`clientIPCountryHeader`** says which header has the visitor's country. It's off by default, and then `session` has no `ip_country`. See [Devices](#devices).
 - **Your host limits header size and slow requests.** His servers allow 16 KiB of headers and 30 seconds to send a request. The 16 KiB limit on the request body is in the library.
+- **Built-in HTTP security headers.** `auth.handleRequest` sets `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` (non-204), `Cache-Control: no-cache, no-store, must-revalidate` (non-204), and `Clear-Site-Data: "cache"` on successful `sign_out`, `sign_out_all_devices`, `sign_out_all_accounts` and `confirm_account_deletion`.
 - **Internal errors** are logged as `action_internal_error` in actions, as in his basic app, and `request_error` in page functions, as in his passwordless app.
-- **`logs`** turns each kind of log on or off. Only internal errors and cleanup runs are on by default. With `logs.actionResult` on, you also get `action_success_result` or `action_error_result`. A wrong password, for example, is an `action_error_result`.
+- **`logs`** turns each kind of log on or off. Only internal errors and cleanup runs are on by default. With `logs.actionResult` on, you also get `action_success_result`, `action_error_result` (a wrong password, for example, is an `action_error_result`), and `request_rejected` (`{ type: "request_rejected", timestamp, requestId, clientIPAddress, status, reason }`) for pre-action HTTP rejections (`rate_limited`, `untrusted_origin`, `invalid_content_type`, `invalid_request_body`, `unknown_action`, `disabled_action`, `invalid_action_values`). Log lines escape `\r`, `\n`, `\u2028` and `\u2029` to keep JSONL single-line.
 
 ## Database
 
-- **You choose the database.** His apps use SQLite. Ours takes Drizzle on SQLite or Postgres, your own functions through `createAuthDatabase`, or your own `DatabaseAdapter` for a database without SQL.
+- **You choose the database.** His apps use SQLite. Ours takes Drizzle on SQLite or Postgres, your own functions through `createAuthDatabase`, or your own `DatabaseAdapter` for a database without SQL. Both Drizzle and `AuthDatabase` redact SQL query parameters from driver errors before logging or throwing.
 - **The functions have no SQL.** His write their queries in each function. Ours describe what to find or change, and one adapter turns that into SQL.
 - **Fixed lists of steps** replace his open transactions, because some databases, such as Cloudflare D1, don't have open ones. If Postgres refuses a list because of another one at the same time, or stops it because the two wait for each other, it's tried up to 5 times.
 - **Finishing an email address change checks the address when it reads the change.** His app checks in a query of its own, after the code. The database still refuses an address that someone takes in between, and the action then returns `conflict`. If someone gives the address up in between, the action still says it is used, and trying again works. Finishing a password reset reads the user with the reset in the same way.

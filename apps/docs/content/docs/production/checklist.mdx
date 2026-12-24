@@ -14,7 +14,8 @@ Check these items before deploying your app.
 
 - **Forward `Host` and `X-Forwarded-Proto`** from your proxy so cookies and passkeys see the public origin — or set a static `origin: "https://example.com"` in `createAuth` if you don't want to derive the public origin from request headers.
 - **Set `clientIPAddressHeader`** (and `clientIPCountryHeader`, if you show countries) to the header your proxy supplies, such as `CF-Connecting-IP` and `CF-IPCountry` on Cloudflare.
-- **Strip or overwrite client-supplied copies** of those headers at the proxy so visitors can't forge them. See [Behind a proxy](/docs/production/proxy).
+- **Strip or overwrite client-supplied copies** of those headers at the proxy so visitors can't forge them.
+- **Do not HTTP-redirect `/api/auth/action`** at your proxy or CDN (for example, `http://` to `https://` or trailing-slash redirects), which can drop `POST` bodies or downgrade requests. See [Behind a proxy](/docs/production/proxy).
 
 ## Rate limits
 
@@ -44,16 +45,35 @@ Check these items before deploying your app.
 
 - **Use the Workers Paid plan** if people sign in with passwords or codes, or verify an email address or phone number. Argon2id hashing can exceed the Free plan's 10 ms CPU limit. See [Cloudflare Workers](/docs/production/workers).
 
+## Sessions, cookies and passwords
+
+- **Cap absolute session lifetime** with `session.maxAge` when your policy requires re-authentication after a fixed window even for active sessions. See [Change how long sessions last](/docs/sessions#change-how-long-sessions-last).
+- **Enable `cookiePrefix: true`** on HTTPS deployments to prefix cookies with `__Host-` (or `__Secure-` when `cookieDomain` is set), preventing subdomain cookie injection.
+- **Add context-specific password checks** with `password.validate` to reject passwords containing the user's email address, phone number, username or app name alongside the built-in Have I Been Pwned check. See [Security architecture](/docs/production/security).
+
+## Structured logging
+
+- **Enable `logs: { actionResult: true, requestEvent: true }`** so auth outcomes, pre-action HTTP rejections (`request_rejected`) and security events are logged as JSONL, and forward `stdout` to your SIEM. See [Structured logging](/docs/production/logging).
+
+## Outbound egress allowlist
+
+- **Restrict outbound server traffic** to only the destinations your auth setup calls: `api.pwnedpasswords.com` (when `password` is enabled), your configured OAuth provider endpoints and your email or SMS delivery providers.
+
 ## Response headers
 
-- **Prevent caching** of auth and signed-in responses with `Cache-Control: no-cache, no-store, must-revalidate`.
-- **Add a nonce-based `Content-Security-Policy`** on HTML responses to reduce script injection and clickjacking risk, as in the example apps' `src/server.ts`:
+`auth.handleRequest` already sets built-in hardening headers on auth responses: `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` (on non-204 responses), `Cache-Control: no-cache, no-store, must-revalidate` (on non-204 responses), and `Clear-Site-Data: "cache"` on successful `sign_out`, `sign_out_all_devices`, `sign_out_all_accounts` and `confirm_account_deletion`.
+
+For your own HTML pages and reverse proxy:
+
+- **Enable HSTS** at TLS termination with `Strict-Transport-Security: max-age=31536000; includeSubDomains`.
+- **Prevent caching** of authenticated HTML responses with `Cache-Control: no-cache, no-store, must-revalidate`.
+- **Add a nonce-based `Content-Security-Policy`** with `object-src 'none'` on HTML responses to reduce script injection and clickjacking risk, as in the example apps' `src/server.ts`:
 
 ```ts title="src/server.ts"
 response.headers.set("Cache-Control", "no-cache, no-store, must-revalidate")
 response.headers.set(
   "Content-Security-Policy",
-  `default-src 'none'; script-src 'self' 'nonce-${nonce}'; base-uri 'none'; img-src 'self'; connect-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'none'`
+  `default-src 'none'; script-src 'self' 'nonce-${nonce}'; object-src 'none'; base-uri 'none'; img-src 'self'; connect-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'none'`
 )
 ```
 

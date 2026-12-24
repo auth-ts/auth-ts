@@ -61,6 +61,20 @@ function block(key: string, lines: string[]) {
 const sender = (name: string) =>
   name + ": async (to, code) => {\n      console.log(to, code)\n    }"
 
+function hardenProviderFetch(provider: string) {
+  if (provider.includes('redirect: "error"')) return provider
+
+  return provider
+    .replace(
+      "headers: { Authorization: `Bearer ${accessToken}` }\n        })",
+      'headers: { Authorization: `Bearer ${accessToken}` },\n          redirect: "error",\n          signal: AbortSignal.timeout(10_000)\n        })'
+    )
+    .replaceAll(
+      ", { headers })",
+      ', {\n            headers,\n            redirect: "error",\n            signal: AbortSignal.timeout(10_000)\n          })'
+    )
+}
+
 export function configure(c: Config) {
   const sqlite = c.database === "SQLite"
   const pg = c.database === "Postgres"
@@ -168,6 +182,7 @@ export function configure(c: Config) {
       "oauth: {\n" +
         [c.google ? providers.google : "", c.github ? providers.github : ""]
           .filter(Boolean)
+          .map(hardenProviderFetch)
           .map((provider) =>
             c.automaticLinking
               ? provider

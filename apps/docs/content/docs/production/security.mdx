@@ -1,0 +1,168 @@
+---
+title: "Security architecture"
+description: "Cryptographic primitives, recommended ASVS Level 2 configuration, built-in limits and data classification."
+---
+
+This page summarizes the cryptographic primitives, recommended high-assurance configuration, built-in limits and data handling rules in `@auth-ts/auth`.
+
+## Cryptographic inventory
+
+| Purpose                              | Primitive & parameters                                                                                                                              | Implementation notes                                                                                                                                                                                              |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Password & verification code hashing | **Argon2id**: `16 MiB` memory (`16384 KiB`), `3` iterations, `1` thread, `32`-byte derived key, `32`-byte random salt per value                     | Uses Node.js native `crypto.argon2` (off the main thread) when available, falling back to WebAssembly (`@phi-ag/argon2`) and pure JS (`@noble/hashes/argon2.js`).                                                 |
+| High-entropy secrets                 | **SHA-256** with constant-time comparison (`timingSafeEqual`)                                                                                       | Hashes `32`-byte session secrets, `120`-bit (24-character) recovery codes and OAuth PKCE `S256` code challenges.                                                                                                  |
+| Encryption at rest (TOTP & OAuth)    | **AES-256-GCM** (`12`-byte random nonce) with **HKDF-SHA-256** key derivation and Additional Authenticated Data (AAD)                               | Domain-separated HKDF `info` (`"auth-ts totp key encryption"`, `"auth-ts oauth token encryption"`). AAD binds TOTP keys to `userId` and OAuth tokens to provider + provider user ID. Supports key-array rotation. |
+| Authenticator apps (TOTP)            | **HMAC-SHA-1** per RFC 6238: `6` digits, `30`-second step, `20`-byte (160-bit) random key                                                           | Accepts previous and current steps; blocks replay with `last_used_time_step`. Standard RFC 6238 HMAC-SHA-1 ensures authenticator app compatibility.                                                               |
+| Password breach check                | **SHA-1** 5-hex-character k-anonymity prefix against `api.pwnedpasswords.com` with `Add-Padding: true`, `redirect: "error"` and a 10-second timeout | Plaintext passwords never leave your server.                                                                                                                                                                      |
+| WebAuthn / passkey signatures        | **ES256** (P-256 / SHA-256), **Ed25519** (EdDSA), **RS256** (2048-bit RSA / SHA-256, `e = 65537`)                                                   | Enforces `userPresent`, `userVerified`, RP ID hash, `origin`, `challenge` and `crossOrigin !== true`. Validates Ed25519 canonical / non-small-order keys and RSA modulus constraints.                             |
+| Random values                        | Web Crypto CSPRNG (`crypto.getRandomValues`)                                                                                                        | 80-bit item IDs, 160-bit request/run IDs, 256-bit session secrets, WebAuthn challenges, OAuth `state` and PKCE `code_verifier`, 160-bit TOTP keys, 120-bit recovery codes.                                        |
+
+### WebAuthn RSA-2048 compatibility trade-off
+
+For new keys, elliptic-curve algorithms (`ES256` and `Ed25519`) are preferred over RSA. `@auth-ts/auth` continues to accept `RS256` with a 2048-bit modulus and fixed exponent `e = 65537` (while validating modulus structure and rejecting weak/non-standard keys) because widespread consumer authenticators — including Windows Hello TPMs and some hardware security keys such as older YubiKeys — still issue 2048-bit RS256 passkeys.
+
+During registration (`navigator.credentials.create`), request `ES256` (`-7`) and `EdDSA` (`-8`) ahead of `RS256` (`-257`) in `pubKeyCredParams` so modern authenticators prefer elliptic-curve keys.
+
+## Authentication method strength
+
+| Method                             | Strength                     | Trade-offs and guidance                                                                                                           |
+| ---------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Passkeys (`passkey`)               | Highest (phishing-resistant) | Strongest option. Enable `passkey: { allowPasskeyOnly: true }` so security-sensitive users can disable weaker fallback methods.   |
+| Password + TOTP (`twoFactor.totp`) | High (MFA)                   | Protects passwords with an offline authenticator app. Pair with `password.validate` and HIBP breach checking.                     |
+| OAuth (`oauth`)                    | Depends on provider          | Inherits the provider's sign-in assurance. Set `automaticLinking: false` if you do not want email-based linking across providers. |
+| Email code (`signinCode`)          | Moderate (single-factor)     | As strong as the user's inbox. Avoid alongside `password.twoFactor` if you want MFA enforced across every sign-in path.           |
+| SMS code (`signinCode` / 2FA)      | Lower                        | Vulnerable to SIM swapping and number recycling. Prefer passkeys or TOTP for high-assurance applications.                         |
+
+Passwords accept printable Unicode characters (10 to 100 UTF-16 code units, no leading or trailing space, rejecting ASCII/C1 control characters `< 0x20`, `0x7f..0x9f` and lone surrogates `0xd800..0xdfff`), are checked against Have I Been Pwned, and can be further checked for account-specific terms with `password.validate`.
+
+### Recommended ASVS 5.0 Level 2 configuration
+
+For high-assurance deployments targeting OWASP ASVS 5.0 Level 2, offer passkeys (optionally with `allowPasskeyOnly: true`) and/or passwords with TOTP two-step verification, cap absolute session lifetime with `session.maxAge`, enable HTTPS cookie prefixes, validate passwords against user context and enable structured audit logging:
+
+```ts title="src/lib/auth.ts"
+import { createAuth } from "@auth-ts/auth"
+import { setCookie } from "@tanstack/react-start/server"
+import { db } from "./database"
+
+export const auth = createAuth({
+  database: { db },
+  origin: "https://example.com",
+  cookiePrefix: true,
+  emailAddress: {
+    sendSignupEmailAddressVerificationCodeEmail,
+    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail,
+    sendIdentityVerificationEmailCode,
+    sendSignedInNotificationEmail,
+    sendEmailAddressUpdatedNotificationEmail,
+    sendRecoveryCodesGeneratedNotificationEmail
+  },
+  password: {
+    sendPasswordResetEmailCodeEmail,
+    sendPasswordUpdatedEmail,
+    validate: ({ password, emailAddress, username }) => {
+      const lower = password.toLowerCase()
+      const localPart = emailAddress?.split("@")[0]?.toLowerCase()
+      if (localPart && localPart.length >= 3 && lower.includes(localPart)) return false
+      if (username && lower.includes(username.toLowerCase())) return false
+      return !lower.includes("myappname")
+    },
+    twoFactor: {
+      totp: {
+        issuer: "My app",
+        encryptionKey: process.env.TOTP_ENCRYPTION_KEY!
+      },
+      sendTwoFactorRegisteredNotificationEmail,
+      sendTwoFactorDeletedNotificationEmail,
+      sendRecoveryCodeUsedNotificationEmail
+    }
+  },
+  passkey: {
+    allowPasskeyOnly: true,
+    sendPasskeyRegisteredNotificationEmail,
+    sendPasskeyDeletedNotificationEmail,
+    sendPasskeyOnlyUpdatedNotificationEmail,
+    sendAccountRecoveredNotificationEmail
+  },
+  session: {
+    expiresIn: 60 * 60 * 12,
+    updateAge: 60 * 60,
+    maxAge: 60 * 60 * 24 * 7
+  },
+  logs: {
+    actionResult: true,
+    requestEvent: true
+  },
+  clientIPAddressHeader: "CF-Connecting-IP",
+  setCookie
+})
+```
+
+Adjust `session.expiresIn`, `session.updateAge` and `session.maxAge` to match your application's idle and absolute timeout policy. Leave `allowRememberDevice` off when every password sign-in must require a fresh second factor.
+
+## Built-in limits and caps
+
+| Resource or input                           | Limit                                                                          |
+| ------------------------------------------- | ------------------------------------------------------------------------------ |
+| Passkeys per user                           | `10`                                                                           |
+| Switched accounts per browser               | `5` (when `session.accountSwitching` is enabled)                               |
+| Remembered devices per browser              | `5` (30 days, non-extending, when `allowRememberDevice` is enabled)            |
+| JSON request body (`POST /api/auth/action`) | `16 KiB` (`16,384` bytes)                                                      |
+| Password length                             | `10` to `100` UTF-16 code units (printable Unicode, no leading/trailing space) |
+| Passkey name length                         | `1` to `50` printable ASCII characters (no `"` or leading/trailing space)      |
+| Username length                             | `3` to `31` ASCII letters, digits, `-` and `_`                                 |
+| Recovery codes per set                      | `10` single-use codes                                                          |
+| Stored session headers                      | `User-Agent` truncated to `512` chars; `ip_address` dropped if over `45` chars |
+| Action & per-IP rate limits                 | See the [Rate limits table](/docs/production/rate-limits#limits)               |
+
+## Data sensitivity and PII classification
+
+Every table below uses the default singular `snake_case` names from `packages/auth/src/schema.ts`.
+
+| Table           | Columns                                                                                                                      | Classification         | Handling guidance                                                                                     |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------- |
+| `user`          | `id`, `created_at`, `updated_at`                                                                                             | Internal metadata      | Safe to reference internally; treat `id` as opaque.                                                   |
+| `user`          | `email_address`, `phone_number`, `username`, `display_username`, `name`, `picture`                                           | PII                    | Return only to the authenticated owner (or authorized callers) and minimize in logs.                  |
+| `user`          | `password_hash`, `password_salt`                                                                                             | Credential secret      | Argon2id hash and salt. **Never** return to browsers or serialize in API responses.                   |
+| `user`          | `two_factor_enabled`, `passkey_only`                                                                                         | Security state         | Do not expose before the user is authenticated.                                                       |
+| `session`       | `id`, `user_id`, `created_at`, `updated_at`, `expires_at`                                                                    | Session metadata       | Return only for the authenticated user's own sessions (`getUserAuthSessions`).                        |
+| `session`       | `secret_hash`                                                                                                                | Credential secret      | SHA-256 hash of session secret. **Never** return to clients.                                          |
+| `session`       | `ip_address`, `ip_country`, `user_agent`                                                                                     | PII / device metadata  | Show only to the owning user on their device management page.                                         |
+| `verification`  | `id`, `action`, `target_id`, `user_id`, `session_id`, `created_at`, `expires_at`, `identity_verified`                        | Temporary flow state   | Internal flow records; read via `auth.validateRequest*` methods.                                      |
+| `verification`  | `identifier`                                                                                                                 | PII / flow target      | Holds pending email, phone, username, provider or action name. Hide during username resets.           |
+| `verification`  | `secret_hash`, `code_hash`, `code_salt`, `totp_key`, `state`, `code_verifier`                                                | Credential secret      | Hashes, encrypted TOTP setup keys and OAuth CSRF/PKCE secrets. **Never** return to clients.           |
+| `verification`  | `passkey_verification_challenge`, `webauthn_credential_id`, `webauthn_authenticator_id`, `cose_public_key`                   | WebAuthn flow material | Pass `passkeyRegistrationChallenge` only to the matching browser ceremony.                            |
+| `verification`  | `redirect_url`, `error_url`                                                                                                  | Flow metadata          | Validated same-origin or `trustedOrigins` redirect destinations.                                      |
+| `passkey`       | `id`, `user_id`, `name`, `created_at`                                                                                        | Credential metadata    | Return only `id` and `name` to the UI after verifying ownership.                                      |
+| `passkey`       | `webauthn_credential_id`, `webauthn_authenticator_id`, `cose_public_key`                                                     | Public-key metadata    | Keep server-side except credential IDs returned by auth actions.                                      |
+| `oauth_account` | `id`, `user_id`, `provider`, `provider_user_id`, `label`, `access_token_expires_at`, `refresh_lock_expires_at`, `created_at` | Linked-account PII     | Check ownership before displaying `provider` and `label`.                                             |
+| `oauth_account` | `access_token`, `refresh_token`                                                                                              | Credential secret      | AES-256-GCM encrypted provider tokens. Keep strictly server-side via `getOAuthAccessToken`.           |
+| `two_factor`    | `id`, `user_id`, `method`, `last_used_time_step`, `created_at`                                                               | Security state         | Never expose configured methods before password verification.                                         |
+| `two_factor`    | `key`                                                                                                                        | Credential secret      | AES-256-GCM encrypted TOTP seed. **Never** return to clients.                                         |
+| `recovery_code` | `id`, `user_id`, `created_at`                                                                                                | Security state         | Expose only the remaining count via `getUserRecoveryCodeCount`.                                       |
+| `recovery_code` | `code_hash`                                                                                                                  | Credential secret      | SHA-256 hash of single-use recovery code. **Never** return to clients.                                |
+| `rate_limit`    | `key`, `count`, `reset_at`                                                                                                   | Operational security   | `key` can include user IDs, email addresses, phone numbers or IP prefixes. Keep strictly server-side. |
+
+## Field projection and access control
+
+`auth.getUser(userId)` returns the full `User` object, including `passwordHash` and `passwordSalt` (so server code can check `user.passwordHash !== null`, for example). **Never return raw `User`, `AuthSession`, `Passkey` or `OAuthAccount` objects from route loaders or API endpoints.** Always project an explicit allowlist of UI fields:
+
+```ts
+const { authSession } = await auth.validateRequestAuthSessionToken(request)
+const user = await auth.getUser(authSession.userId)
+
+return {
+  id: user.id,
+  emailAddress: user.emailAddress,
+  displayUsername: user.displayUsername,
+  name: user.name,
+  picture: user.picture,
+  hasPassword: user.passwordHash !== null,
+  twoFactorEnabled: user.twoFactorEnabled,
+  passkeyOnly: user.passkeyOnly
+}
+```
+
+Follow the same principle for writes in your own code:
+
+- **Allowlist editable columns**: when updating `user.name` or `user.picture` directly in your database, pass only validated user-editable fields and update `updatedAt` in the same query (see [Change users in your own code](/docs/database#change-users-in-your-own-code)). Never pass raw request payloads to `.set(...)` where a caller could overwrite `emailAddress`, `passwordHash`, `twoFactorEnabled` or `passkeyOnly`.
+- **Authorize server helpers**: `getPasskey`, `getOAuthAccount`, `getOAuthAccessToken`, `deleteUserAuthSessions` and `deleteAllAuthSessions` do not check caller permissions. Verify session ownership (or admin authorization for revocation) before calling them.

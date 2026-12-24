@@ -27,3 +27,8 @@ Set `clientIPAddressHeader` to the header your proxy supplies, such as `CF-Conne
 Set `clientIPCountryHeader` to the header with the visitor's two-letter country code, such as `CF-IPCountry` on Cloudflare. For that one, turn on **IP Geolocation** under **Network** in the Cloudflare dashboard. The country is null when the header is missing or isn't a country, such as Cloudflare's `XX` for unknown and `T1` for Tor. This adds a column, so [update your tables](/docs/database#add-a-method-later) before you deploy it.
 
 Only set a header that your proxy always sets or removes itself. Otherwise a visitor can send their own value.
+
+## HTTPS, HSTS and redirects
+
+- **Send HSTS at TLS termination**: configure `Strict-Transport-Security: max-age=31536000; includeSubDomains` on your proxy or CDN so browsers upgrade requests to HTTPS automatically.
+- **Do not HTTP-redirect `/api/auth/action`**: avoid `301`/`302`/`308` redirects (such as `http://` to `https://`, apex-to-`www` or trailing-slash normalization) on the auth action endpoint. Redirecting a `POST` request can drop its JSON body, turn it into a `GET`, or trigger cross-origin failures. Serve the app on its canonical HTTPS origin and point `createAuthClient` directly at it.
