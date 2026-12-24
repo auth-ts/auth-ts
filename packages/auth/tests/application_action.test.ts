@@ -377,6 +377,7 @@ test("can still be completed just before the hour is over", async () => {
 
 test("the database checks the time again when it is completed", async () => {
   const { app, browser } = await setup()
+  advanceTime(0)
   await startApplicationAction(app, browser, "a")
   await verifyIdentityWithEmailCode(app, browser)
   const { run } = singleSteps
