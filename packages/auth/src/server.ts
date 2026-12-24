@@ -158,26 +158,6 @@ export type AuthOptions = BaseAuthOptions &
       }
   )
 
-type Unavailable<T> = T & { enabled: true } & { enabled: false }
-
-// When emailAddress or phoneNumber comes from a spread, TypeScript takes the types of the callbacks
-// from the options that only have oauth. The conflicting flags show it the callbacks but refuse
-// every value, so this accepts the same options.
-export type AuthOptionsInput =
-  | AuthOptions
-  | (BaseAuthOptions & {
-      emailAddress?: undefined
-      phoneNumber?: undefined
-      passkey?: Pick<PasskeyOptions, "enabled" | "allowPasskeyOnly">
-      oauth: Record<string, OAuthProvider>
-    } & (
-        | { password: Unavailable<PasswordEmailAndPhoneOptions>; signinCode?: undefined }
-        | {
-            password?: undefined
-            signinCode: Unavailable<SigninCodeOptions & SigninPhoneCodeOptions>
-          }
-      ))
-
 export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOptions {
   database: DatabaseAdapter
   authMethods: Record<AuthMethod, boolean>
