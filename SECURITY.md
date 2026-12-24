@@ -11,14 +11,9 @@ Report security vulnerabilities privately through [GitHub Security Advisories](h
 - Affected package versions and configuration options (for example, database dialect, sign-in methods, or proxy setup)
 - Any suggested remediation, if known
 
-## Supported versions
+## Security fixes
 
-Security fixes are provided for the latest minor release of `@auth-ts/auth`.
-
-| Version              | Supported |
-| -------------------- | --------- |
-| Latest minor release | Yes       |
-| Earlier releases     | No        |
+We fix security problems of any severity when they come up, and publish the fix in a new version of `@auth-ts/auth`. Update to the latest version to get it.
 
 ## Coordinated disclosure
 
