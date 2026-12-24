@@ -58,7 +58,7 @@ The book doesn't give a number of days for sessions. 7 is our choice. It suggest
 - **Resetting a password takes one code** if the account has no two-step verification, by email as in his basic app, or by text. His book says to generally ask for a second factor too. Accounts with two-step verification need both, [with one exception](#two-step-verification).
 - **Passwords allow printable Unicode** instead of only printable ASCII (10–100 UTF-16 code units, no leading or trailing space, rejecting ASCII/C1 control characters `< 0x20`, `0x7f..0x9f` and lone surrogates `0xd800..0xdfff`).
 - **`password.validate`** is an optional callback (`{ password, emailAddress, phoneNumber, username, request } => boolean | Promise<boolean>`) for context-specific weak-password checks alongside Have I Been Pwned. Returning `false` returns `weak_password`; throwing logs `action_internal_error` and returns `unexpected_error`.
-- **Outbound `fetch()` calls refuse redirects.** Requests to `api.pwnedpasswords.com` and OAuth token endpoints pass `redirect: "manual"`, so redirects are never followed, and anything but status code 200 is refused. Cloudflare Workers don't support `"error"`.
+- **Outbound `fetch()` calls refuse redirects.** Requests to `api.pwnedpasswords.com` and OAuth token endpoints pass `redirect: "manual"`, so redirects are never followed, and their status code is refused. Cloudflare Workers don't support `"error"` by default.
 
 ## Verification codes
 
