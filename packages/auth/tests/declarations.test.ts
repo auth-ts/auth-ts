@@ -35,6 +35,7 @@ import {
   createAuth,
   type AccountDeletedInfo,
   type AuthDatabase,
+  type JWKS,
   type SessionJWT,
   type CookieOptions,
   type CookiesOptions,
@@ -125,6 +126,7 @@ export const getJWT = async (request: Request): Promise<SessionJWT> => {
   return await auth.createSessionJWT(session, { audience: "a", claims: { role: "authenticated" } })
 }
 export const checkJWT = (jwt: string): Promise<VerifiedSessionJWT> => auth.validateSessionJWT(jwt, { audience: "a" })
+export const getKeys = (): Promise<JWKS> => auth.getJWKS()
 export const signedOut: Promise<void> = auth.deleteUserSessions("a")
 export const allSignedOut: Promise<void> = auth.deleteAllSessions()
 

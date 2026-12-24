@@ -300,7 +300,7 @@ import {
   switchAccountAction
 } from "./device_session_actions"
 import { getRequestSessionToken, InvalidSessionTokenError } from "./session"
-import { createOpenIDConfiguration, getPublicJWKs, hasPublicJWKs } from "./session_jwt"
+import { createOpenIDConfiguration, getJWKS, hasPublicJWKs } from "./session_jwt"
 import { InvalidActionValuesError } from "./errors"
 import { handleOAuthCallback } from "./oauth_callback"
 import { generateLongItemId } from "./random"
@@ -556,10 +556,9 @@ async function publicJWKsRoute(
   clientIPAddress: string
 ): Promise<Response> {
   try {
-    return Response.json(
-      { keys: await getPublicJWKs(shared) },
-      { headers: { "Cache-Control": "public, max-age=300" } }
-    )
+    return Response.json(await getJWKS(shared), {
+      headers: { "Cache-Control": "public, max-age=300" }
+    })
   } catch (error) {
     logRouteInternalError(shared, requestId, clientIPAddress, "jwks.json", String(error))
     return new Response(null, { status: 500 })

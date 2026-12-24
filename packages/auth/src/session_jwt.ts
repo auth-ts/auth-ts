@@ -81,14 +81,25 @@ export class InvalidSessionJWTError extends Error {
   }
 }
 
-export type PublicJWK = Record<string, string>
+export interface PublicJWK {
+  kty: string
+  kid: string
+  alg: string
+  use: string
+  /** The rest depends on the algorithm, such as `crv`, `x` and `y`. */
+  [member: string]: string
+}
+
+export interface JWKS {
+  keys: PublicJWK[]
+}
 
 interface JWTKey {
   // Null for a secret, which has nothing public to derive it from.
   id: string | null
   signingKey: CryptoKey
   verificationKey: CryptoKey
-  publicJWK: PublicJWK | null
+  publicJWK: Record<string, string> | null
 }
 
 // Ended sessions keep working for this long wherever only the JWT is checked. Pilcrow's maximum.
@@ -529,13 +540,28 @@ export function hasPublicJWKs({ session }: SharedServer): boolean {
   return session.jwt !== null && session.jwt.enabled && session.jwt.algorithm !== "HS256"
 }
 
-export async function getPublicJWKs({ session }: SharedServer): Promise<PublicJWK[]> {
+export function checkJWKSOptions(shared: SharedServer): void {
+  if (!shared.session.jwt?.enabled) {
+    throw new Error("getJWKS needs the session.jwt option, turned on")
+  }
+
+  if (!hasPublicJWKs(shared)) {
+    throw new Error("getJWKS needs session.jwt.algorithm to be ES256, EdDSA or RS256")
+  }
+}
+
+/** The same as `jwks.json`. Only has public keys. */
+export async function getJWKS({ session }: SharedServer): Promise<JWKS> {
   const { algorithm } = session.jwt!
   const keys = await getKeys(session.jwt!)
 
-  return keys.flatMap(({ id, publicJWK }) =>
-    id === null || publicJWK === null ? [] : [{ ...publicJWK, kid: id, alg: algorithm, use: "sig" }]
-  )
+  return {
+    keys: keys.flatMap(({ id, publicJWK }) =>
+      id === null || publicJWK === null
+        ? []
+        : [{ ...publicJWK, kty: publicJWK.kty!, kid: id, alg: algorithm, use: "sig" }]
+    )
+  }
 }
 
 // Supabase finds the keys through this. It isn't an OpenID provider that people can sign in with.
