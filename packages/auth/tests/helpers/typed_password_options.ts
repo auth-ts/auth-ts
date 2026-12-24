@@ -121,14 +121,6 @@ export const spread = (): void => {
     }
   })
 
-  const options: AuthOptions = {
-    ...withEmail,
-    oauth,
-    password: { ...annotatedPassword, validate: (info) => info.password.length > 10 }
-  }
-
-  createAuth(options)
-
   createAuth({
     ...withPhone,
     oauth,
@@ -151,4 +143,27 @@ export const addIdentifier = (): void => {
   createAuth({ ...options, emailAddress, signinCode: { sendSigninEmailCode: send } })
   createAuth({ ...options, phoneNumber, password: phonePassword })
   createAuth({ ...options, phoneNumber, signinCode: { sendSigninPhoneCode: send } })
+}
+
+// AuthOptions itself has no options that nobody can use, so it can be narrowed and extended.
+export const narrowed = (options: AuthOptions): void => {
+  if (options.password && !options.emailAddress) {
+    void options.phoneNumber.sendSignupPhoneNumberVerificationCode
+    createAuth({ ...options, password: { sendPasswordResetPhoneCode: send } })
+  }
+
+  if (options.signinCode && !options.phoneNumber) {
+    void options.emailAddress.sendSignupEmailAddressVerificationCodeEmail
+    createAuth({ ...options, signinCode: { sendSigninEmailCode: send } })
+  }
+}
+
+export interface OnlyOAuthOptions extends Extract<AuthOptions, { oauth: object }> {
+  audit: boolean
+}
+
+export const withoutPassword: Omit<Extract<AuthOptions, { password: object }>, "password"> = {
+  database,
+  // @ts-expect-error passwords need emailAddress or phoneNumber
+  oauth: { google }
 }

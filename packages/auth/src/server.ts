@@ -98,20 +98,15 @@ export type PasswordEmailAndPhoneOptions = AtLeastOne<
   validate?: ValidatePassword
 }
 
-// When emailAddress or phoneNumber comes from a spread, TypeScript takes the types of the callbacks
-// from the options that only have oauth. The conflicting flags show it the callbacks but refuse every
-// value. This needs emailAddress and phoneNumber to come first in the first options below.
-type Unavailable<T> = T & { enabled: true } & { enabled: false }
-
 export type AuthOptions = BaseAuthOptions &
   (
     | {
         emailAddress: EmailAddressOptions & IdentityVerificationEmailOptions
-        phoneNumber?: undefined
         password?: PasswordOptions
         passkey?: PasskeyOptions
         signinCode?: SigninCodeOptions
         oauth?: Record<string, OAuthProvider>
+        phoneNumber?: undefined
       }
     | {
         emailAddress: EmailAddressOptions & Partial<IdentityVerificationEmailOptions>
@@ -153,20 +148,35 @@ export type AuthOptions = BaseAuthOptions &
         signinCode?: undefined
         oauth?: undefined
       }
-    | ({
+    | {
         emailAddress?: undefined
         phoneNumber?: undefined
+        password?: undefined
         passkey?: Pick<PasskeyOptions, "enabled" | "allowPasskeyOnly">
+        signinCode?: undefined
         oauth: Record<string, OAuthProvider>
-      } & (
-        | { password?: undefined; signinCode?: undefined }
+      }
+  )
+
+type Unavailable<T> = T & { enabled: true } & { enabled: false }
+
+// When emailAddress or phoneNumber comes from a spread, TypeScript takes the types of the callbacks
+// from the options that only have oauth. The conflicting flags show it the callbacks but refuse
+// every value, so this accepts the same options.
+export type AuthOptionsInput =
+  | AuthOptions
+  | (BaseAuthOptions & {
+      emailAddress?: undefined
+      phoneNumber?: undefined
+      passkey?: Pick<PasskeyOptions, "enabled" | "allowPasskeyOnly">
+      oauth: Record<string, OAuthProvider>
+    } & (
         | { password: Unavailable<PasswordEmailAndPhoneOptions>; signinCode?: undefined }
         | {
             password?: undefined
             signinCode: Unavailable<SigninCodeOptions & SigninPhoneCodeOptions>
           }
       ))
-  )
 
 export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOptions {
   database: DatabaseAdapter
