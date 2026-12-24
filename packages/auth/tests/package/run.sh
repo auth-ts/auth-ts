@@ -24,5 +24,8 @@ if [ -e node_modules/mongodb ]; then
   exit 1
 fi
 
-npm install --ignore-scripts --no-audit --no-fund mongodb@8.0.0
-node mongodb.mjs
+# The oldest version of each range. npm refuses one that the package doesn't allow.
+for version in 6.22.0 7.9.0 8.0.0; do
+  npm install --ignore-scripts --no-audit --no-fund "mongodb@$version"
+  node mongodb.mjs
+done

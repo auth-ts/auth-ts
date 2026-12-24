@@ -212,15 +212,24 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
       })
     )
 
-    // The types of the driver need these.
-    await writeFile(
-      join(dir, "tsconfig.mongodb.json"),
-      JSON.stringify({
-        extends: "./tsconfig.json",
-        compilerOptions: { types: ["node"], skipLibCheck: true, noEmit: true },
-        files: ["mongodb.ts"]
-      })
-    )
+    const drivers = ["mongodb-6", "mongodb-7", "mongodb"]
+
+    for (const driver of drivers) {
+      await writeFile(
+        join(dir, `tsconfig.${driver}.json`),
+        JSON.stringify({
+          extends: "./tsconfig.json",
+          compilerOptions: {
+            // The types of the driver need these.
+            types: ["node"],
+            skipLibCheck: true,
+            noEmit: true,
+            paths: { mongodb: [join(root, "node_modules", driver)] }
+          },
+          files: ["mongodb.ts"]
+        })
+      )
+    }
 
     const tsc = resolve(root, "../../node_modules/typescript/bin/tsc")
 
@@ -231,7 +240,10 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
 
     expect(result.status, result.stdout + result.stderr).toBe(0)
 
-    for (const file of ["tsconfig.exact.json", "tsconfig.mongodb.json"]) {
+    for (const file of [
+      "tsconfig.exact.json",
+      ...drivers.map((driver) => `tsconfig.${driver}.json`)
+    ]) {
       const { status, stdout, stderr } = spawnSync(
         process.execPath,
         [tsc, "--project", join(dir, file)],

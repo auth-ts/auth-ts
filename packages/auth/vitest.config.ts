@@ -49,7 +49,11 @@ class Sequencer extends BaseSequencer {
   }
 }
 
+// Such as mongodb-6, to run the tests on MongoDB with an older driver.
+const { MONGODB_DRIVER: mongodb = "mongodb" } = process.env
+
 export default defineConfig({
+  resolve: { alias: { mongodb } },
   test: {
     globalSetup: ["tests/helpers/global_setup.ts"],
     setupFiles: ["tests/helpers/setup.ts"],
