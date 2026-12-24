@@ -63,7 +63,8 @@ export async function verifyUserPasswordStrength(password: string): Promise<bool
   try {
     response = await fetch(url, {
       headers: { "Add-Padding": "true" },
-      redirect: "error",
+      // Cloudflare Workers refuse "error". The status check below refuses redirects.
+      redirect: "manual",
       signal: AbortSignal.timeout(10_000)
     })
   } catch (error) {

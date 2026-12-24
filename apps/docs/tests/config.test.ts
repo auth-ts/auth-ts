@@ -534,6 +534,6 @@ test("Cloudflare proxy headers are only added for Cloudflare D1", () => {
 
 test("generated OAuth providers refuse redirects and set request timeouts", () => {
   const source = configure({ ...initial, google: true, github: true }).files["src/lib/auth.ts"]
-  expect(source.match(/redirect: "error"/g)).toHaveLength(3)
+  expect(source.match(/redirect: "manual"/g)).toHaveLength(3)
   expect(source.match(/signal: AbortSignal\.timeout\(10_000\)/g)).toHaveLength(3)
 })

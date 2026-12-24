@@ -228,7 +228,7 @@ export interface Server extends SharedServer {
   requestOrigin: string
   webauthnRelyingPartyId: string
   extendedAuthSessionToken: string | null
-  // Whether the cookies of this sign-in stay after the browser closes.
+  // With false, the cookies of this sign-in are session cookies.
   rememberMe: boolean
   // Auth session and remembered device cookies to set, or to delete if the value is empty.
   authSessionCookies: Map<string, string>

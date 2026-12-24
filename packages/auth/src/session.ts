@@ -15,7 +15,7 @@ export function createSessionToken(sessionId: string, sessionSecret: Uint8Array)
   return sessionId + "." + encodeBase64(sessionSecret)
 }
 
-// Ends the token in a cookie that browsers delete when they close. The cookie is all that differs.
+// Ends the token in a session cookie, one without a Max-Age. The cookie is all that differs.
 const temporarySessionTokenSuffix = ".temporary"
 
 export function createTemporarySessionToken(sessionToken: string): string {
