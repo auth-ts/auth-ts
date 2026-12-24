@@ -1860,7 +1860,7 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 
 `createAuthClient` takes `basePath`, `baseURL` and `fetch`. `baseURL` is the auth server's URL and defaults to the current site. Pass your own `fetch` to add headers, a timeout or logging. It also takes `getAuthSessionId`, for [account switching](#switch-between-accounts).
 
-Every result has a `requestId`, whether `ok` is true or false. It's also in the server's logs for that request, so include it when you report an error.
+Every result has a `requestId`, whether `ok` is true or false. The server logs it with unexpected errors, so include it when you report one. To log every result, set `logs: { actionResult: true }`.
 
 ## Table and column names
 
