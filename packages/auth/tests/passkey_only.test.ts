@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { describe, expect, test, vi } from "vitest"
 import type { AuthMethod } from "../src/action_definitions"
 import { AuthDatabase } from "../src/database"
@@ -630,11 +631,25 @@ test("recovery codes are stored hashed and stay out of the logs", async () => {
   expect(new Set(recoveryCodes).size).toBe(10)
   expect(recoveryCodes.every((code) => /^[A-HJ-NP-Z2-9]{24}$/.test(code))).toBe(true)
 
+  // Verify recovery codes are stored as raw SHA-256 hashes (never plaintext) and generated via CSPRNG.
+  const storedHashes = (await app.database.query("SELECT code_hash FROM recovery_code")).map(
+    (row) => Buffer.from(row.code_hash as Uint8Array).toString("hex")
+  )
+
+  const expectedHashes = recoveryCodes.map((code) =>
+    createHash("sha256").update(code).digest("hex")
+  )
+
+  expect(storedHashes.sort()).toEqual(expectedHashes.sort())
+
   await expectOk(
     app.openBrowser().run("start_account_recovery", { recoveryCode: recoveryCodes[0]! })
   )
 
+  const getRandomValuesSpy = vi.spyOn(crypto, "getRandomValues")
   const newCodes = await generateRecoveryCodes(app, browser, passkey)
+  expect(getRandomValuesSpy).toHaveBeenCalled()
+  getRandomValuesSpy.mockRestore()
   expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(10)
   // Replacing the codes also ends a recovery that used an old one.
   expect(await app.database.countOperations("account_recovery")).toBe(0)

@@ -270,7 +270,8 @@ async function completeRegistration(
   twoFactorRegistrationSessionId: string,
   user: User,
   twoFactorMethod: TwoFactorMethod,
-  totpCredential: { totpKey: Uint8Array; timeStep: number } | null
+  totpCredential: { totpKey: Uint8Array; encryptedTOTPKey: Uint8Array; timeStep: number } | null,
+  codeHash: Uint8Array | null = null
 ): Promise<
   | { values: ActionResultValues<"verify_two_factor_registration_totp"> }
   | { errorCode: "conflict" | "unexpected_error" }
@@ -283,7 +284,8 @@ async function completeRegistration(
       twoFactorRegistrationSessionId,
       user.id,
       twoFactorMethod,
-      totpCredential
+      totpCredential,
+      codeHash
     )
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
@@ -533,13 +535,14 @@ export async function verifyTwoFactorRegistrationTOTPAction(
   }
 
   let totpKey: Uint8Array
+  let encryptedTOTPKey: Uint8Array
 
   try {
-    totpKey = await getTwoFactorRegistrationSessionTOTPKey(
+    ;({ totpKey, encryptedTOTPKey } = await getTwoFactorRegistrationSessionTOTPKey(
       server,
       twoFactorRegistrationSession.id,
       user.id
-    )
+    ))
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -580,7 +583,7 @@ export async function verifyTwoFactorRegistrationTOTPAction(
     twoFactorRegistrationSession.id,
     user,
     "totp",
-    { totpKey, timeStep }
+    { totpKey, encryptedTOTPKey, timeStep }
   )
 
   if ("values" in result) {
@@ -651,7 +654,8 @@ export async function verifyTwoFactorRegistrationEmailCodeAction(
     twoFactorRegistrationSession.id,
     user,
     "email_code",
-    null
+    null,
+    emailCodeHash
   )
 }
 
@@ -712,7 +716,8 @@ export async function verifyTwoFactorRegistrationPhoneCodeAction(
     twoFactorRegistrationSession.id,
     user,
     "phone_code",
-    null
+    null,
+    phoneCodeHash
   )
 
   if ("values" in result) {

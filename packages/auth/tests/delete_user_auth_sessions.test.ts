@@ -23,6 +23,8 @@ import {
   createSQLiteDatabase,
   createSQLiteDatabaseWithoutForeignKeys
 } from "./helpers/databases"
+import { createDocumentDatabase } from "./helpers/document_database"
+import { verifySecondStep, verifyTwoFactorRegistration } from "./helpers/two_factor"
 
 const emailAddress = "user@example.com"
 
@@ -200,4 +202,79 @@ test("hides the reason for an error, and logs it", async () => {
   await app.database.query("DROP TABLE verification")
   await expect(app.auth.deleteUserAuthSessions("a")).rejects.toThrow(/^unexpected error/)
   expect(app.logs).toMatchObject([{ type: "request_error", action: "deleteUserAuthSessions" }])
+})
+
+describe.each(
+  Object.entries({
+    SQLite: createSQLiteDatabase,
+    "SQLite without foreign keys": createSQLiteDatabaseWithoutForeignKeys,
+    Postgres: createDrizzlePostgresDatabase,
+    DocumentDatabase: createDocumentDatabase
+  })
+)("deleteAllAuthSessions on %s", (_, createDatabase) => {
+  test("signs every user out everywhere, clears session verifications and remembered devices, and keeps accounts", async () => {
+    app = await createTestApp({
+      methods: allMethodsWithOAuth,
+      allowPasskeyOnly: true,
+      twoFactor: { methods: ["email_code"], allowRememberDevice: true },
+      rateLimit: false,
+      createDatabase
+    })
+
+    const alice = app.openBrowser()
+    const aliceId = await signUp(app, alice, { emailAddress: "alice@example.com" })
+    const aliceSecond = app.openBrowser()
+    await expectOk(aliceSecond.run("sign_in", { emailAddress: "alice@example.com", password }))
+    await expectOk(alice.run("start_email_address_update"))
+
+    // Enable 2FA + remember a device for Alice.
+    await expectOk(alice.run("start_two_factor_registration"))
+    await verifyIdentityWithEmailCode(app, alice)
+    await verifyTwoFactorRegistration(app, alice, "email_code")
+
+    const remembered = app.openBrowser()
+
+    expect(await remembered.run("sign_in", { emailAddress: "alice@example.com", password })).toBe(
+      "two_factor_required"
+    )
+
+    await expectOk(verifySecondStep(app, remembered, "email_code", "", { rememberDevice: true }))
+
+    const bob = app.openBrowser()
+    const bobId = await signUp(app, bob, { emailAddress: "bob@example.com" })
+    await expectOk(bob.run("start_account_deletion"))
+
+    // Non-session verification (unverified signup) should be preserved.
+    const visitor = app.openBrowser()
+    await expectOk(visitor.run("start_signup", { emailAddress: "carol@example.com" }))
+
+    await app.auth.deleteAllAuthSessions()
+
+    for (const browser of [alice, aliceSecond, remembered, bob]) {
+      await expect(app.auth.validateRequestAuthSessionToken(browser.openPage())).rejects.toThrow(
+        InvalidAuthSessionTokenError
+      )
+    }
+
+    expect(await app.auth.getUserAuthSessions(aliceId)).toEqual([])
+    expect(await app.auth.getUserAuthSessions(bobId)).toEqual([])
+    expect(await app.database.count("session")).toBe(0)
+    expect(await app.database.count("user")).toBe(2)
+
+    // Session-scoped verifications and remembered devices are gone.
+    expect(await app.database.countOperations("email_address_update")).toBe(0)
+    expect(await app.database.countOperations("account_deletion")).toBe(0)
+    expect(await app.database.countOperations("remembered_device")).toBe(0)
+    // Non-session signup verification remains intact.
+    expect(await app.database.countOperations("signup")).toBe(1)
+
+    // Remembered device is no longer honored.
+    expect(await remembered.run("sign_in", { emailAddress: "alice@example.com", password })).toBe(
+      "two_factor_required"
+    )
+
+    // Calling again when empty is a no-op.
+    await app.auth.deleteAllAuthSessions()
+    expect(await app.database.count("session")).toBe(0)
+  })
 })

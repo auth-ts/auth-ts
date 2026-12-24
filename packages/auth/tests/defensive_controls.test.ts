@@ -5,10 +5,16 @@ import { drizzle as drizzleNodeSQLite } from "drizzle-orm/node-sqlite"
 import { drizzle as drizzlePGlite } from "drizzle-orm/pglite"
 import { afterEach, describe, expect, inject, test, vi } from "vitest"
 import { createAuthClient } from "../src/client"
+import { createAuthDatabase } from "../src/database"
+import { compileStep } from "../src/database_statements"
 import { createDrizzleAuthDatabase } from "../src/drizzle"
+import { stripErrorParams } from "../src/error_redaction"
 import { type Auth, createAuth } from "../src/index"
+import { logActionErrorResult } from "../src/logging"
 import { generateSQL } from "../src/schema"
 import { Semaphore } from "../src/semaphore"
+import { createServer, createSharedServer } from "../src/server"
+import { hashUserPassword } from "../src/user"
 import {
   createTestApp,
   expectOk,
@@ -378,11 +384,33 @@ describe("TOTP encryption key startup check", () => {
     [[totpEncryptionKey, "short"]],
     [["short", totpEncryptionKey]],
     [[totpEncryptionKey, "a".repeat(31)]],
-    [[""]]
-  ])("throws when encryptionKey array contains a key shorter than 32 characters (%j)", (keys) => {
+    [[""]],
+    [[123]],
+    [[totpEncryptionKey, null]],
+    [[totpEncryptionKey, undefined]]
+  ])("throws when encryptionKey array contains an invalid key (%j)", (keys) => {
     expect(() => createAuth(createTOTPAuthOptions(new DocumentDatabase(), keys))).toThrow(
       "password.twoFactor.totp.encryptionKey must have at least 32 characters"
     )
+  })
+
+  test("throws on empty array, sparse array, or non-string scalar encryptionKey", () => {
+    expect(() => createAuth(createTOTPAuthOptions(new DocumentDatabase(), []))).toThrow(
+      "password.twoFactor.totp.encryptionKey must not be empty"
+    )
+
+    const sparse = [totpEncryptionKey]
+    sparse.length = 2
+
+    expect(() => createAuth(createTOTPAuthOptions(new DocumentDatabase(), sparse))).toThrow(
+      "password.twoFactor.totp.encryptionKey must have at least 32 characters"
+    )
+
+    for (const invalid of [123, null, {}]) {
+      expect(() => createAuth(createTOTPAuthOptions(new DocumentDatabase(), invalid))).toThrow(
+        "password.twoFactor.totp.encryptionKey must have at least 32 characters"
+      )
+    }
   })
 
   test("accepts an encryptionKey string or rotation array of exactly 32 characters", () => {
@@ -836,5 +864,234 @@ describe("Custom rateLimit callback throwing an error", () => {
         })
       )
     })
+  })
+})
+
+describe("Core hardening controls", () => {
+  const send = async () => {}
+
+  const minimalOptions = () => ({
+    database: new DocumentDatabase(),
+    emailAddress: {
+      sendSignupEmailAddressVerificationCodeEmail: send,
+      sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send
+    },
+    password: { sendPasswordResetEmailCodeEmail: send }
+  })
+
+  test("HIBP fetch sends redirect: 'error'", async () => {
+    const app = await createTestApp({ rateLimit: false })
+    trackDatabase(app.database)
+    const browser = app.openBrowser()
+    await verifySignupEmailAddress(app, browser, emailAddress)
+
+    const previousFetch = globalThis.fetch
+    let hibpRedirect: RequestRedirect | undefined
+
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      if (String(input).startsWith("https://api.pwnedpasswords.com/range/")) {
+        hibpRedirect = init?.redirect
+      }
+
+      return await previousFetch(input, init)
+    })
+
+    await expectOk(browser.run("set_signup_password", { password }))
+    expect(hibpRedirect).toBe("error")
+  })
+
+  test("validates cookieDomain at startup", () => {
+    for (const valid of ["example.com", ".example.com", "sub.example.com", "localhost"]) {
+      expect(() => createAuth({ ...minimalOptions(), cookieDomain: valid })).not.toThrow()
+    }
+
+    for (const invalid of [
+      "",
+      "example.com; Secure",
+      "example.com\r\nSet-Cookie: a=1",
+      "..example.com",
+      ".example..com",
+      "-example.com",
+      "example-.com",
+      "example.com.",
+      `${"a".repeat(64)}.com`
+    ]) {
+      expect(() => createAuth({ ...minimalOptions(), cookieDomain: invalid }), invalid).toThrow(
+        "cookieDomain must be a valid domain name"
+      )
+    }
+  })
+
+  test("guards hardwareConcurrency 0/undefined and serializes hashUserPassword via cpuIntensiveSemaphore", async () => {
+    for (const navValue of [
+      { hardwareConcurrency: 0 },
+      { hardwareConcurrency: undefined },
+      undefined
+    ]) {
+      vi.stubGlobal("navigator", navValue)
+      const shared = createSharedServer(minimalOptions())
+      const server = await createServer(shared, new Request(origin))
+      const salt = new Uint8Array(32).fill(1)
+
+      const hashes = await Promise.all([
+        hashUserPassword(server, password, salt),
+        hashUserPassword(server, newPassword, salt)
+      ])
+
+      expect(hashes).toHaveLength(2)
+      expect(hashes[0]).toHaveLength(32)
+      expect(hashes[1]).toHaveLength(32)
+    }
+  })
+
+  test("rejects unsafe Postgres BIGINT coercion and unknown comparison operators", async () => {
+    const unsafeValues: unknown[] = ["9007199254740992", 9007199254740992n, "", "NaN", "Infinity"]
+
+    for (const unsafe of unsafeValues) {
+      const db = createAuthDatabase({
+        dialect: "postgresql",
+        query: async () => [[unsafe]],
+        transaction: async () => [[[unsafe]]]
+      })
+
+      await expect(
+        db.findOne("user", { where: { id: "u1" }, select: ["createdAt"] })
+      ).rejects.toThrow("the field 'createdAt' is not a safe integer")
+    }
+
+    // Safe string and bigint values coerce cleanly.
+    for (const safe of ["1700000000", 1700000000n]) {
+      const db = createAuthDatabase({
+        dialect: "postgresql",
+        query: async () => [[safe]],
+        transaction: async () => [[[safe]]]
+      })
+
+      expect(await db.findOne("user", { where: { id: "u1" }, select: ["createdAt"] })).toEqual({
+        createdAt: 1700000000
+      })
+    }
+
+    // Prototype keys in comparison operators are rejected instead of compiling Object.prototype methods.
+    for (const op of ["toString", "constructor", "valueOf"]) {
+      expect(() =>
+        compileStep(
+          {
+            findOne: "user",
+            where: { createdAt: { [op]: 1 } as never },
+            select: ["id"]
+          },
+          "sqlite"
+        )
+      ).toThrow(`unknown comparison operator '${op}'`)
+    }
+  })
+
+  test("redacts .params in AuthDatabase errors and keeps cloneWithoutParams __proto__-safe", async () => {
+    const sentinel = "custom-driver-secret-value"
+
+    const driverError = Object.assign(new Error("query failed"), {
+      params: [sentinel],
+      code: "E_CUSTOM"
+    })
+
+    const db = createAuthDatabase({
+      dialect: "sqlite",
+      query: async () => {
+        throw driverError
+      },
+      transaction: async () => {
+        throw driverError
+      }
+    })
+
+    const caught = await db
+      .findOne("user", { where: { id: "u1" }, select: ["id"] })
+      .catch((error: unknown) => error)
+
+    expect(caught).toBeInstanceOf(Error)
+    expect("params" in (caught as object)).toBe(false)
+    expect((caught as { code?: string }).code).toBe("E_CUSTOM")
+    expect(serializeError(caught)).not.toContain(sentinel)
+
+    // Constraint errors also redact .params from their cause.
+    const constraintErr = Object.assign(new Error("UNIQUE constraint failed: user.email_address"), {
+      params: [sentinel]
+    })
+
+    const constraintDb = createAuthDatabase({
+      dialect: "sqlite",
+      query: async () => {
+        throw constraintErr
+      },
+      transaction: async () => {
+        throw constraintErr
+      }
+    })
+
+    const caughtConstraint = await constraintDb
+      .insert("user", { values: { id: "u1", createdAt: 1, updatedAt: 1 } })
+      .catch((error: unknown) => error)
+
+    expect(serializeError(caughtConstraint)).not.toContain(sentinel)
+
+    // __proto__ own property must not mutate prototype chain of cloned error/object.
+    const rawObj: Record<string, unknown> = { params: [sentinel], code: "X" }
+    const pollutedProto = { polluted: true }
+
+    Object.defineProperty(rawObj, "__proto__", {
+      value: pollutedProto,
+      enumerable: true,
+      configurable: true
+    })
+
+    const sanitizedObj = stripErrorParams(rawObj) as Record<string, unknown>
+    expect(Object.getPrototypeOf(sanitizedObj)).toBe(Object.prototype)
+    expect("params" in sanitizedObj).toBe(false)
+    expect("polluted" in sanitizedObj).toBe(false)
+  })
+
+  test("escapes \\r, \\n, \\u2028, and \\u2029 in logs and records UTC epoch seconds", () => {
+    const lines: string[] = []
+
+    const spy = vi.spyOn(console, "log").mockImplementation((line: string) => {
+      lines.push(line)
+    })
+
+    const before = Math.floor(Date.now() / 1000)
+
+    try {
+      logActionErrorResult(
+        {
+          logging: {
+            internalError: true,
+            backgroundJob: true,
+            actionResult: true,
+            requestEmail: false,
+            requestPhoneMessage: false,
+            requestEvent: false
+          }
+        },
+        "req-1",
+        "127.0.0.1",
+        "sign_in",
+        "bad\r\nline\u2028sep\u2029para"
+      )
+    } finally {
+      spy.mockRestore()
+    }
+
+    const after = Math.floor(Date.now() / 1000)
+    expect(lines).toHaveLength(1)
+    const raw = lines[0]!
+    expect(raw).not.toMatch(/[\r\n\u2028\u2029]/)
+    expect(raw).toContain("\\r\\n")
+    expect(raw).toContain("\\u2028")
+    expect(raw).toContain("\\u2029")
+
+    const parsed = JSON.parse(raw) as { timestamp: number; errorCode: string }
+    expect(parsed.timestamp).toBeGreaterThanOrEqual(before)
+    expect(parsed.timestamp).toBeLessThanOrEqual(after)
+    expect(parsed.errorCode).toBe("bad\r\nline\u2028sep\u2029para")
   })
 })

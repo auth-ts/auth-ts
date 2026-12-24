@@ -1,6 +1,10 @@
 import { encodeBase64 } from "@oslojs/encoding"
 import type { ActionOption, AuthMethod } from "./action_definitions"
-import { resolveSessionOptions, type SessionOptions } from "./auth_session"
+import {
+  type ResolvedSessionOptions,
+  resolveSessionOptions,
+  type SessionOptions
+} from "./auth_session"
 import { cleanDatabase, cleanRateLimits } from "./database"
 import type { DatabaseAdapter } from "./database_adapter"
 import type { DeviceAuthSession } from "./device_auth_session"
@@ -50,6 +54,7 @@ import {
 import type { SetCookie } from "./cookies"
 import { Semaphore } from "./semaphore"
 import type { AllowSignup } from "./signup"
+import type { ValidatePassword } from "./user"
 import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
 interface BaseAuthOptions extends LifecycleOptions {
@@ -57,6 +62,8 @@ interface BaseAuthOptions extends LifecycleOptions {
   origin?: string
   trustedOrigins?: string[]
   cookieDomain?: string
+  /** Prefix cookie names with __Host- (or __Secure- when cookieDomain is set) on HTTPS requests. False by default. */
+  cookiePrefix?: boolean
   setCookie?: SetCookie
   session?: SessionOptions
   basePath?: string
@@ -75,10 +82,12 @@ type AtLeastOne<A, B> = (A & Partial<B>) | (Partial<A> & B)
 
 export interface PasswordOptions extends PasswordEmailSenders {
   twoFactor?: TwoFactorEmailOptions
+  validate?: ValidatePassword
 }
 
 export interface PasswordPhoneOptions extends PasswordPhoneSenders {
   twoFactor?: TwoFactorPhoneOptions
+  validate?: ValidatePassword
 }
 
 export type PasswordEmailAndPhoneOptions = AtLeastOne<
@@ -86,6 +95,7 @@ export type PasswordEmailAndPhoneOptions = AtLeastOne<
   PasswordPhoneSenders
 > & {
   twoFactor?: TwoFactorEmailAndPhoneOptions
+  validate?: ValidatePassword
 }
 
 export type AuthOptions = BaseAuthOptions &
@@ -165,10 +175,12 @@ export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOp
   configuredOrigin: string | null
   trustedOrigins: string[]
   cookieDomain: string | null
+  cookiePrefix: boolean
   setCookie: SetCookie | null
+  validatePassword: ValidatePassword | null
   allowSignup: AllowSignup
   allowSignin: AllowSignin
-  session: Required<SessionOptions>
+  session: ResolvedSessionOptions
   basePath: string
   emails: Emails
   phoneMessages: PhoneMessages
@@ -301,6 +313,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   checkTOTPEncryptionKey(twoFactorOptions?.totp)
   checkOAuthTokenEncryptionKeys(oauthProviders)
+  checkCookieDomain(options.cookieDomain)
 
   const twoFactorRegistration =
     enabledAuthMethods.password && twoFactor && twoFactorOptions.enabled !== false
@@ -412,7 +425,9 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     configuredOrigin: options.origin === undefined ? null : parseOrigin(options.origin),
     trustedOrigins: (options.trustedOrigins ?? []).map(parseOrigin),
     cookieDomain: options.cookieDomain ?? null,
+    cookiePrefix: options.cookiePrefix === true,
     setCookie: options.setCookie ?? null,
+    validatePassword: options.password?.validate ?? null,
     allowSignup: options.allowSignup ?? true,
     allowSignin: options.allowSignin ?? true,
     onSignup: options.onSignup,
@@ -433,7 +448,14 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     },
     clientIPAddressHeader: options.clientIPAddressHeader ?? "X-Real-IP",
     clientIPCountryHeader: options.clientIPCountryHeader || null,
-    cpuIntensiveSemaphore: new Semaphore(navigator.hardwareConcurrency),
+    cpuIntensiveSemaphore: new Semaphore(
+      Math.max(
+        1,
+        Number.isInteger(globalThis.navigator?.hardwareConcurrency)
+          ? globalThis.navigator.hardwareConcurrency
+          : 1
+      )
+    ),
     userEmailCodeVerificationAuthenticationRateLimit: createLimit(
       "userEmailCodeVerificationAuthenticationRateLimit",
       5,
@@ -557,12 +579,43 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
 // A key that isn't there yet, such as during a build, fails when it is first used instead.
 function checkTOTPEncryptionKey(totp: TOTPOptions | undefined): void {
-  const encryptionKeys = Array.isArray(totp?.encryptionKey)
-    ? totp.encryptionKey
-    : [totp?.encryptionKey]
+  const encryptionKey = totp?.encryptionKey
 
-  if (encryptionKeys.some((key) => typeof key === "string" && key.length < 32)) {
+  if (encryptionKey === undefined) {
+    return
+  }
+
+  if (Array.isArray(encryptionKey)) {
+    if (encryptionKey.length < 1) {
+      throw new Error("password.twoFactor.totp.encryptionKey must not be empty")
+    }
+
+    for (let i = 0; i < encryptionKey.length; i++) {
+      const key = encryptionKey[i]
+
+      if (!(i in encryptionKey) || typeof key !== "string" || key.length < 32) {
+        throw new Error("password.twoFactor.totp.encryptionKey must have at least 32 characters")
+      }
+    }
+
+    return
+  }
+
+  if (typeof encryptionKey !== "string" || encryptionKey.length < 32) {
     throw new Error("password.twoFactor.totp.encryptionKey must have at least 32 characters")
+  }
+}
+
+const cookieDomainPattern =
+  /^\.?[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/
+
+function checkCookieDomain(cookieDomain: string | undefined): void {
+  if (cookieDomain === undefined) {
+    return
+  }
+
+  if (!cookieDomainPattern.test(cookieDomain)) {
+    throw new Error("cookieDomain must be a valid domain name")
   }
 }
 

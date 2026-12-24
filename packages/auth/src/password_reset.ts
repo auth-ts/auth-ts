@@ -8,7 +8,8 @@ import { argon2idKey, generateHashingSalt } from "./hashing"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { getServerCookie } from "./cookies"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
 import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createTwoFactorVerificationSessionsDeletionSteps } from "./two_factor"
@@ -336,7 +337,11 @@ export async function validateRequestPasswordResetToken(
   server: Server,
   request: Request
 ): Promise<{ passwordResetSession: PasswordResetSession; passwordResetSessionToken: string }> {
-  const passwordResetSessionToken = getCookie(request, passwordResetSessionTokenCookieName)
+  const passwordResetSessionToken = getServerCookie(
+    server,
+    passwordResetSessionTokenCookieName,
+    request
+  )
 
   if (passwordResetSessionToken === null) {
     throw new InvalidPasswordResetTokenError()

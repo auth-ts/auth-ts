@@ -11,6 +11,7 @@ import { getRequestAuthSessionToken } from "./auth_session"
 import { activateDeviceAuthSession } from "./device_auth_session"
 import { rememberedDeviceDurationSeconds } from "./remembered_device"
 import type { Server } from "./server"
+import { getCookie } from "./session"
 
 export interface CookieOptions {
   maxAge: number
@@ -33,6 +34,26 @@ export const deviceAuthSessionTokenCookiePrefix = "auth_session_token_"
 export const renewedAuthSessionTokenCookieName = "auth_session_token_renewed"
 // Followed by the user ID, so each account in a browser is remembered separately.
 export const rememberedDeviceTokenCookiePrefix = "remembered_device_token_"
+
+export function getCookiePrefix(server: Server): "" | "__Host-" | "__Secure-" {
+  if (!server.cookiePrefix || !server.https()) {
+    return ""
+  }
+
+  return server.cookieDomain === null ? "__Host-" : "__Secure-"
+}
+
+export function getCookieName(server: Server, name: string): string {
+  return getCookiePrefix(server) + name
+}
+
+export function getServerCookie(
+  server: Server,
+  name: string,
+  request: Request = server.request
+): string | null {
+  return getCookie(request, getCookieName(server, name))
+}
 
 export function getAuthSessionId(authSessionToken: string | null): string | null {
   return authSessionToken?.match(/^([a-z0-9]+)\.[A-Za-z0-9+/]+=*$/)?.[1] ?? null
@@ -159,7 +180,11 @@ export function getActionSessionTokens(
 export async function renewAuthSessionTokenCookie(server: Server): Promise<void> {
   try {
     for (const [name, value] of getExtendedAuthSessionCookies(server)) {
-      await server.setCookie?.(name, value, createCookieOptions(server, name, value))
+      await server.setCookie?.(
+        getCookieName(server, name),
+        value,
+        createCookieOptions(server, name, value)
+      )
     }
   } catch {
     // Some frameworks can't set cookies while rendering. A later request renews it.
@@ -186,7 +211,11 @@ export async function sendSessionTokenCookies(
     if (server.setCookie === null) {
       headers.append("Set-Cookie", serializeCookie(server, name, sessionToken))
     } else {
-      await server.setCookie(name, sessionToken, createCookieOptions(server, name, sessionToken))
+      await server.setCookie(
+        getCookieName(server, name),
+        sessionToken,
+        createCookieOptions(server, name, sessionToken)
+      )
     }
   }
 
@@ -239,7 +268,7 @@ export function serializeCookie(server: Server, name: string, value: string): st
   const domain = options.domain === undefined ? "" : `; Domain=${options.domain}`
   const secure = options.secure ? "; Secure" : ""
 
-  return `${name}=${value}; Max-Age=${options.maxAge}; HttpOnly; SameSite=Lax; Path=/${domain}${secure}`
+  return `${getCookieName(server, name)}=${value}; Max-Age=${options.maxAge}; HttpOnly; SameSite=Lax; Path=/${domain}${secure}`
 }
 
 function getCookieMaxAge(name: string, value: string): number {

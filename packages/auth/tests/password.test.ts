@@ -1,14 +1,17 @@
 import { describe, expect, test, vi } from "vitest"
+import type { PasswordValidationInfo } from "../src/index"
 import {
   advanceTime,
   type Browser,
   createTestApp,
+  day,
   expectOk,
   hour,
   leakedPassword,
   newPassword,
   password,
-  signUp
+  signUp,
+  verifySignupEmailAddress
 } from "./helpers/app"
 import {
   createDrizzleD1Database,
@@ -275,5 +278,167 @@ describe.each([
 
     expect(app.logs).toEqual([])
     await app.database.close()
+  })
+})
+
+describe("password.validate hook and password properties", () => {
+  test("invokes password.validate before HIBP on signup, update, and reset with user info", async () => {
+    const calls: PasswordValidationInfo[] = []
+    let allow = false
+
+    const app = await createTestApp({
+      phoneNumber: true,
+      username: true,
+      rateLimit: false,
+      validatePassword: async (info) => {
+        calls.push(info)
+        return allow
+      }
+    })
+
+    const previousFetch = globalThis.fetch
+    let hibpCalls = 0
+
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      if (String(input).startsWith("https://api.pwnedpasswords.com/range/")) {
+        hibpCalls++
+      }
+
+      return await previousFetch(input, init)
+    })
+
+    // 1. Signup: returning false yields weak_password without calling HIBP.
+    const browser = app.openBrowser()
+    await verifySignupEmailAddress(app, browser, emailAddress)
+    expect(await browser.run("set_signup_password", { password })).toBe("weak_password")
+    expect(hibpCalls).toBe(0)
+
+    expect(calls[0]).toMatchObject({
+      password,
+      emailAddress,
+      phoneNumber: null,
+      username: null,
+      request: expect.any(Request)
+    })
+
+    // Allow signup to finish.
+    allow = true
+    await expectOk(browser.run("set_signup_password", { password }))
+    expect(hibpCalls).toBe(1)
+
+    // Add phone number & username so update and reset pass them to validate.
+    await app.database.query("UPDATE user SET phone_number = '+14155550123'")
+    await expectOk(browser.run("set_username", { username: "AdaLovelace" }))
+
+    // 2. Password update: returning false rejects before HIBP; returning true succeeds.
+    await expectOk(browser.run("start_password_update"))
+    await expectOk(browser.run("verify_password_update_user_password", { password }))
+    allow = false
+
+    expect(await browser.run("set_password_update_new_password", { newPassword })).toBe(
+      "weak_password"
+    )
+
+    expect(hibpCalls).toBe(1)
+
+    expect(calls.at(-1)).toMatchObject({
+      password: newPassword,
+      emailAddress,
+      phoneNumber: "+14155550123",
+      username: "adalovelace",
+      request: expect.any(Request)
+    })
+
+    allow = true
+    await expectOk(browser.run("set_password_update_new_password", { newPassword }))
+    expect(hibpCalls).toBe(2)
+
+    // 3. Password reset: returning false rejects before HIBP; returning true succeeds.
+    const resetBrowser = app.openBrowser()
+    await expectOk(resetBrowser.run("start_password_reset", { emailAddress }))
+
+    await expectOk(
+      resetBrowser.run("verify_password_reset_email_code", {
+        emailCode: app.lastCode("sendPasswordResetEmailCodeEmail")
+      })
+    )
+
+    const resetPassword = "third horse battery"
+    allow = false
+
+    expect(
+      await resetBrowser.run("set_password_reset_new_password", { newPassword: resetPassword })
+    ).toBe("weak_password")
+
+    expect(hibpCalls).toBe(2)
+
+    expect(calls.at(-1)).toMatchObject({
+      password: resetPassword,
+      emailAddress,
+      phoneNumber: "+14155550123",
+      username: "adalovelace",
+      request: expect.any(Request)
+    })
+
+    allow = true
+
+    await expectOk(
+      resetBrowser.run("set_password_reset_new_password", { newPassword: resetPassword })
+    )
+
+    expect(hibpCalls).toBe(3)
+  })
+
+  test("logs action_internal_error and returns unexpected_error when password.validate throws", async () => {
+    const app = await createTestApp({
+      rateLimit: false,
+      validatePassword: () => {
+        throw new Error("validator unavailable")
+      }
+    })
+
+    const browser = app.openBrowser()
+    await verifySignupEmailAddress(app, browser, emailAddress)
+    expect(await browser.run("set_signup_password", { password })).toBe("unexpected_error")
+
+    expect(app.logs).toContainEqual(
+      expect.objectContaining({
+        type: "action_internal_error",
+        action: "set_signup_password",
+        message: expect.stringContaining("validator unavailable")
+      })
+    )
+  })
+
+  test("preserves 100th-char differentiation, case sensitivity, Unicode, and non-expiration", async () => {
+    const app = await createTestApp({ rateLimit: false })
+    const longA = `${"a".repeat(99)}1`
+    const longB = `${"a".repeat(99)}2`
+
+    const browser = app.openBrowser()
+    await signUp(app, browser, { emailAddress, password: longA })
+
+    // 100th character is not truncated.
+    expect(await app.openBrowser().run("sign_in", { emailAddress, password: longB })).toBe(
+      "incorrect_password"
+    )
+
+    expect(await app.openBrowser().run("sign_in", { emailAddress, password: longA })).toBe("ok")
+
+    // Case sensitivity and Unicode support through update & reset.
+    const unicodePw = "Correct 🐴 Pässwörd"
+    await expectOk(browser.run("start_password_update"))
+    await expectOk(browser.run("verify_password_update_user_password", { password: longA }))
+    await expectOk(browser.run("set_password_update_new_password", { newPassword: unicodePw }))
+
+    expect(
+      await app.openBrowser().run("sign_in", { emailAddress, password: unicodePw.toLowerCase() })
+    ).toBe("incorrect_password")
+
+    expect(await app.openBrowser().run("sign_in", { emailAddress, password: unicodePw })).toBe("ok")
+
+    // Passwords do not expire after 10 years.
+    advanceTime(10 * 365 * day)
+    expect(await app.openBrowser().run("sign_in", { emailAddress, password: unicodePw })).toBe("ok")
   })
 })

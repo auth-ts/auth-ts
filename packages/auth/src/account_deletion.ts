@@ -10,7 +10,8 @@ import {
 } from "./identity_verification"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { getServerCookie } from "./cookies"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -163,7 +164,11 @@ export async function validateRequestAccountDeletionSessionToken(
   accountDeletionSession: AccountDeletionSession
   accountDeletionSessionToken: string
 }> {
-  const accountDeletionSessionToken = getCookie(request, accountDeletionSessionTokenCookieName)
+  const accountDeletionSessionToken = getServerCookie(
+    server,
+    accountDeletionSessionTokenCookieName,
+    request
+  )
 
   if (accountDeletionSessionToken === null) {
     throw new InvalidAccountDeletionSessionTokenError()

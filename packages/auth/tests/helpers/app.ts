@@ -14,7 +14,8 @@ import {
   createAuth,
   type OAuthProvider,
   type OAuthUser,
-  type TwoFactorMethod
+  type TwoFactorMethod,
+  type ValidatePassword
 } from "../../src/index"
 import { type CreateTestDatabase, createSQLiteDatabase, type TestDatabase } from "./databases"
 import {
@@ -83,6 +84,7 @@ export interface TestAppOptions extends Pick<
   | "clientIPAddressHeader"
   | "clientIPCountryHeader"
   | "cookieDomain"
+  | "cookiePrefix"
   | "logs"
   | "onAccountDeleted"
   | "onSignin"
@@ -96,6 +98,7 @@ export interface TestAppOptions extends Pick<
   methods?: AuthMethod[]
   disabledMethods?: Exclude<AuthMethod, "oauth">[]
   allowPasskeyOnly?: boolean
+  validatePassword?: ValidatePassword
   twoFactor?: {
     methods: TwoFactorMethod[]
     enabled?: boolean
@@ -191,6 +194,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     methods = allMethods,
     disabledMethods = [],
     allowPasskeyOnly = false,
+    validatePassword,
     twoFactor,
     oauth,
     emailAddress = true,
@@ -321,6 +325,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     password: getMethod("password", {
       sendPasswordResetEmailCodeEmail: send("sendPasswordResetEmailCodeEmail"),
       sendPasswordResetPhoneCode: sendText("sendPasswordResetPhoneCode"),
+      ...(validatePassword && { validate: validatePassword }),
       ...(notices && {
         sendPasswordUpdatedEmail: send("sendPasswordUpdatedEmail"),
         sendPasswordRemovedEmail: send("sendPasswordRemovedEmail")

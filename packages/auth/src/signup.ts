@@ -16,7 +16,8 @@ import type { Passkey } from "./passkey"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { getServerCookie } from "./cookies"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import type { User } from "./user"
 import {
@@ -363,7 +364,7 @@ export async function validateRequestSignupSessionToken(
   server: Server,
   request: Request
 ): Promise<{ signupSession: SignupSession; signupSessionToken: string }> {
-  const signupSessionToken = getCookie(request, signupSessionTokenCookieName)
+  const signupSessionToken = getServerCookie(server, signupSessionTokenCookieName, request)
 
   if (signupSessionToken === null) {
     throw new InvalidSignupSessionTokenError()

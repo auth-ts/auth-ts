@@ -125,6 +125,20 @@ function formEncode(value: string): string {
   return new URLSearchParams([["", value]]).toString().slice(1)
 }
 
+const maxExpiresInSeconds = 60 * 60 * 24 * 365 * 100
+
+function hasControlCharacter(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+
+    if (code <= 0x1f || code === 0x7f) {
+      return true
+    }
+  }
+
+  return false
+}
+
 async function requestTokens(provider: OAuthProvider, body: URLSearchParams): Promise<OAuthTokens> {
   const headers = new Headers({ Accept: "application/json", "User-Agent": "auth-ts" })
 
@@ -141,6 +155,7 @@ async function requestTokens(provider: OAuthProvider, body: URLSearchParams): Pr
     method: "POST",
     headers,
     body,
+    redirect: "error",
     signal: AbortSignal.timeout(20 * 1000)
   })
 
@@ -175,14 +190,20 @@ async function requestTokens(provider: OAuthProvider, body: URLSearchParams): Pr
     throw new Error("the token endpoint returned no access token")
   }
 
-  const expiresInSeconds = expiresIn === undefined || expiresIn === null ? NaN : Number(expiresIn)
+  const expiresInSeconds =
+    typeof expiresIn === "number" || (typeof expiresIn === "string" && expiresIn.trim() !== "")
+      ? Number(expiresIn)
+      : NaN
 
   return {
     accessToken,
     refreshToken: typeof refreshToken === "string" && refreshToken !== "" ? refreshToken : null,
-    accessTokenExpiresAt: Number.isFinite(expiresInSeconds)
-      ? new Date(Date.now() + expiresInSeconds * 1000)
-      : null
+    accessTokenExpiresAt:
+      Number.isFinite(expiresInSeconds) &&
+      expiresInSeconds >= 0 &&
+      expiresInSeconds <= maxExpiresInSeconds
+        ? new Date(Date.now() + expiresInSeconds * 1000)
+        : null
   }
 }
 
@@ -209,6 +230,10 @@ export async function getProviderUser(
     throw new Error("getUser must return a label")
   }
 
+  if (hasControlCharacter(label)) {
+    throw new Error("getUser returned an invalid label")
+  }
+
   if (typeof emailAddress !== "string" && emailAddress !== null) {
     throw new Error("getUser must return an email address or null")
   }
@@ -223,6 +248,24 @@ export async function getProviderUser(
 
   if (typeof picture !== "string" && picture !== null) {
     throw new Error("getUser must return a picture as a string or null")
+  }
+
+  if (picture !== null && picture !== "") {
+    if (hasControlCharacter(picture)) {
+      throw new Error("getUser returned an invalid picture URL")
+    }
+
+    let pictureURL: URL
+
+    try {
+      pictureURL = new URL(picture)
+    } catch {
+      throw new Error("getUser returned an invalid picture URL")
+    }
+
+    if (pictureURL.protocol !== "https:" && pictureURL.protocol !== "http:") {
+      throw new Error("getUser returned an invalid picture URL")
+    }
   }
 
   return user

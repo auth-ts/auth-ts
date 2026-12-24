@@ -11,7 +11,8 @@ import {
 import { generateItemId } from "./random"
 import { createRecoveryCodes } from "./recovery_code"
 import type { Server } from "./server"
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { getServerCookie } from "./cookies"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -170,9 +171,10 @@ export async function validateRequestRecoveryCodeGenerationSessionToken(
   recoveryCodeGenerationSession: RecoveryCodeGenerationSession
   recoveryCodeGenerationSessionToken: string
 }> {
-  const recoveryCodeGenerationSessionToken = getCookie(
-    request,
-    recoveryCodeGenerationSessionTokenCookieName
+  const recoveryCodeGenerationSessionToken = getServerCookie(
+    server,
+    recoveryCodeGenerationSessionTokenCookieName,
+    request
   )
 
   if (recoveryCodeGenerationSessionToken === null) {

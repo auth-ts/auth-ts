@@ -7,7 +7,8 @@ import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { getServerCookie } from "./cookies"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
 import { createNotPasskeyOnlyCondition, createPasskeyOnlyLockSteps } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -177,7 +178,11 @@ export async function validateRequestPhoneCodeSigninSessionToken(
   phoneCodeSigninSession: PhoneCodeSigninSession
   phoneCodeSigninSessionToken: string
 }> {
-  const phoneCodeSigninSessionToken = getCookie(request, phoneCodeSigninSessionTokenCookieName)
+  const phoneCodeSigninSessionToken = getServerCookie(
+    server,
+    phoneCodeSigninSessionTokenCookieName,
+    request
+  )
 
   if (phoneCodeSigninSessionToken === null) {
     throw new InvalidPhoneCodeSigninSessionTokenError()

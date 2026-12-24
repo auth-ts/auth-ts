@@ -10,7 +10,8 @@ import {
 } from "./identity_verification"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { getServerCookie } from "./cookies"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -174,9 +175,10 @@ export async function validateRequestTwoFactorDeletionSessionToken(
   twoFactorDeletionSession: TwoFactorDeletionSession
   twoFactorDeletionSessionToken: string
 }> {
-  const twoFactorDeletionSessionToken = getCookie(
-    request,
-    sessionTokenCookieNames.twoFactorDeletionSessionToken
+  const twoFactorDeletionSessionToken = getServerCookie(
+    server,
+    sessionTokenCookieNames.twoFactorDeletionSessionToken,
+    request
   )
 
   // The table only exists with the option.
