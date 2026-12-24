@@ -77,7 +77,7 @@ It comes after `__Host-` or `__Secure-`, with an underscore after it. These are 
 
 The other cookies follow the same rule. A prefix has 1 to 64 letters, digits, hyphens and underscores, and starts with a letter or digit. Otherwise `createAuth` throws an error.
 
-**Changing `prefix` or `domain` can sign people out,** because the server then looks for another name. So can updating from a version without `__Host-` and `__Secure-`. They only have to sign in again. Their old sessions aren't deleted, and stay in the [device list](/docs/sessions/devices) until they expire.
+**Changing `prefix` or `domain` can sign people out,** because the browser's cookies then have another name or domain. So can updating from a version without `__Host-` and `__Secure-`. They only have to sign in again. Their old sessions aren't deleted, and stay in the [device list](/docs/sessions/devices) until they expire.
 
 ### Clearing the cache
 

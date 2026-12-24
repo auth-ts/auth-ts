@@ -246,7 +246,9 @@ describe("the names of the cookies", () => {
     { prefixes: ["myapp", undefined] },
     { prefixes: [undefined, "myapp"] },
     { prefixes: ["shop", "shop_auth_session_token"] },
+    { prefixes: ["shop_auth_session_token", "shop"] },
     { prefixes: ["shop", "shop_remembered_device_token"] },
+    { prefixes: ["shop_remembered_device_token", "shop"] },
     { baseURL: http, prefixes: ["myapp", undefined] },
     { baseURL: http, prefixes: [undefined, "myapp"] }
   ])(
@@ -292,22 +294,13 @@ describe("the names of the cookies", () => {
 
       const userIds = await signIn(app, browser)
       const cookieCount = cookies.size
+      const firstNames = [...cookies.keys()]
       const otherUserIds = await signIn(otherApp, otherBrowser)
       expect(cookies.size).toBe(cookieCount * 2)
       expect(await getUserIds(app)).toEqual(userIds)
       expect(await getUserIds(otherApp)).toEqual(otherUserIds)
 
-      const otherCookies = () => {
-        const prefix = prefixes[1] === undefined ? "" : `${prefixes[1]}_`
-        const start = (baseURL === undefined ? "__Host-" : "") + prefix
-
-        return [...cookies].filter(
-          ([name]) =>
-            /^(?:auth_session|remembered_device)_token/.test(name.slice(start.length)) &&
-            name.startsWith(start)
-        )
-      }
-
+      const otherCookies = () => [...cookies].filter(([name]) => !firstNames.includes(name))
       const before = otherCookies()
       expect(before).toHaveLength(cookieCount)
 
