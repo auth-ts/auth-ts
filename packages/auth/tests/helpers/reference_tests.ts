@@ -104,13 +104,20 @@ export function testReferences(open: () => Promise<TestDatabase>): void {
           const field = toCamelCase(column.name)
           const message = `${name}.${field}`
 
-          // The user has no name.
-          const empty = {
-            ...createRecord(name, "x", "a", { [field]: parent("name") }),
-            from: { table: "user", where: { id: "a" } }
-          } as Step
-
+          const empty = createRecord(name, "x", "a", { [field]: null })
           await expect(database.transaction([empty]), message).rejects.toThrow()
+
+          // The user has no name or password. Postgres refuses a value of another type anyway.
+          if (column.type === "TEXT" || column.type === "BLOB") {
+            const value = parent(column.type === "TEXT" ? "name" : "passwordHash")
+
+            const copied = {
+              ...createRecord(name, "x", "a", { [field]: value }),
+              from: { table: "user", where: { id: "a" } }
+            } as Step
+
+            await expect(database.transaction([copied]), message).rejects.toThrow()
+          }
 
           if (column.default === undefined) {
             const { values, ...step } = createRecord(name, "x", "a") as InsertStep<TableName>

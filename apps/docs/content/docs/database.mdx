@@ -356,7 +356,7 @@ const client = new MongoClient(process.env.MONGODB_URI!)
 export const database = new MongoDatabase(client)
 ```
 
-Pass `database` to `createAuth`. It uses the database in the connection string, and needs transactions, so MongoDB has to run as a [replica set](https://www.mongodb.com/docs/manual/replication/). Atlas clusters are.
+Pass `database` to `createAuth`. It uses the database in the connection string. It needs MongoDB 7 or newer, and transactions, so the server has to run as a [replica set](https://www.mongodb.com/docs/manual/replication/). Atlas clusters are.
 
 There's no schema to generate. This creates the collections and indexes that are missing, and never changes or deletes any data. Run it before you deploy, and again after you update `@auth-ts/auth`:
 
