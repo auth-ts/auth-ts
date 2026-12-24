@@ -135,7 +135,7 @@ export const misspelled = (): void => {
 
   createAuth({
     database,
-    // @ts-expect-error scopes, on the other side
+    // @ts-expect-error scope isn't an option, on the other side
     oauth: flag ? { google } : { github: { ...github, scope: [] } }
   })
 
@@ -418,6 +418,34 @@ export const optionsWrapper = <Options extends { basePath: string }>(options: Op
   createAuth({ ...options, database, oauth: { google: labeled } })
   // @ts-expect-error enabled
   createAuth({ ...options, database, oauth: { google: { ...google, enable: false } } })
+
+  createAuth({ ...options, database, oauth: flag ? { google: labeled } : { github } })
+
+  // @ts-expect-error enabled, in a condition
+  createAuth({
+    ...options,
+    database,
+    oauth: flag ? { google: { ...google, enable: false } } : { github }
+  })
+
+  // @ts-expect-error scope isn't an option, on the other side
+  createAuth({
+    ...options,
+    database,
+    oauth: flag ? { google } : { github: { ...github, scope: [] } }
+  })
+}
+
+export const configurationUnion = (
+  options:
+    | {
+        database: AuthDatabase
+        oauth: { google: OAuthProvider & { displayName: string } } | { github: OAuthProvider }
+      }
+    | { database: AuthDatabase; oauth: { google: Pick<LabeledProvider, keyof OAuthProvider> } }
+): void => {
+  // @ts-expect-error the user type would lose plan
+  createAuth(options)
 }
 
 export const databaseOptions = (

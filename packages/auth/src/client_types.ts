@@ -175,29 +175,37 @@ type KnownProviders<P> = { [Name in keyof P]: KnownProvider<P[Name]> }
 type UnknownProviderKey<P> =
   string extends KeyOfUnion<P> ? never : UnknownKey<ProviderOf<P>, OAuthProvider>
 
-// Pick infers the option keys without inferring the values twice. When the caller supplies
-// type arguments, InferredKeys keeps its default of never so their provider types stay intact.
-// For an inline provider with extra fields, check just the known options so a typo in one
-// branch of a conditional can't make itself a valid option.
+// Generic when P depends on a type parameter, because only then do the functions compare equal.
+type Choose<P, Options, Known, Generic> = [P] extends [never]
+  ? Options
+  : {
+      [K in ProblemKey<P>]: (() => ProblemKey<P>) extends () => K ? Generic : Known
+    }[ProblemKey<P>]
+
+// Known leaves out a provider's extra fields, so a typo in one branch of a condition can't make itself
+// a valid option. Variables can still have them.
+//
+// Pick infers the option keys without inferring the values twice. InferredKeys stays never when the
+// call has type arguments, which keeps the types they name. When Config depends on a type parameter,
+// only TOAuthProviders can show whether a provider has extra fields.
 export type OptionsParameter<
   Config,
   TOAuthProviders,
   InferredKeys extends keyof AuthOptions,
   Shape = Config,
   Options = AuthInput<Shape, TOAuthProviders>,
-  Known = AuthInput<Omit<Shape, "oauth">, KnownProviders<TOAuthProviders>>,
-  P = [InferredKeys] extends [never]
+  Known = AuthInput<Omit<Shape, "oauth">, KnownProviders<TOAuthProviders>>
+> = Choose<
+  [InferredKeys] extends [never]
     ? never
     : [Field<Config, "oauth">] extends [TOAuthProviders]
       ? UnknownProviderKey<Field<Config, "oauth">>
-      : never
-> = [P] extends [never]
-  ? Options
-  : {
-      [K in ProblemKey<P>]: (() => ProblemKey<P>) extends () => K
-        ? NoInfer<Options> & Pick<AuthOptions, InferredKeys>
-        : Known
-    }[ProblemKey<P>]
+      : never,
+  Options,
+  Known,
+  NoInfer<Choose<UnknownProviderKey<TOAuthProviders>, Options, Known, Options>> &
+    Pick<AuthOptions, InferredKeys>
+>
 
 type Signup<E> =
   | ("emailAddress" extends E
