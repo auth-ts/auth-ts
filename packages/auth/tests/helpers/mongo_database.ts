@@ -1,11 +1,9 @@
 import { MongoClient } from "mongodb"
 import { MongoMemoryReplSet } from "mongodb-memory-server-core"
-import { indexes, push } from "../../../../examples/tanstack-start-mongodb/scripts/push"
-import {
-  MongoDatabase,
-  runSteps
-} from "../../../../examples/tanstack-start-mongodb/src/lib/mongodb"
+import { createCollections, MongoDatabase, runSteps } from "../../src/adapters/mongodb"
+import { toCamelCase } from "../../src/database_names"
 import type { DatabaseAdapter } from "../../src/index"
+import { tables } from "../../src/schema"
 import { createDocumentTestDatabase, type TestDatabase } from "./databases"
 
 export interface MongoServer {
@@ -25,13 +23,13 @@ export async function startMongo(): Promise<MongoServer> {
   })
 
   const client = new MongoClient(server.getUri("test"))
-  await push(client.db())
+  await createCollections(client.db())
 
   return {
     client,
     async clear() {
-      for (const name of Object.keys(indexes)) {
-        await client.db().collection(name).deleteMany()
+      for (const { name } of tables) {
+        await client.db().collection(toCamelCase(name)).deleteMany()
       }
     },
     async stop() {

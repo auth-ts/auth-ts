@@ -2,10 +2,10 @@
 
 The same app as the [D1](../tanstack-start-d1) and [Neon](../tanstack-start-neon) examples, on MongoDB. It runs on Cloudflare Workers and uses the [official driver](https://www.mongodb.com/docs/drivers/node/current/).
 
-auth.ts takes any `DatabaseAdapter`, so the MongoDB code is part of this app:
+The adapter comes from `@auth-ts/auth/adapters/mongodb`. The rest is part of this app:
 
-- `src/lib/mongodb.ts` implements the adapter.
 - `src/lib/mongodb-connection.ts` keeps the connection open in a Durable Object. A Worker can't use a connection again in another request, and a new one takes several round trips.
+- `src/lib/database.ts` sends every query to it.
 - `scripts/push.ts` creates the collections and indexes.
 
 ## Start MongoDB
@@ -72,7 +72,7 @@ Before you deploy, send real codes in `src/lib/auth.ts`. The example only prints
 2. Create the collections and indexes in that database:
 
    ```bash
-   node --env-file=.env.deploy scripts/push.ts
+   pnpm exec tsx --env-file=.env.deploy scripts/push.ts
    ```
 
 3. Deploy the Worker with its secrets:

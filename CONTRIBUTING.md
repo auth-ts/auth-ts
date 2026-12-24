@@ -13,7 +13,7 @@ It updates the tables in the SQL examples:
 - **Neon** has no migrations. `pnpm dev` runs `drizzle-kit push`.
 - **D1** has a single migration, which is replaced each time. This also deletes the example's local database, so stop its dev server first.
 
-The MongoDB example isn't generated. If you add a table or an index, or change a reference or a default, change `scripts/push.ts` and `src/lib/mongodb.ts` there too. The tests on MongoDB fail if one is missing.
+The MongoDB adapter reads `schema.ts` itself, so it needs no update. It creates new collections and indexes the next time `pnpm dev` runs in the example.
 
 A new column has to work for apps that already have users, on the SQL drizzle-kit writes by itself:
 
@@ -36,7 +36,7 @@ rm -rf examples/tanstack-start-d1/.cloudflare/state/v3/d1
 
 ## Adding a database adapter
 
-The rules are in `packages/auth/src/database_adapter.ts` and in [Without SQL](apps/docs/content/docs/database.mdx#without-sql). `examples/tanstack-start-mongodb/src/lib/mongodb.ts` is a complete one. These tests run on every database, from `packages/auth/tests`:
+The rules are in `packages/auth/src/database_adapter.ts` and in [Without SQL](apps/docs/content/docs/database.mdx#without-sql). `packages/auth/src/adapters/mongodb.ts` is a complete one. If yours imports a driver, give it its own path in `exports` and make the driver an optional peer dependency, so other apps don't need it. These tests run on every database, from `packages/auth/tests`:
 
 1. **Create a `TestDatabase`** in `helpers`, like `mongo_database.ts` does. Without SQL, `createDocumentTestDatabase` makes one from your adapter. Each test needs an empty database.
 2. **Add it to `cases`** in `database_adapter.test.ts`, for every method and rule.

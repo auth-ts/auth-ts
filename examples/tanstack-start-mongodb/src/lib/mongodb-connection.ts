@@ -1,7 +1,7 @@
 import { DatabaseConstraintError, type Step } from "@auth-ts/auth"
+import { runSteps } from "@auth-ts/auth/adapters/mongodb"
 import { DurableObject } from "cloudflare:workers"
 import { MongoClient } from "mongodb"
-import { runSteps } from "./mongodb"
 
 // Cloudflare's types refuse `unknown`.
 type StepsResponse = { results: ({} | null | undefined)[] } | { constraintError: string }

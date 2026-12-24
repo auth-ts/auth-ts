@@ -9,7 +9,7 @@ Sign-up, sign-in and account management for TypeScript apps, running on your own
 - Usernames, with a check for whether one is available
 - Email and phone verification, and password reset
 - Identity checks with a passkey, a code or a connected account before sensitive changes
-- Works with [Drizzle](https://orm.drizzle.team) on SQLite and Postgres
+- Works with [Drizzle](https://orm.drizzle.team) on SQLite and Postgres, and with [MongoDB](https://authts.dev/docs/database#mongodb)
 
 Explore the [guides](https://authts.dev/docs), [configurator](https://authts.dev/docs/configurator) and [action reference](https://authts.dev/docs/reference/actions).
 

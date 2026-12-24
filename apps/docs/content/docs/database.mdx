@@ -338,6 +338,43 @@ CREATE UNIQUE INDEX user_username_index ON user(username);
 
 On Postgres, put `user` in double quotes. On SQLite, don't create the `user` or `session` table again to change it. Dropping the old one deletes everything that refers to it, such as passkeys and connected accounts.
 
+## MongoDB
+
+`@auth-ts/auth/adapters/mongodb` uses the official driver, version 8. Only apps that import it need the driver:
+
+```bash
+pnpm add mongodb
+```
+
+On a server that keeps running, such as Node.js, pass it your client:
+
+```ts title="src/lib/database.ts"
+import { MongoDatabase, runSteps } from "@auth-ts/auth/adapters/mongodb"
+import { MongoClient } from "mongodb"
+
+const client = new MongoClient(process.env.MONGODB_URI!)
+export const database = new MongoDatabase((steps) => runSteps(client, steps))
+```
+
+Pass `database` to `createAuth`. It uses the database in the connection string, and needs transactions, so MongoDB has to run as a [replica set](https://www.mongodb.com/docs/manual/replication/). Atlas clusters are.
+
+There's no schema to generate. This creates the collections and indexes that are missing, and never changes or deletes any data. Run it before you deploy, and again after you update `@auth-ts/auth`:
+
+```ts title="scripts/push.ts"
+import { createCollections } from "@auth-ts/auth/adapters/mongodb"
+import { MongoClient } from "mongodb"
+
+const client = new MongoClient(process.env.MONGODB_URI!)
+await createCollections(client.db())
+await client.close()
+```
+
+```bash
+node --env-file=.env scripts/push.ts
+```
+
+A Cloudflare Worker can't use a connection again in another request. The [MongoDB example](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-mongodb) keeps it in a Durable Object.
+
 ## Without SQL
 
 `database` also takes your own `DatabaseAdapter`, for a database without SQL or an SQL database with different needs. It has seven methods:
@@ -380,6 +417,6 @@ The types in your editor describe the rest. These rules keep accounts safe:
 - **Use these defaults** when a value is left out: `false` for `twoFactorEnabled`, `passkeyOnly` and `identityVerified`, and `null` for the others.
 - **Follow `cascade` when you delete a verification.** It also deletes the ones whose `targetId` is its ID and whose `action` is in `relatedVerificationActions`, and what belongs to those.
 
-The [MongoDB example](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-mongodb) has a complete adapter in `src/lib/mongodb.ts`.
+The [MongoDB adapter](https://github.com/auth-ts/auth-ts/blob/main/packages/auth/src/adapters/mongodb.ts) is a complete one.
 
 There's no schema to generate, so `auth-ts generate` only works with Drizzle and `createAuthDatabase`.

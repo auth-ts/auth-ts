@@ -1,16 +1,4 @@
 import {
-  type Check,
-  type DatabaseAdapter,
-  DatabaseConstraintError,
-  type Include,
-  type ParentField,
-  relatedVerificationActions,
-  type Source,
-  type Step,
-  type StepResults,
-  type TableName
-} from "@auth-ts/auth"
-import {
   Binary,
   type ClientSession,
   type Collection,
@@ -21,6 +9,20 @@ import {
   ObjectId,
   type TransactionOptions
 } from "mongodb"
+import {
+  type Check,
+  type DatabaseAdapter,
+  DatabaseConstraintError,
+  type Include,
+  type ParentField,
+  relatedVerificationActions,
+  type Source,
+  type Step,
+  type StepResults,
+  type TableName
+} from "../database_adapter"
+import { toCamelCase } from "../database_names"
+import { tables } from "../schema"
 
 type Where = { or?: readonly Where[] } & { [field: string]: unknown }
 type InsertStep = Extract<Step, { insert: TableName }>
@@ -31,22 +33,26 @@ type FindStep = Extract<Step, { findOne: TableName } | { findMany: TableName }>
 /** Either a record that was already read, or a path to it in an aggregation. */
 type Parent = { table: TableName } & ({ record: Document } | { path: string })
 
-const defaultValues: Partial<Record<TableName, Document>> = {
-  user: { twoFactorEnabled: false, passkeyOnly: false },
-  verification: { identityVerified: false }
-}
+const defaultValues: Document = Object.fromEntries(
+  tables.map(({ name, columns }) => [
+    toCamelCase(name),
+    Object.fromEntries(
+      columns
+        .filter((column) => column.default !== undefined)
+        .map((column) => [toCamelCase(column.name), column.default])
+    )
+  ])
+)
 
-const references: Partial<Record<TableName, Record<string, TableName>>> = {
-  session: { userId: "user" },
-  verification: { userId: "user", sessionId: "session" },
-  passkey: { userId: "user" },
-  oauthAccount: { userId: "user" },
-  twoFactor: { userId: "user" },
-  recoveryCode: { userId: "user" }
-}
-
-const referring = Object.entries(references).flatMap(([table, fields]) =>
-  Object.entries(fields).map(([field, target]) => ({ table: table as TableName, field, target }))
+const references = tables.flatMap(({ name, columns }) =>
+  columns
+    .filter((column) => column.references !== undefined)
+    .map((column) => ({
+      table: toCamelCase(name) as TableName,
+      field: toCamelCase(column.name),
+      target: column.references as TableName,
+      notNull: column.notNull === true
+    }))
 )
 
 const transactionOptions: TransactionOptions = {
@@ -60,6 +66,10 @@ const cleanupBatchSize = 1000
 const writeConflict = 112
 const duplicateKey = 11000
 
+/**
+ * Runs every step through the function you pass, usually `runSteps`. That function can run
+ * somewhere else, such as in a Durable Object.
+ */
 export class MongoDatabase implements DatabaseAdapter {
   private runSteps: (steps: readonly Step[]) => Promise<unknown[]>
 
@@ -103,6 +113,27 @@ export class MongoDatabase implements DatabaseAdapter {
   }
 }
 
+/** Creates the collections and indexes that are missing. It never changes or deletes any data. */
+export async function createCollections(db: Db): Promise<void> {
+  for (const { name, columns, indexes = [] } of tables) {
+    const collection = await db.createCollection(toCamelCase(name))
+
+    // Nothing is stored for a field without a value, so any number of records can have none.
+    const descriptions = indexes.map((index) => ({
+      key: Object.fromEntries(index.columns.map((column) => [toCamelCase(column), 1])),
+      ...(index.unique === true && { unique: true }),
+      ...(index.columns.every((name) =>
+        columns.some((column) => column.name === name && column.notNull !== true)
+      ) && { sparse: true })
+    }))
+
+    if (descriptions.length > 0) {
+      await collection.createIndexes(descriptions)
+    }
+  }
+}
+
+/** Runs the steps in one transaction. The client has to be connected to a replica set. */
 export async function runSteps(client: MongoClient, steps: readonly Step[]): Promise<unknown[]> {
   const db = client.db()
 
@@ -334,8 +365,10 @@ class StepRunner {
       }
     }
 
-    if (table !== "verification" && references[table] !== undefined && !("userId" in document)) {
-      throw new Error("a user ID is missing")
+    for (const { field, notNull } of getReferences(table)) {
+      if (notNull && !(field in document)) {
+        throw new Error(`${field} is missing`)
+      }
     }
 
     const writeId = new ObjectId()
@@ -375,7 +408,7 @@ class StepRunner {
       await this.lockReferences(table, document)
     } else if (
       modifiedCount > 0 &&
-      onConflict.some(({ set }) => Object.keys(references[table] ?? {}).some((name) => name in set))
+      onConflict.some(({ set }) => getReferences(table).some(({ field }) => field in set))
     ) {
       const saved = await this.getCollection(table).findOne({ _id }, { session: this.session })
       await this.lockReferences(table, saved!)
@@ -456,7 +489,7 @@ class StepRunner {
       return 0
     }
 
-    for (const { table: name, field } of referring.filter(({ target }) => target === table)) {
+    for (const { table: name, field } of references.filter(({ target }) => target === table)) {
       const where = { [field]: { in: ids } }
 
       if (isReferredTo(name)) {
@@ -476,28 +509,32 @@ class StepRunner {
 
   // Writes them, so that a transaction that deletes one of them can't be saved too.
   private async lockReferences(table: TableName, values: Document): Promise<void> {
-    for (const [field, name] of Object.entries(references[table] ?? {})) {
+    for (const { field, target } of getReferences(table)) {
       const _id = values[field] ?? null
 
       if (_id === null) {
         continue
       }
 
-      const { matchedCount } = await this.getCollection(name).updateOne(
+      const { matchedCount } = await this.getCollection(target).updateOne(
         { _id },
         { $set: { writeId: new ObjectId() } },
         { session: this.session }
       )
 
       if (matchedCount < 1) {
-        throw new DatabaseConstraintError(`the ${name} doesn't exist`)
+        throw new DatabaseConstraintError(`the ${target} doesn't exist`)
       }
     }
   }
 }
 
+function getReferences(table: TableName): typeof references {
+  return references.filter((reference) => reference.table === table)
+}
+
 function isReferredTo(table: TableName): boolean {
-  return referring.some(({ target }) => target === table)
+  return references.some(({ target }) => target === table)
 }
 
 function isRead(step: Step): boolean {
