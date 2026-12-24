@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "prepare": "husky",
+    "prepare": "husky && node --eval \"fs.existsSync('.husky/pre-push') || fs.rmSync('.husky/_/pre-push', { force: true })\"",
     "format": "oxfmt && oxlint --fix",
     "lint": "oxlint --type-aware --no-error-on-unmatched-pattern",
     "typecheck": "pnpm -r --if-present build && pnpm -r --if-present typecheck",
