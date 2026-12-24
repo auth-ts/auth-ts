@@ -9,7 +9,35 @@ concurrency:
 permissions: {}
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    outputs:
+      node-22: ${{ steps.passed.outputs.node-22 }}
+      node-24: ${{ steps.passed.outputs.node-24 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @auth-ts/auth test
+      - id: passed
+        run: echo "node-${{ matrix.node }}=passed" >> "$GITHUB_OUTPUT"
+
+  # Runs every test on 26 itself, before it publishes.
   release:
+    needs: test
+    # GitHub calls a job a success when it found no runner, so each version has to report.
+    if: needs.test.outputs.node-22 == 'passed' && needs.test.outputs.node-24 == 'passed'
     runs-on: ubuntu-latest
     # npm trusted publishing is bound to this.
     environment:
