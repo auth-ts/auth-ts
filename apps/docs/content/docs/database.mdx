@@ -365,7 +365,7 @@ import { createCollections } from "@auth-ts/auth/adapters/mongodb"
 import { MongoClient } from "mongodb"
 
 const client = new MongoClient(process.env.MONGODB_URI!)
-await createCollections(client.db())
+await createCollections(client)
 await client.close()
 ```
 
@@ -373,7 +373,31 @@ await client.close()
 node --env-file=.env scripts/push.ts
 ```
 
+Without the indexes, nothing keeps email addresses and usernames unique, and there's no error that tells you.
+
 A Cloudflare Worker can't use a connection again in another request. The [MongoDB example](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-mongodb) keeps the client in a Durable Object, calls `runSteps` there, and passes `MongoDatabase` a function instead.
+
+### How records are stored
+
+Each collection has the name of its record in `DatabaseRecords`: `user`, `session`, `verification`, `passkey`, `oauthAccount`, `twoFactor`, `recoveryCode` and `rateLimit`. The names can't be changed. If your database already has a collection with one of them, put another database in the connection string for auth.ts, and get your own with `client.db("name")`.
+
+- **`_id`** is the `id` of a record, and the `key` of a rate limit. It's always a string.
+- **A field without a value is left out.** It's never `null`.
+- **`writeId`** changes with every write. Leave it alone.
+
+When your own code [changes a user](#change-users-in-your-own-code), remove a field with `$unset` instead of setting it to `null`. For the unique indexes `null` is a value, so only one user could have it.
+
+```ts
+await client
+  .db()
+  .collection<{ _id: string }>("user")
+  .updateOne(
+    { _id: authSession.userId },
+    { $set: { updatedAt: Math.floor(Date.now() / 1000) }, $unset: { name: "" } }
+  )
+```
+
+If your own code creates users, also set `twoFactorEnabled` and `passkeyOnly` to `false`.
 
 ## Without SQL
 

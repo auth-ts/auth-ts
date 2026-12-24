@@ -17,10 +17,14 @@ export interface MongoServer {
 export const startMongoTimeout: number = 5 * 60 * 1000
 
 // A real server in a temporary folder. Only a replica set has transactions.
-export async function startMongo(): Promise<MongoServer> {
+export async function startMongo(members = 1): Promise<MongoServer> {
   const server = await MongoMemoryReplSet.create({
-    // Lets a test make commands fail.
-    replSet: { storageEngine: "wiredTiger", args: ["--setParameter", "enableTestCommands=1"] }
+    replSet: {
+      count: members,
+      storageEngine: "wiredTiger",
+      // Lets a test make commands fail.
+      args: ["--setParameter", "enableTestCommands=1"]
+    }
   })
 
   const uri = server.getUri("test")
@@ -35,7 +39,7 @@ export async function startMongo(): Promise<MongoServer> {
   }
 
   try {
-    await createCollections(client.db())
+    await createCollections(client)
   } catch (error) {
     await stop()
     throw error
