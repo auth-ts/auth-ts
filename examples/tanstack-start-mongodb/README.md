@@ -83,4 +83,4 @@ Before you deploy, send real codes in `src/lib/auth.ts`. The example only prints
 
 In that file, write a `$` as `%24` in the connection string and as `\$` in the other values. Add `--dry-run` to check the build without uploading it.
 
-There is one Durable Object, which starts near the first person who uses the app. If your database is far from them, pass a [`locationHint`](https://developers.cloudflare.com/durable-objects/reference/data-location/) for its region in `src/lib/database.ts`.
+All requests share one Durable Object with 3 connections. If they have to wait for each other in a busy app, pick one of several names at random in `getByName`, such as `mongodb-1` to `mongodb-4`. A Durable Object starts near the first person who uses the app. If your database is far from them, pass a [`locationHint`](https://developers.cloudflare.com/durable-objects/reference/data-location/) for its region in `src/lib/database.ts`.

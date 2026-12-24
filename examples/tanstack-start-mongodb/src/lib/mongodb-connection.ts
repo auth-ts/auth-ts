@@ -13,6 +13,8 @@ export class MongoDBConnection extends DurableObject<Env> {
     // It can open 6 at a time, and each of the 3 servers of a cluster has one for monitoring.
     maxPoolSize: 3,
     serverMonitoringMode: "poll",
+    // Only this notices that a server is down. Until then, every request to it fails.
+    heartbeatFrequencyMS: 1000,
     maxIdleTimeMS: 20_000,
     serverSelectionTimeoutMS: 5000
   })
