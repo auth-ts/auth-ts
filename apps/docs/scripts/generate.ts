@@ -152,7 +152,7 @@ const identifierLabels: Record<string, string> = {
   destinations: "Custom destinations"
 }
 
-const optionalInputs: Record<string, { title: string; note: string }> = {
+const optionalInputs: Record<string, { title: string; note: string; value?: boolean }> = {
   rememberDevice: {
     title: "Remember this device",
     note: "Set [allowRememberDevice](/docs/account/two-factor#remember-a-device) to use this. It's ignored when resetting a password."
@@ -160,6 +160,11 @@ const optionalInputs: Record<string, { title: string; note: string }> = {
   forgetDevice: {
     title: "Forget this device",
     note: "The next sign-in with a password asks for the [second step](/docs/account/two-factor#remember-a-device) again. You can combine it with `authSessionId`."
+  },
+  rememberMe: {
+    title: "Don't stay signed in",
+    note: "Optional, and `true` if you leave it out. With `false`, the browser [deletes the cookie when it closes](/docs/sign-in/remember-me).",
+    value: false
   }
 }
 
@@ -238,17 +243,20 @@ const actions = Object.fromEntries(
     const ids = nullable
       ? ["", "remove"]
       : multiple
-        ? identifiers
+        ? [...identifiers, ...choices]
         : optional
           ? ["", ...identifiers, ...choices]
           : destinations.length
-            ? ["", "destinations"]
+            ? ["", "destinations", ...choices]
             : ["", ...choices]
 
     const calls = ids.map((id) => {
       const args = inputs.filter(
         (k) =>
-          ((!multiple && !optional) || !identifiers.includes(k) || k === id) &&
+          ((!multiple && !optional) ||
+            !identifiers.includes(k) ||
+            k === id ||
+            (multiple && choices.includes(id) && k === identifiers[0])) &&
           (id === "destinations" || !destinations.includes(k)) &&
           (id === k || !choices.includes(k))
       )
@@ -262,7 +270,7 @@ const actions = Object.fromEntries(
             args
               .map((k) =>
                 k === "allOtherDevices" || choices.includes(k)
-                  ? k + ": true"
+                  ? k + ": " + (optionalInputs[k]?.value ?? true)
                   : id === "remove" && k === nullable
                     ? k + ": null"
                     : k

@@ -218,6 +218,8 @@ export interface Server extends SharedServer {
   requestOrigin: string
   webauthnRelyingPartyId: string
   extendedAuthSessionToken: string | null
+  // Whether the cookies of this sign-in stay after the browser closes.
+  rememberMe: boolean
   // Auth session and remembered device cookies to set, or to delete if the value is empty.
   authSessionCookies: Map<string, string>
   // The sessions on this device, once switching has read them.
@@ -637,6 +639,7 @@ export async function createServer(shared: SharedServer, request: Request): Prom
     requestOrigin: shared.configuredOrigin ?? getCallbackOrigin(request),
     webauthnRelyingPartyId: new URL(origin).hostname,
     extendedAuthSessionToken: null,
+    rememberMe: true,
     authSessionCookies: new Map(),
     deviceAuthSessions: null,
     ipAddress: getAuthSessionIPAddress(shared, request),

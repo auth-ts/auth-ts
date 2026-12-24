@@ -142,8 +142,21 @@ test("each generated call sends only the identifier chosen in the guide", () => 
   expect(actions.sign_in.calls.map((sample) => sample.args)).toEqual([
     ["emailAddress", "password"],
     ["phoneNumber", "password"],
-    ["username", "password"]
+    ["username", "password"],
+    ["emailAddress", "password", "rememberMe"]
   ])
+
+  for (const name of [
+    "sign_in",
+    "start_email_code_signin",
+    "start_phone_code_signin",
+    "start_oauth_signin",
+    "verify_passkey_signin_webauthn_signature"
+  ] as const) {
+    const [call, ...others] = actions[name].calls
+    expect(call.call).not.toContain("rememberMe")
+    expect(others.at(-1)!.call).toContain("rememberMe: false")
+  }
 
   for (const name of ["check_username_availability", "set_username"] as const) {
     expect(actions[name].calls.map((sample) => sample.args)).toEqual([["username"]])

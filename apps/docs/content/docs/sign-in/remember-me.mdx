@@ -1,0 +1,52 @@
+---
+title: "Remember me"
+description: "Let people choose whether they stay signed in after closing the browser."
+---
+
+People stay signed in after they close the browser by default. Add a checkbox to let them choose, and pass it as `rememberMe`:
+
+```tsx
+<label>
+  <input type="checkbox" name="remember-me" defaultChecked /> Stay signed in
+</label>
+```
+
+```ts
+const rememberMe = formData.has("remember-me")
+await authClient.sendAction("sign_in", { emailAddress, password, rememberMe })
+```
+
+| `rememberMe`        | What the browser does                                         |
+| ------------------- | ------------------------------------------------------------- |
+| `true`, or left out | Keeps the sign-in cookie for 400 days, as it does without it. |
+| `false`             | Deletes the cookie when it closes.                            |
+
+There's nothing to turn on, and no tables or columns to add.
+
+## Where to pass it
+
+Pass it once for each sign-in:
+
+| Sign-in                                          | Action                                                                                                        |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| [Password](/docs/sign-in/password)               | [`sign_in`](/docs/reference/action/sign_in)                                                                   |
+| [Emailed code](/docs/sign-in/email)              | [`start_email_code_signin`](/docs/reference/action/start_email_code_signin)                                   |
+| [Texted code](/docs/sign-in/phone)               | [`start_phone_code_signin`](/docs/reference/action/start_phone_code_signin)                                   |
+| [Google, GitHub and others](/docs/sign-in/oauth) | [`start_oauth_signin`](/docs/reference/action/start_oauth_signin)                                             |
+| [Passkey](/docs/sign-in/passkey)                 | [`verify_passkey_signin_webauthn_signature`](/docs/reference/action/verify_passkey_signin_webauthn_signature) |
+
+The steps after that keep the choice, so don't pass it again when they enter a code, come back from Google or finish the [second step](/docs/sign-in/two-factor). An account created by signing in with a provider keeps it too.
+
+Signing up, [resetting a password](/docs/account/reset) and [recovering an account](/docs/account/recover) don't take `rememberMe`. People stay signed in after those.
+
+## What it doesn't do
+
+- **It doesn't sign anyone out.** A browser that restores its tabs when it opens again can restore these cookies too, and phones rarely close a browser completely. On a shared computer, people should still [sign out](/docs/sessions/sign-out).
+- **It doesn't change the session.** On the server, it still ends 7 days after it was last used, or your [`expiresIn`](/docs/sessions#change-how-long-sessions-last). After the browser closes, it stays in the [device list](/docs/sessions/devices) until then.
+- **It isn't [remember this device](/docs/account/two-factor#remember-a-device).** That one skips the second step for 30 days, whether or not they stay signed in.
+
+With [account switching](/docs/sessions/account-switching), each account has its own choice. Switching keeps it. If the active account's cookie is gone after the browser closes, the other accounts are still in the list, but none is active until the user picks one.
+
+## If you wrote your own `setCookie`
+
+`setCookie` gets no `maxAge` for these cookies. Don't add one, and don't set `expires`. Your framework's own function, such as TanStack Start's, needs no changes.

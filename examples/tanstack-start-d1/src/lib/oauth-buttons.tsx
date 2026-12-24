@@ -5,10 +5,12 @@ import { useAction } from "./use-action"
 
 export function OAuthButtons({
   providers,
-  addAccount
+  addAccount,
+  isRememberMeChecked
 }: {
   providers: string[]
   addAccount: true | undefined
+  isRememberMeChecked: () => boolean
 }) {
   const { pending, run } = useAction()
 
@@ -17,7 +19,8 @@ export function OAuthButtons({
       const result = await authClient.sendAction("start_oauth_signin", {
         provider,
         redirectURL: "/account",
-        errorURL: addAccount ? "/sign-in?addAccount=true" : "/sign-in"
+        errorURL: addAccount ? "/sign-in?addAccount=true" : "/sign-in",
+        rememberMe: isRememberMeChecked()
       })
 
       if (!result.ok) {
