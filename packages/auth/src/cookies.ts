@@ -11,9 +11,11 @@ import { getRequestAuthSessionToken } from "./auth_session"
 import { activateDeviceAuthSession } from "./device_auth_session"
 import { rememberedDeviceDurationSeconds } from "./remembered_device"
 import type { Server } from "./server"
+import { createTemporarySessionToken, isTemporarySessionToken } from "./session"
 
 export interface CookieOptions {
-  maxAge: number
+  /** Seconds until the browser deletes the cookie. Not set after signing in with rememberMe: false. */
+  maxAge?: number
   httpOnly: true
   sameSite: "lax"
   path: "/"
@@ -35,7 +37,7 @@ export const renewedAuthSessionTokenCookieName = "auth_session_token_renewed"
 export const rememberedDeviceTokenCookiePrefix = "remembered_device_token_"
 
 export function getAuthSessionId(authSessionToken: string | null): string | null {
-  return authSessionToken?.match(/^([a-z0-9]+)\.[A-Za-z0-9+/]+=*$/)?.[1] ?? null
+  return authSessionToken?.match(/^([a-z0-9]+)\.[A-Za-z0-9+/]+=*(?:\.temporary)?$/)?.[1] ?? null
 }
 
 // Extending a session never sets auth_session_token, so a slow response can't undo a switch. The
@@ -83,7 +85,9 @@ export async function setSessionTokenCookies(
   headers: Headers,
   sessionTokens: Partial<Record<SessionTokenKey, string>>
 ): Promise<void> {
-  const { authSessionToken, ...otherSessionTokens } = sessionTokens
+  const { authSessionToken, ...otherSessionTokens } = server.rememberMe
+    ? sessionTokens
+    : createTemporarySessionTokens(sessionTokens)
 
   if (authSessionToken === "") {
     endActiveAuthSessionCookies(server)
@@ -108,6 +112,17 @@ export async function setSessionTokenCookies(
   for (const [name, value] of cookies) {
     headers.append("Set-Cookie", serializeCookie(server, name, value))
   }
+}
+
+function createTemporarySessionTokens(
+  sessionTokens: Partial<Record<SessionTokenKey, string>>
+): Partial<Record<SessionTokenKey, string>> {
+  return Object.fromEntries(
+    Object.entries(sessionTokens).map(([key, sessionToken]) => [
+      key,
+      sessionToken === "" ? "" : createTemporarySessionToken(sessionToken)
+    ])
+  )
 }
 
 export function getActionSessionTokens(
@@ -236,10 +251,11 @@ function getEndedSessionTokenKeys(
 
 export function serializeCookie(server: Server, name: string, value: string): string {
   const options = createCookieOptions(server, name, value)
+  const maxAge = options.maxAge === undefined ? "" : `; Max-Age=${options.maxAge}`
   const domain = options.domain === undefined ? "" : `; Domain=${options.domain}`
   const secure = options.secure ? "; Secure" : ""
 
-  return `${name}=${value}; Max-Age=${options.maxAge}; HttpOnly; SameSite=Lax; Path=/${domain}${secure}`
+  return `${name}=${value}${maxAge}; HttpOnly; SameSite=Lax; Path=/${domain}${secure}`
 }
 
 function getCookieMaxAge(name: string, value: string): number {
@@ -259,7 +275,7 @@ function getCookieMaxAge(name: string, value: string): number {
 
 function createCookieOptions(server: Server, name: string, value: string): CookieOptions {
   return {
-    maxAge: getCookieMaxAge(name, value),
+    ...(!isTemporarySessionToken(value) && { maxAge: getCookieMaxAge(name, value) }),
     httpOnly: true,
     sameSite: "lax",
     path: "/",

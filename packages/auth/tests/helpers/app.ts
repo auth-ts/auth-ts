@@ -134,6 +134,8 @@ export interface Browser {
   // A POST request to the app's own server.
   submitPage(): Request
   saveCookies(headers: Headers): void
+  // Deletes the cookies that have no lifetime.
+  close(): void
   // Opens a URL of the library the way a redirect from another site does.
   visit(url: string): Promise<Response>
 }
@@ -395,8 +397,16 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
         } else {
           browser.cookies.set(name, pair!.slice(name.length + 1))
         }
+
+        if (cookie.includes("Max-Age=")) {
+          temporaryCookies.delete(name)
+        } else {
+          temporaryCookies.add(name)
+        }
       }
     }
+
+    const temporaryCookies = new Set<string>()
 
     const client = createAuthClient({
       baseURL,
@@ -422,6 +432,10 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       openPage: () => new Request(baseURL, { headers: getHeaders() }),
       submitPage: () => new Request(baseURL, { method: "POST", headers: getHeaders() }),
       saveCookies,
+      close() {
+        temporaryCookies.forEach((name) => browser.cookies.delete(name))
+        temporaryCookies.clear()
+      },
       visit(url) {
         const { Origin: _, ...sent } = getHeaders()
         return send(new Request(url, { headers: { ...sent, "Sec-Fetch-Site": "cross-site" } }))

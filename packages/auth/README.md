@@ -1420,6 +1420,18 @@ session: {
 
 Both are in seconds. `expiresIn` is how long a session lasts from when it's created or extended, 7 days by default. `updateAge` is how long to wait before extending it again, an hour by default. If `expiresIn` is under 2 hours and you leave out `updateAge`, it's half of `expiresIn`. [The guide](https://authts.dev/docs/sessions#change-how-long-sessions-last) covers the limits, and what happens to sessions that already exist.
 
+### Remember me
+
+People stay signed in after they close the browser. To let them choose, add a checkbox to your sign-in form and pass it as `rememberMe`:
+
+```ts
+await authClient.sendAction("sign_in", { emailAddress, password, rememberMe: false })
+```
+
+With `false`, the browser deletes the cookie when it closes. `start_email_code_signin`, `start_phone_code_signin`, `start_oauth_signin` and `verify_passkey_signin_webauthn_signature` take it too.
+
+Browsers can bring these cookies back when they restore tabs, so people on a shared computer should still sign out. The session on the server lasts as long as any other. [The guide](https://authts.dev/docs/sign-in/remember-me) has the details.
+
 ### Sign out other devices
 
 Three IDs are used along the way:

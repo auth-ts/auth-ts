@@ -72,6 +72,7 @@ His apps store the code for a sign-up or a new email address as it is, and send 
 - **The server sets the cookies, as `HttpOnly`.** In his apps, page scripts set them and send the tokens in the request body. Ours reads the tokens from the cookies, and they never reach the browser's JavaScript.
 - **The sign-in cookie lasts 400 days,** the longest Chrome and Firefox allow. The session on the server still ends after 7 days without use, or your `expiresIn`. The cookie is sent again whenever the session is extended.
 - **`setCookie`** lets `createAuth` do that during page loads.
+- **[`rememberMe: false`](#remember-me)** leaves out the lifetime of the cookies.
 - **`cookieDomain`** shares one sign-in between subdomains.
 
 ## Two apps in one library
@@ -322,6 +323,16 @@ The names come from products that have this feature:
 | `remembered_device`                               | [Cisco Duo](https://duo.com/docs/adminapi)                                                                      |
 | `RememberedDevice`                                | [privacyIDEA](https://github.com/privacyidea/privacyidea/blob/v3.14.1/privacyidea/models/remembered_device.py)  |
 | `remembered_device_token`, `remembered_device.ts` | The same words, in the style of his cookies and files                                                           |
+
+## Remember me
+
+His apps and examples have nothing like this. It's an addition, and nothing changes without it. `rememberMe: false` makes the browser delete the cookies of that sign-in when it closes.
+
+- **Only the cookies change.** They have no `Max-Age` or `Expires`. The session on the server is the same, with the same 7 days.
+- **The token in the cookie ends with `.temporary`.** The server reads the choice from there when it sends the cookie again, switches accounts or finishes a sign-in with several steps. There is no column for it. Someone who edits it only changes how long their own browser keeps the cookie.
+- **It's passed once,** to `sign_in`, `start_email_code_signin`, `start_phone_code_signin`, `start_oauth_signin` or `verify_passkey_signin_webauthn_signature`. A passkey sign-in has no cookie before that, and its first action can run before the user has chosen.
+- **Signing up, resetting a password and recovering an account don't take it.** Those keep the 400 days.
+- **It has nothing to do with [remembered devices](#remembered-devices),** which only skip the second step.
 
 ## Devices
 

@@ -298,7 +298,7 @@ import { handleOAuthCallback } from "./oauth_callback"
 import { generateLongItemId } from "./random"
 import { getClientIPAddressRateLimitKey } from "./ratelimit"
 import { checkRemovedConfiguration } from "./removed_configuration"
-import { getCookie } from "./session"
+import { getCookie, isTemporarySessionToken } from "./session"
 import {
   createServer,
   getClientIPAddress,
@@ -327,7 +327,14 @@ class ActionValues<A extends ActionName> {
   getSessionToken(key: keyof ActionValuesOf<A> & SessionTokenKey): string {
     if (key !== "authSessionToken") {
       this.sessionTokenKeys.push(key)
-      return getCookie(this.server.request, sessionTokenCookieNames[key]) ?? ""
+      const sessionToken = getCookie(this.server.request, sessionTokenCookieNames[key]) ?? ""
+
+      // The next steps of a sign-in keep the choice made at the start.
+      if (isTemporarySessionToken(sessionToken)) {
+        this.server.rememberMe = false
+      }
+
+      return sessionToken
     }
 
     const authSessionToken = getRequestAuthSessionToken(this.server)
@@ -718,6 +725,7 @@ async function actionRoute(
     } else if (actionName === actionSignIn) {
       const identifier = actionValues.getAccountIdentifier(server)
       const password = actionValues.getString("password")
+      server.rememberMe = actionValues.getBooleanOrDefault("rememberMe", true)
 
       if (identifier.username !== undefined) {
         result = await signInWithUsernameAction(
@@ -789,6 +797,7 @@ async function actionRoute(
       result = await signOutAllAccountsAction(server, requestId, clientIPAddress)
     } else if (actionName === actionStartEmailCodeSignin) {
       const emailAddress = actionValues.getString("emailAddress")
+      server.rememberMe = actionValues.getBooleanOrDefault("rememberMe", true)
       result = await startEmailCodeSigninAction(server, requestId, clientIPAddress, emailAddress)
     } else if (actionName === actionCancelEmailCodeSignin) {
       const emailCodeSigninSessionToken = actionValues.getSessionToken(
@@ -817,6 +826,7 @@ async function actionRoute(
       )
     } else if (actionName === actionStartPhoneCodeSignin) {
       const phoneNumber = actionValues.getString("phoneNumber")
+      server.rememberMe = actionValues.getBooleanOrDefault("rememberMe", true)
       result = await startPhoneCodeSigninAction(server, requestId, clientIPAddress, phoneNumber)
     } else if (actionName === actionCancelPhoneCodeSignin) {
       const phoneCodeSigninSessionToken = actionValues.getSessionToken(
@@ -860,6 +870,7 @@ async function actionRoute(
       const webauthnAuthenticatorData = actionValues.getBase64("webauthnAuthenticatorData")
       const webauthnClientDataJSON = actionValues.getBase64("webauthnClientDataJSON")
       const webauthnSignature = actionValues.getBase64("webauthnSignature")
+      server.rememberMe = actionValues.getBooleanOrDefault("rememberMe", true)
 
       result = await verifyPasskeySigninWebauthnSignatureAction(
         server,
@@ -1545,6 +1556,7 @@ async function actionRoute(
       const provider = actionValues.getString("provider")
       const redirectURL = actionValues.getStringOrDefault("redirectURL", "/")
       const errorURL = actionValues.getStringOrDefault("errorURL", "/")
+      server.rememberMe = actionValues.getBooleanOrDefault("rememberMe", true)
 
       result = await startOAuthSigninAction(
         server,
