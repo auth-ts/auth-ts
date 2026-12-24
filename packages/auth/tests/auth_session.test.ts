@@ -157,8 +157,12 @@ describe("the names of the cookies", () => {
   test.each<{ baseURL?: string; cookies?: CookiesOptions; prefix: string }>([
     { baseURL: http, prefix: "" },
     { baseURL: http, cookies: { prefix: "myapp" }, prefix: "myapp_" },
-    { baseURL: http, cookies: { domain }, prefix: "" },
-    { baseURL: http, cookies: { domain, prefix: "myapp" }, prefix: "myapp_" },
+    { baseURL: "http://app.example.com", cookies: { domain }, prefix: "" },
+    {
+      baseURL: "http://app.example.com",
+      cookies: { domain, prefix: "myapp" },
+      prefix: "myapp_"
+    },
     { prefix: "__Host-" },
     { cookies: { prefix: "myapp" }, prefix: "__Host-myapp_" },
     { cookies: { domain }, prefix: "__Secure-" },

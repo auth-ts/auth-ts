@@ -825,6 +825,28 @@ describe("OAuth token security hardening", () => {
     expect(app.provider.tokenRequests.at(-1)!.body.grant_type).toBe("refresh_token")
   })
 
+  test.each([0, -1])(
+    "refuses a refreshed token that already expired (%j), and can refresh again",
+    async (expiresIn) => {
+      const { app, browser, userId } = await createSignedInApp()
+      app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 0 }
+      expect(await connectOAuthAccount(app, browser)).toBe("ok")
+      const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+
+      app.provider.tokenResponse = { refresh_token: "newer-token", expires_in: expiresIn }
+
+      await expect(app.auth.getOAuthAccessToken(oauthAccount!.id)).rejects.toThrow(
+        "unexpected error"
+      )
+
+      expect(JSON.stringify(app.logs.at(-1))).toContain("the provider returned an expired one")
+
+      app.provider.tokenResponse = { expires_in: 3600 }
+      expect(await app.auth.getOAuthAccessToken(oauthAccount!.id)).toBe("access-token-3")
+      expect(app.provider.tokenRequests.at(-1)!.body.refresh_token).toBe("newer-token")
+    }
+  )
+
   test("rejects cross-provider oauth_account_connection callback mix-up", async () => {
     const acme = createProviderServer()
     const other = createProviderServer()
