@@ -100,3 +100,25 @@ pnpm --filter @auth-ts/auth benchmark
 ```
 
 It runs the common steps on a local Cloudflare D1, and shows the round trips, statements, and rows read and written of each. It doesn't measure time.
+
+## Supported Node versions
+
+Every pull request runs all tests on Node 26, and a `compatibility` job for 22 and 24:
+
+- It packs the package once, installs that file in an empty app on 22, 24 and 26, generates a schema and signs a user up and in.
+- It runs the tests that depend on Node most on 22 and 24: password hashing, passkeys, TOTP and encryption. Add a file to that list in `.github/workflows/ci.yml` if it covers code that uses `node:crypto`, WebAssembly or anything else that differs between versions.
+
+The Release workflow runs all of the library's tests on 22, 24 and 26, and publishes nothing unless they pass on each. A change can therefore pass a pull request and still fail on 22 or 24 there.
+
+To use the packed package yourself, pack it on Node 26:
+
+```bash
+pnpm --filter @auth-ts/auth build
+pnpm --filter @auth-ts/auth pack --out /tmp/auth.tgz
+```
+
+Then switch to the version you want to test. It has to be 22.18 or newer, because earlier ones can't load TypeScript by themselves:
+
+```bash
+packages/auth/tests/package/run.sh /tmp/auth.tgz
+```

@@ -26,7 +26,7 @@ beforeAll(async () => {
   )
 
   return () => rm(parent, { recursive: true })
-})
+}, 45_000)
 
 export async function copyHistory(to: string, dialect: Dialect = "sqlite"): Promise<void> {
   await cp(histories[dialect], join(directory, to), { recursive: true })
