@@ -8,6 +8,7 @@ import type {
 } from "./action_definitions"
 import type { ActionResult, ActionInputParameter } from "./client"
 import type { ActionHints } from "./action_hints"
+import type { OAuthProvider } from "./oauth"
 import type { AuthOptions } from "./server"
 import type { TOTPOptions } from "./two_factor_options"
 
@@ -62,9 +63,8 @@ type AllowsRememberDevice<C, T = Field<Field<C, "password">, "twoFactor">> = [
 
 type KeyOfUnion<T> = T extends unknown ? keyof T : never
 type OAuth<C> = [KeyOfUnion<Field<C, "oauth">>] extends [never] ? never : Has<C, "oauth">
-type EnabledOAuth<C, P = Field<C, "oauth">> = P extends unknown
-  ? Active<Exclude<P[keyof P], undefined>, "oauth">
-  : never
+type Provider<C, P = Field<C, "oauth">> = P extends unknown ? Exclude<P[keyof P], undefined> : never
+type EnabledOAuth<C> = Active<Provider<C>, "oauth">
 
 type IdentityCode<
   C,
@@ -153,6 +153,16 @@ export type UnknownNestedOption<C> =
   | UnknownKey<TwoFactorField<C>, TwoFactorField<AuthOptions>>
   | UnknownKey<Field<TwoFactorField<C>, "totp">, TOTPOptions>
 
+// Inferring the providers makes their misspelled options known, which hides them in a condition. This
+// leaves the inferred type out of the parameter when a provider has a field that isn't an option.
+export type OptionsParameter<C, Providers, Inferred, Relaxed = AuthOptions> = [
+  UnknownKey<Provider<C>, OAuthProvider>
+] extends [never]
+  ? Inferred
+  : [Field<C, "oauth">] extends [Providers]
+    ? Relaxed
+    : Inferred
+
 type ProblemKey<P> = [P] extends [never] ? "options" | "valid" : "options" | "invalid"
 
 // The functions compare equal when the options depend on a type parameter, which leaves the check to
@@ -185,12 +195,6 @@ export type ClientCapabilities<C> = {
 type Intersect<U> = (U extends unknown ? (arg: U) => void : never) extends (arg: infer I) => void
   ? I
   : never
-
-// TypeScript misses a misspelled option in flag ? { google } : { github } when the parameter includes
-// the union it infers from that, so then AuthOptions checks it alone.
-export type OptionsParameter<C, Inferred, P = Field<C, "oauth">> = [P] extends [Intersect<P>]
-  ? Inferred
-  : AuthOptions
 
 type Capability = AuthMethod | ActionOption
 

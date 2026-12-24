@@ -170,6 +170,25 @@ export const misspelled = (): void => {
     oauth: flag ? { [name]: { ...google, enable: false } } : { github }
   })
 
+  createAuth({
+    database,
+    // @ts-expect-error scopes, with a computed name and nothing on the other side
+    oauth: flag ? {} : { [name]: { ...google, scope: [] } }
+  })
+
+  createAuth({
+    database,
+    // @ts-expect-error enabled, with a computed name and no condition
+    oauth: { [name]: { ...google, enable: false } }
+  })
+
+  createAuth(
+    flag
+      ? // @ts-expect-error enabled, in a condition around all of the options
+        { database, oauth: { google: { ...google, enable: false } } }
+      : { database, oauth: { github } }
+  )
+
   // @ts-expect-error github isn't the provider that was named
   createAuth<{ google: OAuthProvider }>({ database, oauth: { github } })
   // @ts-expect-error google doesn't return the user that was named
@@ -215,15 +234,30 @@ export const extraFields = async (
 }
 
 export const eitherConfiguration = async (
-  options:
-    | { database: AuthDatabase; oauth: { google: OAuthProvider } }
-    | { database: AuthDatabase; oauth: { github: LabeledProvider }; applicationActions: ["export"] }
+  mixed:
+    | { database: AuthDatabase; oauth: { google: LabeledProvider } }
+    | { database: AuthDatabase; oauth: { github: OAuthProvider & { displayName: string } } }
 ): Promise<void> => {
+  const oauthOptions = { database, oauth: { google } }
+  const options = flag ? oauthOptions : { database, emailAddress, password }
   const auth = createAuth(options)
-  const client = createAuthClient<typeof auth>()
-  await client.sendAction("start_oauth_signin", { provider: "google" })
   // @ts-expect-error passkeys aren't set up in either
-  await client.sendAction("start_passkey_signin")
+  await createAuthClient<typeof auth>().sendAction("start_passkey_signin")
+  // @ts-expect-error only google's user has a plan, and TypeScript infers just one side of a variable
+  createAuth(mixed)
+}
+
+declare const brand: unique symbol
+
+export const brandedConfiguration = async (options: {
+  database: AuthDatabase
+  oauth: { google: OAuthProvider }
+  applicationActions: ["export"]
+  readonly [brand]: never
+}): Promise<void> => {
+  const auth = createAuth(options)
+  // @ts-expect-error not in applicationActions
+  await auth.startApplicationAction(new Request("a"), { action: "import" })
 }
 
 export const providerWrapper = <Provider extends OAuthProvider>(provider: Provider): void => {
