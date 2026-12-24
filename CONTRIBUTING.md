@@ -133,6 +133,8 @@ Every pull request runs all tests on Node 26, and a `compatibility` job for 22 a
 - It packs the package once, installs that file in an empty app on 22, 24 and 26, generates a schema and signs a user up and in.
 - It runs the tests that depend on Node most on 22 and 24: password hashing, passkeys, TOTP and encryption. Add a file to that list in `.github/workflows/ci.yml` if it covers code that uses `node:crypto`, WebAssembly or anything else that differs between versions.
 
+A `mongodb` job runs the MongoDB tests on the oldest drivers and the oldest server that the package allows.
+
 The Release workflow runs all of the library's tests on 22, 24 and 26, and publishes nothing unless they pass on each. A change can therefore pass a pull request and still fail on 22 or 24 there.
 
 To use the packed package yourself, pack it on Node 26:

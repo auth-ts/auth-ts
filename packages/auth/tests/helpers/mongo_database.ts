@@ -27,7 +27,8 @@ export async function startMongo(members = 1): Promise<MongoServer> {
     }
   })
 
-  const uri = server.getUri("test")
+  // Some tests make the driver wait for its next health check, which is 10 seconds by default.
+  const uri = `${server.getUri("test")}&heartbeatFrequencyMS=500`
   const client = new MongoClient(uri)
 
   async function stop(): Promise<void> {
