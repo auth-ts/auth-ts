@@ -561,7 +561,9 @@ describe.each(cases)("$name", ({ open }) => {
           },
           orderBy: [
             ["identityVerified", "desc"],
-            ["id", "asc"]
+            ["id", "asc"],
+            // The first one counts.
+            ["id", "desc"]
           ]
         })
       ).toStrictEqual([

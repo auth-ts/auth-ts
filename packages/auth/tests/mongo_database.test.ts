@@ -1,4 +1,4 @@
-import type { ClientSession, Document, MongoClient } from "mongodb"
+import { type ClientSession, type Document, MongoClient, type MongoClientOptions } from "mongodb"
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest"
 import { createCollections, MongoDatabase, runSteps } from "../src/adapters/mongodb"
 import { toCamelCase } from "../src/database_names"
@@ -20,7 +20,7 @@ import {
   startMongoTimeout
 } from "./helpers/mongo_database"
 
-let server: MongoServer
+let server: MongoServer | null = null
 let client: MongoClient
 let database: DatabaseAdapter
 
@@ -31,11 +31,11 @@ beforeAll(async () => {
 }, startMongoTimeout)
 
 afterAll(async () => {
-  await server.stop()
+  await server?.stop()
 })
 
 beforeEach(async () => {
-  await server.clear()
+  await server!.clear()
 })
 
 const bytes = new Uint8Array([0, 255])
@@ -192,6 +192,72 @@ test("a session can't be left behind by deleting its user at the same moment", a
 
   expect(await getIds("user")).toEqual([])
   expect(await getIds("session")).toEqual([])
+})
+
+test("a verification can't be left behind by deleting the one it belongs to at the same moment", async () => {
+  await database.transaction([createVerification("x")])
+  const admin = client.db("admin")
+
+  // The insert has read "x" and waits.
+  const { count } = await admin.command({
+    configureFailPoint: "failCommand",
+    mode: { times: 1 },
+    data: { failCommands: ["insert"], blockConnection: true, blockTimeMS: 500 }
+  })
+
+  const inserted = database.insert("verification", {
+    from: { table: "verification", where: { id: "x" } },
+    values: {
+      id: "y",
+      action: "identity_verification",
+      targetId: "x",
+      createdAt: 1,
+      expiresAt: parent("expiresAt")
+    }
+  })
+
+  await admin.command({
+    waitForFailPoint: "failCommand",
+    timesEntered: count + 1,
+    maxTimeMS: 10_000
+  })
+
+  expect(await getIds("verification")).toEqual(["x"])
+  await database.delete("verification", { where: { id: "x" }, cascade: true })
+  await inserted
+  expect(await getIds("verification")).toEqual([])
+})
+
+test("the options of the client don't change what it returns", async () => {
+  const options: MongoClientOptions[] = [
+    // Atlas suggests this one.
+    { serverApi: { version: "1", strict: true, deprecationErrors: true } },
+    { raw: true },
+    { promoteValues: false },
+    { promoteLongs: false },
+    { promoteBuffers: true },
+    { useBigInt64: true }
+  ]
+
+  for (const option of options) {
+    const other = new MongoClient(server!.uri, option)
+    await createCollections(other.db())
+    const adapter = createMongoAdapter(other)
+
+    await adapter.transaction([createUser("a"), createSession("1", "a")])
+    const input = { where: { id: "1" }, select: ["userId", "secretHash", "expiresAt"] } as const
+    const session = { userId: "a", secretHash: bytes, expiresAt: 1 }
+    expect(await adapter.findOne("session", input)).toStrictEqual(session)
+    expect(await adapter.count("session", { where: {} })).toBe(1)
+    const { values } = createSession("1", "a")
+    const onConflict = [{ set: { expiresAt: 2 ** 40 } }]
+    expect(await adapter.insert("session", { values, onConflict })).toBe(1)
+    expect(await adapter.findOne("session", input)).toEqual({ ...session, expiresAt: 2 ** 40 })
+    await adapter.delete("session", { where: {}, cleanup: true })
+    expect(await adapter.count("session", { where: {} })).toBe(0)
+    expect(await adapter.delete("user", { where: { id: "a" } })).toBe(1)
+    await other.close()
+  }
 })
 
 test("an empty change makes transactions wait for each other", async () => {

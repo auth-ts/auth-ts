@@ -1,5 +1,6 @@
 import {
   Binary,
+  type BSONSerializeOptions,
   type ClientSession,
   type Collection,
   type Db,
@@ -65,6 +66,15 @@ const transactionOptions: TransactionOptions = {
   readPreference: "primary",
   readConcern: { level: "snapshot" },
   writeConcern: { w: "majority" }
+}
+
+// The client can have others, for the app's own queries.
+const bsonOptions: BSONSerializeOptions = {
+  raw: false,
+  promoteValues: true,
+  promoteLongs: true,
+  promoteBuffers: false,
+  useBigInt64: false
 }
 
 const matchesNothing = { _id: { $in: [] } }
@@ -141,12 +151,12 @@ export async function createCollections(db: Db): Promise<void> {
 
 /** Runs the steps in one transaction. The client has to be connected to a replica set. */
 export async function runSteps(client: MongoClient, steps: readonly Step[]): Promise<unknown[]> {
-  const db = client.db()
+  const db = client.db(undefined, bsonOptions)
 
   try {
     if (steps.every(isCleanup)) {
       for (const step of steps) {
-        await cleanUp(client, step)
+        await cleanUp(db, step)
       }
 
       return steps.map((step) => getWriteResult(step, 0))
@@ -179,11 +189,10 @@ export async function runSteps(client: MongoClient, steps: readonly Step[]): Pro
 
 // MongoDB can't skip records that another transaction is writing. It refuses the whole transaction
 // instead, so this deletes in batches and splits the refused ones until only those are left out.
-async function cleanUp(client: MongoClient, step: DeleteStep): Promise<void> {
+async function cleanUp(db: Db, step: DeleteStep): Promise<void> {
   const { delete: table, where } = step
 
-  const cursor = client
-    .db()
+  const cursor = db
     .collection(table)
     .find(compileWhere(table, where), { projection: { _id: 1 }, readPreference: "primary" })
 
@@ -193,15 +202,15 @@ async function cleanUp(client: MongoClient, step: DeleteStep): Promise<void> {
     ids.push(String(_id))
 
     if (ids.length === cleanupBatchSize) {
-      await cleanUpBatch(client, step, ids)
+      await cleanUpBatch(db, step, ids)
       ids = []
     }
   }
 
-  await cleanUpBatch(client, step, ids)
+  await cleanUpBatch(db, step, ids)
 }
 
-async function cleanUpBatch(client: MongoClient, step: DeleteStep, ids: string[]): Promise<void> {
+async function cleanUpBatch(db: Db, step: DeleteStep, ids: string[]): Promise<void> {
   const { delete: table } = step
 
   if (ids.length < 1) {
@@ -209,10 +218,10 @@ async function cleanUpBatch(client: MongoClient, step: DeleteStep, ids: string[]
   }
 
   try {
-    await client.withSession(async (session) => {
+    await db.client.withSession(async (session) => {
       session.startTransaction(transactionOptions)
       const where = { [table === "rateLimit" ? "key" : "id"]: { in: ids }, or: [step.where] }
-      await new StepRunner(client.db(), session).run({ ...step, where } as Step)
+      await new StepRunner(db, session).run({ ...step, where } as Step)
       await session.commitTransaction()
     })
   } catch (error) {
@@ -222,8 +231,8 @@ async function cleanUpBatch(client: MongoClient, step: DeleteStep, ids: string[]
 
     if (ids.length > 1) {
       const middle = Math.ceil(ids.length / 2)
-      await cleanUpBatch(client, step, ids.slice(0, middle))
-      await cleanUpBatch(client, step, ids.slice(middle))
+      await cleanUpBatch(db, step, ids.slice(0, middle))
+      await cleanUpBatch(db, step, ids.slice(middle))
     }
   }
 }
@@ -274,7 +283,11 @@ class StepRunner {
   private async find(step: FindStep): Promise<unknown> {
     const table = "findOne" in step ? step.findOne : step.findMany
     const includes = Object.entries((step.include ?? {}) as Include)
-    const orderBy = "findMany" in step ? (step.orderBy ?? []) : []
+    const $sort: Document = {}
+
+    for (const [field, direction] of "findMany" in step ? (step.orderBy ?? []) : []) {
+      $sort[getName(table, field)] ??= direction === "asc" ? 1 : -1
+    }
 
     const fields = [
       "_id",
@@ -284,18 +297,7 @@ class StepRunner {
 
     const documents = await this.aggregate(table, [
       ...compileConditions(table, step.where, step.when),
-      ...(orderBy.length < 1
-        ? []
-        : [
-            {
-              $sort: Object.fromEntries(
-                orderBy.map(([field, direction]) => [
-                  getName(table, field),
-                  direction === "asc" ? 1 : -1
-                ])
-              )
-            }
-          ]),
+      ...(Object.keys($sort).length < 1 ? [] : [{ $sort }]),
       ...("findOne" in step ? [{ $limit: 1 }] : []),
       ...includes.map(([, include], index) =>
         compileLookup(`include${index}`, table, include, 1, include.select)
@@ -357,6 +359,11 @@ class StepRunner {
 
     if (parent === null) {
       return 0
+    }
+
+    // A verification ends with the one it belongs to, so that one can't be deleted at the same time.
+    if (table === "verification" && from?.table === "verification") {
+      await this.lock("verification", parent._id)
     }
 
     const document: Document = { ...defaultValues[table] }
@@ -515,7 +522,17 @@ class StepRunner {
     return (await this.getCollection(table).deleteMany(filter, options)).deletedCount
   }
 
-  // Writes them, so that a transaction that deletes one of them can't be saved too.
+  // Writes the record, so that a transaction that deletes it can't be saved too.
+  private async lock(table: TableName, _id: string): Promise<boolean> {
+    const { matchedCount } = await this.getCollection(table).updateOne(
+      { _id },
+      { $set: { writeId: new ObjectId() } },
+      { session: this.session }
+    )
+
+    return matchedCount > 0
+  }
+
   private async lockReferences(table: TableName, values: Document): Promise<void> {
     for (const { field, target } of getReferences(table)) {
       const _id = values[field] ?? null
@@ -524,13 +541,7 @@ class StepRunner {
         continue
       }
 
-      const { matchedCount } = await this.getCollection(target).updateOne(
-        { _id },
-        { $set: { writeId: new ObjectId() } },
-        { session: this.session }
-      )
-
-      if (matchedCount < 1) {
+      if (!(await this.lock(target, _id))) {
         throw new DatabaseConstraintError(`the ${target} doesn't exist`)
       }
     }
