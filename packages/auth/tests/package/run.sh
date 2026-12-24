@@ -12,7 +12,7 @@ cd "$app"
 echo '{ "type": "module" }' > package.json
 
 node --version
-npm install --engine-strict --no-audit --no-fund \
+npm install --engine-strict --ignore-scripts --no-audit --no-fund \
   "$tarball" @electric-sql/pglite@0.6.3 drizzle-kit@0.31.11 drizzle-orm@0.45.4
 npx --no @auth-ts/auth generate
 npx --no drizzle-kit generate --dialect postgresql --schema auth-schema.ts
