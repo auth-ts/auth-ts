@@ -75,8 +75,8 @@ His apps store the code for a sign-up or a new email address as it is, and send 
 - **The server sets the cookies, as `HttpOnly`.** In his apps, page scripts set them and send the tokens in the request body. Ours reads the tokens from the cookies, and they never reach the browser's JavaScript.
 - **The sign-in cookie lasts 400 days,** the longest Chrome and Firefox allow. The session on the server still ends after 7 days without use, or your `expiresIn`. The cookie is sent again whenever the session is extended.
 - **`setCookie`** lets `createAuth` do that during page loads.
-- **`cookieDomain`** shares one sign-in between subdomains.
-- **`cookiePrefix`** (`false` by default) prefixes cookie names with `__Host-` on HTTPS requests, or `__Secure-` when `cookieDomain` is set.
+- **`cookies.domain`** shares one sign-in between subdomains.
+- **Cookie names start with `__Host-` on HTTPS,** or with `__Secure-` when `cookies.domain` is set. His have no prefix. `cookies.prefix` adds your own after that, such as `__Host-myapp_auth_session_token`, so several apps can share a host.
 
 ## Two apps in one library
 

@@ -510,14 +510,14 @@ describe.each([
 
     const browser = app.openBrowser()
     await signUp(app, browser)
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
     await expectOk(browser.run("sign_in", { emailAddress, password }))
     expect(await signInWithOAuth(app, app.openBrowser())).toBe("ok")
 
     const resetBrowser = app.openBrowser()
     const reset = signins["a password reset by email"]!
     await expectOk((await reset.start(app, resetBrowser, {} as Account))())
-    expect([...resetBrowser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...resetBrowser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
 
     expect(app.emails.map(({ type }) => type)).toEqual([
       "sendSignupEmailAddressVerificationCodeEmail",

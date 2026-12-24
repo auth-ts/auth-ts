@@ -50,9 +50,12 @@ describe("signing in", () => {
     expect(response.status).toBe(302)
     expect(response.headers.get("Location")).toBe(`${origin}/account`)
     expect(response.headers.get("Cache-Control")).toContain("no-store")
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
 
-    const cookie = browser.setCookies.find((cookie) => cookie.startsWith("auth_session_token="))
+    const cookie = browser.setCookies.find((cookie) =>
+      cookie.startsWith("__Host-auth_session_token=")
+    )
+
     expect(cookie).toContain("HttpOnly")
     expect(cookie).toContain("SameSite=Lax")
     expect(cookie).toContain("Secure")
@@ -181,7 +184,7 @@ describe("without an email address that can be used", () => {
     const app = await createApp()
     const browser = app.openBrowser()
     expect(await signInWithOAuth(app, browser, { ...user, name: "Ada" })).toBe("ok")
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
     const userId = await getUserId(app, browser)
     expect(await app.auth.getUser(userId)).toMatchObject({ emailAddress: null, name: "Ada" })
     expect(await app.auth.getUserOAuthAccounts(userId)).toMatchObject([{ providerUserId: "1234" }])

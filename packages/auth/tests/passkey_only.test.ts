@@ -187,7 +187,7 @@ describe.each([
     const visitor = app.openBrowser()
 
     await expectOk(visitor.run("start_account_recovery", { recoveryCode: recoveryCodes[0]! }))
-    expect([...visitor.cookies.keys()]).toEqual(["account_recovery_session_token"])
+    expect([...visitor.cookies.keys()]).toEqual(["__Host-account_recovery_session_token"])
     expect(await app.auth.getUserRecoveryCodeCount(userId)).toBe(9)
 
     expect(
@@ -209,7 +209,7 @@ describe.each([
       throw new Error(result.errorCode)
     }
 
-    expect([...visitor.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...visitor.cookies.keys()]).toEqual(["__Host-auth_session_token"])
     expect(result.values).not.toHaveProperty("authSessionToken")
     expect(result.values.recoveryCodes).toHaveLength(10)
     expect(result.values.recoveryCodes.some((code) => recoveryCodes.includes(code))).toBe(false)
@@ -418,7 +418,7 @@ test("turning it on needs a passkey, recovery codes and a passkey check", async 
   expect(await browser.run("confirm_passkey_only_update")).toBe("recovery_codes_not_set")
   await generateRecoveryCodes(app, browser)
   await expectOk(browser.run("confirm_passkey_only_update"))
-  expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
 })
 
 test.each(["cancel_identity_verification", "cancel_passkey_only_update"] as const)(
@@ -433,7 +433,7 @@ test.each(["cancel_identity_verification", "cancel_passkey_only_update"] as cons
     }
 
     await expectOk(browser.run(action))
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
     expect(await app.database.countOperations("passkey_only_update")).toBe(0)
     expect((await app.auth.getUser(userId)).passkeyOnly).toBe(false)
   }
@@ -752,8 +752,8 @@ describe("account recovery", () => {
     const { visitor } = await startRecovery(app)
 
     visitor.cookies.set(
-      "auth_session_token",
-      visitor.cookies.get("account_recovery_session_token")!
+      "__Host-auth_session_token",
+      visitor.cookies.get("__Host-account_recovery_session_token")!
     )
 
     expect(await visitor.run("start_account_deletion")).toBe("invalid_auth_session_token")

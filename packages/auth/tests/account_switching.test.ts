@@ -52,8 +52,8 @@ const first = "first@example.com"
 const second = "second@example.com"
 const third = "third@example.com"
 const phoneNumber = "+14155550123"
-const mainCookie = "auth_session_token"
-const renewedCookie = "auth_session_token_renewed"
+const mainCookie = "__Host-auth_session_token"
+const renewedCookie = "__Host-auth_session_token_renewed"
 const apps: TestApp[] = []
 
 afterEach(async () => {
@@ -446,12 +446,12 @@ test.each([
 
 describe("cookies", () => {
   test("keep the settings of the auth session cookie", async () => {
-    const app = await createApp({ cookieDomain: "example.com" })
+    const app = await createApp({ cookies: { domain: "example.com" } })
     const browser = app.openBrowser()
     await signUp(app, browser, { emailAddress: first })
 
     const cookies = browser.setCookies.filter((cookie) =>
-      /^auth_session_token\w*=[^;]/.test(cookie)
+      /^__Secure-auth_session_token\w*=[^;]/.test(cookie)
     )
 
     expect(cookies).toHaveLength(2)
@@ -812,14 +812,14 @@ describe("the limit of five accounts", () => {
 
     // Verified, but not finished before the browser has five accounts.
     await verifySignupEmailAddress(app, browser, "seventh@example.com")
-    const signup = browser.cookies.get("signup_session_token")!
+    const signup = browser.cookies.get("__Host-signup_session_token")!
 
     for (const name of ["a", "b", "c", "d", "e"]) {
       await signUp(app, browser, { emailAddress: `${name}@example.com` })
       ids.push(getAuthSessionId(browser))
     }
 
-    browser.cookies.set("signup_session_token", signup)
+    browser.cookies.set("__Host-signup_session_token", signup)
     return { app, browser, other, userId, ids }
   }
 
@@ -1335,7 +1335,7 @@ describe("unfinished account changes", () => {
     await expectOk(browser.run("start_account_deletion"))
     await verifyIdentityWithEmailCode(app, browser)
     await signUp(app, browser, { emailAddress: third })
-    expect(browser.cookies.has("account_deletion_session_token")).toBe(false)
+    expect(browser.cookies.has("__Host-account_deletion_session_token")).toBe(false)
     expect(await app.database.countOperations("account_deletion")).toBe(0)
   })
 
@@ -1343,9 +1343,9 @@ describe("unfinished account changes", () => {
     const { app, browser, firstId } = await setup(options)
     await startApplicationAction(app, browser, "a")
     await verifyIdentityWithEmailCode(app, browser)
-    const token = browser.cookies.get("application_action_session_token")!
+    const token = browser.cookies.get("__Host-application_action_session_token")!
     await expectOk(browser.run("switch_account", { authSessionId: firstId }))
-    browser.cookies.set("application_action_session_token", token)
+    browser.cookies.set("__Host-application_action_session_token", token)
 
     await expect(
       app.auth.completeApplicationAction(browser.submitPage(), {

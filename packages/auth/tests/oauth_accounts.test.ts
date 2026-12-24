@@ -58,7 +58,7 @@ describe("connecting", () => {
     )
 
     expect(response.headers.get("Location")).toBe(`${origin}/account`)
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
     expect((await app.auth.getUser(userId)).emailAddress).toBe(emailAddress)
     const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
     expect(oauthAccount).toMatchObject({ provider: "acme", label: "octocat" })
@@ -118,13 +118,13 @@ describe("connecting", () => {
     expect(await signInWithOAuth(app, app.openBrowser(), user)).toBe("ok")
     expect(await connectOAuthAccount(app, browser, user)).toBe("oauth_account_already_used")
     expect(await app.auth.getUserOAuthAccounts(userId)).toEqual([])
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
   })
 
   test("needs the same signed-in session", async () => {
     const { app, browser, userId } = await createSignedInApp()
     let authorizationURL = await startOAuthAccountConnection(app, browser)
-    browser.cookies.delete("auth_session_token")
+    browser.cookies.delete("__Host-auth_session_token")
 
     expect(await openCallback(browser, app.provider.authorize(authorizationURL))).toBe(
       "invalid_auth_session_token"
@@ -133,7 +133,7 @@ describe("connecting", () => {
     const otherBrowser = app.openBrowser()
     await signUp(app, otherBrowser, { emailAddress: "other@example.com" })
     authorizationURL = await startOAuthAccountConnection(app, otherBrowser)
-    const connectionCookie = "oauth_account_connection_session_token"
+    const connectionCookie = "__Host-oauth_account_connection_session_token"
     browser.cookies.set(connectionCookie, otherBrowser.cookies.get(connectionCookie)!)
     await expectOk(browser.run("start_signup", { emailAddress: "third@example.com" }))
     const laterBrowser = app.openBrowser()
@@ -171,11 +171,11 @@ describe("connecting", () => {
     await expectOk(browser.run("cancel_identity_verification"))
     expect(await app.database.countOperations("oauth_account_connection")).toBe(0)
     expect(await app.database.countOperations("identity_verification")).toBe(0)
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
 
     await startOAuthAccountConnection(app, browser)
     await expectOk(browser.run("cancel_oauth_account_connection"))
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
 
     authorizationURL = await startOAuthAccountConnection(app, browser)
     advanceTime(hour)
@@ -316,7 +316,7 @@ describe("disconnecting", () => {
     })
 
     await expectOk(browser.run("confirm_oauth_account_disconnection"))
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
     expect(await app.auth.getUserOAuthAccounts(userId)).toMatchObject([{ label: "second" }])
 
     expect(app.emails.at(-1)).toEqual({

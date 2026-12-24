@@ -75,7 +75,7 @@ test("confirms every action, and nothing else", async () => {
     )
 
     expect(response.headers.get("Location")).toBe(`${origin}/account`)
-    expect(browser.cookies.has("identity_verification_session_token")).toBe(false)
+    expect(browser.cookies.has("__Host-identity_verification_session_token")).toBe(false)
 
     const rows = await app.database.query(
       `SELECT identity_verified FROM verification WHERE ${createOperationCondition(verifyingAction)}`
@@ -208,22 +208,29 @@ describe("starting", () => {
     await expectOk(browser.run("start_account_deletion"))
     const callbackURL = app.provider.authorize(await startOAuthIdentityVerification(browser))
     const values = { provider: "acme", ...oauthURLs }
-    const authSessionToken = browser.cookies.get("auth_session_token")!
+    const authSessionToken = browser.cookies.get("__Host-auth_session_token")!
 
     const phone = app.openBrowser()
     expect(await signInWithOAuth(app, phone)).toBe("ok")
-    browser.cookies.set("auth_session_token", phone.cookies.get("auth_session_token")!)
+
+    browser.cookies.set(
+      "__Host-auth_session_token",
+      phone.cookies.get("__Host-auth_session_token")!
+    )
 
     expect(await openCallback(browser, callbackURL)).toBe("session_mismatch")
     expect(await isIdentityVerified(app)).toBe(false)
 
-    browser.cookies.set("auth_session_token", authSessionToken)
+    browser.cookies.set("__Host-auth_session_token", authSessionToken)
     const secondCallbackURL = app.provider.authorize(await startOAuthIdentityVerification(browser))
-    browser.cookies.delete("auth_session_token")
+    browser.cookies.delete("__Host-auth_session_token")
     expect(await openCallback(browser, secondCallbackURL)).toBe("invalid_auth_session_token")
     expect(await isIdentityVerified(app)).toBe(false)
 
-    browser.cookies.set("auth_session_token", phone.cookies.get("auth_session_token")!)
+    browser.cookies.set(
+      "__Host-auth_session_token",
+      phone.cookies.get("__Host-auth_session_token")!
+    )
 
     expect(await browser.run("issue_identity_verification_oauth_authorization_url", values)).toBe(
       "session_mismatch"
@@ -348,7 +355,7 @@ describe("the callback", () => {
     )
 
     expect(await verifyIdentityWithOAuth(app, browser)).toBe("ok")
-    expect(browser.cookies.has("identity_verification_session_token")).toBe(false)
+    expect(browser.cookies.has("__Host-identity_verification_session_token")).toBe(false)
     expect(app.logs).toHaveLength(1)
     expect(app.logs[0]).toMatchObject({ message: expect.stringContaining("broken") })
     await expectOk(browser.run("confirm_account_deletion"))

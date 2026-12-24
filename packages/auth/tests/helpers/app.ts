@@ -83,8 +83,7 @@ export interface TestAppOptions extends Pick<
   | "basePath"
   | "clientIPAddressHeader"
   | "clientIPCountryHeader"
-  | "cookieDomain"
-  | "cookiePrefix"
+  | "cookies"
   | "logs"
   | "onAccountDeleted"
   | "onSignin"
@@ -802,14 +801,15 @@ export async function startApplicationAction(
 
 // The auth session of the active account.
 export function getAuthSessionId(browser: Browser): string {
-  return browser.cookies.get("auth_session_token")?.split(".")[0] ?? ""
+  const name = [...browser.cookies.keys()].find((name) => name.endsWith("auth_session_token"))
+  return browser.cookies.get(name ?? "")?.split(".")[0] ?? ""
 }
 
 // Pages get this from validateRequestAuthSessionDeletionSessionToken.
 export function getAuthSessionDeletionValues(browser: Browser): {
   authSessionDeletionSessionId: string
 } {
-  const token = browser.cookies.get("auth_session_deletion_session_token") ?? ""
+  const token = browser.cookies.get("__Host-auth_session_deletion_session_token") ?? ""
   return { authSessionDeletionSessionId: token.split(".")[0]! }
 }
 
@@ -817,7 +817,7 @@ export function getAuthSessionDeletionValues(browser: Browser): {
 export function getTwoFactorDeletionValues(browser: Browser): {
   twoFactorDeletionSessionId: string
 } {
-  const token = browser.cookies.get("two_factor_deletion_session_token") ?? ""
+  const token = browser.cookies.get("__Host-two_factor_deletion_session_token") ?? ""
   return { twoFactorDeletionSessionId: token.split(".")[0]! }
 }
 

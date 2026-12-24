@@ -32,7 +32,7 @@ test.each<PasskeyAlgorithm>(["ES256", "EdDSA", "RS256"])(
       value: "Laptop"
     })
 
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
 
     expect(await browser.sendAction("get_webauthn_credential_ids")).toMatchObject({
       values: { webauthnCredentialIds: [passkey.credentialId] }
@@ -184,7 +184,7 @@ test("the limit and the passkey are checked again when it is named", async () =>
   }
 
   expect(await browser.run(setName, { passkeyName: "Laptop" })).toBe("passkey_limit_reached")
-  expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
 })
 
 test("deletes a passkey", async () => {
@@ -203,7 +203,7 @@ test("deletes a passkey", async () => {
   expect(await browser.run("confirm_passkey_deletion")).toBe("ok")
 
   expect(await app.auth.getUserPasskeys(userId)).toEqual([])
-  expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
 
   expect(app.emails.at(-1)).toEqual({
     type: "sendPasskeyDeletedNotificationEmail",

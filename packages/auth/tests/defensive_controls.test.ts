@@ -540,7 +540,7 @@ describe("TOTP encryption key startup check", () => {
     })
 
     expect(verifyResult).toBe("unexpected_error")
-    expect(visitor.cookies.has("auth_session_token")).toBe(false)
+    expect(visitor.cookies.has("__Host-auth_session_token")).toBe(false)
 
     expect(setupApp.logs).toContainEqual(
       expect.objectContaining({
@@ -600,7 +600,7 @@ describe("HIBP password strength check fail-closed behavior", () => {
 
       expect(await app.database.count("user")).toBe(0)
       expect(await app.database.count("session")).toBe(0)
-      expect(browser.cookies.has("auth_session_token")).toBe(false)
+      expect(browser.cookies.has("__Host-auth_session_token")).toBe(false)
 
       expect(app.logs).toContainEqual(
         expect.objectContaining({
@@ -672,7 +672,7 @@ describe("HIBP password strength check fail-closed behavior", () => {
         restoreFetch()
       }
 
-      expect(resetBrowser.cookies.has("auth_session_token")).toBe(false)
+      expect(resetBrowser.cookies.has("__Host-auth_session_token")).toBe(false)
       expect(app.emails.filter(({ type }) => type === "sendPasswordUpdatedEmail")).toHaveLength(0)
 
       expect(app.logs).toContainEqual(
@@ -820,7 +820,7 @@ describe("Custom rateLimit callback throwing an error", () => {
       expect(result).toBe("unexpected_error")
       expect(await app.database.count("user")).toBe(0)
       expect(await app.database.count("session")).toBe(0)
-      expect(browser.cookies.has("auth_session_token")).toBe(false)
+      expect(browser.cookies.has("__Host-auth_session_token")).toBe(false)
 
       expect(app.logs).toContainEqual(
         expect.objectContaining({
@@ -853,7 +853,7 @@ describe("Custom rateLimit callback throwing an error", () => {
       const result = await visitor.run("sign_in", { emailAddress, password })
 
       expect(result).toBe("unexpected_error")
-      expect(visitor.cookies.has("auth_session_token")).toBe(false)
+      expect(visitor.cookies.has("__Host-auth_session_token")).toBe(false)
       expect(await app.database.count("session")).toBe(1)
 
       expect(app.logs).toContainEqual(
@@ -900,9 +900,42 @@ describe("Core hardening controls", () => {
     expect(hibpRedirect).toBe("error")
   })
 
-  test("validates cookieDomain at startup", () => {
+  test("validates cookies.prefix at startup", () => {
+    for (const prefix of ["a", "myapp", "my_app-2", "2app", "a".repeat(64)]) {
+      expect(() => createAuth({ ...minimalOptions(), cookies: { prefix } })).not.toThrow()
+    }
+
+    for (const prefix of [
+      "",
+      " ",
+      "my app",
+      "my.app",
+      "a;b",
+      "a=b",
+      "a,b",
+      "a\r\nb",
+      "a\n",
+      "é",
+      "_a",
+      "-a",
+      "__Host-",
+      "__Secure-a",
+      "a".repeat(65),
+      true,
+      false,
+      1,
+      null
+    ]) {
+      expect(
+        () => createAuth({ ...minimalOptions(), cookies: { prefix: prefix as string } }),
+        String(prefix)
+      ).toThrow("cookies.prefix must be")
+    }
+  })
+
+  test("validates cookies.domain at startup", () => {
     for (const valid of ["example.com", ".example.com", "sub.example.com", "localhost"]) {
-      expect(() => createAuth({ ...minimalOptions(), cookieDomain: valid })).not.toThrow()
+      expect(() => createAuth({ ...minimalOptions(), cookies: { domain: valid } })).not.toThrow()
     }
 
     for (const invalid of [
@@ -916,9 +949,10 @@ describe("Core hardening controls", () => {
       "example.com.",
       `${"a".repeat(64)}.com`
     ]) {
-      expect(() => createAuth({ ...minimalOptions(), cookieDomain: invalid }), invalid).toThrow(
-        "cookieDomain must be a valid domain name"
-      )
+      expect(
+        () => createAuth({ ...minimalOptions(), cookies: { domain: invalid } }),
+        invalid
+      ).toThrow("cookies.domain must be a valid domain name")
     }
   })
 

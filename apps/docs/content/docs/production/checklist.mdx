@@ -48,7 +48,7 @@ Check these items before deploying your app.
 ## Sessions, cookies and passwords
 
 - **Cap absolute session lifetime** with `session.maxAge` when your policy requires re-authentication after a fixed window even for active sessions. See [Change how long sessions last](/docs/sessions#change-how-long-sessions-last).
-- **Enable `cookiePrefix: true`** on HTTPS deployments. Without `cookieDomain`, cookies use `__Host-` to bind them to the exact host and block sibling-subdomain cookie injection. With `cookieDomain` set, cookies use `__Secure-` to enforce HTTPS, and you must trust all sibling subdomains on that domain.
+- **Only set `cookies.domain` if your subdomains share a sign-in.** Without it, [the cookies](/docs/sessions#cookie-names) start with `__Host-` on HTTPS, so another subdomain can't read or replace them. With it, they start with `__Secure-`, and you have to trust every subdomain.
 - **Add context-specific password checks** with `password.validate` to reject passwords containing the user's email address, phone number, username or app name alongside the built-in Have I Been Pwned check. See [Security architecture](/docs/production/security).
 
 ## Structured logging
