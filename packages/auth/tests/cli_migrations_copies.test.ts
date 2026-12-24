@@ -1,8 +1,8 @@
 import { cp, rename, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { beforeEach, describe, expect, test } from "vitest"
+import { copyHistory } from "./helpers/cli_histories"
 import {
-  copyHistory,
   directory,
   read,
   run,

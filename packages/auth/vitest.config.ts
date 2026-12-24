@@ -44,7 +44,8 @@ class Sequencer extends BaseSequencer {
   }
 
   override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
-    return slowestFirst(await super.sort(files))
+    const sorted = await super.sort(files)
+    return this.ctx.config.shard ? slowestFirst(sorted) : sorted
   }
 }
 

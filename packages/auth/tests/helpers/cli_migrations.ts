@@ -1,10 +1,10 @@
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { afterEach, beforeAll, beforeEach, expect } from "vitest"
+import { afterEach, beforeEach, expect } from "vitest"
 import type { Dialect } from "../../src/database_names"
 import { config, runCLI } from "./cli"
-import { linkDrizzle, runDrizzleKit } from "./migrations"
+import { linkDrizzle } from "./migrations"
 
 export let directory: string
 
@@ -47,28 +47,3 @@ export async function expectCompared(result: ReturnType<typeof runCLI>): Promise
 }
 
 export const authTables: string[] = ["session", "user", "verification"]
-
-// Migrations with passkeys that drizzle-kit wrote, to put in different places.
-export const histories = {} as Record<Dialect, string>
-
-beforeAll(async () => {
-  const parent = await mkdtemp(join(tmpdir(), "auth-ts-"))
-
-  await Promise.all(
-    (["sqlite", "postgresql"] as const).map(async (dialect) => {
-      const history = join(parent, dialect)
-      await mkdir(history)
-      await linkDrizzle(history)
-      await writeFile(join(history, "auth.ts"), withPasskeys("{}", dialect))
-      expect((await runCLI(history, "generate")).code).toBe(0)
-      await runDrizzleKit(history, dialect, "auth")
-      histories[dialect] = join(history, "migrations")
-    })
-  )
-
-  return () => rm(parent, { recursive: true })
-})
-
-export async function copyHistory(to: string, dialect: Dialect = "sqlite"): Promise<void> {
-  await cp(histories[dialect], join(directory, to), { recursive: true })
-}
