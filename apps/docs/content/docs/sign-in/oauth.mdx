@@ -338,6 +338,6 @@ These settings are optional:
 `@auth-ts/auth` sends `redirect: "manual"` and an explicit timeout on its own outbound `fetch()` calls (to the OAuth token endpoint and `api.pwnedpasswords.com`). Do the same in your `getUser` callbacks:
 
 - **Use static HTTPS URLs**: never construct `authorizationURL`, `tokenURL` or `getUser` request URLs from user input or unvalidated discovery documents.
-- **Refuse redirects with `redirect: "manual"`**, and throw unless `response.ok`: prevents a compromised or misconfigured endpoint from redirecting your server to internal metadata or private network addresses, or forwarding your `Authorization: Bearer` header. Cloudflare Workers don't support `"error"`.
+- **Refuse redirects with `redirect: "manual"`**, and throw unless `response.ok`: prevents a compromised or misconfigured endpoint from redirecting your server to internal metadata or private network addresses, or forwarding your `Authorization: Bearer` header. Cloudflare Workers don't support `"error"` by default.
 - **Set a request timeout**: pass `signal: AbortSignal.timeout(10_000)` so a stalled provider cannot tie up server workers indefinitely.
 - **Restrict outbound egress**: at your host or firewall, allow outbound HTTPS traffic only to your configured OAuth providers (and `api.pwnedpasswords.com` if passwords are enabled).
