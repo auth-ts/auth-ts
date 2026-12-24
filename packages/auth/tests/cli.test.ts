@@ -79,7 +79,9 @@ test.for([
     "export type Auth = ReturnType<typeof createAuth<Providers>>\n;(() => {})()",
     "export { createAuth }",
     "// createAuth<typeof providers>({})\n/* createAuth({}) */",
-    `export const example = "it's createAuth<Providers>({})"`
+    `export const example = "it's createAuth<Providers>({})"`,
+    "export const pattern = /(createAuth)(a)/",
+    'export const marker = "__JITI_ERROR__"'
   ].entries()) {
     await write(`src/${index}/auth.ts`, `import { createAuth } from "@auth-ts/auth"\n${source}`)
   }

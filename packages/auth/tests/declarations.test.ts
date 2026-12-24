@@ -159,6 +159,32 @@ configuredClient.sendAction("cancel_application_action", { operationId: "a" })
       })
     )
 
+    await writeFile(
+      join(dir, "exact.ts"),
+      `
+import { createAuth, type AuthDatabase, type AuthOptions, type OAuthProvider } from "@auth-ts/auth"
+
+declare const database: AuthDatabase
+
+export const wrapper = <Options extends AuthOptions>(options: Options): void => {
+  createAuth(options)
+}
+
+export const providersWrapper = <Providers extends Record<string, OAuthProvider>>(oauth: Providers): void => {
+  createAuth({ database, oauth })
+}
+`
+    )
+
+    await writeFile(
+      join(dir, "tsconfig.exact.json"),
+      JSON.stringify({
+        extends: "./tsconfig.json",
+        compilerOptions: { exactOptionalPropertyTypes: true, noEmit: true },
+        files: ["auth.ts", "client.ts", "exact.ts", "typed_actions.ts"]
+      })
+    )
+
     const tsc = resolve(root, "../../node_modules/typescript/bin/tsc")
 
     const result = spawnSync(process.execPath, [tsc, "--project", dir], {
@@ -167,6 +193,14 @@ configuredClient.sendAction("cancel_application_action", { operationId: "a" })
     })
 
     expect(result.status, result.stdout + result.stderr).toBe(0)
+
+    const exact = spawnSync(
+      process.execPath,
+      [tsc, "--project", join(dir, "tsconfig.exact.json")],
+      { cwd: dir, encoding: "utf8" }
+    )
+
+    expect(exact.status, exact.stdout + exact.stderr).toBe(0)
     const client = await readFile(join(dir, "client.d.ts"), "utf8")
     const server = await readFile(join(dir, "auth.d.ts"), "utf8")
     expect(server).toContain("ClientCapabilities")
