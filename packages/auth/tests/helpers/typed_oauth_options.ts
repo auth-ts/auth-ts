@@ -2,6 +2,7 @@ import {
   type AuthDatabase,
   type AuthOptions,
   createAuth,
+  type DrizzleDatabaseOptions,
   type OAuthProvider,
   type OAuthUser
 } from "../../src/index"
@@ -345,6 +346,35 @@ export const addedProviderWrapper = <
   createAuth({ database, oauth: { google: labeled, ...providers } })
   // @ts-expect-error enabled
   createAuth({ database, oauth: { ...providers, google: { ...google, enable: false } } })
+}
+
+export const databaseWrapper = <Database extends AuthOptions["database"]>(
+  genericDatabase: Database
+): void => {
+  createAuth({ database: genericDatabase, oauth: { google: labeled } })
+  // @ts-expect-error enabled
+  createAuth({ database: genericDatabase, oauth: { google: { ...google, enable: false } } })
+
+  createAuth({
+    database: genericDatabase,
+    // @ts-expect-error enabled, in a condition
+    oauth: flag ? { google: { ...google, enable: false } } : { github }
+  })
+}
+
+export const optionsWrapper = <Options extends { basePath: string }>(options: Options): void => {
+  createAuth({ ...options, database, oauth: { google: labeled } })
+  // @ts-expect-error enabled
+  createAuth({ ...options, database, oauth: { google: { ...google, enable: false } } })
+}
+
+export const databaseOptions = (
+  db: DrizzleDatabaseOptions["db"],
+  shared: { basePath: string; environment: string }
+): void => {
+  createAuth({ ...shared, database: { db, camelCase: true }, oauth: { google } })
+  // @ts-expect-error camelCase
+  createAuth({ ...shared, database: { db, camelcase: true }, oauth: { google } })
 }
 
 const configurationWrapper = <Options extends AuthOptions>(options: Options) =>

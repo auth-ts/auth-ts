@@ -168,25 +168,31 @@ export type CheckConfiguration<P> = {
 type KnownProvider<P> = { [K in keyof P as K extends keyof OAuthProvider ? K : never]: P[K] }
 export type KnownProviders<P> = { [Name in keyof P]: KnownProvider<P[Name]> }
 
-// Inferring a provider makes its misspelled options known, which hides them in a condition. These are
-// the fields that aren't options. It is never when a name is computed, when the options need more
-// than what was inferred, and when the call names its types, which leaves Database as never.
-export type UnknownProviderKey<C, TOAuthProviders, Database, P = Field<C, "oauth">> = [
-  Database
-] extends [never]
-  ? never
-  : [P] extends [TOAuthProviders]
-    ? string extends KeyOfUnion<P>
-      ? never
-      : UnknownKey<ProviderOf<P>, OAuthProvider>
-    : never
+type UnknownProviderKey<P> =
+  string extends KeyOfUnion<P> ? never : UnknownKey<ProviderOf<P>, OAuthProvider>
 
-// Known leaves out the fields in P, so TypeScript reports them in object literals. Options that
-// depend on a type parameter keep Inferred, as in CheckConfiguration.
-export type OptionsParameter<P, Inferred, Known> = [P] extends [never]
-  ? Inferred
+// Inferring a provider makes its misspelled options known, which hides them in a condition. When one
+// has a field that isn't an option, this is Known, which leaves such fields out. It is Options when a
+// name is computed, when the options need more than TOAuthProviders, when they depend on a type
+// parameter, and when the call names its types. Inferred stays never then, and is string otherwise,
+// because every object has toString.
+export type OptionsParameter<
+  C,
+  TOAuthProviders,
+  Inferred,
+  Options,
+  Known,
+  P = [Inferred] extends [never]
+    ? never
+    : [Field<C, "oauth">] extends [TOAuthProviders]
+      ? UnknownProviderKey<Field<C, "oauth">>
+      : never
+> = [P] extends [never]
+  ? Options
   : {
-      [K in ProblemKey<P>]: (() => ProblemKey<P>) extends () => K ? NoInfer<Inferred> : Known
+      [K in ProblemKey<P>]: (() => ProblemKey<P>) extends () => K
+        ? NoInfer<Options> & { toString?(): Inferred | string }
+        : Known
     }[ProblemKey<P>]
 
 type Signup<E> =
