@@ -3,6 +3,7 @@ import {
   type AuthOptions,
   createAuth,
   type OAuthProvider,
+  type PasswordOptions,
   type SigninCodeOptions
 } from "../../src/index"
 import { createAuthClient } from "../../src/client"
@@ -115,22 +116,27 @@ export const misspelled = (): void => {
     password: { ...password, twoFactor: { sendTwoFactorEmailCode: send, enable: false } }
   })
 
-  // A variable can have the app's own properties, and the client still knows what is set up.
-  const withNote = { ...password, note: "a" }
-
-  const auth = createAuth({
+  createAuth({
     database,
     emailAddress,
-    password: withNote,
-    applicationActions: ["export_data"]
+    // @ts-expect-error issuer
+    password: { ...password, twoFactor: { totp: { ...totp, issur: "a" } } }
   })
 
-  const client = createAuthClient<typeof auth>()
-  void client.sendAction("sign_in", { emailAddress: "a", password: "a" })
-  // @ts-expect-error passkeys aren't set up
-  void client.sendAction("start_passkey_signin")
-  // @ts-expect-error not in applicationActions
-  void auth.startApplicationAction(new Request("a"), { action: "export" })
+  // @ts-expect-error actionResult
+  createAuth({ database, emailAddress, password, logs: { actionResults: true } })
+}
+
+// A variable can have the app's own properties. The client then allows every action.
+export const ownProperties = (passkey: object): void => {
+  const withNote = { ...password, note: "a" }
+  createAuth({ database, emailAddress, password: withNote })
+  const options = { database, emailAddress, password, passkey, note: "a" }
+  const auth = createAuth(options)
+
+  void createAuthClient<typeof auth>().sendAction("start_passkey_only_update", {
+    passkeyOnly: true
+  })
 }
 
 export const dynamicSettings = (options: AuthOptions, code?: SigninCodeOptions): void => {
@@ -171,6 +177,24 @@ export const providerUnion = (
 export const wrapper = <Options extends AuthOptions>(options: Options): void => {
   createAuth(options)
   createAuth({ ...options, basePath: "/auth" })
+}
+
+export const passwordWrapper = <Password extends PasswordOptions>(password: Password): void => {
+  createAuth({ database, emailAddress, password })
+  createAuth({ database, emailAddress, password: { ...password, enabled: flag } })
+}
+
+export const signinCodeWrapper = <SigninCode extends SigninCodeOptions>(
+  signinCode: SigninCode
+): void => {
+  createAuth({ database, emailAddress, signinCode })
+  createAuth({ database, emailAddress, signinCode, passkey: {} })
+}
+
+export const untyped = (anything: any): void => {
+  createAuth({ database, emailAddress, password: anything })
+  const auth = createAuth(anything)
+  void createAuthClient<typeof auth>().sendAction("start_passkey_signin")
 }
 
 export const providersWrapper = <Providers extends Record<string, OAuthProvider>>(

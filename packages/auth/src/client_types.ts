@@ -9,6 +9,7 @@ import type {
 import type { ActionResult, ActionInputParameter } from "./client"
 import type { ActionHints } from "./action_hints"
 import type { AuthOptions } from "./server"
+import type { TOTPOptions } from "./two_factor_options"
 
 // Widened settings retain all actions they might enable.
 type Field<C, K extends PropertyKey> = C extends unknown
@@ -17,7 +18,8 @@ type Field<C, K extends PropertyKey> = C extends unknown
     : never
   : never
 type Has<C, K extends string> = [Field<C, K>] extends [never] ? never : K
-type On<C, K extends string> = [Field<C, K>] extends [{ enabled: false }] ? never : Has<C, K>
+type Active<T, K> = T extends { enabled: false } ? never : K
+type On<C, K extends string> = Active<Field<C, K>, K>
 type Sends<C, K extends string, F extends string, Feature extends string> = [On<C, K>] extends [
   never
 ]
@@ -140,25 +142,25 @@ type NestedOption =
   | "passkey"
   | "signinCode"
   | "session"
+  | "logs"
 
 /** `never` without misspelled options inside of these. */
 export type UnknownNestedOption<C> =
   | { [K in NestedOption]: UnknownKey<Field<C, K>, Field<AuthOptions, K>> }[NestedOption]
   | UnknownKey<TwoFactorField<C>, TwoFactorField<AuthOptions>>
+  | UnknownKey<Field<TwoFactorField<C>, "totp">, TOTPOptions>
 
-type ProblemKey<C> = [ConfigurationProblem<C>] extends [never]
-  ? "options" | "valid"
-  : "options" | "invalid"
+type ProblemKey<P> = [P] extends [never] ? "options" | "valid" : "options" | "invalid"
 
 // The functions compare equal when the options depend on a type parameter, which leaves the check to
 // createSharedServer.
-export type CheckConfiguration<C> = {
-  [K in ProblemKey<C>]: (() => ProblemKey<C>) extends () => K
+export type CheckConfiguration<P> = {
+  [K in ProblemKey<P>]: (() => ProblemKey<P>) extends () => K
     ? unknown
-    : [ConfigurationProblem<C>] extends [never]
+    : [P] extends [never]
       ? unknown
-      : ConfigurationProblem<C>
-}[ProblemKey<C>]
+      : P
+}[ProblemKey<P>]
 
 type Signup<E> =
   | ("emailAddress" extends E

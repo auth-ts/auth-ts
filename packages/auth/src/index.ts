@@ -505,21 +505,19 @@ export function createAuth<
     Config &
     Record<Exclude<keyof Config, keyof AuthOptions>, never> & {
       oauth?: TOAuthProviders | undefined
-    } & CheckConfiguration<Config> &
-    // The next overload reports these.
-    ([UnknownNestedOption<Config>] extends [never] ? unknown : never)
+    } & CheckConfiguration<ConfigurationProblem<Config> | UnknownNestedOption<Config>>
 ): Auth<ProviderUser<TOAuthProviders>, ApplicationActionName<Config>> & ClientCapabilities<Config>
 
 // Keep accepting widened options objects and callers that specify the providers explicitly.
 export function createAuth<
   TOAuthProviders extends Record<string, OAuthProvider> = Record<string, OAuthProvider>,
-  const Config extends AuthOptions = AuthOptions
+  Config extends AuthOptions = AuthOptions
 >(
   // Config is only in the branch for an error, so options it doesn't know are still refused.
-  options: unknown extends CheckConfiguration<Config>
+  options: unknown extends CheckConfiguration<ConfigurationProblem<Config>>
     ? AuthOptions & { oauth?: TOAuthProviders | undefined }
     : Config & ConfigurationProblem<Config>
-): Auth<ProviderUser<TOAuthProviders>, ApplicationActionName<Config>> & ClientCapabilities<Config>
+): Auth<ProviderUser<TOAuthProviders>>
 
 export function createAuth(options: AuthOptions): Auth {
   const shared = createSharedServer(options)
