@@ -4,8 +4,7 @@ import type {
   ConfigurationProblem,
   KnownProviders,
   OptionsParameter,
-  UnknownNestedOption,
-  UnknownProviderKey
+  UnknownNestedOption
 } from "./client_types"
 import {
   type AccountDeletionSession,
@@ -509,10 +508,12 @@ type ProviderUser<Providers extends InferredProviders> = Providers extends unkno
 export function createAuth<
   TOAuthProviders extends InferredProviders = Record<string, OAuthProvider>,
   const Config extends InferredOptions = AuthOptions,
-  Database = never
+  Inferred = never
 >(
   options: OptionsParameter<
-    UnknownProviderKey<Config, TOAuthProviders, Database>,
+    Config,
+    TOAuthProviders,
+    Inferred,
     AuthOptions &
       Config &
       Record<Exclude<keyof Config, keyof AuthOptions>, never> & {
@@ -524,24 +525,24 @@ export function createAuth<
         oauth?: KnownProviders<TOAuthProviders> | undefined
       }
   > &
-    CheckConfiguration<ConfigurationProblem<Config> | UnknownNestedOption<Config>> & {
-      database: Database | object
-    }
+    CheckConfiguration<ConfigurationProblem<Config> | UnknownNestedOption<Config>>
 ): Auth<ProviderUser<TOAuthProviders>, ApplicationActionName<Config>> & ClientCapabilities<Config>
 
 // Keep accepting widened options objects and callers that specify the providers explicitly.
 export function createAuth<
   TOAuthProviders extends InferredProviders = Record<string, OAuthProvider>,
   Config extends InferredOptions = AuthOptions,
-  Database = never
+  Inferred = never
 >(
   // Config is only in the branch for an error, so options it doesn't know are still refused.
   options: unknown extends CheckConfiguration<ConfigurationProblem<Config>>
     ? OptionsParameter<
-        UnknownProviderKey<Config, TOAuthProviders, Database>,
+        Config,
+        TOAuthProviders,
+        Inferred,
         AuthOptions & { oauth?: TOAuthProviders | undefined },
         AuthOptions & { oauth?: KnownProviders<TOAuthProviders> | undefined }
-      > & { database: Database | object }
+      >
     : Config & ConfigurationProblem<Config>
 ): Auth<ProviderUser<TOAuthProviders>>
 
