@@ -232,6 +232,7 @@ test("the options of the client don't change what it returns", async () => {
   const options: MongoClientOptions[] = [
     // Atlas suggests this one.
     { serverApi: { version: "1", strict: true, deprecationErrors: true } },
+    { directConnection: true },
     { raw: true },
     { promoteValues: false },
     { promoteLongs: false },
@@ -279,6 +280,33 @@ test("the options of the client don't change what it returns", async () => {
     } finally {
       await other.close()
     }
+  }
+})
+
+test("a direct connection never reads from a secondary", async () => {
+  await database.transaction([createUser("a")])
+  const direct = new MongoClient(server!.uri, { directConnection: true })
+
+  try {
+    const adapter = createMongoAdapter(direct)
+    const admin = direct.db("admin")
+    const isPrimary = async () => (await admin.command({ hello: 1 })).isWritablePrimary
+
+    const reads = [
+      () => adapter.findOne("user", { where: { id: "a" }, select: ["id"] }),
+      () => adapter.count("user", { where: {} })
+    ]
+
+    for (const read of reads) {
+      // The only member is a secondary until it elects itself again. The driver tries until then.
+      await admin.command({ replSetStepDown: 1, secondaryCatchUpPeriodSecs: 0, force: true })
+      expect(await isPrimary()).toBe(false)
+      expect(await direct.db().collection("user").countDocuments()).toBe(1)
+      await read()
+      expect(await isPrimary()).toBe(true)
+    }
+  } finally {
+    await direct.close()
   }
 })
 
