@@ -100,7 +100,7 @@ export type PasswordEmailAndPhoneOptions = AtLeastOne<
 
 // Refuses the option like undefined would. But when emailAddress or phoneNumber is spread into the
 // options, TypeScript looks here for the types of the functions.
-interface NeedsIdentifier {
+export interface NeedsIdentifier {
   "add emailAddress or phoneNumber": never
 }
 
@@ -157,9 +157,11 @@ export type AuthOptions = BaseAuthOptions &
     | {
         emailAddress?: undefined
         phoneNumber?: undefined
-        password?: PasswordEmailAndPhoneOptions & NeedsIdentifier
+        password?: (PasswordEmailAndPhoneOptions & NeedsIdentifier) | undefined
         passkey?: Pick<PasskeyOptions, "enabled" | "allowPasskeyOnly">
-        signinCode?: AtLeastOne<SigninCodeOptions, SigninPhoneCodeOptions> & NeedsIdentifier
+        signinCode?:
+          | (AtLeastOne<SigninCodeOptions, SigninPhoneCodeOptions> & NeedsIdentifier)
+          | undefined
         oauth: Record<string, OAuthProvider>
       }
   )
