@@ -32,21 +32,31 @@ import {
 } from "./helpers/databases"
 import { createDocumentDatabase, DocumentDatabase } from "./helpers/document_database"
 import {
+  createMongoDatabase,
+  type MongoServer,
+  startMongo,
+  startMongoTimeout
+} from "./helpers/mongo_database"
+import {
   createSurrealDatabase,
   hasSurreal,
   startSurreal,
   type SurrealServer
 } from "./helpers/surreal_database"
 import { advanceTime, minute } from "./helpers/app"
+import { testReferences } from "./helpers/reference_tests"
 import { getStatement } from "./helpers/steps"
 
+let mongo: MongoServer | null = null
 let surreal: SurrealServer | null = null
 
 beforeAll(async () => {
+  mongo = await startMongo()
   surreal = hasSurreal ? await startSurreal() : null
-})
+}, startMongoTimeout)
 
-afterAll(() => {
+afterAll(async () => {
+  await mongo?.stop()
   surreal?.process.kill()
 })
 
@@ -91,7 +101,16 @@ const cases: Case[] = [
     }))
   ),
   { name: "documents in memory", open: createDocumentDatabase },
+  { name: "MongoDB", open: () => createMongoDatabase(mongo!) },
   ...(hasSurreal ? [{ name: "SurrealDB", open: () => createSurrealDatabase(surreal!) }] : [])
+]
+
+// These check references themselves.
+const referenceCases: Case[] = [
+  { name: "SQLite", open: () => createSQLiteDatabase(everything) },
+  { name: "Drizzle on Cloudflare D1", open: () => createDrizzleD1Database(everything) },
+  { name: "Drizzle 1.0 on Postgres", open: () => createDrizzlePostgresDatabase(everything) },
+  { name: "MongoDB", open: () => createMongoDatabase(mongo!) }
 ]
 
 const bytes = (...values: number[]) => new Uint8Array(values)
@@ -542,7 +561,9 @@ describe.each(cases)("$name", ({ open }) => {
           },
           orderBy: [
             ["identityVerified", "desc"],
-            ["id", "asc"]
+            ["id", "asc"],
+            // The first one counts.
+            ["id", "desc"]
           ]
         })
       ).toStrictEqual([
@@ -1229,4 +1250,8 @@ describe.each(cases)("$name", ({ open }) => {
       expect(await getRecord()).toBeNull()
       expect(await limit.consume("a")).toBe(true)
     }))
+})
+
+describe.each(referenceCases)("$name checks references", ({ open }) => {
+  testReferences(open)
 })

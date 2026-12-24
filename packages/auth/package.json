@@ -15,7 +15,8 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./client": "./src/client.ts"
+    "./client": "./src/client.ts",
+    "./adapters/mongodb": "./src/adapters/mongodb.ts"
   },
   "publishConfig": {
     "bin": {
@@ -29,6 +30,10 @@
       "./client": {
         "types": "./dist/client.d.ts",
         "default": "./dist/client.js"
+      },
+      "./adapters/mongodb": {
+        "types": "./dist/adapters/mongodb.d.ts",
+        "default": "./dist/adapters/mongodb.js"
       }
     }
   },
@@ -51,9 +56,21 @@
     "drizzle-orm": "1.0.0-rc.6",
     "drizzle-orm-stable": "npm:drizzle-orm@0.45.4",
     "miniflare": "5.20261216.0",
+    "mongodb": "8.0.0",
+    "mongodb-6": "npm:mongodb@6.22.0",
+    "mongodb-7": "npm:mongodb@7.9.0",
+    "mongodb-memory-server-core": "12.1.0",
     "tsdown": "0.23.11",
     "vite": "8.4.6",
     "vitest": "5.1.2"
+  },
+  "peerDependencies": {
+    "mongodb": "^6.22.0 || ^7.9.0 || ^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "mongodb": {
+      "optional": true
+    }
   },
   "engines": {
     "node": ">=22"
