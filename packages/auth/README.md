@@ -1490,7 +1490,7 @@ cookies: {
 }
 ```
 
-The signed-in cookie is then `__Host-myapp_session_token` on HTTPS. Changing `prefix` or `domain`, or updating from a version without `__Host-` and `__Secure-`, can mean that people have to sign in again. It doesn't delete their old sessions. [The guide](https://authts.dev/docs/sessions#cookie-names) shows how the names are formed.
+The signed-in cookie is then `__Host-myapp.session_token` on HTTPS. Changing `prefix` or `domain`, or updating from a version without `__Host-` and `__Secure-`, can mean that people have to sign in again. It doesn't delete their old sessions. [The guide](https://authts.dev/docs/sessions#cookie-names) shows how the names are formed.
 
 ### Sign out other devices
 

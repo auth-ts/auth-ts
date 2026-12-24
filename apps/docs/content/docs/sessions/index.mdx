@@ -69,13 +69,13 @@ cookies: {
 }
 ```
 
-It comes after `__Host-` or `__Secure-`, with an underscore after it. These are the names of the signed-in cookie:
+It comes after `__Host-` or `__Secure-`, with a dot after it. These are the names of the signed-in cookie:
 
 | Site                        | Without `prefix`         | With `prefix: "myapp"`         |
 | --------------------------- | ------------------------ | ------------------------------ |
-| HTTP                        | `session_token`          | `myapp_session_token`          |
-| HTTPS                       | `__Host-session_token`   | `__Host-myapp_session_token`   |
-| HTTPS with `cookies.domain` | `__Secure-session_token` | `__Secure-myapp_session_token` |
+| HTTP                        | `session_token`          | `myapp.session_token`          |
+| HTTPS                       | `__Host-session_token`   | `__Host-myapp.session_token`   |
+| HTTPS with `cookies.domain` | `__Secure-session_token` | `__Secure-myapp.session_token` |
 
 The other cookies follow the same rule. A prefix has 1 to 64 letters, digits, hyphens and underscores, and starts with a letter or digit. Otherwise `createAuth` throws an error.
 
