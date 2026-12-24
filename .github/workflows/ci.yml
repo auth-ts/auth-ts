@@ -31,51 +31,34 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
-    env:
-      NODE_VERSION: 26
-    strategy: &shards
+    strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
-    outputs: &shard-outputs
+    outputs:
       shard-1: ${{ steps.passed.outputs.shard-1 }}
       shard-2: ${{ steps.passed.outputs.shard-2 }}
       shard-3: ${{ steps.passed.outputs.shard-3 }}
       shard-4: ${{ steps.passed.outputs.shard-4 }}
       shard-5: ${{ steps.passed.outputs.shard-5 }}
       shard-6: ${{ steps.passed.outputs.shard-6 }}
-    steps: &test-steps
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @auth-ts/auth test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - id: passed
         run: echo "shard-${{ matrix.shard }}=${{ strategy.job-total }}" >> "$GITHUB_OUTPUT"
 
-  test-node-24:
-    runs-on: ubuntu-latest
-    env:
-      NODE_VERSION: 24
-    strategy: *shards
-    outputs: *shard-outputs
-    steps: *test-steps
-
-  test-node-22:
-    runs-on: ubuntu-latest
-    env:
-      NODE_VERSION: 22
-    strategy: *shards
-    outputs: *shard-outputs
-    steps: *test-steps
-
   # Packs once, on the version that releases use, and installs that file on each version.
-  package:
+  # The Release workflow runs every test on 22 and 24. This only runs those that depend on Node most.
+  compatibility:
     runs-on: ubuntu-latest
     outputs:
       passed: ${{ steps.passed.outputs.passed }}
@@ -91,15 +74,24 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @auth-ts/auth build
       - run: pnpm --filter @auth-ts/auth pack --out "$RUNNER_TEMP/auth.tgz"
-      - run: packages/auth/tests/package/run.sh "$RUNNER_TEMP/auth.tgz"
+      - &use-package
+        run: packages/auth/tests/package/run.sh "$RUNNER_TEMP/auth.tgz"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - run: packages/auth/tests/package/run.sh "$RUNNER_TEMP/auth.tgz"
+      - *use-package
+      - &runtime-tests
+        working-directory: packages/auth
+        # Vitest ignores a file that doesn't exist, so ls fails first.
+        run: |
+          files=(tests/{hashing,passkeys,security_audit_fixes,sign_in,totp}.test.ts)
+          ls "${files[@]}"
+          pnpm test "${files[@]}"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: packages/auth/tests/package/run.sh "$RUNNER_TEMP/auth.tgz"
+      - *use-package
+      - *runtime-tests
       - id: passed
         run: echo "passed=1" >> "$GITHUB_OUTPUT"
 
@@ -107,7 +99,7 @@ jobs:
   # It also calls a job a success when it found no runner, so each one but lint reports how many ran.
   check:
     if: always()
-    needs: [lint, test, test-node-24, test-node-22, package]
+    needs: [lint, test, compatibility]
     runs-on: ubuntu-latest
     steps:
       - run: |
