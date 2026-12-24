@@ -813,9 +813,27 @@ export async function startApplicationAction(
   return result.operationId
 }
 
+// The same cookies, as when several requests are sent at once.
+export function copyBrowser(app: TestApp, browser: Browser): Browser {
+  const copy = app.openBrowser()
+  browser.cookies.forEach((value, name) => copy.cookies.set(name, value))
+  return copy
+}
+
+export function applyResponse(browser: Browser, response: Browser): void {
+  const headers = new Headers()
+  response.setCookies.forEach((cookie) => headers.append("Set-Cookie", cookie))
+  browser.saveCookies(headers)
+}
+
 // The auth session of the active account.
 export function getAuthSessionId(browser: Browser): string {
-  const name = [...browser.cookies.keys()].find((name) => name.endsWith("auth_session_token"))
+  const names = [...browser.cookies.keys()]
+
+  const name =
+    names.find((name) => name.endsWith("auth_session_token_temporary")) ??
+    names.find((name) => name.endsWith("auth_session_token"))
+
   return browser.cookies.get(name ?? "")?.split(".")[0] ?? ""
 }
 

@@ -161,7 +161,9 @@ Anyone who can use the browser can switch to every account in the list, without 
 
 Each account has its own `HttpOnly` cookie, `auth_session_token_` and the session's ID. `auth_session_token` still holds the active one, so [loading the current user](/docs/sessions/current) works the same. When a session is extended, its new cookie is sent as `auth_session_token_renewed`, so a slow response can't undo a switch. They have the same settings as the other cookies, and [their names](/docs/sessions#cookie-names) start the same way.
 
-An account that signed in with [`rememberMe: false`](/docs/sign-in/remember-me) drops off the list once the browser deletes its cookie, usually when it closes. The others stay, also if that account was the active one. Then normally none is active until the user picks one.
+One case is left. If that slow response only arrives after the user switched and then signed out of the new account, the account from before the switch can be active again. That can't happen if the new account signed in with [`rememberMe: false`](/docs/sign-in/remember-me).
+
+An account that signed in with [`rememberMe: false`](/docs/sign-in/remember-me) drops off the list once the browser deletes its cookie, usually when it closes. The others stay, also if that account was the active one. Then none is active until the user picks one. While it's active, it's in `auth_session_token_temporary` instead of `auth_session_token`.
 
 If you delete `auth_session_token` in your own code when a session is invalid, stop doing that. A slow response could delete the account the user just chose. auth.ts ignores a cookie that no longer works.
 
