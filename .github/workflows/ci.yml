@@ -104,11 +104,12 @@ jobs:
     steps:
       - run: |
           jq --exit-status '
-            to_entries | all(
+            keys == ["compatibility", "lint", "test"] and
+            (to_entries | all(
               .value.result == "success" and
               (.key == "lint" or
                 (.value.outputs | length as $count | $count > 0 and all(. == "\($count)")))
-            )
+            ))
           ' <<< "$NEEDS"
         env:
           NEEDS: ${{ toJSON(needs) }}
