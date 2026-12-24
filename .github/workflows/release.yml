@@ -50,7 +50,7 @@ jobs:
     steps: *test-steps
 
   # GitHub calls a job a success when it found no runner, so each one reports how many ran.
-  check:
+  check-tests:
     needs: [test-node-24, test-node-22]
     runs-on: ubuntu-latest
     outputs:
@@ -58,6 +58,7 @@ jobs:
     steps:
       - run: |
           jq --exit-status '
+            keys == ["test-node-22", "test-node-24"] and
             all(
               .result == "success" and
               (.outputs | length as $count | $count > 0 and all(. == "\($count)"))
@@ -70,8 +71,8 @@ jobs:
 
   # Runs every test on 26 itself, before it publishes.
   release:
-    needs: check
-    if: needs.check.outputs.passed == '1'
+    needs: check-tests
+    if: needs.check-tests.outputs.passed == '1'
     runs-on: ubuntu-latest
     # npm trusted publishing is bound to this.
     environment:
