@@ -13,7 +13,7 @@ It updates the tables in the SQL examples:
 - **Neon** has no migrations. `pnpm dev` runs `drizzle-kit push`.
 - **D1** has a single migration, which is replaced each time. This also deletes the example's local database, so stop its dev server first.
 
-The MongoDB adapter reads `schema.ts` itself, so it needs no update. It creates new collections and indexes the next time `pnpm dev` runs in the example.
+The MongoDB adapter reads `schema.ts` itself, so it needs no update. It creates new collections and indexes the next time `pnpm dev` runs in the example. It only saves a default in new records, and `createCollections` never changes the ones that exist. A column with a default therefore also needs code that adds the value to them.
 
 A new column has to work for apps that already have users, on the SQL drizzle-kit writes by itself:
 
@@ -54,6 +54,7 @@ They don't prove what happens between several connections. Write your own tests 
 - Two requests write the same record, or use the last attempt of a limit.
 - A session is created while its user is deleted.
 - A cleanup finds a record that another transaction is writing, or stops halfway.
+- The primary changes while requests are saved, with more than one member.
 - Queries use an index.
 
 ## Testing upgrades between releases
@@ -131,6 +132,8 @@ Every pull request runs all tests on Node 26, and a `compatibility` job for 22 a
 
 - It packs the package once, installs that file in an empty app on 22, 24 and 26, generates a schema and signs a user up and in.
 - It runs the tests that depend on Node most on 22 and 24: password hashing, passkeys, TOTP and encryption. Add a file to that list in `.github/workflows/ci.yml` if it covers code that uses `node:crypto`, WebAssembly or anything else that differs between versions.
+
+A `mongodb` job runs the MongoDB tests on the oldest drivers and the oldest server that the package allows.
 
 The Release workflow runs all of the library's tests on 22, 24 and 26, and publishes nothing unless they pass on each. A change can therefore pass a pull request and still fail on 22 or 24 there.
 
