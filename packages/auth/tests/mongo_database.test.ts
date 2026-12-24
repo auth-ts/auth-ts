@@ -521,7 +521,7 @@ test("a read sees what was just saved", async () => {
 })
 
 // Every other test has one member, which never has to wait for another one.
-test("with three members, a read sees what was just saved and a new primary counts every request once", async () => {
+test("with three members, a read sees what was just saved and a new primary saves every request once", async () => {
   const members = await startMongo(3)
   const other = new MongoClient(members.uri)
 
@@ -534,38 +534,55 @@ test("with three members, a read sees what was just saved and a new primary coun
       expect(await reader.count("user", { where: {} })).toBe(index + 1)
     }
 
-    const limit = new DatabaseLimit(writer, "test", Infinity, minute)
-    let allowed = 0
-    let failed = 0
+    const saved: string[] = []
+    const errors: unknown[] = []
     let stopped = false
 
-    const count = async () => {
-      while (!stopped) {
+    // Each request counts itself and saves a record of its own, in one transaction.
+    const send = async (sender: number) => {
+      for (let index = 0; !stopped; index++) {
+        const id = `${sender}-${index}`
+
         try {
-          const consumed = await limit.consume("a")
-          allowed += Number(consumed)
-        } catch {
+          await writer.transaction([
+            {
+              insert: "rateLimit",
+              values: { key: "a", count: 1, resetAt: 1 },
+              onConflict: [{ set: { count: { increment: 1 } } }]
+            },
+            createVerification(id)
+          ])
+
+          saved.push(id)
+        } catch (error) {
           // Nobody knows whether this one was saved.
-          failed++
+          errors.push(error)
         }
       }
     }
 
-    const requests = [count(), count(), count()]
-    const admin = members.client.db("admin")
-    const getPrimary = async () => (await admin.command({ hello: 1 })).primary as string
-    const first = await getPrimary()
-    await expect.poll(() => allowed, { timeout: 30_000 }).toBeGreaterThan(10)
-    await admin.command({ replSetStepDown: 60 })
-    await expect.poll(getPrimary, { timeout: 30_000 }).not.toBe(first)
-    const before = allowed
-    await expect.poll(() => allowed, { timeout: 30_000 }).toBeGreaterThan(before + 10)
-    stopped = true
-    await Promise.all(requests)
+    const requests = [send(0), send(1), send(2)]
 
-    const saved = await reader.findOne("rateLimit", { where: { key: "test:a" }, select: ["count"] })
-    expect(saved!.count).toBeGreaterThanOrEqual(allowed)
-    expect(saved!.count).toBeLessThanOrEqual(allowed + failed)
+    try {
+      const admin = members.client.db("admin")
+      const getPrimary = async () => (await admin.command({ hello: 1 })).primary as string
+      const first = await getPrimary()
+      await expect.poll(() => saved.length, { timeout: 30_000 }).toBeGreaterThan(10)
+      await admin.command({ replSetStepDown: 60 })
+      await expect.poll(getPrimary, { timeout: 30_000 }).not.toBe(first)
+      const before = saved.length
+      await expect.poll(() => saved.length, { timeout: 30_000 }).toBeGreaterThan(before + 10)
+    } finally {
+      stopped = true
+      await Promise.all(requests)
+    }
+
+    const records = await reader.findMany("verification", { where: {}, select: ["id"] })
+    expect(records.map(({ id }) => id)).toEqual(expect.arrayContaining(saved))
+    const counted = await reader.findOne("rateLimit", { where: { key: "a" }, select: ["count"] })
+    expect(counted).toEqual({ count: records.length })
+    // A transaction that ran again after it was saved would find its own record.
+    expect(errors.filter((error) => error instanceof DatabaseConstraintError)).toEqual([])
   } finally {
     await other.close()
     await members.stop()
