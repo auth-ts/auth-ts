@@ -15,6 +15,8 @@ permissions:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    outputs:
+      passed: ${{ steps.passed.outputs.passed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,6 +30,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm -r --filter '!@auth-ts/auth' --if-present test
+      - id: passed
+        run: echo "passed=1" >> "$GITHUB_OUTPUT"
 
   test:
     runs-on: ubuntu-latest
@@ -96,7 +100,7 @@ jobs:
         run: echo "passed=1" >> "$GITHUB_OUTPUT"
 
   # The required check. GitHub counts a skipped one as passed, so this always runs.
-  # It also calls a job a success when it found no runner, so each one but lint reports how many ran.
+  # It also calls a job a success when it found no runner, so each one reports how many ran.
   check:
     if: always()
     needs: [lint, test, compatibility]
@@ -105,11 +109,10 @@ jobs:
       - run: |
           jq --exit-status '
             keys == ["compatibility", "lint", "test"] and
-            (to_entries | all(
-              .value.result == "success" and
-              (.key == "lint" or
-                (.value.outputs | length as $count | $count > 0 and all(. == "\($count)")))
-            ))
+            all(
+              .result == "success" and
+              (.outputs | length as $count | $count > 0 and all(. == "\($count)"))
+            )
           ' <<< "$NEEDS"
         env:
           NEEDS: ${{ toJSON(needs) }}
