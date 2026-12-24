@@ -27,8 +27,8 @@ import {
 import { createPasskey } from "./helpers/passkey"
 
 const emailAddress = "user@example.com"
-const cookie = "auth_session_deletion_session_token"
-const identityCookie = "identity_verification_session_token"
+const cookie = "__Host-auth_session_deletion_session_token"
+const identityCookie = "__Host-identity_verification_session_token"
 
 async function getId(app: TestApp, browser: Browser): Promise<string> {
   const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
@@ -82,7 +82,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       await laptop.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(laptop))
     ).toBe("ok")
 
-    expect([...laptop.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...laptop.cookies.keys()]).toEqual(["__Host-auth_session_token"])
 
     expect(await phone.run("sign_out")).toBe("invalid_auth_session_token")
     expect(await listIds()).toEqual([await getId(app, laptop), await getId(app, tablet)].sort())
@@ -401,7 +401,7 @@ describe("confirming it's you", () => {
       await browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser))
     ).toBe("ok")
 
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
     expect(await app.database.count("session")).toBe(1)
     expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
     expect(await app.database.countOperations("identity_verification")).toBe(0)

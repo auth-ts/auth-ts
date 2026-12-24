@@ -14,7 +14,8 @@ import {
 import type { EncryptedOAuthTokens } from "./oauth_token_encryption"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { getServerCookie } from "./cookies"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createVerificationExpiration, deleteVerification } from "./verification"
@@ -180,7 +181,11 @@ export async function validateRequestOAuthSigninSessionToken(
   server: Server,
   request: Request
 ): Promise<{ oauthSigninSession: OAuthSigninSession; oauthSigninSessionToken: string }> {
-  const oauthSigninSessionToken = getCookie(request, oauthSigninSessionTokenCookieName)
+  const oauthSigninSessionToken = getServerCookie(
+    server,
+    oauthSigninSessionTokenCookieName,
+    request
+  )
 
   // The columns only exist with the option.
   if (oauthSigninSessionToken === null || !server.authMethods.oauth) {

@@ -227,6 +227,7 @@ import {
   getUser,
   getUserByEmailAddress,
   hashUserPassword,
+  type PasswordValidationInfo,
   type User,
   verifyUserPasswordPattern,
   verifyUserPasswordStrength
@@ -641,6 +642,36 @@ export async function verifySignupEmailAddressVerificationCodeAction(
   return { values: {} }
 }
 
+async function runPasswordValidation(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  info: PasswordValidationInfo
+): Promise<"ok" | "weak_password" | "unexpected_error"> {
+  if (server.validatePassword === null) {
+    return "ok"
+  }
+
+  let valid: boolean
+
+  try {
+    valid = await server.validatePassword(info)
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to validate user password: ${String(error)}`
+    )
+
+    return "unexpected_error"
+  }
+
+  return valid ? "ok" : "weak_password"
+}
+
 export async function setSignupPasswordAction(
   server: Server,
   requestId: string,
@@ -683,6 +714,24 @@ export async function setSignupPasswordAction(
 
   if (!verifyUserPasswordPattern(password)) {
     return { errorCode: "invalid_password" }
+  }
+
+  const validationResult = await runPasswordValidation(
+    server,
+    requestId,
+    clientIPAddress,
+    actionSetSignupPassword,
+    {
+      password,
+      emailAddress: signupSession.emailAddress,
+      phoneNumber: signupSession.phoneNumber,
+      username: null,
+      request: server.request
+    }
+  )
+
+  if (validationResult !== "ok") {
+    return { errorCode: validationResult }
   }
 
   let passwordStrong: boolean
@@ -5892,6 +5941,46 @@ export async function setPasswordUpdateSessionNewPasswordAction(
     return { errorCode: "invalid_password" }
   }
 
+  let user: User | undefined
+
+  if (server.validatePassword !== null) {
+    try {
+      user = await getUser(server, authSession.userId)
+    } catch (error) {
+      if (error instanceof ItemNotFoundError) {
+        return { errorCode: "conflict" }
+      }
+
+      logActionInternalError(
+        server,
+        requestId,
+        clientIPAddress,
+        actionSetPasswordUpdateNewPassword,
+        `failed to get user: ${String(error)}`
+      )
+
+      return { errorCode: "unexpected_error" }
+    }
+
+    const validationResult = await runPasswordValidation(
+      server,
+      requestId,
+      clientIPAddress,
+      actionSetPasswordUpdateNewPassword,
+      {
+        password: newPassword,
+        emailAddress: user.emailAddress,
+        phoneNumber: user.phoneNumber,
+        username: user.username,
+        request: server.request
+      }
+    )
+
+    if (validationResult !== "ok") {
+      return { errorCode: validationResult }
+    }
+  }
+
   let newPasswordStrong: boolean
 
   try {
@@ -5916,20 +6005,20 @@ export async function setPasswordUpdateSessionNewPasswordAction(
     return { errorCode: "rate_limited" }
   }
 
-  let user
+  if (user === undefined) {
+    try {
+      user = await getUser(server, authSession.userId)
+    } catch (error) {
+      logActionInternalError(
+        server,
+        requestId,
+        clientIPAddress,
+        actionSetPasswordUpdateNewPassword,
+        `failed to get user: ${String(error)}`
+      )
 
-  try {
-    user = await getUser(server, authSession.userId)
-  } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSetPasswordUpdateNewPassword,
-      `failed to get user: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+      return { errorCode: "unexpected_error" }
+    }
   }
 
   try {
@@ -6335,6 +6424,46 @@ export async function setPasswordResetNewPasswordAction(
 
   if (!verifyUserPasswordPattern(newPassword)) {
     return { errorCode: "invalid_password" }
+  }
+
+  if (server.validatePassword !== null) {
+    let fullUser: User
+
+    try {
+      fullUser = await getUser(server, passwordResetSession.userId)
+    } catch (error) {
+      if (error instanceof ItemNotFoundError) {
+        return { errorCode: "conflict" }
+      }
+
+      logActionInternalError(
+        server,
+        requestId,
+        clientIPAddress,
+        actionSetPasswordResetNewPassword,
+        `failed to get user: ${String(error)}`
+      )
+
+      return { errorCode: "unexpected_error" }
+    }
+
+    const validationResult = await runPasswordValidation(
+      server,
+      requestId,
+      clientIPAddress,
+      actionSetPasswordResetNewPassword,
+      {
+        password: newPassword,
+        emailAddress: fullUser.emailAddress,
+        phoneNumber: fullUser.phoneNumber,
+        username: fullUser.username,
+        request: server.request
+      }
+    )
+
+    if (validationResult !== "ok") {
+      return { errorCode: validationResult }
+    }
   }
 
   let newPasswordStrong: boolean

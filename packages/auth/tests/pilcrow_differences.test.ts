@@ -136,16 +136,16 @@ describe("bugs fixed", () => {
     const cookie = `a.${Buffer.alloc(32).toString("base64")}`
 
     const actions = [
-      ["cancel_signup", "signup_session_token"],
-      ["cancel_email_code_signin", "email_code_signin_session_token"],
-      ["cancel_identity_verification", "auth_session_token"],
-      ["cancel_email_address_update", "auth_session_token"],
-      ["cancel_passkey_registration", "auth_session_token"],
-      ["cancel_passkey_deletion", "auth_session_token"],
-      ["cancel_auth_session_deletion", "auth_session_token"],
-      ["cancel_account_deletion", "auth_session_token"],
-      ["cancel_password_update", "auth_session_token"],
-      ["cancel_password_reset", "password_reset_session_token"]
+      ["cancel_signup", "__Host-signup_session_token"],
+      ["cancel_email_code_signin", "__Host-email_code_signin_session_token"],
+      ["cancel_identity_verification", "__Host-auth_session_token"],
+      ["cancel_email_address_update", "__Host-auth_session_token"],
+      ["cancel_passkey_registration", "__Host-auth_session_token"],
+      ["cancel_passkey_deletion", "__Host-auth_session_token"],
+      ["cancel_auth_session_deletion", "__Host-auth_session_token"],
+      ["cancel_account_deletion", "__Host-auth_session_token"],
+      ["cancel_password_update", "__Host-auth_session_token"],
+      ["cancel_password_reset", "__Host-password_reset_session_token"]
     ] as const
 
     for (const [action, cookieName] of actions) {
@@ -305,9 +305,9 @@ describe("changed to follow his book", () => {
       })
     )
 
-    const token = browser.cookies.get("password_reset_session_token")!
+    const token = browser.cookies.get("__Host-password_reset_session_token")!
     await expectOk(browser.run("set_password_reset_new_password", { newPassword }))
-    browser.cookies.set("password_reset_session_token", token)
+    browser.cookies.set("__Host-password_reset_session_token", token)
 
     expect(await browser.run("set_password_reset_new_password", { newPassword: password })).toBe(
       "invalid_password_reset_session_token"
@@ -368,7 +368,7 @@ test("an app with passwords and OAuth cancels the identity check too", async () 
     await expectOk(browser.run(`start_${flow}`))
     expect(await browser.run(`cancel_${flow}`)).toBe("identity_not_verified")
     await expectOk(browser.run("cancel_identity_verification"))
-    expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
     expect(await app.database.countOperations(flow)).toBe(0)
   }
 })

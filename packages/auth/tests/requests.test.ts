@@ -1,5 +1,14 @@
-import { expect, test } from "vitest"
-import { createTestApp, type TestApp } from "./helpers/app"
+import { expect, test, vi } from "vitest"
+import {
+  advanceTime,
+  allMethodsWithOAuth,
+  createTestApp,
+  expectOk,
+  password,
+  signUp,
+  startOAuthSignin,
+  type TestApp
+} from "./helpers/app"
 
 const validBody = JSON.stringify({
   action: "start_signup",
@@ -183,4 +192,288 @@ test("hides the reason for an unexpected error, and logs it", async () => {
     { type: "action_internal_error", requestId, message: expect.stringContaining("not open") },
     { type: "request_error", action: "getUser", message: expect.stringContaining("not open") }
   ])
+})
+
+test("rejects TRACE requests with 404 and sets security headers", async () => {
+  const app = await createTestApp({ methods: allMethodsWithOAuth })
+
+  // Node's Fetch Request constructor forbids TRACE, so pass a Request-shaped object as a server runtime might.
+  const traceRequest = {
+    url: "https://example.com/api/auth/action",
+    method: "TRACE",
+    headers: new Headers({ "Sec-Fetch-Site": "same-origin" })
+  } as Request
+
+  const traceResponse = await app.auth.handleRequest({ request: traceRequest })
+  expect(traceResponse.status).toBe(404)
+  expect(traceResponse.headers.get("X-Content-Type-Options")).toBe("nosniff")
+  expect(traceResponse.headers.get("Referrer-Policy")).toBe("no-referrer")
+
+  expect(traceResponse.headers.get("Content-Security-Policy")).toBe(
+    "default-src 'none'; frame-ancestors 'none'"
+  )
+
+  expect(traceResponse.headers.get("Cache-Control")).toBe("no-cache, no-store, must-revalidate")
+
+  const actionResponse = await send(app)
+  expect(actionResponse.status).toBe(200)
+  expect(actionResponse.headers.get("Content-Type")).toBe("application/json; charset=utf-8")
+  expect(actionResponse.headers.get("Cache-Control")).toBe("no-cache, no-store, must-revalidate")
+  expect(actionResponse.headers.get("X-Content-Type-Options")).toBe("nosniff")
+  expect(actionResponse.headers.get("Referrer-Policy")).toBe("no-referrer")
+
+  expect(actionResponse.headers.get("Content-Security-Policy")).toBe(
+    "default-src 'none'; frame-ancestors 'none'"
+  )
+
+  const preflight = await send(app, { method: "OPTIONS" })
+  expect(preflight.status).toBe(204)
+  expect(preflight.headers.get("X-Content-Type-Options")).toBe("nosniff")
+  expect(preflight.headers.get("Referrer-Policy")).toBe("no-referrer")
+  expect(preflight.headers.get("Content-Security-Policy")).toBeNull()
+  expect(preflight.headers.get("Cache-Control")).toBeNull()
+
+  const browser = app.openBrowser()
+  const authUrl = await startOAuthSignin(browser)
+  const callbackResponse = await browser.visit(app.provider.authorize(authUrl))
+  expect(callbackResponse.status).toBe(302)
+  expect(callbackResponse.headers.get("X-Content-Type-Options")).toBe("nosniff")
+  expect(callbackResponse.headers.get("Referrer-Policy")).toBe("no-referrer")
+
+  expect(callbackResponse.headers.get("Content-Security-Policy")).toBe(
+    "default-src 'none'; frame-ancestors 'none'"
+  )
+
+  expect(callbackResponse.headers.get("Cache-Control")).toBe("no-cache, no-store, must-revalidate")
+})
+
+test("sets Clear-Site-Data cache header only on successful sign-out and account deletion", async () => {
+  const app = await createTestApp({ session: { accountSwitching: true }, rateLimit: false })
+  const browser = app.openBrowser()
+  await signUp(app, browser, { emailAddress: "a@example.com" })
+  await signUp(app, browser, { emailAddress: "b@example.com" })
+
+  // Failed sign_out (no cookie) must NOT emit Clear-Site-Data.
+  const failedSignOut = await send(app, {
+    body: JSON.stringify({ action: "sign_out", values: {} })
+  })
+
+  expect(failedSignOut.headers.get("Clear-Site-Data")).toBeNull()
+
+  // Regular action must NOT emit Clear-Site-Data.
+  const regularResponse = await send(app)
+  expect(regularResponse.headers.get("Clear-Site-Data")).toBeNull()
+
+  const cookieHeader = () =>
+    Array.from(browser.cookies, ([name, value]) => `${name}=${value}`).join("; ")
+
+  // Successful sign_out sets Clear-Site-Data: "cache" (NOT "cookies", preserving sibling session).
+  const signOutResponse = await send(app, {
+    headers: { Cookie: cookieHeader() },
+    body: JSON.stringify({ action: "sign_out", values: {} })
+  })
+
+  expect(signOutResponse.headers.get("Clear-Site-Data")).toBe('"cache"')
+  browser.saveCookies(signOutResponse.headers)
+  // Sibling account cookie is still present and valid.
+  expect(await app.auth.getDeviceAuthSessions(browser.openPage())).toHaveLength(1)
+
+  // Sign back in and test sign_out_all_devices.
+  await expectOk(browser.run("sign_in", { emailAddress: "a@example.com", password }))
+
+  const signOutAllDevicesResponse = await send(app, {
+    headers: { Cookie: cookieHeader() },
+    body: JSON.stringify({ action: "sign_out_all_devices", values: {} })
+  })
+
+  expect(signOutAllDevicesResponse.headers.get("Clear-Site-Data")).toBe('"cache"')
+  browser.saveCookies(signOutAllDevicesResponse.headers)
+
+  // Sign back in and test sign_out_all_accounts.
+  await expectOk(browser.run("sign_in", { emailAddress: "a@example.com", password }))
+
+  const signOutAllAccountsResponse = await send(app, {
+    headers: { Cookie: cookieHeader() },
+    body: JSON.stringify({ action: "sign_out_all_accounts", values: {} })
+  })
+
+  expect(signOutAllAccountsResponse.headers.get("Clear-Site-Data")).toBe('"cache"')
+  browser.saveCookies(signOutAllAccountsResponse.headers)
+
+  // Sign in and test confirm_account_deletion.
+  const deleteBrowser = app.openBrowser()
+  await signUp(app, deleteBrowser, { emailAddress: "delete@example.com" })
+  await expectOk(deleteBrowser.run("start_account_deletion"))
+  await expectOk(deleteBrowser.run("verify_account_deletion_user_password", { password }))
+
+  const deleteResponse = await send(app, {
+    headers: {
+      Cookie: Array.from(deleteBrowser.cookies, ([name, value]) => `${name}=${value}`).join("; ")
+    },
+    body: JSON.stringify({ action: "confirm_account_deletion", values: {} })
+  })
+
+  expect(deleteResponse.headers.get("Clear-Site-Data")).toBe('"cache"')
+})
+
+test("emits request_rejected logs when actionResult is enabled, and stays silent by default", async () => {
+  const quietApp = await createTestApp({ methods: ["password"] })
+  expect((await send(quietApp, { headers: { "Sec-Fetch-Site": "cross-site" } })).status).toBe(403)
+  expect((await send(quietApp, { headers: { "Content-Type": "text/plain" } })).status).toBe(415)
+  expect((await send(quietApp, { body: "{" })).status).toBe(400)
+  expect(quietApp.logs).toEqual([])
+
+  const app = await createTestApp({
+    methods: ["password"],
+    logs: { actionResult: true }
+  })
+
+  const ip = "203.0.113.10"
+
+  expect(
+    (await send(app, { headers: { "X-Real-IP": ip, "Sec-Fetch-Site": "cross-site" } })).status
+  ).toBe(403)
+
+  expect(
+    (await send(app, { headers: { "X-Real-IP": ip, "Content-Type": "text/plain" } })).status
+  ).toBe(415)
+
+  expect((await send(app, { headers: { "X-Real-IP": ip }, body: "{" })).status).toBe(400)
+
+  expect(
+    (
+      await send(app, {
+        headers: { "X-Real-IP": ip },
+        body: JSON.stringify({ action: "does_not_exist", values: {} })
+      })
+    ).status
+  ).toBe(400)
+
+  expect(
+    (
+      await send(app, {
+        headers: { "X-Real-IP": ip },
+        body: JSON.stringify({ action: "start_passkey_signin", values: {} })
+      })
+    ).status
+  ).toBe(400)
+
+  expect(
+    (
+      await send(app, {
+        headers: { "X-Real-IP": ip },
+        body: JSON.stringify({ action: "start_signup", values: { emailAddress: 123 } })
+      })
+    ).status
+  ).toBe(400)
+
+  // Each IP address gets 100 requests and one more every second, so the clock is stopped.
+  advanceTime(0)
+
+  for (let i = 0; i < 100; i++) {
+    await send(app, { headers: { "X-Real-IP": "203.0.113.99" }, method: "OPTIONS" })
+  }
+
+  expect(
+    (await send(app, { headers: { "X-Real-IP": "203.0.113.99" }, method: "OPTIONS" })).status
+  ).toBe(429)
+
+  const rejected = app.logs.filter(({ type }) => type === "request_rejected")
+
+  expect(rejected).toEqual([
+    {
+      type: "request_rejected",
+      timestamp: expect.any(Number),
+      requestId: expect.any(String),
+      clientIPAddress: ip,
+      status: 403,
+      reason: "untrusted_origin"
+    },
+    {
+      type: "request_rejected",
+      timestamp: expect.any(Number),
+      requestId: expect.any(String),
+      clientIPAddress: ip,
+      status: 415,
+      reason: "invalid_content_type"
+    },
+    {
+      type: "request_rejected",
+      timestamp: expect.any(Number),
+      requestId: expect.any(String),
+      clientIPAddress: ip,
+      status: 400,
+      reason: "invalid_request_body"
+    },
+    {
+      type: "request_rejected",
+      timestamp: expect.any(Number),
+      requestId: expect.any(String),
+      clientIPAddress: ip,
+      status: 400,
+      reason: "unknown_action"
+    },
+    {
+      type: "request_rejected",
+      timestamp: expect.any(Number),
+      requestId: expect.any(String),
+      clientIPAddress: ip,
+      status: 400,
+      reason: "disabled_action"
+    },
+    {
+      type: "request_rejected",
+      timestamp: expect.any(Number),
+      requestId: expect.any(String),
+      clientIPAddress: ip,
+      status: 400,
+      reason: "invalid_action_values"
+    },
+    {
+      type: "request_rejected",
+      timestamp: expect.any(Number),
+      requestId: expect.any(String),
+      clientIPAddress: "203.0.113.99",
+      status: 429,
+      reason: "rate_limited"
+    }
+  ])
+})
+
+test("rejects prototype-pollution payloads in body and action values", async () => {
+  const app = await createTestApp({ logs: { actionResult: true } })
+
+  expect(
+    (
+      await send(app, {
+        body: '{"__proto__":{"action":"sign_out","values":{}}}'
+      })
+    ).status
+  ).toBe(400)
+
+  expect(
+    (
+      await send(app, {
+        body: '{"action":"start_signup","values":{"__proto__":{"emailAddress":"user@example.com"},"constructor":"x","prototype":"y"}}'
+      })
+    ).status
+  ).toBe(400)
+
+  expect(({} as { action?: unknown }).action).toBeUndefined()
+  expect(({} as { emailAddress?: unknown }).emailAddress).toBeUndefined()
+
+  // Exercise inherited properties directly without mutating Object.prototype.
+  const inheritedBody = Object.create({ action: "sign_out", values: {} }) as unknown
+  const inheritedValues = Object.create({ emailAddress: "inherited@example.com" }) as unknown
+  const parseSpy = vi.spyOn(JSON, "parse")
+
+  try {
+    parseSpy.mockReturnValueOnce(inheritedBody)
+    expect((await send(app, { body: "{}" })).status).toBe(400)
+
+    parseSpy.mockReturnValueOnce({ action: "start_signup", values: inheritedValues })
+    expect((await send(app, { body: "{}" })).status).toBe(400)
+  } finally {
+    parseSpy.mockRestore()
+  }
 })

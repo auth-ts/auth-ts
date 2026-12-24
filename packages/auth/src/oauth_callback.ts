@@ -129,6 +129,11 @@ export async function handleOAuthCallback(
   }
 
   const params = new URL(request.url).searchParams
+
+  if (params.getAll("state").length > 1) {
+    return await redirect(context, "/", { errorCode: "invalid_state", sessionTokens: {} })
+  }
+
   const state = params.get("state") ?? ""
 
   // Only the browser that started has the session, and only the provider's redirect has the state.
@@ -695,6 +700,10 @@ async function getProviderAccount(
   providerName: string,
   codeVerifier: string
 ): Promise<{ oauthUser: OAuthUser; tokens: EncryptedOAuthTokens }> {
+  if (params.getAll("error").length > 1 || params.getAll("code").length > 1) {
+    throw new Error("the provider returned duplicate query parameters")
+  }
+
   const errorCode = params.get("error")
 
   if (errorCode === "access_denied") {

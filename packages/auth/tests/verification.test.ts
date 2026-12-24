@@ -188,9 +188,12 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       "SELECT id FROM verification WHERE action = 'account_deletion'"
     )) as [{ id: string }]
 
-    const identityCookie = browser.cookies.get("identity_verification_session_token")!
+    const identityCookie = browser.cookies.get("__Host-identity_verification_session_token")!
     await startApplicationAction(app, browser, id)
-    const applicationIdentityCookie = browser.cookies.get("identity_verification_session_token")!
+
+    const applicationIdentityCookie = browser.cookies.get(
+      "__Host-identity_verification_session_token"
+    )!
 
     expect(await getActions(`target_id = '${id}'`)).toEqual([
       "application",
@@ -198,11 +201,11 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     ])
 
     // Confirming one of them leaves the other alone.
-    browser.cookies.set("identity_verification_session_token", applicationIdentityCookie)
+    browser.cookies.set("__Host-identity_verification_session_token", applicationIdentityCookie)
     await verifyIdentityWithEmailCode(app, browser)
     expect(await getActions("identity_verified = TRUE")).toEqual(["application"])
 
-    browser.cookies.set("identity_verification_session_token", identityCookie)
+    browser.cookies.set("__Host-identity_verification_session_token", identityCookie)
     await expectOk(browser.run("cancel_identity_verification"))
     expect(await getActions()).toEqual(["application"])
 

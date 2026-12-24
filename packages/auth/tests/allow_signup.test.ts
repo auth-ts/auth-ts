@@ -286,7 +286,7 @@ describe.each([
     }
 
     async function expectCancelled(app: TestApp, browser: Browser): Promise<void> {
-      expect([...browser.cookies.keys()]).toEqual(["signup_session_token"])
+      expect([...browser.cookies.keys()]).toEqual(["__Host-signup_session_token"])
       await expectNoAccount(app)
       await expectOk(browser.run("cancel_signup"))
       expect(browser.cookies.size).toBe(0)

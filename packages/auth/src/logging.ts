@@ -16,7 +16,41 @@ function timestamp(): number {
 }
 
 function log(value: object): void {
-  console.log(JSON.stringify(value))
+  console.log(
+    JSON.stringify(value)
+      .replace(/\u2028/g, "\\u2028")
+      .replace(/\u2029/g, "\\u2029")
+  )
+}
+
+export type RequestRejectionReason =
+  | "rate_limited"
+  | "untrusted_origin"
+  | "invalid_content_type"
+  | "invalid_request_body"
+  | "unknown_action"
+  | "disabled_action"
+  | "invalid_action_values"
+
+export function logRequestRejected(
+  server: Logger,
+  requestId: string,
+  clientIPAddress: string,
+  status: number,
+  reason: RequestRejectionReason
+): void {
+  if (!server.logging.actionResult) {
+    return
+  }
+
+  log({
+    type: "request_rejected",
+    timestamp: timestamp(),
+    requestId,
+    clientIPAddress,
+    status,
+    reason
+  })
 }
 
 export function logActionSuccessResult(

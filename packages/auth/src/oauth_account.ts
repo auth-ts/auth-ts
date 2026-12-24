@@ -386,6 +386,10 @@ async function refreshLockedOAuthAccount(
     set: createOAuthTokenValues(encryptedTokens)
   })
 
+  if (tokens.accessTokenExpiresAt !== null && tokens.accessTokenExpiresAt.getTime() <= Date.now()) {
+    throw new Error("failed to refresh oauth access token: the provider returned an expired one")
+  }
+
   return tokens.accessToken
 }
 

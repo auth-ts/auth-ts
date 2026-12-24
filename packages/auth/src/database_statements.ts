@@ -110,9 +110,15 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
             : `${column} <> ${compileValue(value, getParent)}`
         }
 
-        return operator === "in"
-          ? compileList(column, value as unknown[])
-          : `${column} ${comparisons[operator as keyof typeof comparisons]} ${addParam(value)}`
+        if (operator === "in") {
+          return compileList(column, value as unknown[])
+        }
+
+        if (!Object.hasOwn(comparisons, operator)) {
+          throw new Error(`unknown comparison operator '${operator}'`)
+        }
+
+        return `${column} ${comparisons[operator as keyof typeof comparisons]} ${addParam(value)}`
       })
       .join(" AND ")
   }
@@ -471,8 +477,25 @@ function readValue<K extends TableName>(table: K, field: FieldName<K> | string, 
     return Uint8Array.from(value as number[])
   }
 
-  // Postgres drivers return bigint columns as strings.
-  return typeof value === "string" && ["INTEGER", "TIME"].includes(type) ? Number(value) : value
+  // Postgres drivers return bigint columns as strings or bigints.
+  if (
+    (typeof value === "string" || typeof value === "bigint") &&
+    ["INTEGER", "TIME"].includes(type)
+  ) {
+    if (typeof value === "string" && value.trim() === "") {
+      throw new Error(`the field '${field}' is not a safe integer`)
+    }
+
+    const parsed = Number(value)
+
+    if (!Number.isSafeInteger(parsed)) {
+      throw new Error(`the field '${field}' is not a safe integer`)
+    }
+
+    return parsed
+  }
+
+  return value
 }
 
 // Anything unexpected has to be an error. Taken for false, it could turn off a second step.

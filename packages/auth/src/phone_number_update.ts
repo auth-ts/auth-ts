@@ -12,7 +12,8 @@ import {
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { getServerCookie } from "./cookies"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
 import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -191,7 +192,11 @@ export async function validateRequestPhoneNumberUpdateSessionToken(
   phoneNumberUpdateSession: PhoneNumberUpdateSession
   phoneNumberUpdateSessionToken: string
 }> {
-  const phoneNumberUpdateSessionToken = getCookie(request, phoneNumberUpdateSessionTokenCookieName)
+  const phoneNumberUpdateSessionToken = getServerCookie(
+    server,
+    phoneNumberUpdateSessionTokenCookieName,
+    request
+  )
 
   // The columns only exist with the option.
   if (phoneNumberUpdateSessionToken === null || !server.phoneNumber) {

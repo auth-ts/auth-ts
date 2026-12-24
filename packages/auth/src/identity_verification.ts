@@ -6,7 +6,8 @@ import { EmailAddressNotSetError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
-import { generateSessionSecret, getCookie, hashSessionSecret, parseSessionToken } from "./session"
+import { getServerCookie } from "./cookies"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
 import { fromUnixSeconds, toUnixSeconds } from "./time"
 import { getUserAvailableTwoFactorMethods } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
@@ -332,9 +333,10 @@ export async function validateRequestIdentityVerificationSessionToken(
   identityVerificationSession: IdentityVerificationSession
   identityVerificationSessionToken: string
 }> {
-  const identityVerificationSessionToken = getCookie(
-    request,
-    identityVerificationSessionTokenCookieName
+  const identityVerificationSessionToken = getServerCookie(
+    server,
+    identityVerificationSessionTokenCookieName,
+    request
   )
 
   if (identityVerificationSessionToken === null) {

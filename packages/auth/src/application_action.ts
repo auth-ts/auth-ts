@@ -1,6 +1,6 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { InvalidAuthSessionTokenError, validateRequestAuthSessionToken } from "./auth_session"
-import { sendSessionTokenCookies, serializeCookie } from "./cookies"
+import { getServerCookie, sendSessionTokenCookies, serializeCookie } from "./cookies"
 import { constantTimeCompare } from "./crypto"
 import { parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
@@ -19,7 +19,6 @@ import { getClientIPAddress, isTrustedRequest, type Server } from "./server"
 import {
   createSessionToken,
   generateSessionSecret,
-  getCookie,
   hashSessionSecret,
   parseSessionToken
 } from "./session"
@@ -228,7 +227,11 @@ export async function validateRequestApplicationActionSessionToken(
   applicationActionSession: ApplicationActionSession
   applicationActionSessionToken: string
 }> {
-  const applicationActionSessionToken = getCookie(request, applicationActionSessionTokenCookieName)
+  const applicationActionSessionToken = getServerCookie(
+    server,
+    applicationActionSessionTokenCookieName,
+    request
+  )
 
   if (applicationActionSessionToken === null) {
     throw new InvalidApplicationActionSessionTokenError()

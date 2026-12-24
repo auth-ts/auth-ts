@@ -138,7 +138,9 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
       for (const flow of ["email_address_update", "account_deletion"] as const) {
         await expectOk(browser.run(`start_${flow}`))
 
-        expect(browser.cookies.has("identity_verification_session_token")).toBe(hasIdentityChecks)
+        expect(browser.cookies.has("__Host-identity_verification_session_token")).toBe(
+          hasIdentityChecks
+        )
 
         if (hasIdentityChecks) {
           await expectOk(browser.run("cancel_identity_verification"))
@@ -146,7 +148,7 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
           await expectOk(browser.run(`cancel_${flow}`))
         }
 
-        expect([...browser.cookies.keys()]).toEqual(["auth_session_token"])
+        expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
       }
 
       await app.auth.cleanDatabase()
@@ -218,7 +220,7 @@ test.each([
     )
 
     expect(await app.database.countOperations("identity_verification")).toBe(0)
-    expect([...laterBrowser.cookies.keys()]).toEqual(["auth_session_token"])
+    expect([...laterBrowser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
   }
 )
 
