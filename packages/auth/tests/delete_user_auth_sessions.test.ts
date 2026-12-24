@@ -225,12 +225,13 @@ describe.each(
     const aliceId = await signUp(app, alice, { emailAddress: "alice@example.com" })
     const aliceSecond = app.openBrowser()
     await expectOk(aliceSecond.run("sign_in", { emailAddress: "alice@example.com", password }))
-    await expectOk(alice.run("start_email_address_update"))
 
     // Enable 2FA + remember a device for Alice.
     await expectOk(alice.run("start_two_factor_registration"))
     await verifyIdentityWithEmailCode(app, alice)
     await verifyTwoFactorRegistration(app, alice, "email_code")
+    // Start after 2FA registration, which already clears prior pending account changes.
+    await expectOk(alice.run("start_email_address_update"))
 
     const remembered = app.openBrowser()
 
@@ -247,6 +248,12 @@ describe.each(
     // Non-session verification (unverified signup) should be preserved.
     const visitor = app.openBrowser()
     await expectOk(visitor.run("start_signup", { emailAddress: "carol@example.com" }))
+
+    // Confirm each fixture row exists before deleting all sessions.
+    expect(await app.database.countOperations("email_address_update")).toBe(1)
+    expect(await app.database.countOperations("account_deletion")).toBe(1)
+    expect(await app.database.countOperations("remembered_device")).toBe(1)
+    expect(await app.database.countOperations("signup")).toBe(1)
 
     await app.auth.deleteAllAuthSessions()
 

@@ -933,14 +933,42 @@ describe("Core hardening controls", () => {
       const server = await createServer(shared, new Request(origin))
       const salt = new Uint8Array(32).fill(1)
 
+      const originalAcquire = server.cpuIntensiveSemaphore.acquire.bind(
+        server.cpuIntensiveSemaphore
+      )
+
+      const originalRelease = server.cpuIntensiveSemaphore.release.bind(
+        server.cpuIntensiveSemaphore
+      )
+
+      let active = 0
+      let maxActive = 0
+
+      server.cpuIntensiveSemaphore.acquire = async () => {
+        await originalAcquire()
+        active++
+        maxActive = Math.max(maxActive, active)
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+
+      server.cpuIntensiveSemaphore.release = () => {
+        active--
+        originalRelease()
+      }
+
       const hashes = await Promise.all([
         hashUserPassword(server, password, salt),
-        hashUserPassword(server, newPassword, salt)
+        hashUserPassword(server, newPassword, salt),
+        hashUserPassword(server, `${password}!`, salt)
       ])
 
-      expect(hashes).toHaveLength(2)
-      expect(hashes[0]).toHaveLength(32)
-      expect(hashes[1]).toHaveLength(32)
+      expect(active).toBe(0)
+      expect(maxActive).toBe(1)
+      expect(hashes).toHaveLength(3)
+
+      for (const hash of hashes) {
+        expect(hash).toHaveLength(32)
+      }
     }
   })
 

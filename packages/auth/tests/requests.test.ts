@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 import {
   allMethodsWithOAuth,
   createTestApp,
@@ -458,4 +458,19 @@ test("rejects prototype-pollution payloads in body and action values", async () 
 
   expect(({} as { action?: unknown }).action).toBeUndefined()
   expect(({} as { emailAddress?: unknown }).emailAddress).toBeUndefined()
+
+  // Exercise inherited properties directly without mutating Object.prototype.
+  const inheritedBody = Object.create({ action: "sign_out", values: {} }) as unknown
+  const inheritedValues = Object.create({ emailAddress: "inherited@example.com" }) as unknown
+  const parseSpy = vi.spyOn(JSON, "parse")
+
+  try {
+    parseSpy.mockReturnValueOnce(inheritedBody)
+    expect((await send(app, { body: "{}" })).status).toBe(400)
+
+    parseSpy.mockReturnValueOnce({ action: "start_signup", values: inheritedValues })
+    expect((await send(app, { body: "{}" })).status).toBe(400)
+  } finally {
+    parseSpy.mockRestore()
+  }
 })

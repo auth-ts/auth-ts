@@ -181,6 +181,21 @@ describe("after changing the settings", () => {
     const longer = redeploy(app, { expiresIn: 30 * daySeconds })
     await expect(use(longer, browser)).rejects.toThrow(InvalidAuthSessionTokenError)
   })
+
+  test("caps reported expiresAt for existing sessions before their first renewal under maxAge", async () => {
+    const { app, browser } = await setup()
+    const userId = (await use(app, browser)).userId
+    const createdAt = Date.now()
+    const capped = redeploy(app, { expiresIn: hourSeconds, maxAge: 2 * hourSeconds })
+
+    advanceTime(10 * minute)
+
+    const validated = await use(capped, browser)
+    expect(validated.expiresAt.getTime()).toBe(createdAt + 2 * hour)
+
+    const [listed] = await capped.auth.getUserAuthSessions(userId)
+    expect(listed?.expiresAt.getTime()).toBe(createdAt + 2 * hour)
+  })
 })
 
 test("sign-ups and account changes still last an hour", async () => {
