@@ -383,7 +383,7 @@ Each collection has the name of its record in `DatabaseRecords`: `user`, `sessio
 
 - **`_id`** is the `id` of a record, and the `key` of a rate limit. It's always a string.
 - **A field without a value is left out.** It's never `null`.
-- **`writeId`** changes with every write. Leave it alone.
+- **`writeId`** changes whenever auth.ts writes the record. Leave it alone.
 
 When your own code [changes a user](#change-users-in-your-own-code), remove a field with `$unset` instead of setting it to `null`. For the unique indexes `null` is a value, so only one user could have it.
 
