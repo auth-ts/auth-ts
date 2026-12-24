@@ -199,10 +199,8 @@ async function requestTokens(provider: OAuthProvider, body: URLSearchParams): Pr
     accessToken,
     refreshToken: typeof refreshToken === "string" && refreshToken !== "" ? refreshToken : null,
     accessTokenExpiresAt:
-      Number.isFinite(expiresInSeconds) &&
-      expiresInSeconds >= 0 &&
-      expiresInSeconds <= maxExpiresInSeconds
-        ? new Date(Date.now() + expiresInSeconds * 1000)
+      Number.isFinite(expiresInSeconds) && expiresInSeconds <= maxExpiresInSeconds
+        ? new Date(Date.now() + Math.max(expiresInSeconds, 0) * 1000)
         : null
   }
 }
@@ -250,22 +248,12 @@ export async function getProviderUser(
     throw new Error("getUser must return a picture as a string or null")
   }
 
-  if (picture !== null && picture !== "") {
-    if (hasControlCharacter(picture)) {
-      throw new Error("getUser returned an invalid picture URL")
-    }
-
-    let pictureURL: URL
-
-    try {
-      pictureURL = new URL(picture)
-    } catch {
-      throw new Error("getUser returned an invalid picture URL")
-    }
-
-    if (pictureURL.protocol !== "https:" && pictureURL.protocol !== "http:") {
-      throw new Error("getUser returned an invalid picture URL")
-    }
+  if (
+    picture !== null &&
+    picture !== "" &&
+    (hasControlCharacter(picture) || !/^https?:\/\/[^/\\]/i.test(picture) || !URL.canParse(picture))
+  ) {
+    throw new Error("getUser returned an invalid picture URL")
   }
 
   return user

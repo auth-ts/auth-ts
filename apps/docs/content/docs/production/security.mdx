@@ -99,6 +99,20 @@ export const auth = createAuth({
 
 Adjust `session.expiresIn`, `session.updateAge` and `session.maxAge` to match your application's idle and absolute timeout policy. Leave `allowRememberDevice` off when every password sign-in must require a fresh second factor.
 
+**This makes multi-factor authentication available, but doesn't require it.** A new account can sign in with only its password until the person sets up two-step verification or allows only passkeys. If your app must require one of them, check it on your server for every page and API it protects:
+
+```ts
+const { authSession } = await auth.validateRequestAuthSessionToken(request)
+const user = await auth.getUser(authSession.userId)
+const enrolled = user.twoFactorEnabled || user.passkeyOnly
+```
+
+Until `enrolled` is `true`, only let people sign out or set up [two-step verification](/docs/account/two-factor#set-it-up) or [passkeys](/docs/account/passkey-only). Check it on every request, because people can turn both off again. Sessions from before they enrolled stay signed in, so offer to [sign out all other devices](/docs/sessions/sign-out-others).
+
+Two-step verification only protects passwords. `signinCode` and `oauth` sign people in without the second step, which is why they aren't in this configuration. If you add them, `twoFactorEnabled` no longer means that every sign-in needs two factors.
+
+Decide how people get back in too. A [recovery code](/docs/account/recovery-codes) replaces the second step once, or a lost passkey for an account that only allows passkeys. If your support team turns two-step verification off for someone, check who they are at least as carefully as when they sign in.
+
 ## Built-in limits and caps
 
 | Resource or input                           | Limit                                                                          |

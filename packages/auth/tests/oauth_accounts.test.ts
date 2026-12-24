@@ -786,8 +786,8 @@ describe("getOAuthUser", () => {
 })
 
 describe("OAuth token security hardening", () => {
-  test.each<unknown>([-1, -100, "", "   ", "Infinity", 60 * 60 * 24 * 365 * 100 + 1, true, false])(
-    "ignores out-of-bounds or invalid expires_in (%j)",
+  test.each<unknown>(["", "   ", "Infinity", 60 * 60 * 24 * 365 * 100 + 1, true, false])(
+    "ignores too large or invalid expires_in (%j)",
     async (expiresIn) => {
       const { app, browser } = await createSignedInApp()
       app.provider.tokenResponse = { expires_in: expiresIn }
@@ -801,7 +801,9 @@ describe("OAuth token security hardening", () => {
   test.each<[unknown, number]>([
     [3600, 3600],
     ["3600", 3600],
-    [0, 0]
+    [0, 0],
+    [-1, 0],
+    ["-100", 0]
   ])("accepts valid expires_in (%j)", async (expiresIn, expectedSeconds) => {
     advanceTime(0)
     const { app, browser } = await createSignedInApp()
@@ -810,6 +812,17 @@ describe("OAuth token security hardening", () => {
 
     const [row] = await app.database.query("SELECT access_token_expires_at FROM oauth_account")
     expect(row!.access_token_expires_at).toBe(Math.floor(Date.now() / 1000) + expectedSeconds)
+  })
+
+  test.each([0, -1, -100])("refreshes a token that already expired (%j)", async (expiresIn) => {
+    const { app, browser, userId } = await createSignedInApp()
+    app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: expiresIn }
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+
+    app.provider.tokenResponse = { expires_in: 3600 }
+    expect(await app.auth.getOAuthAccessToken(oauthAccount!.id)).toBe("access-token-2")
+    expect(app.provider.tokenRequests.at(-1)!.body.grant_type).toBe("refresh_token")
   })
 
   test("rejects cross-provider oauth_account_connection callback mix-up", async () => {

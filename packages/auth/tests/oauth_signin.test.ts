@@ -443,6 +443,9 @@ describe("provider errors", () => {
     "vbscript:msgbox(1)",
     "/relative.png",
     "not-a-url",
+    "https:avatar.png",
+    "https:/avatar.png",
+    "https:///avatar.png",
     "https://acme.test/a.png\r\n"
   ])("rejects invalid OAuthUser.picture URL (%j)", async (picture) => {
     const app = await createApp()

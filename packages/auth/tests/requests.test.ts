@@ -1,5 +1,6 @@
 import { expect, test, vi } from "vitest"
 import {
+  advanceTime,
   allMethodsWithOAuth,
   createTestApp,
   expectOk,
@@ -366,7 +367,9 @@ test("emits request_rejected logs when actionResult is enabled, and stays silent
     ).status
   ).toBe(400)
 
-  // Exhaust per-IP requestRateLimit (100 req/s) to trigger 429 rate_limited.
+  // Each IP address gets 100 requests and one more every second, so the clock is stopped.
+  advanceTime(0)
+
   for (let i = 0; i < 100; i++) {
     await send(app, { headers: { "X-Real-IP": "203.0.113.99" }, method: "OPTIONS" })
   }
