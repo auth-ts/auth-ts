@@ -2,7 +2,7 @@ import type {
   CheckConfiguration,
   ClientCapabilities,
   ConfigurationProblem,
-  KnownOptions,
+  InferProviders,
   KnownProviders,
   OptionsParameter,
   UnknownNestedOption
@@ -508,36 +508,40 @@ type ProviderUser<Providers extends InferredProviders> = Providers extends unkno
 /** Configure authentication. Pass `typeof auth` to createAuthClient to narrow action suggestions. */
 export function createAuth<
   TOAuthProviders extends InferredProviders = Record<string, OAuthProvider>,
-  const Config extends InferredOptions = AuthOptions
+  const Config extends InferredOptions = AuthOptions,
+  Providers = never
 >(
   options: OptionsParameter<
-    Config,
+    Providers,
     AuthOptions &
       Config &
       Record<Exclude<keyof Config, keyof AuthOptions>, never> & {
         oauth?: TOAuthProviders | undefined
       },
     AuthOptions &
-      KnownOptions<Config> &
+      Omit<Config, "oauth"> &
       Record<Exclude<keyof Config, keyof AuthOptions>, never> & {
         oauth?: KnownProviders<TOAuthProviders> | undefined
       }
   > &
-    CheckConfiguration<ConfigurationProblem<Config> | UnknownNestedOption<Config>>
+    CheckConfiguration<ConfigurationProblem<Config> | UnknownNestedOption<Config>> &
+    InferProviders<Providers>
 ): Auth<ProviderUser<TOAuthProviders>, ApplicationActionName<Config>> & ClientCapabilities<Config>
 
 // Keep accepting widened options objects and callers that specify the providers explicitly.
 export function createAuth<
   TOAuthProviders extends InferredProviders = Record<string, OAuthProvider>,
-  Config extends InferredOptions = AuthOptions
+  Config extends InferredOptions = AuthOptions,
+  Providers = never
 >(
   // Config is only in the branch for an error, so options it doesn't know are still refused.
   options: unknown extends CheckConfiguration<ConfigurationProblem<Config>>
     ? OptionsParameter<
-        Config,
+        Providers,
         AuthOptions & { oauth?: TOAuthProviders | undefined },
         AuthOptions & { oauth?: KnownProviders<TOAuthProviders> | undefined }
-      >
+      > &
+        InferProviders<Providers>
     : Config & ConfigurationProblem<Config>
 ): Auth<ProviderUser<TOAuthProviders>>
 
