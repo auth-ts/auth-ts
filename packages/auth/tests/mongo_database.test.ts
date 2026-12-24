@@ -223,6 +223,7 @@ test("only one of several requests gets a unique value", async () => {
   const errors = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
   expect(errors).toHaveLength(9)
   expect(errors.every((error) => error instanceof DatabaseConstraintError)).toBe(true)
+  expect(String(errors[0])).toBe("DatabaseConstraintError: a unique value is already used")
   expect(await getIds("user")).toHaveLength(1)
 })
 

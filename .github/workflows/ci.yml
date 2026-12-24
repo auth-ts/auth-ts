@@ -56,6 +56,11 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The MongoDB server that the tests download.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/auth/package.json') }}
       - run: pnpm --filter @auth-ts/auth test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - id: passed
         run: echo "shard-${{ matrix.shard }}=${{ strategy.job-total }}" >> "$GITHUB_OUTPUT"

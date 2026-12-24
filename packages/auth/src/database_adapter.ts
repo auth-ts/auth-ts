@@ -200,6 +200,10 @@ export interface CountInput<K extends TableName> {
 export interface InsertInput<K extends TableName> {
   /** Inserts nothing without this record. It is the parent. */
   from?: Source
+  /**
+   * Without foreign keys, also write the user and the session it refers to. Otherwise another
+   * transaction can delete one of them at the same moment.
+   */
   values: Values<K>
   when?: readonly Check[]
   /**
@@ -215,7 +219,10 @@ export interface UpdateInput<K extends TableName> {
   where: Where<K>
   /** Without `from`, the updated record is the parent. */
   when?: readonly Check[]
-  /** An empty one still writes the record, so other transactions that write it have to wait. */
+  /**
+   * An empty one still writes the record, so other transactions that write it have to wait. If the
+   * database skips a write that changes nothing, also change a value of your own.
+   */
   set: Assignments<K>
 }
 
@@ -232,7 +239,9 @@ export type DeleteInput<K extends TableName> = {
   | {
       /**
        * For any number of expired records. Leaves out the ones another transaction is writing
-       * instead of waiting for it, and never counts them: `delete` returns 0.
+       * instead of waiting for it, and never counts them: `delete` returns 0. A transaction with only
+       * these can delete in parts, and an error doesn't have to undo the finished ones. Next to other
+       * steps it does, and the transaction can run again instead of leaving any out.
        */
       cleanup?: boolean
       cascade?: never
@@ -352,7 +361,9 @@ export interface DatabaseAdapter {
 }
 
 /** For a unique value that is already taken, or a user or session that doesn't exist. */
-export class DatabaseConstraintError extends Error {}
+export class DatabaseConstraintError extends Error {
+  public override name = "DatabaseConstraintError"
+}
 
 /**
  * The verifications that belong to another one and are deleted with it. Their `targetId` is its ID.
