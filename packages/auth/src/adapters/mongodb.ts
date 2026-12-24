@@ -167,9 +167,7 @@ export async function runSteps(client: MongoClient, steps: readonly Step[]): Pro
       return steps.map((step) => getWriteResult(step, 0))
     }
 
-    // With a direct connection the driver also reads from a secondary, which can be behind. A
-    // secondary refuses transactions.
-    if (steps.length === 1 && isRead(steps[0]!) && client.options.directConnection !== true) {
+    if (steps.length === 1 && isRead(steps[0]!) && !isDirect(client)) {
       return [await new StepRunner(db).run(steps[0]!)]
     }
 
@@ -194,18 +192,33 @@ export async function runSteps(client: MongoClient, steps: readonly Step[]): Pro
   }
 }
 
+// The driver then also reads from a secondary, which can be behind. A secondary refuses transactions,
+// so every read has to be in one.
+function isDirect(client: MongoClient): boolean {
+  return client.options.directConnection === true
+}
+
 // MongoDB can't skip records that another transaction is writing. It refuses the whole transaction
 // instead, so this deletes in batches and splits the refused ones until only those are left out.
 async function cleanUp(db: Db, step: DeleteStep): Promise<void> {
   const { delete: table, where } = step
 
-  const cursor = db
-    .collection(table, bsonOptions)
-    .find(compileWhere(table, where), { projection: { _id: 1 }, readPreference: "primary" })
+  const find = (session?: ClientSession) =>
+    db.collection(table, bsonOptions).find(compileWhere(table, where), {
+      projection: { _id: 1 },
+      readPreference: "primary",
+      session
+    })
+
+  const documents = isDirect(db.client)
+    ? await db.client.withSession((session) =>
+        session.withTransaction(() => find(session).toArray(), transactionOptions)
+      )
+    : find()
 
   let ids: string[] = []
 
-  for await (const { _id } of cursor) {
+  for await (const { _id } of documents) {
     ids.push(String(_id))
 
     if (ids.length === cleanupBatchSize) {
@@ -307,7 +320,7 @@ class StepRunner {
       ...(Object.keys($sort).length < 1 ? [] : [{ $sort }]),
       ...("findOne" in step ? [{ $limit: 1 }] : []),
       ...includes.map(([, include], index) =>
-        compileLookup(`include${index}`, table, include, 1, include.select)
+        compileLookup(`include${index}`, table, include, 0, include.select)
       ),
       { $project: Object.fromEntries(fields.map((field) => [field, 1])) }
     ])
@@ -692,15 +705,20 @@ function compileChecks(table: TableName, when: readonly Check[]): Document[] {
     const related =
       "exists" in check ? check.exists : "missing" in check ? check.missing : check.count
 
-    const limit = "lt" in check ? Math.ceil(check.lt) : 1
+    // Skips as many as there can be, so finding one more means there are too many.
+    const skip = "lt" in check ? Math.ceil(check.lt) - 1 : 0
 
-    if (limit < 1) {
+    if (skip < 0) {
       return matchesNothing
     }
 
+    if (skip > Number.MAX_SAFE_INTEGER) {
+      return {}
+    }
+
     const name = `check${lookups.length}`
-    lookups.push(compileLookup(name, table, { table: related, where: check.where }, limit, []))
-    return { [`${name}.${limit - 1}`]: { $exists: "exists" in check } }
+    lookups.push(compileLookup(name, table, { table: related, where: check.where }, skip, []))
+    return { [`${name}.0`]: { $exists: "exists" in check } }
   }
 
   const compileGroup = (checks: readonly Check[]): Document =>
@@ -714,7 +732,7 @@ function compileLookup(
   name: string,
   parentTable: TableName,
   { table, where }: { table: TableName; where: Where },
-  limit: number,
+  skip: number,
   select: readonly string[]
 ): Document {
   const fields = ["_id", ...select.map((field) => getName(table, field))]
@@ -735,7 +753,8 @@ function compileLookup(
       let: { parent: "$$ROOT" },
       pipeline: [
         { $match: compileWhere(table, where, { table: parentTable, path: "$$parent." }) },
-        { $limit: limit },
+        { $skip: skip },
+        { $limit: 1 },
         { $project: Object.fromEntries(fields.map((field) => [field, 1])) }
       ],
       as: name

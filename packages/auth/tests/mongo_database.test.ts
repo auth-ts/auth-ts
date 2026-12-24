@@ -170,6 +170,7 @@ test("a limit doesn't have to be a whole number", async () => {
     })
 
   expect([await count(0.5), await count(1), await count(1.5)]).toEqual([0, 0, 1])
+  expect([await count(1e20), await count(Infinity)]).toEqual([1, 1])
 })
 
 test("a session can't be left behind by deleting its user at the same moment", async () => {
@@ -285,25 +286,38 @@ test("the options of the client don't change what it returns", async () => {
 
 test("a direct connection never reads from a secondary", async () => {
   await database.transaction([createUser("a")])
-  const direct = new MongoClient(server!.uri, { directConnection: true })
+
+  const direct = new MongoClient(server!.uri, { directConnection: true, monitorCommands: true })
+  const refused: string[] = []
+  direct.on("commandFailed", ({ commandName }) => refused.push(commandName))
 
   try {
     const adapter = createMongoAdapter(direct)
     const admin = direct.db("admin")
-    const isPrimary = async () => (await admin.command({ hello: 1 })).isWritablePrimary
 
     const reads = [
-      () => adapter.findOne("user", { where: { id: "a" }, select: ["id"] }),
-      () => adapter.count("user", { where: {} })
+      {
+        read: () => adapter.findOne("user", { where: { id: "a" }, select: ["id"] }),
+        expected: { id: "a" }
+      },
+      { read: () => adapter.count("user", { where: {} }), expected: 1 },
+      { read: () => adapter.delete("verification", { where: {}, cleanup: true }), expected: 0 }
     ]
 
-    for (const read of reads) {
-      // The only member is a secondary until it elects itself again. The driver tries until then.
-      await admin.command({ replSetStepDown: 1, secondaryCatchUpPeriodSecs: 0, force: true })
-      expect(await isPrimary()).toBe(false)
+    for (const { read, expected } of reads) {
+      await admin.command({ replSetStepDown: 60, secondaryCatchUpPeriodSecs: 0, force: true })
       expect(await direct.db().collection("user").countDocuments()).toBe(1)
-      await read()
-      expect(await isPrimary()).toBe(true)
+      refused.length = 0
+      const result = read()
+
+      try {
+        await expect.poll(() => refused.length, { timeout: 5000 }).toBeGreaterThan(0)
+      } finally {
+        // The only member can be the primary again, and the driver tries until it is.
+        await admin.command({ replSetFreeze: 0 })
+      }
+
+      expect(await result).toEqual(expected)
     }
   } finally {
     await direct.close()
