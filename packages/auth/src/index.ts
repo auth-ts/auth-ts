@@ -313,10 +313,10 @@ export {
 } from "./two_factor_deletion"
 export { type SignupInfo, type SignupSession, InvalidSignupSessionTokenError } from "./signup"
 
-type ApplicationActionName<Config> = Config extends { applicationActions?: infer Names }
-  ? Names extends readonly (infer Name extends string)[]
-    ? Name
-    : never
+type ApplicationActionName<Config> = Config extends {
+  applicationActions?: infer Names extends readonly string[] | undefined
+}
+  ? NonNullable<Names>[number]
   : never
 
 export interface Auth<
