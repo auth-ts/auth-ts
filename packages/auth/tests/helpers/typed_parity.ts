@@ -195,6 +195,29 @@ export const widened = async (
   await unrestricted.sendAction("start_email_code_signin", email)
 }
 
+// Each setup only has its own actions, even though together they have both identifiers and methods.
+export const conditional = async (database: AuthOptions["database"]): Promise<void> => {
+  const flag = Date.now() > 0
+
+  const auth = createAuth(
+    flag ? { database, emailAddress, signinCode } : { database, phoneNumber, password }
+  )
+
+  const client = createAuthClient<typeof auth>()
+  await client.sendAction("start_email_code_signin", email)
+  await client.sendAction("verify_email_code_signin_email_code", { emailCode: "a" })
+  await client.sendAction("start_password_reset", phone)
+  await client.sendAction("verify_password_reset_phone_code", { phoneCode: "a" })
+  // @ts-expect-error sign-in codes only go to email addresses
+  await client.sendAction("start_phone_code_signin", phone)
+  // @ts-expect-error sign-in codes only go to email addresses
+  await client.sendAction("verify_phone_code_signin_phone_code", { phoneCode: "a" })
+  // @ts-expect-error passwords are only reset by text
+  await client.sendAction("start_password_reset", email)
+  // @ts-expect-error passwords are only reset by text
+  await client.sendAction("verify_password_reset_email_code", { emailCode: "a" })
+}
+
 const createWithPassword = <Password extends typeof password>(
   database: AuthOptions["database"],
   passwords: Password
