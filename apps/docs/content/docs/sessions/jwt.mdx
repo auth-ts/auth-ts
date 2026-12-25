@@ -67,7 +67,7 @@ If nobody is signed in, it throws `InvalidSessionTokenError`, like [`validateReq
 
 ### When a session ends
 
-Signing out or switching accounts takes effect in that browser right away, because the JWT only works with the session cookie it was created for. A `sessions_ended` cookie keeps the IDs of the last 20 sessions for 7 days, so that a slow response can't bring one back.
+Signing out or switching accounts takes effect in that browser right away, because the JWT only works with the session cookie it was created for. After signing out, a `session_ended_` cookie with the session's ID stays for a minute longer than a JWT lasts, so that slow responses can't bring the session back.
 
 If a session is ended from somewhere else, such as by [signing out another device](/docs/sessions/sign-out-device) or with [`deleteUserSessions`](/docs/sessions/everywhere#from-your-server), the JWT keeps working until it ends, up to 5 minutes later by default. Use `validateRequestSessionToken` where that's too long, such as for payments, admin pages or changes to an account. All of Auth.ts's own actions already do.
 

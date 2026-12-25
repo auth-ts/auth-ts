@@ -359,7 +359,7 @@ From that page:
 Ours:
 
 - **The JWT in the cookie only works with the session token it was created for.** It has a hash of the token, which isn't the one in the database, so signing out or switching accounts takes effect right away in that browser. It also names the app, so apps that share a key don't accept each other's cookies.
-- **`sessions_ended` stays for 7 days after signing out or switching accounts.** It only holds the IDs of the last 20 sessions this browser left. Without it, two late responses could together bring the session back, one with its token and one with a JWT.
+- **`session_ended_`, followed by the session ID, stays for a minute longer than a JWT lasts** after signing out. It only holds `true`, and each session has its own, so no other response replaces it. Without it, two late responses could together bring the session back, one with its token and one with a JWT.
 - **The cookie with the JWT is `HttpOnly`,** and the server renews it with `setCookie`.
 - **JWTs for other services are separate.** `createSessionJWT` and `validateSessionJWT` are his names, and like his, they put the session in the JWT without the hash of its secret and return it. Ours also has the user ID and the other times, and an invalid JWT is an error instead of `null`, like everywhere in Auth.ts. His do both jobs. Here, `validateRequestSessionJWT` handles the one in the cookie. `createSessionJWT` takes the session, like his `createSessionJWT`, and its JWTs aren't accepted as the cookie. `validateSessionJWT` checks them, and doesn't accept the one in the cookie.
 - **`/api/auth/jwks.json` and `/api/auth/.well-known/openid-configuration`** only exist with a public key. `getJWKS` returns the same keys, to host them somewhere else.

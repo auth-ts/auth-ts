@@ -534,7 +534,7 @@ async function verifySessionJWT(
     app !== getCookieJWTApp(server) ||
     // It was created before expirationTime, updateAge or maxAge was lowered.
     expiresAt! > createCookieJWTExpiration(server, session, issuedAt!) ||
-    (maxAge !== null && Date.now() >= session.createdAt.getTime() + maxAge * 1000)
+    (maxAge !== null && session.expiresAt.getTime() > session.createdAt.getTime() + maxAge * 1000)
   ) {
     return null
   }

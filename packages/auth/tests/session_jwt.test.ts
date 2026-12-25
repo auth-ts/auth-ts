@@ -22,6 +22,7 @@ import {
 import { resolveSessionJWTOptions } from "../src/session_jwt"
 import {
   advanceTime,
+  applyResponse,
   type Browser,
   copyBrowser,
   createTestApp,
@@ -425,7 +426,10 @@ describe("ended sessions", () => {
 
     await expectSignedOut(await createLowered(40 * 60), browser)
     const accepted = await createLowered(40 * 60 + 1)
-    await accepted.auth.validateRequestSessionJWT(browser.openPage())
+    const checked = await accepted.auth.validateRequestSessionJWT(browser.openPage())
+    const { session } = await accepted.auth.validateRequestSessionToken(browser.openPage())
+    expect(checked.expiresAt).toEqual(session.expiresAt)
+    expect(checked.expiresAt.getTime()).toBe(session.createdAt.getTime() + (40 * 60 + 1) * 1000)
   })
 
   test.each([false, true])(
@@ -538,16 +542,45 @@ describe("ended sessions", () => {
     }
   )
 
-  test("it only remembers the last 20 sessions", async () => {
-    const { browser } = await setup()
-    const name = "__Host-sessions_ended"
-    const ids = Array.from({ length: 20 }, (_, index) => `session${index}`)
-    browser.cookies.set(name, [...ids, "not an id"].join("."))
-    await expectOk(browser.run("sign_out"))
-    const remembered = browser.cookies.get(name)!.split(".")
-    expect(remembered).toHaveLength(20)
-    expect(remembered.slice(1)).toEqual(ids.slice(0, 19))
+  test("a late switch can't undo signing out of all accounts", async () => {
+    const { app, browser, check } = await setup(
+      { key: secret },
+      { session: { accountSwitching: true } }
+    )
+
+    const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+    await check()
+    const jwt = browser.cookies.get(jwtCookie)!
+    await signUp(app, browser, { emailAddress: "other@example.com" })
+    const late = copyBrowser(app, browser)
+    await expectOk(late.run("switch_account", { sessionId: session.id }))
+    await expectOk(browser.run("sign_out_all_accounts"))
+    applyResponse(browser, late)
+    browser.cookies.set(jwtCookie, jwt)
+    await expectSignedOut(app, browser)
   })
+
+  test.each<[SessionJWTOptions, SessionOptions, number]>([
+    [{ key: secret }, {}, 5 * 60],
+    [{ key: secret, expirationTime: "15m" }, {}, 15 * 60],
+    [{ key: secret, expirationTime: "7d" }, {}, 60 * 60],
+    [{ key: secret, expirationTime: "7d" }, { updateAge: 2 * 60 * 60 }, 2 * 60 * 60]
+  ])(
+    "an ended session is remembered for longer than its JWT lasts",
+    async (jwt, session, seconds) => {
+      const { app, browser, check, setCookie } = await setup(jwt, { session })
+      const { id } = (await app.auth.validateRequestSessionToken(browser.openPage())).session
+      await check()
+      expect(setCookie.mock.lastCall![2].maxAge).toBe(seconds)
+      await expectOk(browser.run("sign_out"))
+
+      const cookie = browser.setCookies.find((text) =>
+        text.startsWith(`__Host-session_ended_${id}=`)
+      )
+
+      expect(cookie).toContain(`Max-Age=${seconds + 60};`)
+    }
+  )
 
   test("an account gets JWTs again after switching back to it", async () => {
     const { app, browser, check } = await setup(
@@ -562,18 +595,17 @@ describe("ended sessions", () => {
     await expectOk(browser.run("switch_account", { sessionId: session.id }))
     expect(await check()).toBe(1)
     expect(await check()).toBe(0)
-    expect(browser.cookies.get("__Host-sessions_ended") ?? "").not.toContain(session.id)
   })
 
   test("only an app with JWTs remembers which session ended", async () => {
-    const names = async (jwt: SessionJWTOptions) => {
+    const getNames = async (jwt: SessionJWTOptions) => {
       const { browser } = await setup(jwt)
       await expectOk(browser.run("sign_out"))
-      return [...browser.cookies.keys()]
+      return [...browser.cookies.keys()].filter((name) => name.includes("session_ended_"))
     }
 
-    expect(await names({ key: secret })).toContain("__Host-sessions_ended")
-    expect(await names({ key: secret, enabled: false })).not.toContain("__Host-sessions_ended")
+    expect(await getNames({ key: secret })).toHaveLength(1)
+    expect(await getNames({ key: secret, enabled: false })).toHaveLength(0)
   })
 
   test("the duration is right when a new second begins while it's worked out", async () => {

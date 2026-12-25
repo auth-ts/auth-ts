@@ -53,12 +53,9 @@ export const temporarySessionTokenCookieName = "session_token_temporary"
 export const notRememberedSessionTokenCookieName = "session_token_not_remembered"
 // A short-lived JWT next to the active session. It's never accepted without it.
 export const sessionJWTCookieName = "session_jwt"
-// The IDs of the sessions that this browser left last. Their JWTs aren't accepted anymore. Only
-// actions set it, so late responses with an older session and its JWT can't bring it back.
-export const endedSessionsCookieName = "sessions_ended"
-// The longest a JWT can last.
-const endedSessionsCookieMaxAge = 60 * 60 * 24 * 7
-const maxEndedSessionCount = 20
+// Followed by the ID of a session that ended in this browser. Its JWT isn't accepted anymore. Each has
+// a cookie of its own that nothing changes or deletes, so it doesn't matter which response is last.
+const endedSessionCookiePrefix = "session_ended_"
 // Followed by the user ID, so each account in a browser is remembered separately.
 export const rememberedDeviceTokenCookiePrefix = "remembered_device_token_"
 
@@ -100,12 +97,8 @@ export function getSessionId(sessionToken: string | null): string | null {
 
 export function setActiveSessionCookies(server: Server, sessionToken: string): void {
   const cookies = server.sessionCookies
-  const sessionId = getSessionId(sessionToken)!
-  const previousSessionId = getSessionId(getRequestSessionToken(server))
-
   // It's useless next to another session, but still has the ID of the previous user.
   endCookie(server, sessionJWTCookieName)
-  setEndedSessions(server, previousSessionId === null ? [] : [previousSessionId], sessionId)
 
   if (isTemporarySessionToken(sessionToken)) {
     endCookie(server, sessionTokenCookieNames.sessionToken)
@@ -145,34 +138,17 @@ function getExtendedSessionCookies(server: Server): [name: string, value: string
     : [[sessionTokenCookieNames.sessionToken, extendedSessionToken]]
 }
 
-function getEndedSessionIds(server: Server): string[] {
-  const value =
-    server.sessionCookies.get(endedSessionsCookieName) ??
-    getServerCookie(server, endedSessionsCookieName) ??
-    ""
-
-  return value.split(".").filter((id) => /^[a-z0-9]+$/.test(id))
-}
-
-// The active session is one the user may have switched back to, so its JWTs are accepted again.
-export function setEndedSessions(
-  server: Server,
-  sessionIds: string[],
-  activeSessionId: string | null = null
-): void {
-  const previousIds = getEndedSessionIds(server)
-
-  const endedIds = [...new Set([...sessionIds, ...previousIds])]
-    .filter((id) => id !== activeSessionId)
-    .slice(0, maxEndedSessionCount)
-
-  if (previousIds.length > 0 || (server.jwt?.enabled === true && endedIds.length > 0)) {
-    server.sessionCookies.set(endedSessionsCookieName, endedIds.join("."))
+// Late responses could bring the session back otherwise, one with its token and one with a JWT.
+export function setEndedSessions(server: Server, sessionIds: string[]): void {
+  if (server.jwt?.enabled === true) {
+    for (const sessionId of sessionIds) {
+      server.sessionCookies.set(endedSessionCookiePrefix + sessionId, "true")
+    }
   }
 }
 
 export function isEndedSession(server: Server, sessionId: string): boolean {
-  return getEndedSessionIds(server).includes(sessionId)
+  return getServerCookie(server, endedSessionCookiePrefix + sessionId) !== null
 }
 
 export function endDeviceSessions(server: Server, sessionIds: string[]): void {
@@ -387,7 +363,7 @@ export function serializeCookie(server: Server, name: string, value: string): st
   return `${getCookieName(server, name)}=${value}${maxAge}; HttpOnly; SameSite=Lax; Path=/${domain}${secure}`
 }
 
-function getCookieMaxAge(name: string, value: string): number {
+function getCookieMaxAge({ jwt, session }: Server, name: string, value: string): number {
   if (value === "") {
     return 0
   }
@@ -396,8 +372,9 @@ function getCookieMaxAge(name: string, value: string): number {
     return rememberedDeviceDurationSeconds
   }
 
-  if (name === endedSessionsCookieName) {
-    return endedSessionsCookieMaxAge
+  // As long as its last JWT, and a minute more for a request that was running when it ended.
+  if (name.startsWith(endedSessionCookiePrefix)) {
+    return Math.min(jwt!.durationSeconds, session.updateAge) + 60
   }
 
   return name === sessionTokenCookieNames.sessionToken ||
@@ -408,7 +385,7 @@ function getCookieMaxAge(name: string, value: string): number {
 
 export function createCookieOptions(server: Server, name: string, value: string): CookieOptions {
   return {
-    maxAge: getCookieMaxAge(name, value),
+    maxAge: getCookieMaxAge(server, name, value),
     httpOnly: true,
     sameSite: "lax",
     path: "/",
