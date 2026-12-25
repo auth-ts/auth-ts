@@ -3,9 +3,10 @@ import {
   deleteApplicationActionSession,
   InvalidApplicationActionSessionTokenError,
   setApplicationActionSessionAsUserIdentityVerified,
-  validateApplicationActionSessionToken
+  validateApplicationActionSessionToken,
+  type ApplicationActionSession
 } from "./application_action"
-import { validateActionSession } from "./session"
+import { type Session, validateActionSession } from "./session"
 import { constantTimeCompare } from "./crypto"
 import { ItemNotFoundError } from "./errors"
 import {
@@ -23,19 +24,28 @@ import { getUser, hashUserPassword } from "./user"
 export const actionCancelApplicationAction = "cancel_application_action"
 export const actionVerifyApplicationActionUserPassword = "verify_application_action_user_password"
 
-export async function cancelApplicationAction(
+async function validateActionApplicationActionSession(
   server: Server,
   requestId: string,
   clientIPAddress: string,
+  actionName: string,
   sessionToken: string,
-  applicationActionSessionToken: string,
-  operationId: string
-): Promise<ActionResult<"cancel_application_action">> {
+  applicationActionSessionToken: string
+): Promise<
+  | { session: Session; applicationActionSession: ApplicationActionSession }
+  | {
+      errorCode:
+        | "invalid_session_token"
+        | "invalid_application_action_session_token"
+        | "unexpected_error"
+        | "session_mismatch"
+    }
+> {
   const validated = await validateActionSession(
     server,
     requestId,
     clientIPAddress,
-    actionCancelApplicationAction,
+    actionName,
     sessionToken
   )
 
@@ -61,7 +71,7 @@ export async function cancelApplicationAction(
       server,
       requestId,
       clientIPAddress,
-      actionCancelApplicationAction,
+      actionName,
       `failed to validate application action session: ${String(error)}`
     )
 
@@ -71,6 +81,32 @@ export async function cancelApplicationAction(
   if (applicationActionSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
+
+  return { session, applicationActionSession }
+}
+
+export async function cancelApplicationAction(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  sessionToken: string,
+  applicationActionSessionToken: string,
+  operationId: string
+): Promise<ActionResult<"cancel_application_action">> {
+  const validated = await validateActionApplicationActionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionCancelApplicationAction,
+    sessionToken,
+    applicationActionSessionToken
+  )
+
+  if ("errorCode" in validated) {
+    return validated
+  }
+
+  const { applicationActionSession } = validated
 
   // Another tab started a new one, so this isn't what the user was asked about.
   if (applicationActionSession.operationId !== operationId) {
@@ -107,46 +143,20 @@ export async function verifyApplicationActionUserPassword(
   operationId: string,
   password: string
 ): Promise<ActionResult<"verify_application_action_user_password">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionApplicationActionSession(
     server,
     requestId,
     clientIPAddress,
     actionVerifyApplicationActionUserPassword,
-    sessionToken
+    sessionToken,
+    applicationActionSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let applicationActionSession
-
-  try {
-    applicationActionSession = await validateApplicationActionSessionToken(
-      server,
-      applicationActionSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidApplicationActionSessionTokenError) {
-      return { errorCode: "invalid_application_action_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyApplicationActionUserPassword,
-      `failed to validate application action session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (applicationActionSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { session, applicationActionSession } = validated
 
   // Another tab started a new one, so the user didn't enter their password for it.
   if (applicationActionSession.operationId !== operationId) {

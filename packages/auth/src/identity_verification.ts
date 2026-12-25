@@ -1,3 +1,5 @@
+import { type Session, validateActionSession } from "./session"
+import { logActionInternalError } from "./logging"
 import { sessionTokenCookieNames, type VerifyingAction } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
 import { type Check, type InsertStep, parent } from "./database_adapter"
@@ -321,6 +323,67 @@ export async function validateIdentityVerificationSessionToken(
   }
 
   return identityVerificationSession
+}
+
+export async function validateActionIdentityVerificationSession(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  sessionToken: string,
+  identityVerificationSessionToken: string
+): Promise<
+  | { session: Session; identityVerificationSession: IdentityVerificationSession }
+  | {
+      errorCode:
+        | "invalid_session_token"
+        | "invalid_identity_verification_session_token"
+        | "unexpected_error"
+        | "session_mismatch"
+    }
+> {
+  const validated = await validateActionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionName,
+    sessionToken
+  )
+
+  if ("errorCode" in validated) {
+    return validated
+  }
+
+  const { session } = validated
+
+  let identityVerificationSession
+
+  try {
+    identityVerificationSession = await validateIdentityVerificationSessionToken(
+      server,
+      identityVerificationSessionToken
+    )
+  } catch (error) {
+    if (error instanceof InvalidIdentityVerificationSessionTokenError) {
+      return { errorCode: "invalid_identity_verification_session_token" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to validate identity verification session token: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (identityVerificationSession.sessionId !== session.id) {
+    return { errorCode: "session_mismatch" }
+  }
+
+  return { session, identityVerificationSession }
 }
 
 export const identityVerificationSessionTokenCookieName: string =
