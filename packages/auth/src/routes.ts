@@ -535,7 +535,11 @@ async function route(shared: SharedServer, request: Request): Promise<Response> 
     }
 
     if (path === `${shared.basePath}/.well-known/openid-configuration`) {
-      return Response.json(createOpenIDConfiguration(await createServer(shared, request)))
+      const configuration = createOpenIDConfiguration(shared)
+
+      return configuration === null
+        ? new Response(null, { status: 404 })
+        : Response.json(configuration)
     }
   }
 
