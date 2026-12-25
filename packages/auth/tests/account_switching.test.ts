@@ -687,6 +687,44 @@ describe("adding an account", () => {
   })
 })
 
+test("switching keeps accounts above the limit of cookies that are checked", async () => {
+  const { app, browser, firstId, secondId } = await setup()
+  const token = browser.cookies.get(`${mainCookie}_${firstId}`)!
+  browser.cookies.delete(`${mainCookie}_${firstId}`)
+
+  for (let index = 0; index < 25; index++) {
+    const fake = `fake${index}.${Buffer.alloc(32).toString("base64")}`
+    browser.cookies.set(`${mainCookie}_fake${index}`, fake)
+  }
+
+  browser.cookies.set(`${mainCookie}_${firstId}`, token)
+  expect(await getAccounts(app, browser)).toEqual([`*${second}`])
+  await expectOk(browser.run("switch_account", { sessionId: secondId }))
+  // The ones that were checked are gone, so there is room for it.
+  expect(await getAccounts(app, browser)).toEqual([`*${second}`, first])
+})
+
+test("signing out doesn't send the token of a session that was ended elsewhere", async () => {
+  const { app, browser, firstUserId, firstId, secondId } = await setup()
+  await expectOk(browser.run("switch_account", { sessionId: firstId }))
+  advanceTime(120 * minute)
+  const database = app.database.database as AuthDatabase
+  const update = database.update.bind(database)
+
+  // Right after the sign-out extended it.
+  database.update = async (...input) => {
+    const count = await update(...input)
+    await app.auth.deleteUserSessions(firstUserId)
+    return count
+  }
+
+  browser.setCookies.length = 0
+  expect(await browser.run("sign_out")).toBe("conflict")
+  expect(browser.setCookies.filter((text) => text.includes(`=${firstId}.`))).toEqual([])
+  expect(browser.cookies.has(`${mainCookie}_${firstId}`)).toBe(false)
+  expect(browser.cookies.has(`${mainCookie}_${secondId}`)).toBe(true)
+})
+
 describe("account recovery", () => {
   test("adds a passkey-only account, and refuses the sixth", async () => {
     const app = await createApp({ allowPasskeyOnly: true })
@@ -1368,6 +1406,36 @@ describe("a page that still shows another account", () => {
     expect(await getAccounts(app, browser)).toEqual([`*${first}`])
     await expectOk(page.run("sign_in", { emailAddress: second, password }))
     expect(await getAccounts(app, browser)).toEqual([`*${second}`, first])
+  })
+
+  test("a page from before authSessionId was renamed can't act on another account", async () => {
+    const { app, browser, firstId, secondId } = await setup()
+
+    const send = async (body: object) => {
+      const request = new Request("https://example.com/api/auth/action", {
+        method: "POST",
+        headers: {
+          ...Object.fromEntries(browser.submitPage().headers),
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(body)
+      })
+
+      return (await app.auth.handleRequest({ request })).status
+    }
+
+    // The page still shows the first account.
+    const page = { authSessionId: firstId, values: {} }
+    expect(await send({ ...page, action: "start_email_address_update" })).toBe(400)
+    expect(await send({ ...page, action: "sign_out" })).toBe(400)
+    expect(await send({ action: "sign_out", values: { authSessionId: firstId } })).toBe(400)
+
+    expect(
+      await send({ action: "sign_out", values: { sessionId: firstId, authSessionId: secondId } })
+    ).toBe(400)
+
+    expect(await getAccounts(app, browser)).toEqual([`*${second}`, first])
+    expect(await app.database.countOperations("email_address_update")).toBe(0)
   })
 
   test("only sends an ID as text", async () => {

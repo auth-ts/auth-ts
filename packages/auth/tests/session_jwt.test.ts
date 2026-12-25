@@ -33,12 +33,14 @@ import {
   minute,
   origin,
   generateRecoveryCodes,
+  getSessionDeletionValues,
   password,
   registerAccountRecoveryPasskey,
   registerPasskey,
   signUp,
   type TestApp,
   type TestAppOptions,
+  updatePasskeyOnly,
   verifyIdentityWithEmailCode
 } from "./helpers/app"
 import { type CreateTestDatabase, createSQLiteDatabase } from "./helpers/databases"
@@ -148,6 +150,12 @@ const algorithms = Object.entries(allKeys).map(([algorithm, key]): SessionJWTOpt
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-01") })
 })
+
+type EndingAction =
+  | "sign_out_all_devices"
+  | "confirm_account_deletion"
+  | "confirm_session_deletion"
+  | "confirm_passkey_only_update"
 
 interface Setup {
   app: TestApp
@@ -543,11 +551,28 @@ describe("ended sessions", () => {
     }
   )
 
-  test.each(["sign_out_all_devices", "confirm_account_deletion"] as const)(
+  test.each([
+    ["sign_out_all_devices", () => ({})],
+    ["confirm_account_deletion", () => ({})],
+    ["confirm_session_deletion", (sessionId: string) => ({ sessionId })],
+    ["confirm_session_deletion", () => ({ allOtherDevices: true })],
+    ["confirm_passkey_only_update", () => ({})]
+  ] as [EndingAction, (sessionId: string) => { sessionId: string }][])(
     "%s also ends another session of the same user in this browser",
-    async (action) => {
-      const context = await setup({ key: secret }, { session: { accountSwitching: true } })
+    async (action, target) => {
+      const context = await setup(
+        { key: secret },
+        { session: { accountSwitching: true }, allowPasskeyOnly: true }
+      )
+
       const { app, browser } = context
+      const passkey = createPasskey()
+
+      if (action === "confirm_passkey_only_update") {
+        await registerPasskey(app, browser, passkey)
+        await generateRecoveryCodes(app, browser, passkey)
+      }
+
       const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
       const sessionId = session.id
       await signUp(app, browser, { emailAddress: "other@example.com" })
@@ -565,13 +590,28 @@ describe("ended sessions", () => {
         await verifyIdentityWithEmailCode(app, browser)
       }
 
-      await expectOk(browser.run(action))
+      if (action === "confirm_session_deletion") {
+        await expectOk(browser.run("start_session_deletion", target(sessionId)))
+        await verifyIdentityWithEmailCode(app, browser)
+        await expectOk(browser.run(action, getSessionDeletionValues(browser)))
+      } else if (action === "confirm_passkey_only_update") {
+        await updatePasskeyOnly(app, browser, passkey, true)
+      } else {
+        await expectOk(browser.run(action))
+      }
+
       const names = [...browser.cookies.keys()]
       expect(names).toContain(`__Host-session_ended_${sessionId}`)
       expect(names).not.toContain(`__Host-session_token_${sessionId}`)
       // The other account stays signed in.
       expect(names).not.toContain(`__Host-session_ended_${other.id}`)
       expect(names).toContain(`__Host-session_token_${other.id}`)
+
+      if (action === "confirm_session_deletion" || action === "confirm_passkey_only_update") {
+        expect(await context.check()).toBeGreaterThan(0)
+        await expectOk(browser.run("sign_out"))
+      }
+
       receiveLateResponses()
       await expectSignedOut(app, browser)
     }
@@ -792,6 +832,38 @@ describe("ended sessions", () => {
     expect(ids.sort()).toEqual(
       [session.id, ...Array.from({ length: 19 }, (_, age) => `ended${age}`)].sort()
     )
+  })
+
+  test("made-up accounts in cookies don't make it forget which sessions ended", async () => {
+    const { app, browser } = await setup({ key: secret }, { session: { accountSwitching: true } })
+    const endedCookie = "__Host-session_ended_real"
+    browser.cookies.set(endedCookie, String(Date.now() / 1000 - 1))
+
+    for (let index = 0; index < 30; index++) {
+      browser.cookies.set(`__Host-session_token_fake${index}`, "not a token")
+    }
+
+    await signUp(app, browser, { emailAddress: "other@example.com" })
+    const names = [...browser.cookies.keys()]
+    expect(names).toContain(endedCookie)
+    expect(names.filter((name) => name.includes("_ended_"))).toHaveLength(1)
+    expect(names.filter((name) => name.includes("fake"))).toHaveLength(0)
+  })
+
+  test("it never remembers more than 20 ended sessions, also with several steps", async () => {
+    const { app, browser } = await setup({ key: secret }, { session: { accountSwitching: true } })
+    const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+
+    for (let index = 0; index < 30; index++) {
+      const token = `fake${index}.${Buffer.alloc(32).toString("base64")}`
+      browser.cookies.set(`__Host-session_token_fake${index}`, token)
+    }
+
+    browser.setCookies.length = 0
+    await expectOk(browser.run("sign_out_all_devices"))
+    const ended = browser.setCookies.filter((text) => text.startsWith("__Host-session_ended_"))
+    expect(ended).toHaveLength(20)
+    expect(browser.cookies.has(`__Host-session_ended_${session.id}`)).toBe(true)
   })
 
   test("signing out deletes a JWT that arrives in the meantime", async () => {
