@@ -44,7 +44,7 @@ import {
   InvalidSessionJWTError,
   validateSessionJWT,
   validateRequestSessionJWT,
-  type SessionJWTPayload
+  type ValidatedSession
 } from "./session_jwt"
 import { type DeviceSession, getDeviceSessions } from "./device_session"
 import {
@@ -258,7 +258,7 @@ export {
   InvalidSessionJWTError,
   type SessionJWTAlgorithm,
   type SessionJWTOptions,
-  type SessionJWTPayload
+  type ValidatedSession
 } from "./session_jwt"
 export type { DeviceSession } from "./device_session"
 export {
@@ -365,22 +365,22 @@ export interface Auth<
   }>
   validateRequestSessionToken(request: Request): Promise<{ session: Session; sessionToken: string }>
   /**
-   * Who sent the request, with the user ID in `sub`. Doesn't read the database again until
+   * The session of the user who sent the request. Doesn't read the database again until
    * `jwt.expirationTime` has passed, 5 minutes by default. Someone who was signed out from elsewhere
    * can pass for that long, so only use it to read data. Needs `jwt` and `setCookie`.
    */
-  validateRequestSessionJWT(request: Request): Promise<SessionJWTPayload>
+  validateRequestSessionJWT(request: Request): Promise<ValidatedSession>
   /**
-   * Creates a JWT for another service, which accepts it until it ends, even if the user signs out
-   * before that. Pass the session from `validateRequestSessionToken`. `jwt` has the defaults,
-   * and every option can be replaced here.
+   * Creates a JWT with the session in it, for another service. The service accepts it until it ends,
+   * even if the user signs out before that. Pass the session from `validateRequestSessionToken`. `jwt`
+   * has the defaults, and every option can be replaced here.
    */
   createSessionJWT(session: Session, input?: SessionJWTInput): Promise<string>
   /**
-   * Checks a JWT from `createSessionJWT` and returns its payload, without a request or the database.
+   * Checks a JWT from `createSessionJWT` and returns the session, without reading the database.
    * `jwt` has the defaults, and every option can be replaced here.
    */
-  validateSessionJWT(jwt: string, options?: SessionJWTValidation): Promise<SessionJWTPayload>
+  validateSessionJWT(jwt: string, options?: SessionJWTValidation): Promise<ValidatedSession>
   /**
    * The public keys that `/api/auth/jwks.json` has, to serve them from somewhere else. Needs
    * `jwt` with `ES256`, `EdDSA` or `RS256`.
