@@ -20,3 +20,4 @@ Harden database operations and error handling:
 - Redact SQL query parameters from Drizzle driver errors before logging or throwing, preserving error codes across nested and cyclic causes.
 - Explicitly delete all child rows during account deletion so cleanup is complete even when database foreign keys are disabled.
 - Guard identity verification completion against concurrent revocation or replacement of the verifying method.
+- Without `accountSwitching`, signing in over another session also deletes that session, so a slow response can't bring it back.

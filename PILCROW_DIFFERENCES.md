@@ -408,7 +408,7 @@ Ours:
 
 ## Account switching
 
-His apps keep one account signed in for each browser, and his book has nothing about switching. It's an addition, off unless the app sets `session: { accountSwitching: true }`. Without it nothing changes. It needs no new tables or columns.
+His apps keep one account signed in for each browser, and his book has nothing about switching. It's an addition, off unless the app sets `session: { accountSwitching: true }`. Without it, signing in over another session also deletes that one, so a slow response can't bring it back. It needs no new tables or columns.
 
 From his apps:
 
