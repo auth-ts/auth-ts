@@ -666,7 +666,21 @@ test("only removes two-step verification when asked", async ({ run, read, write 
 })
 
 test("takes options from the bindings of a Worker", async ({ run, read, write }) => {
-  await write("src/lib/auth.ts", config)
+  const getOAuth = (options: string) => `
+    oauth: {
+      google: {
+        ${options}
+        clientId: env.GOOGLE_CLIENT_ID,
+        clientSecret: env.GOOGLE_CLIENT_SECRET,
+        authorizationURL: "https://example.com/authorize",
+        tokenURL: "https://example.com/token",
+        scopes: [],
+        getUser: async () => ({ id: "1", emailAddress: "user@example.com" })
+      }
+    },
+    rateLimit:`
+
+  await write("src/lib/auth.ts", config.replace("rateLimit:", getOAuth("")))
   await run("generate")
   const expected = await read("src/lib/auth-schema.ts")
 
@@ -675,7 +689,7 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
     trustedOrigins: [env.ORIGIN],
     cookies: { domain: env.DOMAIN },
     jwt: { key: [env.JWT_SECRET_KEY, env.OLD_JWT_SECRET_KEY], issuer: env.ISSUER },
-    rateLimit:`
+    ${getOAuth("tokenEncryptionKey: [env.KEY, env.OLD_KEY],")}`
 
   await write("src/lib/auth.ts", config.replace("rateLimit:", options))
   expect(await run("generate")).toMatchObject({ code: 0 })
