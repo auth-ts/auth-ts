@@ -27,9 +27,9 @@ import {
   getSessionId,
   isEndedSession
 } from "./cookies"
-import { constantTimeCompareStrings } from "./crypto"
+import { constantTimeCompareStrings, sha256 } from "./crypto"
 import type { Server, SharedServer } from "./server"
-import { hashSessionSecret, isTemporarySessionToken, parseSessionToken } from "./session_token"
+import { isTemporarySessionToken, parseSessionToken } from "./session_token"
 import { fromUnixSeconds, toUnixSeconds } from "./time"
 
 export type SessionJWTAlgorithm = "HS256" | "ES256" | "EdDSA" | "RS256"
@@ -467,17 +467,32 @@ function parseSessionClaim(payload: JWTPayload | null): ValidatedSession | null 
   }
 }
 
-function hashSessionTokenSecret(sessionToken: string): string {
-  return encodeBase64urlNoPadding(hashSessionSecret(parseSessionToken(sessionToken).sessionSecret))
+// Not the hash in the database, which never leaves the server.
+function hashSessionToken(sessionToken: string): string {
+  const { sessionId, sessionSecret } = parseSessionToken(sessionToken)
+  const text = `${sessionJWTCookieName}:${sessionId}:${encodeBase64(sessionSecret)}`
+  return encodeBase64urlNoPadding(sha256(new TextEncoder().encode(text)))
 }
 
-// A session can always be extended before the JWT expires, even if it's shorter than usual.
-function getCookieJWTDuration({ jwt, session }: SharedServer): number {
-  return Math.min(jwt!.durationSeconds, session.expiresIn - session.updateAge)
+function createExpiration(
+  session: Pick<Session, "expiresAt">,
+  issuedAt: number,
+  duration: number
+): number {
+  return Math.min(issuedAt + duration, toUnixSeconds(session.expiresAt))
 }
 
-function createExpiration(session: Session, now: number, duration: number): number {
-  return Math.min(now + duration, toUnixSeconds(session.expiresAt))
+// Only a check that reads the database extends the session, so the JWT ends once that's due. Someone
+// who stays active would be signed out otherwise.
+function createCookieJWTExpiration(
+  { jwt, session: { updateAge } }: SharedServer,
+  session: Pick<Session, "updatedAt" | "expiresAt">,
+  issuedAt: number
+): number {
+  return Math.min(
+    createExpiration(session, issuedAt, jwt!.durationSeconds),
+    toUnixSeconds(session.updatedAt) + updateAge
+  )
 }
 
 // Apps that share a key would accept each other's cookies otherwise, which a user can copy. It isn't
@@ -511,14 +526,14 @@ async function verifySessionJWT(
     return null
   }
 
-  const { app, secretHash, iat: issuedAt, exp: expiresAt } = claims
+  const { app, tokenHash, iat: issuedAt, exp: expiresAt } = claims
   const { maxAge } = server.session
 
   if (
-    typeof secretHash !== "string" ||
+    typeof tokenHash !== "string" ||
     app !== getCookieJWTApp(server) ||
-    // It was created before expirationTime or maxAge was lowered.
-    expiresAt! - issuedAt! > getCookieJWTDuration(server) ||
+    // It was created before expirationTime, updateAge or maxAge was lowered.
+    expiresAt! > createCookieJWTExpiration(server, session, issuedAt!) ||
     (maxAge !== null && Date.now() >= session.createdAt.getTime() + maxAge * 1000)
   ) {
     return null
@@ -526,7 +541,7 @@ async function verifySessionJWT(
 
   try {
     return parseSessionToken(sessionToken).sessionId === session.id &&
-      constantTimeCompareStrings(hashSessionTokenSecret(sessionToken), secretHash)
+      constantTimeCompareStrings(hashSessionToken(sessionToken), tokenHash)
       ? session
       : null
   } catch {
@@ -569,13 +584,13 @@ export async function validateRequestSessionJWT(server: Server): Promise<Validat
   }
 
   const now = toUnixSeconds(new Date())
-  const expiresAt = createExpiration(session, now, getCookieJWTDuration(server))
+  const expiresAt = createCookieJWTExpiration(server, session, now)
   const [key] = await getKeys(options)
 
   const jwt = await signJWT(options.algorithm, key, cookieJWTType, {
     session: createSessionClaim(session),
     app: getCookieJWTApp(server),
-    secretHash: hashSessionTokenSecret(sessionToken),
+    tokenHash: hashSessionToken(sessionToken),
     iat: now,
     exp: expiresAt
   })

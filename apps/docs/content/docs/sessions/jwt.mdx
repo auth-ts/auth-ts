@@ -37,7 +37,7 @@ export const auth = createAuth({
 | `issuer`         | None     | Your app's public address, for [JWTs for other services](#send-a-jwt-to-another-service). [Supabase](#supabase) needs the address of your auth route here. |
 | `audience`       | None     | Who the JWTs for other services are for, if a call doesn't say.                                                                                            |
 
-Give each of your apps its own key. If several need the same one, such as to check each other's JWTs, set a different `issuer` in every one of them. Otherwise one app could accept another's cookies.
+Give each of your apps its own key. If several need the same one, such as to check each other's JWTs, set a different `issuer` in every one of them. Otherwise one app could accept another's cookies. The address in a request isn't enough to tell them apart, because it can be faked.
 
 ### Change how long they last
 
@@ -48,6 +48,8 @@ jwt: { key: process.env.JWT_SECRET_KEY!, expirationTime: "15m" }
 ```
 
 It applies to both the cookie and the JWTs for other services. A longer time means fewer database reads, but someone who is signed out from another device or by you keeps access for that long. A JWT never outlasts its session.
+
+The one in the cookie also ends when its session is due to be extended, an hour after the last time by default. For more than an hour between database reads, raise [`session.updateAge`](/docs/sessions#change-how-long-sessions-last) too.
 
 ## Check a request without the database
 
@@ -65,7 +67,7 @@ If nobody is signed in, it throws `InvalidSessionTokenError`, like [`validateReq
 
 ### When a session ends
 
-Signing out or switching accounts takes effect in that browser right away, because the JWT only works with the session cookie it was created for. A `sessions_ended` cookie keeps the ID of the session for 7 days, so that a slow response can't bring it back.
+Signing out or switching accounts takes effect in that browser right away, because the JWT only works with the session cookie it was created for. A `sessions_ended` cookie keeps the IDs of the last 20 sessions for 7 days, so that a slow response can't bring one back.
 
 If a session is ended from somewhere else, such as by [signing out another device](/docs/sessions/sign-out-device) or with [`deleteUserSessions`](/docs/sessions/everywhere#from-your-server), the JWT keeps working until it ends, up to 5 minutes later by default. Use `validateRequestSessionToken` where that's too long, such as for payments, admin pages or changes to an account. All of Auth.ts's own actions already do.
 
