@@ -687,6 +687,15 @@ describe("adding an account", () => {
   })
 })
 
+test("switching repairs the broken cookie of the previous account", async () => {
+  const { app, browser, firstId, secondId } = await setup()
+  browser.cookies.set(`${mainCookie}_${secondId}`, "broken")
+  await expectOk(browser.run("switch_account", { sessionId: firstId }))
+  expect(await getAccounts(app, browser)).toEqual([`*${first}`, second])
+  await expectOk(browser.run("switch_account", { sessionId: secondId }))
+  expect(await getAccounts(app, browser)).toEqual([`*${second}`, first])
+})
+
 test("switching keeps accounts above the limit of cookies that are checked", async () => {
   const { app, browser, firstId, secondId } = await setup()
   const token = browser.cookies.get(`${mainCookie}_${firstId}`)!

@@ -264,16 +264,21 @@ function endInvalidDeviceSessions(
   sessionTokens: Map<string, string>,
   validSessions: DeviceSession[]
 ): void {
-  // These never had a session.
-  for (const cookieName of getDeviceCookieNames(server)) {
-    if (!isDeviceSessionToken(cookieName, getServerCookie(server, cookieName))) {
-      server.sessionCookies.set(cookieName, "")
-    }
+  const validIds = validSessions.map(({ id }) => id)
+
+  // These never had a session. The cookie of a valid one may already have been replaced.
+  const malformedCookieNames = getDeviceCookieNames(server).filter(
+    (name) =>
+      !isDeviceSessionToken(name, getServerCookie(server, name)) &&
+      !validIds.includes(name.slice(deviceSessionTokenCookiePrefix.length))
+  )
+
+  // Later requests delete the rest, so that a response doesn't get too long.
+  for (const cookieName of malformedCookieNames.slice(0, maxDeviceSessionTokenCount)) {
+    server.sessionCookies.set(cookieName, "")
   }
 
   // Above the limit, there can be more that weren't checked. Those stay.
-  const validIds = validSessions.map(({ id }) => id)
-
   endDeviceSessions(
     server,
     [...sessionTokens.keys()].filter((id) => !validIds.includes(id))

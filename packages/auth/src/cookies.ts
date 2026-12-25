@@ -94,8 +94,11 @@ export function getServerCookie(
   return getCookie(request, getCookieName(server, name))
 }
 
+// An ID and a secret of 32 bytes in base64. The last character before the "=" only has 4 bits.
+const sessionTokenPattern = /^([a-z0-9]+)\.[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=(?:\.temporary)?$/
+
 export function getSessionId(sessionToken: string | null): string | null {
-  return sessionToken?.match(/^([a-z0-9]+)\.[A-Za-z0-9+/]+=*(?:\.temporary)?$/)?.[1] ?? null
+  return sessionToken?.match(sessionTokenPattern)?.[1] ?? null
 }
 
 export function setActiveSessionCookies(server: Server, sessionToken: string): void {
@@ -170,11 +173,15 @@ export function setEndedSessions(server: Server, sessionIds: string[]): void {
     .sort((a, b) => b.endedAt - a.endedAt)
     .map(({ name }) => name)
 
-  // The same request may have ended others before.
+  // The same request may have ended others before, and deleted some of the oldest.
+  const queuedNames = [...cookies]
+    .filter(([name, value]) => name.startsWith(endedSessionCookiePrefix) && value !== "")
+    .map(([name]) => name)
+
   const names = new Set([
     ...endedNames,
-    ...[...cookies.keys()].filter((name) => name.startsWith(endedSessionCookiePrefix)),
-    ...requestNames
+    ...queuedNames,
+    ...requestNames.filter((name) => !cookies.has(name))
   ])
 
   for (const name of [...names].slice(maxEndedSessionCount)) {
