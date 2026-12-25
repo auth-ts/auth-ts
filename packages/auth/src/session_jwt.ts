@@ -18,7 +18,12 @@ import {
   SignJWT,
   UnsecuredJWT
 } from "jose"
-import { type Session, getRequestSessionToken, validateRequestSessionToken } from "./session"
+import {
+  type Session,
+  getRequestSessionToken,
+  InvalidSessionTokenError,
+  validateRequestSessionToken
+} from "./session"
 import {
   sessionJWTCookieName,
   createCookieOptions,
@@ -506,7 +511,9 @@ function getCookieJWTApp(server: Server): string {
   const { basePath, configuredOrigin, cookieDomain, jwt, requestOrigin } = server
   // Several apps can have the same issuer. Subdomains that share their cookies also share the JWT, or
   // each switch between them would read the database.
-  const app = [cookieDomain ?? configuredOrigin ?? requestOrigin, jwt!.issuer]
+  // Browsers ignore the case and a dot at the start of the domain.
+  const sharedDomain = cookieDomain?.replace(/^\./, "").toLowerCase()
+  const app = [sharedDomain ?? configuredOrigin ?? requestOrigin, jwt!.issuer]
   return JSON.stringify([...app, basePath, getCookieName(server, sessionJWTCookieName)])
 }
 
@@ -583,9 +590,7 @@ export async function validateRequestSessionJWT(server: Server): Promise<Validat
   const { id, userId, createdAt, updatedAt } = session
   const validatedSession = { id, userId, createdAt, updatedAt, expiresAt: session.expiresAt }
 
-  // This response also has the session token when it extends the session. If it arrives after signing
-  // out, a JWT in it would bring the session back. The next request gets one instead.
-  if (!options.enabled || server.extendedSessionToken !== null) {
+  if (!options.enabled) {
     return validatedSession
   }
 
@@ -686,6 +691,12 @@ export async function createSessionJWT(
   { claims, subject = session.userId }: SessionJWTInput = {}
 ): Promise<string> {
   const now = toUnixSeconds(new Date())
+
+  // It ended after it was checked.
+  if (toUnixSeconds(session.expiresAt) <= now) {
+    throw new InvalidSessionTokenError()
+  }
+
   const [key] = await getKeys(call)
 
   return await signJWT(call.algorithm, key, serviceJWTType, {

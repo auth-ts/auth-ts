@@ -61,7 +61,7 @@ const { userId } = await auth.validateRequestSessionJWT(request)
 
 It returns the `id`, `userId`, `createdAt`, `updatedAt` and `expiresAt` of the session, which can be up to 5 minutes old. Use [`validateRequestSessionToken`](/docs/sessions/current) for the rest.
 
-The first check reads the database and saves a JWT in an `HttpOnly` cookie, using your [`setCookie`](/docs/installation#create-the-auth-server). The checks after it only read the cookies. After 5 minutes, or your `expirationTime`, the next check reads the database again and saves a new JWT. If it's time to extend the session, it does that instead, and the check after it saves the JWT. You don't have to refresh anything yourself.
+The first check reads the database and saves a JWT in an `HttpOnly` cookie, using your [`setCookie`](/docs/installation#create-the-auth-server). The checks after it only read the cookies. After 5 minutes, or your `expirationTime`, the next check reads the database again and saves a new JWT. If it's time to extend the session, it does that too. You don't have to refresh anything yourself.
 
 If nobody is signed in, it throws `InvalidSessionTokenError`, like [`validateRequestSessionToken`](/docs/sessions/current).
 
@@ -291,7 +291,10 @@ import { auth } from "../../lib/auth"
 export const Route = createFileRoute("/.well-known/jwks.json")({
   server: {
     handlers: {
-      GET: async () => Response.json(await auth.getJWKS())
+      GET: async () =>
+        Response.json(await auth.getJWKS(), {
+          headers: { "Cache-Control": "public, max-age=300" }
+        })
     }
   }
 })
@@ -420,7 +423,7 @@ using (
 );
 ```
 
-Without the second check, Supabase can accept a JWT you made for another service. Never sign one with this key that has `role: "service_role"` in its claims, because that role skips all policies.
+Policies for `insert`, `update` and `delete` need both checks too, with `with check` for new and changed rows. Without the second check, Supabase can accept a JWT you made for another service. Never sign one with this key that has `role: "service_role"` in its claims, because that role skips all policies.
 
 For a private Realtime channel, wait for the JWT before you subscribe. Otherwise Supabase can refuse it with an "Unauthorized" error:
 
@@ -434,8 +437,18 @@ An open channel can keep receiving the previous user's data. When the user signs
 
 ### Neon Data API
 
-1. On the Data API page in the Neon console, [add a provider](https://neon.com/docs/data-api/custom-authentication-providers), choose **Other**, and enter `https://example.com/api/auth/jwks.json` as the JWKS URL and `authenticated` as the audience.
-2. Pass `getJWT` to the client, and create the client next to your `QueryClient`:
+1. Set `issuer` to your app's public address:
+
+```ts title="src/lib/auth.ts"
+jwt: {
+  algorithm: "ES256",
+  key: process.env.JWT_PRIVATE_KEY!,
+  issuer: "https://example.com"
+}
+```
+
+2. On the Data API page in the Neon console, [add a provider](https://neon.com/docs/data-api/custom-authentication-providers), choose **Other**, and enter `https://example.com/api/auth/jwks.json` as the JWKS URL and `authenticated` as the audience.
+3. Pass `getJWT` to the client, and create the client next to your `QueryClient`:
 
 ```ts
 import type { QueryClient } from "@tanstack/react-query"
@@ -450,7 +463,7 @@ export function createNeon(queryClient: QueryClient) {
 }
 ```
 
-3. Compare the user ID in your policies:
+4. Compare the user ID in your policies:
 
 ```sql
 create policy "Users read their own notes" on notes
