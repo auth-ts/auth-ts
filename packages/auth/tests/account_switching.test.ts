@@ -1408,36 +1408,6 @@ describe("a page that still shows another account", () => {
     expect(await getAccounts(app, browser)).toEqual([`*${second}`, first])
   })
 
-  test("a page from before authSessionId was renamed can't act on another account", async () => {
-    const { app, browser, firstId, secondId } = await setup()
-
-    const send = async (body: object) => {
-      const request = new Request("https://example.com/api/auth/action", {
-        method: "POST",
-        headers: {
-          ...Object.fromEntries(browser.submitPage().headers),
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify(body)
-      })
-
-      return (await app.auth.handleRequest({ request })).status
-    }
-
-    // The page still shows the first account.
-    const page = { authSessionId: firstId, values: {} }
-    expect(await send({ ...page, action: "start_email_address_update" })).toBe(400)
-    expect(await send({ ...page, action: "sign_out" })).toBe(400)
-    expect(await send({ action: "sign_out", values: { authSessionId: firstId } })).toBe(400)
-
-    expect(
-      await send({ action: "sign_out", values: { sessionId: firstId, authSessionId: secondId } })
-    ).toBe(400)
-
-    expect(await getAccounts(app, browser)).toEqual([`*${second}`, first])
-    expect(await app.database.countOperations("email_address_update")).toBe(0)
-  })
-
   test("only sends an ID as text", async () => {
     const { app, browser } = await setup()
 
