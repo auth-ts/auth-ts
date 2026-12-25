@@ -21,13 +21,20 @@ type Field<C, K extends PropertyKey> = C extends unknown
 type Has<C, K extends string> = [Field<C, K>] extends [never] ? never : K
 type Active<T, K> = T extends { enabled: false } ? never : K
 type On<C, K extends string> = Active<Field<C, K>, K>
-type Sends<C, K extends string, F extends string, Feature extends string> = [On<C, K>] extends [
-  never
-]
+// A variable can have functions for both. The server only uses those of a configured identifier.
+type Sends<
+  C,
+  Identifier extends "emailAddress" | "phoneNumber",
+  K extends string,
+  F extends string,
+  Feature extends string
+> = [Has<C, Identifier>] extends [never]
   ? never
-  : [Has<Field<C, K>, F>] extends [never]
+  : [On<C, K>] extends [never]
     ? never
-    : Feature
+    : [Has<Field<C, K>, F>] extends [never]
+      ? never
+      : Feature
 
 type AllowsPasskeyOnly<C> = [On<C, "passkey">] extends [never]
   ? never
@@ -104,10 +111,16 @@ type Enabled<C> =
   | AllowsRememberDevice<C>
   | IdentityVerification<C>
   | ([Field<C, "applicationActions">] extends [readonly []] ? never : Has<C, "applicationActions">)
-  | Sends<C, "signinCode", "sendSigninEmailCode", "signinEmailCode">
-  | Sends<C, "signinCode", "sendSigninPhoneCode", "signinPhoneCode">
-  | Sends<C, "password", "sendPasswordResetEmailCodeEmail", "passwordResetEmailCode">
-  | Sends<C, "password", "sendPasswordResetPhoneCode", "passwordResetPhoneCode">
+  | Sends<C, "emailAddress", "signinCode", "sendSigninEmailCode", "signinEmailCode">
+  | Sends<C, "phoneNumber", "signinCode", "sendSigninPhoneCode", "signinPhoneCode">
+  | Sends<
+      C,
+      "emailAddress",
+      "password",
+      "sendPasswordResetEmailCodeEmail",
+      "passwordResetEmailCode"
+    >
+  | Sends<C, "phoneNumber", "password", "sendPasswordResetPhoneCode", "passwordResetPhoneCode">
 
 // createSharedServer throws these too, for settings that are only known when the app runs.
 interface NeedsSigninMethod {
