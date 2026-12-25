@@ -1,6 +1,3 @@
-import { deleteRecoveryCodeGenerationSession } from "./recovery_code_generation"
-import { deletePasskeyOnlyUpdateSession } from "./passkey_only_update"
-import { deleteUsernameUpdateSession } from "./username_update"
 import {
   completeAccountDeletion,
   createAccountDeletionSession,
@@ -18,7 +15,6 @@ import {
   InvalidSessionTokenError,
   validateSessionToken
 } from "./session"
-import { deleteSessionDeletionSession } from "./session_deletion"
 import { constantTimeCompare } from "./crypto"
 import {
   endDeletedDeviceSessions,
@@ -76,26 +72,13 @@ import {
   type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionAccountDeletion,
   identityVerificationSessionVerifyingActionApplicationAction,
-  identityVerificationSessionVerifyingActionSessionDeletion,
   identityVerificationSessionVerifyingActionEmailAddressUpdate,
-  identityVerificationSessionVerifyingActionOAuthAccountConnection,
-  identityVerificationSessionVerifyingActionOAuthAccountDisconnection,
-  identityVerificationSessionVerifyingActionPasskeyDeletion,
-  identityVerificationSessionVerifyingActionPasskeyRegistration,
-  identityVerificationSessionVerifyingActionPhoneNumberUpdate,
   InvalidIdentityVerificationSessionTokenError,
   issueIdentityVerificationSessionEmailCode,
   revokeIdentityVerificationSessionEmailCode,
   validateIdentityVerificationSessionToken,
-  identityVerificationSessionVerifyingActionUsernameUpdate,
-  identityVerificationSessionVerifyingActionPasswordUpdate,
-  identityVerificationSessionVerifyingActionPasskeyOnlyUpdate,
-  identityVerificationSessionVerifyingActionRecoveryCodeGeneration,
-  identityVerificationSessionVerifyingActionTwoFactorDeletion,
-  identityVerificationSessionVerifyingActionTwoFactorRegistration,
   getIdentityVerificationMethodErrorCode
 } from "./identity_verification"
-import { deletePhoneNumberUpdateSession } from "./phone_number_update"
 import { callOnAccountDeleted, callOnSignin, callOnSignup, isSigninAllowed } from "./lifecycle"
 import {
   emailTypeEmailAddressRemovedNotification,
@@ -113,8 +96,6 @@ import {
   logActionInternalError,
   logRequestEmail
 } from "./logging"
-import { deleteOAuthAccountConnectionSession } from "./oauth_account_connection"
-import { deleteOAuthAccountDisconnectionSession } from "./oauth_account_disconnection"
 import {
   checkPasskeyWebauthnCredentialIdAvailability,
   getPasskey,
@@ -250,10 +231,9 @@ import {
 } from "./webauthn/parse"
 import { encodeBase64 } from "@oslojs/encoding"
 import { getUserTwoFactorMethods } from "./two_factor"
-import { deleteTwoFactorDeletionSession } from "./two_factor_deletion"
 import type { TwoFactorMethod } from "./two_factor_options"
-import { deleteTwoFactorRegistrationSession } from "./two_factor_registration"
 import { startTwoFactorVerification } from "./two_factor_verification_actions"
+import { deleteUserVerification, isVerifyingAction } from "./verification"
 
 export const actionStartSignup = "start_signup"
 export const actionCancelSignup = "cancel_signup"
@@ -2334,320 +2314,44 @@ export async function cancelIdentityVerificationAction(
     return { errorCode: "session_mismatch" }
   }
 
-  switch (identityVerificationSession.verifyingAction) {
-    case identityVerificationSessionVerifyingActionEmailAddressUpdate:
-      try {
-        await deleteEmailAddressUpdateSession(server, identityVerificationSession.verifyingActionId)
-      } catch (error) {
-        if (error instanceof ItemNotFoundError) {
-          return { errorCode: "conflict" }
-        }
+  const { verifyingAction, verifyingActionId } = identityVerificationSession
 
-        logActionInternalError(
-          server,
-          requestId,
-          clientIPAddress,
-          actionCancelIdentityVerification,
-          `failed to delete email address update session: ${String(error)}`
-        )
-
-        return { errorCode: "unexpected_error" }
-      }
-
-      break
-    case identityVerificationSessionVerifyingActionPhoneNumberUpdate:
-      try {
-        await deletePhoneNumberUpdateSession(server, identityVerificationSession.verifyingActionId)
-      } catch (error) {
-        if (error instanceof ItemNotFoundError) {
-          return { errorCode: "conflict" }
-        }
-
-        logActionInternalError(
-          server,
-          requestId,
-          clientIPAddress,
-          actionCancelIdentityVerification,
-          `failed to delete phone number update session: ${String(error)}`
-        )
-
-        return { errorCode: "unexpected_error" }
-      }
-
-      break
-    case identityVerificationSessionVerifyingActionPasskeyRegistration:
-      try {
-        await deletePasskeyRegistrationSession(
-          server,
-          identityVerificationSession.verifyingActionId
-        )
-      } catch (error) {
-        if (error instanceof ItemNotFoundError) {
-          return { errorCode: "conflict" }
-        }
-
-        logActionInternalError(
-          server,
-          requestId,
-          clientIPAddress,
-          actionCancelIdentityVerification,
-          `failed to delete passkey registration session: ${String(error)}`
-        )
-
-        return { errorCode: "unexpected_error" }
-      }
-
-      break
-    case identityVerificationSessionVerifyingActionPasskeyDeletion:
-      try {
-        await deletePasskeyDeletionSession(server, identityVerificationSession.verifyingActionId)
-      } catch (error) {
-        if (error instanceof ItemNotFoundError) {
-          return { errorCode: "conflict" }
-        }
-
-        logActionInternalError(
-          server,
-          requestId,
-          clientIPAddress,
-          actionCancelIdentityVerification,
-          `failed to delete passkey deletion session: ${String(error)}`
-        )
-
-        return { errorCode: "unexpected_error" }
-      }
-
-      break
-    case identityVerificationSessionVerifyingActionSessionDeletion:
-      try {
-        await deleteSessionDeletionSession(server, identityVerificationSession.verifyingActionId)
-      } catch (error) {
-        if (error instanceof ItemNotFoundError) {
-          return { errorCode: "conflict" }
-        }
-
-        logActionInternalError(
-          server,
-          requestId,
-          clientIPAddress,
-          actionCancelIdentityVerification,
-          `failed to delete session deletion session: ${String(error)}`
-        )
-
-        return { errorCode: "unexpected_error" }
-      }
-
-      break
-    case identityVerificationSessionVerifyingActionAccountDeletion:
-      try {
-        await deleteAccountDeletionSession(server, identityVerificationSession.verifyingActionId)
-      } catch (error) {
-        if (error instanceof ItemNotFoundError) {
-          return { errorCode: "conflict" }
-        }
-
-        logActionInternalError(
-          server,
-          requestId,
-          clientIPAddress,
-          actionCancelIdentityVerification,
-          `failed to delete account deletion session: ${String(error)}`
-        )
-
-        return { errorCode: "unexpected_error" }
-      }
-
-      break
-    // Another tab may have started it, so this needs cancel_application_action with its operation ID.
-    case identityVerificationSessionVerifyingActionApplicationAction:
-      return { errorCode: "conflict" }
-    case identityVerificationSessionVerifyingActionOAuthAccountConnection:
-      try {
-        await deleteOAuthAccountConnectionSession(
-          server,
-          identityVerificationSession.verifyingActionId
-        )
-      } catch (error) {
-        if (error instanceof ItemNotFoundError) {
-          return { errorCode: "conflict" }
-        }
-
-        logActionInternalError(
-          server,
-          requestId,
-          clientIPAddress,
-          actionCancelIdentityVerification,
-          `failed to delete oauth account connection session: ${String(error)}`
-        )
-
-        return { errorCode: "unexpected_error" }
-      }
-
-      break
-    case identityVerificationSessionVerifyingActionOAuthAccountDisconnection:
-      try {
-        await deleteOAuthAccountDisconnectionSession(
-          server,
-          identityVerificationSession.verifyingActionId
-        )
-      } catch (error) {
-        if (error instanceof ItemNotFoundError) {
-          return { errorCode: "conflict" }
-        }
-
-        logActionInternalError(
-          server,
-          requestId,
-          clientIPAddress,
-          actionCancelIdentityVerification,
-          `failed to delete oauth account disconnection session: ${String(error)}`
-        )
-
-        return { errorCode: "unexpected_error" }
-      }
-
-      break
-    case identityVerificationSessionVerifyingActionUsernameUpdate:
-      try {
-        await deleteUsernameUpdateSession(server, identityVerificationSession.verifyingActionId)
-      } catch (error) {
-        if (error instanceof ItemNotFoundError) {
-          return { errorCode: "conflict" }
-        }
-
-        logActionInternalError(
-          server,
-          requestId,
-          clientIPAddress,
-          actionCancelIdentityVerification,
-          `failed to delete username update session: ${String(error)}`
-        )
-
-        return { errorCode: "unexpected_error" }
-      }
-
-      break
-    case identityVerificationSessionVerifyingActionPasswordUpdate:
-      try {
-        await deletePasswordUpdateSession(server, identityVerificationSession.verifyingActionId)
-      } catch (error) {
-        if (error instanceof ItemNotFoundError) {
-          return { errorCode: "conflict" }
-        }
-
-        logActionInternalError(
-          server,
-          requestId,
-          clientIPAddress,
-          actionCancelIdentityVerification,
-          `failed to delete password update session: ${String(error)}`
-        )
-
-        return { errorCode: "unexpected_error" }
-      }
-
-      break
-    case identityVerificationSessionVerifyingActionPasskeyOnlyUpdate:
-      try {
-        await deletePasskeyOnlyUpdateSession(server, identityVerificationSession.verifyingActionId)
-      } catch (error) {
-        if (error instanceof ItemNotFoundError) {
-          return { errorCode: "conflict" }
-        }
-
-        logActionInternalError(
-          server,
-          requestId,
-          clientIPAddress,
-          actionCancelIdentityVerification,
-          `failed to delete passkey only update session: ${String(error)}`
-        )
-
-        return { errorCode: "unexpected_error" }
-      }
-
-      break
-    case identityVerificationSessionVerifyingActionRecoveryCodeGeneration:
-      try {
-        await deleteRecoveryCodeGenerationSession(
-          server,
-          identityVerificationSession.verifyingActionId
-        )
-      } catch (error) {
-        if (error instanceof ItemNotFoundError) {
-          return { errorCode: "conflict" }
-        }
-
-        logActionInternalError(
-          server,
-          requestId,
-          clientIPAddress,
-          actionCancelIdentityVerification,
-          `failed to delete recovery code generation session: ${String(error)}`
-        )
-
-        return { errorCode: "unexpected_error" }
-      }
-
-      break
-
-    case identityVerificationSessionVerifyingActionTwoFactorRegistration:
-      try {
-        await deleteTwoFactorRegistrationSession(
-          server,
-          identityVerificationSession.verifyingActionId
-        )
-      } catch (error) {
-        if (error instanceof ItemNotFoundError) {
-          return { errorCode: "conflict" }
-        }
-
-        logActionInternalError(
-          server,
-          requestId,
-          clientIPAddress,
-          actionCancelIdentityVerification,
-          `failed to delete two factor registration session: ${String(error)}`
-        )
-
-        return { errorCode: "unexpected_error" }
-      }
-
-      break
-
-    case identityVerificationSessionVerifyingActionTwoFactorDeletion:
-      try {
-        await deleteTwoFactorDeletionSession(server, identityVerificationSession.verifyingActionId)
-      } catch (error) {
-        if (error instanceof ItemNotFoundError) {
-          return { errorCode: "conflict" }
-        }
-
-        logActionInternalError(
-          server,
-          requestId,
-          clientIPAddress,
-          actionCancelIdentityVerification,
-          `failed to delete two factor deletion session: ${String(error)}`
-        )
-
-        return { errorCode: "unexpected_error" }
-      }
-
-      break
-    default:
-      logActionInternalError(
-        server,
-        requestId,
-        clientIPAddress,
-        actionCancelIdentityVerification,
-        `unknown identity verification session verifying action '${String(identityVerificationSession.verifyingAction)}'`
-      )
-
-      return { errorCode: "unexpected_error" }
+  // Another tab may have started it, so this needs cancel_application_action with its operation ID.
+  if (verifyingAction === identityVerificationSessionVerifyingActionApplicationAction) {
+    return { errorCode: "conflict" }
   }
 
-  return { values: { cancelledAction: identityVerificationSession.verifyingAction } }
+  if (!isVerifyingAction(verifyingAction)) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionCancelIdentityVerification,
+      `unknown identity verification session verifying action '${String(verifyingAction)}'`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  try {
+    await deleteUserVerification(server, verifyingActionId, verifyingAction)
+  } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return { errorCode: "conflict" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionCancelIdentityVerification,
+      `failed to delete ${verifyingAction.replaceAll("_", " ")} session: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  return { values: { cancelledAction: verifyingAction } }
 }
 
 export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
