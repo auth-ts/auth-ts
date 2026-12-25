@@ -1119,7 +1119,14 @@ describe("validateSessionJWT", () => {
 
   test.each<[string, TestAppOptions]>([
     ["with another origin", { origin: "https://other.example.com" }],
-    ["on the same origin", { cookies: { prefix: "other" } }]
+    ["on the same origin", { cookies: { prefix: "other" } }],
+    [
+      "that only has another issuer",
+      {
+        origin: undefined,
+        jwt: { key: [otherSecret, secret], issuer: "https://other.example.com" }
+      }
+    ]
   ])("an app %s and the same key doesn't accept the cookies", async (_, options) => {
     const { app, browser, check } = await setup()
     await check()
