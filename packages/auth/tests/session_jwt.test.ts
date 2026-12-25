@@ -396,7 +396,57 @@ describe("ended sessions", () => {
       jwt: { key: secret }
     })
 
-    await expectSignedOut(lowered, browser)
+    // Also not in its last minutes, when it has as little time left as a new one.
+    for (let minutes = 0; minutes < 60; minutes++) {
+      await expectSignedOut(lowered, browser)
+      advanceTime(minute)
+    }
+  })
+
+  test("the cookie stops at once when maxAge is lowered", async () => {
+    const { app, browser, check } = await setup()
+    advanceTime(40 * minute)
+    await check()
+
+    const createLowered = (maxAge: number) =>
+      createTestApp({
+        origin,
+        setCookie: vi.fn(),
+        createDatabase: async () => ({ ...app.database, close: async () => {} }),
+        session: { expiresIn: 30 * 60, maxAge },
+        jwt: { key: secret }
+      })
+
+    await expectSignedOut(await createLowered(40 * 60), browser)
+    const accepted = await createLowered(40 * 60 + 1)
+    await accepted.auth.validateRequestSessionJWT(browser.openPage())
+  })
+
+  test.each([false, true])(
+    "a late response that extends the session can't undo signing out, with accountSwitching %s",
+    async (accountSwitching) => {
+      const { app, browser, check, setCookie } = await setup(
+        { key: secret },
+        { session: { accountSwitching } }
+      )
+
+      advanceTime(2 * 60 * minute)
+      setCookie.mockClear()
+      await check()
+      const lateCookies = setCookie.mock.calls.map(([name, value]) => [name, value] as const)
+      expect(lateCookies.length).toBeGreaterThan(0)
+      await expectOk(browser.run("sign_out"))
+      lateCookies.forEach(([name, value]) => browser.cookies.set(name, value))
+      await expectSignedOut(app, browser)
+    }
+  )
+
+  test("the request after one that extended the session gets a JWT", async () => {
+    const { check } = await setup()
+    advanceTime(2 * 60 * minute)
+    expect(await check()).toBeGreaterThan(0)
+    expect(await check()).toBe(1)
+    expect(await check()).toBe(0)
   })
 
   test("signing out ends it at once in this browser and deletes the cookie", async () => {

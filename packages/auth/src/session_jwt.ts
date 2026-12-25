@@ -141,7 +141,6 @@ interface JWTKey {
 const defaultExpirationTime = "5m"
 // Supabase's maximum for its own JWTs.
 const maxDurationSeconds = 60 * 60 * 24 * 7
-const clockToleranceSeconds = 60
 const minSecretLength = 32
 
 // Neither can be mistaken for the other, even though the same key signs both.
@@ -480,13 +479,15 @@ async function verifySessionJWT(
     return null
   }
 
-  const { app, secretHash, exp: expiresAt } = claims
+  const { app, secretHash, iat: issuedAt, exp: expiresAt } = claims
+  const { maxAge } = server.session
 
   if (
     typeof secretHash !== "string" ||
     app !== getCookieJWTApp(server) ||
-    // It was created before expirationTime was lowered.
-    expiresAt! > Date.now() / 1000 + getCookieJWTDuration(server) + clockToleranceSeconds
+    // It was created before expirationTime or maxAge was lowered.
+    expiresAt! - issuedAt! > getCookieJWTDuration(server) ||
+    (maxAge !== null && Date.now() >= session.createdAt.getTime() + maxAge * 1000)
   ) {
     return null
   }
@@ -529,7 +530,9 @@ export async function validateRequestSessionJWT(server: Server): Promise<Validat
   const { id, userId, createdAt, updatedAt } = session
   const validatedSession = { id, userId, createdAt, updatedAt, expiresAt: session.expiresAt }
 
-  if (!options.enabled) {
+  // This response also has the session token when it extends the session. If it arrives after signing
+  // out, a JWT in it would bring the session back. The next request gets one instead.
+  if (!options.enabled || server.extendedSessionToken !== null) {
     return validatedSession
   }
 
