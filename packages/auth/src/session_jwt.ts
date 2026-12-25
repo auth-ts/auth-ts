@@ -26,7 +26,7 @@ import {
 } from "./cookies"
 import { constantTimeCompareStrings } from "./crypto"
 import type { Server, SharedServer } from "./server"
-import { hashSessionSecret, parseSessionToken } from "./session_token"
+import { hashSessionSecret, isTemporarySessionToken, parseSessionToken } from "./session_token"
 import { fromUnixSeconds, toUnixSeconds } from "./time"
 
 export type SessionJWTAlgorithm = "HS256" | "ES256" | "EdDSA" | "RS256"
@@ -196,10 +196,10 @@ function checkAlgorithm(name: string, algorithm: SessionJWTAlgorithm): void {
   }
 }
 
-// A private or public key in any format, in a PEM file or as DER in base64. DER is a sequence that has
+// A private or public key in any format, in a PEM file, as JSON or as DER in base64. DER is a sequence that has
 // the length of the rest at the start, and begins with a number or another sequence.
 function isKeyPair(key: string): boolean {
-  if (key.includes("-----BEGIN ")) {
+  if (key.includes("-----BEGIN ") || /"(kty|keys)"\s*:/.test(key)) {
     return true
   }
 
@@ -549,9 +549,12 @@ export async function validateRequestSessionJWT(server: Server): Promise<Validat
   })
 
   try {
+    const { maxAge: _, ...cookieOptions } = createCookieOptions(server, sessionJWTCookieName, jwt)
+
     await server.setCookie?.(getCookieName(server, sessionJWTCookieName), jwt, {
-      ...createCookieOptions(server, sessionJWTCookieName, jwt),
-      maxAge: expiresAt - now
+      ...cookieOptions,
+      // Closing the browser ends a session that isn't remembered, so its JWT goes too.
+      ...(!isTemporarySessionToken(sessionToken) && { maxAge: expiresAt - now })
     })
   } catch {
     // Some frameworks can't set cookies while rendering. A later request sets it.

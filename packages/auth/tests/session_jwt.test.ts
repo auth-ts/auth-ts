@@ -64,7 +64,12 @@ const otherKeyFormats: [string, string][] = [
 
   const keys: [string, string][] = [
     [`a public ${type} key in base64`, spki],
-    [`a public ${type} key in a PEM file`, pem]
+    [`a public ${type} key in a PEM file`, pem],
+    [`a public ${type} key as a JWK`, JSON.stringify(publicKey.export({ format: "jwk" }))],
+    [
+      `a public ${type} key as a JWKS`,
+      JSON.stringify({ keys: [publicKey.export({ format: "jwk" })] }, null, 2)
+    ]
   ]
 
   if (type === "ec") {
@@ -529,10 +534,39 @@ describe("it belongs to one session token", () => {
 
     expect(await getUserId()).toBe(otherUserId)
     await expectOk(browser.run("switch_account", { sessionId: first!.id }))
+    expect(browser.cookies.has(jwtCookie)).toBe(false)
     expect(await getUserId()).toBe(userId)
     await expectOk(browser.run("sign_out_all_accounts"))
     expect(browser.cookies.has(jwtCookie)).toBe(false)
     await expectSignedOut(app, browser)
+  })
+
+  test("signing in again deletes the one of the previous user", async () => {
+    const { app, browser, check } = await setup()
+    await check()
+    expect(browser.cookies.has(jwtCookie)).toBe(true)
+    await signUp(app, browser, { emailAddress: "other@example.com" })
+    expect(browser.cookies.has(jwtCookie)).toBe(false)
+  })
+
+  test("only a remembered one stays after the browser closes", async () => {
+    const { app, browser: remembered, check, setCookie } = await setup()
+    const browser = app.openBrowser()
+
+    await expectOk(
+      browser.run("sign_in", { emailAddress: "user@example.com", password, rememberMe: false })
+    )
+
+    setCookie.mockClear()
+    await check(remembered)
+    await check(browser)
+
+    expect(setCookie.mock.calls.map(([name, , options]) => [name, options.maxAge])).toEqual([
+      [jwtCookie, 5 * 60],
+      [jwtCookie, undefined]
+    ])
+
+    expect(setCookie.mock.calls[1]![2]).not.toHaveProperty("maxAge")
   })
 
   test("closing a browser that wasn't remembered makes it useless", async () => {

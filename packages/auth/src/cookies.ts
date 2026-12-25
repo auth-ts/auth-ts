@@ -19,7 +19,8 @@ import {
 } from "./session_token"
 
 export interface CookieOptions {
-  maxAge: number
+  /** Seconds. Without it, the cookie ends when the browser closes. */
+  maxAge?: number
   httpOnly: true
   sameSite: "lax"
   path: "/"
@@ -93,6 +94,8 @@ export function getSessionId(sessionToken: string | null): string | null {
 
 export function setActiveSessionCookies(server: Server, sessionToken: string): void {
   const cookies = server.sessionCookies
+  // It's useless next to another session, but still has the ID of the previous user.
+  endCookie(server, sessionJWTCookieName)
 
   if (isTemporarySessionToken(sessionToken)) {
     endCookie(server, sessionTokenCookieNames.sessionToken)

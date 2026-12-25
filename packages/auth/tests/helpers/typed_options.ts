@@ -92,7 +92,7 @@ export const cookieSettings = (cookies: CookiesOptions): void => {
     setCookie: (name, value, { maxAge, secure }) => {
       name satisfies string
       value satisfies string
-      maxAge satisfies number
+      maxAge satisfies number | undefined
       secure satisfies boolean
     }
   })
