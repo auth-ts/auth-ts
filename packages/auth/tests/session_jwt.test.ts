@@ -51,6 +51,50 @@ const privateKeys = {
   RS256: createPrivateKey(generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey)
 }
 
+// Anyone could sign with a public key if it was used as a secret.
+const otherKeyFormats: [string, string][] = [
+  generateKeyPairSync("ec", { namedCurve: "P-256" }),
+  generateKeyPairSync("ed25519"),
+  generateKeyPairSync("rsa", { modulusLength: 2048 })
+].flatMap(({ privateKey, publicKey }) => {
+  const type = publicKey.asymmetricKeyType!
+  const spki = publicKey.export({ format: "der", type: "spki" }).toString("base64")
+  const pem = publicKey.export({ format: "pem", type: "spki" }).toString()
+
+  const keys: [string, string][] = [
+    [`a public ${type} key in base64`, spki],
+    [`a public ${type} key in a PEM file`, pem]
+  ]
+
+  if (type === "ec") {
+    const sec1 = privateKey.export({ format: "der", type: "sec1" }).toString("base64")
+    keys.push(["a private ec key in SEC 1 format", sec1])
+  }
+
+  if (type === "rsa") {
+    const pkcs1 = privateKey.export({ format: "der", type: "pkcs1" }).toString("base64")
+    keys.push(["a private rsa key in PKCS #1 format", pkcs1])
+  }
+
+  return keys
+})
+
+// Version 1 of PKCS #8, which can have the public key too.
+const [ed25519PrivateKey, ed25519PublicKey] = (({ privateKey, publicKey }) => [
+  privateKey.export({ format: "der", type: "pkcs8" }).subarray(16),
+  publicKey.export({ format: "der", type: "spki" }).subarray(12)
+])(generateKeyPairSync("ed25519"))
+
+otherKeyFormats.push([
+  "a private ed25519 key with its public key",
+  Buffer.concat([
+    Buffer.from("3051020101300506032b657004220420", "hex"),
+    ed25519PrivateKey!,
+    Buffer.from("812100", "hex"),
+    ed25519PublicKey!
+  ]).toString("base64")
+])
+
 const publicAlgorithms = ["ES256", "EdDSA", "RS256"] as const
 const allKeys: Record<SessionJWTAlgorithm, string> = { HS256: secret, ...privateKeys }
 
@@ -722,6 +766,11 @@ describe("options", () => {
       { key },
       "algorithm must be set"
     ]),
+    ...otherKeyFormats.map(([name, key]): [string, unknown, string] => [
+      `${name} without an algorithm`,
+      { key },
+      "algorithm must be set"
+    ]),
     ["a secret instead of a private key", { algorithm: "ES256", key: secret }, "PKCS #8"],
     ["an empty private key", { algorithm: "ES256", key: "" }, "PKCS #8"],
     ["a JWT that has ended", { key: secret, expirationTime: "0s" }, "such as 5m or 1h"],
@@ -986,6 +1035,20 @@ describe("validateSessionJWT", () => {
     await app.auth.validateRequestSessionJWT(browser.openPage())
   })
 
+  test.each([origin, undefined])(
+    "an app on another host with the same issuer doesn't accept the cookies, with %s",
+    async (configuredOrigin) => {
+      const jwt = { key: secret, issuer: origin }
+      const { browser, check } = await setup(jwt, { origin: configuredOrigin })
+      await check()
+      expect(await check()).toBe(0)
+      const other = await createTestApp({ setCookie: vi.fn(), jwt })
+      const visitor = other.openBrowser({ baseURL: "https://other.example.com" })
+      browser.cookies.forEach((value, name) => visitor.cookies.set(name, value))
+      await expectSignedOut(other, visitor)
+    }
+  )
+
   test("the address of the keys never comes from the request", async () => {
     const jwt = { algorithm: "ES256", key: privateKeys.ES256 } as const
     const path = "/.well-known/openid-configuration"
@@ -1001,7 +1064,10 @@ describe("validateSessionJWT", () => {
       })
     }
 
-    expect((await get(await createTestApp({ jwt }), path, url)).status).toBe(404)
+    for (const issuer of [undefined, "urn:example:auth"]) {
+      const app = await createTestApp({ jwt: { ...jwt, issuer } })
+      expect((await get(app, path, url)).status).toBe(404)
+    }
   })
 
   test("works without jwt when a key is passed", async () => {
@@ -1026,6 +1092,16 @@ describe("validateSessionJWT", () => {
     const own = await createJWTFor(app, browser, { key: createECKey() })
     expect(await verifyWithPublicKey(app, own)).toBe(false)
     expect((await app.auth.getJWKS()).keys).toHaveLength(1)
+  })
+
+  test("a call refuses a public key as the secret", async () => {
+    const app = await createTestApp({ origin })
+
+    for (const [name, key] of otherKeyFormats) {
+      await expect(app.auth.validateSessionJWT("a", { key }), name).rejects.toThrow(
+        "algorithm must be set"
+      )
+    }
   })
 
   test("a call refuses a missing key instead of using the default", async () => {
