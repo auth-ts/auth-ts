@@ -834,21 +834,97 @@ describe("ended sessions", () => {
     )
   })
 
-  test("made-up accounts in cookies don't make it forget which sessions ended", async () => {
-    const { app, browser } = await setup({ key: secret }, { session: { accountSwitching: true } })
-    const endedCookie = "__Host-session_ended_real"
-    browser.cookies.set(endedCookie, String(Date.now() / 1000 - 1))
+  test.each([
+    ["no token", () => "not a token"],
+    ["a short secret", (id: string) => `${id}.a`],
+    ["part of a secret", (id: string) => `${id}.${Buffer.alloc(16).toString("base64")}`],
+    ["a longer secret", (id: string) => `${id}.${Buffer.alloc(33).toString("base64")}`],
+    ["a secret that isn't base64", (id: string) => `${id}.${"A".repeat(42)}B=`],
+    ["another ID", () => `other.${Buffer.alloc(32).toString("base64")}`]
+  ])(
+    "made-up accounts with %s don't make it forget which sessions ended",
+    async (_, createToken) => {
+      const { app, browser } = await setup({ key: secret }, { session: { accountSwitching: true } })
+      const endedCookie = "__Host-session_ended_real"
+      browser.cookies.set(endedCookie, String(Date.now() / 1000 - 1))
 
-    for (let index = 0; index < 30; index++) {
-      browser.cookies.set(`__Host-session_token_fake${index}`, "not a token")
+      for (let index = 0; index < 30; index++) {
+        browser.cookies.set(`__Host-session_token_fake${index}`, createToken(`fake${index}`))
+      }
+
+      const getNames = (text: string) =>
+        [...browser.cookies.keys()].filter((name) => name.includes(text))
+
+      // At most 20 are deleted at once.
+      await signUp(app, browser, { emailAddress: "other@example.com" })
+      expect(getNames("fake")).toHaveLength(10)
+      await signUp(app, browser, { emailAddress: "third@example.com" })
+      expect(getNames("fake")).toHaveLength(0)
+      expect(getNames("_ended_")).toEqual([endedCookie])
     }
+  )
 
-    await signUp(app, browser, { emailAddress: "other@example.com" })
-    const names = [...browser.cookies.keys()]
-    expect(names).toContain(endedCookie)
-    expect(names.filter((name) => name.includes("_ended_"))).toHaveLength(1)
-    expect(names.filter((name) => name.includes("fake"))).toHaveLength(0)
+  test("a broken cookie with a real ID doesn't stop the cleanup of other sessions", async () => {
+    const { app, browser } = await setup({ key: secret }, { session: { accountSwitching: true } })
+    const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+    const visitor = app.openBrowser()
+    await signUp(app, visitor, { emailAddress: "other@example.com" })
+    const { session: other } = await app.auth.validateRequestSessionToken(visitor.openPage())
+    const page = app.openBrowser()
+    await expectOk(page.run("sign_in", { emailAddress: "user@example.com", password }))
+    applyResponse(browser, page)
+    browser.cookies.set(`__Host-session_token_${other.id}`, `${other.id}.a`)
+    await expectOk(browser.run("sign_out_all_devices"))
+    expect(app.logs).toEqual([])
+    expect(browser.cookies.has(`__Host-session_ended_${session.id}`)).toBe(true)
+    expect(browser.cookies.has(`__Host-session_token_${session.id}`)).toBe(false)
+    expect(browser.cookies.has(`__Host-session_token_${other.id}`)).toBe(false)
   })
+
+  test.each([
+    ["sign_out", 20, "ok"],
+    ["sign_out", 40, "ok"],
+    ["sign_out", 40, "conflict"],
+    ["sign_out_all_devices", 20, "ok"],
+    ["sign_out_all_devices", 40, "ok"],
+    ["sign_out_all_accounts", 40, "ok"]
+  ] as const)(
+    "%s keeps the 19 newest of %s ended sessions, with the result %s",
+    async (action, count, result) => {
+      const { app, browser, userId } = await setup(
+        { key: secret },
+        { session: { accountSwitching: true } }
+      )
+
+      const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+      const prefix = "__Host-session_ended_"
+
+      for (let age = 0; age < count; age++) {
+        browser.cookies.set(`${prefix}ended${age}`, String(Date.now() / 1000 - age - 1))
+      }
+
+      if (result === "conflict") {
+        advanceTime(120 * minute)
+        const database = app.database.database as AuthDatabase
+        const findMany = database.findMany.bind(database)
+
+        database.findMany = (async (...input: Parameters<typeof findMany>) => {
+          await app.auth.deleteUserSessions(userId)
+          return await findMany(...input)
+        }) as typeof findMany
+      }
+
+      expect(await browser.run(action)).toBe(result)
+
+      const ids = [...browser.cookies.keys()]
+        .filter((name) => name.startsWith(prefix))
+        .map((name) => name.slice(prefix.length))
+
+      expect(ids.sort()).toEqual(
+        [session.id, ...Array.from({ length: 19 }, (_, age) => `ended${age}`)].sort()
+      )
+    }
+  )
 
   test("it never remembers more than 20 ended sessions, also with several steps", async () => {
     const { app, browser } = await setup({ key: secret }, { session: { accountSwitching: true } })
