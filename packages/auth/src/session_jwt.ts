@@ -39,7 +39,7 @@ import { fromUnixSeconds, toUnixSeconds } from "./time"
 
 export type SessionJWTAlgorithm = "HS256" | "ES256" | "EdDSA" | "RS256"
 
-export interface SessionJWTOptions {
+interface JWTSettings {
   /**
    * Set to `false` to turn JWTs off for a while. `validateRequestSessionJWT` then reads the
    * database every time.
@@ -53,8 +53,9 @@ export interface SessionJWTOptions {
   /**
    * For `HS256`, at least 32 characters from `openssl rand -base64 32`. Otherwise a private key in
    * PKCS #8 format. To change it, pass a list. The first one signs, and all of them are accepted.
+   * Only `enabled: false` works without one.
    */
-  key: string | string[]
+  key?: string | string[]
   /**
    * How long a JWT lasts, in the format of `setExpirationTime` in jose, such as `15m` or `1h`. `5m`
    * by default, and `7d` at most. A session that was ended from elsewhere can pass for this long.
@@ -68,6 +69,8 @@ export interface SessionJWTOptions {
   /** Who JWTs for other services are for, if a call doesn't say. Your `origin` by default. */
   audience?: string
 }
+
+export type SessionJWTOptions = JWTSettings & ({ enabled: false } | { key: string | string[] })
 
 export interface ResolvedSessionJWTOptions {
   enabled: boolean

@@ -2035,7 +2035,7 @@ describe("enabled: false", () => {
   })
 
   test("works without a key or setCookie", async () => {
-    const app = await createTestApp({ jwt: { enabled: false, key: undefined! } })
+    const app = await createTestApp({ jwt: { enabled: false } })
     const browser = app.openBrowser()
     await signUp(app, browser)
     const { session } = await app.auth.validateRequestSessionToken(browser.openPage())

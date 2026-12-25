@@ -30,7 +30,7 @@ export const auth = createAuth({
 
 | Option           | Default               | What it does                                                                                                                                               |
 | ---------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `key`            | Required              | The secret or private key that signs the JWTs. Pass a list to [change it](#change-the-key).                                                                |
+| `key`            | Required              | The secret or private key that signs the JWTs. Pass a list to [change it](#change-the-key). Only `enabled: false` works without one.                       |
 | `algorithm`      | `HS256`               | `HS256` uses a secret. `ES256`, `EdDSA` and `RS256` use a private key and [publish the public key](#keys).                                                 |
 | `enabled`        | `true`                | `false` turns JWTs off for a while, such as during development. `validateRequestSessionJWT` then reads the database every time.                            |
 | `expirationTime` | `5m`                  | How long they last, such as `15m` or `1h`. [Read this](#change-how-long-they-last) before you raise it.                                                    |

@@ -192,7 +192,8 @@ configuredClient.sendAction("cancel_application_action", { operationId: "a" })
       "typed_identifiers.ts",
       "typed_oauth_options.ts",
       "typed_options.ts",
-      "typed_password_options.ts"
+      "typed_password_options.ts",
+      "typed_session_jwt_options.ts"
     ]
 
     for (const file of files) {
@@ -242,7 +243,14 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
       JSON.stringify({
         extends: "./tsconfig.json",
         compilerOptions: { exactOptionalPropertyTypes: true, noEmit: true },
-        files: ["auth.ts", "client.ts", "exact.ts", "typed_actions.ts", "typed_oauth_options.ts"]
+        files: [
+          "auth.ts",
+          "client.ts",
+          "exact.ts",
+          "typed_actions.ts",
+          "typed_oauth_options.ts",
+          "typed_session_jwt_options.ts"
+        ]
       })
     )
 
@@ -295,7 +303,11 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
       JSON.stringify({
         extends: "../tsconfig.json",
         compilerOptions: { exactOptionalPropertyTypes: true },
-        files: ["../tests/helpers/typed_oauth_options.ts", "canary.ts"],
+        files: [
+          "../tests/helpers/typed_oauth_options.ts",
+          "../tests/helpers/typed_session_jwt_options.ts",
+          "canary.ts"
+        ],
         include: []
       })
     )
@@ -309,6 +321,8 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
     expect(source.stdout, source.stderr).toContain("canary.ts(1,14): error TS2375")
     expect(source.stdout).toMatch(/tests\/helpers\/typed_oauth_options\.ts$/m)
     expect(source.stdout).not.toContain("typed_oauth_options.ts(")
+    expect(source.stdout).toMatch(/tests\/helpers\/typed_session_jwt_options\.ts$/m)
+    expect(source.stdout).not.toContain("typed_session_jwt_options.ts(")
 
     for (const driver of drivers) {
       const { status, stdout, stderr } = spawnSync(
