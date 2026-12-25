@@ -8,6 +8,7 @@ import {
   calculateJwkThumbprint,
   type CryptoKey,
   decodeJwt,
+  decodeProtectedHeader,
   exportJWK,
   importJWK,
   importPKCS8,
@@ -22,7 +23,9 @@ import {
   sessionJWTCookieName,
   createCookieOptions,
   getCookieName,
-  getServerCookie
+  getServerCookie,
+  getSessionId,
+  isEndedSession
 } from "./cookies"
 import { constantTimeCompareStrings } from "./crypto"
 import type { Server, SharedServer } from "./server"
@@ -160,11 +163,20 @@ function decodePrivateKey(key: string): Uint8Array<ArrayBuffer> {
 
 // jose reads the time, so it takes exactly what jose takes. This JWT is never used.
 function getDurationSeconds(expirationTime: string): number {
-  const { exp, iat } = decodeJwt(
-    new UnsecuredJWT().setExpirationTime(expirationTime).setIssuedAt().encode()
-  )
+  while (true) {
+    const { iat, exp, nbf } = decodeJwt(
+      new UnsecuredJWT()
+        .setIssuedAt()
+        .setExpirationTime(expirationTime)
+        .setNotBefore(new Date())
+        .encode()
+    )
 
-  return exp! - iat!
+    // Otherwise a new second began in between, and the result could be a second off.
+    if (iat === nbf) {
+      return exp! - iat!
+    }
+  }
 }
 
 function checkExpirationTime(name: string, expirationTime: unknown): number {
@@ -367,6 +379,14 @@ async function signJWT(
     .sign(signingKey)
 }
 
+function getKeyId(jwt: string): string | null | undefined {
+  try {
+    return decodeProtectedHeader(jwt).kid ?? null
+  } catch {
+    return undefined
+  }
+}
+
 // Returns the payload of a valid JWT. Only the configured algorithm is accepted.
 async function verifyJWT(
   options: JWTKeyOptions,
@@ -374,20 +394,25 @@ async function verifyJWT(
   jwt: string,
   expected: Pick<JWTVerifyOptions, "issuer" | "audience"> = {}
 ): Promise<JWTPayload | null> {
+  const keyId = getKeyId(jwt)
+
   for (const { id, verificationKey } of await getKeys(options)) {
+    // Checking a signature takes a while, so a made-up JWT isn't checked with every key.
+    if (id !== keyId) {
+      continue
+    }
+
     try {
-      const { payload, protectedHeader } = await jwtVerify(jwt, verificationKey, {
+      const { payload } = await jwtVerify(jwt, verificationKey, {
         ...expected,
         algorithms: [options.algorithm],
         typ: type,
         requiredClaims: ["iat", "exp"]
       })
 
-      if ((protectedHeader.kid ?? null) === id) {
-        return payload
-      }
+      return payload
     } catch {
-      // It's for another key, or isn't valid.
+      // It's for another secret, or isn't valid.
     }
   }
 
@@ -460,8 +485,8 @@ function createExpiration(session: Session, now: number, duration: number): numb
 function getCookieJWTApp(server: Server): string {
   const { basePath, configuredOrigin, jwt, requestOrigin } = server
   // Several apps can have the same issuer.
-  const app = `${configuredOrigin ?? requestOrigin} ${jwt!.issuer ?? ""}`
-  return `${app} ${basePath} ${getCookieName(server, sessionJWTCookieName)}`
+  const app = [configuredOrigin ?? requestOrigin, jwt!.issuer]
+  return JSON.stringify([...app, basePath, getCookieName(server, sessionJWTCookieName)])
 }
 
 // The JWT is only valid next to the session token it was created for. After signing out or switching
@@ -472,6 +497,13 @@ async function verifySessionJWT(
   sessionToken: string,
   jwt: string
 ): Promise<ValidatedSession | null> {
+  const sessionId = getSessionId(sessionToken)
+
+  // These are quick, so they come before the signature.
+  if (sessionId === null || isEndedSession(server, sessionId)) {
+    return null
+  }
+
   const claims = await verifyJWT(options, cookieJWTType, jwt)
   const session = parseSessionClaim(claims)
 

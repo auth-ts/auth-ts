@@ -19,6 +19,7 @@ import {
   type SessionOptions,
   type SetCookie
 } from "../src/index"
+import { resolveSessionJWTOptions } from "../src/session_jwt"
 import {
   advanceTime,
   type Browser,
@@ -445,6 +446,96 @@ describe("ended sessions", () => {
       await expectSignedOut(app, browser)
     }
   )
+
+  // One response has the session cookie again, and the other a JWT for it.
+  async function createLateResponses({ browser, check, setCookie }: Setup): Promise<() => void> {
+    advanceTime(2 * 60 * minute)
+    setCookie.mockClear()
+    await check()
+    expect(await check()).toBe(1)
+    const lateCookies = setCookie.mock.calls.map(([name, value]) => [name, value] as const)
+    expect(lateCookies.map(([name]) => name)).toContain(jwtCookie)
+    browser.cookies.delete(jwtCookie)
+    return () => lateCookies.forEach(([name, value]) => browser.cookies.set(name, value))
+  }
+
+  test.each([
+    [false, "sign_out"],
+    [false, "sign_out_all_devices"],
+    [true, "sign_out"],
+    [true, "sign_out_all_devices"],
+    [true, "sign_out_all_accounts"]
+  ] as const)(
+    "two late responses can't undo signing out, with accountSwitching %s and %s",
+    async (accountSwitching, action) => {
+      const context = await setup({ key: secret }, { session: { accountSwitching } })
+      const receiveLateResponses = await createLateResponses(context)
+      await expectOk(context.browser.run(action))
+      receiveLateResponses()
+      await expectSignedOut(context.app, context.browser)
+    }
+  )
+
+  test("late responses can't bring back an account after switching and signing out of all", async () => {
+    const context = await setup({ key: secret }, { session: { accountSwitching: true } })
+    const { app, browser } = context
+    const receiveLateResponses = await createLateResponses(context)
+    await signUp(app, browser, { emailAddress: "other@example.com" })
+    await expectOk(browser.run("sign_out_all_accounts"))
+    receiveLateResponses()
+    await expectSignedOut(app, browser)
+  })
+
+  test("an account gets JWTs again after switching back to it", async () => {
+    const { app, browser, check } = await setup(
+      { key: secret },
+      { session: { accountSwitching: true } }
+    )
+
+    const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+    await signUp(app, browser, { emailAddress: "other@example.com" })
+    // The active session is gone, but the account is still in the list.
+    browser.cookies.delete("__Host-session_token")
+    await expectOk(browser.run("switch_account", { sessionId: session.id }))
+    expect(await check()).toBe(1)
+    expect(await check()).toBe(0)
+  })
+
+  test("only an app with JWTs remembers which session ended", async () => {
+    const names = async (jwt: SessionJWTOptions) => {
+      const { browser } = await setup(jwt)
+      await expectOk(browser.run("sign_out"))
+      return [...browser.cookies.keys()]
+    }
+
+    expect(await names({ key: secret })).toContain("__Host-sessions_ended")
+    expect(await names({ key: secret, enabled: false })).not.toContain("__Host-sessions_ended")
+  })
+
+  test("the duration is right when a new second begins while it's worked out", async () => {
+    vi.useRealTimers()
+    const RealDate = Date
+    const start = RealDate.UTC(2027, 0, 1)
+    let time = start
+
+    class TickingDate extends RealDate {
+      constructor(...values: [] | [number]) {
+        super(values.length > 0 ? values[0]! : (time += 400))
+      }
+    }
+
+    vi.stubGlobal("Date", TickingDate)
+
+    try {
+      for (let offset = 0; offset < 1000; offset += 100) {
+        time = start + offset
+        const options = resolveSessionJWTOptions({ key: secret, expirationTime: "1s" })
+        expect(options!.durationSeconds).toBe(1)
+      }
+    } finally {
+      vi.stubGlobal("Date", RealDate)
+    }
+  })
 
   test("the request after one that extended the session gets a JWT", async () => {
     const { check } = await setup()
