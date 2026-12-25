@@ -5,7 +5,7 @@ import {
   setApplicationActionSessionAsUserIdentityVerified,
   validateApplicationActionSessionToken
 } from "./application_action"
-import { InvalidSessionTokenError, validateSessionToken } from "./session"
+import { validateActionSession } from "./session"
 import { constantTimeCompare } from "./crypto"
 import { ItemNotFoundError } from "./errors"
 import {
@@ -31,25 +31,19 @@ export async function cancelApplicationAction(
   applicationActionSessionToken: string,
   operationId: string
 ): Promise<ActionResult<"cancel_application_action">> {
-  let session
+  const validated = await validateActionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionCancelApplicationAction,
+    sessionToken
+  )
 
-  try {
-    session = await validateSessionToken(server, sessionToken)
-  } catch (error) {
-    if (error instanceof InvalidSessionTokenError) {
-      return { errorCode: "invalid_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelApplicationAction,
-      `failed to validate session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
+
+  const { session } = validated
 
   let applicationActionSession
 
@@ -113,25 +107,19 @@ export async function verifyApplicationActionUserPassword(
   operationId: string,
   password: string
 ): Promise<ActionResult<"verify_application_action_user_password">> {
-  let session
+  const validated = await validateActionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionVerifyApplicationActionUserPassword,
+    sessionToken
+  )
 
-  try {
-    session = await validateSessionToken(server, sessionToken)
-  } catch (error) {
-    if (error instanceof InvalidSessionTokenError) {
-      return { errorCode: "invalid_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyApplicationActionUserPassword,
-      `failed to validate session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
+
+  const { session } = validated
 
   let applicationActionSession
 
