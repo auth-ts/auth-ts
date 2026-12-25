@@ -200,7 +200,8 @@ const { payload } = await jwtVerify(jwt, secret, {
   algorithms: ["HS256"],
   issuer: "https://example.com",
   audience: "https://api.example.com",
-  typ: "JWT"
+  typ: "JWT",
+  requiredClaims: ["sub", "exp"]
 })
 
 const userId = payload.sub
@@ -224,7 +225,11 @@ const jwt = await new SignJWT({ projectId })
   .setExpirationTime("7d")
   .sign(secret)
 
-const { payload } = await jwtVerify(jwt, secret, { algorithms: ["HS256"], audience })
+const { payload } = await jwtVerify(jwt, secret, {
+  algorithms: ["HS256"],
+  audience,
+  requiredClaims: ["exp"]
+})
 ```
 
 If you use the secret for more than one kind, give each its own audience, so that one can't be used as another.
@@ -270,7 +275,8 @@ const { payload } = await jwtVerify(jwt, keys, {
   algorithms: ["ES256"],
   issuer: "https://example.com",
   audience: "https://api.example.com",
-  typ: "JWT"
+  typ: "JWT",
+  requiredClaims: ["sub", "exp"]
 })
 ```
 
