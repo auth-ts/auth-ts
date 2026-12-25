@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process"
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { join, normalize, resolve } from "node:path"
 import { build } from "tsdown"
 import { expect, test } from "vitest"
+import { createParityCalls } from "./helpers/client_parity"
 
 const root = resolve(import.meta.dirname, "..")
 
@@ -192,6 +193,7 @@ configuredClient.sendAction("cancel_application_action", { operationId: "a" })
       "typed_identifiers.ts",
       "typed_oauth_options.ts",
       "typed_options.ts",
+      "typed_parity.ts",
       "typed_password_options.ts",
       "typed_session_jwt_options.ts"
     ]
@@ -206,6 +208,9 @@ configuredClient.sendAction("cancel_application_action", { operationId: "a" })
           .replace("../../src/client", `${manifest.name}/client`)
       )
     }
+
+    // What the typed client suggests has to be what each server accepts.
+    await appendFile(join(dir, "typed_parity.ts"), await createParityCalls())
 
     await writeFile(
       join(dir, "tsconfig.json"),
@@ -249,6 +254,7 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
           "exact.ts",
           "typed_actions.ts",
           "typed_oauth_options.ts",
+          "typed_parity.ts",
           "typed_session_jwt_options.ts"
         ]
       })
