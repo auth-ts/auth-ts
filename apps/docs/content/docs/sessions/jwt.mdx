@@ -37,7 +37,7 @@ export const auth = createAuth({
 | `issuer`         | None     | Your app's public address, for [JWTs for other services](#send-a-jwt-to-another-service). [Supabase](#supabase) needs the address of your auth route here. |
 | `audience`       | None     | Who the JWTs for other services are for, if a call doesn't say.                                                                                            |
 
-Give each of your apps its own key. If several need the same one, such as to check each other's JWTs, set a different `issuer` in every one of them. Otherwise one app could accept another's cookies. The address in a request isn't enough to tell them apart, because it can be faked.
+Give each of your apps its own key. If several need the same one, such as to check each other's JWTs, set a different `issuer` in every one of them. Otherwise one app could accept another's cookies. The address in a request isn't enough to tell them apart, because it can be faked. Only [subdomains that share sign-ins](/docs/production/several-apps#subdomains) should have the same key and `issuer`.
 
 ### Change how long they last
 

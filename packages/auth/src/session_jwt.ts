@@ -503,9 +503,10 @@ function createCookieJWTExpiration(
 // Apps that share a key would accept each other's cookies otherwise, which a user can copy. It isn't
 // called iss, so that nothing else takes this JWT for one of its own.
 function getCookieJWTApp(server: Server): string {
-  const { basePath, configuredOrigin, jwt, requestOrigin } = server
-  // Several apps can have the same issuer.
-  const app = [configuredOrigin ?? requestOrigin, jwt!.issuer]
+  const { basePath, configuredOrigin, cookieDomain, jwt, requestOrigin } = server
+  // Several apps can have the same issuer. Subdomains that share their cookies also share the JWT, or
+  // each switch between them would read the database.
+  const app = [cookieDomain ?? configuredOrigin ?? requestOrigin, jwt!.issuer]
   return JSON.stringify([...app, basePath, getCookieName(server, sessionJWTCookieName)])
 }
 
