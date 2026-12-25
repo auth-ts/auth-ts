@@ -57,6 +57,11 @@ function getDeviceCookieNames(server: Server): string[] {
   )
 }
 
+function isDeviceSessionToken(cookieName: string, sessionToken: string | null): boolean {
+  const sessionId = getSessionId(sessionToken)
+  return sessionId !== null && cookieName === deviceSessionTokenCookiePrefix + sessionId
+}
+
 // The tokens this browser sent by session ID, starting with the active one. Not validated yet.
 function getDeviceSessionTokens(server: Server): Map<string, string> {
   const sessionTokens = new Map<string, string>()
@@ -74,7 +79,7 @@ function getDeviceSessionTokens(server: Server): Map<string, string> {
     if (
       sessionToken !== null &&
       sessionId !== null &&
-      cookieName === deviceSessionTokenCookiePrefix + sessionId &&
+      isDeviceSessionToken(cookieName, sessionToken) &&
       !sessionTokens.has(sessionId) &&
       sessionTokens.size < maxDeviceSessionTokenCount
     ) {
@@ -259,19 +264,23 @@ function endInvalidDeviceSessions(
   sessionTokens: Map<string, string>,
   validSessions: DeviceSession[]
 ): void {
-  const validIds = validSessions.map(({ id }) => id)
+  // These never had a session.
+  for (const cookieName of getDeviceCookieNames(server)) {
+    if (!isDeviceSessionToken(cookieName, getServerCookie(server, cookieName))) {
+      server.sessionCookies.set(cookieName, "")
+    }
+  }
 
-  const cookieIds = getDeviceCookieNames(server).map((name) =>
-    name.slice(deviceSessionTokenCookiePrefix.length)
-  )
+  // Above the limit, there can be more that weren't checked. Those stay.
+  const validIds = validSessions.map(({ id }) => id)
 
   endDeviceSessions(
     server,
-    [...new Set([...cookieIds, ...sessionTokens.keys()])].filter((id) => !validIds.includes(id))
+    [...sessionTokens.keys()].filter((id) => !validIds.includes(id))
   )
 }
 
-// Runs after deleting all sessions of a user. Two sign-ins at the same time can leave several here.
+// Runs after deleting sessions of a user. Two sign-ins at the same time can leave several here.
 export async function endDeletedDeviceSessions(
   server: Server,
   requestId: string,

@@ -1,3 +1,4 @@
+import { endDeletedDeviceSessions } from "./device_session"
 import {
   getIdentityVerificationMethodErrorCode,
   identityVerificationSessionVerifyingActionSessionDeletion
@@ -468,6 +469,8 @@ export async function confirmSessionDeletionAction(
     sessionDeletionSession.id,
     sessionDeletionSession.targetSessionId
   )
+
+  await endDeletedDeviceSessions(server, requestId, clientIPAddress, actionConfirmSessionDeletion)
 
   return { values: {} }
 }

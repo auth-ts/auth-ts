@@ -358,13 +358,19 @@ class ActionValues<A extends ActionName> {
 
   getSignOutSessionId(): string | null {
     const sessionId = this.getOwn("sessionId")
+    // From before it was renamed. Without its target, an old page would sign out the active account.
+    const oldSessionId = this.getOwn("authSessionId")
 
-    if (sessionId === undefined) {
+    if (sessionId === undefined && oldSessionId === undefined) {
       return null
     }
 
     // Without account switching, this would sign out the wrong session.
-    if (typeof sessionId !== "string" || !this.server.accountSwitching) {
+    if (
+      typeof sessionId !== "string" ||
+      oldSessionId !== undefined ||
+      !this.server.accountSwitching
+    ) {
       throw new InvalidActionValuesError()
     }
 
@@ -653,6 +659,8 @@ async function actionRoute(
   if (
     typeof action !== "string" ||
     (sessionId !== undefined && typeof sessionId !== "string") ||
+    // From a page that was loaded before it was renamed, and may show another account.
+    Object.hasOwn(record, "authSessionId") ||
     typeof values !== "object" ||
     values === null ||
     Array.isArray(values)

@@ -1,3 +1,4 @@
+import { endDeletedDeviceSessions } from "./device_session"
 import type { ActionResult } from "./actions"
 import { type Session, validateActionSession } from "./session"
 import { sendNotificationEmail } from "./emails"
@@ -423,6 +424,16 @@ export async function confirmPasskeyOnlyUpdateAction(
     passkeyOnlyUpdateSession.id,
     passkeyOnly
   )
+
+  // Turning it off doesn't end any sessions.
+  if (passkeyOnly) {
+    await endDeletedDeviceSessions(
+      server,
+      requestId,
+      clientIPAddress,
+      actionConfirmPasskeyOnlyUpdate
+    )
+  }
 
   await sendNotificationEmail(
     server,

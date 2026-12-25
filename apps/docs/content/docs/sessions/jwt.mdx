@@ -347,23 +347,37 @@ import { getRequest } from "@tanstack/react-start/server"
 import { decodeJwt } from "jose"
 import { auth } from "./auth"
 
-const createJWT = createServerFn({ method: "POST" }).handler(async () => {
-  const { session } = await auth.validateRequestSessionToken(getRequest())
+const createJWT = createServerFn({ method: "POST" })
+  .validator((sessionId: string) => sessionId)
+  .handler(async ({ data: sessionId }) => {
+    const { session } = await auth.validateRequestSessionToken(getRequest())
 
-  const jwt = await auth.createSessionJWT(session, {
-    audience: "authenticated",
-    claims: { role: "authenticated" }
+    // Someone else signed in, or switched accounts, in another tab.
+    if (session.id !== sessionId) return null
+
+    const jwt = await auth.createSessionJWT(session, {
+      audience: "authenticated",
+      claims: { role: "authenticated" }
+    })
+
+    // Counted on the server, because the browser's clock can be wrong.
+    const { exp } = decodeJwt(jwt)
+    return { jwt, staleTime: exp! * 1000 - Date.now() - 60 * 1000 }
   })
 
-  // Counted on the server, because the browser's clock can be wrong.
-  const { exp } = decodeJwt(jwt)
-  return { jwt, staleTime: exp! * 1000 - Date.now() - 60 * 1000 }
-})
-
-export async function getJWT(queryClient: QueryClient) {
+export async function getJWT(queryClient: QueryClient, sessionId: string) {
   const { jwt } = await queryClient.fetchQuery({
-    queryKey: ["session-jwt"],
-    queryFn: () => createJWT(),
+    queryKey: ["session-jwt", sessionId],
+    queryFn: async () => {
+      const result = await createJWT({ data: sessionId })
+
+      if (result === null) {
+        window.location.reload()
+        throw new Error("another account is active")
+      }
+
+      return result
+    },
     staleTime: ({ state }) => state.data?.staleTime ?? 0
   })
 
@@ -371,9 +385,11 @@ export async function getJWT(queryClient: QueryClient) {
 }
 ```
 
+`sessionId` is the session that the page shows. Return `session.id` from the loader that [gets the current user](/docs/sessions/current). If another tab has changed the account since then, the page loads again instead of continuing as someone else.
+
 Requests made at the same time share one call. The JWT is only kept in memory, so loading the page again gets a new one.
 
-- **Forget it when the user changes.** Call `queryClient.clear()` after someone signs in, signs out or switches accounts. It also removes the previous user's data. [Other open tabs](/docs/sessions/account-switching#other-tabs) keep their own copy.
+- **Forget it when the user changes.** Call `queryClient.clear()` after someone signs in, signs out or switches accounts. It also removes the previous user's data. [Other open tabs](/docs/sessions/account-switching#other-tabs) keep showing the previous user until they need a new JWT.
 - **Create a `QueryClient` for each request on your server,** such as in `getRouter`. If requests share one, a user can get someone else's JWT.
 - **Keep it out of the page's HTML.** TanStack Start can put every query from your server in there, so leave this one out:
 
@@ -400,16 +416,16 @@ jwt: {
 ```
 
 2. In the Supabase dashboard, add a [third-party auth](https://supabase.com/docs/guides/auth/third-party/custom-oidc) integration with the same issuer URL.
-3. Pass `getJWT` to the client, and create the client next to your `QueryClient`:
+3. Pass `getJWT` to the client, and create a new client when the session changes, such as with `useMemo`:
 
 ```ts
 import type { QueryClient } from "@tanstack/react-query"
 import { createClient } from "@supabase/supabase-js"
 import { getJWT } from "./session-jwt"
 
-export function createSupabase(queryClient: QueryClient) {
+export function createSupabase(queryClient: QueryClient, sessionId: string) {
   return createClient(supabaseUrl, supabasePublishableKey, {
-    accessToken: () => getJWT(queryClient)
+    accessToken: () => getJWT(queryClient, sessionId)
   })
 }
 ```
@@ -450,17 +466,17 @@ jwt: {
 ```
 
 2. On the Data API page in the Neon console, [add a provider](https://neon.com/docs/data-api/custom-authentication-providers), choose **Other**, and enter `https://example.com/api/auth/jwks.json` as the JWKS URL and `authenticated` as the audience.
-3. Pass `getJWT` to the client, and create the client next to your `QueryClient`:
+3. Pass `getJWT` to the client, and create a new client when the session changes, such as with `useMemo`:
 
 ```ts
 import type { QueryClient } from "@tanstack/react-query"
 import { fetchWithToken, NeonPostgrestClient } from "@neon/postgrest-js"
 import { getJWT } from "./session-jwt"
 
-export function createNeon(queryClient: QueryClient) {
+export function createNeon(queryClient: QueryClient, sessionId: string) {
   return new NeonPostgrestClient({
     dataApiUrl,
-    options: { global: { fetch: fetchWithToken(() => getJWT(queryClient)) } }
+    options: { global: { fetch: fetchWithToken(() => getJWT(queryClient, sessionId)) } }
   })
 }
 ```

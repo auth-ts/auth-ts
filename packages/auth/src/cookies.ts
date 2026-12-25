@@ -161,18 +161,28 @@ export function setEndedSessions(server: Server, sessionIds: string[]): void {
   const cookies = server.sessionCookies
   const endedNames = sessionIds.map((id) => endedSessionCookiePrefix + id)
 
-  const previousNames = getCookieNamesWithId(server, endedSessionCookiePrefix)
-    .filter((name) => !endedNames.includes(name) && !cookies.has(name))
+  for (const name of endedNames) {
+    cookies.set(name, String(toUnixSeconds(new Date())))
+  }
+
+  const requestNames = getCookieNamesWithId(server, endedSessionCookiePrefix)
     .map((name) => ({ name, endedAt: Number(getServerCookie(server, name)) || 0 }))
     .sort((a, b) => b.endedAt - a.endedAt)
     .map(({ name }) => name)
 
-  for (const name of previousNames.slice(Math.max(maxEndedSessionCount - endedNames.length, 0))) {
-    cookies.set(name, "")
-  }
+  // The same request may have ended others before.
+  const names = new Set([
+    ...endedNames,
+    ...[...cookies.keys()].filter((name) => name.startsWith(endedSessionCookiePrefix)),
+    ...requestNames
+  ])
 
-  for (const name of endedNames) {
-    cookies.set(name, String(toUnixSeconds(new Date())))
+  for (const name of [...names].slice(maxEndedSessionCount)) {
+    if (requestNames.includes(name)) {
+      cookies.set(name, "")
+    } else {
+      cookies.delete(name)
+    }
   }
 }
 
@@ -188,6 +198,13 @@ export function isEndedSession(server: Server, sessionId: string): boolean {
 }
 
 export function endDeviceSessions(server: Server, sessionIds: string[]): void {
+  const extendedSessionId = getSessionId(server.extendedSessionToken)
+
+  // It was extended before it was ended from elsewhere.
+  if (extendedSessionId !== null && sessionIds.includes(extendedSessionId)) {
+    server.extendedSessionToken = null
+  }
+
   for (const sessionId of sessionIds) {
     server.sessionCookies.set(deviceSessionTokenCookiePrefix + sessionId, "")
   }
