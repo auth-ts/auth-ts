@@ -1420,6 +1420,54 @@ describe("validateSessionJWT", () => {
     await app.auth.validateRequestSessionJWT(browser.openPage())
   })
 
+  describe("subdomains that share their cookies", () => {
+    const cookies = { domain: "example.com" }
+
+    const setupSubdomains = async (options: TestAppOptions = {}) => {
+      const jwt = { key: secret }
+      const context = await setup(jwt, { origin: undefined, cookies })
+      const { app, browser, check } = context
+
+      const other = await createTestApp({
+        setCookie: vi.fn(),
+        createDatabase: async () => ({ ...app.database, close: async () => {} }),
+        cookies,
+        jwt,
+        ...options
+      })
+
+      const visitor = other.openBrowser({ baseURL: "https://other.example.com" })
+      await check()
+      browser.cookies.forEach((value, name) => visitor.cookies.set(name, value))
+      const before = queryCount
+      const { userId } = await other.auth.validateRequestSessionJWT(visitor.openPage())
+      expect(userId).toBe(context.userId)
+      return { ...context, other, visitor, queries: queryCount - before }
+    }
+
+    test.each<[string, TestAppOptions]>([
+      ["without an origin", {}],
+      ["with an origin of their own", { origin: "https://other.example.com" }]
+    ])("share the JWT %s", async (_, options) => {
+      const { browser, check, other, queries, visitor } = await setupSubdomains(options)
+      expect(queries).toBe(0)
+      expect(await check()).toBe(0)
+      await expectOk(visitor.run("sign_out"))
+      // Late responses from the first subdomain.
+      browser.cookies.forEach((value, name) => visitor.cookies.set(name, value))
+      await expectSignedOut(other, visitor)
+    })
+
+    test.each<[string, TestAppOptions]>([
+      ["another issuer", { jwt: { key: secret, issuer: "https://other.example.com" } }],
+      ["another key", { jwt: { key: otherSecret } }],
+      ["another domain", { cookies: { domain: "other.example.com" } }],
+      ["another path", { basePath: "/other" }]
+    ])("don't with %s", async (_, options) => {
+      expect((await setupSubdomains(options)).queries).toBe(1)
+    })
+  })
+
   test.each([origin, undefined])(
     "an app on another host with the same issuer doesn't accept the cookies, with %s",
     async (configuredOrigin) => {

@@ -18,6 +18,8 @@ export const auth = createAuth({
 
 Every subdomain of `example.com` then gets the cookies and can set them, so only do this if you trust all of them. On HTTPS, [their names](/docs/sessions#cookie-names) start with `__Secure-` instead of `__Host-`.
 
+If you use [session JWTs](/docs/sessions/jwt), give these apps the same `jwt` key and `issuer`. They then accept each other's JWT, so moving between them doesn't read the database.
+
 Apps on subdomains can also call one auth server instead of having their own route. List their exact HTTPS URLs in `trustedOrigins` on that server, and set `baseURL` in each app:
 
 ```ts
