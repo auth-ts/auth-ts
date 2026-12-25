@@ -28,16 +28,16 @@ export const auth = createAuth({
 })
 ```
 
-| Option           | Default  | What it does                                                                                                                    |
-| ---------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `key`            | Required | The secret or private key that signs the JWTs. Pass a list to [change it](#change-the-key).                                     |
-| `algorithm`      | `HS256`  | `HS256` uses a secret. `ES256`, `EdDSA` and `RS256` use a private key and [publish the public key](#keys).                      |
-| `enabled`        | `true`   | `false` turns JWTs off for a while, such as during development. `validateRequestSessionJWT` then reads the database every time. |
-| `expirationTime` | `5m`     | How long they last, such as `15m` or `1h`. [Read this](#change-how-long-they-last) before you raise it.                         |
-| `issuer`         | `origin` | Who the JWTs for other services are from, as a URL. [Supabase](#supabase) needs the address of your auth route here.            |
-| `audience`       | `origin` | Who the JWTs for other services are for, if a call doesn't say.                                                                 |
+| Option           | Default  | What it does                                                                                                                                               |
+| ---------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `key`            | Required | The secret or private key that signs the JWTs. Pass a list to [change it](#change-the-key).                                                                |
+| `algorithm`      | `HS256`  | `HS256` uses a secret. `ES256`, `EdDSA` and `RS256` use a private key and [publish the public key](#keys).                                                 |
+| `enabled`        | `true`   | `false` turns JWTs off for a while, such as during development. `validateRequestSessionJWT` then reads the database every time.                            |
+| `expirationTime` | `5m`     | How long they last, such as `15m` or `1h`. [Read this](#change-how-long-they-last) before you raise it.                                                    |
+| `issuer`         | None     | Your app's public address, for [JWTs for other services](#send-a-jwt-to-another-service). [Supabase](#supabase) needs the address of your auth route here. |
+| `audience`       | None     | Who the JWTs for other services are for, if a call doesn't say.                                                                                            |
 
-If several of your apps use the same key, set `origin` in each of them. Without it, the address comes from the request, and one app could accept another's cookies.
+If several of your apps use the same key, give each its own `issuer`. Otherwise one app could accept another's cookies.
 
 ### Change how long they last
 
@@ -71,7 +71,20 @@ If a session is ended from somewhere else, such as by [signing out another devic
 
 ## Send a JWT to another service
 
-Check the session, then pass it to `createSessionJWT`:
+Set `issuer` to your app's public address. `audience` is who the JWTs are for if a call doesn't say:
+
+```ts title="src/lib/auth.ts"
+export const auth = createAuth({
+  // ...
+  jwt: {
+    key: process.env.JWT_SECRET_KEY!,
+    issuer: "https://example.com",
+    audience: "https://example.com"
+  }
+})
+```
+
+Then check the session and pass it to `createSessionJWT`:
 
 ```ts
 const { session } = await auth.validateRequestSessionToken(request)
@@ -86,25 +99,15 @@ Everything in the second argument is optional. The `jwt` option has the defaults
 
 | Input            | Default                       | What it does                                                                                    |
 | ---------------- | ----------------------------- | ----------------------------------------------------------------------------------------------- |
-| `audience`       | `jwt.audience`, or `origin`   | Who the JWT is for. The service should refuse any other.                                        |
+| `audience`       | `jwt.audience`                | Who the JWT is for. The service should refuse any other.                                        |
 | `claims`         | None                          | Anything else the service needs. The user can read them, so don't put anything secret in there. |
 | `subject`        | The user ID                   | Who the JWT is about.                                                                           |
 | `expirationTime` | `jwt.expirationTime`, or `5m` | How long it lasts, up to `7d`. It never outlasts the session.                                   |
-| `issuer`         | `jwt.issuer`, or `origin`     | Who the JWT is from.                                                                            |
+| `issuer`         | `jwt.issuer`                  | Who the JWT is from.                                                                            |
 | `algorithm`      | `jwt.algorithm`, or `HS256`   | How to sign it.                                                                                 |
 | `key`            | `jwt.key`                     | The key to sign it with.                                                                        |
 
-Set `origin` in `createAuth` to your public address, because it's the default `issuer` and `audience`:
-
-```ts title="src/lib/auth.ts"
-export const auth = createAuth({
-  // ...
-  origin: "https://example.com",
-  jwt: { key: process.env.JWT_SECRET_KEY! }
-})
-```
-
-Then this is enough for a single service:
+With both set, this is enough for a single service:
 
 ```ts
 const jwt = await auth.createSessionJWT(session)
@@ -126,7 +129,7 @@ const jwt = await auth.createSessionJWT(session, {
 })
 ```
 
-If the variable is missing, it throws an error instead of using your default key. The public key of a private key that you pass here isn't in [`jwks.json`](#keys), so the service needs to get it from you. This also works without the `jwt` option.
+If the variable is missing, it throws an error instead of using your default key. The public key of a private key that you pass here isn't in [`jwks.json`](#keys), so the service needs to get it from you. This also works without the `jwt` option, if you pass an `issuer` too.
 
 ### What's in it
 
@@ -252,7 +255,7 @@ The contents of a PKCS #8 `.pem` file work too. Your auth route then publishes t
 | `/api/auth/jwks.json`                        | The public keys, as a JWKS.                |
 | `/api/auth/.well-known/openid-configuration` | For services that ask for an "issuer URL". |
 
-With `HS256`, neither exists. The second one also needs `origin` or `jwt.issuer`.
+With `HS256`, neither exists. The second one also needs `jwt.issuer`.
 
 This checks a JWT in another service:
 
@@ -430,7 +433,7 @@ using (auth.user_id() = user_id);
 Supabase and Neon can't load your public key from `localhost`. Use a tunnel that gives your computer a public HTTPS address, such as [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) or [ngrok](https://ngrok.com/docs). Pick one whose address stays the same, or you have to add it to the service again each time.
 
 1. Start the tunnel to your dev server, such as `http://localhost:3000`.
-2. Set `origin` to the tunnel's address while developing, and `issuer` to the same with `/api/auth` for Supabase. Then open your app there instead of on `localhost`.
+2. Set `issuer` to the tunnel's address while developing, with `/api/auth` after it for Supabase. Then open your app there instead of on `localhost`.
 3. If you use Vite, add the tunnel's hostname to [`server.allowedHosts`](https://vite.dev/config/server-options#server-allowedhosts). It refuses other hosts.
 4. Add the tunnel's address to the service, with `/api/auth` or `/api/auth/jwks.json` after it as above. Open the `jwks.json` one in your browser to check that it works.
 
