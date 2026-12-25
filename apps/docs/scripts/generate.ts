@@ -436,13 +436,13 @@ for (const m of members("index", "Auth")) {
               getUserSessions:
                 "List the unexpired sessions of an authenticated user, last used first. It never returns secrets. [List devices](/docs/sessions/devices)",
               validateRequestSessionJWT:
-                "Check who sent the request, with the user ID in sub, and only read the database when the last check was more than 5 minutes ago, or your jwt.expirationTime. Someone who was signed out from elsewhere can pass for that long. Catch " +
+                "Get the session of the user who sent the request, and only read the database when the last check was more than 5 minutes ago, or your jwt.expirationTime. Someone who was signed out from elsewhere can pass for that long. Catch " +
                 inline("InvalidSessionTokenError") +
                 ". It needs jwt and setCookie. [Session JWTs](/docs/sessions/jwt)",
               createSessionJWT:
-                "Create a JWT for another service that lasts 5 minutes, or your jwt.expirationTime. Pass the session from validateRequestSessionToken. The jwt option has the defaults, and each call can replace them. [Send a JWT to another service](/docs/sessions/jwt#send-a-jwt-to-another-service)",
+                "Create a JWT with the session in it, for another service. It lasts 5 minutes, or your jwt.expirationTime. Pass the session from validateRequestSessionToken. The jwt option has the defaults, and each call can replace them. [Send a JWT to another service](/docs/sessions/jwt#send-a-jwt-to-another-service)",
               validateSessionJWT:
-                "Check a JWT from createSessionJWT and get its payload, without a request or the database. Catch " +
+                "Check a JWT from createSessionJWT and get the session in it, without reading the database. Catch " +
                 inline("InvalidSessionJWTError") +
                 ". The jwt option has the defaults, and each call can replace them. [Check it in your own apps](/docs/sessions/jwt#check-it-in-your-own-apps)",
               getJWKS:

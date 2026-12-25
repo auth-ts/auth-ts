@@ -54,10 +54,10 @@ It applies to both the cookie and the JWTs for other services. A longer time mea
 Use `validateRequestSessionJWT` where you only need to know who is asking, such as an endpoint that a page calls every few seconds:
 
 ```ts
-const { sub: userId } = await auth.validateRequestSessionJWT(request)
+const { userId } = await auth.validateRequestSessionJWT(request)
 ```
 
-It returns the payload of the JWT: the user ID in `sub`, the session ID in `sid`, and when it was created and ends in `iat` and `exp`, in seconds.
+It returns the session, with the same fields as [`validateRequestSessionToken`](/docs/sessions/current) except `secretHash`. They can be up to 5 minutes old.
 
 The first check reads the database and saves a JWT in an `HttpOnly` cookie, using your [`setCookie`](/docs/installation#create-the-auth-server). The checks after it only read the cookies. After 5 minutes, or your `expirationTime`, the next check reads the database again, extends the session if it's time to, and saves a new JWT. You don't have to refresh anything yourself.
 
@@ -127,8 +127,25 @@ These claims are always in it, and `claims` can't replace them. It can't set `nb
 | `iss`        | The `issuer`.                                                              |
 | `sub`        | The `subject`, which is the user ID by default.                            |
 | `aud`        | The `audience`.                                                            |
-| `sid`        | The session ID.                                                            |
+| `session`    | The session, without the hash of its secret.                               |
 | `iat`, `exp` | When it was created, and when it ends, at most the `expirationTime` later. |
+
+This is the `session`, with times in seconds:
+
+```json
+{
+  "id": "adwqqsr9egrjj5sy",
+  "user_id": "34eizt24tka8eqq9",
+  "created_at": 1798761600,
+  "updated_at": 1798761600,
+  "expires_at": 1799366400,
+  "ip_address": "203.0.113.7",
+  "ip_country": null,
+  "user_agent": "Mozilla/5.0 …"
+}
+```
+
+Any service that you give the JWT to can read all of it, including the IP address.
 
 The service accepts it until `exp`, even if the user signs out before that.
 
@@ -142,7 +159,7 @@ import { InvalidSessionJWTError } from "@auth-ts/auth"
 const jwt = request.headers.get("Authorization")?.replace("Bearer ", "") ?? ""
 
 try {
-  const payload = await auth.validateSessionJWT(jwt, {
+  const { userId } = await auth.validateSessionJWT(jwt, {
     audience: "https://api.example.com"
   })
 } catch (error) {
@@ -154,7 +171,7 @@ try {
 }
 ```
 
-It returns [everything in the JWT](#whats-in-it), including your own `claims`. `payload.sub` is the user ID, unless you created it with another `subject`.
+It returns the session, as it was when the JWT was created. If you added `claims`, read them after this check with [`decodeJwt`](https://github.com/panva/jose/blob/main/docs/util/decode_jwt/functions/decodeJwt.md) from `jose`. It doesn't check anything by itself.
 
 If another app of yours created it, pass its issuer, such as `issuer: "https://example.com"`. Both apps need the same key, in the `jwt` option or as `key` in the call. That's the secret or the private key. An app that only has the public key can use [`jose`](#keys) instead.
 
@@ -178,6 +195,27 @@ const userId = payload.sub
 ```
 
 An app with the secret can also create JWTs, so only share it between apps you run. For any other service, use a public key or [its own secret](#use-another-key-for-one-service).
+
+## JWTs for anything else
+
+For a JWT without a session, such as one in an invitation link, use `jose` with the same secret:
+
+```ts
+import { jwtVerify, SignJWT } from "jose"
+
+const secret = new TextEncoder().encode(process.env.JWT_SECRET_KEY)
+const audience = "project-invitation"
+
+const jwt = await new SignJWT({ projectId })
+  .setProtectedHeader({ alg: "HS256" })
+  .setAudience(audience)
+  .setExpirationTime("7d")
+  .sign(secret)
+
+const { payload } = await jwtVerify(jwt, secret, { algorithms: ["HS256"], audience })
+```
+
+Give each kind its own audience, so that one can't be used as another. `validateSessionJWT` refuses all of them, as long as you don't add a `session` yourself.
 
 ## Keys
 
@@ -277,27 +315,26 @@ If a key has leaked, replace it right away instead. JWTs are refused by the othe
 
 ## Use it in the browser
 
-Supabase and Neon can be called straight from the browser. Their clients take a function that returns a JWT, and call it with every request. Keep the JWT until a minute before it ends, so that most requests don't need your server. This uses [TanStack Query](https://tanstack.com/query):
+Supabase and Neon can be called straight from the browser. Their clients take a function that returns a JWT, and call it with every request. Keep the JWT until a minute before it ends, so that most requests don't need your server. This uses [TanStack Query](https://tanstack.com/query) and [`jose`](https://github.com/panva/jose):
 
 ```ts title="src/lib/session-jwt.ts"
 import type { QueryClient } from "@tanstack/react-query"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
+import { decodeJwt } from "jose"
 import { auth } from "./auth"
 
 const createJWT = createServerFn({ method: "POST" }).handler(async () => {
   const { session } = await auth.validateRequestSessionToken(getRequest())
 
-  const audience = "authenticated"
-
   const jwt = await auth.createSessionJWT(session, {
-    audience,
+    audience: "authenticated",
     claims: { role: "authenticated" }
   })
 
   // Counted on the server, because the browser's clock can be wrong.
-  const { exp } = await auth.validateSessionJWT(jwt, { audience })
-  return { jwt, staleTime: exp * 1000 - Date.now() - 60 * 1000 }
+  const { exp } = decodeJwt(jwt)
+  return { jwt, staleTime: exp! * 1000 - Date.now() - 60 * 1000 }
 })
 
 export async function getJWT(queryClient: QueryClient) {

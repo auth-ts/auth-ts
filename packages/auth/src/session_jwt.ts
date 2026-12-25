@@ -17,7 +17,12 @@ import {
   SignJWT,
   UnsecuredJWT
 } from "jose"
-import { type Session, getRequestSessionToken, validateRequestSessionToken } from "./session"
+import {
+  type Session,
+  type SessionInfo,
+  getRequestSessionToken,
+  validateRequestSessionToken
+} from "./session"
 import {
   sessionJWTCookieName,
   createCookieOptions,
@@ -27,7 +32,7 @@ import {
 import { constantTimeCompareStrings } from "./crypto"
 import type { Server, SharedServer } from "./server"
 import { hashSessionSecret, parseSessionToken } from "./session_token"
-import { toUnixSeconds } from "./time"
+import { fromUnixSeconds, toUnixSeconds } from "./time"
 
 export type SessionJWTAlgorithm = "HS256" | "ES256" | "EdDSA" | "RS256"
 
@@ -79,7 +84,7 @@ export interface SessionJWTInput {
   audience?: string
   /** Who the JWT is from. By default, `jwt.issuer`, or your `origin`. */
   issuer?: string
-  /** Who the JWT is about. The user ID by default. */
+  /** The `sub` of the JWT. The user ID by default. */
   subject?: string
   /** How long it lasts, such as `15m` or `1h`, and `7d` at most. It never outlasts the session. */
   expirationTime?: string
@@ -101,17 +106,9 @@ export interface SessionJWTValidation {
   key?: string | string[]
 }
 
-export interface SessionJWTPayload {
-  /** The user ID, unless the JWT was created with another `subject`. */
-  sub: string
-  /** The session ID. */
-  sid: string
-  /** When it was created, in seconds since 1970. */
-  iat: number
-  /** When it ends, in seconds since 1970. */
-  exp: number
-  /** Everything else in it, such as `iss`, `aud` and your own claims. */
-  [claim: string]: unknown
+/** The session in a JWT, as it was when the JWT was created. */
+export interface ValidatedSession extends SessionInfo {
+  userId: string
 }
 
 export class InvalidSessionJWTError extends Error {
@@ -152,7 +149,7 @@ const minSecretLength = 32
 const cookieJWTType = "session+jwt"
 const serviceJWTType = "JWT"
 
-const reservedClaims = ["iss", "sub", "aud", "exp", "nbf", "iat", "jti", "sid"]
+const reservedClaims = ["iss", "sub", "aud", "exp", "nbf", "iat", "jti", "session"]
 
 const algorithms: SessionJWTAlgorithm[] = ["HS256", "ES256", "EdDSA", "RS256"]
 
@@ -378,26 +375,18 @@ async function verifyJWT(
   type: string,
   jwt: string,
   expected: Pick<JWTVerifyOptions, "issuer" | "audience"> = {}
-): Promise<SessionJWTPayload | null> {
+): Promise<JWTPayload | null> {
   for (const { id, verificationKey } of await getKeys(options)) {
     try {
       const { payload, protectedHeader } = await jwtVerify(jwt, verificationKey, {
         ...expected,
         algorithms: [options.algorithm],
         typ: type,
-        requiredClaims: ["sub", "sid", "iat", "exp"]
+        requiredClaims: ["iat", "exp"]
       })
 
-      const { sub, sid, iat, exp } = payload
-
-      if (
-        (protectedHeader.kid ?? null) === id &&
-        typeof sub === "string" &&
-        typeof sid === "string" &&
-        iat !== undefined &&
-        exp !== undefined
-      ) {
-        return { ...payload, sub, sid, iat, exp }
+      if ((protectedHeader.kid ?? null) === id) {
+        return payload
       }
     } catch {
       // It's for another key, or isn't valid.
@@ -405,6 +394,67 @@ async function verifyJWT(
   }
 
   return null
+}
+
+// Everything except the hash of the secret.
+function createSessionClaim(session: Session): Record<string, unknown> {
+  return {
+    id: session.id,
+    user_id: session.userId,
+    created_at: toUnixSeconds(session.createdAt),
+    updated_at: toUnixSeconds(session.updatedAt),
+    expires_at: toUnixSeconds(session.expiresAt),
+    ip_address: session.ipAddress,
+    ip_country: session.ipCountry,
+    user_agent: session.userAgent
+  }
+}
+
+const isText = (value: unknown): value is string => typeof value === "string"
+const isTime = (value: unknown): value is number => typeof value === "number"
+const isOptionalText = (value: unknown): value is string | null => value === null || isText(value)
+
+function parseSessionClaim(payload: JWTPayload | null): ValidatedSession | null {
+  const session = payload?.session
+
+  if (typeof session !== "object" || session === null) {
+    return null
+  }
+
+  const {
+    id,
+    user_id: userId,
+    created_at: createdAt,
+    updated_at: updatedAt,
+    expires_at: expiresAt,
+    ip_address: ipAddress,
+    ip_country: ipCountry,
+    user_agent: userAgent
+  } = session as Record<string, unknown>
+
+  if (
+    !isText(id) ||
+    !isText(userId) ||
+    !isTime(createdAt) ||
+    !isTime(updatedAt) ||
+    !isTime(expiresAt) ||
+    !isOptionalText(ipAddress) ||
+    !isOptionalText(ipCountry) ||
+    !isOptionalText(userAgent)
+  ) {
+    return null
+  }
+
+  return {
+    id,
+    userId,
+    createdAt: fromUnixSeconds(createdAt),
+    updatedAt: fromUnixSeconds(updatedAt),
+    expiresAt: fromUnixSeconds(expiresAt),
+    ipAddress,
+    ipCountry,
+    userAgent
+  }
 }
 
 function hashSessionTokenSecret(sessionToken: string): string {
@@ -436,29 +486,29 @@ async function verifySessionJWT(
   options: ResolvedSessionJWTOptions,
   sessionToken: string,
   jwt: string
-): Promise<SessionJWTPayload | null> {
+): Promise<ValidatedSession | null> {
   const claims = await verifyJWT(options, cookieJWTType, jwt)
+  const session = parseSessionClaim(claims)
 
-  if (claims === null) {
+  if (claims === null || session === null) {
     return null
   }
 
-  // Both are only for the checks below.
-  const { app, secretHash, ...payload } = claims
+  const { app, secretHash, exp: expiresAt } = claims
 
   if (
     typeof secretHash !== "string" ||
     app !== getCookieJWTApp(server) ||
     // It was created before expirationTime was lowered.
-    payload.exp > Date.now() / 1000 + getCookieJWTDuration(server) + clockToleranceSeconds
+    expiresAt! > Date.now() / 1000 + getCookieJWTDuration(server) + clockToleranceSeconds
   ) {
     return null
   }
 
   try {
-    return parseSessionToken(sessionToken).sessionId === payload.sid &&
+    return parseSessionToken(sessionToken).sessionId === session.id &&
       constantTimeCompareStrings(hashSessionTokenSecret(sessionToken), secretHash)
-      ? payload
+      ? session
       : null
   } catch {
     return null
@@ -475,55 +525,49 @@ export function checkSessionJWTOptions({ jwt, setCookie }: SharedServer): void {
   }
 }
 
-/**
- * Reads the database only when the browser has no valid JWT, and then sends a new one. When JWTs are
- * off, it returns what would be in one.
- */
-export async function validateRequestSessionJWT(server: Server): Promise<SessionJWTPayload> {
+/** Reads the database only when the browser has no valid JWT, and then sends a new one. */
+export async function validateRequestSessionJWT(server: Server): Promise<ValidatedSession> {
   const options = server.jwt!
   const requestSessionToken = getRequestSessionToken(server)
   const requestJWT = getServerCookie(server, sessionJWTCookieName)
 
   if (options.enabled && requestSessionToken !== null && requestJWT !== null) {
-    const payload = await verifySessionJWT(server, options, requestSessionToken, requestJWT)
+    const verified = await verifySessionJWT(server, options, requestSessionToken, requestJWT)
 
-    if (payload !== null) {
-      return payload
+    if (verified !== null) {
+      return verified
     }
   }
 
   const { session, sessionToken } = await validateRequestSessionToken(server)
-  const now = toUnixSeconds(new Date())
-
-  const payload = {
-    sub: session.userId,
-    sid: session.id,
-    iat: now,
-    exp: createExpiration(session, now, getCookieJWTDuration(server))
-  }
+  const { secretHash: _, ...validatedSession } = session
 
   if (!options.enabled) {
-    return payload
+    return validatedSession
   }
 
+  const now = toUnixSeconds(new Date())
+  const expiresAt = createExpiration(session, now, getCookieJWTDuration(server))
   const [key] = await getKeys(options)
 
   const jwt = await signJWT(options.algorithm, key, cookieJWTType, {
-    ...payload,
+    session: createSessionClaim(session),
     app: getCookieJWTApp(server),
-    secretHash: hashSessionTokenSecret(sessionToken)
+    secretHash: hashSessionTokenSecret(sessionToken),
+    iat: now,
+    exp: expiresAt
   })
 
   try {
     await server.setCookie?.(getCookieName(server, sessionJWTCookieName), jwt, {
       ...createCookieOptions(server, sessionJWTCookieName, jwt),
-      maxAge: payload.exp - now
+      maxAge: expiresAt - now
     })
   } catch {
     // Some frameworks can't set cookies while rendering. A later request sets it.
   }
 
-  return payload
+  return validatedSession
 }
 
 export interface SessionJWTCall extends JWTKeyOptions {
@@ -597,7 +641,7 @@ export async function createSessionJWT(
     iss: call.issuer,
     sub: subject,
     aud: call.audience,
-    sid: session.id,
+    session: createSessionClaim(session),
     iat: now,
     exp: createExpiration(session, now, call.durationSeconds)
   })
@@ -607,15 +651,16 @@ export async function createSessionJWT(
 export async function validateSessionJWT(
   call: SessionJWTCall,
   jwt: string
-): Promise<SessionJWTPayload> {
+): Promise<ValidatedSession> {
   const { issuer, audience } = call
   const payload = await verifyJWT(call, serviceJWTType, jwt, { issuer, audience })
+  const session = parseSessionClaim(payload)
 
-  if (payload === null) {
+  if (session === null) {
     throw new InvalidSessionJWTError()
   }
 
-  return payload
+  return session
 }
 
 export function hasPublicJWKs({ jwt }: SharedServer): boolean {

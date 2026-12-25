@@ -49,7 +49,7 @@ import {
   type SignupInfo,
   type TwoFactorMethod,
   type ValidatePassword,
-  type SessionJWTPayload
+  type ValidatedSession
 } from "@auth-ts/auth"
 
 declare const database: AuthDatabase
@@ -117,12 +117,12 @@ export const auth = createAuth({
 
 export const getAccounts = (request: Request): Promise<DeviceSession[]> => auth.getDeviceSessions(request)
 export const getMethods = (userId: string): Promise<TwoFactorMethod[]> => auth.getUserTwoFactorMethods(userId)
-export const getUser = (request: Request): Promise<SessionJWTPayload> => auth.validateRequestSessionJWT(request)
+export const getUser = (request: Request): Promise<ValidatedSession> => auth.validateRequestSessionJWT(request)
 export const getJWT = async (request: Request): Promise<string> => {
   const { session } = await auth.validateRequestSessionToken(request)
   return await auth.createSessionJWT(session, { audience: "a", claims: { role: "authenticated" } })
 }
-export const checkJWT = (jwt: string): Promise<SessionJWTPayload> => auth.validateSessionJWT(jwt, { audience: "a" })
+export const checkJWT = (jwt: string): Promise<ValidatedSession> => auth.validateSessionJWT(jwt, { audience: "a" })
 export const getKeys = (): Promise<JWKS> => auth.getJWKS()
 export const signedOut: Promise<void> = auth.deleteUserSessions("a")
 export const allSignedOut: Promise<void> = auth.deleteAllSessions()
