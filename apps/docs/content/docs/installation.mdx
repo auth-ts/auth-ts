@@ -13,6 +13,23 @@ The examples use [TanStack Start](https://tanstack.com/start) with Drizzle on Cl
 
 ## Connect your database
 
+### MongoDB
+
+Skip the Drizzle steps. Choose **MongoDB** in the [configurator](/docs/configurator) and copy all of its files, including `auth.ts` and the script that creates the collections. Run the commands it shows, then continue with [your first sign-in](/docs/first-sign-in).
+
+To write them yourself, add `src/lib/database.ts` and `scripts/push.ts` from [the MongoDB guide](/docs/database#mongodb). `database.ts` exports `database` instead of `db` there, so change two lines of the `auth.ts` below:
+
+```ts title="src/lib/auth.ts"
+import { database } from "./database"
+
+export const auth = createAuth({
+  database
+  // the other settings stay the same
+})
+```
+
+### Drizzle
+
 If your app already uses Drizzle, export its connection as `db` from `src/lib/database.ts`. Otherwise, install Drizzle:
 
 ```bash
@@ -31,7 +48,7 @@ import { drizzle } from "drizzle-orm/node-sqlite"
 export const db = drizzle("auth.sqlite")
 ```
 
-Add `auth.sqlite` to `.gitignore`, because it holds your users' data. For Postgres, MongoDB or Cloudflare D1, copy the connection from the [configurator](/docs/configurator).
+Add `auth.sqlite` to `.gitignore`, because it holds your users' data. For Postgres or Cloudflare D1, copy the connection from the [configurator](/docs/configurator).
 
 ## Create the auth server
 
@@ -109,7 +126,7 @@ export const authClient = createAuthClient<typeof auth>()
 
 Use `createAuthClient()` for the full action list, when the client can't import the type of your server. That can be an app in another repository, or code that several apps with different methods share. Both call the same endpoint, and the server still refuses the actions of a method that is off.
 
-Next, [create the database tables](/docs/database). To start from a different set of methods, use the [configurator](/docs/configurator).
+Next, [create the database tables](/docs/database), or [the collections](/docs/database#mongodb) on MongoDB. To start from a different set of methods, use the [configurator](/docs/configurator).
 
 ## Can I use another framework?
 

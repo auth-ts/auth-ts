@@ -629,8 +629,10 @@ export interface Auth<
    */
   getUser(userId: string): Promise<User>
   /**
-   * Where a user is signed in, last used first, to list their devices. Pass the ID of the current
-   * user. It has no secrets. To sign one out, call `start_session_deletion` with its `id`.
+   * Where a user is signed in, last used first, to list their devices. Pass `session.userId` from
+   * `validateRequestSessionToken`. It has no secrets. The list includes the current session, so
+   * compare each `id` with `session.id`. Sign out the current one with `sign_out`, and only the
+   * others with `start_session_deletion`, which refuses the current one.
    */
   getUserSessions(userId: string): Promise<SessionInfo[]>
   /** The accounts signed in on this browser, the active one first. */
