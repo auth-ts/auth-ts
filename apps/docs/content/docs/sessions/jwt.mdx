@@ -94,7 +94,17 @@ Everything in the second argument is optional. The `jwt` option has the defaults
 | `algorithm`      | `jwt.algorithm`, or `HS256`   | How to sign it.                                                                                 |
 | `key`            | `jwt.key`                     | The key to sign it with.                                                                        |
 
-Set `origin` in `createAuth` to your public address, because it's the default `issuer` and `audience`. Then this is enough for a single service:
+Set `origin` in `createAuth` to your public address, because it's the default `issuer` and `audience`:
+
+```ts title="src/lib/auth.ts"
+export const auth = createAuth({
+  // ...
+  origin: "https://example.com",
+  jwt: { key: process.env.JWT_SECRET_KEY! }
+})
+```
+
+Then this is enough for a single service:
 
 ```ts
 const jwt = await auth.createSessionJWT(session)
@@ -195,12 +205,12 @@ An app with the secret can also create JWTs, so only share it between apps you r
 
 ## JWTs for anything else
 
-For a JWT without a session, such as one in an invitation link, use `jose` with the same secret:
+For a JWT without a session, such as one in an invitation link, use `jose` with a secret of its own. Anyone who has `JWT_SECRET_KEY` can create sessions for your app:
 
 ```ts
 import { jwtVerify, SignJWT } from "jose"
 
-const secret = new TextEncoder().encode(process.env.JWT_SECRET_KEY)
+const secret = new TextEncoder().encode(process.env.INVITATION_JWT_SECRET_KEY)
 const audience = "project-invitation"
 
 const jwt = await new SignJWT({ projectId })
@@ -212,7 +222,7 @@ const jwt = await new SignJWT({ projectId })
 const { payload } = await jwtVerify(jwt, secret, { algorithms: ["HS256"], audience })
 ```
 
-Give each kind its own audience, so that one can't be used as another. `validateSessionJWT` refuses all of them, as long as you don't add a `session` yourself.
+If you use the secret for more than one kind, give each its own audience, so that one can't be used as another.
 
 ## Keys
 
