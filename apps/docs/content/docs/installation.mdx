@@ -19,14 +19,8 @@ Skip the Drizzle steps. Choose **MongoDB** in the [configurator](/docs/configura
 
 To write them yourself, add `src/lib/database.ts` and `scripts/push.ts` from [the MongoDB guide](/docs/database#mongodb). `database.ts` exports `database` instead of `db` there, so change two lines of the `auth.ts` below:
 
-```ts title="src/lib/auth.ts"
-import { database } from "./database"
-
-export const auth = createAuth({
-  database
-  // the other settings stay the same
-})
-```
+- Replace `import { db } from "./database"` with `import { database } from "./database"`.
+- Replace `database: { db },` with `database,`.
 
 ### Drizzle
 
