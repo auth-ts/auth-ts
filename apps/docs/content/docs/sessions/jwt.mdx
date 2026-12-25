@@ -28,14 +28,14 @@ export const auth = createAuth({
 })
 ```
 
-| Option           | Default  | What it does                                                                                                                                               |
-| ---------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `key`            | Required | The secret or private key that signs the JWTs. Pass a list to [change it](#change-the-key).                                                                |
-| `algorithm`      | `HS256`  | `HS256` uses a secret. `ES256`, `EdDSA` and `RS256` use a private key and [publish the public key](#keys).                                                 |
-| `enabled`        | `true`   | `false` turns JWTs off for a while, such as during development. `validateRequestSessionJWT` then reads the database every time.                            |
-| `expirationTime` | `5m`     | How long they last, such as `15m` or `1h`. [Read this](#change-how-long-they-last) before you raise it.                                                    |
-| `issuer`         | None     | Your app's public address, for [JWTs for other services](#send-a-jwt-to-another-service). [Supabase](#supabase) needs the address of your auth route here. |
-| `audience`       | None     | Who the JWTs for other services are for, if a call doesn't say.                                                                                            |
+| Option           | Default               | What it does                                                                                                                                               |
+| ---------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `key`            | Required              | The secret or private key that signs the JWTs. Pass a list to [change it](#change-the-key).                                                                |
+| `algorithm`      | `HS256`               | `HS256` uses a secret. `ES256`, `EdDSA` and `RS256` use a private key and [publish the public key](#keys).                                                 |
+| `enabled`        | `true`                | `false` turns JWTs off for a while, such as during development. `validateRequestSessionJWT` then reads the database every time.                            |
+| `expirationTime` | `5m`                  | How long they last, such as `15m` or `1h`. [Read this](#change-how-long-they-last) before you raise it.                                                    |
+| `issuer`         | Your `origin`, if set | Your app's public address, for [JWTs for other services](#send-a-jwt-to-another-service). [Supabase](#supabase) needs the address of your auth route here. |
+| `audience`       | Your `origin`, if set | Who the JWTs for other services are for, if a call doesn't say.                                                                                            |
 
 Give each of your apps its own key. If several need the same one, such as to check each other's JWTs, set a different `issuer` in every one of them. Otherwise one app could accept another's cookies. The address in a request isn't enough to tell them apart, because it can be faked. Only [subdomains that share sign-ins](/docs/production/several-apps#subdomains) should have the same key and `issuer`.
 
@@ -185,7 +185,7 @@ try {
 
 It returns the session, as it was when the JWT was created. If you added `claims`, read them after this check with [`decodeJwt`](https://github.com/panva/jose/blob/main/docs/util/decode_jwt/functions/decodeJwt.md) from `jose`. It doesn't check anything by itself.
 
-If another app of yours created it, pass its issuer, such as `issuer: "https://example.com"`. Both apps need the same key, in the `jwt` option or as `key` in the call. That's the secret or the private key. An app that only has the public key can use [`jose`](#keys) instead.
+If another app of yours created it, pass its issuer, such as `issuer: "https://example.com"`. With `HS256`, both apps need the same secret, in the `jwt` option or as `key` in the call. Only share it between your own apps, because whoever has it can create sessions. Don't share a private key for this. The other app can check those JWTs with [`jose` and the public key](#keys).
 
 It only takes JWTs from `createSessionJWT`, not the one in the cookie.
 
@@ -262,7 +262,7 @@ The contents of a PKCS #8 `.pem` file work too. Your auth route then publishes t
 | `/api/auth/jwks.json`                        | The public keys, as a JWKS.                |
 | `/api/auth/.well-known/openid-configuration` | For services that ask for an "issuer URL". |
 
-With `HS256`, neither exists. The second one also needs `jwt.issuer`.
+With `HS256`, neither exists. The second one also needs `jwt.issuer` or `origin`.
 
 This checks a JWT in another service:
 

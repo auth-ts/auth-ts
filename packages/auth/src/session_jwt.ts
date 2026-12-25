@@ -350,27 +350,39 @@ async function importPrivateKey(algorithm: string, privateKey: string): Promise<
 
 type JWTKeyOptions = Pick<ResolvedSessionJWTOptions, "algorithm" | "keys">
 
-const importedKeys = new WeakMap<string[], JWTKey[]>()
+// Reading a private key takes much longer than checking a JWT, also for a key that calls pass.
+const importedPrivateKeys = new Map<string, JWTKey>()
+const maxImportedPrivateKeyCount = 100
 
-async function getKeys(options: JWTKeyOptions): Promise<[JWTKey, ...JWTKey[]]> {
-  const { algorithm } = options
+async function getPrivateKey(algorithm: string, privateKey: string): Promise<JWTKey> {
+  const name = `${algorithm} ${privateKey}`
+  const importedKey = importedPrivateKeys.get(name)
+
+  if (importedKey !== undefined) {
+    return importedKey
+  }
 
   // Only finished keys are shared, because Workers can't wait for another request's promise.
-  const keys =
-    importedKeys.get(options.keys) ??
-    (await Promise.all(
-      options.keys.map((key) =>
-        algorithm === "HS256" ? importSecret(key) : importPrivateKey(algorithm, key)
-      )
-    ))
+  const key = await importPrivateKey(algorithm, privateKey)
+  const [oldestName] = importedPrivateKeys.keys()
 
-  const [signingKey, ...otherKeys] = keys
+  if (oldestName !== undefined && importedPrivateKeys.size >= maxImportedPrivateKeyCount) {
+    importedPrivateKeys.delete(oldestName)
+  }
+
+  importedPrivateKeys.set(name, key)
+  return key
+}
+
+async function getKeys({ algorithm, keys }: JWTKeyOptions): Promise<[JWTKey, ...JWTKey[]]> {
+  const [signingKey, ...otherKeys] = await Promise.all(
+    keys.map((key) => (algorithm === "HS256" ? importSecret(key) : getPrivateKey(algorithm, key)))
+  )
 
   if (signingKey === undefined) {
     throw new Error("jwt.key is not set")
   }
 
-  importedKeys.set(options.keys, keys)
   return [signingKey, ...otherKeys]
 }
 
@@ -681,7 +693,6 @@ export function resolveSessionJWTCall(
       ? defaults.durationSeconds
       : checkExpirationTime("expirationTime", options.expirationTime ?? defaultExpirationTime)
 
-  // The same list, so the keys are only imported once.
   const keys =
     options.key === undefined && algorithm === defaults?.algorithm
       ? defaults.keys
@@ -749,10 +760,11 @@ export function checkJWKSOptions(shared: SharedServer): void {
 /** The same as `jwks.json`. Only has public keys. */
 export async function getJWKS({ jwt }: SharedServer): Promise<JWKS> {
   const { algorithm } = jwt!
-  const keys = await getKeys(jwt!)
+  // The same key can be in the list twice, and services refuse two keys with the same ID.
+  const keys = new Map((await getKeys(jwt!)).map((key) => [key.id, key]))
 
   return {
-    keys: keys.flatMap(({ id, publicJWK }) =>
+    keys: [...keys.values()].flatMap(({ id, publicJWK }) =>
       id === null || publicJWK === null
         ? []
         : [{ ...publicJWK, kty: publicJWK.kty!, kid: id, alg: algorithm, use: "sig" }]

@@ -6,6 +6,7 @@ import {
   sign,
   verify
 } from "node:crypto"
+import { createLocalJWKSet, jwtVerify } from "jose"
 import { beforeEach, describe, expect, test, vi } from "vitest"
 import {
   type Session,
@@ -30,12 +31,17 @@ import {
   expectOk,
   minute,
   origin,
+  generateRecoveryCodes,
   password,
+  registerAccountRecoveryPasskey,
+  registerPasskey,
   signUp,
   type TestApp,
-  type TestAppOptions
+  type TestAppOptions,
+  verifyIdentityWithEmailCode
 } from "./helpers/app"
 import { type CreateTestDatabase, createSQLiteDatabase } from "./helpers/databases"
+import { createPasskey } from "./helpers/passkey"
 
 const jwtCookie = "__Host-session_jwt"
 const secret = "a session jwt secret with 32 characters"
@@ -512,6 +518,64 @@ describe("ended sessions", () => {
       const receiveLateResponses = await createLateResponses(context)
       await expectOk(browser.run("sign_out"))
       await signUp(app, browser, { emailAddress: "other@example.com" })
+      await expectOk(browser.run("sign_out"))
+      receiveLateResponses()
+      await expectSignedOut(app, browser)
+    }
+  )
+
+  test.each(["sign_out_all_devices", "confirm_account_deletion"] as const)(
+    "%s also ends another session of the same user in this browser",
+    async (action) => {
+      const context = await setup({ key: secret }, { session: { accountSwitching: true } })
+      const { app, browser } = context
+      const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+      const sessionId = session.id
+      await signUp(app, browser, { emailAddress: "other@example.com" })
+      const { session: other } = await app.auth.validateRequestSessionToken(browser.openPage())
+      await expectOk(browser.run("switch_account", { sessionId }))
+      const receiveLateResponses = await createLateResponses(context)
+
+      // Another sign-in that was sent at the same time as the first one.
+      const page = app.openBrowser()
+      await expectOk(page.run("sign_in", { emailAddress: "user@example.com", password }))
+      applyResponse(browser, page)
+
+      if (action === "confirm_account_deletion") {
+        await expectOk(browser.run("start_account_deletion"))
+        await verifyIdentityWithEmailCode(app, browser)
+      }
+
+      await expectOk(browser.run(action))
+      const names = [...browser.cookies.keys()]
+      expect(names).toContain(`__Host-session_ended_${sessionId}`)
+      expect(names).not.toContain(`__Host-session_token_${sessionId}`)
+      // The other account stays signed in.
+      expect(names).not.toContain(`__Host-session_ended_${other.id}`)
+      expect(names).toContain(`__Host-session_token_${other.id}`)
+      receiveLateResponses()
+      await expectSignedOut(app, browser)
+    }
+  )
+
+  test.each([false, true])(
+    "late responses can't bring back a session that account recovery ended, with accountSwitching %s",
+    async (accountSwitching) => {
+      const context = await setup(
+        { key: secret },
+        { session: { accountSwitching }, allowPasskeyOnly: true }
+      )
+
+      const { app, browser } = context
+      await registerPasskey(app, browser, createPasskey())
+      const [recoveryCode] = await generateRecoveryCodes(app, browser)
+      await app.database.query("UPDATE user SET passkey_only = TRUE")
+      const receiveLateResponses = await createLateResponses(context)
+      await expectOk(browser.run("start_account_recovery", { recoveryCode: recoveryCode! }))
+      await registerAccountRecoveryPasskey(app, browser, createPasskey())
+      await expectOk(browser.run("set_account_recovery_passkey_name", { passkeyName: "New" }))
+      expect(await context.check()).toBeGreaterThan(0)
+      expect(await context.check()).toBe(0)
       await expectOk(browser.run("sign_out"))
       receiveLateResponses()
       await expectSignedOut(app, browser)
@@ -1159,6 +1223,22 @@ describe("public routes", () => {
     }
   })
 
+  test("a key that is in the list twice is published once", async () => {
+    const key = privateKeys.ES256
+    const pem = `-----BEGIN PRIVATE KEY-----\n${key}\n-----END PRIVATE KEY-----`
+
+    const { app, browser } = await setup({
+      algorithm: "ES256",
+      key: [key, key, pem, createECKey()]
+    })
+
+    const jwt = await createJWTFor(app, browser, { audience })
+    const jwks = await app.auth.getJWKS()
+    expect(jwks.keys).toHaveLength(2)
+    expect((await jwtVerify(jwt, createLocalJWKSet(jwks))).payload.aud).toBe(audience)
+    await app.auth.validateSessionJWT(jwt, { audience })
+  })
+
   test("getJWKS says what is missing", async () => {
     const key = privateKeys.ES256
 
@@ -1602,6 +1682,30 @@ describe("validateSessionJWT", () => {
     const own = await createJWTFor(app, browser, { key: createECKey() })
     expect(await verifyWithPublicKey(app, own)).toBe(false)
     expect((await app.auth.getJWKS()).keys).toHaveLength(1)
+  })
+
+  test("a private key in a call is only read once, and the oldest of 100 is forgotten", async () => {
+    const { app, browser } = await setup()
+    const key = createECKey()
+    const call = { algorithm: "ES256", key, audience } as const
+    const jwt = await createJWTFor(app, browser, call)
+    const importKey = vi.spyOn(crypto.subtle, "importKey")
+
+    try {
+      await app.auth.validateSessionJWT(jwt, call)
+      await expectInvalid(app, "", call)
+      expect(importKey).not.toHaveBeenCalled()
+
+      for (let index = 0; index < 100; index++) {
+        await expectInvalid(app, jwt, { ...call, key: createECKey() })
+      }
+
+      importKey.mockClear()
+      await app.auth.validateSessionJWT(jwt, call)
+      expect(importKey).toHaveBeenCalled()
+    } finally {
+      importKey.mockRestore()
+    }
   })
 
   test("a signed JWT without a session, or with a broken one, isn't accepted", async () => {
