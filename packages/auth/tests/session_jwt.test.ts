@@ -452,10 +452,15 @@ describe("ended sessions", () => {
   )
 
   // One response has the session cookie again, and the other a JWT for it.
-  async function createLateResponses({ browser, check, setCookie }: Setup): Promise<() => void> {
+  async function createLateResponses({
+    app,
+    browser,
+    check,
+    setCookie
+  }: Setup): Promise<() => void> {
     advanceTime(2 * 60 * minute)
     setCookie.mockClear()
-    await check()
+    await app.auth.validateRequestSessionToken(browser.openPage())
     expect(await check()).toBe(1)
     const lateCookies = setCookie.mock.calls.map(([name, value]) => [name, value] as const)
     expect(lateCookies.map(([name]) => name)).toContain(jwtCookie)
@@ -633,12 +638,64 @@ describe("ended sessions", () => {
     }
   })
 
-  test("the request after one that extended the session gets a JWT", async () => {
-    const { check } = await setup()
-    advanceTime(2 * 60 * minute)
-    expect(await check()).toBeGreaterThan(0)
-    expect(await check()).toBe(1)
-    expect(await check()).toBe(0)
+  test.each([true, false])(
+    "a check that extends the session saves a JWT too, with rememberMe %s",
+    async (rememberMe) => {
+      const { app, check } = await setup()
+      const browser = app.openBrowser()
+
+      await expectOk(
+        browser.run("sign_in", { emailAddress: "user@example.com", password, rememberMe })
+      )
+
+      advanceTime(2 * 60 * minute)
+      expect(await check(browser)).toBeGreaterThan(1)
+      expect(await check(browser)).toBe(0)
+    }
+  )
+
+  test("signing out only forgets the oldest of more than 20 ended sessions", async () => {
+    const { app, browser } = await setup()
+    const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+    const prefix = "__Host-session_ended_"
+    const now = Date.now() / 1000
+
+    // In another order than they ended in.
+    for (let index = 0; index < 25; index++) {
+      const age = (index * 7) % 25
+      browser.cookies.set(`${prefix}ended${age}`, String(now - age - 1))
+    }
+
+    await expectOk(browser.run("sign_out"))
+
+    const ids = [...browser.cookies.keys()]
+      .filter((name) => name.startsWith(prefix))
+      .map((name) => name.slice(prefix.length))
+
+    expect(ids.sort()).toEqual(
+      [session.id, ...Array.from({ length: 19 }, (_, age) => `ended${age}`)].sort()
+    )
+  })
+
+  test("signing out deletes a JWT that arrives in the meantime", async () => {
+    const { app, browser } = await setup()
+    const signingOut = copyBrowser(app, browser)
+    await expectOk(signingOut.run("sign_out"))
+    browser.cookies.set(jwtCookie, "a JWT")
+    applyResponse(browser, signingOut)
+    expect(browser.cookies.has(jwtCookie)).toBe(false)
+  })
+
+  test("a session that has ended can't get a JWT", async () => {
+    const { app, browser } = await setup()
+    const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+    advanceTime(session.expiresAt.getTime() - Date.now() - 1000)
+    await app.auth.createSessionJWT(session, { audience })
+    advanceTime(1000)
+
+    await expect(app.auth.createSessionJWT(session, { audience })).rejects.toBeInstanceOf(
+      InvalidSessionTokenError
+    )
   })
 
   test("signing out ends it at once in this browser and deletes the cookie", async () => {
@@ -1447,7 +1504,8 @@ describe("validateSessionJWT", () => {
 
     test.each<[string, TestAppOptions]>([
       ["without an origin", {}],
-      ["with an origin of their own", { origin: "https://other.example.com" }]
+      ["with an origin of their own", { origin: "https://other.example.com" }],
+      ["with the domain written differently", { cookies: { domain: ".Example.com" } }]
     ])("share the JWT %s", async (_, options) => {
       const { browser, check, other, queries, visitor } = await setupSubdomains(options)
       expect(queries).toBe(0)

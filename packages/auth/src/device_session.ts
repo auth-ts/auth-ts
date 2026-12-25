@@ -10,7 +10,7 @@ import {
   getRequestSessionToken
 } from "./session"
 import {
-  sessionJWTCookieName,
+  endSessionJWT,
   endDeviceSessions,
   setEndedSessions,
   getSessionId,
@@ -325,6 +325,6 @@ export async function signOutAllDeviceAccounts(server: Server): Promise<void> {
   }
 
   endCookie(server, temporarySessionTokenCookieName)
-  endCookie(server, sessionJWTCookieName)
+  endSessionJWT(server)
   endCookie(server, notRememberedSessionTokenCookieName)
 }

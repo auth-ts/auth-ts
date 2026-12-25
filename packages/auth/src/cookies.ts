@@ -11,6 +11,7 @@ import { getRequestSessionToken } from "./session"
 import { activateDeviceSession } from "./device_session"
 import { rememberedDeviceDurationSeconds } from "./remembered_device"
 import type { Server } from "./server"
+import { toUnixSeconds } from "./time"
 import {
   createTemporarySessionToken,
   getCookie,
@@ -53,9 +54,11 @@ export const temporarySessionTokenCookieName = "session_token_temporary"
 export const notRememberedSessionTokenCookieName = "session_token_not_remembered"
 // A short-lived JWT next to the active session. It's never accepted without it.
 export const sessionJWTCookieName = "session_jwt"
-// Followed by the ID of a session that ended in this browser. Its JWT isn't accepted anymore. Each has
-// a cookie of its own that nothing changes or deletes, so it doesn't matter which response is last.
+// Followed by the ID of a session that ended in this browser, with the time it ended. Its JWT isn't
+// accepted anymore. Each has a cookie of its own, so it doesn't matter which response is last.
 const endedSessionCookiePrefix = "session_ended_"
+// Only the oldest are deleted, so that they don't pile up when JWTs last for days.
+const maxEndedSessionCount = 20
 // Followed by the user ID, so each account in a browser is remembered separately.
 export const rememberedDeviceTokenCookiePrefix = "remembered_device_token_"
 
@@ -98,7 +101,7 @@ export function getSessionId(sessionToken: string | null): string | null {
 export function setActiveSessionCookies(server: Server, sessionToken: string): void {
   const cookies = server.sessionCookies
   // It's useless next to another session, but still has the ID of the previous user.
-  endCookie(server, sessionJWTCookieName)
+  endSessionJWT(server)
 
   if (isTemporarySessionToken(sessionToken)) {
     endCookie(server, sessionTokenCookieNames.sessionToken)
@@ -140,10 +143,32 @@ function getExtendedSessionCookies(server: Server): [name: string, value: string
 
 // Late responses could bring the session back otherwise, one with its token and one with a JWT.
 export function setEndedSessions(server: Server, sessionIds: string[]): void {
-  if (server.jwt?.enabled === true) {
-    for (const sessionId of sessionIds) {
-      server.sessionCookies.set(endedSessionCookiePrefix + sessionId, "true")
-    }
+  if (server.jwt?.enabled !== true) {
+    return
+  }
+
+  const cookies = server.sessionCookies
+  const endedNames = sessionIds.map((id) => endedSessionCookiePrefix + id)
+
+  const previousNames = getCookieNamesWithId(server, endedSessionCookiePrefix)
+    .filter((name) => !endedNames.includes(name))
+    .map((name) => ({ name, endedAt: Number(getServerCookie(server, name)) || 0 }))
+    .sort((a, b) => b.endedAt - a.endedAt)
+    .map(({ name }) => name)
+
+  for (const name of previousNames.slice(Math.max(maxEndedSessionCount - endedNames.length, 0))) {
+    cookies.set(name, "")
+  }
+
+  for (const name of endedNames) {
+    cookies.set(name, String(toUnixSeconds(new Date())))
+  }
+}
+
+// Also when the request didn't have it, because another response may have set it in the meantime.
+export function endSessionJWT(server: Server): void {
+  if (server.jwt?.enabled === true || getServerCookie(server, sessionJWTCookieName) !== null) {
+    server.sessionCookies.set(sessionJWTCookieName, "")
   }
 }
 
@@ -163,7 +188,7 @@ export function endActiveSessionCookies(server: Server): void {
   const sessionId = getSessionId(getRequestSessionToken(server))
   server.sessionCookies.set(sessionTokenCookieNames.sessionToken, "")
   endCookie(server, temporarySessionTokenCookieName)
-  endCookie(server, sessionJWTCookieName)
+  endSessionJWT(server)
 
   if (server.accountSwitching) {
     server.sessionCookies.set(renewedSessionTokenCookieName, "")
