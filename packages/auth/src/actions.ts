@@ -3047,15 +3047,6 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
     return { errorCode }
   }
 
-  logEmailAddressUpdateUserPasswordVerifiedRequestEvent(
-    server,
-    requestId,
-    clientIPAddress,
-    session.id,
-    session.userId,
-    emailAddressUpdateSession.id
-  )
-
   try {
     await setEmailAddressUpdateAsUserIdentityVerified(server, emailAddressUpdateSession.id)
   } catch (error) {
@@ -3073,6 +3064,15 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  logEmailAddressUpdateUserPasswordVerifiedRequestEvent(
+    server,
+    requestId,
+    clientIPAddress,
+    session.id,
+    session.userId,
+    emailAddressUpdateSession.id
+  )
 
   return { values: {} }
 }
@@ -5018,15 +5018,6 @@ export async function verifyPasswordUpdateSessionUserPasswordAction(
     return { errorCode: "incorrect_password" }
   }
 
-  logPasswordUpdateUserPasswordVerifiedRequestEvent(
-    server,
-    requestId,
-    clientIPAddress,
-    session.id,
-    session.userId,
-    passwordUpdateSession.id
-  )
-
   try {
     await setPasswordUpdateSessionAsUserIdentityVerified(server, passwordUpdateSession.id)
   } catch (error) {
@@ -5044,6 +5035,15 @@ export async function verifyPasswordUpdateSessionUserPasswordAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  logPasswordUpdateUserPasswordVerifiedRequestEvent(
+    server,
+    requestId,
+    clientIPAddress,
+    session.id,
+    session.userId,
+    passwordUpdateSession.id
+  )
 
   return { values: {} }
 }

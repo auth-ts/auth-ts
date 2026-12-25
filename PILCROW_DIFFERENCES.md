@@ -43,6 +43,7 @@ The other functions, types, log events and files follow the same rule. The sessi
 | Two requests creating the same thing at once returned `unexpected_error`, because the check for `conflict` could never match. | The second gets `conflict`.                                                  |
 | Several cancel actions were logged as the start action. Some errors were logged under the wrong action too.                   | They are logged under their own name.                                        |
 | The log for starting a passkey registration had two session IDs swapped.                                                      | They are in the right place.                                                 |
+| When updating your email address or password, a right password was logged as verified even if saving that failed.             | It is logged once it is saved, as when deleting an account.                  |
 | `/update-email-address/verify-new-email-address` redirected to `/update-email-address`, which doesn't exist.                  | It goes to `set-new-email-address`, in the example.                          |
 | Seven page scripts called a function that doesn't exist when your session had expired, so nothing happened.                   | You are sent to sign in, in the example.                                     |
 | The passkey button broke once the sign-in page had been open for 50 minutes.                                                  | It works, in the example.                                                    |

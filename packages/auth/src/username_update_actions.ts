@@ -291,15 +291,6 @@ export async function verifyUsernameUpdateUserPasswordAction(
     return { errorCode }
   }
 
-  logUsernameUpdateUserPasswordVerifiedRequestEvent(
-    server,
-    requestId,
-    clientIPAddress,
-    session.id,
-    session.userId,
-    usernameUpdateSession.id
-  )
-
   try {
     await setUsernameUpdateSessionAsUserIdentityVerified(server, usernameUpdateSession.id)
   } catch (error) {
@@ -317,6 +308,15 @@ export async function verifyUsernameUpdateUserPasswordAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  logUsernameUpdateUserPasswordVerifiedRequestEvent(
+    server,
+    requestId,
+    clientIPAddress,
+    session.id,
+    session.userId,
+    usernameUpdateSession.id
+  )
 
   return { values: {} }
 }
