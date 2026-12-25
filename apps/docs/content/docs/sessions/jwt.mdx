@@ -57,7 +57,7 @@ Use `validateRequestSessionJWT` where you only need to know who is asking, such 
 const { userId } = await auth.validateRequestSessionJWT(request)
 ```
 
-It returns the session, with the same fields as [`validateRequestSessionToken`](/docs/sessions/current) except `secretHash`. They can be up to 5 minutes old.
+It returns the `id`, `userId`, `createdAt`, `updatedAt` and `expiresAt` of the session, which can be up to 5 minutes old. Use [`validateRequestSessionToken`](/docs/sessions/current) for the rest.
 
 The first check reads the database and saves a JWT in an `HttpOnly` cookie, using your [`setCookie`](/docs/installation#create-the-auth-server). The checks after it only read the cookies. After 5 minutes, or your `expirationTime`, the next check reads the database again, extends the session if it's time to, and saves a new JWT. You don't have to refresh anything yourself.
 
@@ -127,7 +127,7 @@ These claims are always in it, and `claims` can't replace them. It can't set `nb
 | `iss`        | The `issuer`.                                                              |
 | `sub`        | The `subject`, which is the user ID by default.                            |
 | `aud`        | The `audience`.                                                            |
-| `session`    | The session, without the hash of its secret.                               |
+| `session`    | The session's IDs and times.                                               |
 | `iat`, `exp` | When it was created, and when it ends, at most the `expirationTime` later. |
 
 This is the `session`, with times in seconds:
@@ -138,14 +138,11 @@ This is the `session`, with times in seconds:
   "user_id": "34eizt24tka8eqq9",
   "created_at": 1798761600,
   "updated_at": 1798761600,
-  "expires_at": 1799366400,
-  "ip_address": "203.0.113.7",
-  "ip_country": null,
-  "user_agent": "Mozilla/5.0 …"
+  "expires_at": 1799366400
 }
 ```
 
-Any service that you give the JWT to can read all of it, including the IP address.
+The IP address, country and browser of the session are left out, because any service that you give the JWT to can read it.
 
 The service accepts it until `exp`, even if the user signs out before that.
 
