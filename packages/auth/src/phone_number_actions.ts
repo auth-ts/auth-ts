@@ -21,6 +21,7 @@ import {
   completeIdentityVerification,
   validateIdentityVerificationSessionToken,
   getIdentityVerificationMethodErrorCode,
+  verifyActionUserPassword,
   identityVerificationSessionVerifyingActionPhoneNumberUpdate,
   validateActionIdentityVerificationSession
 } from "./identity_verification"
@@ -107,12 +108,7 @@ import {
   setSignupSessionAsPhoneNumberVerified,
   validateActionSignupSession
 } from "./signup"
-import {
-  checkUserPhoneNumberAvailability,
-  getUser,
-  getUserByPhoneNumber,
-  hashUserPassword
-} from "./user"
+import { checkUserPhoneNumberAvailability, getUser, getUserByPhoneNumber } from "./user"
 
 export const actionSendSignupPhoneNumberVerificationCode =
   "send_signup_phone_number_verification_code"
@@ -1409,41 +1405,17 @@ export async function verifyPhoneNumberUpdateUserPasswordAction(
     return { errorCode: "user_identity_already_verified" }
   }
 
-  let user
-
-  try {
-    user = await getUser(server, session.userId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      return { errorCode: "conflict" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyPhoneNumberUpdateUserPassword,
-      `failed to get user: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  const methodErrorCode = getIdentityVerificationMethodErrorCode(
-    user,
+  const errorCode = await verifyActionUserPassword(
+    server,
+    requestId,
+    clientIPAddress,
+    actionVerifyPhoneNumberUpdateUserPassword,
+    session.userId,
     identityVerificationSessionVerifyingActionPhoneNumberUpdate,
-    "password"
+    password
   )
 
-  if (methodErrorCode !== null) {
-    return { errorCode: methodErrorCode }
-  }
-
-  if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
-    return { errorCode: "rate_limited" }
-  }
-
-  if (user.passwordHash === null || user.passwordSalt === null) {
+  if (errorCode === "incorrect_password") {
     logPhoneNumberUpdateUserPasswordVerificationFailedRequestEvent(
       server,
       requestId,
@@ -1452,23 +1424,10 @@ export async function verifyPhoneNumberUpdateUserPasswordAction(
       session.userId,
       phoneNumberUpdateSession.id
     )
-
-    return { errorCode: "incorrect_password" }
   }
 
-  const passwordHash = await hashUserPassword(server, password, user.passwordSalt)
-
-  if (!constantTimeCompare(user.passwordHash, passwordHash)) {
-    logPhoneNumberUpdateUserPasswordVerificationFailedRequestEvent(
-      server,
-      requestId,
-      clientIPAddress,
-      session.id,
-      session.userId,
-      phoneNumberUpdateSession.id
-    )
-
-    return { errorCode: "incorrect_password" }
+  if (errorCode !== null) {
+    return { errorCode }
   }
 
   logPhoneNumberUpdateUserPasswordVerifiedRequestEvent(

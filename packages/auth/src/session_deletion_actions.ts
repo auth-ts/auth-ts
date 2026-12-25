@@ -1,6 +1,6 @@
 import { endDeletedDeviceSessions } from "./device_session"
 import {
-  getIdentityVerificationMethodErrorCode,
+  verifyActionUserPassword,
   identityVerificationSessionVerifyingActionSessionDeletion
 } from "./identity_verification"
 import type { ActionResult } from "./actions"
@@ -14,7 +14,6 @@ import {
   validateSessionDeletionSessionToken,
   type SessionDeletionSession
 } from "./session_deletion"
-import { constantTimeCompare } from "./crypto"
 import { ItemNotFoundError } from "./errors"
 import { logActionInternalError } from "./logging"
 import {
@@ -25,7 +24,6 @@ import {
 } from "./request_events"
 import type { Server } from "./server"
 import { createSessionToken } from "./session_token"
-import { getUser, hashUserPassword } from "./user"
 
 export const actionStartSessionDeletion = "start_session_deletion"
 export const actionCancelSessionDeletion = "cancel_session_deletion"
@@ -278,41 +276,17 @@ export async function verifySessionDeletionUserPasswordAction(
     return { errorCode: "user_identity_already_verified" }
   }
 
-  let user
-
-  try {
-    user = await getUser(server, session.userId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      return { errorCode: "conflict" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifySessionDeletionUserPassword,
-      `failed to get user: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  const methodErrorCode = getIdentityVerificationMethodErrorCode(
-    user,
+  const errorCode = await verifyActionUserPassword(
+    server,
+    requestId,
+    clientIPAddress,
+    actionVerifySessionDeletionUserPassword,
+    session.userId,
     identityVerificationSessionVerifyingActionSessionDeletion,
-    "password"
+    password
   )
 
-  if (methodErrorCode !== null) {
-    return { errorCode: methodErrorCode }
-  }
-
-  if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
-    return { errorCode: "rate_limited" }
-  }
-
-  if (user.passwordHash === null || user.passwordSalt === null) {
+  if (errorCode === "incorrect_password") {
     logSessionDeletionUserPasswordVerificationFailedRequestEvent(
       server,
       requestId,
@@ -321,23 +295,10 @@ export async function verifySessionDeletionUserPasswordAction(
       session.userId,
       sessionDeletionSession.id
     )
-
-    return { errorCode: "incorrect_password" }
   }
 
-  const passwordHash = await hashUserPassword(server, password, user.passwordSalt)
-
-  if (!constantTimeCompare(user.passwordHash, passwordHash)) {
-    logSessionDeletionUserPasswordVerificationFailedRequestEvent(
-      server,
-      requestId,
-      clientIPAddress,
-      session.id,
-      session.userId,
-      sessionDeletionSession.id
-    )
-
-    return { errorCode: "incorrect_password" }
+  if (errorCode !== null) {
+    return { errorCode }
   }
 
   try {
