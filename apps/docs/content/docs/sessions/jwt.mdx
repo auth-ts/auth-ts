@@ -37,6 +37,8 @@ export const auth = createAuth({
 | `issuer`         | `origin` | Who the JWTs for other services are from, as a URL. [Supabase](#supabase) needs the address of your auth route here.            |
 | `audience`       | `origin` | Who the JWTs for other services are for, if a call doesn't say.                                                                 |
 
+If several of your apps use the same key, set `origin` in each of them. Without it, the address comes from the request, and one app could accept another's cookies.
+
 ### Change how long they last
 
 Set `expirationTime`, up to `7d`. It goes to [`setExpirationTime`](https://github.com/panva/jose/blob/main/docs/jwt/sign/classes/SignJWT.md#setexpirationtime) in `jose`, so it has the same format. This lasts 15 minutes:
@@ -154,7 +156,7 @@ try {
 
 It returns [everything in the JWT](#whats-in-it), including your own `claims`. `payload.sub` is the user ID, unless you created it with another `subject`.
 
-If another app of yours created it, pass its issuer, such as `issuer: "https://example.com"`. Both apps need the same key, in the `jwt` option or as `key` in the call. Set `origin` in both, so that neither accepts the other's cookies.
+If another app of yours created it, pass its issuer, such as `issuer: "https://example.com"`. Both apps need the same key, in the `jwt` option or as `key` in the call. That's the secret or the private key. An app that only has the public key can use [`jose`](#keys) instead.
 
 It only takes JWTs from `createSessionJWT`, not the one in the cookie.
 

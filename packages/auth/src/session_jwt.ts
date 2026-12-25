@@ -201,16 +201,24 @@ function checkAlgorithm(name: string, algorithm: SessionJWTAlgorithm): void {
   }
 }
 
-// In a PEM file, or as DER in base64, where every PKCS #8 key begins with a length and version 0.
-function isPrivateKey(key: string): boolean {
-  if (key.includes("PRIVATE KEY")) {
+// A private or public key in any format, in a PEM file or as DER in base64. DER is a sequence that has
+// the length of the rest at the start, and begins with a number or another sequence.
+function isKeyPair(key: string): boolean {
+  if (key.includes("-----BEGIN ")) {
     return true
   }
 
   try {
-    const [type, length = 0, ...rest] = decodePrivateKey(key)
-    const version = rest.slice(length < 0x80 ? 0 : length & 0x7f)
-    return type === 0x30 && [2, 1, 0, 0x30].every((byte, index) => version[index] === byte)
+    const der = decodePrivateKey(key)
+    const lengthBytes = der[1]! < 0x80 ? 0 : der[1]! & 0x7f
+    const content = der.subarray(2 + lengthBytes)
+
+    const length =
+      lengthBytes === 0
+        ? der[1]
+        : der.subarray(2, 2 + lengthBytes).reduce((total, byte) => total * 256 + byte, 0)
+
+    return der[0] === 0x30 && length === content.length && [0x02, 0x30].includes(content[0]!)
   } catch {
     return false
   }
@@ -229,9 +237,11 @@ function checkKeys(path: string, algorithm: SessionJWTAlgorithm, key: string | s
         throw new Error(`${path}key must have at least ${minSecretLength} characters`)
       }
 
-      // A private key here would mean that the algorithm was forgotten.
-      if (isPrivateKey(value)) {
-        throw new Error(`${path}algorithm must be set to use a private key`)
+      // The algorithm was forgotten. With a public key as the secret, anyone could sign.
+      if (isKeyPair(value)) {
+        throw new Error(
+          `${path}key must be a secret for HS256. To use a private key, ${path}algorithm must be set`
+        )
       }
 
       continue
@@ -414,7 +424,8 @@ function createExpiration(session: Session, now: number, duration: number): numb
 // called iss, so that nothing else takes this JWT for one of its own.
 function getCookieJWTApp(server: Server): string {
   const { basePath, configuredOrigin, jwt, requestOrigin } = server
-  const app = configuredOrigin ?? jwt!.issuer ?? requestOrigin
+  // Several apps can have the same issuer.
+  const app = `${configuredOrigin ?? requestOrigin} ${jwt!.issuer ?? ""}`
   return `${app} ${basePath} ${getCookieName(server, sessionJWTCookieName)}`
 }
 
@@ -645,7 +656,8 @@ export function createOpenIDConfiguration({
   const { algorithm, issuer } = jwt!
   const origin = configuredOrigin ?? (issuer === null ? null : new URL(issuer).origin)
 
-  if (origin === null) {
+  // The origin of a URL without a host, such as urn:example, is the text "null".
+  if (origin === null || origin === "null") {
     return null
   }
 
