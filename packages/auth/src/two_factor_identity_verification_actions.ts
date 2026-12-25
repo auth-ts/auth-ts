@@ -1,6 +1,5 @@
 import type { VerifyingAction } from "./action_definitions"
 import type { ActionResult } from "./actions"
-import { constantTimeCompare } from "./crypto"
 import { ItemNotFoundError } from "./errors"
 import {
   getIdentityVerificationMethodErrorCode,
@@ -26,7 +25,7 @@ import {
   verifyUserTOTP
 } from "./two_factor"
 import { notifyRecoveryCodeUsed } from "./two_factor_verification_actions"
-import { getUser, hashUserPassword, type User } from "./user"
+import { getUser, type User, verifyUserPassword } from "./user"
 
 export const actionVerifyIdentityVerificationUserPassword =
   "verify_identity_verification_user_password"
@@ -135,14 +134,7 @@ export async function verifyIdentityVerificationUserPasswordAction(
     return { errorCode: "rate_limited" }
   }
 
-  if (
-    user.passwordHash === null ||
-    user.passwordSalt === null ||
-    !constantTimeCompare(
-      user.passwordHash,
-      await hashUserPassword(server, password, user.passwordSalt)
-    )
-  ) {
+  if (!(await verifyUserPassword(server, user, password))) {
     logIdentityVerificationTwoFactorRequestEvent(
       server,
       requestEventIdentityVerificationUserPasswordVerificationFailed,

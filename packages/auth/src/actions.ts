@@ -78,6 +78,7 @@ import {
   revokeIdentityVerificationSessionEmailCode,
   validateIdentityVerificationSessionToken,
   getIdentityVerificationMethodErrorCode,
+  verifyActionUserPassword,
   validateActionIdentityVerificationSession
 } from "./identity_verification"
 import { callOnAccountDeleted, callOnSignin, callOnSignup, isSigninAllowed } from "./lifecycle"
@@ -214,9 +215,9 @@ import {
   checkUserEmailAddressAvailability,
   getUser,
   getUserByEmailAddress,
-  hashUserPassword,
   type PasswordValidationInfo,
   type User,
+  verifyUserPassword,
   verifyUserPasswordPattern,
   verifyUserPasswordStrength
 } from "./user"
@@ -1325,14 +1326,7 @@ export async function signInUserAction(
     return { errorCode: "rate_limited" }
   }
 
-  if (user.passwordHash === null || user.passwordSalt === null) {
-    logSigninPasswordVerificationFailedRequestEvent(server, requestId, clientIPAddress, user.id)
-    return { errorCode: "incorrect_password" }
-  }
-
-  const passwordHash = await hashUserPassword(server, password, user.passwordSalt)
-
-  if (!constantTimeCompare(user.passwordHash, passwordHash)) {
+  if (!(await verifyUserPassword(server, user, password))) {
     logSigninPasswordVerificationFailedRequestEvent(server, requestId, clientIPAddress, user.id)
     return { errorCode: "incorrect_password" }
   }
@@ -3028,41 +3022,17 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
     return { errorCode: "user_identity_already_verified" }
   }
 
-  let user
-
-  try {
-    user = await getUser(server, session.userId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      return { errorCode: "conflict" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyEmailAddressUpdateUserPassword,
-      `failed to get user: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  const methodErrorCode = getIdentityVerificationMethodErrorCode(
-    user,
+  const errorCode = await verifyActionUserPassword(
+    server,
+    requestId,
+    clientIPAddress,
+    actionVerifyEmailAddressUpdateUserPassword,
+    session.userId,
     identityVerificationSessionVerifyingActionEmailAddressUpdate,
-    "password"
+    password
   )
 
-  if (methodErrorCode !== null) {
-    return { errorCode: methodErrorCode }
-  }
-
-  if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
-    return { errorCode: "rate_limited" }
-  }
-
-  if (user.passwordHash === null || user.passwordSalt === null) {
+  if (errorCode === "incorrect_password") {
     logEmailAddressUpdateUserPasswordVerificationFailedRequestEvent(
       server,
       requestId,
@@ -3071,23 +3041,10 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
       session.userId,
       emailAddressUpdateSession.id
     )
-
-    return { errorCode: "incorrect_password" }
   }
 
-  const passwordHash = await hashUserPassword(server, password, user.passwordSalt)
-
-  if (!constantTimeCompare(user.passwordHash, passwordHash)) {
-    logEmailAddressUpdateUserPasswordVerificationFailedRequestEvent(
-      server,
-      requestId,
-      clientIPAddress,
-      session.id,
-      session.userId,
-      emailAddressUpdateSession.id
-    )
-
-    return { errorCode: "incorrect_password" }
+  if (errorCode !== null) {
+    return { errorCode }
   }
 
   logEmailAddressUpdateUserPasswordVerifiedRequestEvent(
@@ -4647,41 +4604,17 @@ export async function verifyAccountDeletionUserPasswordAction(
     return { errorCode: "user_identity_already_verified" }
   }
 
-  let user
-
-  try {
-    user = await getUser(server, session.userId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      return { errorCode: "conflict" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyAccountDeletionUserPassword,
-      `failed to get user: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  const methodErrorCode = getIdentityVerificationMethodErrorCode(
-    user,
+  const errorCode = await verifyActionUserPassword(
+    server,
+    requestId,
+    clientIPAddress,
+    actionVerifyAccountDeletionUserPassword,
+    session.userId,
     identityVerificationSessionVerifyingActionAccountDeletion,
-    "password"
+    password
   )
 
-  if (methodErrorCode !== null) {
-    return { errorCode: methodErrorCode }
-  }
-
-  if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
-    return { errorCode: "rate_limited" }
-  }
-
-  if (user.passwordHash === null || user.passwordSalt === null) {
+  if (errorCode === "incorrect_password") {
     logAccountDeletionUserPasswordVerificationFailedRequestEvent(
       server,
       requestId,
@@ -4690,23 +4623,10 @@ export async function verifyAccountDeletionUserPasswordAction(
       session.userId,
       accountDeletionSession.id
     )
-
-    return { errorCode: "incorrect_password" }
   }
 
-  const passwordHash = await hashUserPassword(server, password, user.passwordSalt)
-
-  if (!constantTimeCompare(user.passwordHash, passwordHash)) {
-    logAccountDeletionUserPasswordVerificationFailedRequestEvent(
-      server,
-      requestId,
-      clientIPAddress,
-      session.id,
-      session.userId,
-      accountDeletionSession.id
-    )
-
-    return { errorCode: "incorrect_password" }
+  if (errorCode !== null) {
+    return { errorCode }
   }
 
   try {
@@ -5085,14 +5005,7 @@ export async function verifyPasswordUpdateSessionUserPasswordAction(
     return { errorCode: "rate_limited" }
   }
 
-  let passwordCorrect = false
-
-  if (user.passwordHash !== null && user.passwordSalt !== null) {
-    const passwordHash = await hashUserPassword(server, password, user.passwordSalt)
-    passwordCorrect = constantTimeCompare(user.passwordHash, passwordHash)
-  }
-
-  if (!passwordCorrect) {
+  if (!(await verifyUserPassword(server, user, password))) {
     logPasswordUpdateUserPasswordVerificationFailedRequestEvent(
       server,
       requestId,
