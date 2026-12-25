@@ -17,12 +17,7 @@ import {
   SignJWT,
   UnsecuredJWT
 } from "jose"
-import {
-  type Session,
-  type SessionInfo,
-  getRequestSessionToken,
-  validateRequestSessionToken
-} from "./session"
+import { type Session, getRequestSessionToken, validateRequestSessionToken } from "./session"
 import {
   sessionJWTCookieName,
   createCookieOptions,
@@ -107,8 +102,12 @@ export interface SessionJWTValidation {
 }
 
 /** The session in a JWT, as it was when the JWT was created. */
-export interface ValidatedSession extends SessionInfo {
+export interface ValidatedSession {
+  id: string
   userId: string
+  createdAt: Date
+  updatedAt: Date
+  expiresAt: Date
 }
 
 export class InvalidSessionJWTError extends Error {
@@ -396,23 +395,19 @@ async function verifyJWT(
   return null
 }
 
-// Everything except the hash of the secret.
+// Other services can read it, so it has no IP address or browser, and never the hash of the secret.
 function createSessionClaim(session: Session): Record<string, unknown> {
   return {
     id: session.id,
     user_id: session.userId,
     created_at: toUnixSeconds(session.createdAt),
     updated_at: toUnixSeconds(session.updatedAt),
-    expires_at: toUnixSeconds(session.expiresAt),
-    ip_address: session.ipAddress,
-    ip_country: session.ipCountry,
-    user_agent: session.userAgent
+    expires_at: toUnixSeconds(session.expiresAt)
   }
 }
 
 const isText = (value: unknown): value is string => typeof value === "string"
 const isTime = (value: unknown): value is number => typeof value === "number"
-const isOptionalText = (value: unknown): value is string | null => value === null || isText(value)
 
 function parseSessionClaim(payload: JWTPayload | null): ValidatedSession | null {
   const session = payload?.session
@@ -426,10 +421,7 @@ function parseSessionClaim(payload: JWTPayload | null): ValidatedSession | null 
     user_id: userId,
     created_at: createdAt,
     updated_at: updatedAt,
-    expires_at: expiresAt,
-    ip_address: ipAddress,
-    ip_country: ipCountry,
-    user_agent: userAgent
+    expires_at: expiresAt
   } = session as Record<string, unknown>
 
   if (
@@ -437,10 +429,7 @@ function parseSessionClaim(payload: JWTPayload | null): ValidatedSession | null 
     !isText(userId) ||
     !isTime(createdAt) ||
     !isTime(updatedAt) ||
-    !isTime(expiresAt) ||
-    !isOptionalText(ipAddress) ||
-    !isOptionalText(ipCountry) ||
-    !isOptionalText(userAgent)
+    !isTime(expiresAt)
   ) {
     return null
   }
@@ -450,10 +439,7 @@ function parseSessionClaim(payload: JWTPayload | null): ValidatedSession | null 
     userId,
     createdAt: fromUnixSeconds(createdAt),
     updatedAt: fromUnixSeconds(updatedAt),
-    expiresAt: fromUnixSeconds(expiresAt),
-    ipAddress,
-    ipCountry,
-    userAgent
+    expiresAt: fromUnixSeconds(expiresAt)
   }
 }
 
@@ -540,7 +526,8 @@ export async function validateRequestSessionJWT(server: Server): Promise<Validat
   }
 
   const { session, sessionToken } = await validateRequestSessionToken(server)
-  const { secretHash: _, ...validatedSession } = session
+  const { id, userId, createdAt, updatedAt } = session
+  const validatedSession = { id, userId, createdAt, updatedAt, expiresAt: session.expiresAt }
 
   if (!options.enabled) {
     return validatedSession

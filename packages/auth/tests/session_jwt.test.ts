@@ -188,10 +188,16 @@ const getSessionClaim = (session: Session) => ({
   user_id: session.userId,
   created_at: session.createdAt.getTime() / 1000,
   updated_at: session.updatedAt.getTime() / 1000,
-  expires_at: session.expiresAt.getTime() / 1000,
-  ip_address: session.ipAddress,
-  ip_country: session.ipCountry,
-  user_agent: session.userAgent
+  expires_at: session.expiresAt.getTime() / 1000
+})
+
+// Nothing that says where the user is or what they use.
+const getValidatedSession = ({ id, userId, createdAt, updatedAt, expiresAt }: Session) => ({
+  id,
+  userId,
+  createdAt,
+  updatedAt,
+  expiresAt
 })
 
 const expectSignedOut = (app: TestApp, browser: Browser) =>
@@ -317,10 +323,10 @@ describe.each(algorithms)("the cookie with $algorithm", (jwt) => {
   })
 })
 
-test("a check returns the session without the hash of its secret, from the database or the JWT", async () => {
+test("a check returns the same session from the database and the JWT, without personal data", async () => {
   const { app, browser, userId } = await setup()
   const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
-  const { secretHash: _, ...expected } = session
+  const expected = getValidatedSession(session)
   expect(expected.userId).toBe(userId)
   expect(await app.auth.validateRequestSessionJWT(browser.openPage())).toEqual(expected)
   expect(await app.auth.validateRequestSessionJWT(browser.openPage())).toEqual(expected)
@@ -883,7 +889,7 @@ describe("validateSessionJWT", () => {
     const before = queryCount
     const result = await app.auth.validateSessionJWT(jwt, { audience })
 
-    const { secretHash: _, ...expected } = session
+    const expected = getValidatedSession(session)
     expect(result).toEqual(expected)
     expect(result.userId).toBe(userId)
     expect(parse(jwt).claims.role).toBe("authenticated")
@@ -1236,7 +1242,7 @@ describe("enabled: false", () => {
     const browser = app.openBrowser()
     await signUp(app, browser)
     const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
-    const { secretHash: _, ...expected } = session
+    const expected = getValidatedSession(session)
     expect(await app.auth.validateRequestSessionJWT(browser.openPage())).toEqual(expected)
   })
 
