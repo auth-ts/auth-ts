@@ -53,11 +53,12 @@ export const temporarySessionTokenCookieName = "session_token_temporary"
 export const notRememberedSessionTokenCookieName = "session_token_not_remembered"
 // A short-lived JWT next to the active session. It's never accepted without it.
 export const sessionJWTCookieName = "session_jwt"
-// The IDs of the sessions that this browser ended last. Their JWTs aren't accepted anymore. Only
-// signing in, switching or signing out sets it, so late responses can't bring a session back.
+// The IDs of the sessions that this browser left last. Their JWTs aren't accepted anymore. Only
+// actions set it, so late responses with an older session and its JWT can't bring it back.
 export const endedSessionsCookieName = "sessions_ended"
 // The longest a JWT can last.
 const endedSessionsCookieMaxAge = 60 * 60 * 24 * 7
+const maxEndedSessionCount = 20
 // Followed by the user ID, so each account in a browser is remembered separately.
 export const rememberedDeviceTokenCookiePrefix = "remembered_device_token_"
 
@@ -102,13 +103,9 @@ export function setActiveSessionCookies(server: Server, sessionToken: string): v
   const sessionId = getSessionId(sessionToken)!
   const previousSessionId = getSessionId(getRequestSessionToken(server))
 
-  // The user switched back to it.
-  if (isEndedSession(server, sessionId)) {
-    endCookie(server, endedSessionsCookieName)
-  }
-
   // It's useless next to another session, but still has the ID of the previous user.
-  endSessionJWTs(server, previousSessionId === sessionId ? null : previousSessionId)
+  endCookie(server, sessionJWTCookieName)
+  setEndedSessions(server, previousSessionId === null ? [] : [previousSessionId], sessionId)
 
   if (isTemporarySessionToken(sessionToken)) {
     endCookie(server, sessionTokenCookieNames.sessionToken)
@@ -148,35 +145,57 @@ function getExtendedSessionCookies(server: Server): [name: string, value: string
     : [[sessionTokenCookieNames.sessionToken, extendedSessionToken]]
 }
 
-function endDeviceSessionCookie(server: Server): void {
-  const sessionId = getSessionId(getRequestSessionToken(server))
+function getEndedSessionIds(server: Server): string[] {
+  const value =
+    server.sessionCookies.get(endedSessionsCookieName) ??
+    getServerCookie(server, endedSessionsCookieName) ??
+    ""
 
-  if (server.accountSwitching && sessionId !== null) {
-    server.sessionCookies.set(deviceSessionTokenCookiePrefix + sessionId, "")
-  }
+  return value.split(".").filter((id) => /^[a-z0-9]+$/.test(id))
 }
 
-export function endSessionJWTs(server: Server, ...sessionIds: (string | null)[]): void {
-  const endedIds = sessionIds.filter((id) => id !== null)
-  endCookie(server, sessionJWTCookieName)
+// The active session is one the user may have switched back to, so its JWTs are accepted again.
+export function setEndedSessions(
+  server: Server,
+  sessionIds: string[],
+  activeSessionId: string | null = null
+): void {
+  const previousIds = getEndedSessionIds(server)
 
-  if (server.jwt?.enabled === true && endedIds.length > 0) {
+  const endedIds = [...new Set([...sessionIds, ...previousIds])]
+    .filter((id) => id !== activeSessionId)
+    .slice(0, maxEndedSessionCount)
+
+  if (previousIds.length > 0 || (server.jwt?.enabled === true && endedIds.length > 0)) {
     server.sessionCookies.set(endedSessionsCookieName, endedIds.join("."))
   }
 }
 
 export function isEndedSession(server: Server, sessionId: string): boolean {
-  return getServerCookie(server, endedSessionsCookieName)?.split(".").includes(sessionId) === true
+  return getEndedSessionIds(server).includes(sessionId)
+}
+
+export function endDeviceSessions(server: Server, sessionIds: string[]): void {
+  for (const sessionId of sessionIds) {
+    server.sessionCookies.set(deviceSessionTokenCookiePrefix + sessionId, "")
+  }
+
+  setEndedSessions(server, sessionIds)
 }
 
 export function endActiveSessionCookies(server: Server): void {
+  const sessionId = getSessionId(getRequestSessionToken(server))
   server.sessionCookies.set(sessionTokenCookieNames.sessionToken, "")
   endCookie(server, temporarySessionTokenCookieName)
-  endSessionJWTs(server, getSessionId(getRequestSessionToken(server)))
+  endCookie(server, sessionJWTCookieName)
 
   if (server.accountSwitching) {
     server.sessionCookies.set(renewedSessionTokenCookieName, "")
-    endDeviceSessionCookie(server)
+  }
+
+  if (sessionId !== null) {
+    const endSessions = server.accountSwitching ? endDeviceSessions : setEndedSessions
+    endSessions(server, [sessionId])
   }
 }
 
@@ -234,10 +253,15 @@ export function getActionSessionTokens(
     sessionTokens[key] = ""
   }
 
-  // The user may have switched since this request was sent.
+  // The user may have switched since this request was sent, so the active session stays. The one in the
+  // request has ended, and its JWT with it.
   if (server.accountSwitching && "errorCode" in result && sessionTokens.sessionToken === "") {
+    const sessionId = getSessionId(getRequestSessionToken(server))
     delete sessionTokens.sessionToken
-    endDeviceSessionCookie(server)
+
+    if (sessionId !== null) {
+      endDeviceSessions(server, [sessionId])
+    }
   }
 
   // Nothing else can use this cookie while passwords are the only method.

@@ -486,6 +486,69 @@ describe("ended sessions", () => {
     await expectSignedOut(app, browser)
   })
 
+  test.each([false, true])(
+    "a second sign-out doesn't undo the first, with accountSwitching %s",
+    async (accountSwitching) => {
+      const context = await setup({ key: secret }, { session: { accountSwitching } })
+      const { app, browser } = context
+      const receiveLateResponses = await createLateResponses(context)
+      await expectOk(browser.run("sign_out"))
+      await signUp(app, browser, { emailAddress: "other@example.com" })
+      await expectOk(browser.run("sign_out"))
+      receiveLateResponses()
+      await expectSignedOut(app, browser)
+    }
+  )
+
+  test("signing out an account that isn't active ends its JWT too", async () => {
+    const context = await setup({ key: secret }, { session: { accountSwitching: true } })
+    const { app, browser } = context
+    const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+    const receiveLateResponses = await createLateResponses(context)
+    await signUp(app, browser, { emailAddress: "other@example.com" })
+    await signUp(app, browser, { emailAddress: "third@example.com" })
+    await expectOk(browser.run("sign_out", { sessionId: session.id }))
+    await expectOk(browser.run("sign_out"))
+    receiveLateResponses()
+    await expectSignedOut(app, browser)
+  })
+
+  test.each([
+    [false, "sign_out", false, "invalid_session_token"],
+    [false, "sign_out_all_devices", false, "invalid_session_token"],
+    [true, "sign_out", false, "invalid_session_token"],
+    [true, "sign_out", true, "session_not_found"],
+    [true, "sign_out_all_devices", false, "invalid_session_token"],
+    [true, "sign_out_all_accounts", false, "ok"]
+  ] as const)(
+    "a session ended elsewhere can be signed out here, with accountSwitching %s, %s and its ID %s",
+    async (accountSwitching, action, withId, result) => {
+      const { app, browser, check, userId } = await setup(
+        { key: secret },
+        { session: { accountSwitching } }
+      )
+
+      const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+      await check()
+      await app.auth.deleteUserSessions(userId)
+      expect(await check()).toBe(0)
+      const values = withId ? { sessionId: session.id } : undefined
+      expect(await browser.run(action as "sign_out", values)).toBe(result)
+      await expectSignedOut(app, browser)
+    }
+  )
+
+  test("it only remembers the last 20 sessions", async () => {
+    const { browser } = await setup()
+    const name = "__Host-sessions_ended"
+    const ids = Array.from({ length: 20 }, (_, index) => `session${index}`)
+    browser.cookies.set(name, [...ids, "not an id"].join("."))
+    await expectOk(browser.run("sign_out"))
+    const remembered = browser.cookies.get(name)!.split(".")
+    expect(remembered).toHaveLength(20)
+    expect(remembered.slice(1)).toEqual(ids.slice(0, 19))
+  })
+
   test("an account gets JWTs again after switching back to it", async () => {
     const { app, browser, check } = await setup(
       { key: secret },
@@ -499,6 +562,7 @@ describe("ended sessions", () => {
     await expectOk(browser.run("switch_account", { sessionId: session.id }))
     expect(await check()).toBe(1)
     expect(await check()).toBe(0)
+    expect(browser.cookies.get("__Host-sessions_ended") ?? "").not.toContain(session.id)
   })
 
   test("only an app with JWTs remembers which session ended", async () => {
@@ -584,6 +648,50 @@ describe("ended sessions", () => {
       await check()
     }
   })
+})
+
+describe("sessions are extended as if there were no JWTs", () => {
+  test.each<[string, number, SessionJWTOptions, SessionOptions]>([
+    ["every 20 seconds", 20, { key: secret }, { expiresIn: 60, updateAge: 30 }],
+    ["every 29 seconds", 29, { key: secret }, { expiresIn: 60, updateAge: 30 }],
+    ["every day", day / 1000, { key: secret, expirationTime: "7d" }, {}],
+    ["every 6 days", (6 * day) / 1000, { key: secret, expirationTime: "7d" }, {}]
+  ])("for someone who comes back %s", async (_, seconds, jwt, session) => {
+    const { check } = await setup(jwt, { session })
+
+    for (let visit = 0; visit < 20; visit++) {
+      await check()
+
+      // After a check that extended the session, the next one gets a JWT.
+      if (seconds >= day / 1000) {
+        await check()
+      }
+
+      advanceTime(seconds * 1000)
+    }
+  })
+
+  test("a JWT ends when the session is due to be extended", async () => {
+    const { check, setCookie } = await setup({ key: secret, expirationTime: "7d" })
+    advanceTime(50 * minute)
+    await check()
+    expect(setCookie.mock.lastCall![2].maxAge).toBe(10 * 60)
+    advanceTime(10 * minute - 1)
+    expect(await check()).toBe(0)
+    advanceTime(1)
+    expect(await check()).toBeGreaterThan(1)
+  })
+})
+
+test("the cookie doesn't have the hash that's in the database", async () => {
+  const { app, browser, check } = await setup()
+  await check()
+  const [row] = await app.database.query("SELECT secret_hash FROM session")
+  const hash = Buffer.from(row!.secret_hash as Uint8Array)
+  const { claims } = parse(browser.cookies.get(jwtCookie)!)
+  expect(hash).toHaveLength(32)
+  expect(claims.tokenHash).toHaveLength(43)
+  expect(claims.tokenHash).not.toBe(hash.toString("base64url"))
 })
 
 describe("it belongs to one session token", () => {
@@ -813,11 +921,11 @@ describe.each(publicAlgorithms)("for another service with %s", (algorithm) => {
   test("isn't accepted as the cookie, even though the same key signed it", async () => {
     const { app, browser, check } = await setup({ algorithm, key: privateKeys[algorithm] })
     await check()
-    const { secretHash } = parse(browser.cookies.get(jwtCookie)!).claims
+    const { tokenHash } = parse(browser.cookies.get(jwtCookie)!).claims
 
     const jwt = await createJWTFor(app, browser, {
       audience,
-      claims: { secretHash }
+      claims: { tokenHash }
     })
 
     browser.cookies.set(jwtCookie, jwt)

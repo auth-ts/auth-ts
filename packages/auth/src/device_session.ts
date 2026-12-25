@@ -10,7 +10,9 @@ import {
   getRequestSessionToken
 } from "./session"
 import {
-  endSessionJWTs,
+  sessionJWTCookieName,
+  endDeviceSessions,
+  setEndedSessions,
   getSessionId,
   getCookieNamesWithId,
   getServerCookie,
@@ -272,9 +274,10 @@ async function deleteDeviceSessions(
 
   await deleteSessions(server, sessions, forgottenUserId)
 
-  for (const { id } of sessions) {
-    server.sessionCookies.set(deviceSessionTokenCookiePrefix + id, "")
-  }
+  endDeviceSessions(
+    server,
+    sessions.map(({ id }) => id)
+  )
 }
 
 // Two sign-ins at the same time can leave an account with several sessions here.
@@ -283,11 +286,17 @@ export async function signOutDeviceAccount(
   sessionId: string,
   forgetDevice: boolean
 ): Promise<void> {
-  const deviceSessions = await validateDeviceSessionTokens(server, getDeviceSessionTokens(server))
+  const sessionTokens = getDeviceSessionTokens(server)
+  const deviceSessions = await validateDeviceSessionTokens(server, sessionTokens)
 
   const chosen = deviceSessions.find(({ id }) => id === sessionId)
 
   if (chosen === undefined) {
+    // It was ended from elsewhere, and its JWT would still be accepted.
+    if (sessionTokens.has(sessionId)) {
+      endDeviceSessions(server, [sessionId])
+    }
+
     throw new ItemNotFoundError()
   }
 
@@ -301,10 +310,11 @@ export async function signOutDeviceAccount(
 }
 
 export async function signOutAllDeviceAccounts(server: Server): Promise<void> {
-  const deviceSessions = await validateDeviceSessionTokens(server, getDeviceSessionTokens(server))
+  const sessionTokens = getDeviceSessionTokens(server)
 
-  await deleteDeviceSessions(server, deviceSessions)
-  endSessionJWTs(server, ...deviceSessions.map(({ id }) => id))
+  await deleteDeviceSessions(server, await validateDeviceSessionTokens(server, sessionTokens))
+  // Also the ones that were ended from elsewhere.
+  setEndedSessions(server, [...sessionTokens.keys()])
 
   for (const cookieName of [
     sessionTokenCookieName,
@@ -315,5 +325,6 @@ export async function signOutAllDeviceAccounts(server: Server): Promise<void> {
   }
 
   endCookie(server, temporarySessionTokenCookieName)
+  endCookie(server, sessionJWTCookieName)
   endCookie(server, notRememberedSessionTokenCookieName)
 }
