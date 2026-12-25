@@ -352,14 +352,15 @@ His apps read the session from the database for every request, and so does ours 
 From that page:
 
 - **A short JWT next to the session token.** It's signed with HS256 by default, and the session in the database still decides who is signed in.
-- **It lasts 5 minutes,** his maximum. `session.jwt.expiresIn` can change that, from 1 minute to 7 days, which is Supabase's maximum for its own.
+- **It lasts 5 minutes,** his maximum. `session.jwt.expirationTime` can change that, up to 7 days, which is Supabase's maximum for its own.
 - **Public keys if other servers check it.** He suggests Ed25519 or ECDSA. Ours also has RS256.
+- **`jose` signs and checks the JWTs.** It's one of the two packages he names.
 
 Ours:
 
-- **The JWT in the cookie only works with the session token it was created for.** It has a hash of the token's secret, so signing out or switching accounts takes effect right away in that browser.
+- **The JWT in the cookie only works with the session token it was created for.** It has a hash of the token's secret, so signing out or switching accounts takes effect right away in that browser. It also names the app, so apps that share a key don't accept each other's cookies.
 - **The cookie is `HttpOnly`,** and the server renews it with `setCookie`.
-- **JWTs for other services are separate.** `createSessionJWT` takes the session, like his `createSessionJWT`, and its JWTs aren't accepted as the cookie. `validateSessionJWT` checks them, and doesn't accept the one in the cookie.
+- **JWTs for other services are separate.** His `createSessionJWT` and `validateSessionJWT` do both jobs. Here, `validateRequestSessionJWT` handles the one in the cookie. `createSessionJWT` takes the session, like his `createSessionJWT`, and its JWTs aren't accepted as the cookie. `validateSessionJWT` checks them, and doesn't accept the one in the cookie.
 - **`/api/auth/jwks.json` and `/api/auth/.well-known/openid-configuration`** only exist with a public key. `getJWKS` returns the same keys, to host them somewhere else.
 - **Every action, and `validateRequestSessionToken`, still read the database.**
 

@@ -297,8 +297,12 @@ describe("ended sessions", () => {
     await expectSignedOut(app, browser)
   })
 
-  test("both kinds last as long as expiresIn", async () => {
-    const { app, browser, check, setCookie, userId } = await setup({ key: secret, expiresIn: 900 })
+  test("both kinds last as long as expirationTime", async () => {
+    const { app, browser, check, setCookie, userId } = await setup({
+      key: secret,
+      expirationTime: "15m"
+    })
+
     await check()
     expect(setCookie.mock.lastCall![2].maxAge).toBe(900)
     const { jwt, expiresAt } = await createJWTFor(app, browser, { audience })
@@ -312,8 +316,8 @@ describe("ended sessions", () => {
     await expectInvalid(app, jwt)
   })
 
-  test("the cookie stops at once when expiresIn is lowered", async () => {
-    const { app, browser, check, userId } = await setup({ key: secret, expiresIn: 3600 })
+  test("the cookie stops at once when expirationTime is lowered", async () => {
+    const { app, browser, check, userId } = await setup({ key: secret, expirationTime: "1h" })
     await check()
     await app.auth.deleteUserSessions(userId)
     expect(await check()).toBe(0)
@@ -720,10 +724,12 @@ describe("options", () => {
     ]),
     ["a secret instead of a private key", { algorithm: "ES256", key: secret }, "PKCS #8"],
     ["an empty private key", { algorithm: "ES256", key: "" }, "PKCS #8"],
-    ["a JWT that ends too soon", { key: secret, expiresIn: 59 }, "from 60 to 604800"],
-    ["one that lasts too long", { key: secret, expiresIn: 604801 }, "from 60 to 604800"],
-    ["half a second", { key: secret, expiresIn: 90.5 }, "from 60 to 604800"],
-    ["a text", { key: secret, expiresIn: "1h" }, "from 60 to 604800"],
+    ["a JWT that has ended", { key: secret, expirationTime: "0s" }, "such as 5m or 1h"],
+    ["one that ended before", { key: secret, expirationTime: "5m ago" }, "such as 5m or 1h"],
+    ["one that lasts too long", { key: secret, expirationTime: "8d" }, "7d at most"],
+    ["a number", { key: secret, expirationTime: 300 }, "such as 5m or 1h"],
+    ["a date", { key: secret, expirationTime: new Date() }, "such as 5m or 1h"],
+    ["another text", { key: secret, expirationTime: "soon" }, "such as 5m or 1h"],
     ["an issuer that isn't a URL", { key: secret, issuer: "example.com" }, "must be a URL"],
     ["an empty issuer", { key: secret, issuer: "" }, "must be a URL"],
     ["an empty audience", { key: secret, audience: "" }, "audience must be a string"],
@@ -782,6 +788,11 @@ describe("options", () => {
 
   test.each<[SessionJWTInput, string]>([
     [{ audience: "" }, "audience must be"],
+    [{ issuer: "" }, "issuer must be"],
+    [{ subject: "" }, "subject must be"],
+    [{ expirationTime: "8d" }, "expirationTime must be"],
+    [{ key: "short" }, "key must be a private key for ES256"],
+    [{ algorithm: "none" as "HS256" }, "algorithm must be"],
     ...["iss", "sub", "aud", "exp", "nbf", "iat", "jti", "sid"].map(
       (name): [SessionJWTInput, string] => [
         { audience, claims: { [name]: "a" } },
@@ -809,7 +820,7 @@ describe("validateSessionJWT", () => {
     const result = await app.auth.validateSessionJWT(jwt, { audience })
 
     expect(result).toEqual({
-      userId,
+      subject: userId,
       sessionId: session.id,
       claims: parse(jwt).claims
     })
@@ -896,6 +907,144 @@ describe("validateSessionJWT", () => {
     await expectInvalid(configured.app, other.jwt, {})
   })
 
+  test("every option can be replaced when a JWT is created and checked", async () => {
+    const { app, browser, userId } = await setup({
+      key: secret,
+      issuer: "https://default.example.com",
+      audience: "default"
+    })
+
+    for (const options of algorithms) {
+      const other = { ...options, issuer: "partner", audience } as const
+
+      const key = Object.values(privateKeys).includes(options.key as string)
+        ? (options.key as string)
+        : otherSecret
+
+      const { jwt, expiresAt } = await createJWTFor(app, browser, {
+        ...other,
+        key,
+        subject: "user@example.com",
+        expirationTime: "1h",
+        claims: { type: "admin" }
+      })
+
+      expect(expiresAt).toEqual(new Date(Date.now() + 60 * minute))
+      expect(parse(jwt).header.alg).toBe(options.algorithm)
+
+      const { subject, sessionId, claims } = await app.auth.validateSessionJWT(jwt, {
+        ...other,
+        key
+      })
+
+      expect(subject).toBe("user@example.com")
+      expect(sessionId).toBe(claims.sid)
+      expect(claims).toMatchObject({ iss: "partner", aud: audience, type: "admin" })
+      // Each one matters.
+      await expectInvalid(app, jwt, {})
+      await expectInvalid(app, jwt, { ...other, key, issuer: undefined })
+      await expectInvalid(app, jwt, { ...other, key, audience: undefined })
+      const { key: _, ...withoutKey } = other
+
+      await (options.algorithm === "HS256"
+        ? expectInvalid(app, jwt, withoutKey)
+        : expect(app.auth.validateSessionJWT(jwt, withoutKey)).rejects.toThrow("key must be a"))
+    }
+
+    // The defaults are still the same.
+    const { jwt } = await createJWTFor(app, browser, {})
+    expect((await app.auth.validateSessionJWT(jwt)).subject).toBe(userId)
+    expect(parse(jwt).claims).toMatchObject({ iss: "https://default.example.com", aud: "default" })
+  })
+
+  test("a JWT signed with another key is never accepted as the cookie", async () => {
+    const { browser, check } = await setup()
+    await check()
+    const { header, claims } = parse(browser.cookies.get(jwtCookie)!)
+    browser.cookies.set(jwtCookie, createJWT(header, claims, createSecretSignature(otherSecret)))
+    expect(await check()).toBe(1)
+  })
+
+  test.each<[string, TestAppOptions]>([
+    ["with another origin", { origin: "https://other.example.com" }],
+    ["on the same origin", { cookies: { prefix: "other" } }]
+  ])("an app %s and the same key doesn't accept the cookies", async (_, options) => {
+    const { app, browser, check } = await setup()
+    await check()
+
+    const other = await createTestApp({
+      origin,
+      setCookie: vi.fn(),
+      session: { jwt: { key: [otherSecret, secret] } },
+      ...options
+    })
+
+    // Anyone can copy the cookies of their own browser.
+    const visitor = other.openBrowser()
+
+    for (const [name, value] of browser.cookies) {
+      visitor.cookies.set(
+        name.replace("__Host-", options.cookies ? "__Host-other." : "__Host-"),
+        value
+      )
+    }
+
+    await expectSignedOut(other, visitor)
+    expect(await check()).toBe(0)
+    await app.auth.validateRequestSessionJWT(browser.openPage())
+  })
+
+  test("the address of the keys never comes from the request", async () => {
+    const jwt = { algorithm: "ES256", key: privateKeys.ES256 } as const
+    const path = "/.well-known/openid-configuration"
+    const url = "https://attacker.example.com"
+
+    const withIssuer = await createTestApp({
+      session: { jwt: { ...jwt, issuer: `${origin}/api/auth` } }
+    })
+
+    for (const app of [await createTestApp({ origin, session: { jwt } }), withIssuer]) {
+      expect(await (await get(app, path, url)).json()).toMatchObject({
+        jwks_uri: `${origin}/api/auth/jwks.json`
+      })
+    }
+
+    expect((await get(await createTestApp({ session: { jwt } }), path, url)).status).toBe(404)
+  })
+
+  test("works without session.jwt when a key is passed", async () => {
+    const app = await createTestApp({ origin })
+    const browser = app.openBrowser()
+    const userId = await signUp(app, browser)
+    const { jwt, expiresAt } = await createJWTFor(app, browser, { key: secret })
+    expect(expiresAt).toEqual(new Date(Date.now() + 5 * minute))
+
+    expect(await app.auth.validateSessionJWT(jwt, { key: secret })).toMatchObject({
+      subject: userId
+    })
+
+    await expectInvalid(app, jwt, { key: otherSecret })
+    expect((await get(app, "/jwks.json")).status).toBe(404)
+  })
+
+  test("a key in a call can be a list, and isn't published", async () => {
+    const { app, browser } = await setup({ algorithm: "ES256", key: privateKeys.ES256 })
+    const { jwt } = await createJWTFor(app, browser, { algorithm: "HS256", key: otherSecret })
+    await app.auth.validateSessionJWT(jwt, { algorithm: "HS256", key: [secret, otherSecret] })
+    const own = await createJWTFor(app, browser, { key: createECKey() })
+    expect(await verifyWithPublicKey(app, own.jwt)).toBe(false)
+    expect((await app.auth.getJWKS()).keys).toHaveLength(1)
+  })
+
+  test("a call refuses a missing key instead of using the default", async () => {
+    const { app, browser } = await setup()
+    await expect(createJWTFor(app, browser, { key: undefined })).rejects.toThrow("key is not set")
+
+    await expect(app.auth.validateSessionJWT("a", { key: undefined })).rejects.toThrow(
+      "key is not set"
+    )
+  })
+
   test("another app with the same secret names the issuer", async () => {
     const { app, browser, userId } = await setup()
     const { jwt } = await createJWTFor(app, browser, { audience })
@@ -907,7 +1056,7 @@ describe("validateSessionJWT", () => {
 
     await expectInvalid(other, jwt)
     const result = await other.auth.validateSessionJWT(jwt, { audience, issuer: origin })
-    expect(result.userId).toBe(userId)
+    expect(result.subject).toBe(userId)
     const stranger = await createTestApp({ origin, session: { jwt: { key: otherSecret } } })
     await expectInvalid(stranger, jwt)
   })

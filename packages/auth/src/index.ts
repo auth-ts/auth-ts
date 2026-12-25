@@ -38,7 +38,7 @@ import {
   type SessionJWTInput,
   type SessionJWTValidation,
   checkJWKSOptions,
-  checkSessionJWTInput,
+  resolveSessionJWTCall,
   checkSessionJWTOptions,
   createSessionJWT,
   getJWKS,
@@ -369,21 +369,20 @@ export interface Auth<
   }>
   validateRequestSessionToken(request: Request): Promise<{ session: Session; sessionToken: string }>
   /**
-   * Who sent the request, without reading the database again until `session.jwt.expiresIn` has
+   * Who sent the request, without reading the database again until `session.jwt.expirationTime` has
    * passed, 5 minutes by default. Someone who was signed out from elsewhere can pass for that long,
-   * so only use it to read data.
-   * Needs `session.jwt` and `setCookie`.
+   * so only use it to read data. Needs `session.jwt` and `setCookie`.
    */
   validateRequestSessionJWT(request: Request): Promise<VerifiedSession>
   /**
-   * Creates a JWT that another service accepts until `session.jwt.expiresIn` has passed, 5 minutes by
-   * default, even if the user signs out before that.
-   * Pass the session from `validateRequestSessionToken`. Needs `session.jwt` and `origin`.
+   * Creates a JWT for another service, which accepts it until it ends, even if the user signs out
+   * before that. Pass the session from `validateRequestSessionToken`. `session.jwt` has the defaults,
+   * and every option can be replaced here.
    */
   createSessionJWT(session: Session, input?: SessionJWTInput): Promise<SessionJWT>
   /**
-   * Checks a JWT from `createSessionJWT`, without a request or the database. Needs
-   * `session.jwt` and `origin`.
+   * Checks a JWT from `createSessionJWT`, without a request or the database. `session.jwt` has the
+   * defaults, and every option can be replaced here.
    */
   validateSessionJWT(jwt: string, options?: SessionJWTValidation): Promise<VerifiedSessionJWT>
   /**
@@ -645,13 +644,12 @@ export function createAuth(options: AuthOptions): Auth {
       return await validateRequest("validateRequestSessionJWT", validateRequestSessionJWT)(request)
     },
     async createSessionJWT(session, input) {
-      checkSessionJWTInput("createSessionJWT", shared, input)
-      return await run("createSessionJWT", createSessionJWT(shared, session, input))
+      const call = resolveSessionJWTCall("createSessionJWT", shared, input)
+      return await run("createSessionJWT", createSessionJWT(call, session, input))
     },
-    async validateSessionJWT(jwt, validation) {
-      checkSessionJWTInput("validateSessionJWT", shared, validation)
-
-      return await run("validateSessionJWT", validateSessionJWT(shared, jwt, validation))
+    async validateSessionJWT(jwt, options) {
+      const call = resolveSessionJWTCall("validateSessionJWT", shared, options)
+      return await run("validateSessionJWT", validateSessionJWT(call, jwt))
     },
     async getJWKS() {
       checkJWKSOptions(shared)

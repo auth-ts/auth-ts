@@ -1446,7 +1446,7 @@ session: {
 
 ### Session JWTs
 
-Each check of who is signed in reads the database. For an endpoint that is called all the time, turn on JWTs, which are signed and last 5 minutes, or your `expiresIn` in seconds. Create the secret with `openssl rand -base64 32`:
+Each check of who is signed in reads the database. For an endpoint that is called all the time, turn on JWTs, which are signed and last 5 minutes, or your `expirationTime`, such as `15m`. Create the secret with `openssl rand -base64 32`:
 
 ```ts
 session: {
@@ -1464,7 +1464,7 @@ const { userId } = await auth.validateRequestSessionJWT(request)
 
 With `enabled: false`, it reads the database every time instead. Signing out takes effect right away in that browser. If the session is ended from somewhere else, this keeps passing until the JWT ends, so use `validateRequestSessionToken` for anything sensitive.
 
-`auth.createSessionJWT(session, { audience, claims })` returns a JWT for another service, using the session from `validateRequestSessionToken`. The issuer and audience are your `origin` by default, or `session.jwt.issuer` and `session.jwt.audience`. `auth.validateSessionJWT(jwt, { audience })` checks it, also in your other apps if they have the same key. With `algorithm: "ES256"`, `"EdDSA"` or `"RS256"` and a private key, any service can check it with the public key in `/api/auth/jwks.json`, such as Supabase or the Neon Data API. `auth.getJWKS()` returns the same keys, to host them somewhere else. [The guide](https://authts.dev/docs/sessions/jwt) has the setup for both.
+`auth.createSessionJWT(session, { audience, claims })` returns a JWT for another service, using the session from `validateRequestSessionToken`. The issuer and audience are your `origin` by default. `session.jwt` has the defaults of every option, and each call can replace them, even the `key`. `auth.validateSessionJWT(jwt, { audience })` checks it, also in your other apps if they have the same key. With `algorithm: "ES256"`, `"EdDSA"` or `"RS256"` and a private key, any service can check it with the public key in `/api/auth/jwks.json`, such as Supabase or the Neon Data API. `auth.getJWKS()` returns the same keys, to host them somewhere else. [The guide](https://authts.dev/docs/sessions/jwt) has the setup for both.
 
 ### Remember me
 
