@@ -213,7 +213,7 @@ function checkAlgorithm(name: string, algorithm: SessionJWTAlgorithm): void {
   }
 }
 
-// A private or public key in any format, in a PEM file, as JSON or as DER in base64. DER is a sequence that has
+// A private or public key in any format, in a PEM file, as JSON or as DER in any base64. DER is a sequence that has
 // the length of the rest at the start, and begins with a number or another sequence.
 function isKeyPair(key: string): boolean {
   if (key.includes("-----BEGIN ") || /"(kty|keys)"\s*:/.test(key)) {
@@ -221,7 +221,8 @@ function isKeyPair(key: string): boolean {
   }
 
   try {
-    const der = decodePrivateKey(key)
+    const base64url = key.replace(/\s/g, "").replaceAll("+", "-").replaceAll("/", "_")
+    const der = decodeBase64urlIgnorePadding(base64url)
     const lengthBytes = der[1]! < 0x80 ? 0 : der[1]! & 0x7f
     const content = der.subarray(2 + lengthBytes)
 
@@ -509,12 +510,15 @@ function createCookieJWTExpiration(
 // called iss, so that nothing else takes this JWT for one of its own.
 function getCookieJWTApp(server: Server): string {
   const { basePath, configuredOrigin, cookieDomain, jwt, requestOrigin } = server
-  // Several apps can have the same issuer. Subdomains that share their cookies also share the JWT, or
-  // each switch between them would read the database.
-  // Browsers ignore the case and a dot at the start of the domain.
+  // Subdomains that share their cookies also share the JWT, or each switch between them would read the
+  // database. Browsers ignore the case and a dot at the start of the domain.
   const sharedDomain = cookieDomain?.replace(/^\./, "").toLowerCase()
-  const app = [sharedDomain ?? configuredOrigin ?? requestOrigin, jwt!.issuer]
-  return JSON.stringify([...app, basePath, getCookieName(server, sessionJWTCookieName)])
+  const configured = sharedDomain ?? configuredOrigin
+  // A request can name any address, so that never counts as one from the options.
+  const address = configured === null ? { request: requestOrigin } : { configured }
+  // Several apps can have the same issuer.
+  const app = [address, jwt!.issuer, basePath, getCookieName(server, sessionJWTCookieName)]
+  return JSON.stringify(app)
 }
 
 // The JWT is only valid next to the session token it was created for. After signing out or switching
@@ -643,9 +647,11 @@ export function resolveSessionJWTCall(
     throw new Error(`${name} needs the jwt option, turned on`)
   }
 
-  // Such as a missing environment variable. The default would sign with a key that wasn't meant.
-  if (Object.hasOwn(options, "key") && options.key === undefined) {
-    throw new Error("key is not set")
+  // Such as a missing environment variable. With the default, the JWT could be for another service.
+  for (const option of ["key", "audience", "issuer"] as const) {
+    if (Object.hasOwn(options, option) && options[option] === undefined) {
+      throw new Error(`${option} is not set`)
+    }
   }
 
   const algorithm = options.algorithm ?? defaults?.algorithm ?? "HS256"

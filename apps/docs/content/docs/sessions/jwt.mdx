@@ -131,7 +131,7 @@ const jwt = await auth.createSessionJWT(session, {
 })
 ```
 
-If the variable is missing, it throws an error instead of using your default key. The public key of a private key that you pass here isn't in [`jwks.json`](#keys), so the service needs to get it from you. This also works without the `jwt` option, if you pass an `issuer` too.
+If the variable is missing, it throws an error instead of using your default key. A missing `audience` or `issuer` does too. The public key of a private key that you pass here isn't in [`jwks.json`](#keys), so the service needs to get it from you. This also works without the `jwt` option, if you pass an `issuer` too.
 
 ### What's in it
 
@@ -317,7 +317,7 @@ Then set the same URL as `jwt.issuer`. The addresses in your auth route keep wor
 
 ### Change the key
 
-**With `HS256`,** pass a list with the new secret first. The first one signs, and all of them are accepted. If other apps have the secret, give them the new one before you put it first. Remove the old one once its JWTs have ended, after 5 minutes or your `expirationTime`:
+**With `HS256`,** pass a list with the new secret first. The first one signs, and all of them are accepted. If other apps have the secret, give them the new one before you put it first. Remove the old one once its JWTs have ended:
 
 ```ts
 jwt: {
@@ -330,7 +330,9 @@ jwt: {
 1. Add the new key at the end of the list and deploy.
 2. Wait until the services have it. Allow an hour for Supabase and Neon.
 3. Move it to the front and deploy.
-4. Remove the old key once its JWTs have ended, after 5 minutes or your `expirationTime`.
+4. Remove the old key once its JWTs have ended.
+
+Either way, the old JWTs have ended after 5 minutes, or your `expirationTime`. If a call to `createSessionJWT` sets a longer one, wait for that long.
 
 If a key has leaked, replace it right away instead. JWTs are refused by the other services until they load the new key. Nobody has to sign in again on your site.
 
@@ -500,7 +502,7 @@ If you only use `validateRequestSessionJWT` or `validateSessionJWT`, `localhost`
 **Neon and hosted Supabase projects can't reach `localhost`.** Use a tunnel that gives your computer a public HTTPS address, such as [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) or [ngrok](https://ngrok.com/docs). Pick one whose address stays the same, or you have to add it to the service again each time.
 
 1. Start the tunnel to your dev server, such as `http://localhost:3000`.
-2. Set `issuer` to the tunnel's address while developing, with `/api/auth` after it for Supabase. Then open your app there instead of on `localhost`.
+2. Set `issuer` to the tunnel's address while developing, with `/api/auth` after it for Supabase. If you've set `origin`, change it to the tunnel's address too. Then open your app there instead of on `localhost`.
 3. If you use Vite, add the tunnel's hostname to [`server.allowedHosts`](https://vite.dev/config/server-options#server-allowedhosts). It refuses other hosts.
 4. Add the tunnel's address to the service, with `/api/auth` or `/api/auth/jwks.json` after it as above. Open the `jwks.json` one in your browser to check that it works.
 

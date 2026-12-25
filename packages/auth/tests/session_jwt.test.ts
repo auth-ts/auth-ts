@@ -103,6 +103,15 @@ otherKeyFormats.push([
   ]).toString("base64")
 ])
 
+// The other ways to write base64.
+for (const [name, key] of [...otherKeyFormats, ...Object.entries(privateKeys)]) {
+  if (/^[A-Za-z0-9+/]+=*$/.test(key)) {
+    const base64url = Buffer.from(key, "base64").toString("base64url")
+    otherKeyFormats.push([`${name} in base64url`, base64url])
+    otherKeyFormats.push([`${name} without padding`, key.replace(/=+$/, "")])
+  }
+}
+
 const publicAlgorithms = ["ES256", "EdDSA", "RS256"] as const
 const allKeys: Record<SessionJWTAlgorithm, string> = { HS256: secret, ...privateKeys }
 
@@ -1418,8 +1427,8 @@ describe("validateSessionJWT", () => {
 
       // Each one matters.
       await expectInvalid(app, jwt, {})
-      await expectInvalid(app, jwt, { ...other, key, issuer: undefined })
-      await expectInvalid(app, jwt, { ...other, key, audience: undefined })
+      await expectInvalid(app, jwt, { algorithm: other.algorithm, key, audience: other.audience })
+      await expectInvalid(app, jwt, { algorithm: other.algorithm, key, issuer: other.issuer })
       const { key: _, ...withoutKey } = other
 
       await (options.algorithm === "HS256"
@@ -1475,6 +1484,16 @@ describe("validateSessionJWT", () => {
     await expectSignedOut(other, visitor)
     expect(await check()).toBe(0)
     await app.auth.validateRequestSessionJWT(browser.openPage())
+  })
+
+  test("a request can't pass its address off as another app's origin", async () => {
+    const { browser, check } = await setup()
+    await check()
+    const other = await createTestApp({ setCookie: vi.fn(), jwt: { key: secret } })
+    // The address in a request can be faked.
+    const visitor = other.openBrowser({ baseURL: origin })
+    browser.cookies.forEach((value, name) => visitor.cookies.set(name, value))
+    await expectSignedOut(other, visitor)
   })
 
   describe("subdomains that share their cookies", () => {
@@ -1614,6 +1633,22 @@ describe("validateSessionJWT", () => {
       )
     }
   })
+
+  test.each(["audience", "issuer"] as const)(
+    "a call refuses a missing %s instead of using the default",
+    async (option) => {
+      const { app, browser } = await setup()
+      const jwt = await createJWTFor(app, browser, {})
+      await app.auth.validateSessionJWT(jwt)
+      const message = `${option} is not set`
+
+      await expect(createJWTFor(app, browser, { [option]: undefined })).rejects.toThrow(message)
+
+      await expect(app.auth.validateSessionJWT(jwt, { [option]: undefined })).rejects.toThrow(
+        message
+      )
+    }
+  )
 
   test("a call refuses a missing key instead of using the default", async () => {
     const { app, browser } = await setup()
