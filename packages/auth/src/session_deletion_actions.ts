@@ -4,14 +4,15 @@ import {
   identityVerificationSessionVerifyingActionSessionDeletion
 } from "./identity_verification"
 import type { ActionResult } from "./actions"
-import { getSession, validateActionSession } from "./session"
+import { getSession, validateActionSession, type Session } from "./session"
 import {
   completeSessionDeletion,
   createSessionDeletionSession,
   deleteSessionDeletionSession,
   InvalidSessionDeletionSessionTokenError,
   setSessionDeletionSessionAsUserIdentityVerified,
-  validateSessionDeletionSessionToken
+  validateSessionDeletionSessionToken,
+  type SessionDeletionSession
 } from "./session_deletion"
 import { constantTimeCompare } from "./crypto"
 import { ItemNotFoundError } from "./errors"
@@ -30,6 +31,67 @@ export const actionStartSessionDeletion = "start_session_deletion"
 export const actionCancelSessionDeletion = "cancel_session_deletion"
 export const actionVerifySessionDeletionUserPassword = "verify_session_deletion_user_password"
 export const actionConfirmSessionDeletion = "confirm_session_deletion"
+
+async function validateActionSessionDeletionSession(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  sessionToken: string,
+  sessionDeletionSessionToken: string
+): Promise<
+  | { session: Session; sessionDeletionSession: SessionDeletionSession }
+  | {
+      errorCode:
+        | "invalid_session_token"
+        | "invalid_session_deletion_session_token"
+        | "unexpected_error"
+        | "session_mismatch"
+    }
+> {
+  const validated = await validateActionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionName,
+    sessionToken
+  )
+
+  if ("errorCode" in validated) {
+    return validated
+  }
+
+  const { session } = validated
+
+  let sessionDeletionSession
+
+  try {
+    sessionDeletionSession = await validateSessionDeletionSessionToken(
+      server,
+      sessionDeletionSessionToken
+    )
+  } catch (error) {
+    if (error instanceof InvalidSessionDeletionSessionTokenError) {
+      return { errorCode: "invalid_session_deletion_session_token" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to validate session deletion session: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (sessionDeletionSession.sessionId !== session.id) {
+    return { errorCode: "session_mismatch" }
+  }
+
+  return { session, sessionDeletionSession }
+}
 
 export async function startSessionDeletionAction(
   server: Server,
@@ -144,46 +206,20 @@ export async function cancelSessionDeletionAction(
   sessionDeletionSessionToken: string,
   sessionDeletionSessionId: string
 ): Promise<ActionResult<"cancel_session_deletion">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionSessionDeletionSession(
     server,
     requestId,
     clientIPAddress,
     actionCancelSessionDeletion,
-    sessionToken
+    sessionToken,
+    sessionDeletionSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let sessionDeletionSession
-
-  try {
-    sessionDeletionSession = await validateSessionDeletionSessionToken(
-      server,
-      sessionDeletionSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidSessionDeletionSessionTokenError) {
-      return { errorCode: "invalid_session_deletion_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelSessionDeletion,
-      `failed to validate session deletion session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (sessionDeletionSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { sessionDeletionSession } = validated
 
   // Another tab started a new one, so this isn't what the user was asked about.
   if (sessionDeletionSession.id !== sessionDeletionSessionId) {
@@ -223,46 +259,20 @@ export async function verifySessionDeletionUserPasswordAction(
   sessionDeletionSessionToken: string,
   password: string
 ): Promise<ActionResult<"verify_session_deletion_user_password">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionSessionDeletionSession(
     server,
     requestId,
     clientIPAddress,
     actionVerifySessionDeletionUserPassword,
-    sessionToken
+    sessionToken,
+    sessionDeletionSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let sessionDeletionSession
-
-  try {
-    sessionDeletionSession = await validateSessionDeletionSessionToken(
-      server,
-      sessionDeletionSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidSessionDeletionSessionTokenError) {
-      return { errorCode: "invalid_session_deletion_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifySessionDeletionUserPassword,
-      `failed to validate session deletion session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (sessionDeletionSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { session, sessionDeletionSession } = validated
 
   if (sessionDeletionSession.identityVerified) {
     return { errorCode: "user_identity_already_verified" }
@@ -368,46 +378,20 @@ export async function confirmSessionDeletionAction(
   sessionDeletionSessionToken: string,
   sessionDeletionSessionId: string
 ): Promise<ActionResult<"confirm_session_deletion">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionSessionDeletionSession(
     server,
     requestId,
     clientIPAddress,
     actionConfirmSessionDeletion,
-    sessionToken
+    sessionToken,
+    sessionDeletionSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let sessionDeletionSession
-
-  try {
-    sessionDeletionSession = await validateSessionDeletionSessionToken(
-      server,
-      sessionDeletionSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidSessionDeletionSessionTokenError) {
-      return { errorCode: "invalid_session_deletion_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionConfirmSessionDeletion,
-      `failed to validate session deletion session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (sessionDeletionSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { session, sessionDeletionSession } = validated
 
   // Another tab started a new one, so this isn't what the user was asked about.
   if (sessionDeletionSession.id !== sessionDeletionSessionId) {

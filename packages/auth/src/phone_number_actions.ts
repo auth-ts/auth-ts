@@ -5,7 +5,7 @@ import {
   actionStartSignup,
   signInUserAction
 } from "./actions"
-import { validateActionSession } from "./session"
+import { type Session, validateActionSession } from "./session"
 import { constantTimeCompare } from "./crypto"
 import { isAccountLimitReached } from "./device_session"
 import { notifySignedIn } from "./emails"
@@ -21,7 +21,8 @@ import {
   completeIdentityVerification,
   validateIdentityVerificationSessionToken,
   getIdentityVerificationMethodErrorCode,
-  identityVerificationSessionVerifyingActionPhoneNumberUpdate
+  identityVerificationSessionVerifyingActionPhoneNumberUpdate,
+  validateActionIdentityVerificationSession
 } from "./identity_verification"
 import {
   getIdentityVerificationSessionUserPhoneNumber,
@@ -100,12 +101,11 @@ import {
 import { resetRateLimit, type Server } from "./server"
 import { createSessionToken } from "./session_token"
 import {
-  InvalidSignupSessionTokenError,
   createPhoneNumberSignupSession,
   isSignupAllowed,
   replaceSignupSessionPhoneNumberVerificationCode,
   setSignupSessionAsPhoneNumberVerified,
-  validateSignupSessionToken
+  validateActionSignupSession
 } from "./signup"
 import {
   checkUserPhoneNumberAvailability,
@@ -264,25 +264,19 @@ export async function sendSignupPhoneNumberVerificationCodeAction(
   clientIPAddress: string,
   signupSessionToken: string
 ): Promise<ActionResult<"send_signup_phone_number_verification_code">> {
-  let signupSession
+  const validated = await validateActionSignupSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionSendSignupPhoneNumberVerificationCode,
+    signupSessionToken
+  )
 
-  try {
-    signupSession = await validateSignupSessionToken(server, signupSessionToken)
-  } catch (error) {
-    if (error instanceof InvalidSignupSessionTokenError) {
-      return { errorCode: "invalid_signup_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSendSignupPhoneNumberVerificationCode,
-      `failed to validate signup session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
+
+  const { signupSession } = validated
 
   if (signupSession.phoneNumberVerified) {
     return { errorCode: "phone_number_already_verified" }
@@ -379,25 +373,19 @@ export async function verifySignupPhoneNumberVerificationCodeAction(
   signupSessionToken: string,
   verificationCode: string
 ): Promise<ActionResult<"verify_signup_phone_number_verification_code">> {
-  let signupSession
+  const validated = await validateActionSignupSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionVerifySignupPhoneNumberVerificationCode,
+    signupSessionToken
+  )
 
-  try {
-    signupSession = await validateSignupSessionToken(server, signupSessionToken)
-  } catch (error) {
-    if (error instanceof InvalidSignupSessionTokenError) {
-      return { errorCode: "invalid_signup_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifySignupPhoneNumberVerificationCode,
-      `failed to validate signup session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
+
+  const { signupSession } = validated
 
   if (signupSession.phoneNumberVerified) {
     return { errorCode: "phone_number_already_verified" }
@@ -844,46 +832,20 @@ export async function issueIdentityVerificationPhoneCodeAction(
   sessionToken: string,
   identityVerificationSessionToken: string
 ): Promise<ActionResult<"issue_identity_verification_phone_code">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionIdentityVerificationSession(
     server,
     requestId,
     clientIPAddress,
     actionIssueIdentityVerificationPhoneCode,
-    sessionToken
+    sessionToken,
+    identityVerificationSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let identityVerificationSession: IdentityVerificationSession
-
-  try {
-    identityVerificationSession = await validateIdentityVerificationSessionToken(
-      server,
-      identityVerificationSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidIdentityVerificationSessionTokenError) {
-      return { errorCode: "invalid_identity_verification_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionIssueIdentityVerificationPhoneCode,
-      `failed to validate identity verification session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (identityVerificationSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { session, identityVerificationSession } = validated
 
   let user
 
@@ -1004,46 +966,20 @@ export async function revokeIdentityVerificationPhoneCodeAction(
   sessionToken: string,
   identityVerificationSessionToken: string
 ): Promise<ActionResult<"revoke_identity_verification_phone_code">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionIdentityVerificationSession(
     server,
     requestId,
     clientIPAddress,
     actionRevokeIdentityVerificationPhoneCode,
-    sessionToken
+    sessionToken,
+    identityVerificationSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let identityVerificationSession: IdentityVerificationSession
-
-  try {
-    identityVerificationSession = await validateIdentityVerificationSessionToken(
-      server,
-      identityVerificationSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidIdentityVerificationSessionTokenError) {
-      return { errorCode: "invalid_identity_verification_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionRevokeIdentityVerificationPhoneCode,
-      `failed to validate identity verification session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (identityVerificationSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { identityVerificationSession } = validated
 
   if (identityVerificationSession.phoneCodeHash === null) {
     return { errorCode: "phone_code_not_issued" }
@@ -1264,6 +1200,67 @@ export async function verifyIdentityVerificationPhoneCodeAction(
   return { values: { verifiedAction: identityVerificationSession.verifyingAction } }
 }
 
+async function validateActionPhoneNumberUpdateSession(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  sessionToken: string,
+  phoneNumberUpdateSessionToken: string
+): Promise<
+  | { session: Session; phoneNumberUpdateSession: PhoneNumberUpdateSession }
+  | {
+      errorCode:
+        | "invalid_session_token"
+        | "invalid_phone_number_update_session_token"
+        | "unexpected_error"
+        | "session_mismatch"
+    }
+> {
+  const validated = await validateActionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionName,
+    sessionToken
+  )
+
+  if ("errorCode" in validated) {
+    return validated
+  }
+
+  const { session } = validated
+
+  let phoneNumberUpdateSession
+
+  try {
+    phoneNumberUpdateSession = await validatePhoneNumberUpdateSessionToken(
+      server,
+      phoneNumberUpdateSessionToken
+    )
+  } catch (error) {
+    if (error instanceof InvalidPhoneNumberUpdateSessionTokenError) {
+      return { errorCode: "invalid_phone_number_update_session_token" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to validate phone number update session: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (phoneNumberUpdateSession.sessionId !== session.id) {
+    return { errorCode: "session_mismatch" }
+  }
+
+  return { session, phoneNumberUpdateSession }
+}
+
 export async function startPhoneNumberUpdateAction(
   server: Server,
   requestId: string,
@@ -1345,46 +1342,20 @@ export async function cancelPhoneNumberUpdateAction(
   sessionToken: string,
   phoneNumberUpdateSessionToken: string
 ): Promise<ActionResult<"cancel_phone_number_update">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionPhoneNumberUpdateSession(
     server,
     requestId,
     clientIPAddress,
     actionCancelPhoneNumberUpdate,
-    sessionToken
+    sessionToken,
+    phoneNumberUpdateSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let phoneNumberUpdateSession: PhoneNumberUpdateSession
-
-  try {
-    phoneNumberUpdateSession = await validatePhoneNumberUpdateSessionToken(
-      server,
-      phoneNumberUpdateSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidPhoneNumberUpdateSessionTokenError) {
-      return { errorCode: "invalid_phone_number_update_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelPhoneNumberUpdate,
-      `failed to validate phone number update session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (phoneNumberUpdateSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { phoneNumberUpdateSession } = validated
 
   if (!phoneNumberUpdateSession.identityVerified && server.identityVerification) {
     return { errorCode: "identity_not_verified" }
@@ -1419,46 +1390,20 @@ export async function verifyPhoneNumberUpdateUserPasswordAction(
   phoneNumberUpdateSessionToken: string,
   password: string
 ): Promise<ActionResult<"verify_phone_number_update_user_password">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionPhoneNumberUpdateSession(
     server,
     requestId,
     clientIPAddress,
     actionVerifyPhoneNumberUpdateUserPassword,
-    sessionToken
+    sessionToken,
+    phoneNumberUpdateSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let phoneNumberUpdateSession: PhoneNumberUpdateSession
-
-  try {
-    phoneNumberUpdateSession = await validatePhoneNumberUpdateSessionToken(
-      server,
-      phoneNumberUpdateSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidPhoneNumberUpdateSessionTokenError) {
-      return { errorCode: "invalid_phone_number_update_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyPhoneNumberUpdateUserPassword,
-      `failed to validate phone number update session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (phoneNumberUpdateSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { session, phoneNumberUpdateSession } = validated
 
   if (phoneNumberUpdateSession.identityVerified) {
     return { errorCode: "user_identity_already_verified" }
@@ -1564,46 +1509,20 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
   phoneNumberUpdateSessionToken: string,
   newPhoneNumber: string | null
 ): Promise<ActionResult<"set_phone_number_update_new_phone_number">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionPhoneNumberUpdateSession(
     server,
     requestId,
     clientIPAddress,
     actionSetPhoneNumberUpdateNewPhoneNumber,
-    sessionToken
+    sessionToken,
+    phoneNumberUpdateSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let phoneNumberUpdateSession: PhoneNumberUpdateSession
-
-  try {
-    phoneNumberUpdateSession = await validatePhoneNumberUpdateSessionToken(
-      server,
-      phoneNumberUpdateSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidPhoneNumberUpdateSessionTokenError) {
-      return { errorCode: "invalid_phone_number_update_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSetPhoneNumberUpdateNewPhoneNumber,
-      `failed to validate phone number update session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (phoneNumberUpdateSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { session, phoneNumberUpdateSession } = validated
 
   if (!phoneNumberUpdateSession.identityVerified) {
     return { errorCode: "identity_not_verified" }
@@ -1784,46 +1703,20 @@ export async function sendPhoneNumberUpdateNewPhoneNumberVerificationCodeAction(
   sessionToken: string,
   phoneNumberUpdateSessionToken: string
 ): Promise<ActionResult<"send_phone_number_update_new_phone_number_verification_code">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionPhoneNumberUpdateSession(
     server,
     requestId,
     clientIPAddress,
     actionSendPhoneNumberUpdateNewPhoneNumberVerificationCode,
-    sessionToken
+    sessionToken,
+    phoneNumberUpdateSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let phoneNumberUpdateSession: PhoneNumberUpdateSession
-
-  try {
-    phoneNumberUpdateSession = await validatePhoneNumberUpdateSessionToken(
-      server,
-      phoneNumberUpdateSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidPhoneNumberUpdateSessionTokenError) {
-      return { errorCode: "invalid_phone_number_update_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSendPhoneNumberUpdateNewPhoneNumberVerificationCode,
-      `failed to validate phone number update session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (phoneNumberUpdateSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { phoneNumberUpdateSession } = validated
 
   if (!phoneNumberUpdateSession.identityVerified) {
     return { errorCode: "identity_not_verified" }
@@ -1906,46 +1799,20 @@ export async function verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeActio
   phoneNumberUpdateSessionToken: string,
   verificationCode: string
 ): Promise<ActionResult<"verify_phone_number_update_new_phone_number_verification_code">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionPhoneNumberUpdateSession(
     server,
     requestId,
     clientIPAddress,
     actionVerifyPhoneNumberUpdateNewPhoneNumberVerificationCode,
-    sessionToken
+    sessionToken,
+    phoneNumberUpdateSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let phoneNumberUpdateSession: PhoneNumberUpdateSession
-
-  try {
-    phoneNumberUpdateSession = await validatePhoneNumberUpdateSessionToken(
-      server,
-      phoneNumberUpdateSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidPhoneNumberUpdateSessionTokenError) {
-      return { errorCode: "invalid_phone_number_update_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyPhoneNumberUpdateNewPhoneNumberVerificationCode,
-      `failed to validate phone number update session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (phoneNumberUpdateSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { session, phoneNumberUpdateSession } = validated
 
   if (!phoneNumberUpdateSession.identityVerified) {
     return { errorCode: "identity_not_verified" }

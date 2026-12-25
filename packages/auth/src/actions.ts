@@ -4,10 +4,17 @@ import {
   deleteAccountDeletionSession,
   InvalidAccountDeletionSessionTokenError,
   setAccountDeletionSessionAsUserIdentityVerified,
-  validateAccountDeletionSessionToken
+  validateAccountDeletionSessionToken,
+  type AccountDeletionSession
 } from "./account_deletion"
 import type { ActionErrorCode, ActionName, ActionResultValues } from "./action_definitions"
-import { createSession, deleteSession, deleteUserSessions, validateActionSession } from "./session"
+import {
+  createSession,
+  deleteSession,
+  deleteUserSessions,
+  type Session,
+  validateActionSession
+} from "./session"
 import { constantTimeCompare } from "./crypto"
 import {
   endDeletedDeviceSessions,
@@ -70,7 +77,8 @@ import {
   issueIdentityVerificationSessionEmailCode,
   revokeIdentityVerificationSessionEmailCode,
   validateIdentityVerificationSessionToken,
-  getIdentityVerificationMethodErrorCode
+  getIdentityVerificationMethodErrorCode,
+  validateActionIdentityVerificationSession
 } from "./identity_verification"
 import { callOnAccountDeleted, callOnSignin, callOnSignup, isSigninAllowed } from "./lifecycle"
 import {
@@ -102,7 +110,8 @@ import {
   createPasskeyDeletionSession,
   deletePasskeyDeletionSession,
   InvalidPasskeyDeletionSessionTokenError,
-  validatePasskeyDeletionSessionToken
+  validatePasskeyDeletionSessionToken,
+  type PasskeyDeletionSession
 } from "./passkey_deletion"
 import {
   completePasskeyRegistration,
@@ -111,7 +120,8 @@ import {
   InvalidPasskeyRegistrationSessionTokenError,
   maxPasskeyCountLimit,
   setPasskeyRegistrationSessionPasskeyWebauthnCredential,
-  validatePasskeyRegistrationSessionToken
+  validatePasskeyRegistrationSessionToken,
+  type PasskeyRegistrationSession
 } from "./passkey_registration"
 import {
   completePasskeySignin,
@@ -136,7 +146,8 @@ import {
   deletePasswordUpdateSession,
   InvalidPasswordUpdateSessionTokenError,
   setPasswordUpdateSessionAsUserIdentityVerified,
-  validatePasswordUpdateSessionToken
+  validatePasswordUpdateSessionToken,
+  type PasswordUpdateSession
 } from "./password_update"
 import { getClientIPAddressRateLimitKey } from "./ratelimit"
 import { type RememberedDevice, validateRequestRememberedDeviceToken } from "./remembered_device"
@@ -193,11 +204,10 @@ import {
   completeSignupWithPasskeyRegistration,
   createSignupSession,
   deleteSignupSession,
-  InvalidSignupSessionTokenError,
   isSignupAllowed,
   setSignupSessionAsEmailAddressVerified,
   setSignupSessionPasskeyWebauthnCredential,
-  validateSignupSessionToken,
+  validateActionSignupSession,
   replaceSignupSessionEmailAddressVerificationCode
 } from "./signup"
 import {
@@ -372,25 +382,19 @@ export async function cancelSignupAction(
   clientIPAddress: string,
   signupSessionToken: string
 ): Promise<ActionResult<"cancel_signup">> {
-  let signupSession
+  const validated = await validateActionSignupSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionCancelSignup,
+    signupSessionToken
+  )
 
-  try {
-    signupSession = await validateSignupSessionToken(server, signupSessionToken)
-  } catch (error) {
-    if (error instanceof InvalidSignupSessionTokenError) {
-      return { errorCode: "invalid_signup_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelSignup,
-      `failed to validate signup session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
+
+  const { signupSession } = validated
 
   try {
     await deleteSignupSession(server, signupSession.id)
@@ -419,25 +423,19 @@ export async function sendSignupEmailAddressVerificationCodeAction(
   clientIPAddress: string,
   signupSessionToken: string
 ): Promise<ActionResult<"send_signup_email_address_verification_code">> {
-  let signupSession
+  const validated = await validateActionSignupSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionSendSignupEmailAddressVerificationCode,
+    signupSessionToken
+  )
 
-  try {
-    signupSession = await validateSignupSessionToken(server, signupSessionToken)
-  } catch (error) {
-    if (error instanceof InvalidSignupSessionTokenError) {
-      return { errorCode: "invalid_signup_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSendSignupEmailAddressVerificationCode,
-      `failed to validate signup session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
+
+  const { signupSession } = validated
 
   if (signupSession.emailAddressVerified) {
     return { errorCode: "email_address_already_verified" }
@@ -526,25 +524,19 @@ export async function verifySignupEmailAddressVerificationCodeAction(
   signupSessionToken: string,
   verificationCode: string
 ): Promise<ActionResult<"verify_signup_email_address_verification_code">> {
-  let signupSession
+  const validated = await validateActionSignupSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionVerifySignupEmailAddressVerificationCode,
+    signupSessionToken
+  )
 
-  try {
-    signupSession = await validateSignupSessionToken(server, signupSessionToken)
-  } catch (error) {
-    if (error instanceof InvalidSignupSessionTokenError) {
-      return { errorCode: "invalid_signup_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifySignupEmailAddressVerificationCode,
-      `failed to validate signup session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
+
+  const { signupSession } = validated
 
   if (signupSession.emailAddressVerified) {
     return { errorCode: "email_address_already_verified" }
@@ -656,25 +648,19 @@ export async function setSignupPasswordAction(
   signupSessionToken: string,
   password: string
 ): Promise<ActionResult<"set_signup_password">> {
-  let signupSession
+  const validated = await validateActionSignupSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionSetSignupPassword,
+    signupSessionToken
+  )
 
-  try {
-    signupSession = await validateSignupSessionToken(server, signupSessionToken)
-  } catch (error) {
-    if (error instanceof InvalidSignupSessionTokenError) {
-      return { errorCode: "invalid_signup_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSetSignupPassword,
-      `failed to validate signup session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
+
+  const { signupSession } = validated
 
   if (!signupSession.emailAddressVerified && !signupSession.phoneNumberVerified) {
     return {
@@ -832,25 +818,19 @@ export async function completeSignupWithoutPasskeyRegistrationAction(
   clientIPAddress: string,
   signupSessionToken: string
 ): Promise<ActionResult<"complete_signup_without_passkey_registration">> {
-  let signupSession
+  const validated = await validateActionSignupSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionCompleteSignupWithoutPasskeyRegistration,
+    signupSessionToken
+  )
 
-  try {
-    signupSession = await validateSignupSessionToken(server, signupSessionToken)
-  } catch (error) {
-    if (error instanceof InvalidSignupSessionTokenError) {
-      return { errorCode: "invalid_signup_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCompleteSignupWithoutPasskeyRegistration,
-      `failed to validate signup session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
+
+  const { signupSession } = validated
 
   if (!signupSession.emailAddressVerified && !signupSession.phoneNumberVerified) {
     return {
@@ -974,25 +954,19 @@ export async function setSignupPasskeyWebauthnCredentialAction(
   webauthnAuthenticatorData: Uint8Array,
   webauthnClientDataJSON: Uint8Array
 ): Promise<ActionResult<"set_signup_passkey_webauthn_credential">> {
-  let signupSession
+  const validated = await validateActionSignupSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionSetSignupPasskeyWebauthnCredential,
+    signupSessionToken
+  )
 
-  try {
-    signupSession = await validateSignupSessionToken(server, signupSessionToken)
-  } catch (error) {
-    if (error instanceof InvalidSignupSessionTokenError) {
-      return { errorCode: "invalid_signup_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSetSignupPasskeyWebauthnCredential,
-      `failed to validate signup session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
+
+  const { signupSession } = validated
 
   if (!signupSession.emailAddressVerified && !signupSession.phoneNumberVerified) {
     return {
@@ -1130,25 +1104,19 @@ export async function setSignupPasskeyNameAction(
   signupSessionToken: string,
   passkeyName: string
 ): Promise<ActionResult<"set_signup_passkey_name">> {
-  let signupSession
+  const validated = await validateActionSignupSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionSetSignupPasskeyName,
+    signupSessionToken
+  )
 
-  try {
-    signupSession = await validateSignupSessionToken(server, signupSessionToken)
-  } catch (error) {
-    if (error instanceof InvalidSignupSessionTokenError) {
-      return { errorCode: "invalid_signup_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSetSignupPasskeyName,
-      `failed to validate signup session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
+
+  const { signupSession } = validated
 
   if (!signupSession.emailAddressVerified && !signupSession.phoneNumberVerified) {
     return {
@@ -2242,46 +2210,20 @@ export async function cancelIdentityVerificationAction(
   sessionToken: string,
   identityVerificationSessionToken: string
 ): Promise<ActionResult<"cancel_identity_verification">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionIdentityVerificationSession(
     server,
     requestId,
     clientIPAddress,
     actionCancelIdentityVerification,
-    sessionToken
+    sessionToken,
+    identityVerificationSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let identityVerificationSession: IdentityVerificationSession
-
-  try {
-    identityVerificationSession = await validateIdentityVerificationSessionToken(
-      server,
-      identityVerificationSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidIdentityVerificationSessionTokenError) {
-      return { errorCode: "invalid_identity_verification_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelIdentityVerification,
-      `failed to validate identity verification session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (identityVerificationSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { identityVerificationSession } = validated
 
   const { verifyingAction, verifyingActionId } = identityVerificationSession
 
@@ -2334,46 +2276,20 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
   webauthnClientDataJSON: Uint8Array,
   webauthnSignature: Uint8Array
 ): Promise<ActionResult<"verify_identity_verification_passkey_webauthn_signature">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionIdentityVerificationSession(
     server,
     requestId,
     clientIPAddress,
     actionVerifyIdentityVerificationPasskeyWebauthnSignature,
-    sessionToken
+    sessionToken,
+    identityVerificationSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let identityVerificationSession: IdentityVerificationSession
-
-  try {
-    identityVerificationSession = await validateIdentityVerificationSessionToken(
-      server,
-      identityVerificationSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidIdentityVerificationSessionTokenError) {
-      return { errorCode: "invalid_identity_verification_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyIdentityVerificationPasskeyWebauthnSignature,
-      `failed to validate identity verification session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (identityVerificationSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { session, identityVerificationSession } = validated
 
   const { passkeyVerificationChallenge } = identityVerificationSession
 
@@ -2545,46 +2461,20 @@ export async function issueIdentityVerificationEmailCodeAction(
   sessionToken: string,
   identityVerificationSessionToken: string
 ): Promise<ActionResult<"issue_identity_verification_email_code">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionIdentityVerificationSession(
     server,
     requestId,
     clientIPAddress,
     actionIssueIdentityVerificationEmailCode,
-    sessionToken
+    sessionToken,
+    identityVerificationSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let identityVerificationSession: IdentityVerificationSession
-
-  try {
-    identityVerificationSession = await validateIdentityVerificationSessionToken(
-      server,
-      identityVerificationSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidIdentityVerificationSessionTokenError) {
-      return { errorCode: "invalid_identity_verification_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionIssueIdentityVerificationEmailCode,
-      `failed to validate identity verification session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (identityVerificationSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { session, identityVerificationSession } = validated
 
   let user
 
@@ -2697,46 +2587,20 @@ export async function revokeIdentityVerificationEmailCodeAction(
   sessionToken: string,
   identityVerificationSessionToken: string
 ): Promise<ActionResult<"revoke_identity_verification_email_code">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionIdentityVerificationSession(
     server,
     requestId,
     clientIPAddress,
     actionRevokeIdentityVerificationEmailCode,
-    sessionToken
+    sessionToken,
+    identityVerificationSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let identityVerificationSession: IdentityVerificationSession
-
-  try {
-    identityVerificationSession = await validateIdentityVerificationSessionToken(
-      server,
-      identityVerificationSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidIdentityVerificationSessionTokenError) {
-      return { errorCode: "invalid_identity_verification_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionRevokeIdentityVerificationEmailCode,
-      `failed to validate identity verification session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (identityVerificationSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { identityVerificationSession } = validated
 
   if (identityVerificationSession.emailCodeHash === null) {
     return { errorCode: "email_code_not_issued" }
@@ -2955,6 +2819,67 @@ export async function verifyIdentityVerificationEmailCodeAction(
   return { values: { verifiedAction: identityVerificationSession.verifyingAction } }
 }
 
+async function validateActionEmailAddressUpdateSession(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  sessionToken: string,
+  emailAddressUpdateSessionToken: string
+): Promise<
+  | { session: Session; emailAddressUpdateSession: EmailAddressUpdateSession }
+  | {
+      errorCode:
+        | "invalid_session_token"
+        | "invalid_email_address_update_session_token"
+        | "unexpected_error"
+        | "session_mismatch"
+    }
+> {
+  const validated = await validateActionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionName,
+    sessionToken
+  )
+
+  if ("errorCode" in validated) {
+    return validated
+  }
+
+  const { session } = validated
+
+  let emailAddressUpdateSession
+
+  try {
+    emailAddressUpdateSession = await validateEmailAddressUpdateSessionToken(
+      server,
+      emailAddressUpdateSessionToken
+    )
+  } catch (error) {
+    if (error instanceof InvalidEmailAddressUpdateSessionTokenError) {
+      return { errorCode: "invalid_email_address_update_session_token" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to validate email address update session: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (emailAddressUpdateSession.sessionId !== session.id) {
+    return { errorCode: "session_mismatch" }
+  }
+
+  return { session, emailAddressUpdateSession }
+}
+
 export async function startEmailAddressUpdateAction(
   server: Server,
   requestId: string,
@@ -3036,46 +2961,20 @@ export async function cancelEmailAddressUpdateAction(
   sessionToken: string,
   emailAddressUpdateSessionToken: string
 ): Promise<ActionResult<"cancel_email_address_update">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionEmailAddressUpdateSession(
     server,
     requestId,
     clientIPAddress,
     actionCancelEmailAddressUpdate,
-    sessionToken
+    sessionToken,
+    emailAddressUpdateSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let emailAddressUpdateSession: EmailAddressUpdateSession
-
-  try {
-    emailAddressUpdateSession = await validateEmailAddressUpdateSessionToken(
-      server,
-      emailAddressUpdateSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidEmailAddressUpdateSessionTokenError) {
-      return { errorCode: "invalid_email_address_update_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelEmailAddressUpdate,
-      `failed to validate email address update session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (emailAddressUpdateSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { emailAddressUpdateSession } = validated
 
   if (!emailAddressUpdateSession.identityVerified && server.identityVerification) {
     return { errorCode: "identity_not_verified" }
@@ -3110,46 +3009,20 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
   emailAddressUpdateSessionToken: string,
   password: string
 ): Promise<ActionResult<"verify_email_address_update_user_password">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionEmailAddressUpdateSession(
     server,
     requestId,
     clientIPAddress,
     actionVerifyEmailAddressUpdateUserPassword,
-    sessionToken
+    sessionToken,
+    emailAddressUpdateSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let emailAddressUpdateSession: EmailAddressUpdateSession
-
-  try {
-    emailAddressUpdateSession = await validateEmailAddressUpdateSessionToken(
-      server,
-      emailAddressUpdateSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidEmailAddressUpdateSessionTokenError) {
-      return { errorCode: "invalid_email_address_update_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyEmailAddressUpdateUserPassword,
-      `failed to validate email address update session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (emailAddressUpdateSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { session, emailAddressUpdateSession } = validated
 
   if (emailAddressUpdateSession.identityVerified) {
     return { errorCode: "user_identity_already_verified" }
@@ -3255,46 +3128,20 @@ export async function setEmailAddressUpdateNewEmailAddressAction(
   emailAddressUpdateSessionToken: string,
   newEmailAddress: string | null
 ): Promise<ActionResult<"set_email_address_update_new_email_address">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionEmailAddressUpdateSession(
     server,
     requestId,
     clientIPAddress,
     actionSetEmailAddressUpdateNewEmailAddress,
-    sessionToken
+    sessionToken,
+    emailAddressUpdateSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let emailAddressUpdateSession: EmailAddressUpdateSession
-
-  try {
-    emailAddressUpdateSession = await validateEmailAddressUpdateSessionToken(
-      server,
-      emailAddressUpdateSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidEmailAddressUpdateSessionTokenError) {
-      return { errorCode: "invalid_email_address_update_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSetEmailAddressUpdateNewEmailAddress,
-      `failed to validate email address update session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (emailAddressUpdateSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { session, emailAddressUpdateSession } = validated
 
   if (!emailAddressUpdateSession.identityVerified) {
     return { errorCode: "identity_not_verified" }
@@ -3477,46 +3324,20 @@ export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeActio
   sessionToken: string,
   emailAddressUpdateSessionToken: string
 ): Promise<ActionResult<"send_email_address_update_new_email_address_verification_code">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionEmailAddressUpdateSession(
     server,
     requestId,
     clientIPAddress,
     actionSendEmailAddressUpdateNewEmailAddressVerificationCode,
-    sessionToken
+    sessionToken,
+    emailAddressUpdateSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let emailAddressUpdateSession: EmailAddressUpdateSession
-
-  try {
-    emailAddressUpdateSession = await validateEmailAddressUpdateSessionToken(
-      server,
-      emailAddressUpdateSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidEmailAddressUpdateSessionTokenError) {
-      return { errorCode: "invalid_email_address_update_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSendEmailAddressUpdateNewEmailAddressVerificationCode,
-      `failed to validate email address update session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (emailAddressUpdateSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { emailAddressUpdateSession } = validated
 
   if (!emailAddressUpdateSession.identityVerified) {
     return { errorCode: "identity_not_verified" }
@@ -3780,6 +3601,72 @@ export const actionCancelAccountDeletion = "cancel_account_deletion"
 export const actionVerifyAccountDeletionUserPassword = "verify_account_deletion_user_password"
 export const actionConfirmAccountDeletion = "confirm_account_deletion"
 
+async function validateActionPasskeyRegistrationSession(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  sessionToken: string,
+  passkeyRegistrationSessionToken: string
+): Promise<
+  | { session: Session; passkeyRegistrationSession: PasskeyRegistrationSession }
+  | {
+      errorCode:
+        | "invalid_session_token"
+        | "invalid_passkey_registration_session_token"
+        | "unexpected_error"
+        | "session_mismatch"
+        | "identity_not_verified"
+    }
+> {
+  const validated = await validateActionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionName,
+    sessionToken
+  )
+
+  if ("errorCode" in validated) {
+    return validated
+  }
+
+  const { session } = validated
+
+  let passkeyRegistrationSession
+
+  try {
+    passkeyRegistrationSession = await validatePasskeyRegistrationSessionToken(
+      server,
+      passkeyRegistrationSessionToken
+    )
+  } catch (error) {
+    if (error instanceof InvalidPasskeyRegistrationSessionTokenError) {
+      return { errorCode: "invalid_passkey_registration_session_token" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to validate passkey registration session: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (passkeyRegistrationSession.sessionId !== session.id) {
+    return { errorCode: "session_mismatch" }
+  }
+
+  if (!passkeyRegistrationSession.identityVerified) {
+    return { errorCode: "identity_not_verified" }
+  }
+
+  return { session, passkeyRegistrationSession }
+}
+
 export async function startPasskeyRegistrationAction(
   server: Server,
   requestId: string,
@@ -3878,50 +3765,20 @@ export async function cancelPasskeyRegistrationAction(
   sessionToken: string,
   passkeyRegistrationSessionToken: string
 ): Promise<ActionResult<"cancel_passkey_registration">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionPasskeyRegistrationSession(
     server,
     requestId,
     clientIPAddress,
     actionCancelPasskeyRegistration,
-    sessionToken
+    sessionToken,
+    passkeyRegistrationSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let passkeyRegistrationSession
-
-  try {
-    passkeyRegistrationSession = await validatePasskeyRegistrationSessionToken(
-      server,
-      passkeyRegistrationSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidPasskeyRegistrationSessionTokenError) {
-      return { errorCode: "invalid_passkey_registration_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelPasskeyRegistration,
-      `failed to validate passkey registration session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (passkeyRegistrationSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
-
-  if (!passkeyRegistrationSession.identityVerified) {
-    return { errorCode: "identity_not_verified" }
-  }
+  const { passkeyRegistrationSession } = validated
 
   try {
     await deletePasskeyRegistrationSession(server, passkeyRegistrationSession.id)
@@ -3953,50 +3810,20 @@ export async function setPasskeyRegistrationPasskeyWebauthnCredentialAction(
   webauthnAuthenticatorData: Uint8Array,
   webauthnClientDataJSON: Uint8Array
 ): Promise<ActionResult<"set_passkey_registration_passkey_webauthn_credential">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionPasskeyRegistrationSession(
     server,
     requestId,
     clientIPAddress,
     actionSetPasskeyRegistrationPasskeyWebauthnCredential,
-    sessionToken
+    sessionToken,
+    passkeyRegistrationSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let passkeyRegistrationSession
-
-  try {
-    passkeyRegistrationSession = await validatePasskeyRegistrationSessionToken(
-      server,
-      passkeyRegistrationSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidPasskeyRegistrationSessionTokenError) {
-      return { errorCode: "invalid_passkey_registration_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSetPasskeyRegistrationPasskeyWebauthnCredential,
-      `failed to validate passkey registration session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (passkeyRegistrationSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
-
-  if (!passkeyRegistrationSession.identityVerified) {
-    return { errorCode: "identity_not_verified" }
-  }
+  const { passkeyRegistrationSession } = validated
 
   if (passkeyRegistrationSession.passkeyWebauthnCredentialId !== null) {
     return { errorCode: "webauthn_credential_already_set" }
@@ -4102,50 +3929,20 @@ export async function setPasskeyRegistrationPasskeyNameAction(
   passkeyRegistrationSessionToken: string,
   passkeyName: string
 ): Promise<ActionResult<"set_passkey_registration_passkey_name">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionPasskeyRegistrationSession(
     server,
     requestId,
     clientIPAddress,
     actionSetPasskeyRegistrationPasskeyName,
-    sessionToken
+    sessionToken,
+    passkeyRegistrationSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let passkeyRegistrationSession
-
-  try {
-    passkeyRegistrationSession = await validatePasskeyRegistrationSessionToken(
-      server,
-      passkeyRegistrationSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidPasskeyRegistrationSessionTokenError) {
-      return { errorCode: "invalid_passkey_registration_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSetPasskeyRegistrationPasskeyName,
-      `failed to validate passkey registration session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (passkeyRegistrationSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
-
-  if (!passkeyRegistrationSession.identityVerified) {
-    return { errorCode: "identity_not_verified" }
-  }
+  const { session, passkeyRegistrationSession } = validated
 
   if (passkeyRegistrationSession.passkeyWebauthnCredentialId === null) {
     return { errorCode: "webauthn_credential_not_set" }
@@ -4304,6 +4101,72 @@ export async function setPasskeyRegistrationPasskeyNameAction(
   return { values: {} }
 }
 
+async function validateActionPasskeyDeletionSession(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  sessionToken: string,
+  passkeyDeletionSessionToken: string
+): Promise<
+  | { session: Session; passkeyDeletionSession: PasskeyDeletionSession }
+  | {
+      errorCode:
+        | "invalid_session_token"
+        | "invalid_passkey_deletion_session_token"
+        | "unexpected_error"
+        | "session_mismatch"
+        | "identity_not_verified"
+    }
+> {
+  const validated = await validateActionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionName,
+    sessionToken
+  )
+
+  if ("errorCode" in validated) {
+    return validated
+  }
+
+  const { session } = validated
+
+  let passkeyDeletionSession
+
+  try {
+    passkeyDeletionSession = await validatePasskeyDeletionSessionToken(
+      server,
+      passkeyDeletionSessionToken
+    )
+  } catch (error) {
+    if (error instanceof InvalidPasskeyDeletionSessionTokenError) {
+      return { errorCode: "invalid_passkey_deletion_session_token" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to validate passkey deletion session: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (passkeyDeletionSession.sessionId !== session.id) {
+    return { errorCode: "session_mismatch" }
+  }
+
+  if (!passkeyDeletionSession.identityVerified) {
+    return { errorCode: "identity_not_verified" }
+  }
+
+  return { session, passkeyDeletionSession }
+}
+
 export async function startPasskeyDeletionAction(
   server: Server,
   requestId: string,
@@ -4430,50 +4293,20 @@ export async function cancelPasskeyDeletionAction(
   sessionToken: string,
   passkeyDeletionSessionToken: string
 ): Promise<ActionResult<"cancel_passkey_deletion">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionPasskeyDeletionSession(
     server,
     requestId,
     clientIPAddress,
     actionCancelPasskeyDeletion,
-    sessionToken
+    sessionToken,
+    passkeyDeletionSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let passkeyDeletionSession
-
-  try {
-    passkeyDeletionSession = await validatePasskeyDeletionSessionToken(
-      server,
-      passkeyDeletionSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidPasskeyDeletionSessionTokenError) {
-      return { errorCode: "invalid_passkey_deletion_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelPasskeyDeletion,
-      `failed to validate passkey deletion session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (passkeyDeletionSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
-
-  if (!passkeyDeletionSession.identityVerified) {
-    return { errorCode: "identity_not_verified" }
-  }
+  const { passkeyDeletionSession } = validated
 
   try {
     await deletePasskeyDeletionSession(server, passkeyDeletionSession.id)
@@ -4503,50 +4336,20 @@ export async function confirmPasskeyDeletionAction(
   sessionToken: string,
   passkeyDeletionSessionToken: string
 ): Promise<ActionResult<"confirm_passkey_deletion">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionPasskeyDeletionSession(
     server,
     requestId,
     clientIPAddress,
     actionConfirmPasskeyDeletion,
-    sessionToken
+    sessionToken,
+    passkeyDeletionSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let passkeyDeletionSession
-
-  try {
-    passkeyDeletionSession = await validatePasskeyDeletionSessionToken(
-      server,
-      passkeyDeletionSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidPasskeyDeletionSessionTokenError) {
-      return { errorCode: "invalid_passkey_deletion_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionConfirmPasskeyDeletion,
-      `failed to validate passkey deletion session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (passkeyDeletionSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
-
-  if (!passkeyDeletionSession.identityVerified) {
-    return { errorCode: "identity_not_verified" }
-  }
+  const { session, passkeyDeletionSession } = validated
 
   let user
 
@@ -4634,6 +4437,67 @@ export async function confirmPasskeyDeletionAction(
   return { values: {} }
 }
 
+async function validateActionAccountDeletionSession(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  sessionToken: string,
+  accountDeletionSessionToken: string
+): Promise<
+  | { session: Session; accountDeletionSession: AccountDeletionSession }
+  | {
+      errorCode:
+        | "invalid_session_token"
+        | "invalid_account_deletion_session_token"
+        | "unexpected_error"
+        | "session_mismatch"
+    }
+> {
+  const validated = await validateActionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionName,
+    sessionToken
+  )
+
+  if ("errorCode" in validated) {
+    return validated
+  }
+
+  const { session } = validated
+
+  let accountDeletionSession
+
+  try {
+    accountDeletionSession = await validateAccountDeletionSessionToken(
+      server,
+      accountDeletionSessionToken
+    )
+  } catch (error) {
+    if (error instanceof InvalidAccountDeletionSessionTokenError) {
+      return { errorCode: "invalid_account_deletion_session_token" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to validate account deletion session: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (accountDeletionSession.sessionId !== session.id) {
+    return { errorCode: "session_mismatch" }
+  }
+
+  return { session, accountDeletionSession }
+}
+
 export async function startAccountDeletionAction(
   server: Server,
   requestId: string,
@@ -4716,46 +4580,20 @@ export async function cancelAccountDeletionAction(
   sessionToken: string,
   accountDeletionSessionToken: string
 ): Promise<ActionResult<"cancel_account_deletion">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionAccountDeletionSession(
     server,
     requestId,
     clientIPAddress,
     actionCancelAccountDeletion,
-    sessionToken
+    sessionToken,
+    accountDeletionSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let accountDeletionSession
-
-  try {
-    accountDeletionSession = await validateAccountDeletionSessionToken(
-      server,
-      accountDeletionSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidAccountDeletionSessionTokenError) {
-      return { errorCode: "invalid_account_deletion_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelAccountDeletion,
-      `failed to validate account deletion session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (accountDeletionSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { accountDeletionSession } = validated
 
   if (!accountDeletionSession.identityVerified && server.identityVerification) {
     return { errorCode: "identity_not_verified" }
@@ -4790,46 +4628,20 @@ export async function verifyAccountDeletionUserPasswordAction(
   accountDeletionSessionToken: string,
   password: string
 ): Promise<ActionResult<"verify_account_deletion_user_password">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionAccountDeletionSession(
     server,
     requestId,
     clientIPAddress,
     actionVerifyAccountDeletionUserPassword,
-    sessionToken
+    sessionToken,
+    accountDeletionSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let accountDeletionSession
-
-  try {
-    accountDeletionSession = await validateAccountDeletionSessionToken(
-      server,
-      accountDeletionSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidAccountDeletionSessionTokenError) {
-      return { errorCode: "invalid_account_deletion_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyAccountDeletionUserPassword,
-      `failed to validate account deletion session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (accountDeletionSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { session, accountDeletionSession } = validated
 
   if (accountDeletionSession.identityVerified) {
     return { errorCode: "user_identity_already_verified" }
@@ -4934,46 +4746,20 @@ export async function confirmAccountDeletionAction(
   sessionToken: string,
   accountDeletionSessionToken: string
 ): Promise<ActionResult<"confirm_account_deletion">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionAccountDeletionSession(
     server,
     requestId,
     clientIPAddress,
     actionConfirmAccountDeletion,
-    sessionToken
+    sessionToken,
+    accountDeletionSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let accountDeletionSession
-
-  try {
-    accountDeletionSession = await validateAccountDeletionSessionToken(
-      server,
-      accountDeletionSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidAccountDeletionSessionTokenError) {
-      return { errorCode: "invalid_account_deletion_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionConfirmAccountDeletion,
-      `failed to validate account deletion session: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (accountDeletionSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { session, accountDeletionSession } = validated
 
   if (!accountDeletionSession.identityVerified) {
     return { errorCode: "identity_not_verified" }
@@ -5028,6 +4814,67 @@ export const actionStartPasswordReset = "start_password_reset"
 export const actionCancelPasswordReset = "cancel_password_reset"
 export const actionVerifyPasswordResetEmailCode = "verify_password_reset_email_code"
 export const actionSetPasswordResetNewPassword = "set_password_reset_new_password"
+
+async function validateActionPasswordUpdateSession(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  sessionToken: string,
+  passwordUpdateSessionToken: string
+): Promise<
+  | { session: Session; passwordUpdateSession: PasswordUpdateSession }
+  | {
+      errorCode:
+        | "invalid_session_token"
+        | "invalid_password_update_session_token"
+        | "unexpected_error"
+        | "session_mismatch"
+    }
+> {
+  const validated = await validateActionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionName,
+    sessionToken
+  )
+
+  if ("errorCode" in validated) {
+    return validated
+  }
+
+  const { session } = validated
+
+  let passwordUpdateSession
+
+  try {
+    passwordUpdateSession = await validatePasswordUpdateSessionToken(
+      server,
+      passwordUpdateSessionToken
+    )
+  } catch (error) {
+    if (error instanceof InvalidPasswordUpdateSessionTokenError) {
+      return { errorCode: "invalid_password_update_session_token" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to validate password update session token: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (passwordUpdateSession.sessionId !== session.id) {
+    return { errorCode: "session_mismatch" }
+  }
+
+  return { session, passwordUpdateSession }
+}
 
 export async function startPasswordUpdateSessionAction(
   server: Server,
@@ -5147,46 +4994,20 @@ export async function cancelPasswordUpdateSessionAction(
   sessionToken: string,
   passwordUpdateSessionToken: string
 ): Promise<ActionResult<"cancel_password_update">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionPasswordUpdateSession(
     server,
     requestId,
     clientIPAddress,
     actionCancelPasswordUpdate,
-    sessionToken
+    sessionToken,
+    passwordUpdateSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let passwordUpdateSession
-
-  try {
-    passwordUpdateSession = await validatePasswordUpdateSessionToken(
-      server,
-      passwordUpdateSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidPasswordUpdateSessionTokenError) {
-      return { errorCode: "invalid_password_update_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelPasswordUpdate,
-      `failed to validate password update session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (passwordUpdateSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { passwordUpdateSession } = validated
 
   try {
     await deletePasswordUpdateSession(server, passwordUpdateSession.id)
@@ -5217,46 +5038,20 @@ export async function verifyPasswordUpdateSessionUserPasswordAction(
   passwordUpdateSessionToken: string,
   password: string
 ): Promise<ActionResult<"verify_password_update_user_password">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionPasswordUpdateSession(
     server,
     requestId,
     clientIPAddress,
     actionVerifyPasswordUpdateUserPassword,
-    sessionToken
+    sessionToken,
+    passwordUpdateSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let passwordUpdateSession
-
-  try {
-    passwordUpdateSession = await validatePasswordUpdateSessionToken(
-      server,
-      passwordUpdateSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidPasswordUpdateSessionTokenError) {
-      return { errorCode: "invalid_password_update_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyPasswordUpdateUserPassword,
-      `failed to validate password update session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (passwordUpdateSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { session, passwordUpdateSession } = validated
 
   if (passwordUpdateSession.identityVerified) {
     return { errorCode: "user_identity_already_verified" }
@@ -5348,46 +5143,20 @@ export async function setPasswordUpdateSessionNewPasswordAction(
   passwordUpdateSessionToken: string,
   newPassword: string | null
 ): Promise<ActionResult<"set_password_update_new_password">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionPasswordUpdateSession(
     server,
     requestId,
     clientIPAddress,
     actionSetPasswordUpdateNewPassword,
-    sessionToken
+    sessionToken,
+    passwordUpdateSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let passwordUpdateSession
-
-  try {
-    passwordUpdateSession = await validatePasswordUpdateSessionToken(
-      server,
-      passwordUpdateSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidPasswordUpdateSessionTokenError) {
-      return { errorCode: "invalid_password_update_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSetPasswordUpdateNewPassword,
-      `failed to validate password update session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (passwordUpdateSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { session, passwordUpdateSession } = validated
 
   if (!passwordUpdateSession.identityVerified) {
     return { errorCode: "user_identity_not_verified" }
