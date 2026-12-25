@@ -363,7 +363,7 @@ Requests made at the same time share one call. The JWT is only kept in memory, s
 - **Forget it when the user changes.** Call `queryClient.clear()` after someone signs in, signs out or switches accounts. It also removes the previous user's data. [Other open tabs](/docs/sessions/account-switching#other-tabs) keep their own copy.
 - **Create a `QueryClient` for each request on your server,** such as in `getRouter`. If requests share one, a user can get someone else's JWT.
 
-Both services need a [public key](#keys), and your auth route has to be on the internet, so they can load it. Both use `role` as the Postgres role for the request. Turn on row-level security for every table they can reach.
+Both services need a [public key](#keys) with `ES256` or `RS256`, not `EdDSA`. Your auth route has to be on the internet, so they can load it. Both use `role` as the Postgres role for the request. Turn on row-level security for every table they can reach.
 
 ### Supabase
 
@@ -392,15 +392,26 @@ export function createSupabase(queryClient: QueryClient) {
 }
 ```
 
-4. Compare the user ID in your policies. Auth.ts's IDs aren't UUIDs, so `auth.uid()` fails. Use a `text` column and read `sub` instead:
+4. Compare the user ID and the audience in your policies. Auth.ts's IDs aren't UUIDs, so `auth.uid()` fails. Use a `text` column and read `sub` instead:
 
 ```sql
 create policy "Users read their own notes" on notes
 for select to authenticated
-using ((select auth.jwt() ->> 'sub') = user_id);
+using (
+  (select auth.jwt() ->> 'sub') = user_id
+  and (select auth.jwt() ->> 'aud') = 'authenticated'
+);
 ```
 
-Use `ES256` or `RS256`. Supabase doesn't accept `EdDSA` from other issuers yet.
+Without the second check, Supabase can accept a JWT you made for another service.
+
+For a private Realtime channel, wait for the JWT before you subscribe. Otherwise Supabase can refuse it with an "Unauthorized" error:
+
+```ts
+await supabase.realtime.setAuth()
+
+supabase.channel("notes", { config: { private: true } }).subscribe()
+```
 
 ### Neon Data API
 
@@ -430,13 +441,35 @@ using (auth.user_id() = user_id);
 
 ### Local development
 
-Supabase and Neon can't load your public key from `localhost`. Use a tunnel that gives your computer a public HTTPS address, such as [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) or [ngrok](https://ngrok.com/docs). Pick one whose address stays the same, or you have to add it to the service again each time.
+If you only use `validateRequestSessionJWT` or `validateSessionJWT`, `localhost` works and you don't need any of this.
+
+**Supabase runs on your computer.** With version 3.6.0 or later of its [CLI](https://supabase.com/docs/guides/local-development), it can load your public key from `localhost`:
+
+1. Set `issuer` to `http://localhost:3000/api/auth` while developing.
+2. Add the same address to your Supabase config. In a `config.toml`, the names are the same:
+
+```json title="supabase/config.jsonc"
+{
+  "auth": {
+    "third_party": {
+      "custom": {
+        "authts": {
+          "enabled": true,
+          "issuer_url": "http://localhost:3000/api/auth"
+        }
+      }
+    }
+  }
+}
+```
+
+3. Start your app, then run `supabase start`. It loads the key once and fails if your app isn't running. After you change the key, run `supabase stop` and `supabase start` again.
+
+**Neon and hosted Supabase projects can't reach `localhost`.** Use a tunnel that gives your computer a public HTTPS address, such as [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) or [ngrok](https://ngrok.com/docs). Pick one whose address stays the same, or you have to add it to the service again each time.
 
 1. Start the tunnel to your dev server, such as `http://localhost:3000`.
 2. Set `issuer` to the tunnel's address while developing, with `/api/auth` after it for Supabase. Then open your app there instead of on `localhost`.
 3. If you use Vite, add the tunnel's hostname to [`server.allowedHosts`](https://vite.dev/config/server-options#server-allowedhosts). It refuses other hosts.
 4. Add the tunnel's address to the service, with `/api/auth` or `/api/auth/jwks.json` after it as above. Open the `jwks.json` one in your browser to check that it works.
 
-Use a separate Supabase project or Neon branch for this, and a different private key from production. Otherwise anyone who gets your development key can read your real data. For Supabase, it has to be a hosted project, because its [local CLI doesn't support custom OIDC](https://supabase.com/docs/guides/auth/third-party/custom-oidc).
-
-If you only use `validateRequestSessionJWT` or `validateSessionJWT`, `localhost` works and you don't need any of this.
+Use a separate Supabase project or Neon branch for this, and a different private key from production. Otherwise anyone who gets your development key can read your real data.
