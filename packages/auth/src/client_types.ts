@@ -21,20 +21,23 @@ type Field<C, K extends PropertyKey> = C extends unknown
 type Has<C, K extends string> = [Field<C, K>] extends [never] ? never : K
 type Active<T, K> = T extends { enabled: false } ? never : K
 type On<C, K extends string> = Active<Field<C, K>, K>
-// A variable can have functions for both. The server only uses those of a configured identifier.
+// A variable can have functions for both. The server only uses those of a configured identifier, so each
+// setup in a union is checked on its own.
 type Sends<
   C,
   Identifier extends "emailAddress" | "phoneNumber",
   K extends string,
   F extends string,
   Feature extends string
-> = [Has<C, Identifier>] extends [never]
-  ? never
-  : [On<C, K>] extends [never]
+> = C extends unknown
+  ? [Has<C, Identifier>] extends [never]
     ? never
-    : [Has<Field<C, K>, F>] extends [never]
+    : [On<C, K>] extends [never]
       ? never
-      : Feature
+      : [Has<Field<C, K>, F>] extends [never]
+        ? never
+        : Feature
+  : never
 
 type AllowsPasskeyOnly<C> = [On<C, "passkey">] extends [never]
   ? never
