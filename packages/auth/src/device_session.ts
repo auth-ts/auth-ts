@@ -230,16 +230,7 @@ export async function activateDeviceSession(
     const deviceSessions =
       server.deviceSessions ?? (await validateDeviceSessionTokens(server, sessionTokens))
 
-    const validCookieNames = deviceSessions.map(({ id }) => deviceSessionTokenCookiePrefix + id)
-
-    for (const cookieName of [
-      ...getDeviceCookieNames(server),
-      ...Array.from(sessionTokens.keys(), (id) => deviceSessionTokenCookiePrefix + id)
-    ]) {
-      if (!validCookieNames.includes(cookieName)) {
-        cookies.set(cookieName, "")
-      }
-    }
+    endInvalidDeviceSessions(server, sessionTokens, deviceSessions)
 
     const activated = deviceSessions.find(({ id }) => id === sessionId)
 
@@ -259,6 +250,52 @@ export async function activateDeviceSession(
       clientIPAddress,
       actionName,
       `failed to update the other sessions on this device: ${String(error)}`
+    )
+  }
+}
+
+function endInvalidDeviceSessions(
+  server: Server,
+  sessionTokens: Map<string, string>,
+  validSessions: DeviceSession[]
+): void {
+  const validIds = validSessions.map(({ id }) => id)
+
+  const cookieIds = getDeviceCookieNames(server).map((name) =>
+    name.slice(deviceSessionTokenCookiePrefix.length)
+  )
+
+  endDeviceSessions(
+    server,
+    [...new Set([...cookieIds, ...sessionTokens.keys()])].filter((id) => !validIds.includes(id))
+  )
+}
+
+// Runs after deleting all sessions of a user. Two sign-ins at the same time can leave several here.
+export async function endDeletedDeviceSessions(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string
+): Promise<void> {
+  const sessionTokens = getDeviceSessionTokens(server)
+
+  // The active session always ends.
+  if (!server.accountSwitching || sessionTokens.size < 2) {
+    return
+  }
+
+  // The sessions are deleted by now, so an error here is only logged.
+  try {
+    const validSessions = await validateDeviceSessionTokens(server, sessionTokens)
+    endInvalidDeviceSessions(server, sessionTokens, validSessions)
+  } catch (error) {
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to end the other sessions on this device: ${String(error)}`
     )
   }
 }

@@ -20,7 +20,11 @@ import {
 } from "./session"
 import { deleteSessionDeletionSession } from "./session_deletion"
 import { constantTimeCompare } from "./crypto"
-import { isAccountLimitReached, signOutDeviceAccount } from "./device_session"
+import {
+  endDeletedDeviceSessions,
+  isAccountLimitReached,
+  signOutDeviceAccount
+} from "./device_session"
 import { verifyAccountIdentifierEmailAddressPattern } from "./email_address"
 import {
   completeEmailAddressRemoval,
@@ -1570,6 +1574,8 @@ export async function signOutAllDevicesAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  await endDeletedDeviceSessions(server, requestId, clientIPAddress, actionSignOutAllDevices)
 
   return { values: {} }
 }
@@ -5452,6 +5458,8 @@ export async function confirmAccountDeletionAction(
     session.userId,
     accountDeletionSession.id
   )
+
+  await endDeletedDeviceSessions(server, requestId, clientIPAddress, actionConfirmAccountDeletion)
 
   await callOnAccountDeleted(
     server,

@@ -100,6 +100,17 @@ export function getSessionId(sessionToken: string | null): string | null {
 
 export function setActiveSessionCookies(server: Server, sessionToken: string): void {
   const cookies = server.sessionCookies
+  const previousSessionId = getSessionId(getRequestSessionToken(server))
+
+  // With accountSwitching on, the previous account stays signed in.
+  if (
+    !server.accountSwitching &&
+    previousSessionId !== null &&
+    previousSessionId !== getSessionId(sessionToken)
+  ) {
+    setEndedSessions(server, [previousSessionId])
+  }
+
   // It's useless next to another session, but still has the ID of the previous user.
   endSessionJWT(server)
 
@@ -151,7 +162,7 @@ export function setEndedSessions(server: Server, sessionIds: string[]): void {
   const endedNames = sessionIds.map((id) => endedSessionCookiePrefix + id)
 
   const previousNames = getCookieNamesWithId(server, endedSessionCookiePrefix)
-    .filter((name) => !endedNames.includes(name))
+    .filter((name) => !endedNames.includes(name) && !cookies.has(name))
     .map((name) => ({ name, endedAt: Number(getServerCookie(server, name)) || 0 }))
     .sort((a, b) => b.endedAt - a.endedAt)
     .map(({ name }) => name)
