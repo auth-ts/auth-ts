@@ -440,7 +440,7 @@ for (const m of members("index", "Auth")) {
                 inline("InvalidSessionTokenError") +
                 ". It needs jwt and setCookie. [Session JWTs](/docs/sessions/jwt)",
               createSessionJWT:
-                "Create a JWT with the session in it, for another service. It lasts 5 minutes, or your jwt.expirationTime. Pass the session from validateRequestSessionToken. If it has ended since, this throws InvalidSessionTokenError. The jwt option has the defaults, and each call can replace them. [Send a JWT to another service](/docs/sessions/jwt#send-a-jwt-to-another-service)",
+                "Create a JWT with the session in it, for another service. It lasts 5 minutes, or your jwt.expirationTime. Pass the session from validateRequestSessionToken. This throws InvalidSessionTokenError if the session's expiresAt has passed. It doesn't read the database, so it can't tell if the user was signed out since. The jwt option has the defaults, and each call can replace them. [Send a JWT to another service](/docs/sessions/jwt#send-a-jwt-to-another-service)",
               validateSessionJWT:
                 "Check a JWT from createSessionJWT and get the session in it, without reading the database. Catch " +
                 inline("InvalidSessionJWTError") +
