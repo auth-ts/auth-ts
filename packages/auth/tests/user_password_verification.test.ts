@@ -19,8 +19,6 @@ interface Flow {
   verify: (browser: Browser, password: string) => Promise<string>
   // The user is gone, but the session was still there when it was checked.
   missingUser: "conflict" | "invalid_session_token"
-  // Whether the password counts as verified before that is saved.
-  loggedFirst: boolean
 }
 
 const flows: Flow[] = [
@@ -30,8 +28,7 @@ const flows: Flow[] = [
     start: (_, browser) => expectOk(browser.run("start_email_address_update")),
     verify: (browser, password) =>
       browser.run("verify_email_address_update_user_password", { password }),
-    missingUser: "conflict",
-    loggedFirst: true
+    missingUser: "conflict"
   },
   {
     name: "phone_number_update",
@@ -39,8 +36,7 @@ const flows: Flow[] = [
     start: (_, browser) => expectOk(browser.run("start_phone_number_update")),
     verify: (browser, password) =>
       browser.run("verify_phone_number_update_user_password", { password }),
-    missingUser: "conflict",
-    loggedFirst: true
+    missingUser: "conflict"
   },
   {
     name: "username_update",
@@ -48,8 +44,7 @@ const flows: Flow[] = [
     start: (_, browser) => expectOk(browser.run("start_username_update")),
     verify: (browser, password) =>
       browser.run("verify_username_update_user_password", { password }),
-    missingUser: "conflict",
-    loggedFirst: true
+    missingUser: "conflict"
   },
   {
     name: "password_update",
@@ -58,8 +53,7 @@ const flows: Flow[] = [
     verify: (browser, password) =>
       browser.run("verify_password_update_user_password", { password }),
     // As in Pilcrow's basic app, which has no conflict for this action.
-    missingUser: "invalid_session_token",
-    loggedFirst: true
+    missingUser: "invalid_session_token"
   },
   {
     name: "session_deletion",
@@ -68,8 +62,7 @@ const flows: Flow[] = [
       expectOk(browser.run("start_session_deletion", { allOtherDevices: true })),
     verify: (browser, password) =>
       browser.run("verify_session_deletion_user_password", { password }),
-    missingUser: "conflict",
-    loggedFirst: false
+    missingUser: "conflict"
   },
   {
     name: "account_deletion",
@@ -77,8 +70,7 @@ const flows: Flow[] = [
     start: (_, browser) => expectOk(browser.run("start_account_deletion")),
     verify: (browser, password) =>
       browser.run("verify_account_deletion_user_password", { password }),
-    missingUser: "conflict",
-    loggedFirst: false
+    missingUser: "conflict"
   },
   {
     name: "application_action",
@@ -86,8 +78,7 @@ const flows: Flow[] = [
     start: (app, browser) => startApplicationAction(app, browser, "a"),
     verify: (browser, password) =>
       browser.run("verify_application_action_user_password", { operationId: "a", password }),
-    missingUser: "conflict",
-    loggedFirst: false
+    missingUser: "conflict"
   }
 ]
 
@@ -231,10 +222,7 @@ describe.each(flows)("verifying the password for $name", (flow) => {
     expect(await flow.verify(browser, password)).toBe("conflict")
     expect(browser.cookies).toEqual(cookies)
 
-    expect(app.logs).toMatchObject([
-      ...(flow.loggedFirst ? [verified] : []),
-      errorResult("conflict")
-    ])
+    expect(app.logs).toMatchObject([errorResult("conflict")])
   })
 
   test("the right password, if that can't be saved", async () => {
@@ -249,7 +237,7 @@ describe.each(flows)("verifying the password for $name", (flow) => {
     expect(browser.cookies).toEqual(cookies)
     const name = flow.name.replaceAll("_", " ")
 
-    expect(app.logs.filter(({ type }) => type !== "action_event")).toMatchObject([
+    expect(app.logs).toMatchObject([
       {
         type: "action_internal_error",
         action,
@@ -257,9 +245,5 @@ describe.each(flows)("verifying the password for $name", (flow) => {
       },
       errorResult("unexpected_error")
     ])
-
-    expect(app.logs.filter(({ type }) => type === "action_event")).toMatchObject(
-      flow.loggedFirst ? [verified] : []
-    )
   })
 })

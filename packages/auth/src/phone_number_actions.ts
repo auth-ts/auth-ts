@@ -1430,15 +1430,6 @@ export async function verifyPhoneNumberUpdateUserPasswordAction(
     return { errorCode }
   }
 
-  logPhoneNumberUpdateUserPasswordVerifiedRequestEvent(
-    server,
-    requestId,
-    clientIPAddress,
-    session.id,
-    session.userId,
-    phoneNumberUpdateSession.id
-  )
-
   try {
     await setPhoneNumberUpdateAsUserIdentityVerified(server, phoneNumberUpdateSession.id)
   } catch (error) {
@@ -1456,6 +1447,15 @@ export async function verifyPhoneNumberUpdateUserPasswordAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  logPhoneNumberUpdateUserPasswordVerifiedRequestEvent(
+    server,
+    requestId,
+    clientIPAddress,
+    session.id,
+    session.userId,
+    phoneNumberUpdateSession.id
+  )
 
   return { values: {} }
 }
