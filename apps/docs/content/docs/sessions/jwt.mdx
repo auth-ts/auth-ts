@@ -413,6 +413,8 @@ await supabase.realtime.setAuth()
 supabase.channel("notes", { config: { private: true } }).subscribe()
 ```
 
+An open channel can keep receiving the previous user's data. When the user signs out or switches accounts, also call `await supabase.removeAllChannels()`.
+
 ### Neon Data API
 
 1. On the Data API page in the Neon console, [add a provider](https://neon.com/docs/data-api/custom-authentication-providers), choose **Other**, and enter `https://example.com/api/auth/jwks.json` as the JWKS URL and `authenticated` as the audience.

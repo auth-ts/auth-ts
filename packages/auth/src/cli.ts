@@ -182,7 +182,8 @@ async function readConfig(file: string): Promise<SchemaOptions> {
             cookies: removeBindings(options.cookies),
             session: removeBindings(options.session),
             jwt: removeBindings(options.jwt),
-            password: removeBindings(options.password)
+            password: removeBindings(options.password),
+            oauth: removeBindings(options.oauth)
           } as library.AuthOptions)
 
           configs.push(options)
