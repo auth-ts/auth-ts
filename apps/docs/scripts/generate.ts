@@ -436,19 +436,19 @@ for (const m of members("index", "Auth")) {
               getUserSessions:
                 "List the unexpired sessions of an authenticated user, last used first. It never returns secrets. [List devices](/docs/sessions/devices)",
               validateRequestSessionJWT:
-                "Check who sent the request, and only read the database when the last check was more than 5 minutes ago, or your session.jwt.expirationTime. Someone who was signed out from elsewhere can pass for that long. Catch " +
+                "Check who sent the request, with the user ID in sub, and only read the database when the last check was more than 5 minutes ago, or your jwt.expirationTime. Someone who was signed out from elsewhere can pass for that long. Catch " +
                 inline("InvalidSessionTokenError") +
-                ". It needs session.jwt and setCookie. [Session JWTs](/docs/sessions/jwt)",
+                ". It needs jwt and setCookie. [Session JWTs](/docs/sessions/jwt)",
               createSessionJWT:
-                "Create a JWT for another service that lasts 5 minutes, or your session.jwt.expirationTime. Pass the session from validateRequestSessionToken. session.jwt has the defaults, and each call can replace them. [Send a JWT to another service](/docs/sessions/jwt#send-a-jwt-to-another-service)",
+                "Create a JWT for another service that lasts 5 minutes, or your jwt.expirationTime. Pass the session from validateRequestSessionToken. The jwt option has the defaults, and each call can replace them. [Send a JWT to another service](/docs/sessions/jwt#send-a-jwt-to-another-service)",
               validateSessionJWT:
-                "Check a JWT from createSessionJWT without a request or the database. Catch " +
+                "Check a JWT from createSessionJWT and get its payload, without a request or the database. Catch " +
                 inline("InvalidSessionJWTError") +
-                ". session.jwt has the defaults, and each call can replace them. [Check it in your own apps](/docs/sessions/jwt#check-it-in-your-own-apps)",
+                ". The jwt option has the defaults, and each call can replace them. [Check it in your own apps](/docs/sessions/jwt#check-it-in-your-own-apps)",
               getJWKS:
                 "Get the public keys that " +
                 inline("/api/auth/jwks.json") +
-                " has, to serve them from somewhere else. It needs session.jwt with ES256, EdDSA or RS256. [Host the keys somewhere else](/docs/sessions/jwt#host-the-keys-somewhere-else)",
+                " has, to serve them from somewhere else. It needs jwt with ES256, EdDSA or RS256. [Host the keys somewhere else](/docs/sessions/jwt#host-the-keys-somewhere-else)",
               getDeviceSessions:
                 "List the accounts signed in on the browser that sent the request, the active one first. It never returns secrets and doesn’t extend the sessions. Without [account switching](/docs/sessions/account-switching) it returns the current account only.",
               deleteUserSessions:

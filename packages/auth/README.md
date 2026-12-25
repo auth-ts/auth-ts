@@ -1449,22 +1449,20 @@ session: {
 Each check of who is signed in reads the database. For an endpoint that is called all the time, turn on JWTs, which are signed and last 5 minutes, or your `expirationTime`, such as `15m`. Create the secret with `openssl rand -base64 32`:
 
 ```ts
-session: {
-  jwt: {
-    key: process.env.JWT_SECRET_KEY!
-  }
+jwt: {
+  key: process.env.JWT_SECRET_KEY!
 }
 ```
 
 This reads the database once, saves a JWT in an `HttpOnly` cookie, and then only reads the cookies until it ends. It needs `setCookie`:
 
 ```ts
-const { userId } = await auth.validateRequestSessionJWT(request)
+const { sub: userId } = await auth.validateRequestSessionJWT(request)
 ```
 
 With `enabled: false`, it reads the database every time instead. Signing out takes effect right away in that browser. If the session is ended from somewhere else, this keeps passing until the JWT ends, so use `validateRequestSessionToken` for anything sensitive.
 
-`auth.createSessionJWT(session, { audience, claims })` returns a JWT for another service, using the session from `validateRequestSessionToken`. The issuer and audience are your `origin` by default. `session.jwt` has the defaults of every option, and each call can replace them, even the `key`. `auth.validateSessionJWT(jwt, { audience })` checks it, also in your other apps if they have the same key. With `algorithm: "ES256"`, `"EdDSA"` or `"RS256"` and a private key, any service can check it with the public key in `/api/auth/jwks.json`, such as Supabase or the Neon Data API. `auth.getJWKS()` returns the same keys, to host them somewhere else. [The guide](https://authts.dev/docs/sessions/jwt) has the setup for both.
+`auth.createSessionJWT(session, { audience, claims })` returns a JWT for another service, using the session from `validateRequestSessionToken`. The issuer and audience are your `origin` by default. The `jwt` option has the defaults of every option, and each call can replace them, even the `key`. `auth.validateSessionJWT(jwt, { audience })` checks it and returns its payload, also in your other apps if they have the same key. With `algorithm: "ES256"`, `"EdDSA"` or `"RS256"` and a private key, any service can check it with the public key in `/api/auth/jwks.json`, such as Supabase or the Neon Data API. `auth.getJWKS()` returns the same keys, to host them somewhere else. [The guide](https://authts.dev/docs/sessions/jwt) has the setup for both.
 
 ### Remember me
 
@@ -1928,23 +1926,24 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 
 ## Options
 
-| Option                  | Default                          | What it does                                                                                                                                                                                                                          |
-| ----------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `database`              | Required                         | Your Drizzle database, as `{ db }`.                                                                                                                                                                                                   |
-| `basePath`              | `/api/auth`                      | Where the auth route lives. Set the same value in `createAuthClient`.                                                                                                                                                                 |
-| `origin`                | From the request                 | Static public origin (such as `"https://example.com"`) used for OAuth callbacks, `Secure` cookies and fallback origin instead of `Host` / `X-Forwarded-Proto`.                                                                        |
-| `trustedOrigins`        | `[]`                             | The addresses of other apps that can call this auth server.                                                                                                                                                                           |
-| `setCookie`             | None                             | Your framework's function for setting a cookie. Renews the session cookie.                                                                                                                                                            |
-| `cookies`               | This host, no prefix of your own | The names of the cookies, as `{ prefix, domain }`. See [Cookie names](#cookie-names).                                                                                                                                                 |
-| `allowSignup`           | `true`                           | Who can create an account. See [Restrict sign-up](#restrict-sign-up).                                                                                                                                                                 |
-| `session`               | 7 days, extended hourly          | [How long sessions last](#change-how-long-sessions-last), as `{ expiresIn, updateAge, maxAge }` in seconds. `accountSwitching: true` turns on [account switching](#switch-between-accounts), and `jwt` [session JWTs](#session-jwts). |
-| `password.validate`     | None                             | Your own [password check](#passwords).                                                                                                                                                                                                |
-| `applicationActions`    | None                             | Your own actions that need an identity check. See [Confirm your own actions](#confirm-your-own-actions).                                                                                                                              |
-| `rateLimit`             | `"database"`                     | Where attempts are counted. See [Rate limits](#rate-limits).                                                                                                                                                                          |
-| `clientIPAddressHeader` | `X-Real-IP`                      | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare.                                                                                                                                                   |
-| `clientIPCountryHeader` | None                             | The header with the visitor's country, such as `CF-IPCountry` on Cloudflare. Adds a column. See [Devices](#devices).                                                                                                                  |
-| `username`              | Off                              | Pass `{}` to turn on [usernames](#usernames).                                                                                                                                                                                         |
-| `logs`                  | Errors and cleanup runs          | Which events are logged.                                                                                                                                                                                                              |
+| Option                  | Default                          | What it does                                                                                                                                                                                 |
+| ----------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `database`              | Required                         | Your Drizzle database, as `{ db }`.                                                                                                                                                          |
+| `basePath`              | `/api/auth`                      | Where the auth route lives. Set the same value in `createAuthClient`.                                                                                                                        |
+| `origin`                | From the request                 | Static public origin (such as `"https://example.com"`) used for OAuth callbacks, `Secure` cookies and fallback origin instead of `Host` / `X-Forwarded-Proto`.                               |
+| `trustedOrigins`        | `[]`                             | The addresses of other apps that can call this auth server.                                                                                                                                  |
+| `setCookie`             | None                             | Your framework's function for setting a cookie. Renews the session cookie.                                                                                                                   |
+| `cookies`               | This host, no prefix of your own | The names of the cookies, as `{ prefix, domain }`. See [Cookie names](#cookie-names).                                                                                                        |
+| `allowSignup`           | `true`                           | Who can create an account. See [Restrict sign-up](#restrict-sign-up).                                                                                                                        |
+| `session`               | 7 days, extended hourly          | [How long sessions last](#change-how-long-sessions-last), as `{ expiresIn, updateAge, maxAge }` in seconds. `accountSwitching: true` turns on [account switching](#switch-between-accounts). |
+| `jwt`                   | None                             | Turns on [session JWTs](#session-jwts), to check who is signed in without the database and connect other services.                                                                           |
+| `password.validate`     | None                             | Your own [password check](#passwords).                                                                                                                                                       |
+| `applicationActions`    | None                             | Your own actions that need an identity check. See [Confirm your own actions](#confirm-your-own-actions).                                                                                     |
+| `rateLimit`             | `"database"`                     | Where attempts are counted. See [Rate limits](#rate-limits).                                                                                                                                 |
+| `clientIPAddressHeader` | `X-Real-IP`                      | The header with the visitor's IP address, such as `CF-Connecting-IP` on Cloudflare.                                                                                                          |
+| `clientIPCountryHeader` | None                             | The header with the visitor's country, such as `CF-IPCountry` on Cloudflare. Adds a column. See [Devices](#devices).                                                                         |
+| `username`              | Off                              | Pass `{}` to turn on [usernames](#usernames).                                                                                                                                                |
+| `logs`                  | Errors and cleanup runs          | Which events are logged.                                                                                                                                                                     |
 
 `createAuthClient` takes `basePath`, `baseURL` and `fetch`. `baseURL` is the auth server's URL and defaults to the current site. Pass your own `fetch` to add headers, a timeout or logging. It also takes `getSessionId`, for [account switching](#switch-between-accounts).
 

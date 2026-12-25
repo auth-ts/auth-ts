@@ -88,6 +88,7 @@ export interface TestAppOptions extends Pick<
   | "clientIPAddressHeader"
   | "clientIPCountryHeader"
   | "cookies"
+  | "jwt"
   | "logs"
   | "onAccountDeleted"
   | "onSignin"

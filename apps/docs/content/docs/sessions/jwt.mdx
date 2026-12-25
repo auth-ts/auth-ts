@@ -3,7 +3,7 @@ title: "Session JWTs"
 description: "Check who is signed in without the database, and connect Supabase, Neon or your own services."
 ---
 
-Auth.ts reads the session from the database each time it checks who is signed in. With `session.jwt`, it can also create JWTs, which are signed and last 5 minutes by default:
+Auth.ts reads the session from the database each time it checks who is signed in. With the `jwt` option, it can also create JWTs, which are signed and last 5 minutes by default:
 
 - **Your server** can check most requests without the database.
 - **Other services** can check who the user is without asking your server.
@@ -24,9 +24,7 @@ Create a secret with `openssl rand -base64 32` and pass it to `createAuth`:
 export const auth = createAuth({
   // ...
   setCookie,
-  session: {
-    jwt: { key: process.env.JWT_SECRET_KEY! }
-  }
+  jwt: { key: process.env.JWT_SECRET_KEY! }
 })
 ```
 
@@ -54,8 +52,10 @@ It applies to both the cookie and the JWTs for other services. A longer time mea
 Use `validateRequestSessionJWT` where you only need to know who is asking, such as an endpoint that a page calls every few seconds:
 
 ```ts
-const { userId, sessionId } = await auth.validateRequestSessionJWT(request)
+const { sub: userId } = await auth.validateRequestSessionJWT(request)
 ```
+
+It returns the payload of the JWT: the user ID in `sub`, the session ID in `sid`, and when it was created and ends in `iat` and `exp`, in seconds.
 
 The first check reads the database and saves a JWT in an `HttpOnly` cookie, using your [`setCookie`](/docs/installation#create-the-auth-server). The checks after it only read the cookies. After 5 minutes, or your `expirationTime`, the next check reads the database again, extends the session if it's time to, and saves a new JWT. You don't have to refresh anything yourself.
 
@@ -74,28 +74,28 @@ Check the session, then pass it to `createSessionJWT`:
 ```ts
 const { session } = await auth.validateRequestSessionToken(request)
 
-const { jwt, expiresAt } = await auth.createSessionJWT(session, {
+const jwt = await auth.createSessionJWT(session, {
   audience: "https://api.example.com",
   claims: { role: "authenticated" }
 })
 ```
 
-Everything in the second argument is optional. `session.jwt` has the defaults, and each call can replace them:
+Everything in the second argument is optional. The `jwt` option has the defaults, and each call can replace them:
 
-| Input            | Default                               | What it does                                                                                    |
-| ---------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `audience`       | `session.jwt.audience`, or `origin`   | Who the JWT is for. The service should refuse any other.                                        |
-| `claims`         | None                                  | Anything else the service needs. The user can read them, so don't put anything secret in there. |
-| `subject`        | The user ID                           | Who the JWT is about.                                                                           |
-| `expirationTime` | `session.jwt.expirationTime`, or `5m` | How long it lasts, up to `7d`. It never outlasts the session.                                   |
-| `issuer`         | `session.jwt.issuer`, or `origin`     | Who the JWT is from.                                                                            |
-| `algorithm`      | `session.jwt.algorithm`, or `HS256`   | How to sign it.                                                                                 |
-| `key`            | `session.jwt.key`                     | The key to sign it with.                                                                        |
+| Input            | Default                       | What it does                                                                                    |
+| ---------------- | ----------------------------- | ----------------------------------------------------------------------------------------------- |
+| `audience`       | `jwt.audience`, or `origin`   | Who the JWT is for. The service should refuse any other.                                        |
+| `claims`         | None                          | Anything else the service needs. The user can read them, so don't put anything secret in there. |
+| `subject`        | The user ID                   | Who the JWT is about.                                                                           |
+| `expirationTime` | `jwt.expirationTime`, or `5m` | How long it lasts, up to `7d`. It never outlasts the session.                                   |
+| `issuer`         | `jwt.issuer`, or `origin`     | Who the JWT is from.                                                                            |
+| `algorithm`      | `jwt.algorithm`, or `HS256`   | How to sign it.                                                                                 |
+| `key`            | `jwt.key`                     | The key to sign it with.                                                                        |
 
 Set `origin` in `createAuth` to your public address, because it's the default `issuer` and `audience`. Then this is enough for a single service:
 
 ```ts
-const { jwt } = await auth.createSessionJWT(session)
+const jwt = await auth.createSessionJWT(session)
 ```
 
 With several services, give each its own `audience`. Otherwise one that gets a JWT can use it on the others.
@@ -107,14 +107,14 @@ Be careful with `subject`. Something that people can change, such as an email ad
 A service that has your `HS256` secret can also create JWTs, including the one in the cookie. Give a service that you don't run its own secret:
 
 ```ts
-const { jwt } = await auth.createSessionJWT(session, {
+const jwt = await auth.createSessionJWT(session, {
   algorithm: "HS256",
   key: process.env.PARTNER_JWT_SECRET_KEY!,
   audience: "https://partner.example.com"
 })
 ```
 
-If the variable is missing, it throws an error instead of using your default key. The public key of a private key that you pass here isn't in [`jwks.json`](#keys), so the service needs to get it from you. This also works without `session.jwt`.
+If the variable is missing, it throws an error instead of using your default key. The public key of a private key that you pass here isn't in [`jwks.json`](#keys), so the service needs to get it from you. This also works without the `jwt` option.
 
 ### What's in it
 
@@ -140,7 +140,7 @@ import { InvalidSessionJWTError } from "@auth-ts/auth"
 const jwt = request.headers.get("Authorization")?.replace("Bearer ", "") ?? ""
 
 try {
-  const { subject, sessionId, claims } = await auth.validateSessionJWT(jwt, {
+  const payload = await auth.validateSessionJWT(jwt, {
     audience: "https://api.example.com"
   })
 } catch (error) {
@@ -152,9 +152,9 @@ try {
 }
 ```
 
-`subject` is the user ID, unless you created the JWT with another one.
+It returns [everything in the JWT](#whats-in-it), including your own `claims`. `payload.sub` is the user ID, unless you created it with another `subject`.
 
-If another app of yours created it, pass its issuer, such as `issuer: "https://example.com"`. Both apps need the same key, in `session.jwt` or as `key` in the call. Set `origin` in both, so that neither accepts the other's cookies.
+If another app of yours created it, pass its issuer, such as `issuer: "https://example.com"`. Both apps need the same key, in the `jwt` option or as `key` in the call. Set `origin` in both, so that neither accepts the other's cookies.
 
 It only takes JWTs from `createSessionJWT`, not the one in the cookie.
 
@@ -195,9 +195,7 @@ openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 | openssl pkcs8 -to
 The one for EdDSA doesn't work with the `openssl` that comes with macOS. Install OpenSSL for it, such as with `brew install openssl`.
 
 ```ts title="src/lib/auth.ts"
-session: {
-  jwt: { algorithm: "ES256", key: process.env.JWT_PRIVATE_KEY! }
-}
+jwt: { algorithm: "ES256", key: process.env.JWT_PRIVATE_KEY! }
 ```
 
 The contents of a PKCS #8 `.pem` file work too. Your auth route then publishes the public key at these addresses. It's worked out from your private key, so there's no file or route to add:
@@ -207,7 +205,7 @@ The contents of a PKCS #8 `.pem` file work too. Your auth route then publishes t
 | `/api/auth/jwks.json`                        | The public keys, as a JWKS.                |
 | `/api/auth/.well-known/openid-configuration` | For services that ask for an "issuer URL". |
 
-With `HS256`, neither exists. The second one also needs `origin` or `session.jwt.issuer`.
+With `HS256`, neither exists. The second one also needs `origin` or `jwt.issuer`.
 
 This checks a JWT in another service:
 
@@ -254,7 +252,7 @@ Neon only needs the new address. Supabase finds the keys through your issuer URL
 }
 ```
 
-Then set the same URL as `session.jwt.issuer`. The addresses in your auth route keep working.
+Then set the same URL as `jwt.issuer`. The addresses in your auth route keep working.
 
 ### Change the key
 
@@ -288,13 +286,16 @@ import { auth } from "./auth"
 const createJWT = createServerFn({ method: "POST" }).handler(async () => {
   const { session } = await auth.validateRequestSessionToken(getRequest())
 
-  const { jwt, expiresAt } = await auth.createSessionJWT(session, {
-    audience: "authenticated",
+  const audience = "authenticated"
+
+  const jwt = await auth.createSessionJWT(session, {
+    audience,
     claims: { role: "authenticated" }
   })
 
   // Counted on the server, because the browser's clock can be wrong.
-  return { jwt, staleTime: expiresAt.getTime() - Date.now() - 60 * 1000 }
+  const { exp } = await auth.validateSessionJWT(jwt, { audience })
+  return { jwt, staleTime: exp * 1000 - Date.now() - 60 * 1000 }
 })
 
 export async function getJWT(queryClient: QueryClient) {
