@@ -59,7 +59,7 @@ const { userId } = await auth.validateRequestSessionJWT(request)
 
 It returns the `id`, `userId`, `createdAt`, `updatedAt` and `expiresAt` of the session, which can be up to 5 minutes old. Use [`validateRequestSessionToken`](/docs/sessions/current) for the rest.
 
-The first check reads the database and saves a JWT in an `HttpOnly` cookie, using your [`setCookie`](/docs/installation#create-the-auth-server). The checks after it only read the cookies. After 5 minutes, or your `expirationTime`, the next check reads the database again, extends the session if it's time to, and saves a new JWT. You don't have to refresh anything yourself.
+The first check reads the database and saves a JWT in an `HttpOnly` cookie, using your [`setCookie`](/docs/installation#create-the-auth-server). The checks after it only read the cookies. After 5 minutes, or your `expirationTime`, the next check reads the database again and saves a new JWT. If it's time to extend the session, it does that instead, and the check after it saves the JWT. You don't have to refresh anything yourself.
 
 If nobody is signed in, it throws `InvalidSessionTokenError`, like [`validateRequestSessionToken`](/docs/sessions/current).
 
