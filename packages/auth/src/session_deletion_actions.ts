@@ -4,7 +4,7 @@ import {
   identityVerificationSessionVerifyingActionSessionDeletion
 } from "./identity_verification"
 import type { ActionResult } from "./actions"
-import { getSession, InvalidSessionTokenError, validateSessionToken } from "./session"
+import { getSession, validateActionSession } from "./session"
 import {
   completeSessionDeletion,
   createSessionDeletionSession,
@@ -39,25 +39,19 @@ export async function startSessionDeletionAction(
   // Null for every session of the user except this one.
   targetSessionId: string | null
 ): Promise<ActionResult<"start_session_deletion">> {
-  let session
+  const validated = await validateActionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionStartSessionDeletion,
+    sessionToken
+  )
 
-  try {
-    session = await validateSessionToken(server, sessionToken)
-  } catch (error) {
-    if (error instanceof InvalidSessionTokenError) {
-      return { errorCode: "invalid_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartSessionDeletion,
-      `failed to validate session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
+
+  const { session } = validated
 
   if (targetSessionId !== null) {
     let targetSession
@@ -150,25 +144,19 @@ export async function cancelSessionDeletionAction(
   sessionDeletionSessionToken: string,
   sessionDeletionSessionId: string
 ): Promise<ActionResult<"cancel_session_deletion">> {
-  let session
+  const validated = await validateActionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionCancelSessionDeletion,
+    sessionToken
+  )
 
-  try {
-    session = await validateSessionToken(server, sessionToken)
-  } catch (error) {
-    if (error instanceof InvalidSessionTokenError) {
-      return { errorCode: "invalid_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelSessionDeletion,
-      `failed to validate session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
+
+  const { session } = validated
 
   let sessionDeletionSession
 
@@ -235,25 +223,19 @@ export async function verifySessionDeletionUserPasswordAction(
   sessionDeletionSessionToken: string,
   password: string
 ): Promise<ActionResult<"verify_session_deletion_user_password">> {
-  let session
+  const validated = await validateActionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionVerifySessionDeletionUserPassword,
+    sessionToken
+  )
 
-  try {
-    session = await validateSessionToken(server, sessionToken)
-  } catch (error) {
-    if (error instanceof InvalidSessionTokenError) {
-      return { errorCode: "invalid_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifySessionDeletionUserPassword,
-      `failed to validate session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
+
+  const { session } = validated
 
   let sessionDeletionSession
 
@@ -386,25 +368,19 @@ export async function confirmSessionDeletionAction(
   sessionDeletionSessionToken: string,
   sessionDeletionSessionId: string
 ): Promise<ActionResult<"confirm_session_deletion">> {
-  let session
+  const validated = await validateActionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionConfirmSessionDeletion,
+    sessionToken
+  )
 
-  try {
-    session = await validateSessionToken(server, sessionToken)
-  } catch (error) {
-    if (error instanceof InvalidSessionTokenError) {
-      return { errorCode: "invalid_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionConfirmSessionDeletion,
-      `failed to validate session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
+
+  const { session } = validated
 
   let sessionDeletionSession
 
