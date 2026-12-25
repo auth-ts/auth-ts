@@ -11,6 +11,6 @@ Add the `jwt` option, which creates JWTs that last 5 minutes, or your `expiratio
 - JWTs are signed and checked with [`jose`](https://github.com/panva/jose), a new dependency.
 - With a private key, the public keys are at `/api/auth/jwks.json` and `/api/auth/.well-known/openid-configuration`. `auth.getJWKS()` returns them too, to serve them from somewhere else.
 
-`enabled: false` turns it off again without changing your code: `validateRequestSessionJWT` then reads the database every time.
+`enabled: false` turns it off again without changing your code: `validateRequestSessionJWT` then reads the database every time, and `key` can be left out.
 
 There are no new tables or columns.
