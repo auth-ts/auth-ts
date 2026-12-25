@@ -7,7 +7,7 @@ import {
   sessionsEndedBySuccess,
   verifyingActionSessionTokenKeys
 } from "./action_definitions"
-import { getRequestSessionToken } from "./session"
+import { deleteReplacedSession, getRequestSessionToken } from "./session"
 import { activateDeviceSession } from "./device_session"
 import { rememberedDeviceDurationSeconds } from "./remembered_device"
 import type { Server } from "./server"
@@ -229,6 +229,7 @@ export async function setSessionTokenCookies(
     await activateDeviceSession(server, requestId, clientIPAddress, actionName, sessionToken)
   } else if (sessionToken !== undefined) {
     setActiveSessionCookies(server, sessionToken)
+    await deleteReplacedSession(server, requestId, clientIPAddress, actionName, sessionToken)
   }
 
   const cookies = new Map([...getExtendedSessionCookies(server), ...server.sessionCookies])

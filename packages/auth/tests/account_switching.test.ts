@@ -153,8 +153,8 @@ describe("when it is off", () => {
     expect([...browser.cookies.keys()]).toEqual([mainCookie])
     expect(await getAccounts(app, browser)).toEqual([`*${second}`])
 
-    // The first session isn't in this browser anymore, but signing in elsewhere doesn't end it.
-    expect(await app.database.count("session")).toBe(2)
+    // Signing in to the second account ended the first session.
+    expect(await app.database.count("session")).toBe(1)
 
     for (const action of ["switch_account", "sign_out", "sign_out_all_accounts"] as const) {
       await expect(browser.run(action, { sessionId: firstId })).rejects.toThrow("400")

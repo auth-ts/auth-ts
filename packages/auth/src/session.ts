@@ -2,6 +2,7 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
 import {
   getServerCookie,
+  getSessionId,
   notRememberedSessionTokenCookieName,
   rememberedDeviceTokenCookiePrefix,
   renewSessionTokenCookie,
@@ -525,6 +526,45 @@ export async function deleteSessions(
   }
 
   return results.at(-1) ?? 0
+}
+
+// Runs after signing in without accountSwitching. Otherwise a slow response that extends the previous
+// session could bring it back.
+export async function deleteReplacedSession(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  newSessionToken: string
+): Promise<void> {
+  const sessionToken = getRequestSessionToken(server)
+  const sessionId = getSessionId(sessionToken)
+
+  if (sessionToken === null || sessionId === null || sessionId === getSessionId(newSessionToken)) {
+    return
+  }
+
+  // The user is signed in by now, so an error here is only logged.
+  try {
+    const session = await getSession(server, sessionId)
+
+    // Anyone can send the ID of someone else's session.
+    if (compareSecretAgainstHash(session, parseSessionToken(sessionToken).sessionSecret)) {
+      await deleteSessions(server, [session])
+    }
+  } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to delete the previous session: ${String(error)}`
+    )
+  }
 }
 
 export async function deleteUserSessions(server: SharedServer, userId: string): Promise<void> {

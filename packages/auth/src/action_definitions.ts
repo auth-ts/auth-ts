@@ -1962,6 +1962,8 @@ export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey
 export const sessionsEndedByError: {
   [A in ActionName]?: { [E in ActionErrorCode<A>]?: readonly SessionTokenKey[] }
 } = {
+  // The session was ended from elsewhere at the same time.
+  sign_out: { conflict: ["sessionToken"] },
   complete_signup_without_passkey_registration: {
     email_address_already_used: ["signupSessionToken"],
     phone_number_already_used: ["signupSessionToken"]

@@ -213,10 +213,18 @@ function checkAlgorithm(name: string, algorithm: SessionJWTAlgorithm): void {
   }
 }
 
-// A private or public key in any format, in a PEM file, as JSON or as DER in any base64. DER is a sequence that has
-// the length of the rest at the start, and begins with a number or another sequence.
+// How "ssh-", "ecdsa" and "sk-" begin in base64, after their length.
+const sshPublicKeyPattern = /AAAA(?:[BC]3NzaC1|E2VjZHNh|[GI]nNrL)/
+
+// A private or public key in any format, in a PEM file, as JSON, for SSH, or as DER in any base64.
+// DER is a sequence that has the length of the rest at the start, and begins with a number or another
+// sequence.
 function isKeyPair(key: string): boolean {
-  if (key.includes("-----BEGIN ") || /"(kty|keys)"\s*:/.test(key)) {
+  if (
+    key.includes("-----BEGIN ") ||
+    /"(kty|keys)"\s*:/.test(key) ||
+    sshPublicKeyPattern.test(key)
+  ) {
     return true
   }
 
@@ -355,7 +363,8 @@ const importedPrivateKeys = new Map<string, JWTKey>()
 const maxImportedPrivateKeyCount = 100
 
 async function getPrivateKey(algorithm: string, privateKey: string): Promise<JWTKey> {
-  const name = `${algorithm} ${privateKey}`
+  // A hash, so that the key itself isn't kept in memory.
+  const name = hashText(`${algorithm} ${privateKey}`)
   const importedKey = importedPrivateKeys.get(name)
 
   if (importedKey !== undefined) {
@@ -491,10 +500,13 @@ function parseSessionClaim(payload: JWTPayload | null): ValidatedSession | null 
 }
 
 // Not the hash in the database, which never leaves the server.
+function hashText(text: string): string {
+  return encodeBase64urlNoPadding(sha256(new TextEncoder().encode(text)))
+}
+
 function hashSessionToken(sessionToken: string): string {
   const { sessionId, sessionSecret } = parseSessionToken(sessionToken)
-  const text = `${sessionJWTCookieName}:${sessionId}:${encodeBase64(sessionSecret)}`
-  return encodeBase64urlNoPadding(sha256(new TextEncoder().encode(text)))
+  return hashText(`${sessionJWTCookieName}:${sessionId}:${encodeBase64(sessionSecret)}`)
 }
 
 function createExpiration(

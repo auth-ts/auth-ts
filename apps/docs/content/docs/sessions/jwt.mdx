@@ -473,6 +473,8 @@ for select to authenticated
 using (auth.user_id() = user_id);
 ```
 
+Policies for `insert`, `update` and `delete` need this check too, with `with check` for new and changed rows. Never sign a JWT with this key that has another `role` in its claims, such as the owner of your tables, because that role can skip the policies.
+
 ### Local development
 
 If you only use `validateRequestSessionJWT` or `validateSessionJWT`, `localhost` works and you don't need any of this.

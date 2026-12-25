@@ -12,6 +12,7 @@ import {
   type Session,
   type SessionJWTInput,
   type SessionJWTValidation,
+  type AuthDatabase,
   createAuthDatabase,
   InvalidSessionJWTError,
   InvalidSessionTokenError,
@@ -92,6 +93,24 @@ const otherKeyFormats: [string, string][] = [
 
   return keys
 })
+
+for (const [type, length] of [
+  ["ssh-ed25519", 51],
+  ["ssh-rsa", 400],
+  ["ecdsa-sha2-nistp256", 104],
+  ["sk-ssh-ed25519@openssh.com", 74],
+  ["sk-ecdsa-sha2-nistp256@openssh.com", 127]
+] as const) {
+  // The length of the type, the type, and the rest of the key.
+  const content = Buffer.concat([
+    Buffer.from([0, 0, 0, type.length]),
+    Buffer.from(type),
+    Buffer.alloc(length - type.length - 4, 7)
+  ]).toString("base64")
+
+  otherKeyFormats.push([`a public ${type} key for SSH`, `${type} ${content} user@example.com`])
+  otherKeyFormats.push([`a public ${type} key for SSH without its type`, content])
+}
 
 // Version 1 of PKCS #8, which can have the public key too.
 const [ed25519PrivateKey, ed25519PublicKey] = (({ privateKey, publicKey }) => [
@@ -616,6 +635,31 @@ describe("ended sessions", () => {
       expect(await check()).toBe(0)
       const values = withId ? { sessionId: session.id } : undefined
       expect(await browser.run(action as "sign_out", values)).toBe(result)
+      await expectSignedOut(app, browser)
+    }
+  )
+
+  test.each([false, true])(
+    "signing out works if the session is ended elsewhere at the same time, with accountSwitching %s",
+    async (accountSwitching) => {
+      const { app, browser, check, userId } = await setup(
+        { key: secret },
+        { session: { accountSwitching } }
+      )
+
+      await check()
+      const database = app.database.database as AuthDatabase
+      const transaction = database.transaction.bind(database)
+
+      database.transaction = async (steps) => {
+        database.transaction = transaction
+        await app.auth.deleteUserSessions(userId)
+        return await transaction(steps)
+      }
+
+      expect(await browser.run("sign_out")).toBe(accountSwitching ? "ok" : "conflict")
+      expect(browser.cookies.has("__Host-session_token")).toBe(false)
+      expect(browser.cookies.has(jwtCookie)).toBe(false)
       await expectSignedOut(app, browser)
     }
   )
