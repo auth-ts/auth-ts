@@ -24,20 +24,34 @@ import {
   validateRequestApplicationActionSessionToken
 } from "./application_action"
 import {
-  type AuthSession,
-  type AuthSessionInfo,
-  deleteAllAuthSessions,
-  deleteUserAuthSessions,
-  getUserAuthSessions,
-  InvalidAuthSessionTokenError,
-  validateRequestAuthSessionToken
-} from "./auth_session"
-import { type DeviceAuthSession, getDeviceAuthSessions } from "./device_auth_session"
+  type Session,
+  type SessionInfo,
+  deleteAllSessions,
+  deleteUserSessions,
+  getUserSessions,
+  InvalidSessionTokenError,
+  validateRequestSessionToken
+} from "./session"
 import {
-  type AuthSessionDeletionSession,
-  InvalidAuthSessionDeletionSessionTokenError,
-  validateRequestAuthSessionDeletionSessionToken
-} from "./auth_session_deletion"
+  type JWKS,
+  type SessionJWTInput,
+  type SessionJWTValidation,
+  checkJWKSOptions,
+  resolveSessionJWTCall,
+  checkSessionJWTOptions,
+  createSessionJWT,
+  getJWKS,
+  InvalidSessionJWTError,
+  validateSessionJWT,
+  validateRequestSessionJWT,
+  type ValidatedSession
+} from "./session_jwt"
+import { type DeviceSession, getDeviceSessions } from "./device_session"
+import {
+  type SessionDeletionSession,
+  InvalidSessionDeletionSessionTokenError,
+  validateRequestSessionDeletionSessionToken
+} from "./session_deletion"
 import {
   type EmailAddressUpdateSession,
   InvalidEmailAddressUpdateSessionTokenError,
@@ -231,16 +245,26 @@ export {
   InvalidApplicationActionSessionTokenError
 } from "./application_action"
 export {
-  type AuthSession,
-  type AuthSessionInfo,
-  InvalidAuthSessionTokenError,
+  type Session,
+  type SessionInfo,
+  InvalidSessionTokenError,
   type SessionOptions
-} from "./auth_session"
-export type { DeviceAuthSession } from "./device_auth_session"
+} from "./session"
 export {
-  type AuthSessionDeletionSession,
-  InvalidAuthSessionDeletionSessionTokenError
-} from "./auth_session_deletion"
+  type JWKS,
+  type PublicJWK,
+  type SessionJWTInput,
+  type SessionJWTValidation,
+  InvalidSessionJWTError,
+  type SessionJWTAlgorithm,
+  type SessionJWTOptions,
+  type ValidatedSession
+} from "./session_jwt"
+export type { DeviceSession } from "./device_session"
+export {
+  type SessionDeletionSession,
+  InvalidSessionDeletionSessionTokenError
+} from "./session_deletion"
 export {
   type EmailAddressUpdateSession,
   InvalidEmailAddressUpdateSessionTokenError
@@ -330,18 +354,38 @@ export interface Auth<
     accountDeletionSession: AccountDeletionSession
     accountDeletionSessionToken: string
   }>
-  /** Read the operation the user is verifying their identity for. Works during page loads. Check that authSessionId is the current session's. */
+  /** Read the operation the user is verifying their identity for. Works during page loads. Check that sessionId is the current session's. */
   validateRequestApplicationActionSessionToken(request: Request): Promise<{
     applicationActionSession: ApplicationActionSession<TApplicationAction>
     applicationActionSessionToken: string
   }>
-  validateRequestAuthSessionDeletionSessionToken(request: Request): Promise<{
-    authSessionDeletionSession: AuthSessionDeletionSession
-    authSessionDeletionSessionToken: string
+  validateRequestSessionDeletionSessionToken(request: Request): Promise<{
+    sessionDeletionSession: SessionDeletionSession
+    sessionDeletionSessionToken: string
   }>
-  validateRequestAuthSessionToken(
-    request: Request
-  ): Promise<{ authSession: AuthSession; authSessionToken: string }>
+  validateRequestSessionToken(request: Request): Promise<{ session: Session; sessionToken: string }>
+  /**
+   * The session of the user who sent the request. Doesn't read the database again until
+   * `jwt.expirationTime` has passed, 5 minutes by default. Someone who was signed out from elsewhere
+   * can pass for that long, so only use it to read data. Needs `jwt` and `setCookie`.
+   */
+  validateRequestSessionJWT(request: Request): Promise<ValidatedSession>
+  /**
+   * Creates a JWT with the session in it, for another service. The service accepts it until it ends,
+   * even if the user signs out before that. Pass the session from `validateRequestSessionToken`. `jwt`
+   * has the defaults, and every option can be replaced here.
+   */
+  createSessionJWT(session: Session, input?: SessionJWTInput): Promise<string>
+  /**
+   * Checks a JWT from `createSessionJWT` and returns the session, without reading the database.
+   * `jwt` has the defaults, and every option can be replaced here.
+   */
+  validateSessionJWT(jwt: string, options?: SessionJWTValidation): Promise<ValidatedSession>
+  /**
+   * The public keys that `/api/auth/jwks.json` has, to serve them from somewhere else. Needs
+   * `jwt` with `ES256`, `EdDSA` or `RS256`.
+   */
+  getJWKS(): Promise<JWKS>
   validateRequestEmailAddressUpdateSessionToken(request: Request): Promise<{
     emailAddressUpdateSession: EmailAddressUpdateSession
     emailAddressUpdateSessionToken: string
@@ -431,13 +475,13 @@ export interface Auth<
   ): Promise<ApplicationActionResult>
 
   getUser(userId: string): Promise<User>
-  getUserAuthSessions(userId: string): Promise<AuthSessionInfo[]>
+  getUserSessions(userId: string): Promise<SessionInfo[]>
   /** The accounts signed in on this browser, the active one first. */
-  getDeviceAuthSessions(request: Request): Promise<DeviceAuthSession[]>
+  getDeviceSessions(request: Request): Promise<DeviceSession[]>
   /** Signs a user out everywhere. Check that the caller is allowed to first. */
-  deleteUserAuthSessions(userId: string): Promise<void>
+  deleteUserSessions(userId: string): Promise<void>
   /** Signs every user out everywhere. Check that the caller is allowed to first. */
-  deleteAllAuthSessions(): Promise<void>
+  deleteAllSessions(): Promise<void>
   /** Empty without the `passkey` option. */
   getUserPasskeys(userId: string): Promise<Passkey[]>
   getUserPasskeyCount(userId: string): Promise<number>
@@ -471,8 +515,9 @@ const expectedErrors = [
   IdentityNotVerifiedError,
   InvalidAccountDeletionSessionTokenError,
   InvalidApplicationActionSessionTokenError,
-  InvalidAuthSessionDeletionSessionTokenError,
-  InvalidAuthSessionTokenError,
+  InvalidSessionDeletionSessionTokenError,
+  InvalidSessionJWTError,
+  InvalidSessionTokenError,
   InvalidEmailAddressUpdateSessionTokenError,
   InvalidEmailCodeSigninSessionTokenError,
   InvalidIdentityVerificationSessionTokenError,
@@ -581,14 +626,31 @@ export function createAuth(options: AuthOptions): Auth {
       "validateRequestApplicationActionSessionToken",
       validateRequestApplicationActionSessionToken
     ),
-    validateRequestAuthSessionDeletionSessionToken: validateRequest(
-      "validateRequestAuthSessionDeletionSessionToken",
-      validateRequestAuthSessionDeletionSessionToken
+    validateRequestSessionDeletionSessionToken: validateRequest(
+      "validateRequestSessionDeletionSessionToken",
+      validateRequestSessionDeletionSessionToken
     ),
-    validateRequestAuthSessionToken: validateRequest(
-      "validateRequestAuthSessionToken",
-      validateRequestAuthSessionToken
+    validateRequestSessionToken: validateRequest(
+      "validateRequestSessionToken",
+      validateRequestSessionToken
     ),
+    async validateRequestSessionJWT(request) {
+      // Outside of run, so the message reaches whoever is writing the call.
+      checkSessionJWTOptions(shared)
+      return await validateRequest("validateRequestSessionJWT", validateRequestSessionJWT)(request)
+    },
+    async createSessionJWT(session, input) {
+      const call = resolveSessionJWTCall("createSessionJWT", shared, input)
+      return await run("createSessionJWT", createSessionJWT(call, session, input))
+    },
+    async validateSessionJWT(jwt, options) {
+      const call = resolveSessionJWTCall("validateSessionJWT", shared, options)
+      return await run("validateSessionJWT", validateSessionJWT(call, jwt))
+    },
+    async getJWKS() {
+      checkJWKSOptions(shared)
+      return await run("getJWKS", getJWKS(shared))
+    },
     validateRequestEmailAddressUpdateSessionToken: validateRequest(
       "validateRequestEmailAddressUpdateSessionToken",
       validateRequestEmailAddressUpdateSessionToken
@@ -684,12 +746,10 @@ export function createAuth(options: AuthOptions): Auth {
         completeApplicationAction
       ),
     getUser: (userId) => run("getUser", getUser(shared, userId)),
-    getUserAuthSessions: (userId) =>
-      run("getUserAuthSessions", getUserAuthSessions(shared, userId)),
-    getDeviceAuthSessions: validateRequest("getDeviceAuthSessions", getDeviceAuthSessions),
-    deleteUserAuthSessions: (userId) =>
-      run("deleteUserAuthSessions", deleteUserAuthSessions(shared, userId)),
-    deleteAllAuthSessions: () => run("deleteAllAuthSessions", deleteAllAuthSessions(shared)),
+    getUserSessions: (userId) => run("getUserSessions", getUserSessions(shared, userId)),
+    getDeviceSessions: validateRequest("getDeviceSessions", getDeviceSessions),
+    deleteUserSessions: (userId) => run("deleteUserSessions", deleteUserSessions(shared, userId)),
+    deleteAllSessions: () => run("deleteAllSessions", deleteAllSessions(shared)),
     getUserPasskeys: (userId) => run("getUserPasskeys", getUserPasskeys(shared, userId)),
     getUserPasskeyCount: (userId) =>
       run("getUserPasskeyCount", getUserPasskeyCount(shared, userId)),

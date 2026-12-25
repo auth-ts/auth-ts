@@ -1,10 +1,6 @@
 import type { ActionResult } from "./actions"
-import { InvalidAuthSessionTokenError, validateAuthSessionToken } from "./auth_session"
-import {
-  getDeviceAuthSession,
-  signOutAllDeviceAccounts,
-  signOutDeviceAccount
-} from "./device_auth_session"
+import { InvalidSessionTokenError, validateSessionToken } from "./session"
+import { getDeviceSession, signOutAllDeviceAccounts, signOutDeviceAccount } from "./device_session"
 import { ItemNotFoundError } from "./errors"
 import { isSigninAllowed } from "./lifecycle"
 import { logActionInternalError } from "./logging"
@@ -18,10 +14,10 @@ export async function switchAccountAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionId: string
+  sessionId: string
 ): Promise<ActionResult<"switch_account">> {
   try {
-    const { authSessionToken, userId } = await getDeviceAuthSession(server, authSessionId)
+    const { sessionToken, userId } = await getDeviceSession(server, sessionId)
     let signinAllowed: boolean
 
     try {
@@ -43,11 +39,11 @@ export async function switchAccountAction(
     }
 
     // allowSignin can take a while, so the session may have ended by now.
-    await validateAuthSessionToken(server, authSessionToken)
-    return { values: { authSessionToken } }
+    await validateSessionToken(server, sessionToken)
+    return { values: { sessionToken } }
   } catch (error) {
-    if (error instanceof ItemNotFoundError || error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "auth_session_not_found" }
+    if (error instanceof ItemNotFoundError || error instanceof InvalidSessionTokenError) {
+      return { errorCode: "session_not_found" }
     }
 
     logActionInternalError(
@@ -55,7 +51,7 @@ export async function switchAccountAction(
       requestId,
       clientIPAddress,
       actionSwitchAccount,
-      `failed to validate device auth session: ${String(error)}`
+      `failed to validate device session: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -63,18 +59,18 @@ export async function switchAccountAction(
 }
 
 // sign_out for a chosen account. The browser holds its token, like it does for the current account.
-export async function signOutDeviceAuthSessionAction(
+export async function signOutDeviceSessionAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionId: string,
+  sessionId: string,
   forgetDevice: boolean
 ): Promise<ActionResult<"sign_out">> {
   try {
-    await signOutDeviceAccount(server, authSessionId, forgetDevice)
+    await signOutDeviceAccount(server, sessionId, forgetDevice)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
-      return { errorCode: "auth_session_not_found" }
+      return { errorCode: "session_not_found" }
     }
 
     logActionInternalError(
@@ -82,7 +78,7 @@ export async function signOutDeviceAuthSessionAction(
       requestId,
       clientIPAddress,
       actionSignOut,
-      `failed to delete device auth session: ${String(error)}`
+      `failed to delete device session: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -104,7 +100,7 @@ export async function signOutAllAccountsAction(
       requestId,
       clientIPAddress,
       actionSignOutAllAccounts,
-      `failed to delete device auth sessions: ${String(error)}`
+      `failed to delete device sessions: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }

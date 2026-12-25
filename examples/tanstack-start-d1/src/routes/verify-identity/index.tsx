@@ -20,13 +20,13 @@ import {
   useErrorAlert,
   validateErrorSearch
 } from "../../lib/oauth"
-import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/verify_identity.css?url"
 import { getAssertionValues, getPasskeyCredential, encodeBase64 } from "../../lib/webauthn"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSession } = await requireAuthSession()
+  const { session } = await requireSession()
 
   const { identityVerificationSession } = await redirectOnError(
     auth.validateRequestIdentityVerificationSessionToken(getRequest()),
@@ -35,7 +35,7 @@ const loadPage = createServerFn().handler(async () => {
     "identity_verification_session_token"
   )
 
-  if (identityVerificationSession.authSessionId !== authSession.id) {
+  if (identityVerificationSession.sessionId !== session.id) {
     redirectTo("/account", "identity_verification_session_token")
   }
 
@@ -53,9 +53,9 @@ const loadPage = createServerFn().handler(async () => {
     operationId = applicationActionSession.operationId
   }
 
-  const user = await auth.getUser(authSession.userId)
-  const passkeyCount = await auth.getUserPasskeyCount(authSession.userId)
-  const oauthAccounts = await auth.getUserOAuthAccounts(authSession.userId)
+  const user = await auth.getUser(session.userId)
+  const passkeyCount = await auth.getUserPasskeyCount(session.userId)
+  const oauthAccounts = await auth.getUserOAuthAccounts(session.userId)
   const { verifyingAction, passkeyVerificationChallenge } = identityVerificationSession
 
   const methods = getIdentityVerificationMethods({

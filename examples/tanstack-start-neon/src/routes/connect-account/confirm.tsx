@@ -6,12 +6,12 @@ import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
 import { oauthProviderNames } from "../../lib/oauth"
-import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/connect_account_confirm.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSession } = await requireAuthSession()
+  const { session } = await requireSession()
 
   const { oauthAccountConnectionSession } = await redirectOnError(
     auth.validateRequestOAuthAccountConnectionSessionToken(getRequest()),
@@ -20,7 +20,7 @@ const loadPage = createServerFn().handler(async () => {
     "oauth_account_connection_session_token"
   )
 
-  if (oauthAccountConnectionSession.authSessionId !== authSession.id) {
+  if (oauthAccountConnectionSession.sessionId !== session.id) {
     redirectTo("/account", "oauth_account_connection_session_token")
   }
 
@@ -48,7 +48,7 @@ function ConnectAccountConfirmPage() {
   const { pending, run } = useAction()
 
   async function handleError(errorCode: string): Promise<string | void> {
-    if (errorCode === "invalid_auth_session_token") {
+    if (errorCode === "invalid_session_token") {
       alert("Your session has expired.")
       await navigate({ to: "/sign-in" })
       return

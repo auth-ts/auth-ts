@@ -167,8 +167,8 @@ test("each generated call sends only the identifier chosen in the guide", () => 
     expect(actions[name].calls.map((sample) => sample.args)).toEqual([["username"]])
   }
 
-  expect(actions.start_auth_session_deletion.calls.map((sample) => sample.args)).toEqual([
-    ["authSessionId"],
+  expect(actions.start_session_deletion.calls.map((sample) => sample.args)).toEqual([
+    ["sessionId"],
     ["allOtherDevices"]
   ])
 
@@ -470,9 +470,9 @@ ${samples.map((sample) => "{\n" + sample.replaceAll("export ", "") + "\n}").join
 test("the reference only uses types that readers can write", () => {
   const outputs = Object.values(actions).flatMap((action) => action.outputs)
 
-  expect(outputs.filter((output) => /VerifyingAction|SessionToken|undefined/.test(output))).toEqual(
-    []
-  )
+  expect(
+    outputs.filter((output) => /VerifyingAction|[sS]essionToken|undefined/.test(output))
+  ).toEqual([])
 
   expect(actions.verify_two_factor_verification_totp.outputs).toEqual([
     'verifiedAction: "password_reset" | "signin"'
@@ -502,13 +502,13 @@ test("the client says which account the page shows when people can switch", () =
   const getClient = (config: Partial<Config>) =>
     configure({ ...initial, ...config }).files["src/lib/auth-client.ts"]
 
-  expect(getClient({})).not.toContain("AuthSessionId")
+  expect(getClient({})).not.toContain("SessionId")
   const client = getClient({ accountSwitching: true })
-  expect(client).toContain("getAuthSessionId: () => shownAuthSessionId")
-  expect(client).toContain("export function setShownAuthSessionId(")
+  expect(client).toContain("getSessionId: () => shownSessionId")
+  expect(client).toContain("export function setShownSessionId(")
   // The guide shows where to call it.
   const guide = readFileSync("content/docs/sessions/account-switching.mdx", "utf8")
-  expect(guide).toContain("useEffect(() => setShownAuthSessionId(shownAuthSessionId)")
+  expect(guide).toContain("useEffect(() => setShownSessionId(shownSessionId)")
 })
 
 test("account switching is off unless it is turned on", () => {

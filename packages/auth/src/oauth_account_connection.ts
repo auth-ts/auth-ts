@@ -18,7 +18,7 @@ import type { EncryptedOAuthTokens } from "./oauth_token_encryption"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -30,7 +30,7 @@ import {
 
 export interface OAuthAccountConnectionSession {
   id: string
-  authSessionId: string
+  sessionId: string
   secretHash: Uint8Array
   provider: string
   identityVerified: boolean
@@ -50,7 +50,7 @@ function compareSecretAgainstHash(
 
 export async function createOAuthAccountConnectionSession(
   server: Server,
-  authSessionId: string,
+  sessionId: string,
   provider: string,
   redirectURL: string,
   errorURL: string
@@ -66,7 +66,7 @@ export async function createOAuthAccountConnectionSession(
 
   const oauthAccountConnectionSession: OAuthAccountConnectionSession = {
     id: generateItemId(),
-    authSessionId,
+    sessionId,
     secretHash: hashSessionSecret(oauthAccountConnectionSessionSecret),
     provider,
     identityVerified: false,
@@ -80,21 +80,21 @@ export async function createOAuthAccountConnectionSession(
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
       server,
-      authSessionId,
+      sessionId,
       identityVerificationSessionVerifyingActionOAuthAccountConnection,
       oauthAccountConnectionSession.id,
       now
     )
 
-  await insertUserVerification(server, authSessionId, [
+  await insertUserVerification(server, sessionId, [
     {
       insert: "verification",
-      from: { table: "session", where: { id: authSessionId } },
+      from: { table: "session", where: { id: sessionId } },
       values: {
         id: oauthAccountConnectionSession.id,
         action: "oauth_account_connection",
         userId: parent("userId"),
-        sessionId: authSessionId,
+        sessionId: sessionId,
         secretHash: oauthAccountConnectionSession.secretHash,
         identifier: oauthAccountConnectionSession.provider,
         redirectUrl: oauthAccountConnectionSession.redirectURL,
@@ -145,7 +145,7 @@ export async function getOAuthAccountConnectionSession(
 
   const oauthAccountConnectionSession: OAuthAccountConnectionSession = {
     id: oauthAccountConnectionSessionId,
-    authSessionId: record.sessionId!,
+    sessionId: record.sessionId!,
     secretHash: record.secretHash!,
     provider: record.identifier!,
     identityVerified: record.identityVerified,

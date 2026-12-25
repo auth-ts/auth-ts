@@ -63,7 +63,7 @@ const operations: Record<Operation, string[]> = {
   two_factor_deletion: ["two_factor_deletion"],
   account_deletion: ["account_deletion"],
   application_action: ["application"],
-  auth_session_deletion: ["auth_session_deletion", "other_auth_sessions_deletion"],
+  session_deletion: ["session_deletion", "other_sessions_deletion"],
   email_address_update: ["email_address_update"],
   oauth_account_connection: ["oauth_account_connection"],
   oauth_account_disconnection: ["oauth_account_disconnection"],
@@ -80,7 +80,7 @@ const operations: Record<Operation, string[]> = {
 export const accountOperations: Operation[] = [
   "account_deletion",
   "application_action",
-  "auth_session_deletion",
+  "session_deletion",
   "email_address_update",
   "identity_verification",
   "oauth_account_connection",

@@ -11,7 +11,7 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -24,7 +24,7 @@ import {
 
 export interface OAuthAccountDisconnectionSession {
   id: string
-  authSessionId: string
+  sessionId: string
   secretHash: Uint8Array
   oauthAccountId: string
   identityVerified: boolean
@@ -40,7 +40,7 @@ function compareSecretAgainstHash(
 
 export async function createOAuthAccountDisconnectionSession(
   server: Server,
-  authSessionId: string,
+  sessionId: string,
   oauthAccountId: string
 ): Promise<{
   oauthAccountDisconnectionSession: OAuthAccountDisconnectionSession
@@ -54,7 +54,7 @@ export async function createOAuthAccountDisconnectionSession(
 
   const oauthAccountDisconnectionSession: OAuthAccountDisconnectionSession = {
     id: generateItemId(),
-    authSessionId,
+    sessionId,
     secretHash: hashSessionSecret(oauthAccountDisconnectionSessionSecret),
     oauthAccountId,
     identityVerified: false,
@@ -64,17 +64,17 @@ export async function createOAuthAccountDisconnectionSession(
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
       server,
-      authSessionId,
+      sessionId,
       identityVerificationSessionVerifyingActionOAuthAccountDisconnection,
       oauthAccountDisconnectionSession.id,
       now
     )
 
-  await insertUserVerification(server, authSessionId, [
+  await insertUserVerification(server, sessionId, [
     createUserVerificationInsertStep({
       id: oauthAccountDisconnectionSession.id,
       action: "oauth_account_disconnection",
-      authSessionId,
+      sessionId,
       secretHash: oauthAccountDisconnectionSession.secretHash,
       target: { table: "oauthAccount", id: oauthAccountId },
       createdAt: now
@@ -109,7 +109,7 @@ export async function getOAuthAccountDisconnectionSession(
 
   const oauthAccountDisconnectionSession: OAuthAccountDisconnectionSession = {
     id: oauthAccountDisconnectionSessionId,
-    authSessionId: record.sessionId!,
+    sessionId: record.sessionId!,
     secretHash: record.secretHash!,
     oauthAccountId: record.targetId!,
     identityVerified: record.identityVerified,

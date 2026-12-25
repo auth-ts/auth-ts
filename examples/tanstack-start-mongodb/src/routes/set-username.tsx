@@ -5,19 +5,15 @@ import { useState } from "react"
 import { auth } from "../lib/auth"
 import { authClient } from "../lib/auth-client"
 import { getErrorMessage } from "../lib/messages"
-import { redirectOnError, redirectTo, requireAuthSession } from "../lib/session"
+import { redirectOnError, redirectTo, requireSession } from "../lib/session"
 import { useAction } from "../lib/use-action"
 import { useUsernameAvailability } from "../lib/username"
 import stylesheet from "../styles/set_username.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSession } = await requireAuthSession()
+  const { session } = await requireSession()
 
-  const user = await redirectOnError(
-    auth.getUser(authSession.userId),
-    ItemNotFoundError,
-    "/sign-in"
-  )
+  const user = await redirectOnError(auth.getUser(session.userId), ItemNotFoundError, "/sign-in")
 
   if (user.username !== null) {
     redirectTo("/account")
@@ -47,7 +43,7 @@ function SetUsernamePage() {
       const result = await authClient.sendAction("set_username", { username })
 
       if (!result.ok) {
-        if (result.errorCode === "invalid_auth_session_token") {
+        if (result.errorCode === "invalid_session_token") {
           alert("Your session has expired.")
           await navigate({ to: "/sign-in" })
           return

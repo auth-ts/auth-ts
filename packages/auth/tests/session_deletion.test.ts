@@ -6,7 +6,7 @@ import {
   createTestApp,
   day,
   expectOk,
-  getAuthSessionDeletionValues,
+  getSessionDeletionValues,
   hour,
   minute,
   password,
@@ -27,12 +27,12 @@ import {
 import { createPasskey } from "./helpers/passkey"
 
 const emailAddress = "user@example.com"
-const cookie = "__Host-auth_session_deletion_session_token"
+const cookie = "__Host-session_deletion_session_token"
 const identityCookie = "__Host-identity_verification_session_token"
 
 async function getId(app: TestApp, browser: Browser): Promise<string> {
-  const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-  return authSession.id
+  const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+  return session.id
 }
 
 async function signIn(app: TestApp): Promise<Browser> {
@@ -50,7 +50,7 @@ async function setup(options: TestAppOptions = {}) {
   const tablet = await signIn(app)
 
   const listIds = async () =>
-    (await app.auth.getUserAuthSessions(userId)).map((authSession) => authSession.id).sort()
+    (await app.auth.getUserSessions(userId)).map((session) => session.id).sort()
 
   return { app, userId, laptop, phone, tablet, listIds }
 }
@@ -64,31 +64,31 @@ const databases = {
 describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
   test("signs out one device", async () => {
     const { app, laptop, phone, tablet, listIds } = await setup({ createDatabase })
-    const authSessionId = await getId(app, phone)
+    const sessionId = await getId(app, phone)
     await expectOk(phone.run("start_email_address_update"))
     await expectOk(phone.run("start_account_deletion"))
-    await expectOk(phone.run("start_auth_session_deletion", { allOtherDevices: true }))
-    await expectOk(tablet.run("start_auth_session_deletion", { authSessionId }))
+    await expectOk(phone.run("start_session_deletion", { allOtherDevices: true }))
+    await expectOk(tablet.run("start_session_deletion", { sessionId }))
     await expectOk(tablet.run("start_password_update"))
-    await expectOk(laptop.run("start_auth_session_deletion", { authSessionId }))
+    await expectOk(laptop.run("start_session_deletion", { sessionId }))
 
-    expect(
-      await laptop.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(laptop))
-    ).toBe("identity_not_verified")
+    expect(await laptop.run("confirm_session_deletion", getSessionDeletionValues(laptop))).toBe(
+      "identity_not_verified"
+    )
 
     await verifyIdentityWithEmailCode(app, laptop)
 
-    expect(
-      await laptop.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(laptop))
-    ).toBe("ok")
+    expect(await laptop.run("confirm_session_deletion", getSessionDeletionValues(laptop))).toBe(
+      "ok"
+    )
 
-    expect([...laptop.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...laptop.cookies.keys()]).toEqual(["__Host-session_token"])
 
-    expect(await phone.run("sign_out")).toBe("invalid_auth_session_token")
+    expect(await phone.run("sign_out")).toBe("invalid_session_token")
     expect(await listIds()).toEqual([await getId(app, laptop), await getId(app, tablet)].sort())
 
     // What the phone started is gone, and so is the tablet's request to sign it out.
-    expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
+    expect(await app.database.countOperations("session_deletion")).toBe(0)
     expect(await app.database.countOperations("email_address_update")).toBe(0)
     expect(await app.database.countOperations("account_deletion")).toBe(0)
     expect(await app.database.countOperations("password_update")).toBe(1)
@@ -101,24 +101,24 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     await signUp(app, otherBrowser, { emailAddress: "other@example.com" })
     await expectOk(otherBrowser.run("start_account_deletion"))
     await expectOk(phone.run("start_account_deletion"))
-    await expectOk(tablet.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectOk(tablet.run("start_session_deletion", { allOtherDevices: true }))
     await expectOk(laptop.run("start_email_address_update"))
-    await expectOk(laptop.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectOk(laptop.run("start_session_deletion", { allOtherDevices: true }))
     await verifyIdentityWithEmailCode(app, laptop)
     // Signed in after the laptop started.
     const newPhone = await signIn(app)
 
-    expect(
-      await laptop.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(laptop))
-    ).toBe("ok")
+    expect(await laptop.run("confirm_session_deletion", getSessionDeletionValues(laptop))).toBe(
+      "ok"
+    )
 
     for (const browser of [phone, tablet, newPhone]) {
-      expect(await browser.run("sign_out")).toBe("invalid_auth_session_token")
+      expect(await browser.run("sign_out")).toBe("invalid_session_token")
     }
 
     expect(await listIds()).toEqual([await getId(app, laptop)])
     expect(await app.database.count("session")).toBe(2)
-    expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
+    expect(await app.database.countOperations("session_deletion")).toBe(0)
     expect(await app.database.countOperations("account_deletion")).toBe(1)
     expect(await app.database.countOperations("email_address_update")).toBe(1)
     await expectOk(otherBrowser.run("sign_out"))
@@ -128,16 +128,14 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
   test("a device that signs out by itself ends the flow, and no other is signed out", async () => {
     const { app, laptop, phone, tablet, listIds } = await setup({ createDatabase })
 
-    await expectOk(
-      laptop.run("start_auth_session_deletion", { authSessionId: await getId(app, phone) })
-    )
+    await expectOk(laptop.run("start_session_deletion", { sessionId: await getId(app, phone) }))
 
     await verifyIdentityWithEmailCode(app, laptop)
     await expectOk(phone.run("sign_out"))
 
-    expect(
-      await laptop.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(laptop))
-    ).toBe("invalid_auth_session_deletion_session_token")
+    expect(await laptop.run("confirm_session_deletion", getSessionDeletionValues(laptop))).toBe(
+      "invalid_session_deletion_session_token"
+    )
 
     expect(await listIds()).toEqual([await getId(app, laptop), await getId(app, tablet)].sort())
     await app.database.close()
@@ -147,24 +145,22 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     "nothing is left of a request when %s",
     async (reason) => {
       const { app, laptop, phone, tablet } = await setup({ createDatabase })
-      const authSessionId = await getId(app, phone)
-      await expectOk(laptop.run("start_auth_session_deletion", { authSessionId }))
+      const sessionId = await getId(app, phone)
+      await expectOk(laptop.run("start_session_deletion", { sessionId }))
       await expectOk(laptop.run("start_account_deletion"))
       const accountDeletionIdentityToken = laptop.cookies.get(identityCookie)!
-      await expectOk(laptop.run("start_auth_session_deletion", { authSessionId }))
+      await expectOk(laptop.run("start_session_deletion", { sessionId }))
 
       if (reason === "the device signs out") {
         await expectOk(phone.run("sign_out"))
       } else {
-        await expectOk(tablet.run("start_auth_session_deletion", { authSessionId }))
+        await expectOk(tablet.run("start_session_deletion", { sessionId }))
         await verifyIdentityWithEmailCode(app, tablet)
 
-        await expectOk(
-          tablet.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(tablet))
-        )
+        await expectOk(tablet.run("confirm_session_deletion", getSessionDeletionValues(tablet)))
       }
 
-      expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
+      expect(await app.database.countOperations("session_deletion")).toBe(0)
       expect(await app.database.countOperations("identity_verification")).toBe(1)
 
       expect(await laptop.run("issue_identity_verification_email_code")).toBe(
@@ -179,15 +175,15 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
 
   test("a request outlives the session it signs out, and is deleted once it expires", async () => {
     const { app, laptop, phone, tablet } = await setup({ createDatabase })
-    const authSessionId = await getId(app, phone)
+    const sessionId = await getId(app, phone)
     advanceTime(7 * day - 5 * minute)
     // Being used extends these two.
-    await expectOk(tablet.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectOk(tablet.run("start_session_deletion", { allOtherDevices: true }))
     await expectOk(laptop.run("start_account_deletion"))
-    await expectOk(laptop.run("start_auth_session_deletion", { authSessionId }))
+    await expectOk(laptop.run("start_session_deletion", { sessionId }))
 
     await app.auth.cleanDatabase()
-    expect(await app.database.countOperations("auth_session_deletion")).toBe(2)
+    expect(await app.database.countOperations("session_deletion")).toBe(2)
     expect(await app.database.countOperations("identity_verification")).toBe(3)
 
     // The session has expired, but is only deleted once the requests have too.
@@ -196,9 +192,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     expect(await app.database.count("session")).toBe(3)
     await verifyIdentityWithEmailCode(app, laptop)
 
-    await expectOk(
-      laptop.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(laptop))
-    )
+    await expectOk(laptop.run("confirm_session_deletion", getSessionDeletionValues(laptop)))
 
     expect(await app.database.count("session")).toBe(2)
     advanceTime(hour)
@@ -212,13 +206,13 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     const { app, laptop, phone } = await setup({ createDatabase })
 
     for (const browser of [laptop, phone]) {
-      await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+      await expectOk(browser.run("start_session_deletion", { allOtherDevices: true }))
       await verifyIdentityWithEmailCode(app, browser)
     }
 
     const results = await Promise.all([
-      laptop.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(laptop)),
-      phone.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(phone))
+      laptop.run("confirm_session_deletion", getSessionDeletionValues(laptop)),
+      phone.run("confirm_session_deletion", getSessionDeletionValues(phone))
     ])
 
     expect(results.filter((result) => result === "ok")).toHaveLength(1)
@@ -231,15 +225,15 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     const { app, laptop, phone } = await setup({ createDatabase })
 
     for (const values of [
-      { authSessionId: await getId(app, phone) },
+      { sessionId: await getId(app, phone) },
       { allOtherDevices: true }
     ] as const) {
-      await expectOk(laptop.run("start_auth_session_deletion", values))
+      await expectOk(laptop.run("start_session_deletion", values))
       await verifyIdentityWithEmailCode(app, laptop)
 
       const results = await Promise.all(
         Array.from({ length: 4 }, () =>
-          laptop.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(laptop))
+          laptop.run("confirm_session_deletion", getSessionDeletionValues(laptop))
         )
       )
 
@@ -257,14 +251,14 @@ test("a session deleted some other way leaves a conflict without foreign keys", 
     createDatabase: createSQLiteDatabaseWithoutForeignKeys
   })
 
-  const authSessionId = await getId(app, phone)
-  await expectOk(laptop.run("start_auth_session_deletion", { authSessionId }))
+  const sessionId = await getId(app, phone)
+  await expectOk(laptop.run("start_session_deletion", { sessionId }))
   await verifyIdentityWithEmailCode(app, laptop)
-  await app.database.query(`DELETE FROM session WHERE id = '${authSessionId}'`)
+  await app.database.query(`DELETE FROM session WHERE id = '${sessionId}'`)
 
-  expect(
-    await laptop.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(laptop))
-  ).toBe("conflict")
+  expect(await laptop.run("confirm_session_deletion", getSessionDeletionValues(laptop))).toBe(
+    "conflict"
+  )
 
   expect(await listIds()).toHaveLength(2)
 })
@@ -273,12 +267,12 @@ test("all other devices works when there are none", async () => {
   const app = await createTestApp()
   const browser = app.openBrowser()
   await signUp(app, browser)
-  await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+  await expectOk(browser.run("start_session_deletion", { allOtherDevices: true }))
   await verifyIdentityWithEmailCode(app, browser)
 
-  expect(
-    await browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser))
-  ).toBe("ok")
+  expect(await browser.run("confirm_session_deletion", getSessionDeletionValues(browser))).toBe(
+    "ok"
+  )
 
   await expectOk(browser.run("sign_out"))
 })
@@ -288,36 +282,31 @@ describe("two tabs in one browser", () => {
     const { app, laptop, phone, listIds } = await setup()
     const before = await listIds()
 
-    await expectOk(
-      laptop.run("start_auth_session_deletion", { authSessionId: await getId(app, phone) })
-    )
+    await expectOk(laptop.run("start_session_deletion", { sessionId: await getId(app, phone) }))
 
     await verifyIdentityWithEmailCode(app, laptop)
-    const firstTab = getAuthSessionDeletionValues(laptop)
+    const firstTab = getSessionDeletionValues(laptop)
 
-    await expectOk(laptop.run("start_auth_session_deletion", { allOtherDevices: true }))
-    expect(await laptop.run("confirm_auth_session_deletion", firstTab)).toBe("conflict")
+    await expectOk(laptop.run("start_session_deletion", { allOtherDevices: true }))
+    expect(await laptop.run("confirm_session_deletion", firstTab)).toBe("conflict")
     await verifyIdentityWithEmailCode(app, laptop)
     const token = laptop.cookies.get(cookie)
-    expect(await laptop.run("confirm_auth_session_deletion", firstTab)).toBe("conflict")
-    expect(await laptop.run("cancel_auth_session_deletion", firstTab)).toBe("conflict")
+    expect(await laptop.run("confirm_session_deletion", firstTab)).toBe("conflict")
+    expect(await laptop.run("cancel_session_deletion", firstTab)).toBe("conflict")
     expect(await listIds()).toEqual(before)
 
     // The first tab can load the current choice and confirm that.
     expect(laptop.cookies.get(cookie)).toBe(token)
-    const secondTab = getAuthSessionDeletionValues(laptop)
-    expect(await laptop.run("confirm_auth_session_deletion", secondTab)).toBe("ok")
+    const secondTab = getSessionDeletionValues(laptop)
+    expect(await laptop.run("confirm_session_deletion", secondTab)).toBe("ok")
     expect(await listIds()).toEqual([await getId(app, laptop)])
   })
 
   test("the ID is required", async () => {
     const { laptop } = await setup()
-    await expectOk(laptop.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectOk(laptop.run("start_session_deletion", { allOtherDevices: true }))
 
-    for (const action of [
-      "confirm_auth_session_deletion",
-      "cancel_auth_session_deletion"
-    ] as const) {
+    for (const action of ["confirm_session_deletion", "cancel_session_deletion"] as const) {
       await expect(laptop.run(action, {} as any)).rejects.toThrow(
         "Unexpected response status code 400"
       )
@@ -328,25 +317,25 @@ describe("two tabs in one browser", () => {
 describe("choosing what to sign out", () => {
   test("refuses missing, mixed and invalid values", async () => {
     const { app, laptop, phone } = await setup()
-    const authSessionId = await getId(app, phone)
+    const sessionId = await getId(app, phone)
 
     for (const values of [
       {},
-      { authSessionId, allOtherDevices: true },
-      { authSessionId, allOtherDevices: false },
-      { authSessionId: null, allOtherDevices: true },
+      { sessionId, allOtherDevices: true },
+      { sessionId, allOtherDevices: false },
+      { sessionId: null, allOtherDevices: true },
       { allOtherDevices: false },
       { allOtherDevices: "true" },
       { allOtherDevices: 1 },
-      { authSessionId: 1 },
-      { authSessionId: [authSessionId] }
+      { sessionId: 1 },
+      { sessionId: [sessionId] }
     ]) {
-      await expect(laptop.run("start_auth_session_deletion", values as any)).rejects.toThrow(
+      await expect(laptop.run("start_session_deletion", values as any)).rejects.toThrow(
         "Unexpected response status code 400"
       )
     }
 
-    expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
+    expect(await app.database.countOperations("session_deletion")).toBe(0)
   })
 
   test("only finds your other sessions", async () => {
@@ -356,66 +345,64 @@ describe("choosing what to sign out", () => {
     const expired = await getId(app, phone)
     await app.database.query(`UPDATE session SET expires_at = 0 WHERE id = '${expired}'`)
 
-    for (const authSessionId of [
+    for (const sessionId of [
       "",
       "a",
       expired,
       await getId(app, laptop),
       await getId(app, otherBrowser)
     ]) {
-      expect(await laptop.run("start_auth_session_deletion", { authSessionId })).toBe(
-        "auth_session_not_found"
-      )
+      expect(await laptop.run("start_session_deletion", { sessionId })).toBe("session_not_found")
     }
 
-    expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
+    expect(await app.database.countOperations("session_deletion")).toBe(0)
     expect(await app.database.countOperations("identity_verification")).toBe(0)
   })
 
   test("is stored when it starts, for the confirmation page", async () => {
     const { app, laptop, phone } = await setup()
-    const authSessionId = await getId(app, phone)
+    const sessionId = await getId(app, phone)
 
     const getSession = async () =>
-      (await app.auth.validateRequestAuthSessionDeletionSessionToken(laptop.openPage()))
-        .authSessionDeletionSession
+      (await app.auth.validateRequestSessionDeletionSessionToken(laptop.openPage()))
+        .sessionDeletionSession
 
-    await expectOk(laptop.run("start_auth_session_deletion", { authSessionId }))
+    await expectOk(laptop.run("start_session_deletion", { sessionId }))
 
     expect(await getSession()).toMatchObject({
-      authSessionId: await getId(app, laptop),
-      targetAuthSessionId: authSessionId,
+      sessionId: await getId(app, laptop),
+      targetSessionId: sessionId,
       allOtherDevices: false,
       identityVerified: false
     })
 
-    await expectOk(laptop.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectOk(laptop.run("start_session_deletion", { allOtherDevices: true }))
 
-    expect(await getSession()).toMatchObject({ targetAuthSessionId: null, allOtherDevices: true })
+    expect(await getSession()).toMatchObject({ targetSessionId: null, allOtherDevices: true })
   })
 })
 
 describe("confirming it's you", () => {
   async function expectSignsOut(app: TestApp, browser: Browser) {
-    expect(
-      await browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser))
-    ).toBe("ok")
+    expect(await browser.run("confirm_session_deletion", getSessionDeletionValues(browser))).toBe(
+      "ok"
+    )
 
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
     expect(await app.database.count("session")).toBe(1)
-    expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
+    expect(await app.database.countOperations("session_deletion")).toBe(0)
     expect(await app.database.countOperations("identity_verification")).toBe(0)
   }
 
   test("with the password", async () => {
     const { app, laptop } = await setup()
-    await expectOk(laptop.run("start_auth_session_deletion", { allOtherDevices: true }))
-    const action = "verify_auth_session_deletion_user_password"
+    await expectOk(laptop.run("start_session_deletion", { allOtherDevices: true }))
+    const action = "verify_session_deletion_user_password"
     expect(await laptop.run(action, { password: "wrong password" })).toBe("incorrect_password")
 
-    expect(
-      await laptop.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(laptop))
-    ).toBe("identity_not_verified")
+    expect(await laptop.run("confirm_session_deletion", getSessionDeletionValues(laptop))).toBe(
+      "identity_not_verified"
+    )
 
     await expectOk(laptop.run(action, { password }))
     expect(laptop.cookies.has(identityCookie)).toBe(false)
@@ -429,26 +416,24 @@ describe("confirming it's you", () => {
     const browser = app.openBrowser()
     await signUp(app, browser)
     await signIn(app)
-    await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectOk(browser.run("start_session_deletion", { allOtherDevices: true }))
     expect(browser.cookies.has(identityCookie)).toBe(false)
-    await expectOk(browser.run("verify_auth_session_deletion_user_password", { password }))
+    await expectOk(browser.run("verify_session_deletion_user_password", { password }))
 
-    expect(
-      await browser.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(browser))
-    ).toBe("ok")
+    expect(await browser.run("confirm_session_deletion", getSessionDeletionValues(browser))).toBe(
+      "ok"
+    )
 
     expect(await app.database.count("session")).toBe(1)
   })
 
   test("limits password attempts", async () => {
     const { laptop } = await setup({ rateLimit: "database" })
-    await expectOk(laptop.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectOk(laptop.run("start_session_deletion", { allOtherDevices: true }))
     const results: string[] = []
 
     for (let index = 0; index < 6; index++) {
-      results.push(
-        await laptop.run("verify_auth_session_deletion_user_password", { password: "wrong" })
-      )
+      results.push(await laptop.run("verify_session_deletion_user_password", { password: "wrong" }))
     }
 
     expect(results).toContain("incorrect_password")
@@ -458,7 +443,7 @@ describe("confirming it's you", () => {
   test("with a text", async () => {
     const { app, laptop } = await setup({ phoneNumber: true })
     await app.database.query(`UPDATE "user" SET phone_number = '+14155550123'`)
-    await expectOk(laptop.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectOk(laptop.run("start_session_deletion", { allOtherDevices: true }))
     await verifyIdentityWithPhoneCode(app, laptop)
     await expectSignsOut(app, laptop)
   })
@@ -472,7 +457,7 @@ describe("confirming it's you", () => {
     await expectOk(phone.run("start_email_code_signin", { emailAddress }))
     const emailCode = app.lastCode("sendSigninEmailCode")
     await expectOk(phone.run("verify_email_code_signin_email_code", { emailCode }))
-    await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectOk(browser.run("start_session_deletion", { allOtherDevices: true }))
     const signature = await signIdentityVerification(app, browser, passkey)
 
     await expectOk(
@@ -487,30 +472,30 @@ describe("confirming it's you", () => {
     const browser = app.openBrowser()
     expect(await signInWithOAuth(app, browser)).toBe("ok")
     expect(await signInWithOAuth(app, app.openBrowser())).toBe("ok")
-    await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectOk(browser.run("start_session_deletion", { allOtherDevices: true }))
     expect(await verifyIdentityWithOAuth(app, browser)).toBe("ok")
     await expectSignsOut(app, browser)
   })
 
   test("only counts for the session that started, and the flow it was for", async () => {
     const { app, laptop, phone } = await setup()
-    await expectOk(laptop.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectOk(laptop.run("start_session_deletion", { allOtherDevices: true }))
     const unverified = laptop.cookies.get(cookie)!
-    await expectOk(laptop.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectOk(laptop.run("start_session_deletion", { allOtherDevices: true }))
     await verifyIdentityWithEmailCode(app, laptop)
     const verified = laptop.cookies.get(cookie)!
 
     laptop.cookies.set(cookie, unverified)
 
-    expect(
-      await laptop.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(laptop))
-    ).toBe("identity_not_verified")
+    expect(await laptop.run("confirm_session_deletion", getSessionDeletionValues(laptop))).toBe(
+      "identity_not_verified"
+    )
 
     phone.cookies.set(cookie, verified)
 
-    expect(
-      await phone.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(phone))
-    ).toBe("session_mismatch")
+    expect(await phone.run("confirm_session_deletion", getSessionDeletionValues(phone))).toBe(
+      "session_mismatch"
+    )
 
     await expectOk(laptop.run("start_account_deletion"))
     expect(await laptop.run("confirm_account_deletion")).toBe("identity_not_verified")
@@ -520,27 +505,27 @@ describe("confirming it's you", () => {
 
 test("can't be confirmed again, after it is cancelled, or after an hour", async () => {
   const { app, laptop } = await setup()
-  const error = "invalid_auth_session_deletion_session_token"
+  const error = "invalid_session_deletion_session_token"
 
   for (const end of [
-    () => laptop.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(laptop)),
-    () => laptop.run("cancel_auth_session_deletion", getAuthSessionDeletionValues(laptop)),
+    () => laptop.run("confirm_session_deletion", getSessionDeletionValues(laptop)),
+    () => laptop.run("cancel_session_deletion", getSessionDeletionValues(laptop)),
     async () => {
       advanceTime(hour)
       return "ok"
     }
   ]) {
     const phone = await signIn(app)
-    await expectOk(laptop.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectOk(laptop.run("start_session_deletion", { allOtherDevices: true }))
     await verifyIdentityWithEmailCode(app, laptop)
     const token = laptop.cookies.get(cookie)!
     await expectOk(end())
     laptop.cookies.set(cookie, token)
     const count = await app.database.count("session")
 
-    expect(
-      await laptop.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(laptop))
-    ).toBe(error)
+    expect(await laptop.run("confirm_session_deletion", getSessionDeletionValues(laptop))).toBe(
+      error
+    )
 
     expect(await app.database.count("session")).toBe(count)
     await phone.run("sign_out")
@@ -549,26 +534,26 @@ test("can't be confirmed again, after it is cancelled, or after an hour", async 
 
 test("logs what happened", async () => {
   const { app, userId, laptop, phone } = await setup({ logs: { requestEvent: true } })
-  const authSessionId = await getId(app, laptop)
-  const targetAuthSessionId = await getId(app, phone)
+  const sessionId = await getId(app, laptop)
+  const targetSessionId = await getId(app, phone)
   app.logs.length = 0
 
-  await expectOk(laptop.run("start_auth_session_deletion", { authSessionId: targetAuthSessionId }))
+  await expectOk(laptop.run("start_session_deletion", { sessionId: targetSessionId }))
 
-  await expectOk(laptop.run("verify_auth_session_deletion_user_password", { password }))
-  await expectOk(laptop.run("confirm_auth_session_deletion", getAuthSessionDeletionValues(laptop)))
+  await expectOk(laptop.run("verify_session_deletion_user_password", { password }))
+  await expectOk(laptop.run("confirm_session_deletion", getSessionDeletionValues(laptop)))
 
   expect(app.logs.map(({ event }) => event)).toEqual([
-    "auth_session_deletion_started",
-    "auth_session_deletion_user_password_verified",
-    "auth_session_deletion_completed"
+    "session_deletion_started",
+    "session_deletion_user_password_verified",
+    "session_deletion_completed"
   ])
 
   expect(app.logs[2]!.tags).toEqual({
-    authSessionId,
+    sessionId,
     userId,
-    authSessionDeletionSessionId: expect.any(String),
-    targetAuthSessionId
+    sessionDeletionSessionId: expect.any(String),
+    targetSessionId
   })
 })
 
@@ -577,6 +562,6 @@ test("sign_out and sign_out_all_devices need no confirmation", async () => {
   await expectOk(phone.run("sign_out"))
   expect(await app.database.count("session")).toBe(2)
   await expectOk(tablet.run("sign_out_all_devices"))
-  expect(await laptop.run("sign_out")).toBe("invalid_auth_session_token")
+  expect(await laptop.run("sign_out")).toBe("invalid_session_token")
   expect(await app.database.count("session")).toBe(0)
 })

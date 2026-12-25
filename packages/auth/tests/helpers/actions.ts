@@ -9,9 +9,9 @@ import {
 } from "../../src/action_definitions"
 import {
   type Browser,
-  getAuthSessionDeletionValues,
+  getSessionDeletionValues,
   getTwoFactorDeletionValues,
-  getAuthSessionId,
+  getSessionId,
   newPassword,
   oauthURLs,
   password
@@ -29,7 +29,7 @@ export interface TestAction {
 
 type Case = { [A in ActionName]: { sessions: SessionTokenKey[]; values: ActionInput<A> } }
 
-const auth = "authSessionToken"
+const auth = "sessionToken"
 const signup = "signupSessionToken"
 const identity = "identityVerificationSessionToken"
 const passkey = createPasskey()
@@ -66,7 +66,7 @@ const cases: Case = {
   sign_in: { sessions: [], values: { emailAddress, password } },
   sign_out: { sessions: [auth], values: {} },
   sign_out_all_devices: { sessions: [auth], values: {} },
-  switch_account: { sessions: [], values: { authSessionId: "a" } },
+  switch_account: { sessions: [], values: { sessionId: "a" } },
   sign_out_all_accounts: none,
   check_username_availability: { sessions: [], values: { username: "New_Name" } },
   set_username: { sessions: [auth], values: { username: "New_Name" } },
@@ -135,18 +135,18 @@ const cases: Case = {
   start_passkey_deletion: { sessions: [auth], values: { passkeyId: "a" } },
   cancel_passkey_deletion: { sessions: [auth, "passkeyDeletionSessionToken"], values: {} },
   confirm_passkey_deletion: { sessions: [auth, "passkeyDeletionSessionToken"], values: {} },
-  start_auth_session_deletion: { sessions: [auth], values: { authSessionId: "a" } },
-  cancel_auth_session_deletion: {
-    sessions: [auth, "authSessionDeletionSessionToken"],
-    values: { authSessionDeletionSessionId: "a" }
+  start_session_deletion: { sessions: [auth], values: { sessionId: "a" } },
+  cancel_session_deletion: {
+    sessions: [auth, "sessionDeletionSessionToken"],
+    values: { sessionDeletionSessionId: "a" }
   },
-  verify_auth_session_deletion_user_password: {
-    sessions: [auth, "authSessionDeletionSessionToken"],
+  verify_session_deletion_user_password: {
+    sessions: [auth, "sessionDeletionSessionToken"],
     values: { password }
   },
-  confirm_auth_session_deletion: {
-    sessions: [auth, "authSessionDeletionSessionToken"],
-    values: { authSessionDeletionSessionId: "a" }
+  confirm_session_deletion: {
+    sessions: [auth, "sessionDeletionSessionToken"],
+    values: { sessionDeletionSessionId: "a" }
   },
   cancel_application_action: {
     sessions: [auth, "applicationActionSessionToken"],
@@ -346,9 +346,9 @@ export const actions: TestAction[] = Object.entries(cases).map(([key, { sessions
     run: (browser) =>
       browser.run(name, {
         ...values,
-        ...("authSessionDeletionSessionId" in values && getAuthSessionDeletionValues(browser)),
+        ...("sessionDeletionSessionId" in values && getSessionDeletionValues(browser)),
         ...("twoFactorDeletionSessionId" in values && getTwoFactorDeletionValues(browser)),
-        ...(name === "switch_account" && { authSessionId: getAuthSessionId(browser) })
+        ...(name === "switch_account" && { sessionId: getSessionId(browser) })
       } as never),
     runWithPhoneNumber: (browser) => {
       const { emailAddress: _, ...others } = values as { emailAddress?: string }

@@ -421,11 +421,11 @@ describe.each([
 
     await expectUnchanged(userId, async () => {
       advanceTime(day)
-      const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-      expect(authSession.updatedAt).toEqual(new Date())
+      const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+      expect(session.updatedAt).toEqual(new Date())
     })
 
-    await expectUnchanged(userId, () => app.auth.deleteUserAuthSessions(userId))
+    await expectUnchanged(userId, () => app.auth.deleteUserSessions(userId))
     await expectUnchanged(userId, () => app.auth.cleanDatabase())
   })
 

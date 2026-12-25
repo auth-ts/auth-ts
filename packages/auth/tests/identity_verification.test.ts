@@ -5,7 +5,7 @@ import {
   type Browser,
   createTestApp,
   expectOk,
-  getAuthSessionDeletionValues,
+  getSessionDeletionValues,
   hour,
   signIdentityVerification,
   signUp,
@@ -38,18 +38,17 @@ const flows: Flow[] = [
     action: "passkey_deletion",
     cookie: "__Host-passkey_deletion_session_token",
     async start(app, browser) {
-      const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-      const [passkey] = await app.auth.getUserPasskeys(authSession.userId)
+      const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+      const [passkey] = await app.auth.getUserPasskeys(session.userId)
       return await browser.run("start_passkey_deletion", { passkeyId: passkey!.id })
     },
     cancel: (browser) => browser.run("cancel_passkey_deletion")
   },
   {
-    action: "auth_session_deletion",
-    cookie: "__Host-auth_session_deletion_session_token",
-    start: (_, browser) => browser.run("start_auth_session_deletion", { allOtherDevices: true }),
-    cancel: (browser) =>
-      browser.run("cancel_auth_session_deletion", getAuthSessionDeletionValues(browser))
+    action: "session_deletion",
+    cookie: "__Host-session_deletion_session_token",
+    start: (_, browser) => browser.run("start_session_deletion", { allOtherDevices: true }),
+    cancel: (browser) => browser.run("cancel_session_deletion", getSessionDeletionValues(browser))
   },
   {
     action: "account_deletion",
@@ -124,7 +123,7 @@ describe.each(flows)("$action", ({ action, cookie, start, cancel }) => {
     await expectOk(start(app, browser))
     const result = await browser.sendAction("cancel_identity_verification")
     expect(result).toMatchObject({ ok: true, values: { cancelledAction: action } })
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
     expect(await app.database.countOperations("identity_verification")).toBe(0)
     expect(await app.database.countOperations(action)).toBe(0)
   })
@@ -135,7 +134,7 @@ describe.each(flows)("$action", ({ action, cookie, start, cancel }) => {
     await verifyIdentityWithEmailCode(app, browser)
     advanceTime(hour)
     expect(await cancel(browser)).toBe(`invalid_${cookie.replace("__Host-", "")}`)
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
   })
 
   test("belongs to one signed-in session", async () => {
@@ -147,15 +146,15 @@ describe.each(flows)("$action", ({ action, cookie, start, cancel }) => {
     await signUp(app, otherBrowser, { emailAddress: "other@example.com" })
     otherBrowser.cookies.set(cookie, browser.cookies.get(cookie)!)
     expect(await cancel(otherBrowser)).toBe("session_mismatch")
-    expect([...otherBrowser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...otherBrowser.cookies.keys()]).toEqual(["__Host-session_token"])
     expect(await cancel(browser)).toBe("ok")
   })
 
   test("needs you to be signed in", async () => {
     const { app, browser } = await setup()
     await expectOk(start(app, browser))
-    browser.cookies.delete("__Host-auth_session_token")
-    expect(await cancel(browser)).toBe("invalid_auth_session_token")
+    browser.cookies.delete("__Host-session_token")
+    expect(await cancel(browser)).toBe("invalid_session_token")
     expect(browser.cookies.has(cookie)).toBe(false)
   })
 })

@@ -63,7 +63,7 @@ test("changes the email address", async () => {
     emailAddress
   })
 
-  expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
   expect(await app.database.countOperations("email_address_update")).toBe(0)
 
   const otherBrowser = app.openBrowser()
@@ -289,7 +289,7 @@ describe.each([
     expect(await app.database.countOperations("email_address_update")).toBe(0)
 
     for (const browser of browsers) {
-      expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+      expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
     }
 
     await app.database.close()

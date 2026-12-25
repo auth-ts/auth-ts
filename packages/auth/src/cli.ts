@@ -142,6 +142,25 @@ const env: unknown = new Proxy(process.env, {
   get: (variables, key) => (typeof key === "string" && variables[key]) || placeholder
 })
 
+// Text from a binding isn't there yet, so checks such as the length of a key would refuse it.
+function removeBindings<T>(value: T): T | undefined {
+  if (value === placeholder || (Array.isArray(value) && value.includes(placeholder))) {
+    return undefined
+  }
+
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    Object.getPrototypeOf(value) !== Object.prototype
+  ) {
+    return value
+  }
+
+  return Object.fromEntries(
+    Object.entries(value).map(([name, option]) => [name, removeBindings(option)])
+  ) as T
+}
+
 async function readConfig(file: string): Promise<SchemaOptions> {
   if (existsSync(".env")) {
     process.loadEnvFile()
@@ -156,7 +175,17 @@ async function readConfig(file: string): Promise<SchemaOptions> {
       "@auth-ts/auth": {
         ...library,
         createAuth(options: library.AuthOptions) {
-          const auth = library.createAuth(options)
+          const auth = library.createAuth({
+            ...options,
+            origin: removeBindings(options.origin),
+            trustedOrigins: removeBindings(options.trustedOrigins),
+            cookies: removeBindings(options.cookies),
+            session: removeBindings(options.session),
+            jwt: removeBindings(options.jwt),
+            password: removeBindings(options.password),
+            oauth: removeBindings(options.oauth)
+          } as library.AuthOptions)
+
           configs.push(options)
           return auth
         }

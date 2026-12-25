@@ -50,22 +50,22 @@ test("a typed client suggests only configured actions", () => {
     const client = createAuthClient<typeof auth>()
     await client.sendAction("start_phone_code_signin", { phoneNumber: "+14155550123" })
     await client.sendAction("sign_out")
-    await client.sendAction("start_auth_session_deletion", { authSessionId: "a" })
-    await client.sendAction("start_auth_session_deletion", { allOtherDevices: true })
-    await client.sendAction("confirm_auth_session_deletion", { authSessionDeletionSessionId: "a" })
+    await client.sendAction("start_session_deletion", { sessionId: "a" })
+    await client.sendAction("start_session_deletion", { allOtherDevices: true })
+    await client.sendAction("confirm_session_deletion", { sessionDeletionSessionId: "a" })
     // @ts-expect-error say which one the user was shown
-    await client.sendAction("confirm_auth_session_deletion")
+    await client.sendAction("confirm_session_deletion")
 
-    await client.sendAction("start_auth_session_deletion", {
-      authSessionId: "a",
+    await client.sendAction("start_session_deletion", {
+      sessionId: "a",
       // @ts-expect-error one session or all others, not both
       allOtherDevices: true
     })
 
     // @ts-expect-error choose what to sign out
-    await client.sendAction("start_auth_session_deletion", {})
+    await client.sendAction("start_session_deletion", {})
     // @ts-expect-error no password method
-    await client.sendAction("verify_auth_session_deletion_user_password", { password: "example" })
+    await client.sendAction("verify_session_deletion_user_password", { password: "example" })
     // @ts-expect-error no email channel
     await client.sendAction("start_email_code_signin", { emailAddress: "hi@example.com" })
     // @ts-expect-error no password method
@@ -437,41 +437,38 @@ test("a typed client only switches accounts when that is configured", () => {
     await d.sendAction("sign_out")
     await d.sendAction("sign_out", {})
     // @ts-expect-error off by default
-    await d.sendAction("sign_out", { authSessionId: "a" })
+    await d.sendAction("sign_out", { sessionId: "a" })
     // @ts-expect-error off by default
-    await d.sendAction("switch_account", { authSessionId: "a" })
+    await d.sendAction("switch_account", { sessionId: "a" })
     // @ts-expect-error off by default
     await d.sendAction("sign_out_all_accounts")
 
     const o = createAuthClient<typeof off>()
     await o.sendAction("sign_out")
     // @ts-expect-error turned off
-    await o.sendAction("sign_out", { authSessionId: "a" })
+    await o.sendAction("sign_out", { sessionId: "a" })
     // @ts-expect-error turned off
-    await o.sendAction("switch_account", { authSessionId: "a" })
+    await o.sendAction("switch_account", { sessionId: "a" })
 
     const s = createAuthClient<typeof on>()
     await s.sendAction("sign_out")
-    await s.sendAction("sign_out", { authSessionId: "a" })
+    await s.sendAction("sign_out", { sessionId: "a" })
     await s.sendAction("sign_out_all_accounts")
     await s.sendAction("sign_in", { emailAddress: "a", password: "b" })
     // @ts-expect-error no phone numbers
     await s.sendAction("sign_in", { phoneNumber: "a", password: "b" })
     // @ts-expect-error choose an account
     await s.sendAction("switch_account")
-    const result = await s.sendAction("switch_account", { authSessionId: "a" })
+    const result = await s.sendAction("switch_account", { sessionId: "a" })
 
     if (result.ok) expectTypeOf(result.values).toEqualTypeOf<{}>()
     else {
-      result.errorCode satisfies
-        | "auth_session_not_found"
-        | "signin_not_allowed"
-        | "unexpected_error"
+      result.errorCode satisfies "session_not_found" | "signin_not_allowed" | "unexpected_error"
     }
 
     await createAuthClient<typeof withFlag>().sendAction("sign_out_all_accounts")
-    await createAuthClient<typeof widened>().sendAction("sign_out", { authSessionId: "a" })
-    await createAuthClient().sendAction("switch_account", { authSessionId: "a" })
+    await createAuthClient<typeof widened>().sendAction("sign_out", { sessionId: "a" })
+    await createAuthClient().sendAction("switch_account", { sessionId: "a" })
     // @ts-expect-error the maximum is fixed
     createAuth({ ...options, session: { accountSwitching: { maximum: 3 } } })
   }
@@ -567,16 +564,16 @@ test("a typed client only remembers devices when that is configured", () => {
     await o.sendAction("sign_out", {})
     await o.sendAction("sign_out", { forgetDevice: true })
     // @ts-expect-error no account switching
-    await o.sendAction("sign_out", { authSessionId: "a", forgetDevice: true })
+    await o.sendAction("sign_out", { sessionId: "a", forgetDevice: true })
 
     const s = createAuthClient<typeof withSwitching>()
     await s.sendAction("sign_out")
-    await s.sendAction("sign_out", { authSessionId: "a" })
+    await s.sendAction("sign_out", { sessionId: "a" })
     await s.sendAction("sign_out", { forgetDevice: true })
-    await s.sendAction("sign_out", { authSessionId: "a", forgetDevice: true })
+    await s.sendAction("sign_out", { sessionId: "a", forgetDevice: true })
 
     await createAuthClient<typeof withFlag>().sendAction("sign_out", { forgetDevice: true })
-    await createAuthClient().sendAction("sign_out", { authSessionId: "a", forgetDevice: true })
+    await createAuthClient().sendAction("sign_out", { sessionId: "a", forgetDevice: true })
   }
 
   expect(check).toBeTypeOf("function")

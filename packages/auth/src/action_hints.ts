@@ -59,7 +59,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
   /** Sign in with a password and one identifier. Use a configured email address, phone number or username. Pass rememberMe: false for cookies that usually end when the browser closes. */
   sign_in(...args: ArgumentsFor<"sign_in", Available>): ResultFor<"sign_in">
 
-  /** End the current session and its unfinished account changes. With account switching, pass authSessionId to sign out one account on this browser. With allowRememberDevice, pass forgetDevice to ask for the second step at the next sign-in. */
+  /** End the current session and its unfinished account changes. With account switching, pass sessionId to sign out one account on this browser. With allowRememberDevice, pass forgetDevice to ask for the second step at the next sign-in. */
   sign_out(...args: ArgumentsFor<"sign_out", Available>): ResultFor<"sign_out">
 
   /** Make another account that is signed in on this browser the active one. Reload the page afterwards. */
@@ -266,24 +266,24 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
   ): ResultFor<"confirm_passkey_deletion">
 
   /** Begin signing out one other session, or all of them. Verify identity before continuing. Use sign_out for the current session. */
-  start_auth_session_deletion(
-    ...args: ArgumentsFor<"start_auth_session_deletion">
-  ): ResultFor<"start_auth_session_deletion">
+  start_session_deletion(
+    ...args: ArgumentsFor<"start_session_deletion">
+  ): ResultFor<"start_session_deletion">
 
-  /** Stop signing out the chosen sessions. Pass the ID from validateRequestAuthSessionDeletionSessionToken. While still confirming identity, use cancel_identity_verification. */
-  cancel_auth_session_deletion(
-    ...args: ArgumentsFor<"cancel_auth_session_deletion">
-  ): ResultFor<"cancel_auth_session_deletion">
+  /** Stop signing out the chosen sessions. Pass the ID from validateRequestSessionDeletionSessionToken. While still confirming identity, use cancel_identity_verification. */
+  cancel_session_deletion(
+    ...args: ArgumentsFor<"cancel_session_deletion">
+  ): ResultFor<"cancel_session_deletion">
 
-  /** Verify identity with the current password. Next, call confirm_auth_session_deletion. */
-  verify_auth_session_deletion_user_password(
-    ...args: ArgumentsFor<"verify_auth_session_deletion_user_password">
-  ): ResultFor<"verify_auth_session_deletion_user_password">
+  /** Verify identity with the current password. Next, call confirm_session_deletion. */
+  verify_session_deletion_user_password(
+    ...args: ArgumentsFor<"verify_session_deletion_user_password">
+  ): ResultFor<"verify_session_deletion_user_password">
 
-  /** Sign out the sessions chosen at the start. Pass the ID from validateRequestAuthSessionDeletionSessionToken, so it is what the user was shown. The current session stays signed in. */
-  confirm_auth_session_deletion(
-    ...args: ArgumentsFor<"confirm_auth_session_deletion">
-  ): ResultFor<"confirm_auth_session_deletion">
+  /** Sign out the sessions chosen at the start. Pass the ID from validateRequestSessionDeletionSessionToken, so it is what the user was shown. The current session stays signed in. */
+  confirm_session_deletion(
+    ...args: ArgumentsFor<"confirm_session_deletion">
+  ): ResultFor<"confirm_session_deletion">
 
   /** Stop the operation your server began with startApplicationAction, before or after verifying identity. Pass the operationId the page shows. */
   cancel_application_action(

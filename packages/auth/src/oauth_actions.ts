@@ -1,5 +1,5 @@
 import type { ActionResult } from "./actions"
-import { type AuthSession, validateActionAuthSession } from "./auth_session"
+import { type Session, validateActionSession } from "./session"
 import { sendOAuthAccountDisconnectedNotificationEmail } from "./emails"
 import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
@@ -45,7 +45,7 @@ import {
   logOAuthSigninStartedRequestEvent
 } from "./request_events"
 import type { Server } from "./server"
-import { createSessionToken } from "./session"
+import { createSessionToken } from "./session_token"
 import { checkOtherSigninMethod } from "./signin_method"
 import { getUser } from "./user"
 
@@ -69,32 +69,32 @@ async function validateActionOAuthAccountConnectionSession(
   requestId: string,
   clientIPAddress: string,
   actionName: string,
-  authSessionToken: string,
+  sessionToken: string,
   oauthAccountConnectionSessionToken: string
 ): Promise<
   | { oauthAccountConnectionSession: OAuthAccountConnectionSession }
   | {
       errorCode:
-        | "invalid_auth_session_token"
+        | "invalid_session_token"
         | "invalid_oauth_account_connection_session_token"
         | "unexpected_error"
         | "session_mismatch"
         | "identity_not_verified"
     }
 > {
-  const validated = await validateActionAuthSession(
+  const validated = await validateActionSession(
     server,
     requestId,
     clientIPAddress,
     actionName,
-    authSessionToken
+    sessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { authSession } = validated
+  const { session } = validated
 
   let oauthAccountConnectionSession
 
@@ -119,7 +119,7 @@ async function validateActionOAuthAccountConnectionSession(
     return { errorCode: "unexpected_error" }
   }
 
-  if (oauthAccountConnectionSession.authSessionId !== authSession.id) {
+  if (oauthAccountConnectionSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -135,32 +135,32 @@ async function validateActionOAuthAccountDisconnectionSession(
   requestId: string,
   clientIPAddress: string,
   actionName: string,
-  authSessionToken: string,
+  sessionToken: string,
   oauthAccountDisconnectionSessionToken: string
 ): Promise<
-  | { authSession: AuthSession; oauthAccountDisconnectionSession: OAuthAccountDisconnectionSession }
+  | { session: Session; oauthAccountDisconnectionSession: OAuthAccountDisconnectionSession }
   | {
       errorCode:
-        | "invalid_auth_session_token"
+        | "invalid_session_token"
         | "invalid_oauth_account_disconnection_session_token"
         | "unexpected_error"
         | "session_mismatch"
         | "identity_not_verified"
     }
 > {
-  const validated = await validateActionAuthSession(
+  const validated = await validateActionSession(
     server,
     requestId,
     clientIPAddress,
     actionName,
-    authSessionToken
+    sessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { authSession } = validated
+  const { session } = validated
 
   let oauthAccountDisconnectionSession
 
@@ -185,7 +185,7 @@ async function validateActionOAuthAccountDisconnectionSession(
     return { errorCode: "unexpected_error" }
   }
 
-  if (oauthAccountDisconnectionSession.authSessionId !== authSession.id) {
+  if (oauthAccountDisconnectionSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -193,7 +193,7 @@ async function validateActionOAuthAccountDisconnectionSession(
     return { errorCode: "identity_not_verified" }
   }
 
-  return { authSession, oauthAccountDisconnectionSession }
+  return { session, oauthAccountDisconnectionSession }
 }
 
 export async function startOAuthSigninAction(
@@ -320,25 +320,25 @@ export async function issueIdentityVerificationOAuthAuthorizationURLAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   identityVerificationSessionToken: string,
   providerName: string,
   redirectURL: string,
   errorURL: string
 ): Promise<ActionResult<"issue_identity_verification_oauth_authorization_url">> {
-  const validated = await validateActionAuthSession(
+  const validated = await validateActionSession(
     server,
     requestId,
     clientIPAddress,
     actionIssueIdentityVerificationOAuthAuthorizationURL,
-    authSessionToken
+    sessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { authSession } = validated
+  const { session } = validated
 
   let identityVerificationSession
 
@@ -363,14 +363,14 @@ export async function issueIdentityVerificationOAuthAuthorizationURLAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (identityVerificationSession.authSessionId !== authSession.id) {
+  if (identityVerificationSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
   let user
 
   try {
-    user = await getUser(server, authSession.userId)
+    user = await getUser(server, session.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -418,7 +418,7 @@ export async function issueIdentityVerificationOAuthAuthorizationURLAction(
   let oauthAccounts
 
   try {
-    oauthAccounts = await getUserOAuthAccounts(server, authSession.userId)
+    oauthAccounts = await getUserOAuthAccounts(server, session.userId)
   } catch (error) {
     logActionInternalError(
       server,
@@ -477,24 +477,24 @@ export async function startOAuthAccountConnectionAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   providerName: string,
   redirectURL: string,
   errorURL: string
 ): Promise<ActionResult<"start_oauth_account_connection">> {
-  const validated = await validateActionAuthSession(
+  const validated = await validateActionSession(
     server,
     requestId,
     clientIPAddress,
     actionStartOAuthAccountConnection,
-    authSessionToken
+    sessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { authSession } = validated
+  const { session } = validated
 
   if (getOAuthProvider(server, providerName) === null) {
     return { errorCode: "oauth_provider_not_found" }
@@ -525,7 +525,7 @@ export async function startOAuthAccountConnectionAction(
       identityVerificationSessionSecret
     } = await createOAuthAccountConnectionSession(
       server,
-      authSession.id,
+      session.id,
       providerName,
       resolvedRedirectURL,
       resolvedErrorURL
@@ -550,8 +550,8 @@ export async function startOAuthAccountConnectionAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     oauthAccountConnectionSession.id,
     identityVerificationSession.id
   )
@@ -573,7 +573,7 @@ export async function cancelOAuthAccountConnectionAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   oauthAccountConnectionSessionToken: string
 ): Promise<ActionResult<"cancel_oauth_account_connection">> {
   const validated = await validateActionOAuthAccountConnectionSession(
@@ -581,7 +581,7 @@ export async function cancelOAuthAccountConnectionAction(
     requestId,
     clientIPAddress,
     actionCancelOAuthAccountConnection,
-    authSessionToken,
+    sessionToken,
     oauthAccountConnectionSessionToken
   )
 
@@ -616,7 +616,7 @@ export async function issueOAuthAccountConnectionAuthorizationURLAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   oauthAccountConnectionSessionToken: string
 ): Promise<ActionResult<"issue_oauth_account_connection_authorization_url">> {
   const validated = await validateActionOAuthAccountConnectionSession(
@@ -624,7 +624,7 @@ export async function issueOAuthAccountConnectionAuthorizationURLAction(
     requestId,
     clientIPAddress,
     actionIssueOAuthAccountConnectionAuthorizationURL,
-    authSessionToken,
+    sessionToken,
     oauthAccountConnectionSessionToken
   )
 
@@ -679,22 +679,22 @@ export async function startOAuthAccountDisconnectionAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   oauthAccountId: string
 ): Promise<ActionResult<"start_oauth_account_disconnection">> {
-  const validated = await validateActionAuthSession(
+  const validated = await validateActionSession(
     server,
     requestId,
     clientIPAddress,
     actionStartOAuthAccountDisconnection,
-    authSessionToken
+    sessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { authSession } = validated
+  const { session } = validated
 
   let oauthAccount
 
@@ -716,14 +716,14 @@ export async function startOAuthAccountDisconnectionAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (oauthAccount.userId !== authSession.userId) {
+  if (oauthAccount.userId !== session.userId) {
     return { errorCode: "oauth_account_not_found" }
   }
 
   let otherSigninMethodAvailable: boolean
 
   try {
-    otherSigninMethodAvailable = await checkOtherSigninMethod(server, authSession.userId, {
+    otherSigninMethodAvailable = await checkOtherSigninMethod(server, session.userId, {
       oauthAccountId: oauthAccount.id
     })
   } catch (error) {
@@ -753,7 +753,7 @@ export async function startOAuthAccountDisconnectionAction(
       oauthAccountDisconnectionSessionSecret,
       identityVerificationSession,
       identityVerificationSessionSecret
-    } = await createOAuthAccountDisconnectionSession(server, authSession.id, oauthAccount.id))
+    } = await createOAuthAccountDisconnectionSession(server, session.id, oauthAccount.id))
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -774,8 +774,8 @@ export async function startOAuthAccountDisconnectionAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     oauthAccountDisconnectionSession.id,
     oauthAccountDisconnectionSession.oauthAccountId,
     identityVerificationSession.id
@@ -798,7 +798,7 @@ export async function cancelOAuthAccountDisconnectionAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   oauthAccountDisconnectionSessionToken: string
 ): Promise<ActionResult<"cancel_oauth_account_disconnection">> {
   const validated = await validateActionOAuthAccountDisconnectionSession(
@@ -806,7 +806,7 @@ export async function cancelOAuthAccountDisconnectionAction(
     requestId,
     clientIPAddress,
     actionCancelOAuthAccountDisconnection,
-    authSessionToken,
+    sessionToken,
     oauthAccountDisconnectionSessionToken
   )
 
@@ -841,7 +841,7 @@ export async function confirmOAuthAccountDisconnectionAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   oauthAccountDisconnectionSessionToken: string
 ): Promise<ActionResult<"confirm_oauth_account_disconnection">> {
   const validated = await validateActionOAuthAccountDisconnectionSession(
@@ -849,7 +849,7 @@ export async function confirmOAuthAccountDisconnectionAction(
     requestId,
     clientIPAddress,
     actionConfirmOAuthAccountDisconnection,
-    authSessionToken,
+    sessionToken,
     oauthAccountDisconnectionSessionToken
   )
 
@@ -857,12 +857,12 @@ export async function confirmOAuthAccountDisconnectionAction(
     return validated
   }
 
-  const { authSession, oauthAccountDisconnectionSession } = validated
+  const { session, oauthAccountDisconnectionSession } = validated
 
   let user
 
   try {
-    user = await getUser(server, authSession.userId)
+    user = await getUser(server, session.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -886,7 +886,7 @@ export async function confirmOAuthAccountDisconnectionAction(
     ;({ provider, label } = await completeOAuthAccountDisconnection(
       server,
       oauthAccountDisconnectionSession.id,
-      authSession.userId,
+      session.userId,
       oauthAccountDisconnectionSession.oauthAccountId
     ))
   } catch (error) {
@@ -913,8 +913,8 @@ export async function confirmOAuthAccountDisconnectionAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     oauthAccountDisconnectionSession.id,
     oauthAccountDisconnectionSession.oauthAccountId
   )

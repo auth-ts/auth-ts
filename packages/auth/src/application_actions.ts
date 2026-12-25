@@ -5,7 +5,7 @@ import {
   setApplicationActionSessionAsUserIdentityVerified,
   validateApplicationActionSessionToken
 } from "./application_action"
-import { InvalidAuthSessionTokenError, validateAuthSessionToken } from "./auth_session"
+import { InvalidSessionTokenError, validateSessionToken } from "./session"
 import { constantTimeCompare } from "./crypto"
 import { ItemNotFoundError } from "./errors"
 import {
@@ -27,17 +27,17 @@ export async function cancelApplicationAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   applicationActionSessionToken: string,
   operationId: string
 ): Promise<ActionResult<"cancel_application_action">> {
-  let authSession
+  let session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -45,7 +45,7 @@ export async function cancelApplicationAction(
       requestId,
       clientIPAddress,
       actionCancelApplicationAction,
-      `failed to validate auth session token: ${String(error)}`
+      `failed to validate session token: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -74,7 +74,7 @@ export async function cancelApplicationAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (applicationActionSession.authSessionId !== authSession.id) {
+  if (applicationActionSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -108,18 +108,18 @@ export async function verifyApplicationActionUserPassword(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   applicationActionSessionToken: string,
   operationId: string,
   password: string
 ): Promise<ActionResult<"verify_application_action_user_password">> {
-  let authSession
+  let session
 
   try {
-    authSession = await validateAuthSessionToken(server, authSessionToken)
+    session = await validateSessionToken(server, sessionToken)
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
-      return { errorCode: "invalid_auth_session_token" }
+    if (error instanceof InvalidSessionTokenError) {
+      return { errorCode: "invalid_session_token" }
     }
 
     logActionInternalError(
@@ -156,7 +156,7 @@ export async function verifyApplicationActionUserPassword(
     return { errorCode: "unexpected_error" }
   }
 
-  if (applicationActionSession.authSessionId !== authSession.id) {
+  if (applicationActionSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -172,7 +172,7 @@ export async function verifyApplicationActionUserPassword(
   let user
 
   try {
-    user = await getUser(server, authSession.userId)
+    user = await getUser(server, session.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -208,8 +208,8 @@ export async function verifyApplicationActionUserPassword(
       server,
       requestId,
       clientIPAddress,
-      authSession.id,
-      authSession.userId,
+      session.id,
+      session.userId,
       applicationActionSession.id
     )
 
@@ -223,8 +223,8 @@ export async function verifyApplicationActionUserPassword(
       server,
       requestId,
       clientIPAddress,
-      authSession.id,
-      authSession.userId,
+      session.id,
+      session.userId,
       applicationActionSession.id
     )
 
@@ -253,8 +253,8 @@ export async function verifyApplicationActionUserPassword(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     applicationActionSession.id
   )
 

@@ -55,9 +55,9 @@ With [account switching](/docs/sessions/account-switching), each account has its
 
 ## Cookies
 
-| Cookie                              | What it holds                                                       | How long it stays                     |
-| ----------------------------------- | ------------------------------------------------------------------- | ------------------------------------- |
-| `auth_session_token_temporary`      | The active session, instead of `auth_session_token`                 | Usually until the browser closes      |
-| `auth_session_token_not_remembered` | Only `true`, so a slow response can't bring back an earlier session | 400 days, or until they're remembered |
+| Cookie                         | What it holds                                                       | How long it stays                     |
+| ------------------------------ | ------------------------------------------------------------------- | ------------------------------------- |
+| `session_token_temporary`      | The active session, instead of `session_token`                      | Usually until the browser closes      |
+| `session_token_not_remembered` | Only `true`, so a slow response can't bring back an earlier session | 400 days, or until they're remembered |
 
 [Their names](/docs/sessions#cookie-names) start like those of the other cookies. Your `setCookie` isn't called for them, because they're never renewed.

@@ -5,11 +5,11 @@ description: "Do something after a sign-up, a sign-in or a deleted account."
 
 Add any of these functions to `createAuth`:
 
-| Option             | Runs after                              | Gets                                                    |
-| ------------------ | --------------------------------------- | ------------------------------------------------------- |
-| `onSignup`         | Someone creates an account              | `userId`, `emailAddress`, `phoneNumber`, `request`      |
-| `onSignin`         | Someone signs in to an existing account | `userId`, `authSessionId`, `clientIPAddress`, `request` |
-| `onAccountDeleted` | Someone deletes their account           | `userId`, `request`                                     |
+| Option             | Runs after                              | Gets                                                |
+| ------------------ | --------------------------------------- | --------------------------------------------------- |
+| `onSignup`         | Someone creates an account              | `userId`, `emailAddress`, `phoneNumber`, `request`  |
+| `onSignin`         | Someone signs in to an existing account | `userId`, `sessionId`, `clientIPAddress`, `request` |
+| `onAccountDeleted` | Someone deletes their account           | `userId`, `request`                                 |
 
 They can be async. The functions in the examples below are yours to write.
 
@@ -30,8 +30,8 @@ onSignup: async ({ userId, emailAddress }) => {
 ## Record sign-ins
 
 ```ts
-onSignin: async ({ userId, authSessionId, clientIPAddress }) => {
-  await recordSignin(userId, authSessionId, clientIPAddress)
+onSignin: async ({ userId, sessionId, clientIPAddress }) => {
+  await recordSignin(userId, sessionId, clientIPAddress)
 }
 ```
 

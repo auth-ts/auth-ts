@@ -143,7 +143,7 @@ function SignInPage() {
 Both forms redirect to this page after success. Its loader checks the session before showing the email address.
 
 ```tsx title="src/routes/account.tsx"
-import { InvalidAuthSessionTokenError } from "@auth-ts/auth"
+import { InvalidSessionTokenError } from "@auth-ts/auth"
 import { createFileRoute, redirect } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
@@ -152,11 +152,11 @@ import { authClient } from "../lib/auth-client"
 
 const loadAccount = createServerFn().handler(async () => {
   try {
-    const { authSession } = await auth.validateRequestAuthSessionToken(getRequest())
-    const user = await auth.getUser(authSession.userId)
+    const { session } = await auth.validateRequestSessionToken(getRequest())
+    const user = await auth.getUser(session.userId)
     return { userEmailAddress: user.emailAddress }
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
+    if (error instanceof InvalidSessionTokenError) {
       throw redirect({ href: "/sign-in" })
     }
 

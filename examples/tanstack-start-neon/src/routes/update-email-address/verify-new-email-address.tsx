@@ -7,12 +7,12 @@ import { authClient } from "../../lib/auth-client"
 import { normalizeVerificationCode } from "../../lib/base"
 import { getEmailAddressUpdateErrorRedirect } from "../../lib/email-address-update"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/update_email_address_verify_new_email_address.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSession } = await requireAuthSession()
+  const { session } = await requireSession()
 
   const { emailAddressUpdateSession } = await redirectOnError(
     auth.validateRequestEmailAddressUpdateSessionToken(getRequest()),
@@ -21,7 +21,7 @@ const loadPage = createServerFn().handler(async () => {
     "email_address_update_session_token"
   )
 
-  if (emailAddressUpdateSession.authSessionId !== authSession.id) {
+  if (emailAddressUpdateSession.sessionId !== session.id) {
     redirectTo("/account", "email_address_update_session_token")
   }
 

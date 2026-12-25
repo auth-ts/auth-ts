@@ -10,8 +10,8 @@ test("signs in with a password", async () => {
   const browser = app.openBrowser()
   expect(await browser.run("sign_in", { emailAddress, password })).toBe("ok")
 
-  const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-  expect(authSession.userId).toBe(userId)
+  const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+  expect(session.userId).toBe(userId)
   expect(app.emails.at(-1)).toEqual({ type: "sendSignedInNotificationEmail", emailAddress })
 })
 
@@ -58,10 +58,10 @@ test("signs in with an email code", async () => {
   )
 
   expect(await browser.run("verify_email_code_signin_email_code", { emailCode })).toBe("ok")
-  expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
 
-  const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-  expect(authSession.userId).toBe(userId)
+  const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+  expect(session.userId).toBe(userId)
   expect(app.emails.at(-1)).toEqual({ type: "sendSignedInNotificationEmail", emailAddress })
 })
 
@@ -141,8 +141,8 @@ test.each<PasskeyAlgorithm>(["ES256", "EdDSA", "RS256"])(
       })
     ).toBe("ok")
 
-    const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-    expect(authSession.userId).toBe(userId)
+    const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+    expect(session.userId).toBe(userId)
     expect(app.emails.at(-1)).toEqual({ type: "sendSignedInNotificationEmail", emailAddress })
 
     expect(
@@ -239,7 +239,7 @@ test("signs out", async () => {
   expect(browser.cookies.size).toBe(0)
 
   cookies.forEach((value, name) => browser.cookies.set(name, value))
-  expect(await browser.run("sign_out")).toBe("invalid_auth_session_token")
+  expect(await browser.run("sign_out")).toBe("invalid_session_token")
 })
 
 test("signs out of all devices", async () => {
@@ -252,6 +252,6 @@ test("signs out of all devices", async () => {
   await signUp(app, otherUser, { emailAddress: "other@example.com" })
 
   expect(await phone.run("sign_out_all_devices")).toBe("ok")
-  expect(await laptop.run("sign_out")).toBe("invalid_auth_session_token")
+  expect(await laptop.run("sign_out")).toBe("invalid_session_token")
   expect(await otherUser.run("sign_out")).toBe("ok")
 })

@@ -4,7 +4,7 @@ import { type Dialect, renameColumn, renameTable, toDialectStatement } from "../
 import { compileStep } from "../src/database_statements"
 import { generateSQL, type SchemaOptions } from "../src/schema"
 import {
-  createAuthSessionVerificationsCondition,
+  createSessionVerificationsCondition,
   createVerificationDeletionStep
 } from "../src/verification"
 import { openPostgres } from "./helpers/postgres"
@@ -199,7 +199,7 @@ function createRowInserts({ devices, signins, operations }: Distribution): strin
 }
 
 const signOut = compileStep(
-  createVerificationDeletionStep(createAuthSessionVerificationsCondition(["session1"])),
+  createVerificationDeletionStep(createSessionVerificationsCondition(["session1"])),
   "sqlite"
 )
 

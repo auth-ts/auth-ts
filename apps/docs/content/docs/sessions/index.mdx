@@ -36,7 +36,7 @@ session: {
 | `updateAge` | `3600`, an hour  | Seconds that have to pass before a session in use is extended again.                    |
 | `maxAge`    | Unlimited        | Maximum total seconds a session can last from when it was created, even if kept active. |
 
-`session` also has [`accountSwitching`](/docs/sessions/account-switching), which keeps people signed in to several accounts at once.
+`session` also has [`accountSwitching`](/docs/sessions/account-switching), which keeps people signed in to several accounts at once. To check who is signed in without the database, use [session JWTs](/docs/sessions/jwt).
 
 - **Use whole seconds.** `expiresIn` has to be at least 2, `updateAge` at least 1 and `maxAge` (when set) at least 2. All three can be up to 3,153,600,000, which is 100 years. `updateAge` has to be less than `expiresIn`, and `maxAge` must be greater than or equal to `expiresIn`. Otherwise `createAuth` throws an error.
 - **You can set just one.** If `expiresIn` is under 2 hours and you leave out `updateAge`, it's half of `expiresIn`, rounded down. Leave out `maxAge` for unlimited sliding sessions.
@@ -51,7 +51,7 @@ Only signed-in sessions change. Sign-ups, codes, password resets and account cha
 
 The server sets an `HttpOnly` cookie for each session. The browser sends it automatically. The signed-in cookie has a maximum age of 400 days and the temporary cookies have a maximum age of one day. The server checks the database lifetimes on every validation, so a cookie that outlives its session is refused.
 
-With [`rememberMe: false`](/docs/sign-in/remember-me), the cookies that hold a session have no maximum age during that sign-in or after it, so the browser usually deletes them when it closes. The signed-in cookie is then `auth_session_token_temporary`, and it isn't sent again when the session is extended.
+With [`rememberMe: false`](/docs/sign-in/remember-me), the cookies that hold a session have no maximum age during that sign-in or after it, so the browser usually deletes them when it closes. The signed-in cookie is then `session_token_temporary`, and it isn't sent again when the session is extended.
 
 `expiresIn` and `updateAge` don't change the cookies. The signed-in cookie of a remembered session is sent again each time the session is extended, and is gone 400 days after that. So a longer `expiresIn` doesn't keep people signed in for longer, and with an `updateAge` of 400 days or more, even people who use your app every day are signed out.
 
@@ -69,13 +69,13 @@ cookies: {
 }
 ```
 
-It comes after `__Host-` or `__Secure-`, with an underscore after it. These are the names of the signed-in cookie:
+It comes after `__Host-` or `__Secure-`, with a dot after it. These are the names of the signed-in cookie:
 
-| Site                        | Without `prefix`              | With `prefix: "myapp"`              |
-| --------------------------- | ----------------------------- | ----------------------------------- |
-| HTTP                        | `auth_session_token`          | `myapp_auth_session_token`          |
-| HTTPS                       | `__Host-auth_session_token`   | `__Host-myapp_auth_session_token`   |
-| HTTPS with `cookies.domain` | `__Secure-auth_session_token` | `__Secure-myapp_auth_session_token` |
+| Site                        | Without `prefix`         | With `prefix: "myapp"`         |
+| --------------------------- | ------------------------ | ------------------------------ |
+| HTTP                        | `session_token`          | `myapp.session_token`          |
+| HTTPS                       | `__Host-session_token`   | `__Host-myapp.session_token`   |
+| HTTPS with `cookies.domain` | `__Secure-session_token` | `__Secure-myapp.session_token` |
 
 The other cookies follow the same rule. A prefix has 1 to 64 letters, digits, hyphens and underscores, and starts with a letter or digit. Otherwise `createAuth` throws an error.
 

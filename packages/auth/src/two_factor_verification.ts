@@ -1,6 +1,6 @@
 import type { TwoFactorVerifyingAction } from "./action_definitions"
 import { sessionTokenCookieNames } from "./action_definitions"
-import { type AuthSession, createAuthSessionInsertInput, generateAuthSession } from "./auth_session"
+import { type Session, createSessionInsertInput, generateSession } from "./session"
 import { constantTimeCompare } from "./crypto"
 import { type Check, type InsertStep, parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
@@ -11,7 +11,7 @@ import { generateItemId } from "./random"
 import { createRememberedDevice } from "./remembered_device"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { getUserAvailableTwoFactorMethods, type TwoFactorProof } from "./two_factor"
@@ -310,34 +310,36 @@ export async function completeTwoFactorVerificationForSignin(
   proof: TwoFactorProof,
   rememberDevice: boolean
 ): Promise<{
-  authSession: AuthSession
-  authSessionSecret: Uint8Array
+  session: Session
+  sessionSecret: Uint8Array
   rememberedDeviceToken: string | null
 }> {
   const now = getCurrentTimeSecondPrecision()
-  const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
-  const rememberedDevice = rememberDevice ? createRememberedDevice(server, authSession) : null
+  const { session, sessionSecret } = generateSession(server, userId, now)
+  const rememberedDevice = rememberDevice ? createRememberedDevice(server, session) : null
 
-  const session = {
+  const signinSession = {
     id: twoFactorVerificationSessionId,
     action: "two_factor_verification",
     userId,
     identifier: twoFactorVerificationSessionVerifyingActionSignin
   }
 
-  const sessionExists: Check = { exists: "verification", where: session }
+  const sessionExists: Check = { exists: "verification", where: signinSession }
 
   const [, count] = await server.database.transaction([
     createSigninMethodLockStep(userId),
     {
       insert: "session",
-      ...createAuthSessionInsertInput(server, authSession, [sessionExists, ...proof.when]),
+      ...createSessionInsertInput(server, session, [sessionExists, ...proof.when]),
       from: { table: "user", where: { id: userId, ...createNotPasskeyOnlyCondition(server) } },
       result: "count"
     },
     ...proof.createUseSteps([sessionExists]),
     ...(rememberedDevice?.steps ?? []),
-    createVerificationDeletionStep(session, [{ exists: "session", where: { id: authSession.id } }])
+    createVerificationDeletionStep(signinSession, [
+      { exists: "session", where: { id: session.id } }
+    ])
   ])
 
   if (count < 1) {
@@ -345,8 +347,8 @@ export async function completeTwoFactorVerificationForSignin(
   }
 
   return {
-    authSession,
-    authSessionSecret,
+    session,
+    sessionSecret,
     rememberedDeviceToken: rememberedDevice?.rememberedDeviceToken ?? null
   }
 }

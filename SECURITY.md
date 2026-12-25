@@ -25,11 +25,14 @@ If a secret or encryption key is exposed, rotate it immediately:
 
 - **`TOTP_ENCRYPTION_KEY`** (`password.twoFactor.totp.encryptionKey`): generate a new 32+ character secret (`openssl rand -base64 32`) and pass an array with the newest key first (`[newKey, oldKey]`). Stored TOTP keys are re-encrypted under the primary key the next time each account verifies a TOTP code. Keep older keys until affected users have verified a code, or ask affected users to re-enroll.
 - **`tokenEncryptionKey`** (`oauth.<provider>.tokenEncryptionKey`): generate a new 32+ character secret (`openssl rand -base64 32`) and pass an array with the newest key first (`[newKey, oldKey]`). Stored OAuth access tokens and retained refresh tokens are re-encrypted under the primary key on token refresh or repeat sign-in.
+- **Session JWT key** (`jwt.key`): replace it with a new one and deploy. Don't keep an exposed key in the list. JWTs signed with it stop working on your server right away, and nobody has to sign in again. Give your other apps the new secret, or wait for services that use `/api/auth/jwks.json` to load the new public key. If nothing was exposed, [change it without interruption](https://authts.dev/docs/sessions/jwt#change-the-key).
 - **`clientSecret`** (`oauth.<provider>.clientSecret`): rotate the secret at your OAuth provider and update your environment variable. If you have not configured a separate `tokenEncryptionKey`, stored OAuth tokens encrypted with the previous `clientSecret` cannot be decrypted. Signing in again replaces the access token, but the refresh token is only replaced if the provider sends a new one. To keep stored tokens readable while you migrate, set `tokenEncryptionKey` to `[newKey, oldClientSecret]` (the old secret must have at least 32 characters), and remove the old secret once affected accounts have refreshed their tokens or signed in again.
 
 ## Incident response and session revocation
 
 Use these server methods during an incident, after verifying that the caller is authorized:
 
-- **Revoke one user's sessions**: call `await auth.deleteUserAuthSessions(userId)` to end all signed-in sessions, pending account changes, and remembered devices for that user. Pair with `allowSignin` if the account must remain locked out.
-- **Revoke all sessions across the application**: call `await auth.deleteAllAuthSessions()` to sign every user out everywhere and delete all session-bound verifications and remembered devices.
+- **Revoke one user's sessions**: call `await auth.deleteUserSessions(userId)` to end all signed-in sessions, pending account changes, and remembered devices for that user. Pair with `allowSignin` if the account must remain locked out.
+- **Revoke all sessions across the application**: call `await auth.deleteAllSessions()` to sign every user out everywhere and delete all session-bound verifications and remembered devices.
+
+With the `jwt` option, JWTs that were already created keep working after either call, on your server and in other services. That's for up to `jwt.expirationTime`, 5 minutes by default, or the longest `expirationTime` you pass to `createSessionJWT`. To stop them on your server at once, replace `jwt.key` too, and any other `key` you pass to it.

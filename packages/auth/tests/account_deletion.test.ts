@@ -75,7 +75,7 @@ test.each([
     const phone = app.openBrowser()
     await expectOk(phone.run("sign_in", { emailAddress, password }))
     await expectOk(phone.run("start_account_deletion"))
-    await expectOk(phone.run("start_auth_session_deletion", { allOtherDevices: true }))
+    await expectOk(phone.run("start_session_deletion", { allOtherDevices: true }))
     return browser
   }
 
@@ -124,9 +124,9 @@ test.each(["sign_out", "sign_out_all_devices"] as const)(
     const phone = app.openBrowser()
     await expectOk(phone.run("sign_in", { emailAddress, password }))
     await expectOk(phone.run("start_account_deletion"))
-    const { authSession } = await app.auth.validateRequestAuthSessionToken(phone.openPage())
-    const authSessionId = authSession.id
-    await expectOk(browser.run("start_auth_session_deletion", { authSessionId }))
+    const { session } = await app.auth.validateRequestSessionToken(phone.openPage())
+    const sessionId = session.id
+    await expectOk(browser.run("start_session_deletion", { sessionId }))
     await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
     await expectOk(browser.run("start_passkey_registration"))
     await expectOk(browser.run("start_email_address_update"))
@@ -143,7 +143,7 @@ test.each(["sign_out", "sign_out_all_devices"] as const)(
     expect(await app.database.count("session")).toBe(left)
     expect(await app.database.countOperations("account_deletion")).toBe(left)
     expect(await app.database.countOperations("identity_verification")).toBe(left)
-    expect(await app.database.countOperations("auth_session_deletion")).toBe(0)
+    expect(await app.database.countOperations("session_deletion")).toBe(0)
     expect(await app.database.countOperations("email_address_update")).toBe(0)
     expect(await app.database.countOperations("password_update")).toBe(0)
     expect(await app.database.countOperations("passkey_registration")).toBe(0)

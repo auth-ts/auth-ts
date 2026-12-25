@@ -1,5 +1,5 @@
 import type { ActionResult } from "./actions"
-import { type AuthSession, validateActionAuthSession } from "./auth_session"
+import { type Session, validateActionSession } from "./session"
 import { sendNotificationEmail } from "./emails"
 import { ItemNotFoundError } from "./errors"
 import { emailTypeRecoveryCodesGeneratedNotification, logActionInternalError } from "./logging"
@@ -16,7 +16,7 @@ import {
   logRecoveryCodeGenerationStartedRequestEvent
 } from "./request_events"
 import type { Server } from "./server"
-import { createSessionToken } from "./session"
+import { createSessionToken } from "./session_token"
 import { getUser } from "./user"
 
 export const actionStartRecoveryCodeGeneration = "start_recovery_code_generation"
@@ -28,32 +28,32 @@ async function validateActionRecoveryCodeGenerationSession(
   requestId: string,
   clientIPAddress: string,
   actionName: string,
-  authSessionToken: string,
+  sessionToken: string,
   recoveryCodeGenerationSessionToken: string
 ): Promise<
-  | { authSession: AuthSession; recoveryCodeGenerationSession: RecoveryCodeGenerationSession }
+  | { session: Session; recoveryCodeGenerationSession: RecoveryCodeGenerationSession }
   | {
       errorCode:
-        | "invalid_auth_session_token"
+        | "invalid_session_token"
         | "invalid_recovery_code_generation_session_token"
         | "unexpected_error"
         | "session_mismatch"
         | "identity_not_verified"
     }
 > {
-  const validated = await validateActionAuthSession(
+  const validated = await validateActionSession(
     server,
     requestId,
     clientIPAddress,
     actionName,
-    authSessionToken
+    sessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { authSession } = validated
+  const { session } = validated
 
   let recoveryCodeGenerationSession
 
@@ -78,7 +78,7 @@ async function validateActionRecoveryCodeGenerationSession(
     return { errorCode: "unexpected_error" }
   }
 
-  if (recoveryCodeGenerationSession.authSessionId !== authSession.id) {
+  if (recoveryCodeGenerationSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -86,35 +86,35 @@ async function validateActionRecoveryCodeGenerationSession(
     return { errorCode: "identity_not_verified" }
   }
 
-  return { authSession, recoveryCodeGenerationSession }
+  return { session, recoveryCodeGenerationSession }
 }
 
 export async function startRecoveryCodeGenerationAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string
+  sessionToken: string
 ): Promise<ActionResult<"start_recovery_code_generation">> {
-  const validated = await validateActionAuthSession(
+  const validated = await validateActionSession(
     server,
     requestId,
     clientIPAddress,
     actionStartRecoveryCodeGeneration,
-    authSessionToken
+    sessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { authSession } = validated
+  const { session } = validated
 
   // The codes have nothing to replace yet.
   if (!server.passkeyOnly) {
     let user
 
     try {
-      user = await getUser(server, authSession.userId)
+      user = await getUser(server, session.userId)
     } catch (error) {
       if (error instanceof ItemNotFoundError) {
         return { errorCode: "conflict" }
@@ -147,7 +147,7 @@ export async function startRecoveryCodeGenerationAction(
       recoveryCodeGenerationSessionSecret,
       identityVerificationSession,
       identityVerificationSessionSecret
-    } = await createRecoveryCodeGenerationSession(server, authSession.id))
+    } = await createRecoveryCodeGenerationSession(server, session.id))
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -168,8 +168,8 @@ export async function startRecoveryCodeGenerationAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     recoveryCodeGenerationSession.id,
     identityVerificationSession.id
   )
@@ -192,7 +192,7 @@ export async function cancelRecoveryCodeGenerationAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   recoveryCodeGenerationSessionToken: string
 ): Promise<ActionResult<"cancel_recovery_code_generation">> {
   const validated = await validateActionRecoveryCodeGenerationSession(
@@ -200,7 +200,7 @@ export async function cancelRecoveryCodeGenerationAction(
     requestId,
     clientIPAddress,
     actionCancelRecoveryCodeGeneration,
-    authSessionToken,
+    sessionToken,
     recoveryCodeGenerationSessionToken
   )
 
@@ -235,7 +235,7 @@ export async function confirmRecoveryCodeGenerationAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   recoveryCodeGenerationSessionToken: string
 ): Promise<ActionResult<"confirm_recovery_code_generation">> {
   const validated = await validateActionRecoveryCodeGenerationSession(
@@ -243,7 +243,7 @@ export async function confirmRecoveryCodeGenerationAction(
     requestId,
     clientIPAddress,
     actionConfirmRecoveryCodeGeneration,
-    authSessionToken,
+    sessionToken,
     recoveryCodeGenerationSessionToken
   )
 
@@ -251,12 +251,12 @@ export async function confirmRecoveryCodeGenerationAction(
     return validated
   }
 
-  const { authSession, recoveryCodeGenerationSession } = validated
+  const { session, recoveryCodeGenerationSession } = validated
 
   let user
 
   try {
-    user = await getUser(server, authSession.userId)
+    user = await getUser(server, session.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -279,7 +279,7 @@ export async function confirmRecoveryCodeGenerationAction(
     recoveryCodes = await completeRecoveryCodeGeneration(
       server,
       recoveryCodeGenerationSession.id,
-      authSession.userId
+      session.userId
     )
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
@@ -301,8 +301,8 @@ export async function confirmRecoveryCodeGenerationAction(
     server,
     requestId,
     clientIPAddress,
-    authSession.id,
-    authSession.userId,
+    session.id,
+    session.userId,
     recoveryCodeGenerationSession.id
   )
 

@@ -84,15 +84,15 @@ export const optionalInputs = async (): Promise<void> => {
   const configured = createAuthClient<typeof auth>()
   await client.sendAction("sign_out")
   await client.sendAction("sign_out", {})
-  await client.sendAction("sign_out", { authSessionId: "a", forgetDevice: true })
+  await client.sendAction("sign_out", { sessionId: "a", forgetDevice: true })
   await configured.sendAction("sign_out")
   await configured.sendAction("sign_out", {})
   // @ts-expect-error not an object
   await client.sendAction("sign_out", 1)
   // @ts-expect-error the server reads the cookie
-  await client.sendAction("sign_out", { authSessionToken: "ignored" })
+  await client.sendAction("sign_out", { sessionToken: "ignored" })
   // @ts-expect-error account switching is off
-  await configured.sendAction("sign_out", { authSessionId: "a" })
+  await configured.sendAction("sign_out", { sessionId: "a" })
 }
 
 export const rememberMe = async (): Promise<void> => {
@@ -219,5 +219,5 @@ export const outputs = async (
   })
 
   // @ts-expect-error the server keeps it in a cookie
-  if (verified.ok) accept(verified.values.authSessionToken)
+  if (verified.ok) accept(verified.values.sessionToken)
 }

@@ -5,7 +5,7 @@ import { actions } from "./helpers/actions"
 import {
   createTestApp,
   expectOk,
-  getAuthSessionDeletionValues,
+  getSessionDeletionValues,
   password,
   signUp,
   type TestAppOptions,
@@ -148,7 +148,7 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
           await expectOk(browser.run(`cancel_${flow}`))
         }
 
-        expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+        expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
       }
 
       await app.auth.cleanDatabase()
@@ -178,7 +178,7 @@ test.each([
   "username_update",
   "password_update",
   "account_deletion",
-  "auth_session_deletion"
+  "session_deletion"
 ] as const)(
   "cancelling %s deletes its identity check after the other methods are turned off",
   async (flow) => {
@@ -193,8 +193,8 @@ test.each([
     await expectOk(browser.run("set_username", { username: "Davey" }))
 
     await expectOk(
-      flow === "auth_session_deletion"
-        ? browser.run("start_auth_session_deletion", { allOtherDevices: true })
+      flow === "session_deletion"
+        ? browser.run("start_session_deletion", { allOtherDevices: true })
         : browser.run(`start_${flow}`)
     )
 
@@ -211,16 +211,13 @@ test.each([
     browser.cookies.forEach((value, name) => laterBrowser.cookies.set(name, value))
 
     await expectOk(
-      flow === "auth_session_deletion"
-        ? laterBrowser.run(
-            "cancel_auth_session_deletion",
-            getAuthSessionDeletionValues(laterBrowser)
-          )
+      flow === "session_deletion"
+        ? laterBrowser.run("cancel_session_deletion", getSessionDeletionValues(laterBrowser))
         : laterBrowser.run(`cancel_${flow}`)
     )
 
     expect(await app.database.countOperations("identity_verification")).toBe(0)
-    expect([...laterBrowser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...laterBrowser.cookies.keys()]).toEqual(["__Host-session_token"])
   }
 )
 

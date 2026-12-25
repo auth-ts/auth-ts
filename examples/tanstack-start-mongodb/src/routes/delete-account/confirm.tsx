@@ -5,12 +5,12 @@ import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/delete_account_confirm.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSession } = await requireAuthSession()
+  const { session } = await requireSession()
 
   const { accountDeletionSession } = await redirectOnError(
     auth.validateRequestAccountDeletionSessionToken(getRequest()),
@@ -19,7 +19,7 @@ const loadPage = createServerFn().handler(async () => {
     "account_deletion_session_token"
   )
 
-  if (accountDeletionSession.authSessionId !== authSession.id) {
+  if (accountDeletionSession.sessionId !== session.id) {
     redirectTo("/account", "account_deletion_session_token")
   }
 
@@ -46,7 +46,7 @@ function DeleteAccountConfirmPage() {
       const result = await authClient.sendAction(action)
 
       if (!result.ok) {
-        if (result.errorCode === "invalid_auth_session_token") {
+        if (result.errorCode === "invalid_session_token") {
           alert("Your session has expired.")
           await navigate({ to: "/sign-in" })
           return
