@@ -26,7 +26,7 @@ See [account deletion](/docs/account/delete#verify-with-google) for a provider r
 | Disconnect an account                   | `start_oauth_account_disconnection` | `confirm_oauth_account_disconnection`                      |
 | Add or replace a two-step method        | `start_two_factor_registration`     | `issue_two_factor_registration_totp_key` or another method |
 | Remove a two-step method                | `start_two_factor_deletion`         | `confirm_two_factor_deletion`                              |
-| Sign out other devices                  | `start_auth_session_deletion`       | `confirm_auth_session_deletion`                            |
+| Sign out other devices                  | `start_session_deletion`            | `confirm_session_deletion`                                 |
 
 Allowing only passkeys needs [`allowPasskeyOnly`](/docs/account/passkey-only). Recovery codes need that or [`twoFactor`](/docs/account/two-factor).
 

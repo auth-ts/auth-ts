@@ -3,23 +3,23 @@ title: "List devices"
 description: "Show where a user is signed in, and which one is this device."
 ---
 
-`auth.getUserAuthSessions(userId)` returns the user's unexpired sessions, last used first. Take the user ID from the validated session, never from the browser.
+`auth.getUserSessions(userId)` returns the user's unexpired sessions, last used first. Take the user ID from the validated session, never from the browser.
 
 ```tsx title="src/routes/account.tsx"
 const loadDevices = createServerFn().handler(async () => {
-  const { authSession } = await auth.validateRequestAuthSessionToken(getRequest())
-  const authSessions = await auth.getUserAuthSessions(authSession.userId)
+  const { session } = await auth.validateRequestSessionToken(getRequest())
+  const sessions = await auth.getUserSessions(session.userId)
 
-  return authSessions.map((userAuthSession) => ({
-    ...userAuthSession,
-    current: userAuthSession.id === authSession.id
+  return sessions.map((userSession) => ({
+    ...userSession,
+    current: userSession.id === session.id
   }))
 })
 ```
 
 Redirect visitors without a session as on [the current user page](/docs/sessions/current).
 
-A session is one sign-in in one browser, not a physical device. A laptop with two browsers has two. Signing in again in the same browser starts another one, and the old one stays until it expires. With [account switching](/docs/sessions/account-switching), it replaces the old one of that account.
+A session is one sign-in in one browser, not a physical device. A laptop with two browsers has two. Signing in again in the same browser starts another one and ends the old one. With [account switching](/docs/sessions/account-switching), it only ends the old one of that account.
 
 The list doesn't show [remembered devices](/docs/account/two-factor#remember-a-device). One can outlast its session, and then only signing out all others or everywhere forgets it from another device.
 
@@ -47,7 +47,7 @@ const countryNames = new Intl.DisplayNames("en", { type: "region" })
 const country = ipCountry === null ? null : countryNames.of(ipCountry)
 ```
 
-The [example app](https://github.com/auth-ts/auth-ts/blob/main/examples/tanstack-start-d1/src/lib/auth-sessions.tsx) also turns the `User-Agent` into a name such as "Safari on iPhone".
+The [example app](https://github.com/auth-ts/auth-ts/blob/main/examples/tanstack-start-d1/src/lib/sessions.tsx) also turns the `User-Agent` into a name such as "Safari on iPhone".
 
 ## Limits and privacy
 

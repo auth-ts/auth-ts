@@ -146,7 +146,7 @@ const identifierLabels: Record<string, string> = {
   emailAddress: "Email",
   phoneNumber: "Phone",
   username: "Username",
-  authSessionId: "One device",
+  sessionId: "One device",
   allOtherDevices: "All other devices",
   remove: "Remove it",
   destinations: "Custom destinations"
@@ -159,7 +159,7 @@ const optionalInputs: Record<string, { title: string; note: string; value?: bool
   },
   forgetDevice: {
     title: "Forget this device",
-    note: "The next sign-in with a password asks for the [second step](/docs/account/two-factor#remember-a-device) again. You can combine it with `authSessionId`."
+    note: "The next sign-in with a password asks for the [second step](/docs/account/two-factor#remember-a-device) again. You can combine it with `sessionId`."
   },
   rememberMe: {
     title: "Don't stay signed in",
@@ -329,7 +329,7 @@ const actions = Object.fromEntries(
         prerequisites.join("\n\n") +
         "\n\n" +
         (multiple
-          ? name === "start_auth_session_deletion"
+          ? name === "start_session_deletion"
             ? "Supply exactly one of these.\n\n"
             : "Supply exactly one identifier.\n\n"
           : "") +
@@ -342,7 +342,7 @@ const actions = Object.fromEntries(
                     (optional ? "Another account" : identifierLabels[id]))
                 : "") +
               (optionalInputs[id] ? "\n\n" + optionalInputs[id].note : "") +
-              (id === "authSessionId" && optional
+              (id === "sessionId" && optional
                 ? "\n\nEnable [account switching](/docs/sessions/account-switching) to sign out an account in this browser that isn't active."
                 : "") +
               (id === "destinations"
@@ -412,60 +412,75 @@ for (const m of members("index", "Auth")) {
   const name = m.name!.getText()
   const signature = m.getText()
 
-  const note = name.startsWith("validateRequest")
-    ? "Read and validate the matching cookie on the server. Catch " +
-      inline("Invalid" + name.slice("validateRequest".length) + "Error") +
-      " and restart the corresponding flow. Keep the returned token on the server."
-    : (name.startsWith("get") && name.endsWith("Address")) || name.endsWith("PhoneNumber")
-      ? "Look up the destination for the current step using the ID from its validated session. Handle " +
-        inline("ItemNotFoundError") +
-        " if the record is gone."
-      : (
-          {
-            handleRequest:
-              "Mount this handler on the auth route for actions and OAuth callbacks. [Installation](/docs/installation)",
-            cleanDatabase:
-              "Run from a daily scheduler to delete expired rows. Sessions can be deleted two hours after they expire, because a request that is still running can extend them. A failed run rejects so the host can report it.",
-            startApplicationAction:
-              "Ask the user to confirm one operation of your own. Call it in a POST request, after checking that they may do it. Leave out operationId to get a new one, or pass the ID of the details you saved. The operation ID is returned either way. [Confirm your own actions](/docs/account/application-actions)",
-            completeApplicationAction:
-              "Finish a confirmed operation, once. Call it in a POST request right before your own work, with the operation ID the page showed. Handle InvalidApplicationActionSessionTokenError by starting again and IdentityNotVerifiedError by returning to the identity page.",
-            getUser:
-              "Read a user by ID. Email, phone, username, displayUsername, name and picture can be null. createdAt and updatedAt are dates, and [updatedAt](/docs/database#change-users-in-your-own-code) is when the user’s row last changed. passkeyOnly says whether the account [only allows passkeys](/docs/account/passkey-only). twoFactorEnabled says whether the account uses [two-step verification](/docs/account/two-factor). [Username fields](/docs/account/username) explain which spelling to display. Only return the fields the UI needs.",
-            getUserAuthSessions:
-              "List the unexpired sessions of an authenticated user, last used first. It never returns secrets. [List devices](/docs/sessions/devices)",
-            getDeviceAuthSessions:
-              "List the accounts signed in on the browser that sent the request, the active one first. It never returns secrets and doesn’t extend the sessions. Without [account switching](/docs/sessions/account-switching) it returns the current account only.",
-            deleteUserAuthSessions:
-              "Sign a user out on every device and forget their [remembered devices](/docs/account/two-factor#remember-a-device). Check that the caller is allowed to first. The user can sign in again. [Sign out everywhere](/docs/sessions/everywhere#from-your-server)",
-            deleteAllAuthSessions:
-              "Sign every user out on every device, deleting all session-bound verifications and [remembered devices](/docs/account/two-factor#remember-a-device). Check that the caller is allowed to first. [Sign out everywhere](/docs/sessions/everywhere#sign-every-user-out-incident-response)",
-            getUserPasskeys:
-              "List registered passkeys for an authenticated user. Return only the IDs and names to the UI. It’s empty if you never turned on passkeys.",
-            getUserTwoFactorMethods:
-              "List the methods an authenticated user set up for [two-step verification](/docs/account/two-factor#show-whats-set-up): totp, email_code or phone_code. It includes ones you no longer offer. Never show it before the password is right.",
-            getUserRecoveryCodeCount:
-              "Count the unused recovery codes. Show a warning when few are left. The codes themselves can’t be read. It’s 0 without [allowPasskeyOnly](/docs/account/passkey-only) or [twoFactor](/docs/account/two-factor). [Recovery codes](/docs/account/recovery-codes)",
-            getUserPasskeyCount:
-              "Check the number of registered passkeys before displaying the add button. It’s 0 if you never turned on passkeys.",
-            getPasskey:
-              "Read a passkey by ID. Check its user ID against the current user before displaying it.",
-            getUserOAuthAccounts:
-              "List the current user’s provider accounts and stored labels. It’s empty if you never added a provider.",
-            getOAuthAccount:
-              "Return one connection’s metadata. Check ownership before displaying it.",
-            getOAuthAccessToken:
-              "Read the provider token on the server, refreshing if needed. Handle InvalidOAuthAccessTokenError by offering provider sign-in again.",
-            getOAuthUser:
-              "Fetch current provider data, refresh the stored label and fill empty profile fields. Custom fields are returned but never stored.",
-            getWebauthnAuthenticatorName:
-              "Suggest a label from an authenticator ID. Returns null if unrecognized.",
-            createPasskeySigninAttempt:
-              "Create a passkey sign-in attempt and challenge on the server. It throws without the [passkey](/docs/sign-in/passkey) option. Each call writes a database row without per-IP rate limiting, so prefer calling " +
-              inline("start_passkey_signin") +
-              " lazily on the client rather than calling this in an unauthenticated GET loader. [Passkey sign-in](/docs/sign-in/passkey)"
-          } as Record<string, string>
-        )[name]
+  const note =
+    name.startsWith("validateRequest") && name.endsWith("Token")
+      ? "Read and validate the matching cookie on the server. Catch " +
+        inline("Invalid" + name.slice("validateRequest".length) + "Error") +
+        " and restart the corresponding flow. Keep the returned token on the server."
+      : (name.startsWith("get") && name.endsWith("Address")) || name.endsWith("PhoneNumber")
+        ? "Look up the destination for the current step using the ID from its validated session. Handle " +
+          inline("ItemNotFoundError") +
+          " if the record is gone."
+        : (
+            {
+              handleRequest:
+                "Mount this handler on the auth route for actions and OAuth callbacks. [Installation](/docs/installation)",
+              cleanDatabase:
+                "Run from a daily scheduler to delete expired rows. Sessions can be deleted two hours after they expire, because a request that is still running can extend them. A failed run rejects so the host can report it.",
+              startApplicationAction:
+                "Ask the user to confirm one operation of your own. Call it in a POST request, after checking that they may do it. Leave out operationId to get a new one, or pass the ID of the details you saved. The operation ID is returned either way. [Confirm your own actions](/docs/account/application-actions)",
+              completeApplicationAction:
+                "Finish a confirmed operation, once. Call it in a POST request right before your own work, with the operation ID the page showed. Handle InvalidApplicationActionSessionTokenError by starting again and IdentityNotVerifiedError by returning to the identity page.",
+              getUser:
+                "Read a user by ID. Email, phone, username, displayUsername, name and picture can be null. createdAt and updatedAt are dates, and [updatedAt](/docs/database#change-users-in-your-own-code) is when the user’s row last changed. passkeyOnly says whether the account [only allows passkeys](/docs/account/passkey-only). twoFactorEnabled says whether the account uses [two-step verification](/docs/account/two-factor). [Username fields](/docs/account/username) explain which spelling to display. Only return the fields the UI needs.",
+              getUserSessions:
+                "List the unexpired sessions of an authenticated user, last used first. It never returns secrets. [List devices](/docs/sessions/devices)",
+              validateRequestSessionJWT:
+                "Get the session of the user who sent the request, and only read the database when the last check was more than 5 minutes ago, or your jwt.expirationTime. Someone who was signed out from elsewhere can pass for that long. Catch " +
+                inline("InvalidSessionTokenError") +
+                ". It needs jwt and setCookie. [Session JWTs](/docs/sessions/jwt)",
+              createSessionJWT:
+                "Create a JWT with the session in it, for another service. It lasts 5 minutes, or your jwt.expirationTime. Pass the session from validateRequestSessionToken. This throws InvalidSessionTokenError if the session's expiresAt has passed. It doesn't read the database, so it can't tell if the user was signed out since. The jwt option has the defaults, and each call can replace them. [Send a JWT to another service](/docs/sessions/jwt#send-a-jwt-to-another-service)",
+              validateSessionJWT:
+                "Check a JWT from createSessionJWT and get the session in it, without reading the database. Catch " +
+                inline("InvalidSessionJWTError") +
+                ". The jwt option has the defaults, and each call can replace them. [Check it in your own apps](/docs/sessions/jwt#check-it-in-your-own-apps)",
+              getJWKS:
+                "Get the public keys that " +
+                inline("/api/auth/jwks.json") +
+                " has, to serve them from somewhere else. It needs jwt with ES256, EdDSA or RS256. [Host the keys somewhere else](/docs/sessions/jwt#host-the-keys-somewhere-else)",
+              getDeviceSessions:
+                "List the accounts signed in on the browser that sent the request, the active one first. It never returns secrets and doesn’t extend the sessions. Without [account switching](/docs/sessions/account-switching) it returns the current account only.",
+              deleteUserSessions:
+                "Sign a user out on every device and forget their [remembered devices](/docs/account/two-factor#remember-a-device). Check that the caller is allowed to first. The user can sign in again. [Sign out everywhere](/docs/sessions/everywhere#from-your-server)",
+              deleteAllSessions:
+                "Sign every user out on every device, deleting all session-bound verifications and [remembered devices](/docs/account/two-factor#remember-a-device). Check that the caller is allowed to first. [Sign out everywhere](/docs/sessions/everywhere#sign-every-user-out-incident-response)",
+              getUserPasskeys:
+                "List registered passkeys for an authenticated user. Return only the IDs and names to the UI. It’s empty if you never turned on passkeys.",
+              getUserTwoFactorMethods:
+                "List the methods an authenticated user set up for [two-step verification](/docs/account/two-factor#show-whats-set-up): totp, email_code or phone_code. It includes ones you no longer offer. Never show it before the password is right.",
+              getUserRecoveryCodeCount:
+                "Count the unused recovery codes. Show a warning when few are left. The codes themselves can’t be read. It’s 0 without [allowPasskeyOnly](/docs/account/passkey-only) or [twoFactor](/docs/account/two-factor). [Recovery codes](/docs/account/recovery-codes)",
+              getUserPasskeyCount:
+                "Check the number of registered passkeys before displaying the add button. It’s 0 if you never turned on passkeys.",
+              getPasskey:
+                "Read a passkey by ID. Check its user ID against the current user before displaying it.",
+              getUserOAuthAccounts:
+                "List the current user’s provider accounts and stored labels. It’s empty if you never added a provider.",
+              getOAuthAccount:
+                "Return one connection’s metadata. Check ownership before displaying it.",
+              getOAuthAccessToken:
+                "Read the provider token on the server, refreshing if needed. Handle InvalidOAuthAccessTokenError by offering provider sign-in again.",
+              getOAuthUser:
+                "Fetch current provider data, refresh the stored label and fill empty profile fields. Custom fields are returned but never stored.",
+              getWebauthnAuthenticatorName:
+                "Suggest a label from an authenticator ID. Returns null if unrecognized.",
+              createPasskeySigninAttempt:
+                "Create a passkey sign-in attempt and challenge on the server. It throws without the [passkey](/docs/sign-in/passkey) option. Each call writes a database row without per-IP rate limiting, so prefer calling " +
+                inline("start_passkey_signin") +
+                " lazily on the client rather than calling this in an unauthenticated GET loader. [Passkey sign-in](/docs/sign-in/passkey)"
+            } as Record<string, string>
+          )[name]
 
   if (!note) throw Error("Missing server docs " + name)
 
@@ -482,10 +497,13 @@ for (const m of members("index", "Auth")) {
   else if (name === "cleanDatabase") group = "Maintenance"
   else if (
     name.startsWith("validateRequest") ||
-    name === "getUserAuthSessions" ||
-    name === "getDeviceAuthSessions" ||
-    name === "deleteUserAuthSessions" ||
-    name === "deleteAllAuthSessions" ||
+    name === "createSessionJWT" ||
+    name === "validateSessionJWT" ||
+    name === "getJWKS" ||
+    name === "getUserSessions" ||
+    name === "getDeviceSessions" ||
+    name === "deleteUserSessions" ||
+    name === "deleteAllSessions" ||
     name.endsWith("Address") ||
     name.endsWith("PhoneNumber")
   )

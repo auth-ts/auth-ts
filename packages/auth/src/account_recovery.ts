@@ -1,5 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { type AuthSession, createAuthSessionInsertInput, generateAuthSession } from "./auth_session"
+import { type Session, createSessionInsertInput, generateSession } from "./session"
 import { constantTimeCompare } from "./crypto"
 import { type Check, DatabaseConstraintError, parent } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
@@ -11,13 +11,13 @@ import {
 } from "./recovery_code"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createVerificationExpiration, deleteVerification } from "./verification"
 import { generateChallenge } from "./webauthn/parse"
 
-// Can only register a passkey. It is not an auth session.
+// Can only register a passkey. It is not a signed-in session.
 export interface AccountRecoverySession {
   id: string
   userId: string
@@ -260,13 +260,13 @@ export async function completeAccountRecovery(
 ): Promise<{
   passkeyId: string
   recoveryCodes: string[]
-  authSession: AuthSession
-  authSessionSecret: Uint8Array
+  session: Session
+  sessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
 
   const passkeyId = generateItemId()
-  const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
+  const { session, sessionSecret } = generateSession(server, userId, now)
 
   // Everything after the first insert depends on it.
   const when: Check[] = [{ exists: "passkey", where: { id: passkeyId } }]
@@ -314,7 +314,7 @@ export async function completeAccountRecovery(
       { delete: "session", where: { userId }, when },
       { delete: "passkey", where: { userId, id: { not: passkeyId } }, when },
       ...steps,
-      { insert: "session", ...createAuthSessionInsertInput(server, authSession, when) }
+      { insert: "session", ...createSessionInsertInput(server, session, when) }
     ])
   } catch (error) {
     if (error instanceof DatabaseConstraintError) {
@@ -328,7 +328,7 @@ export async function completeAccountRecovery(
     throw new ItemNotFoundError()
   }
 
-  return { passkeyId, recoveryCodes, authSession, authSessionSecret }
+  return { passkeyId, recoveryCodes, session, sessionSecret }
 }
 
 export async function deleteAccountRecoverySession(

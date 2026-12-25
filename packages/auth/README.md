@@ -293,7 +293,7 @@ function SignInPage() {
 `src/routes/account.tsx`
 
 ```tsx
-import { InvalidAuthSessionTokenError } from "@auth-ts/auth"
+import { InvalidSessionTokenError } from "@auth-ts/auth"
 import { createFileRoute, redirect } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
@@ -302,11 +302,11 @@ import { authClient } from "../lib/auth-client"
 
 const loadAccount = createServerFn().handler(async () => {
   try {
-    const { authSession } = await auth.validateRequestAuthSessionToken(getRequest())
-    const user = await auth.getUser(authSession.userId)
+    const { session } = await auth.validateRequestSessionToken(getRequest())
+    const user = await auth.getUser(session.userId)
     return { userEmailAddress: user.emailAddress }
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
+    if (error instanceof InvalidSessionTokenError) {
       throw redirect({ href: "/sign-in" })
     }
 
@@ -1031,7 +1031,7 @@ The other changes work the same way. Start with the first action, and call the s
 | Generate recovery codes                 | `start_recovery_code_generation`    | `confirm_recovery_code_generation`                     |
 | Connect an account                      | `start_oauth_account_connection`    | `issue_oauth_account_connection_authorization_url`     |
 | Disconnect an account                   | `start_oauth_account_disconnection` | `confirm_oauth_account_disconnection`                  |
-| Sign out other devices                  | `start_auth_session_deletion`       | `confirm_auth_session_deletion`                        |
+| Sign out other devices                  | `start_session_deletion`            | `confirm_session_deletion`                             |
 
 With [two-step verification](#two-step-verification), they use a passkey, or their password and then their second step. The other ways return `two_factor_required`.
 
@@ -1399,15 +1399,15 @@ With `enabled: false` in `twoFactor`, nobody new can set it up, and people who u
 
 ## Devices
 
-`auth.getUserAuthSessions(userId)` returns where someone is signed in, last used first. Call it on the server with the user ID of the signed-in session:
+`auth.getUserSessions(userId)` returns where someone is signed in, last used first. Call it on the server with the user ID of the signed-in session:
 
 ```ts
-const { authSession } = await auth.validateRequestAuthSessionToken(getRequest())
-const authSessions = await auth.getUserAuthSessions(authSession.userId)
+const { session } = await auth.validateRequestSessionToken(getRequest())
+const sessions = await auth.getUserSessions(session.userId)
 
-return authSessions.map((userAuthSession) => ({
-  ...userAuthSession,
-  current: userAuthSession.id === authSession.id
+return sessions.map((userSession) => ({
+  ...userSession,
+  current: userSession.id === session.id
 }))
 ```
 
@@ -1444,6 +1444,26 @@ session: {
 }
 ```
 
+### Session JWTs
+
+Each check of who is signed in reads the database. For an endpoint that is called all the time, turn on JWTs, which are signed and last 5 minutes, or your `expirationTime`, such as `15m`. Create the secret with `openssl rand -base64 32`:
+
+```ts
+jwt: {
+  key: process.env.JWT_SECRET_KEY!
+}
+```
+
+This reads the database once, saves a JWT in an `HttpOnly` cookie, and then only reads the cookies until it ends. It needs `setCookie`:
+
+```ts
+const { userId } = await auth.validateRequestSessionJWT(request)
+```
+
+With `enabled: false`, it reads the database every time instead, and `key` can be left out. Signing out takes effect right away in that browser. If the session is ended from somewhere else, this keeps passing until the JWT ends, so use `validateRequestSessionToken` for anything sensitive.
+
+`auth.createSessionJWT(session, { audience, claims })` returns a JWT for another service, with the IDs and times of the session from `validateRequestSessionToken` in it. Set `issuer` in the `jwt` option to your app's public address first. The `jwt` option has the defaults of every option, and each call can replace them, even the `key`. `auth.validateSessionJWT(jwt, { audience })` checks it and returns the session, also in your other apps if they have the same `HS256` secret. With `algorithm: "ES256"`, `"EdDSA"` or `"RS256"` and a private key, any service can check it with the public key in `/api/auth/jwks.json`, such as Supabase or the Neon Data API. `auth.getJWKS()` returns the same keys, to host them somewhere else. [The guide](https://authts.dev/docs/sessions/jwt) has the setup for both.
+
 ### Remember me
 
 People stay signed in after they close the browser. To let them choose, add a checkbox to your form and pass it as `rememberMe`:
@@ -1468,34 +1488,34 @@ cookies: {
 }
 ```
 
-The signed-in cookie is then `__Host-myapp_auth_session_token` on HTTPS. Changing `prefix` or `domain`, or updating from a version without `__Host-` and `__Secure-`, can mean that people have to sign in again. It doesn't delete their old sessions. [The guide](https://authts.dev/docs/sessions#cookie-names) shows how the names are formed.
+The signed-in cookie is then `__Host-myapp.session_token` on HTTPS. Changing `prefix` or `domain`, or updating from a version without `__Host-` and `__Secure-`, can mean that people have to sign in again. It doesn't delete their old sessions. [The guide](https://authts.dev/docs/sessions#cookie-names) shows how the names are formed.
 
 ### Sign out other devices
 
 Three IDs are used along the way:
 
-| ID                             | What it is                              | Where you get it                                                                  |
-| ------------------------------ | --------------------------------------- | --------------------------------------------------------------------------------- |
-| `authSessionId`                | The session to sign out                 | The `id` of a session from `getUserAuthSessions`                                  |
-| `targetAuthSessionId`          | The same ID, saved when the flow starts | `authSessionDeletionSession` on the confirmation page. Null for all other devices |
-| `authSessionDeletionSessionId` | This request to sign out                | The `id` of `authSessionDeletionSession`                                          |
+| ID                         | What it is                              | Where you get it                                                              |
+| -------------------------- | --------------------------------------- | ----------------------------------------------------------------------------- |
+| `sessionId`                | The session to sign out                 | The `id` of a session from `getUserSessions`                                  |
+| `targetSessionId`          | The same ID, saved when the flow starts | `sessionDeletionSession` on the confirmation page. Null for all other devices |
+| `sessionDeletionSessionId` | This request to sign out                | The `id` of `sessionDeletionSession`                                          |
 
-**1. Start.** The page loads the sessions as shown above. Its button sends the `id` of the session to sign out as `authSessionId`:
+**1. Start.** The page loads the sessions as shown above. Its button sends the `id` of the session to sign out as `sessionId`:
 
 `src/routes/account.tsx`
 
 ```tsx
-const authSessions = Route.useLoaderData()
+const sessions = Route.useLoaderData()
 
-async function signOutDevice(authSessionId: string) {
-  const result = await authClient.sendAction("start_auth_session_deletion", { authSessionId })
+async function signOutDevice(sessionId: string) {
+  const result = await authClient.sendAction("start_session_deletion", { sessionId })
 
   if (result.ok) {
     window.location.href = "/verify-identity"
   }
 }
 
-return authSessions.map(({ id, userAgent, current }) => (
+return sessions.map(({ id, userAgent, current }) => (
   <p key={id}>
     {userAgent}
     {current ? " (this device)" : <button onClick={() => signOutDevice(id)}>Sign out</button>}
@@ -1506,24 +1526,21 @@ return authSessions.map(({ id, userAgent, current }) => (
 To sign out all of them except the current one, send this instead:
 
 ```ts
-await authClient.sendAction("start_auth_session_deletion", { allOtherDevices: true })
+await authClient.sendAction("start_session_deletion", { allOtherDevices: true })
 ```
 
 **2. Confirm it's them,** so someone with a stolen session can't sign the owner out. `/verify-identity` is your page for that, and [any method](#confirm-its-them) works. With passwords on, their password works too:
 
 ```ts
-await authClient.sendAction("verify_auth_session_deletion_user_password", { password })
+await authClient.sendAction("verify_session_deletion_user_password", { password })
 ```
 
-**3. Ask if they're sure.** Then send them to a page that shows what they chose. It loads `authSessionDeletionSession`, finds the session with `targetAuthSessionId`, and passes on the `id` as `authSessionDeletionSessionId`:
+**3. Ask if they're sure.** Then send them to a page that shows what they chose. It loads `sessionDeletionSession`, finds the session with `targetSessionId`, and passes on the `id` as `sessionDeletionSessionId`:
 
 `src/routes/sign-out-device.tsx`
 
 ```tsx
-import {
-  InvalidAuthSessionDeletionSessionTokenError,
-  InvalidAuthSessionTokenError
-} from "@auth-ts/auth"
+import { InvalidSessionDeletionSessionTokenError, InvalidSessionTokenError } from "@auth-ts/auth"
 import { createFileRoute, redirect } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
@@ -1532,30 +1549,28 @@ import { authClient } from "../lib/auth-client"
 
 const loadChoice = createServerFn().handler(async () => {
   try {
-    const { authSession } = await auth.validateRequestAuthSessionToken(getRequest())
+    const { session } = await auth.validateRequestSessionToken(getRequest())
 
-    const { authSessionDeletionSession } =
-      await auth.validateRequestAuthSessionDeletionSessionToken(getRequest())
+    const { sessionDeletionSession } =
+      await auth.validateRequestSessionDeletionSessionToken(getRequest())
 
-    if (!authSessionDeletionSession.identityVerified) {
+    if (!sessionDeletionSession.identityVerified) {
       throw redirect({ href: "/verify-identity" })
     }
 
-    const authSessions = await auth.getUserAuthSessions(authSession.userId)
+    const sessions = await auth.getUserSessions(session.userId)
 
-    const targetAuthSession = authSessions.find(
-      ({ id }) => id === authSessionDeletionSession.targetAuthSessionId
-    )
+    const targetSession = sessions.find(({ id }) => id === sessionDeletionSession.targetSessionId)
 
     return {
-      authSessionDeletionSessionId: authSessionDeletionSession.id,
-      allOtherDevices: authSessionDeletionSession.allOtherDevices,
-      userAgent: targetAuthSession?.userAgent ?? "Unknown device"
+      sessionDeletionSessionId: sessionDeletionSession.id,
+      allOtherDevices: sessionDeletionSession.allOtherDevices,
+      userAgent: targetSession?.userAgent ?? "Unknown device"
     }
   } catch (error) {
     if (
-      error instanceof InvalidAuthSessionTokenError ||
-      error instanceof InvalidAuthSessionDeletionSessionTokenError
+      error instanceof InvalidSessionTokenError ||
+      error instanceof InvalidSessionDeletionSessionTokenError
     ) {
       throw redirect({ href: "/account" })
     }
@@ -1570,11 +1585,11 @@ export const Route = createFileRoute("/sign-out-device")({
 })
 
 function SignOutDevicePage() {
-  const { authSessionDeletionSessionId, allOtherDevices, userAgent } = Route.useLoaderData()
+  const { sessionDeletionSessionId, allOtherDevices, userAgent } = Route.useLoaderData()
 
   async function confirm() {
-    const result = await authClient.sendAction("confirm_auth_session_deletion", {
-      authSessionDeletionSessionId
+    const result = await authClient.sendAction("confirm_session_deletion", {
+      sessionDeletionSessionId
     })
 
     if (!result.ok && result.errorCode === "conflict") {
@@ -1596,14 +1611,14 @@ function SignOutDevicePage() {
 
 If they chose something else in another tab since, confirming returns `conflict` and signs nothing out. Loading the page again shows the new choice.
 
-`cancel_auth_session_deletion` takes the same `authSessionDeletionSessionId` and stops it. For the current device use `sign_out`, and for every device `sign_out_all_devices`. Neither needs a confirmation.
+`cancel_session_deletion` takes the same `sessionDeletionSessionId` and stops it. For the current device use `sign_out`, and for every device `sign_out_all_devices`. Neither needs a confirmation.
 
 ### Sign someone out from your server
 
 `sign_out_all_devices` lets users sign themselves out everywhere. To end someone's sessions yourself, for example when an admin suspends them or they report a stolen account, call this on the server:
 
 ```ts
-await auth.deleteUserAuthSessions(userId)
+await auth.deleteUserSessions(userId)
 ```
 
 It doesn't check who is calling, so check first that they're allowed to. It also ends the user's unfinished account changes. The user can still sign in again. To keep them out, [suspend them](#restrict-sign-in) first.
@@ -1611,7 +1626,7 @@ It doesn't check who is calling, so check first that they're allowed to. It also
 To sign out every user, for example after a secret has leaked, call this instead:
 
 ```ts
-await auth.deleteAllAuthSessions()
+await auth.deleteAllSessions()
 ```
 
 It doesn't check who is calling either. It also ends everyone's unfinished account changes and forgets their [remembered devices](#remember-a-device). The accounts stay. [The guide](https://authts.dev/docs/sessions/everywhere#from-your-server) covers both.
@@ -1626,14 +1641,14 @@ session: {
 }
 ```
 
-It's off by default and adds no tables. Signing in now adds an account instead of replacing the current one. On the server, `auth.getDeviceAuthSessions(request)` returns the accounts in this browser, the active one first. Show them with a button for each:
+It's off by default and adds no tables. Signing in now adds an account instead of replacing the current one. On the server, `auth.getDeviceSessions(request)` returns the accounts in this browser, the active one first. Show them with a button for each:
 
 ```ts
-const result = await authClient.sendAction("switch_account", { authSessionId })
+const result = await authClient.sendAction("switch_account", { sessionId })
 if (result.ok) window.location.assign("/account")
 ```
 
-To add an account, link to your sign-in page. `sign_out` signs out the active account, or another one if you pass its `authSessionId`. `sign_out_all_accounts` signs out all of them in this browser.
+To add an account, link to your sign-in page. `sign_out` signs out the active account, or another one if you pass its `sessionId`. `sign_out_all_accounts` signs out all of them in this browser.
 
 [The guide](https://authts.dev/docs/sessions/account-switching) covers other open tabs, shared computers and turning it off again.
 
@@ -1921,6 +1936,7 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 | `cookies`               | This host, no prefix of your own | The names of the cookies, as `{ prefix, domain }`. See [Cookie names](#cookie-names).                                                                                                        |
 | `allowSignup`           | `true`                           | Who can create an account. See [Restrict sign-up](#restrict-sign-up).                                                                                                                        |
 | `session`               | 7 days, extended hourly          | [How long sessions last](#change-how-long-sessions-last), as `{ expiresIn, updateAge, maxAge }` in seconds. `accountSwitching: true` turns on [account switching](#switch-between-accounts). |
+| `jwt`                   | None                             | Turns on [session JWTs](#session-jwts), to check who is signed in without the database and connect other services.                                                                           |
 | `password.validate`     | None                             | Your own [password check](#passwords).                                                                                                                                                       |
 | `applicationActions`    | None                             | Your own actions that need an identity check. See [Confirm your own actions](#confirm-your-own-actions).                                                                                     |
 | `rateLimit`             | `"database"`                     | Where attempts are counted. See [Rate limits](#rate-limits).                                                                                                                                 |
@@ -1929,7 +1945,7 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 | `username`              | Off                              | Pass `{}` to turn on [usernames](#usernames).                                                                                                                                                |
 | `logs`                  | Errors and cleanup runs          | Which events are logged.                                                                                                                                                                     |
 
-`createAuthClient` takes `basePath`, `baseURL` and `fetch`. `baseURL` is the auth server's URL and defaults to the current site. Pass your own `fetch` to add headers, a timeout or logging. It also takes `getAuthSessionId`, for [account switching](#switch-between-accounts).
+`createAuthClient` takes `basePath`, `baseURL` and `fetch`. `baseURL` is the auth server's URL and defaults to the current site. Pass your own `fetch` to add headers, a timeout or logging. It also takes `getSessionId`, for [account switching](#switch-between-accounts).
 
 Every result has a `requestId`, whether `ok` is true or false. The server logs it with unexpected errors, so include it when you report one. To log every result, set `logs: { actionResult: true }`.
 
@@ -1979,7 +1995,7 @@ Then sign them out everywhere:
 
 ```ts
 await suspendUser(userId)
-await auth.deleteUserAuthSessions(userId)
+await auth.deleteUserSessions(userId)
 ```
 
 The function covers every way to sign in, including password resets, account recovery and [switching accounts](#switch-between-accounts). It runs after someone has shown it's their account, and can run several times, so only read data in it. It isn't asked again while they're signed in, so check `isSuspended` in your app too.
@@ -2000,8 +2016,8 @@ onSignup: async ({ userId, emailAddress, phoneNumber }) => {
     await sendWelcomeEmail(emailAddress)
   }
 },
-onSignin: async ({ userId, authSessionId, clientIPAddress }) => {
-  await recordSignin(userId, authSessionId, clientIPAddress)
+onSignin: async ({ userId, sessionId, clientIPAddress }) => {
+  await recordSignin(userId, sessionId, clientIPAddress)
 },
 onAccountDeleted: async ({ userId }) => {
   await enqueueAccountCleanup(userId)

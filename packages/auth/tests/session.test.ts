@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest"
-import { type CookiesOptions, InvalidAuthSessionTokenError, type SetCookie } from "../src/index"
+import { type CookiesOptions, InvalidSessionTokenError, type SetCookie } from "../src/index"
 import {
   advanceTime,
   type Browser,
@@ -15,10 +15,10 @@ import {
 } from "./helpers/app"
 import { verifySecondStep, verifyTwoFactorRegistration } from "./helpers/two_factor"
 
-const authCookie = "__Host-auth_session_token"
+const authCookie = "__Host-session_token"
 const maxAge = 400 * 24 * 60 * 60
 
-test("sets the auth session cookie for 400 days, out of reach of page scripts", async () => {
+test("sets the session cookie for 400 days, out of reach of page scripts", async () => {
   const app = await createTestApp()
   const browser = app.openBrowser()
   await signUp(app, browser)
@@ -55,14 +55,12 @@ test("ends 7 days after it was last used", async () => {
   const page = browser.openPage()
 
   advanceTime(7 * day - hour)
-  await app.auth.validateRequestAuthSessionToken(page)
+  await app.auth.validateRequestSessionToken(page)
   advanceTime(7 * day - hour)
-  await app.auth.validateRequestAuthSessionToken(page)
+  await app.auth.validateRequestSessionToken(page)
   advanceTime(7 * day)
 
-  await expect(app.auth.validateRequestAuthSessionToken(page)).rejects.toThrow(
-    InvalidAuthSessionTokenError
-  )
+  await expect(app.auth.validateRequestSessionToken(page)).rejects.toThrow(InvalidSessionTokenError)
 })
 
 test("is extended at most once an hour, and sends the cookie again when it is", async () => {
@@ -72,15 +70,15 @@ test("is extended at most once an hour, and sends the cookie again when it is", 
   await signUp(app, browser)
 
   setCookie.mockClear()
-  const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
+  const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
   advanceTime(hour - minute)
-  const later = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-  expect(later.authSession.expiresAt).toEqual(authSession.expiresAt)
+  const later = await app.auth.validateRequestSessionToken(browser.openPage())
+  expect(later.session.expiresAt).toEqual(session.expiresAt)
   expect(setCookie).not.toHaveBeenCalled()
 
   advanceTime(minute)
-  const nextHour = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-  expect(nextHour.authSession.expiresAt.getTime()).toBeGreaterThan(authSession.expiresAt.getTime())
+  const nextHour = await app.auth.validateRequestSessionToken(browser.openPage())
+  expect(nextHour.session.expiresAt.getTime()).toBeGreaterThan(session.expiresAt.getTime())
 
   expect(setCookie).toHaveBeenCalledExactlyOnceWith(authCookie, browser.cookies.get(authCookie), {
     maxAge,
@@ -113,9 +111,9 @@ test("still works when the framework can't set cookies", async () => {
   const browser = app.openBrowser()
   const userId = await signUp(app, browser)
   advanceTime(hour)
-  const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
+  const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
   expect(setCookie).toHaveBeenCalled()
-  expect(authSession.userId).toBe(userId)
+  expect(session.userId).toBe(userId)
 })
 
 test("refuses a missing, broken or wrong token", async () => {
@@ -128,15 +126,15 @@ test("refuses a missing, broken or wrong token", async () => {
   for (const token of ["", id, `${id}.`, `${id}.%`, `${id}.${otherSecret}`, `other.${secret}`]) {
     browser.cookies.set(authCookie, token!)
 
-    await expect(app.auth.validateRequestAuthSessionToken(browser.openPage())).rejects.toThrow(
-      InvalidAuthSessionTokenError
+    await expect(app.auth.validateRequestSessionToken(browser.openPage())).rejects.toThrow(
+      InvalidSessionTokenError
     )
   }
 
   browser.cookies.delete(authCookie)
 
-  await expect(app.auth.validateRequestAuthSessionToken(browser.openPage())).rejects.toThrow(
-    InvalidAuthSessionTokenError
+  await expect(app.auth.validateRequestSessionToken(browser.openPage())).rejects.toThrow(
+    InvalidSessionTokenError
   )
 })
 
@@ -151,27 +149,47 @@ test("only a hash of the secret is stored", async () => {
 })
 
 describe("the names of the cookies", () => {
+  test.each([
+    [undefined, "signup"],
+    ["shop", "shop_signup"]
+  ])("of an app with the prefix %s don't clash with %s", async (prefix, otherPrefix) => {
+    const other = await createTestApp({ cookies: { prefix: otherPrefix } })
+    const browser = other.openBrowser()
+    await signUp(other, browser)
+
+    const app = await createTestApp({ cookies: { prefix } })
+    const visitor = app.openBrowser()
+    await expectOk(visitor.run("start_signup", { emailAddress: "new@example.com" }))
+
+    for (const [name, value] of visitor.cookies) {
+      expect(browser.cookies.has(name)).toBe(false)
+      browser.cookies.set(name, value)
+    }
+
+    await other.auth.validateRequestSessionToken(browser.openPage())
+  })
+
   const http = "http://localhost:3000"
   const domain = "example.com"
 
   test.each<{ baseURL?: string; cookies?: CookiesOptions; prefix: string }>([
     { baseURL: http, prefix: "" },
-    { baseURL: http, cookies: { prefix: "myapp" }, prefix: "myapp_" },
+    { baseURL: http, cookies: { prefix: "myapp" }, prefix: "myapp." },
     { baseURL: "http://app.example.com", cookies: { domain }, prefix: "" },
     {
       baseURL: "http://app.example.com",
       cookies: { domain, prefix: "myapp" },
-      prefix: "myapp_"
+      prefix: "myapp."
     },
     { prefix: "__Host-" },
-    { cookies: { prefix: "myapp" }, prefix: "__Host-myapp_" },
+    { cookies: { prefix: "myapp" }, prefix: "__Host-myapp." },
     { cookies: { domain }, prefix: "__Secure-" },
-    { cookies: { domain, prefix: "myapp" }, prefix: "__Secure-myapp_" }
+    { cookies: { domain, prefix: "myapp" }, prefix: "__Secure-myapp." }
   ])("start with $prefix, with $cookies on $baseURL", async ({ baseURL, cookies, prefix }) => {
     const setCookie = vi.fn<SetCookie>()
     const app = await createTestApp({ cookies, setCookie })
     const browser = app.openBrowser({ baseURL })
-    const name = `${prefix}auth_session_token`
+    const name = `${prefix}session_token`
     const secure = baseURL === undefined
 
     await expectOk(browser.run("start_signup", { emailAddress: "user@example.com" }))
@@ -203,8 +221,8 @@ describe("the names of the cookies", () => {
 
     setCookie.mockClear()
     advanceTime(hour)
-    const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-    expect(authSession.userId).toBe(userId)
+    const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+    expect(session.userId).toBe(userId)
 
     expect(setCookie).toHaveBeenCalledExactlyOnceWith(name, browser.cookies.get(name), {
       maxAge,
@@ -231,17 +249,13 @@ describe("the names of the cookies", () => {
     await signUp(app, browser)
     const token = browser.cookies.get(authCookie)!
 
-    for (const name of [
-      "auth_session_token",
-      "__Secure-auth_session_token",
-      "__Host-myapp_auth_session_token"
-    ]) {
+    for (const name of ["session_token", "__Secure-session_token", "__Host-myapp.session_token"]) {
       const otherBrowser = app.openBrowser()
       otherBrowser.cookies.set(name, token)
 
-      await expect(
-        app.auth.validateRequestAuthSessionToken(otherBrowser.openPage())
-      ).rejects.toThrow(InvalidAuthSessionTokenError)
+      await expect(app.auth.validateRequestSessionToken(otherBrowser.openPage())).rejects.toThrow(
+        InvalidSessionTokenError
+      )
     }
   })
 
@@ -249,8 +263,8 @@ describe("the names of the cookies", () => {
     { prefixes: ["myapp", "admin"] },
     { prefixes: ["myapp", undefined] },
     { prefixes: [undefined, "myapp"] },
-    { prefixes: ["shop", "shop_auth_session_token"] },
-    { prefixes: ["shop_auth_session_token", "shop"] },
+    { prefixes: ["shop", "shop_session_token"] },
+    { prefixes: ["shop_session_token", "shop"] },
     { prefixes: ["shop", "shop_remembered_device_token"] },
     { prefixes: ["shop_remembered_device_token", "shop"] },
     { baseURL: http, prefixes: ["myapp", undefined] },
@@ -279,7 +293,7 @@ describe("the names of the cookies", () => {
       const { app: otherApp, browser: otherBrowser } = second!
 
       const getUserIds = async (app: TestApp) =>
-        (await app.auth.getDeviceAuthSessions(browser.openPage())).map(({ userId }) => userId)
+        (await app.auth.getDeviceSessions(browser.openPage())).map(({ userId }) => userId)
 
       const signIn = async (app: TestApp, browser: Browser) => {
         const userId = await signUp(app, browser, { emailAddress: "a@example.com" })
@@ -308,8 +322,8 @@ describe("the names of the cookies", () => {
       const before = otherCookies()
       expect(before).toHaveLength(cookieCount)
 
-      const sessions = await app.auth.getDeviceAuthSessions(browser.openPage())
-      await expectOk(browser.run("switch_account", { authSessionId: sessions[1]!.id }))
+      const sessions = await app.auth.getDeviceSessions(browser.openPage())
+      await expectOk(browser.run("switch_account", { sessionId: sessions[1]!.id }))
       expect(await getUserIds(app)).toEqual(userIds.toReversed())
       await expectOk(browser.run("sign_out", { forgetDevice: true }))
       expect(await getUserIds(app)).toEqual([userIds[0]])
@@ -359,7 +373,7 @@ describe("the names of the cookies", () => {
     await browser.run("sign_in", { emailAddress: "a@example.com", password })
     await expectOk(verifySecondStep(app, browser, "email_code", "", { rememberDevice: true }))
 
-    expect(browser.cookies.has(`__Host-shop_remembered_device_token_${userId}`)).toBe(true)
+    expect(browser.cookies.has(`__Host-shop.remembered_device_token_${userId}`)).toBe(true)
     expect([...browser.cookies]).toEqual(expect.arrayContaining(otherCookies))
   })
 })

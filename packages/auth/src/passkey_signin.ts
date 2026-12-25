@@ -1,4 +1,4 @@
-import { type AuthSession, createAuthSessionInsertInput, generateAuthSession } from "./auth_session"
+import { type Session, createSessionInsertInput, generateSession } from "./session"
 import { DatabaseConstraintError } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateItemId } from "./random"
@@ -83,10 +83,10 @@ export async function completePasskeySignin(
   passkeySigninAttemptId: string,
   userId: string,
   passkeyId: string
-): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
+): Promise<{ session: Session; sessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
-  const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
+  const { session, sessionSecret } = generateSession(server, userId, now)
 
   const attempt = { id: passkeySigninAttemptId, action: "passkey_signin" }
 
@@ -96,7 +96,7 @@ export async function completePasskeySignin(
     ;[count] = await server.database.transaction([
       {
         insert: "session",
-        ...createAuthSessionInsertInput(server, authSession, [
+        ...createSessionInsertInput(server, session, [
           { exists: "verification", where: attempt },
           { exists: "passkey", where: { id: passkeyId, userId } }
         ]),
@@ -116,5 +116,5 @@ export async function completePasskeySignin(
     throw new ItemNotFoundError()
   }
 
-  return { authSession, authSessionSecret }
+  return { session, sessionSecret }
 }

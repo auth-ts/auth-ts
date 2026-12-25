@@ -5,12 +5,12 @@ import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/delete_passkey_confirm.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSession } = await requireAuthSession()
+  const { session } = await requireSession()
 
   const { passkeyDeletionSession } = await redirectOnError(
     auth.validateRequestPasskeyDeletionSessionToken(getRequest()),
@@ -19,7 +19,7 @@ const loadPage = createServerFn().handler(async () => {
     "passkey_deletion_session_token"
   )
 
-  if (passkeyDeletionSession.authSessionId !== authSession.id) {
+  if (passkeyDeletionSession.sessionId !== session.id) {
     redirectTo("/account", "passkey_deletion_session_token")
   }
 
@@ -58,7 +58,7 @@ function DeletePasskeyConfirmPage() {
       const result = await authClient.sendAction(action)
 
       if (!result.ok) {
-        if (result.errorCode === "invalid_auth_session_token") {
+        if (result.errorCode === "invalid_session_token") {
           alert("Your session has expired.")
           await navigate({ to: "/sign-in" })
           return

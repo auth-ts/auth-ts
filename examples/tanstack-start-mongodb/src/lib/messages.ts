@@ -4,7 +4,7 @@ const messages: Record<string, string> = {
     "You can be signed in to up to five accounts. Please sign out of one of them first.",
   account_recovery_not_available:
     "Recovery codes only work for accounts that only allow passkeys. Please sign in another way.",
-  auth_session_not_found: "This device is already signed out.",
+  session_not_found: "This device is already signed out.",
   conflict: "This step changed in another request. Please start again.",
   email_address_already_used: "This email address is already linked to an existing account.",
   email_address_not_set: "Your account has no email address.",

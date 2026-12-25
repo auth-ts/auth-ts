@@ -541,7 +541,7 @@ describe("TOTP encryption key startup check", () => {
     })
 
     expect(verifyResult).toBe("unexpected_error")
-    expect(visitor.cookies.has("__Host-auth_session_token")).toBe(false)
+    expect(visitor.cookies.has("__Host-session_token")).toBe(false)
 
     expect(setupApp.logs).toContainEqual(
       expect.objectContaining({
@@ -601,7 +601,7 @@ describe("HIBP password strength check fail-closed behavior", () => {
 
       expect(await app.database.count("user")).toBe(0)
       expect(await app.database.count("session")).toBe(0)
-      expect(browser.cookies.has("__Host-auth_session_token")).toBe(false)
+      expect(browser.cookies.has("__Host-session_token")).toBe(false)
 
       expect(app.logs).toContainEqual(
         expect.objectContaining({
@@ -673,7 +673,7 @@ describe("HIBP password strength check fail-closed behavior", () => {
         restoreFetch()
       }
 
-      expect(resetBrowser.cookies.has("__Host-auth_session_token")).toBe(false)
+      expect(resetBrowser.cookies.has("__Host-session_token")).toBe(false)
       expect(app.emails.filter(({ type }) => type === "sendPasswordUpdatedEmail")).toHaveLength(0)
 
       expect(app.logs).toContainEqual(
@@ -821,7 +821,7 @@ describe("Custom rateLimit callback throwing an error", () => {
       expect(result).toBe("unexpected_error")
       expect(await app.database.count("user")).toBe(0)
       expect(await app.database.count("session")).toBe(0)
-      expect(browser.cookies.has("__Host-auth_session_token")).toBe(false)
+      expect(browser.cookies.has("__Host-session_token")).toBe(false)
 
       expect(app.logs).toContainEqual(
         expect.objectContaining({
@@ -854,7 +854,7 @@ describe("Custom rateLimit callback throwing an error", () => {
       const result = await visitor.run("sign_in", { emailAddress, password })
 
       expect(result).toBe("unexpected_error")
-      expect(visitor.cookies.has("__Host-auth_session_token")).toBe(false)
+      expect(visitor.cookies.has("__Host-session_token")).toBe(false)
       expect(await app.database.count("session")).toBe(1)
 
       expect(app.logs).toContainEqual(

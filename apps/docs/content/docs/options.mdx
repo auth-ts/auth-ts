@@ -94,6 +94,7 @@ If you spread `emailAddress` or `phoneNumber` into the options, TypeScript may n
 | `onSignin`                           | None                             | Runs after someone signs in to an existing account. See [Run your own code](/docs/callbacks).                                                                                                                      |
 | `onAccountDeleted`                   | None                             | Runs after someone deletes their account. See [Run your own code](/docs/callbacks).                                                                                                                                |
 | `session`                            | 7 days, extended hourly          | [How long sessions last](/docs/sessions#change-how-long-sessions-last), as `{ expiresIn, updateAge, maxAge }` in seconds. `accountSwitching: true` turns on [account switching](/docs/sessions/account-switching). |
+| `jwt`                                | None                             | Turns on [session JWTs](/docs/sessions/jwt), to check who is signed in without the database and connect other services.                                                                                            |
 | `applicationActions`                 | None                             | Your own actions that need an identity check. See [Confirm your own actions](/docs/account/application-actions).                                                                                                   |
 | `rateLimit`                          | `"database"`                     | Where attempts are counted. See [Rate limits](/docs/production/rate-limits).                                                                                                                                       |
 | `clientIPAddressHeader`              | `X-Real-IP`                      | The [proxy header](/docs/production/proxy) with the visitor’s IP address.                                                                                                                                          |
@@ -102,6 +103,6 @@ If you spread `emailAddress` or `phoneNumber` into the options, TypeScript may n
 
 See [Security architecture](/docs/production/security) for cryptographic details, recommended ASVS 5.0 Level 2 settings and data classification.
 
-`createAuthClient` takes `basePath`, `baseURL` and `fetch`. `baseURL` is the auth server's URL and defaults to the current site. Pass your own `fetch` to add headers, a timeout or logging. It also takes `getAuthSessionId`, for [account switching](/docs/sessions/account-switching#other-tabs).
+`createAuthClient` takes `basePath`, `baseURL` and `fetch`. `baseURL` is the auth server's URL and defaults to the current site. Pass your own `fetch` to add headers, a timeout or logging. It also takes `getSessionId`, for [account switching](/docs/sessions/account-switching#other-tabs).
 
 Every result has a `requestId`, whether `ok` is true or false. The server logs it with unexpected errors, so include it when you report one. To log every result, set `logs: { actionResult: true }`.

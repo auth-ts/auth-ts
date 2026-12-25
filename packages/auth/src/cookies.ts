@@ -7,19 +7,21 @@ import {
   sessionsEndedBySuccess,
   verifyingActionSessionTokenKeys
 } from "./action_definitions"
-import { getRequestAuthSessionToken } from "./auth_session"
-import { activateDeviceAuthSession } from "./device_auth_session"
+import { deleteReplacedSession, getRequestSessionToken } from "./session"
+import { activateDeviceSession } from "./device_session"
 import { rememberedDeviceDurationSeconds } from "./remembered_device"
 import type { Server } from "./server"
+import { toUnixSeconds } from "./time"
 import {
   createTemporarySessionToken,
   getCookie,
   getCookieNames,
   isTemporarySessionToken
-} from "./session"
+} from "./session_token"
 
 export interface CookieOptions {
-  maxAge: number
+  /** Seconds. Without it, the cookie ends when the browser closes. */
+  maxAge?: number
   httpOnly: true
   sameSite: "lax"
   path: "/"
@@ -28,7 +30,7 @@ export interface CookieOptions {
 }
 
 export interface CookiesOptions {
-  /** Your own prefix for the cookie names, such as `myapp` for `myapp_auth_session_token`. */
+  /** Your own prefix for the cookie names, such as `myapp` for `myapp.session_token`. */
   prefix?: string
   /** Shares the cookies between subdomains, such as `example.com`. This host only by default. */
   domain?: string
@@ -36,20 +38,27 @@ export interface CookiesOptions {
 
 export type SetCookie = (name: string, value: string, options: CookieOptions) => unknown
 
-// The longest browsers allow. The server decides when an auth session ends.
-const authSessionTokenCookieMaxAge = 60 * 60 * 24 * 400
-const sessionTokenCookieMaxAge = 60 * 60 * 24
+// The longest browsers allow. The server decides when a session ends.
+const sessionTokenCookieMaxAge = 60 * 60 * 24 * 400
+const pendingSessionTokenCookieMaxAge = 60 * 60 * 24
 
-// With accountSwitching on, auth_session_token holds the active session and each signed-in account
+// With accountSwitching on, session_token holds the active session and each signed-in account
 // also has a cookie of its own.
-export const deviceAuthSessionTokenCookiePrefix = "auth_session_token_"
-export const renewedAuthSessionTokenCookieName = "auth_session_token_renewed"
+export const deviceSessionTokenCookiePrefix = "session_token_"
+export const renewedSessionTokenCookieName = "session_token_renewed"
 // Holds the active session after signing in with rememberMe: false. A slow response that extends a
 // remembered session never sets it.
-export const temporaryAuthSessionTokenCookieName = "auth_session_token_temporary"
+export const temporarySessionTokenCookieName = "session_token_temporary"
 // Stays when the browser closes. Without it, that slow response could bring the remembered session
 // back. Choosing a remembered session deletes it.
-export const notRememberedAuthSessionTokenCookieName = "auth_session_token_not_remembered"
+export const notRememberedSessionTokenCookieName = "session_token_not_remembered"
+// A short-lived JWT next to the active session. It's never accepted without it.
+export const sessionJWTCookieName = "session_jwt"
+// Followed by the ID of a session that ended in this browser, with the time it ended. Its JWT isn't
+// accepted anymore. Each has a cookie of its own, so it doesn't matter which response is last.
+const endedSessionCookiePrefix = "session_ended_"
+// Only the oldest are deleted, so that they don't pile up when JWTs last for days.
+const maxEndedSessionCount = 20
 // Followed by the user ID, so each account in a browser is remembered separately.
 export const rememberedDeviceTokenCookiePrefix = "remembered_device_token_"
 
@@ -58,7 +67,8 @@ export const rememberedDeviceTokenCookiePrefix = "remembered_device_token_"
 export function getCookiePrefix(server: Server): string {
   const securePrefix = server.cookieDomain === null ? "__Host-" : "__Secure-"
   const prefix = server.https() ? securePrefix : ""
-  return server.cookiePrefix === null ? prefix : `${prefix}${server.cookiePrefix}_`
+  // Neither part has a dot, so two apps with different prefixes never use the same name.
+  return server.cookiePrefix === null ? prefix : `${prefix}${server.cookiePrefix}.`
 }
 
 export function getCookieName(server: Server, name: string): string {
@@ -84,66 +94,144 @@ export function getServerCookie(
   return getCookie(request, getCookieName(server, name))
 }
 
-export function getAuthSessionId(authSessionToken: string | null): string | null {
-  return authSessionToken?.match(/^([a-z0-9]+)\.[A-Za-z0-9+/]+=*(?:\.temporary)?$/)?.[1] ?? null
+// An ID and a secret of 32 bytes in base64. The last character before the "=" only has 4 bits.
+const sessionTokenPattern = /^([a-z0-9]+)\.[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=(?:\.temporary)?$/
+
+export function getSessionId(sessionToken: string | null): string | null {
+  return sessionToken?.match(sessionTokenPattern)?.[1] ?? null
 }
 
-export function setActiveAuthSessionCookies(server: Server, authSessionToken: string): void {
-  const cookies = server.authSessionCookies
+export function setActiveSessionCookies(server: Server, sessionToken: string): void {
+  const cookies = server.sessionCookies
+  const previousSessionId = getSessionId(getRequestSessionToken(server))
 
-  if (isTemporarySessionToken(authSessionToken)) {
-    endCookie(server, sessionTokenCookieNames.authSessionToken)
-    cookies.set(temporaryAuthSessionTokenCookieName, authSessionToken)
-    cookies.set(notRememberedAuthSessionTokenCookieName, "true")
+  // With accountSwitching on, the previous account stays signed in.
+  if (
+    !server.accountSwitching &&
+    previousSessionId !== null &&
+    previousSessionId !== getSessionId(sessionToken)
+  ) {
+    setEndedSessions(server, [previousSessionId])
+  }
+
+  // It's useless next to another session, but still has the ID of the previous user.
+  endSessionJWT(server)
+
+  if (isTemporarySessionToken(sessionToken)) {
+    endCookie(server, sessionTokenCookieNames.sessionToken)
+    cookies.set(temporarySessionTokenCookieName, sessionToken)
+    cookies.set(notRememberedSessionTokenCookieName, "true")
   } else {
-    cookies.set(sessionTokenCookieNames.authSessionToken, authSessionToken)
-    endCookie(server, temporaryAuthSessionTokenCookieName)
-    endCookie(server, notRememberedAuthSessionTokenCookieName)
+    cookies.set(sessionTokenCookieNames.sessionToken, sessionToken)
+    endCookie(server, temporarySessionTokenCookieName)
+    endCookie(server, notRememberedSessionTokenCookieName)
   }
 }
 
 export function endCookie(server: Server, name: string): void {
   if (getServerCookie(server, name) !== null) {
-    server.authSessionCookies.set(name, "")
+    server.sessionCookies.set(name, "")
   }
 }
 
-// With accountSwitching on, extending a session never sets auth_session_token, so a slow response
+// With accountSwitching on, extending a session never sets session_token, so a slow response
 // can't undo a switch. The renewed cookie takes over once the browser drops the first one.
-function getExtendedAuthSessionCookies(server: Server): [name: string, value: string][] {
-  const { extendedAuthSessionToken } = server
+function getExtendedSessionCookies(server: Server): [name: string, value: string][] {
+  const { extendedSessionToken } = server
 
   // Without a Max-Age, there is nothing to renew.
-  if (extendedAuthSessionToken === null || isTemporarySessionToken(extendedAuthSessionToken)) {
+  if (extendedSessionToken === null || isTemporarySessionToken(extendedSessionToken)) {
     return []
   }
 
   return server.accountSwitching
     ? [
         [
-          `${deviceAuthSessionTokenCookiePrefix}${getAuthSessionId(extendedAuthSessionToken)}`,
-          extendedAuthSessionToken
+          `${deviceSessionTokenCookiePrefix}${getSessionId(extendedSessionToken)}`,
+          extendedSessionToken
         ],
-        [renewedAuthSessionTokenCookieName, extendedAuthSessionToken]
+        [renewedSessionTokenCookieName, extendedSessionToken]
       ]
-    : [[sessionTokenCookieNames.authSessionToken, extendedAuthSessionToken]]
+    : [[sessionTokenCookieNames.sessionToken, extendedSessionToken]]
 }
 
-function endDeviceAuthSessionCookie(server: Server): void {
-  const authSessionId = getAuthSessionId(getRequestAuthSessionToken(server))
+// Late responses could bring the session back otherwise, one with its token and one with a JWT.
+export function setEndedSessions(server: Server, sessionIds: string[]): void {
+  if (server.jwt?.enabled !== true) {
+    return
+  }
 
-  if (server.accountSwitching && authSessionId !== null) {
-    server.authSessionCookies.set(deviceAuthSessionTokenCookiePrefix + authSessionId, "")
+  const cookies = server.sessionCookies
+  const endedNames = sessionIds.map((id) => endedSessionCookiePrefix + id)
+
+  for (const name of endedNames) {
+    cookies.set(name, String(toUnixSeconds(new Date())))
+  }
+
+  const requestNames = getCookieNamesWithId(server, endedSessionCookiePrefix)
+    .map((name) => ({ name, endedAt: Number(getServerCookie(server, name)) || 0 }))
+    .sort((a, b) => b.endedAt - a.endedAt)
+    .map(({ name }) => name)
+
+  // The same request may have ended others before, and deleted some of the oldest.
+  const queuedNames = [...cookies]
+    .filter(([name, value]) => name.startsWith(endedSessionCookiePrefix) && value !== "")
+    .map(([name]) => name)
+
+  const names = new Set([
+    ...endedNames,
+    ...queuedNames,
+    ...requestNames.filter((name) => !cookies.has(name))
+  ])
+
+  for (const name of [...names].slice(maxEndedSessionCount)) {
+    if (requestNames.includes(name)) {
+      cookies.set(name, "")
+    } else {
+      cookies.delete(name)
+    }
   }
 }
 
-export function endActiveAuthSessionCookies(server: Server): void {
-  server.authSessionCookies.set(sessionTokenCookieNames.authSessionToken, "")
-  endCookie(server, temporaryAuthSessionTokenCookieName)
+// Also when the request didn't have it, because another response may have set it in the meantime.
+export function endSessionJWT(server: Server): void {
+  if (server.jwt?.enabled === true || getServerCookie(server, sessionJWTCookieName) !== null) {
+    server.sessionCookies.set(sessionJWTCookieName, "")
+  }
+}
+
+export function isEndedSession(server: Server, sessionId: string): boolean {
+  return getServerCookie(server, endedSessionCookiePrefix + sessionId) !== null
+}
+
+export function endDeviceSessions(server: Server, sessionIds: string[]): void {
+  const extendedSessionId = getSessionId(server.extendedSessionToken)
+
+  // It was extended before it was ended from elsewhere.
+  if (extendedSessionId !== null && sessionIds.includes(extendedSessionId)) {
+    server.extendedSessionToken = null
+  }
+
+  for (const sessionId of sessionIds) {
+    server.sessionCookies.set(deviceSessionTokenCookiePrefix + sessionId, "")
+  }
+
+  setEndedSessions(server, sessionIds)
+}
+
+export function endActiveSessionCookies(server: Server): void {
+  const sessionId = getSessionId(getRequestSessionToken(server))
+  server.sessionCookies.set(sessionTokenCookieNames.sessionToken, "")
+  endCookie(server, temporarySessionTokenCookieName)
+  endSessionJWT(server)
 
   if (server.accountSwitching) {
-    server.authSessionCookies.set(renewedAuthSessionTokenCookieName, "")
-    endDeviceAuthSessionCookie(server)
+    server.sessionCookies.set(renewedSessionTokenCookieName, "")
+  }
+
+  if (sessionId !== null) {
+    const endSessions = server.accountSwitching ? endDeviceSessions : setEndedSessions
+    endSessions(server, [sessionId])
   }
 }
 
@@ -155,25 +243,20 @@ export async function setSessionTokenCookies(
   headers: Headers,
   sessionTokens: Partial<Record<SessionTokenKey, string>>
 ): Promise<void> {
-  const { authSessionToken, ...otherSessionTokens } = server.rememberMe
+  const { sessionToken, ...otherSessionTokens } = server.rememberMe
     ? sessionTokens
     : createTemporarySessionTokens(sessionTokens)
 
-  if (authSessionToken === "") {
-    endActiveAuthSessionCookies(server)
-  } else if (authSessionToken !== undefined && server.accountSwitching) {
-    await activateDeviceAuthSession(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      authSessionToken
-    )
-  } else if (authSessionToken !== undefined) {
-    setActiveAuthSessionCookies(server, authSessionToken)
+  if (sessionToken === "") {
+    endActiveSessionCookies(server)
+  } else if (sessionToken !== undefined && server.accountSwitching) {
+    await activateDeviceSession(server, requestId, clientIPAddress, actionName, sessionToken)
+  } else if (sessionToken !== undefined) {
+    setActiveSessionCookies(server, sessionToken)
+    await deleteReplacedSession(server, requestId, clientIPAddress, actionName, sessionToken)
   }
 
-  const cookies = new Map([...getExtendedAuthSessionCookies(server), ...server.authSessionCookies])
+  const cookies = new Map([...getExtendedSessionCookies(server), ...server.sessionCookies])
 
   for (const [key, sessionToken] of Object.entries(otherSessionTokens)) {
     cookies.set(sessionTokenCookieNames[key as SessionTokenKey], sessionToken)
@@ -207,10 +290,15 @@ export function getActionSessionTokens(
     sessionTokens[key] = ""
   }
 
-  // The user may have switched since this request was sent.
-  if (server.accountSwitching && "errorCode" in result && sessionTokens.authSessionToken === "") {
-    delete sessionTokens.authSessionToken
-    endDeviceAuthSessionCookie(server)
+  // The user may have switched since this request was sent, so the active session stays. The one in the
+  // request has ended, and its JWT with it.
+  if (server.accountSwitching && "errorCode" in result && sessionTokens.sessionToken === "") {
+    const sessionId = getSessionId(getRequestSessionToken(server))
+    delete sessionTokens.sessionToken
+
+    if (sessionId !== null) {
+      endDeviceSessions(server, [sessionId])
+    }
   }
 
   // Nothing else can use this cookie while passwords are the only method.
@@ -221,7 +309,7 @@ export function getActionSessionTokens(
       actionName === "cancel_phone_number_update" ||
       actionName === "cancel_username_update" ||
       actionName === "cancel_password_update" ||
-      actionName === "cancel_auth_session_deletion" ||
+      actionName === "cancel_session_deletion" ||
       actionName === "cancel_application_action" ||
       actionName === "cancel_account_deletion")
   ) {
@@ -241,9 +329,9 @@ export function getActionSessionTokens(
   return sessionTokens
 }
 
-export async function renewAuthSessionTokenCookie(server: Server): Promise<void> {
+export async function renewSessionTokenCookie(server: Server): Promise<void> {
   try {
-    for (const [name, value] of getExtendedAuthSessionCookies(server)) {
+    for (const [name, value] of getExtendedSessionCookies(server)) {
       await server.setCookie?.(
         getCookieName(server, name),
         value,
@@ -262,9 +350,9 @@ export async function sendSessionTokenCookies(
 ): Promise<Headers> {
   const headers = new Headers()
 
-  // With setCookie, validateRequestAuthSessionToken has already renewed this one.
+  // With setCookie, validateRequestSessionToken has already renewed this one.
   if (server.setCookie === null) {
-    for (const [name, value] of getExtendedAuthSessionCookies(server)) {
+    for (const [name, value] of getExtendedSessionCookies(server)) {
       headers.append("Set-Cookie", serializeCookie(server, name, value))
     }
   }
@@ -298,7 +386,7 @@ function getEndedSessionTokenKeys(
   if ("values" in result) {
     // Signing out of another account keeps the active one, so it doesn't ask for its token.
     const ended = sessionsEndedBySuccess[actionName].filter(
-      (key) => key !== "authSessionToken" || sentSessionTokenKeys.includes(key)
+      (key) => key !== "sessionToken" || sentSessionTokenKeys.includes(key)
     )
 
     if (!("cancelledAction" in result.values) || result.values.cancelledAction === "signin") {
@@ -310,7 +398,7 @@ function getEndedSessionTokenKeys(
       : [...ended, verifyingActionSessionTokenKeys[result.values.cancelledAction]]
   }
 
-  if (result.errorCode === "invalid_auth_session_token") {
+  if (result.errorCode === "invalid_session_token") {
     return sentSessionTokenKeys
   }
 
@@ -318,7 +406,7 @@ function getEndedSessionTokenKeys(
     result.errorCode === "session_mismatch" ||
     /^invalid_\w+_session_token$/.test(result.errorCode)
   ) {
-    return sentSessionTokenKeys.filter((key) => key !== "authSessionToken")
+    return sentSessionTokenKeys.filter((key) => key !== "sessionToken")
   }
 
   const endedByError: Partial<Record<string, readonly SessionTokenKey[]>> =
@@ -336,7 +424,7 @@ export function serializeCookie(server: Server, name: string, value: string): st
   return `${getCookieName(server, name)}=${value}${maxAge}; HttpOnly; SameSite=Lax; Path=/${domain}${secure}`
 }
 
-function getCookieMaxAge(name: string, value: string): number {
+function getCookieMaxAge({ jwt, session }: Server, name: string, value: string): number {
   if (value === "") {
     return 0
   }
@@ -345,15 +433,20 @@ function getCookieMaxAge(name: string, value: string): number {
     return rememberedDeviceDurationSeconds
   }
 
-  return name === sessionTokenCookieNames.authSessionToken ||
-    name.startsWith(deviceAuthSessionTokenCookiePrefix)
-    ? authSessionTokenCookieMaxAge
-    : sessionTokenCookieMaxAge
+  // As long as its last JWT, and a minute more for a request that was running when it ended.
+  if (name.startsWith(endedSessionCookiePrefix)) {
+    return Math.min(jwt!.durationSeconds, session.updateAge) + 60
+  }
+
+  return name === sessionTokenCookieNames.sessionToken ||
+    name.startsWith(deviceSessionTokenCookiePrefix)
+    ? sessionTokenCookieMaxAge
+    : pendingSessionTokenCookieMaxAge
 }
 
-function createCookieOptions(server: Server, name: string, value: string): CookieOptions {
+export function createCookieOptions(server: Server, name: string, value: string): CookieOptions {
   return {
-    maxAge: getCookieMaxAge(name, value),
+    maxAge: getCookieMaxAge(server, name, value),
     httpOnly: true,
     sameSite: "lax",
     path: "/",

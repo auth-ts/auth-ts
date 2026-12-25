@@ -6,12 +6,12 @@ import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
 import { oauthProviderNames } from "../../lib/oauth"
-import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/passkey_only_confirm.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSession } = await requireAuthSession()
+  const { session } = await requireSession()
 
   const { passkeyOnlyUpdateSession } = await redirectOnError(
     auth.validateRequestPasskeyOnlyUpdateSessionToken(getRequest()),
@@ -20,7 +20,7 @@ const loadPage = createServerFn().handler(async () => {
     "passkey_only_update_session_token"
   )
 
-  if (passkeyOnlyUpdateSession.authSessionId !== authSession.id) {
+  if (passkeyOnlyUpdateSession.sessionId !== session.id) {
     redirectTo("/account", "passkey_only_update_session_token")
   }
 
@@ -28,11 +28,7 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/verify-identity")
   }
 
-  const user = await redirectOnError(
-    auth.getUser(authSession.userId),
-    ItemNotFoundError,
-    "/sign-in"
-  )
+  const user = await redirectOnError(auth.getUser(session.userId), ItemNotFoundError, "/sign-in")
 
   const oauthAccounts = await auth.getUserOAuthAccounts(user.id)
   const providerNames = new Set(oauthAccounts.map(({ provider }) => oauthProviderNames[provider]))
@@ -68,7 +64,7 @@ function PasskeyOnlyConfirmPage() {
       const result = await authClient.sendAction(action)
 
       if (!result.ok) {
-        if (result.errorCode === "invalid_auth_session_token") {
+        if (result.errorCode === "invalid_session_token") {
           alert("Your session has expired.")
           await navigate({ to: "/sign-in" })
           return

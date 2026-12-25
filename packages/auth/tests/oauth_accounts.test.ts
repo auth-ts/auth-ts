@@ -58,7 +58,7 @@ describe("connecting", () => {
     )
 
     expect(response.headers.get("Location")).toBe(`${origin}/account`)
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
     expect((await app.auth.getUser(userId)).emailAddress).toBe(emailAddress)
     const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
     expect(oauthAccount).toMatchObject({ provider: "acme", label: "octocat" })
@@ -88,8 +88,8 @@ describe("connecting", () => {
     for (const id of ["1", "2"]) {
       const phone = app.openBrowser()
       expect(await signInWithOAuth(app, phone, { id })).toBe("ok")
-      const { authSession } = await app.auth.validateRequestAuthSessionToken(phone.openPage())
-      expect(authSession.userId).toBe(userId)
+      const { session } = await app.auth.validateRequestSessionToken(phone.openPage())
+      expect(session.userId).toBe(userId)
     }
   })
 
@@ -118,16 +118,16 @@ describe("connecting", () => {
     expect(await signInWithOAuth(app, app.openBrowser(), user)).toBe("ok")
     expect(await connectOAuthAccount(app, browser, user)).toBe("oauth_account_already_used")
     expect(await app.auth.getUserOAuthAccounts(userId)).toEqual([])
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
   })
 
   test("needs the same signed-in session", async () => {
     const { app, browser, userId } = await createSignedInApp()
     let authorizationURL = await startOAuthAccountConnection(app, browser)
-    browser.cookies.delete("__Host-auth_session_token")
+    browser.cookies.delete("__Host-session_token")
 
     expect(await openCallback(browser, app.provider.authorize(authorizationURL))).toBe(
-      "invalid_auth_session_token"
+      "invalid_session_token"
     )
 
     const otherBrowser = app.openBrowser()
@@ -171,11 +171,11 @@ describe("connecting", () => {
     await expectOk(browser.run("cancel_identity_verification"))
     expect(await app.database.countOperations("oauth_account_connection")).toBe(0)
     expect(await app.database.countOperations("identity_verification")).toBe(0)
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
 
     await startOAuthAccountConnection(app, browser)
     await expectOk(browser.run("cancel_oauth_account_connection"))
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
 
     authorizationURL = await startOAuthAccountConnection(app, browser)
     advanceTime(hour)
@@ -316,7 +316,7 @@ describe("disconnecting", () => {
     })
 
     await expectOk(browser.run("confirm_oauth_account_disconnection"))
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
     expect(await app.auth.getUserOAuthAccounts(userId)).toMatchObject([{ label: "second" }])
 
     expect(app.emails.at(-1)).toEqual({
@@ -332,8 +332,8 @@ describe("disconnecting", () => {
     const app = await createTestApp({ methods: ["password", "oauth"], rateLimit: false })
     const browser = app.openBrowser()
     expect(await signInWithOAuth(app, browser)).toBe("ok")
-    const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-    const [oauthAccount] = await app.auth.getUserOAuthAccounts(authSession.userId)
+    const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(session.userId)
     const oauthAccountId = oauthAccount!.id
     await expectOk(browser.run("start_oauth_account_disconnection", { oauthAccountId }))
     await verifyIdentityWithEmailCode(app, browser)
@@ -351,8 +351,8 @@ describe("disconnecting", () => {
     const user = { emailAddress: "other@example.com" }
     expect(await signInWithOAuth(app, otherBrowser, user)).toBe("ok")
 
-    const { authSession } = await app.auth.validateRequestAuthSessionToken(otherBrowser.openPage())
-    const [oauthAccount] = await app.auth.getUserOAuthAccounts(authSession.userId)
+    const { session } = await app.auth.validateRequestSessionToken(otherBrowser.openPage())
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(session.userId)
     const oauthAccountId = oauthAccount!.id
 
     expect(await browser.run("start_oauth_account_disconnection", { oauthAccountId })).toBe(

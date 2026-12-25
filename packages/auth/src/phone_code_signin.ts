@@ -1,5 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { type AuthSession, createAuthSessionInsertInput, generateAuthSession } from "./auth_session"
+import { type Session, createSessionInsertInput, generateSession } from "./session"
 import { constantTimeCompare } from "./crypto"
 import { DatabaseConstraintError, parent } from "./database_adapter"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
@@ -8,7 +8,7 @@ import { generateHashingSalt } from "./hashing"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { createNotPasskeyOnlyCondition, createPasskeyOnlyLockSteps } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -205,13 +205,13 @@ export async function completePhoneCodeSigninSession(
   server: Server,
   phoneCodeSigninSessionId: string,
   userId: string
-): Promise<{ authSession: AuthSession; authSessionSecret: Uint8Array }> {
+): Promise<{ session: Session; sessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
-  const { authSession, authSessionSecret } = generateAuthSession(server, userId, now)
+  const { session, sessionSecret } = generateSession(server, userId, now)
 
   const lockSteps = createPasskeyOnlyLockSteps(server, userId)
-  const session = { id: phoneCodeSigninSessionId, action: "phone_code_signin" }
+  const signinSession = { id: phoneCodeSigninSessionId, action: "phone_code_signin" }
 
   let count: number | undefined
 
@@ -220,13 +220,13 @@ export async function completePhoneCodeSigninSession(
       ...lockSteps,
       {
         insert: "session",
-        ...createAuthSessionInsertInput(server, authSession, [
-          { exists: "verification", where: { ...session, userId } }
+        ...createSessionInsertInput(server, session, [
+          { exists: "verification", where: { ...signinSession, userId } }
         ]),
         from: { table: "user", where: { id: userId, ...createNotPasskeyOnlyCondition(server) } },
         result: "count"
       },
-      { delete: "verification", where: session }
+      { delete: "verification", where: signinSession }
     ])
 
     count = results[lockSteps.length]
@@ -242,7 +242,7 @@ export async function completePhoneCodeSigninSession(
     throw new ItemNotFoundError()
   }
 
-  return { authSession, authSessionSecret }
+  return { session, sessionSecret }
 }
 
 export async function deletePhoneCodeSigninSession(

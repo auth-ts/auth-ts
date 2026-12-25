@@ -13,10 +13,10 @@ import { ThemeProvider, useTheme } from "next-themes"
 import { type ReactNode, useEffect, useState } from "react"
 import { AccountSwitcher } from "../lib/account-switcher"
 import { auth } from "../lib/auth"
-import { setShownAuthSessionId } from "../lib/auth-client"
+import { setShownSessionId } from "../lib/auth-client"
 import baseStylesheet from "../styles/base.css?url"
 
-const loadAccounts = createServerFn().handler(() => auth.getDeviceAuthSessions(getRequest()))
+const loadAccounts = createServerFn().handler(() => auth.getDeviceSessions(getRequest()))
 
 export const Route = createRootRoute({
   head: () => ({
@@ -88,8 +88,8 @@ function ThemePicker() {
 
 function RootComponent() {
   const accounts = Route.useLoaderData()
-  const shownAuthSessionId = accounts.find((account) => account.current)?.id
-  useEffect(() => setShownAuthSessionId(shownAuthSessionId), [shownAuthSessionId])
+  const shownSessionId = accounts.find((account) => account.current)?.id
+  useEffect(() => setShownSessionId(shownSessionId), [shownSessionId])
 
   return (
     <>

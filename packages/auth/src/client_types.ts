@@ -145,6 +145,7 @@ type NestedOption =
   | "passkey"
   | "signinCode"
   | "session"
+  | "jwt"
   | "cookies"
   | "logs"
 
@@ -264,7 +265,7 @@ type SignOutInput<Available> = [
   ? Record<string, never>
   : Omit<
       ActionInput<"sign_out">,
-      | ("accountSwitching" extends Available ? never : "authSessionId")
+      | ("accountSwitching" extends Available ? never : "sessionId")
       | ("allowRememberDevice" extends Available ? never : "forgetDevice")
     >
 

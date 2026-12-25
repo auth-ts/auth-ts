@@ -107,11 +107,11 @@ const phoneNumberActions = [
 const usernameActions = ["check_username_availability", "set_username"]
 
 // And ending the sessions of other devices, which copies his account deletion.
-const authSessionDeletionActions = [
-  "start_auth_session_deletion",
-  "cancel_auth_session_deletion",
-  "verify_auth_session_deletion_user_password",
-  "confirm_auth_session_deletion"
+const sessionDeletionActions = [
+  "start_session_deletion",
+  "cancel_session_deletion",
+  "verify_session_deletion_user_password",
+  "confirm_session_deletion"
 ]
 
 const credentialActions = [
@@ -171,7 +171,7 @@ const accountSwitchingActions = ["switch_account", "sign_out_all_accounts"]
 const otherActions = [
   ...phoneNumberActions,
   ...usernameActions,
-  ...authSessionDeletionActions,
+  ...sessionDeletionActions,
   ...credentialActions,
   ...passkeyOnlyActions,
   ...twoFactorActions,

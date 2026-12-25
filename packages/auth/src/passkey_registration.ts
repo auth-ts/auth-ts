@@ -12,7 +12,7 @@ import type { Passkey } from "./passkey"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -25,7 +25,7 @@ import { generateChallenge } from "./webauthn/parse"
 
 export interface PasskeyRegistrationSession {
   id: string
-  authSessionId: string
+  sessionId: string
   secretHash: Uint8Array
   identityVerified: boolean
   passkeyRegistrationChallenge: Uint8Array | null
@@ -44,7 +44,7 @@ function compareSecretAgainstHash(
 
 export async function createPasskeyRegistrationSession(
   server: Server,
-  authSessionId: string
+  sessionId: string
 ): Promise<{
   passkeyRegistrationSession: PasskeyRegistrationSession
   passkeyRegistrationSessionSecret: Uint8Array
@@ -57,7 +57,7 @@ export async function createPasskeyRegistrationSession(
 
   const passkeyRegistrationSession: PasskeyRegistrationSession = {
     id: generateItemId(),
-    authSessionId,
+    sessionId,
     secretHash: hashSessionSecret(passkeyRegistrationSessionSecret),
     identityVerified: false,
     passkeyRegistrationChallenge: generateChallenge(),
@@ -70,7 +70,7 @@ export async function createPasskeyRegistrationSession(
   const { identityVerificationSession, identityVerificationSessionSecret } =
     createIdentityVerificationSession(
       server,
-      authSessionId,
+      sessionId,
       identityVerificationSessionVerifyingActionPasskeyRegistration,
       passkeyRegistrationSession.id,
       now
@@ -79,12 +79,12 @@ export async function createPasskeyRegistrationSession(
   const insertStep = createUserVerificationInsertStep({
     id: passkeyRegistrationSession.id,
     action: "passkey_registration",
-    authSessionId,
+    sessionId,
     secretHash: passkeyRegistrationSession.secretHash,
     createdAt: now
   })
 
-  await insertUserVerification(server, authSessionId, [
+  await insertUserVerification(server, sessionId, [
     {
       ...insertStep,
       values: {
@@ -131,7 +131,7 @@ export async function getPasskeyRegistrationSession(
 
   const passkeyRegistrationSession: PasskeyRegistrationSession = {
     id: passkeyRegistrationSessionId,
-    authSessionId: record.sessionId!,
+    sessionId: record.sessionId!,
     secretHash: record.secretHash!,
     identityVerified: record.identityVerified,
     passkeyRegistrationChallenge: record.passkeyVerificationChallenge,

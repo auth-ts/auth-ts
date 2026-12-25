@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest"
-import { InvalidAuthSessionTokenError, type SessionOptions, type SetCookie } from "../src/index"
+import { InvalidSessionTokenError, type SessionOptions, type SetCookie } from "../src/index"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -49,9 +49,9 @@ async function createApp(session?: SessionOptions) {
   })
 }
 
-async function getCurrentAuthSession(app: TestApp, browser: Browser) {
-  const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-  return authSession
+async function getCurrentSession(app: TestApp, browser: Browser) {
+  const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+  return session
 }
 
 async function countUpdates(app: TestApp, sqlite: boolean) {
@@ -122,11 +122,11 @@ describe.each([
   }
 
   async function expectDetails(app: TestApp, browser: Browser) {
-    const authSession = await getCurrentAuthSession(app, browser)
-    expect(authSession).toMatchObject(phoneDetails)
-    expect(authSession.updatedAt).toEqual(authSession.createdAt)
-    expect(Date.now() - authSession.createdAt.getTime()).toBeLessThan(minute)
-    expect(authSession.expiresAt.getTime()).toBe(authSession.createdAt.getTime() + lifetime)
+    const session = await getCurrentSession(app, browser)
+    expect(session).toMatchObject(phoneDetails)
+    expect(session.updatedAt).toEqual(session.createdAt)
+    expect(Date.now() - session.createdAt.getTime()).toBeLessThan(minute)
+    expect(session.expiresAt.getTime()).toBe(session.createdAt.getTime() + lifetime)
   }
 
   test.each(Object.entries(signUps))("%s", async (_, run) => {
@@ -151,7 +151,7 @@ test("details are null without headers", async () => {
   const app = await createApp()
   const browser = app.openBrowser()
   await signUp(app, browser)
-  expect(await getCurrentAuthSession(app, browser)).toMatchObject(noDetails)
+  expect(await getCurrentSession(app, browser)).toMatchObject(noDetails)
 })
 
 test("the country is null until its header is set", async () => {
@@ -159,7 +159,7 @@ test("the country is null until its header is set", async () => {
   const browser = app.openBrowser({ headers: laptop })
   await signUp(app, browser)
 
-  expect(await getCurrentAuthSession(app, browser)).toMatchObject({
+  expect(await getCurrentSession(app, browser)).toMatchObject({
     ...laptopDetails,
     ipCountry: null
   })
@@ -182,7 +182,7 @@ test.each([
   const app = await createApp()
   const browser = app.openBrowser({ headers: { "CF-IPCountry": header } })
   await signUp(app, browser)
-  expect((await getCurrentAuthSession(app, browser)).ipCountry).toBe(ipCountry)
+  expect((await getCurrentSession(app, browser)).ipCountry).toBe(ipCountry)
 })
 
 test("headers are stored as text and cut to a fixed length", async () => {
@@ -195,7 +195,7 @@ test("headers are stored as text and cut to a fixed length", async () => {
 
   await signUp(app, browser)
 
-  expect(await getCurrentAuthSession(app, browser)).toMatchObject({
+  expect(await getCurrentSession(app, browser)).toMatchObject({
     ipAddress: null,
     userAgent: userAgent.slice(0, 512)
   })
@@ -206,24 +206,24 @@ describe("extending a session", () => {
     const app = await createApp()
     const browser = app.openBrowser({ headers: laptop })
     await signUp(app, browser)
-    const before = await getCurrentAuthSession(app, browser)
+    const before = await getCurrentSession(app, browser)
     await countUpdates(app, true)
 
     const travellingBrowser = app.openBrowser({ headers: phone })
     browser.cookies.forEach((value, name) => travellingBrowser.cookies.set(name, value))
     advanceTime(hour - minute)
-    expect(await getCurrentAuthSession(app, travellingBrowser)).toEqual(before)
+    expect(await getCurrentSession(app, travellingBrowser)).toEqual(before)
     expect(await app.database.count("updates")).toBe(0)
 
     advanceTime(minute)
-    const after = await getCurrentAuthSession(app, travellingBrowser)
+    const after = await getCurrentSession(app, travellingBrowser)
     expect(await app.database.count("updates")).toBe(1)
     expect(after).toMatchObject({ id: before.id, createdAt: before.createdAt, ...phoneDetails })
     expect(after.updatedAt.getTime()).toBeGreaterThanOrEqual(before.updatedAt.getTime() + hour)
     expect(after.expiresAt.getTime()).toBe(after.updatedAt.getTime() + 7 * day)
 
     advanceTime(minute)
-    expect(await getCurrentAuthSession(app, browser)).toEqual(after)
+    expect(await getCurrentSession(app, browser)).toEqual(after)
     expect(await app.database.count("updates")).toBe(1)
   })
 
@@ -242,14 +242,14 @@ describe("extending a session", () => {
     const pages = ["203.0.113.1", "203.0.113.2", "203.0.113.3", "203.0.113.4"].map((ipAddress) => {
       const tab = app.openBrowser({ headers: { "X-Real-IP": ipAddress } })
       browser.cookies.forEach((value, name) => tab.cookies.set(name, value))
-      return app.auth.validateRequestAuthSessionToken(tab.openPage())
+      return app.auth.validateRequestSessionToken(tab.openPage())
     })
 
     const results = await Promise.all(pages)
     expect(await app.database.count("updates")).toBe(1)
     expect(setCookie).toHaveBeenCalledOnce()
-    const stored = await getCurrentAuthSession(app, browser)
-    expect(results.map(({ authSession }) => authSession)).toEqual([stored, stored, stored, stored])
+    const stored = await getCurrentSession(app, browser)
+    expect(results.map(({ session }) => session)).toEqual([stored, stored, stored, stored])
     await app.database.close()
   })
 
@@ -264,7 +264,7 @@ describe("extending a session", () => {
       () => app.database.query("DELETE FROM session")
     )
 
-    await expect(getCurrentAuthSession(app, browser)).rejects.toThrow(InvalidAuthSessionTokenError)
+    await expect(getCurrentSession(app, browser)).rejects.toThrow(InvalidSessionTokenError)
   })
 
   test("clears details that are gone", async () => {
@@ -274,7 +274,7 @@ describe("extending a session", () => {
     const plainBrowser = app.openBrowser({ headers: { "CF-IPCountry": "XX" } })
     browser.cookies.forEach((value, name) => plainBrowser.cookies.set(name, value))
     advanceTime(hour)
-    expect(await getCurrentAuthSession(app, plainBrowser)).toMatchObject(noDetails)
+    expect(await getCurrentSession(app, plainBrowser)).toMatchObject(noDetails)
   })
 
   test("happens in actions too", async () => {
@@ -285,7 +285,7 @@ describe("extending a session", () => {
     browser.cookies.forEach((value, name) => phoneBrowser.cookies.set(name, value))
     advanceTime(hour)
     await expectOk(phoneBrowser.run("start_account_deletion"))
-    expect(await app.auth.getUserAuthSessions(userId)).toMatchObject([phoneDetails])
+    expect(await app.auth.getUserSessions(userId)).toMatchObject([phoneDetails])
   })
 
   test("works from another IP address, country and browser", async () => {
@@ -298,19 +298,19 @@ describe("extending a session", () => {
   })
 })
 
-describe("getUserAuthSessions", () => {
+describe("getUserSessions", () => {
   test("lists what a user can know about their sessions, without secrets", async () => {
     const app = await createApp()
     const browser = app.openBrowser({ headers: laptop })
     const userId = await signUp(app, browser)
-    const authSession = await getCurrentAuthSession(app, browser)
+    const session = await getCurrentSession(app, browser)
 
-    expect(await app.auth.getUserAuthSessions(userId)).toEqual([
+    expect(await app.auth.getUserSessions(userId)).toEqual([
       {
-        id: authSession.id,
-        createdAt: authSession.createdAt,
-        updatedAt: authSession.updatedAt,
-        expiresAt: authSession.expiresAt,
+        id: session.id,
+        createdAt: session.createdAt,
+        updatedAt: session.updatedAt,
+        expiresAt: session.expiresAt,
         ...laptopDetails
       }
     ])
@@ -323,15 +323,14 @@ describe("getUserAuthSessions", () => {
     advanceTime(minute)
     const secondBrowser = app.openBrowser()
     await expectOk(secondBrowser.run("sign_in", { emailAddress, password }))
-    const first = await getCurrentAuthSession(app, browser)
-    const second = await getCurrentAuthSession(app, secondBrowser)
+    const first = await getCurrentSession(app, browser)
+    const second = await getCurrentSession(app, secondBrowser)
 
-    const getIds = async () =>
-      (await app.auth.getUserAuthSessions(userId)).map((authSession) => authSession.id)
+    const getIds = async () => (await app.auth.getUserSessions(userId)).map((session) => session.id)
 
     expect(await getIds()).toEqual([second.id, first.id])
     advanceTime(hour)
-    await getCurrentAuthSession(app, browser)
+    await getCurrentSession(app, browser)
     expect(await getIds()).toEqual([first.id, second.id])
 
     await app.database.query("UPDATE session SET updated_at = 0")
@@ -347,26 +346,26 @@ describe("getUserAuthSessions", () => {
     advanceTime(6 * day)
     const browser = app.openBrowser()
     await expectOk(browser.run("sign_in", { emailAddress, password }))
-    expect(await app.auth.getUserAuthSessions(userId)).toHaveLength(2)
+    expect(await app.auth.getUserSessions(userId)).toHaveLength(2)
     advanceTime(day)
-    const { id } = await getCurrentAuthSession(app, browser)
-    expect(await app.auth.getUserAuthSessions(userId)).toMatchObject([{ id }])
-    expect(await app.auth.getUserAuthSessions(otherUserId)).toEqual([])
-    expect(await app.auth.getUserAuthSessions("a")).toEqual([])
+    const { id } = await getCurrentSession(app, browser)
+    expect(await app.auth.getUserSessions(userId)).toMatchObject([{ id }])
+    expect(await app.auth.getUserSessions(otherUserId)).toEqual([])
+    expect(await app.auth.getUserSessions("a")).toEqual([])
   })
 
   test("doesn't extend anything", async () => {
     const app = await createApp()
     const userId = await signUp(app, app.openBrowser())
-    const before = await app.auth.getUserAuthSessions(userId)
+    const before = await app.auth.getUserSessions(userId)
     advanceTime(day)
-    expect(await app.auth.getUserAuthSessions(userId)).toEqual(before)
+    expect(await app.auth.getUserSessions(userId)).toEqual(before)
   })
 
   test("hides the reason for an error, and logs it", async () => {
     const app = await createApp()
     await app.database.close()
-    await expect(app.auth.getUserAuthSessions("a")).rejects.toThrow(/^unexpected error/)
-    expect(app.logs).toMatchObject([{ type: "request_error", action: "getUserAuthSessions" }])
+    await expect(app.auth.getUserSessions("a")).rejects.toThrow(/^unexpected error/)
+    expect(app.logs).toMatchObject([{ type: "request_error", action: "getUserSessions" }])
   })
 })

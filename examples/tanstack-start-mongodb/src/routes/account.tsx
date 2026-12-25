@@ -5,7 +5,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { auth } from "../lib/auth"
 import { authClient } from "../lib/auth-client"
-import { AuthSessionDetails, describeAuthSession } from "../lib/auth-sessions"
+import { SessionDetails, describeSession } from "../lib/sessions"
 import { canSendCodes } from "../lib/codes"
 import { startDataExport } from "../lib/data-export"
 import { getIdentityVerificationMethods } from "../lib/identity"
@@ -16,25 +16,21 @@ import {
   useErrorAlert,
   validateErrorSearch
 } from "../lib/oauth"
-import { redirectOnError, requireAuthSession } from "../lib/session"
+import { redirectOnError, requireSession } from "../lib/session"
 import { twoFactorMethodNames } from "../lib/two-factor"
 import { useAction } from "../lib/use-action"
 import stylesheet from "../styles/account.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSession } = await requireAuthSession()
+  const { session } = await requireSession()
 
-  const user = await redirectOnError(
-    auth.getUser(authSession.userId),
-    ItemNotFoundError,
-    "/sign-in"
-  )
+  const user = await redirectOnError(auth.getUser(session.userId), ItemNotFoundError, "/sign-in")
 
   const passkeys = await auth.getUserPasskeys(user.id)
   const oauthAccounts = await auth.getUserOAuthAccounts(user.id)
   const twoFactorMethods = await auth.getUserTwoFactorMethods(user.id)
   const recoveryCodeCount = await auth.getUserRecoveryCodeCount(user.id)
-  const authSessions = await auth.getUserAuthSessions(user.id)
+  const sessions = await auth.getUserSessions(user.id)
 
   const methods = getIdentityVerificationMethods({
     user,
@@ -45,7 +41,7 @@ const loadPage = createServerFn().handler(async () => {
   })
 
   return {
-    authSessionId: authSession.id,
+    sessionId: session.id,
     userId: user.id,
     userEmailAddress: user.emailAddress,
     userPhoneNumber: user.phoneNumber,
@@ -65,9 +61,9 @@ const loadPage = createServerFn().handler(async () => {
     passkeyRegistrationAvailable: passkeys.length < 10,
     oauthAccounts: oauthAccounts.map(({ id, provider, label }) => ({ id, provider, label })),
     oauthProviders: getEnabledOAuthProviders(),
-    authSessions: authSessions.map((userAuthSession) => ({
-      ...describeAuthSession(userAuthSession),
-      current: userAuthSession.id === authSession.id
+    sessions: sessions.map((userSession) => ({
+      ...describeSession(userSession),
+      current: userSession.id === session.id
     }))
   }
 })
@@ -84,7 +80,7 @@ export const Route = createFileRoute("/account")({
 
 function AccountPage() {
   const {
-    authSessionId,
+    sessionId,
     userId,
     userEmailAddress,
     userPhoneNumber,
@@ -99,7 +95,7 @@ function AccountPage() {
     passkeyRegistrationAvailable,
     oauthAccounts,
     oauthProviders,
-    authSessions
+    sessions
   } = Route.useLoaderData()
 
   const { error } = Route.useSearch()
@@ -127,14 +123,14 @@ function AccountPage() {
       | "start_two_factor_deletion"
       | "start_oauth_account_connection"
       | "start_oauth_account_disconnection"
-      | "start_auth_session_deletion"
+      | "start_session_deletion"
       | "start_account_deletion"
   >(name: string, action: A, values: ActionInput<A>, path = "/verify-identity") {
     void run(name, async () => {
       const result = await authClient.sendAction(action, values)
 
       if (!result.ok) {
-        if (result.errorCode === "invalid_auth_session_token") {
+        if (result.errorCode === "invalid_session_token") {
           return await expire()
         }
 
@@ -147,7 +143,7 @@ function AccountPage() {
 
   function handleExportData() {
     void run("export-data", async () => {
-      const { errorCode } = await startDataExport({ data: authSessionId })
+      const { errorCode } = await startDataExport({ data: sessionId })
 
       if (errorCode !== null) {
         return await expire()
@@ -168,13 +164,13 @@ function AccountPage() {
 
     void run(name, async () => {
       const result = await (action === "sign_out"
-        ? authClient.sendAction("sign_out", { authSessionId, forgetDevice })
+        ? authClient.sendAction("sign_out", { sessionId, forgetDevice })
         : authClient.sendAction("sign_out_all_devices"))
 
       if (!result.ok) {
         if (
-          result.errorCode === "invalid_auth_session_token" ||
-          result.errorCode === "auth_session_not_found"
+          result.errorCode === "invalid_session_token" ||
+          result.errorCode === "session_not_found"
         ) {
           return await expire()
         }
@@ -490,34 +486,32 @@ function AccountPage() {
       ) : null}
       <section>
         <h2>Active sessions</h2>
-        <p id="auth-sessions-description">
+        <p id="sessions-description">
           These are the browsers signed in to your account. Each sign-in is listed separately, so
           the same device can appear more than once.
         </p>
-        <ul id="auth-sessions-list">
-          {authSessions.map((authSession) => {
-            const Icon = authSession.mobile ? Smartphone : Display
+        <ul id="sessions-list">
+          {sessions.map((session) => {
+            const Icon = session.mobile ? Smartphone : Display
 
             return (
-              <li key={authSession.id}>
+              <li key={session.id}>
                 <Icon aria-hidden="true" />
                 <div>
                   <p>
-                    {authSession.name}
-                    {authSession.current ? (
-                      <span className="current-auth-session"> This device</span>
-                    ) : null}
+                    {session.name}
+                    {session.current ? <span className="current-session"> This device</span> : null}
                   </p>
-                  <AuthSessionDetails authSession={authSession} />
+                  <SessionDetails session={session} />
                 </div>
-                {authSession.current ? null : (
+                {session.current ? null : (
                   <button
                     className="link-button"
-                    aria-label={`Sign out ${authSession.name}`}
+                    aria-label={`Sign out ${session.name}`}
                     disabled={pending !== null}
                     onClick={() =>
-                      startFlow(authSession.id, "start_auth_session_deletion", {
-                        authSessionId: authSession.id
+                      startFlow(session.id, "start_session_deletion", {
+                        sessionId: session.id
                       })
                     }
                   >
@@ -528,13 +522,13 @@ function AccountPage() {
             )
           })}
         </ul>
-        {authSessions.length > 1 || twoFactorEnabled ? (
+        {sessions.length > 1 || twoFactorEnabled ? (
           <button
             id="sign-out-other-devices-button"
             className="block-button"
             disabled={pending !== null}
             onClick={() =>
-              startFlow("sign-out-other-devices", "start_auth_session_deletion", {
+              startFlow("sign-out-other-devices", "start_session_deletion", {
                 allOtherDevices: true
               })
             }

@@ -1,5 +1,5 @@
 import type { ActionResult } from "./actions"
-import { type AuthSession, validateActionAuthSession } from "./auth_session"
+import { type Session, validateActionSession } from "./session"
 import { sendNotificationEmail } from "./emails"
 import { ItemNotFoundError } from "./errors"
 import {
@@ -12,7 +12,7 @@ import {
   requestEventTwoFactorDeletionStarted
 } from "./request_events"
 import type { Server } from "./server"
-import { createSessionToken } from "./session"
+import { createSessionToken } from "./session_token"
 import { getUserTwoFactorMethods } from "./two_factor"
 import {
   completeTwoFactorDeletion,
@@ -33,18 +33,18 @@ async function validateActionTwoFactorDeletionSession(
   requestId: string,
   clientIPAddress: string,
   actionName: string,
-  authSessionToken: string,
+  sessionToken: string,
   twoFactorDeletionSessionToken: string,
   twoFactorDeletionSessionId: string
 ): Promise<
   | {
-      authSession: AuthSession
+      session: Session
       twoFactorDeletionSession: TwoFactorDeletionSession
       user: User
     }
   | {
       errorCode:
-        | "invalid_auth_session_token"
+        | "invalid_session_token"
         | "invalid_two_factor_deletion_session_token"
         | "unexpected_error"
         | "session_mismatch"
@@ -52,19 +52,19 @@ async function validateActionTwoFactorDeletionSession(
         | "conflict"
     }
 > {
-  const validated = await validateActionAuthSession(
+  const validated = await validateActionSession(
     server,
     requestId,
     clientIPAddress,
     actionName,
-    authSessionToken
+    sessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { authSession } = validated
+  const { session } = validated
   let twoFactorDeletionSession: TwoFactorDeletionSession
   let user: User
 
@@ -74,7 +74,7 @@ async function validateActionTwoFactorDeletionSession(
       twoFactorDeletionSessionToken
     )
 
-    user = await getUser(server, authSession.userId)
+    user = await getUser(server, session.userId)
   } catch (error) {
     if (error instanceof InvalidTwoFactorDeletionSessionTokenError) {
       return { errorCode: "invalid_two_factor_deletion_session_token" }
@@ -95,7 +95,7 @@ async function validateActionTwoFactorDeletionSession(
     return { errorCode: "unexpected_error" }
   }
 
-  if (twoFactorDeletionSession.authSessionId !== authSession.id) {
+  if (twoFactorDeletionSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
 
@@ -108,32 +108,32 @@ async function validateActionTwoFactorDeletionSession(
     return { errorCode: "identity_not_verified" }
   }
 
-  return { authSession, twoFactorDeletionSession, user }
+  return { session, twoFactorDeletionSession, user }
 }
 
 export async function startTwoFactorDeletionAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   twoFactorMethod: string
 ): Promise<ActionResult<"start_two_factor_deletion">> {
-  const validated = await validateActionAuthSession(
+  const validated = await validateActionSession(
     server,
     requestId,
     clientIPAddress,
     actionStartTwoFactorDeletion,
-    authSessionToken
+    sessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { authSession } = validated
+  const { session } = validated
 
   try {
-    const twoFactorMethods = await getUserTwoFactorMethods(server, authSession.userId)
+    const twoFactorMethods = await getUserTwoFactorMethods(server, session.userId)
     const deletedMethod = twoFactorMethods.find((method) => method === twoFactorMethod)
 
     if (deletedMethod === undefined) {
@@ -145,11 +145,11 @@ export async function startTwoFactorDeletionAction(
       twoFactorDeletionSessionSecret,
       identityVerificationSession,
       identityVerificationSessionSecret
-    } = await createTwoFactorDeletionSession(server, authSession.id, deletedMethod)
+    } = await createTwoFactorDeletionSession(server, session.id, deletedMethod)
 
     logRequestEvent(server, requestEventTwoFactorDeletionStarted, requestId, clientIPAddress, {
-      authSessionId: authSession.id,
-      userId: authSession.userId,
+      sessionId: session.id,
+      userId: session.userId,
       twoFactorDeletionSessionId,
       identityVerificationSessionId: identityVerificationSession.id
     })
@@ -187,7 +187,7 @@ export async function cancelTwoFactorDeletionAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   twoFactorDeletionSessionToken: string,
   twoFactorDeletionSessionId: string
 ): Promise<ActionResult<"cancel_two_factor_deletion">> {
@@ -196,7 +196,7 @@ export async function cancelTwoFactorDeletionAction(
     requestId,
     clientIPAddress,
     actionCancelTwoFactorDeletion,
-    authSessionToken,
+    sessionToken,
     twoFactorDeletionSessionToken,
     twoFactorDeletionSessionId
   )
@@ -230,7 +230,7 @@ export async function confirmTwoFactorDeletionAction(
   server: Server,
   requestId: string,
   clientIPAddress: string,
-  authSessionToken: string,
+  sessionToken: string,
   twoFactorDeletionSessionToken: string,
   twoFactorDeletionSessionId: string
 ): Promise<ActionResult<"confirm_two_factor_deletion">> {
@@ -239,7 +239,7 @@ export async function confirmTwoFactorDeletionAction(
     requestId,
     clientIPAddress,
     actionConfirmTwoFactorDeletion,
-    authSessionToken,
+    sessionToken,
     twoFactorDeletionSessionToken,
     twoFactorDeletionSessionId
   )
@@ -248,7 +248,7 @@ export async function confirmTwoFactorDeletionAction(
     return validated
   }
 
-  const { authSession, twoFactorDeletionSession, user } = validated
+  const { session, twoFactorDeletionSession, user } = validated
 
   const { twoFactorMethod } = twoFactorDeletionSession
   let twoFactorEnabled: boolean
@@ -277,7 +277,7 @@ export async function confirmTwoFactorDeletionAction(
   }
 
   logRequestEvent(server, requestEventTwoFactorDeletionCompleted, requestId, clientIPAddress, {
-    authSessionId: authSession.id,
+    sessionId: session.id,
     userId: user.id,
     twoFactorDeletionSessionId: twoFactorDeletionSession.id
   })

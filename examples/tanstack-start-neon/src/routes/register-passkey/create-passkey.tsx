@@ -5,7 +5,7 @@ import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/register_passkey_create_passkey.css?url"
 import {
@@ -15,7 +15,7 @@ import {
 } from "../../lib/webauthn"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSession } = await requireAuthSession()
+  const { session } = await requireSession()
 
   const { passkeyRegistrationSession } = await redirectOnError(
     auth.validateRequestPasskeyRegistrationSessionToken(getRequest()),
@@ -24,7 +24,7 @@ const loadPage = createServerFn().handler(async () => {
     "passkey_registration_session_token"
   )
 
-  if (passkeyRegistrationSession.authSessionId !== authSession.id) {
+  if (passkeyRegistrationSession.sessionId !== session.id) {
     redirectTo("/account", "passkey_registration_session_token")
   }
 
@@ -41,7 +41,7 @@ const loadPage = createServerFn().handler(async () => {
   }
 
   const user = await redirectOnError(
-    auth.getUser(authSession.userId),
+    auth.getUser(session.userId),
     ItemNotFoundError,
     "/sign-in",
     "passkey_registration_session_token"
@@ -71,7 +71,7 @@ function RegisterPasskeyCreatePasskeyPage() {
   const { pending, run } = useAction()
 
   async function handleErrorCode(errorCode: string): Promise<string | void> {
-    if (errorCode === "invalid_auth_session_token") {
+    if (errorCode === "invalid_session_token") {
       alert("Your session has expired.")
       await navigate({ to: "/sign-in" })
       return

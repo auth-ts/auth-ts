@@ -6,12 +6,12 @@ import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { getIdentityErrorRedirect } from "../../lib/identity"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/verify_identity_verify_email_code.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSession } = await requireAuthSession()
+  const { session } = await requireSession()
 
   const { identityVerificationSession } = await redirectOnError(
     auth.validateRequestIdentityVerificationSessionToken(getRequest()),
@@ -20,11 +20,11 @@ const loadPage = createServerFn().handler(async () => {
     "identity_verification_session_token"
   )
 
-  if (identityVerificationSession.authSessionId !== authSession.id) {
+  if (identityVerificationSession.sessionId !== session.id) {
     redirectTo("/account", "identity_verification_session_token")
   }
 
-  const user = await auth.getUser(authSession.userId)
+  const user = await auth.getUser(session.userId)
 
   return {
     username: user.emailAddress ?? user.phoneNumber ?? user.username ?? "",

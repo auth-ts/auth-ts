@@ -129,7 +129,7 @@ describe.each([
     )
 
     expect(await getUserId(app, otherBrowser)).toBe(userId)
-    expect([...otherBrowser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...otherBrowser.cookies.keys()]).toEqual(["__Host-session_token"])
     expect(app.emails).toEqual([])
     expect(app.logs.filter(({ type }) => type.includes("error"))).toEqual([])
   })
@@ -230,7 +230,7 @@ describe.each([
     )
 
     expect((await app.auth.getUser(userId)).phoneNumber).toBe(newPhoneNumber)
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
     expect(await app.database.countOperations("phone_number_update")).toBe(0)
 
     advanceTime(minute)
@@ -594,7 +594,7 @@ test("cancelling an identity check cancels the phone number change", async () =>
     values: { cancelledAction: "phone_number_update" }
   })
 
-  expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
   expect(await app.database.countOperations("phone_number_update")).toBe(0)
 })
 

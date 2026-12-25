@@ -6,7 +6,7 @@ export const messages = {
   account_limit_reached: "Sign out of one of your accounts before you add another.",
   account_recovery_not_available:
     "A recovery code only gets you in on its own if your account only allows passkeys. Sign in another way.",
-  auth_session_not_found: "That device or account is already signed out.",
+  session_not_found: "That device or account is already signed out.",
   conflict: "This step changed in another request. Start again.",
   email_address_already_used:
     "This email address already belongs to an account. Sign in to that account to use it.",
@@ -21,8 +21,8 @@ export const messages = {
   incorrect_recovery_code: "Check the recovery code or use another one.",
   incorrect_totp: "Enter the code your app shows now. Each code works once.",
   incorrect_verification_code: "Check the verification code or request another.",
-  invalid_auth_session_token: "Your session has ended. Sign in again.",
-  invalid_auth_session_deletion_session_token: "Choose what to sign out again.",
+  invalid_session_token: "Your session has ended. Sign in again.",
+  invalid_session_deletion_session_token: "Choose what to sign out again.",
   invalid_account_recovery_session_token: "Start again with another recovery code.",
   invalid_application_action_session_token: "This request has expired. Start again.",
   invalid_account_deletion_session_token: "Start deleting your account again.",

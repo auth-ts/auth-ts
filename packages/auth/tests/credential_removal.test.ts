@@ -137,7 +137,7 @@ describe.each([
     const { length: emailCount } = app.emails
     const { length: textCount } = app.texts
     await expectOk(remove(browser, name))
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
     expect(await app.database.countOperations(`${name}_update`)).toBe(0)
     expect(app.texts).toHaveLength(textCount)
 
@@ -209,7 +209,7 @@ describe.each([
       })
     )
 
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
 
     await startVerifiedUpdate(app, browser, "phone_number")
 
@@ -226,7 +226,7 @@ describe.each([
       })
     )
 
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
 
     expect(await app.auth.getUser(userId)).toMatchObject({
       emailAddress: "new@example.com",
@@ -514,12 +514,12 @@ test("refuses to remove the last way to sign in", async () => {
   await expectOk(startUpdate(browser, "email_address"))
   await expectOk(browser.run("verify_email_address_update_user_password", { password }))
   expect(await remove(browser, "email_address")).toBe("last_signin_method")
-  expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
 
   await expectOk(browser.run("set_username", { username }))
   await startVerifiedUpdate(app, browser, "password")
   expect(await remove(browser, "password")).toBe("last_signin_method")
-  expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
 
   // The username and password are still enough.
   await expectOk(startUpdate(browser, "email_address"))
@@ -529,7 +529,7 @@ test("refuses to remove the last way to sign in", async () => {
   await expectOk(startUpdate(browser, "username"))
   await expectOk(browser.run("verify_username_update_user_password", { password }))
   expect(await remove(browser, "username")).toBe("last_signin_method")
-  expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
 
   const user = await app.auth.getUser(userId)
   expect(user.username).not.toBeNull()
@@ -613,8 +613,8 @@ test("an OAuth-only app can remove the email address, and sign-in doesn't link i
   expect(await signInWithOAuth(app, returning, { id: "1", emailAddress })).toBe("ok")
   expect(await app.database.count("user")).toBe(1)
 
-  const { authSession } = await app.auth.validateRequestAuthSessionToken(returning.openPage())
-  expect((await app.auth.getUser(authSession.userId)).emailAddress).toBeNull()
+  const { session } = await app.auth.validateRequestSessionToken(returning.openPage())
+  expect((await app.auth.getUser(session.userId)).emailAddress).toBeNull()
 })
 
 test("removing an email address ends what was sent to it", async () => {
@@ -696,12 +696,12 @@ test.each(kinds)("a $name removal can be cancelled", async ({ name, key }) => {
     browser.run(name === "password" ? "cancel_password_update" : "cancel_identity_verification")
   )
 
-  expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
   expect(await app.database.countOperations(`${name}_update`)).toBe(0)
 
   await startVerifiedUpdate(app, browser, name)
   await expectOk(browser.run(`cancel_${name}_update`))
-  expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
   expect(await app.database.countOperations(`${name}_update`)).toBe(0)
   expect((await app.auth.getUser(userId))[key]).not.toBeNull()
 })

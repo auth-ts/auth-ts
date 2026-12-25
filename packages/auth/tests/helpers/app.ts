@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto"
 import { afterEach, expect, onTestFinished, vi } from "vitest"
-import type { AuthMethod, OAuthCallbackErrorCode } from "../../src/action_definitions"
+import {
+  type AuthMethod,
+  type OAuthCallbackErrorCode,
+  sessionTokenCookieNames
+} from "../../src/action_definitions"
 import {
   type ActionErrorCode,
   type ActionInput,
@@ -84,6 +88,7 @@ export interface TestAppOptions extends Pick<
   | "clientIPAddressHeader"
   | "clientIPCountryHeader"
   | "cookies"
+  | "jwt"
   | "logs"
   | "onAccountDeleted"
   | "onSignin"
@@ -120,7 +125,7 @@ export interface TestAppOptions extends Pick<
 
 export interface BrowserOptions {
   // The account the page was loaded with.
-  authSessionId?: string
+  sessionId?: string
   baseURL?: string
   headers?: Record<string, string>
 }
@@ -371,7 +376,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
   } as AuthOptions)
 
   function openBrowser({
-    authSessionId,
+    sessionId,
     baseURL = origin,
     headers = {}
   }: BrowserOptions = {}): Browser {
@@ -415,7 +420,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     const client = createAuthClient({
       baseURL,
       basePath: options.basePath,
-      getAuthSessionId: () => authSessionId,
+      getSessionId: () => sessionId,
       fetch: (url, init) =>
         send(
           new Request(url, {
@@ -542,8 +547,8 @@ export async function signUp(
     await expectOk(browser.run("set_signup_password", { password: options.password ?? password }))
   }
 
-  const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-  return authSession.userId
+  const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+  return session.userId
 }
 
 export async function verifySignupPhoneNumber(
@@ -606,8 +611,8 @@ export async function verifyIdentityWithOAuth(
 }
 
 export async function getUserId(app: TestApp, browser: Browser): Promise<string> {
-  const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-  return authSession.userId
+  const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+  return session.userId
 }
 
 export async function signIdentityVerification(
@@ -638,8 +643,8 @@ export async function registerPasskey(
   )
 
   await expectOk(browser.run("set_passkey_registration_passkey_name", { passkeyName }))
-  const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-  const passkeys = await app.auth.getUserPasskeys(authSession.userId)
+  const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+  const passkeys = await app.auth.getUserPasskeys(session.userId)
 
   return passkeys.find(
     ({ webauthnCredentialId }) =>
@@ -826,23 +831,30 @@ export function applyResponse(browser: Browser, response: Browser): void {
   browser.saveCookies(headers)
 }
 
-// The auth session of the active account.
-export function getAuthSessionId(browser: Browser): string {
-  const names = [...browser.cookies.keys()]
+// The session of the active account.
+export function getSessionId(browser: Browser): string {
+  const otherNames = Object.values(sessionTokenCookieNames).filter(
+    (name) => name !== sessionTokenCookieNames.sessionToken
+  )
+
+  // The names of the other cookies end with session_token too, such as signup_session_token.
+  const names = [...browser.cookies.keys()].filter(
+    (name) => !otherNames.some((otherName) => name.endsWith(otherName))
+  )
 
   const name =
-    names.find((name) => name.endsWith("auth_session_token_temporary")) ??
-    names.find((name) => name.endsWith("auth_session_token"))
+    names.find((name) => name.endsWith("session_token_temporary")) ??
+    names.find((name) => name.endsWith("session_token"))
 
   return browser.cookies.get(name ?? "")?.split(".")[0] ?? ""
 }
 
-// Pages get this from validateRequestAuthSessionDeletionSessionToken.
-export function getAuthSessionDeletionValues(browser: Browser): {
-  authSessionDeletionSessionId: string
+// Pages get this from validateRequestSessionDeletionSessionToken.
+export function getSessionDeletionValues(browser: Browser): {
+  sessionDeletionSessionId: string
 } {
-  const token = browser.cookies.get("__Host-auth_session_deletion_session_token") ?? ""
-  return { authSessionDeletionSessionId: token.split(".")[0]! }
+  const token = browser.cookies.get("__Host-session_deletion_session_token") ?? ""
+  return { sessionDeletionSessionId: token.split(".")[0]! }
 }
 
 // Pages get this from validateRequestTwoFactorDeletionSessionToken.

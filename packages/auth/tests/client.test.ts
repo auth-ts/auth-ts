@@ -32,16 +32,16 @@ test("takes baseURL, basePath and fetch", async () => {
   expect(init.body).toBe('{"action":"sign_out","values":{}}')
 })
 
-test("sends the ID of the auth session the page was loaded with", async () => {
+test("sends the ID of the session the page was loaded with", async () => {
   const fetch = respond({ ok: true, requestId: "a", values: {} })
-  let authSessionId: string | undefined = "a"
-  const client = createAuthClient({ fetch, getAuthSessionId: () => authSessionId })
+  let sessionId: string | undefined = "a"
+  const client = createAuthClient({ fetch, getSessionId: () => sessionId })
   await client.sendAction("sign_out")
-  authSessionId = undefined
+  sessionId = undefined
   await client.sendAction("sign_out")
 
   expect(fetch.mock.calls.map(([, { body }]) => body)).toEqual([
-    '{"action":"sign_out","authSessionId":"a","values":{}}',
+    '{"action":"sign_out","sessionId":"a","values":{}}',
     '{"action":"sign_out","values":{}}'
   ])
 })

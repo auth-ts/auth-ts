@@ -301,7 +301,7 @@ describe("the last way to sign in can't be removed", () => {
       "last_signin_method"
     )
 
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
   })
 
   test("one of two accounts, or an account and a passkey", async () => {
@@ -416,8 +416,8 @@ describe("the last way to sign in can't be removed", () => {
       "invalid_passkey_deletion_session_token"
     )
 
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
-    expect([...phone.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
+    expect([...phone.cookies.keys()]).toEqual(["__Host-session_token"])
     expect(app.logs).toEqual([])
     await app.database.close()
   })

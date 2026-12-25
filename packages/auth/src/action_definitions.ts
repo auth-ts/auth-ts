@@ -5,7 +5,7 @@ export type VerifyingAction =
   | "phone_number_update"
   | "passkey_registration"
   | "passkey_deletion"
-  | "auth_session_deletion"
+  | "session_deletion"
   | "account_deletion"
   | "oauth_account_connection"
   | "oauth_account_disconnection"
@@ -93,7 +93,7 @@ export interface Actions {
   }
   set_signup_password: {
     values: { signupSessionToken: string; password: string }
-    result: { authSessionToken: string }
+    result: { sessionToken: string }
     errorCode:
       | "invalid_signup_session_token"
       | "unexpected_error"
@@ -111,7 +111,7 @@ export interface Actions {
   }
   complete_signup_without_passkey_registration: {
     values: { signupSessionToken: string }
-    result: { authSessionToken: string }
+    result: { sessionToken: string }
     errorCode:
       | "invalid_signup_session_token"
       | "unexpected_error"
@@ -144,7 +144,7 @@ export interface Actions {
   }
   set_signup_passkey_name: {
     values: { signupSessionToken: string; passkeyName: string }
-    result: { authSessionToken: string }
+    result: { sessionToken: string }
     errorCode:
       | "invalid_signup_session_token"
       | "unexpected_error"
@@ -161,7 +161,7 @@ export interface Actions {
   }
   sign_in: {
     values: AccountIdentifier & { password: string; rememberMe?: boolean }
-    result: { authSessionToken: string }
+    result: { sessionToken: string }
     errorCode:
       | "invalid_email_address"
       | "invalid_phone_number"
@@ -176,23 +176,19 @@ export interface Actions {
       | "account_limit_reached"
   }
   sign_out: {
-    values: { authSessionToken: string; authSessionId?: string; forgetDevice?: boolean }
+    values: { sessionToken: string; sessionId?: string; forgetDevice?: boolean }
     result: {}
-    errorCode:
-      | "invalid_auth_session_token"
-      | "unexpected_error"
-      | "auth_session_not_found"
-      | "conflict"
+    errorCode: "invalid_session_token" | "unexpected_error" | "session_not_found" | "conflict"
   }
   sign_out_all_devices: {
-    values: { authSessionToken: string }
+    values: { sessionToken: string }
     result: {}
-    errorCode: "invalid_auth_session_token" | "unexpected_error" | "conflict"
+    errorCode: "invalid_session_token" | "unexpected_error" | "conflict"
   }
   switch_account: {
-    values: { authSessionId: string }
-    result: { authSessionToken: string }
-    errorCode: "auth_session_not_found" | "signin_not_allowed" | "unexpected_error"
+    values: { sessionId: string }
+    result: { sessionToken: string }
+    errorCode: "session_not_found" | "signin_not_allowed" | "unexpected_error"
   }
   sign_out_all_accounts: {
     values: {}
@@ -205,10 +201,10 @@ export interface Actions {
     errorCode: "invalid_username" | "unexpected_error"
   }
   set_username: {
-    values: { authSessionToken: string; username: string }
+    values: { sessionToken: string; username: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_username"
       | "rate_limited"
@@ -217,25 +213,25 @@ export interface Actions {
       | "conflict"
   }
   start_username_update: {
-    values: { authSessionToken: string }
+    values: { sessionToken: string }
     result: { usernameUpdateSessionToken: string; identityVerificationSessionToken?: string }
-    errorCode: "invalid_auth_session_token" | "unexpected_error" | "username_not_set" | "conflict"
+    errorCode: "invalid_session_token" | "unexpected_error" | "username_not_set" | "conflict"
   }
   cancel_username_update: {
-    values: { authSessionToken: string; usernameUpdateSessionToken: string }
+    values: { sessionToken: string; usernameUpdateSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_username_update_session_token"
       | "session_mismatch"
       | "conflict"
   }
   verify_username_update_user_password: {
-    values: { authSessionToken: string; password: string; usernameUpdateSessionToken: string }
+    values: { sessionToken: string; password: string; usernameUpdateSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_username_update_session_token"
       | "session_mismatch"
@@ -248,13 +244,13 @@ export interface Actions {
   }
   set_username_update_new_username: {
     values: {
-      authSessionToken: string
+      sessionToken: string
       newUsername: string | null
       usernameUpdateSessionToken: string
     }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_username_update_session_token"
       | "session_mismatch"
@@ -284,7 +280,7 @@ export interface Actions {
   }
   verify_email_code_signin_email_code: {
     values: { emailCodeSigninSessionToken: string; emailCode: string }
-    result: { authSessionToken: string }
+    result: { sessionToken: string }
     errorCode:
       | "invalid_email_code_signin_session_token"
       | "unexpected_error"
@@ -312,7 +308,7 @@ export interface Actions {
   }
   verify_phone_code_signin_phone_code: {
     values: { phoneCodeSigninSessionToken: string; phoneCode: string }
-    result: { authSessionToken: string }
+    result: { sessionToken: string }
     errorCode:
       | "invalid_phone_code_signin_session_token"
       | "unexpected_error"
@@ -341,7 +337,7 @@ export interface Actions {
       webauthnSignature: string
       rememberMe?: boolean
     }
-    result: { authSessionToken: string }
+    result: { sessionToken: string }
     errorCode:
       | "passkey_signin_attempt_not_found"
       | "unexpected_error"
@@ -354,15 +350,15 @@ export interface Actions {
       | "account_limit_reached"
   }
   get_webauthn_credential_ids: {
-    values: { authSessionToken: string }
+    values: { sessionToken: string }
     result: { webauthnCredentialIds: string[] }
-    errorCode: "invalid_auth_session_token" | "unexpected_error"
+    errorCode: "invalid_session_token" | "unexpected_error"
   }
   cancel_identity_verification: {
-    values: { authSessionToken: string; identityVerificationSessionToken: string }
+    values: { sessionToken: string; identityVerificationSessionToken: string }
     result: { cancelledAction: VerifyingAction }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_identity_verification_session_token"
       | "session_mismatch"
@@ -370,7 +366,7 @@ export interface Actions {
   }
   verify_identity_verification_passkey_webauthn_signature: {
     values: {
-      authSessionToken: string
+      sessionToken: string
       webauthnCredentialId: string
       webauthnAuthenticatorData: string
       webauthnClientDataJSON: string
@@ -379,7 +375,7 @@ export interface Actions {
     }
     result: { verifiedAction: VerifyingAction }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_identity_verification_session_token"
       | "session_mismatch"
@@ -393,10 +389,10 @@ export interface Actions {
       | "conflict"
   }
   issue_identity_verification_email_code: {
-    values: { authSessionToken: string; identityVerificationSessionToken: string }
+    values: { sessionToken: string; identityVerificationSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_identity_verification_session_token"
       | "session_mismatch"
@@ -407,10 +403,10 @@ export interface Actions {
       | "conflict"
   }
   revoke_identity_verification_email_code: {
-    values: { authSessionToken: string; identityVerificationSessionToken: string }
+    values: { sessionToken: string; identityVerificationSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_identity_verification_session_token"
       | "session_mismatch"
@@ -419,13 +415,13 @@ export interface Actions {
   }
   verify_identity_verification_email_code: {
     values: {
-      authSessionToken: string
+      sessionToken: string
       emailCode: string
       identityVerificationSessionToken: string
     }
     result: { verifiedAction: VerifyingAction }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_identity_verification_session_token"
       | "conflict"
@@ -437,10 +433,10 @@ export interface Actions {
       | "incorrect_email_code"
   }
   issue_identity_verification_phone_code: {
-    values: { authSessionToken: string; identityVerificationSessionToken: string }
+    values: { sessionToken: string; identityVerificationSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_identity_verification_session_token"
       | "session_mismatch"
@@ -451,10 +447,10 @@ export interface Actions {
       | "conflict"
   }
   revoke_identity_verification_phone_code: {
-    values: { authSessionToken: string; identityVerificationSessionToken: string }
+    values: { sessionToken: string; identityVerificationSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_identity_verification_session_token"
       | "session_mismatch"
@@ -463,13 +459,13 @@ export interface Actions {
   }
   verify_identity_verification_phone_code: {
     values: {
-      authSessionToken: string
+      sessionToken: string
       phoneCode: string
       identityVerificationSessionToken: string
     }
     result: { verifiedAction: VerifyingAction }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_identity_verification_session_token"
       | "conflict"
@@ -482,7 +478,7 @@ export interface Actions {
   }
   issue_identity_verification_oauth_authorization_url: {
     values: {
-      authSessionToken: string
+      sessionToken: string
       identityVerificationSessionToken: string
       provider: string
       redirectURL?: string
@@ -490,7 +486,7 @@ export interface Actions {
     }
     result: { authorizationURL: string }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_identity_verification_session_token"
       | "session_mismatch"
@@ -503,15 +499,15 @@ export interface Actions {
       | "conflict"
   }
   start_email_address_update: {
-    values: { authSessionToken: string }
+    values: { sessionToken: string }
     result: { emailAddressUpdateSessionToken: string; identityVerificationSessionToken?: string }
-    errorCode: "invalid_auth_session_token" | "unexpected_error" | "conflict"
+    errorCode: "invalid_session_token" | "unexpected_error" | "conflict"
   }
   cancel_email_address_update: {
-    values: { authSessionToken: string; emailAddressUpdateSessionToken: string }
+    values: { sessionToken: string; emailAddressUpdateSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_email_address_update_session_token"
       | "session_mismatch"
@@ -519,10 +515,10 @@ export interface Actions {
       | "conflict"
   }
   verify_email_address_update_user_password: {
-    values: { authSessionToken: string; password: string; emailAddressUpdateSessionToken: string }
+    values: { sessionToken: string; password: string; emailAddressUpdateSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_email_address_update_session_token"
       | "session_mismatch"
@@ -535,14 +531,14 @@ export interface Actions {
   }
   set_email_address_update_new_email_address: {
     values: {
-      authSessionToken: string
+      sessionToken: string
       newEmailAddress: string | null
       emailAddressUpdateSessionToken: string
     }
     // Empty after a removal, which ends the update.
     result: { emailAddressUpdateSessionToken?: string }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_email_address_update_session_token"
       | "session_mismatch"
@@ -557,10 +553,10 @@ export interface Actions {
       | "conflict"
   }
   send_email_address_update_new_email_address_verification_code: {
-    values: { authSessionToken: string; emailAddressUpdateSessionToken: string }
+    values: { sessionToken: string; emailAddressUpdateSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_email_address_update_session_token"
       | "session_mismatch"
@@ -571,13 +567,13 @@ export interface Actions {
   }
   verify_email_address_update_new_email_address_verification_code: {
     values: {
-      authSessionToken: string
+      sessionToken: string
       verificationCode: string
       emailAddressUpdateSessionToken: string
     }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_email_address_update_session_token"
       | "session_mismatch"
@@ -589,15 +585,15 @@ export interface Actions {
       | "conflict"
   }
   start_phone_number_update: {
-    values: { authSessionToken: string }
+    values: { sessionToken: string }
     result: { phoneNumberUpdateSessionToken: string; identityVerificationSessionToken?: string }
-    errorCode: "invalid_auth_session_token" | "unexpected_error" | "conflict"
+    errorCode: "invalid_session_token" | "unexpected_error" | "conflict"
   }
   cancel_phone_number_update: {
-    values: { authSessionToken: string; phoneNumberUpdateSessionToken: string }
+    values: { sessionToken: string; phoneNumberUpdateSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_phone_number_update_session_token"
       | "session_mismatch"
@@ -605,10 +601,10 @@ export interface Actions {
       | "conflict"
   }
   verify_phone_number_update_user_password: {
-    values: { authSessionToken: string; password: string; phoneNumberUpdateSessionToken: string }
+    values: { sessionToken: string; password: string; phoneNumberUpdateSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_phone_number_update_session_token"
       | "session_mismatch"
@@ -621,13 +617,13 @@ export interface Actions {
   }
   set_phone_number_update_new_phone_number: {
     values: {
-      authSessionToken: string
+      sessionToken: string
       newPhoneNumber: string | null
       phoneNumberUpdateSessionToken: string
     }
     result: { phoneNumberUpdateSessionToken?: string }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_phone_number_update_session_token"
       | "session_mismatch"
@@ -642,10 +638,10 @@ export interface Actions {
       | "conflict"
   }
   send_phone_number_update_new_phone_number_verification_code: {
-    values: { authSessionToken: string; phoneNumberUpdateSessionToken: string }
+    values: { sessionToken: string; phoneNumberUpdateSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_phone_number_update_session_token"
       | "session_mismatch"
@@ -656,13 +652,13 @@ export interface Actions {
   }
   verify_phone_number_update_new_phone_number_verification_code: {
     values: {
-      authSessionToken: string
+      sessionToken: string
       verificationCode: string
       phoneNumberUpdateSessionToken: string
     }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_phone_number_update_session_token"
       | "session_mismatch"
@@ -674,19 +670,15 @@ export interface Actions {
       | "conflict"
   }
   start_passkey_registration: {
-    values: { authSessionToken: string }
+    values: { sessionToken: string }
     result: { passkeyRegistrationSessionToken: string; identityVerificationSessionToken: string }
-    errorCode:
-      | "invalid_auth_session_token"
-      | "unexpected_error"
-      | "passkey_limit_reached"
-      | "conflict"
+    errorCode: "invalid_session_token" | "unexpected_error" | "passkey_limit_reached" | "conflict"
   }
   cancel_passkey_registration: {
-    values: { authSessionToken: string; passkeyRegistrationSessionToken: string }
+    values: { sessionToken: string; passkeyRegistrationSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_passkey_registration_session_token"
       | "session_mismatch"
@@ -695,14 +687,14 @@ export interface Actions {
   }
   set_passkey_registration_passkey_webauthn_credential: {
     values: {
-      authSessionToken: string
+      sessionToken: string
       passkeyRegistrationSessionToken: string
       webauthnAuthenticatorData: string
       webauthnClientDataJSON: string
     }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_passkey_registration_session_token"
       | "session_mismatch"
@@ -716,13 +708,13 @@ export interface Actions {
   }
   set_passkey_registration_passkey_name: {
     values: {
-      authSessionToken: string
+      sessionToken: string
       passkeyRegistrationSessionToken: string
       passkeyName: string
     }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_passkey_registration_session_token"
       | "session_mismatch"
@@ -734,20 +726,20 @@ export interface Actions {
       | "conflict"
   }
   start_passkey_deletion: {
-    values: { authSessionToken: string; passkeyId: string }
+    values: { sessionToken: string; passkeyId: string }
     result: { passkeyDeletionSessionToken: string; identityVerificationSessionToken: string }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "passkey_not_found"
       | "last_signin_method"
       | "conflict"
   }
   cancel_passkey_deletion: {
-    values: { authSessionToken: string; passkeyDeletionSessionToken: string }
+    values: { sessionToken: string; passkeyDeletionSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_passkey_deletion_session_token"
       | "session_mismatch"
@@ -755,10 +747,10 @@ export interface Actions {
       | "conflict"
   }
   confirm_passkey_deletion: {
-    values: { authSessionToken: string; passkeyDeletionSessionToken: string }
+    values: { sessionToken: string; passkeyDeletionSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_passkey_deletion_session_token"
       | "session_mismatch"
@@ -767,29 +759,29 @@ export interface Actions {
       | "conflict"
   }
   rename_passkey: {
-    values: { authSessionToken: string; passkeyId: string; passkeyName: string }
+    values: { sessionToken: string; passkeyId: string; passkeyName: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_passkey_name"
       | "passkey_not_found"
   }
   start_passkey_only_update: {
-    values: { authSessionToken: string; passkeyOnly: boolean }
+    values: { sessionToken: string; passkeyOnly: boolean }
     result: { passkeyOnlyUpdateSessionToken: string; identityVerificationSessionToken: string }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "passkey_not_found"
       | "recovery_codes_not_set"
       | "conflict"
   }
   cancel_passkey_only_update: {
-    values: { authSessionToken: string; passkeyOnlyUpdateSessionToken: string }
+    values: { sessionToken: string; passkeyOnlyUpdateSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_passkey_only_update_session_token"
       | "session_mismatch"
@@ -797,10 +789,10 @@ export interface Actions {
       | "conflict"
   }
   confirm_passkey_only_update: {
-    values: { authSessionToken: string; passkeyOnlyUpdateSessionToken: string }
+    values: { sessionToken: string; passkeyOnlyUpdateSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_passkey_only_update_session_token"
       | "session_mismatch"
@@ -810,15 +802,15 @@ export interface Actions {
       | "conflict"
   }
   start_recovery_code_generation: {
-    values: { authSessionToken: string }
+    values: { sessionToken: string }
     result: { recoveryCodeGenerationSessionToken: string; identityVerificationSessionToken: string }
-    errorCode: "invalid_auth_session_token" | "unexpected_error" | "conflict" | "two_factor_not_set"
+    errorCode: "invalid_session_token" | "unexpected_error" | "conflict" | "two_factor_not_set"
   }
   cancel_recovery_code_generation: {
-    values: { authSessionToken: string; recoveryCodeGenerationSessionToken: string }
+    values: { sessionToken: string; recoveryCodeGenerationSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_recovery_code_generation_session_token"
       | "session_mismatch"
@@ -826,10 +818,10 @@ export interface Actions {
       | "conflict"
   }
   confirm_recovery_code_generation: {
-    values: { authSessionToken: string; recoveryCodeGenerationSessionToken: string }
+    values: { sessionToken: string; recoveryCodeGenerationSessionToken: string }
     result: { recoveryCodes: string[] }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_recovery_code_generation_session_token"
       | "session_mismatch"
@@ -889,7 +881,7 @@ export interface Actions {
   }
   set_account_recovery_passkey_name: {
     values: { accountRecoverySessionToken: string; passkeyName: string }
-    result: { authSessionToken: string; recoveryCodes: string[] }
+    result: { sessionToken: string; recoveryCodes: string[] }
     errorCode:
       | "invalid_account_recovery_session_token"
       | "unexpected_error"
@@ -900,40 +892,36 @@ export interface Actions {
       | "conflict"
       | "account_limit_reached"
   }
-  start_auth_session_deletion: {
-    values: { authSessionToken: string } & (
-      | { authSessionId: string; allOtherDevices?: undefined }
-      | { allOtherDevices: true; authSessionId?: undefined }
+  start_session_deletion: {
+    values: { sessionToken: string } & (
+      | { sessionId: string; allOtherDevices?: undefined }
+      | { allOtherDevices: true; sessionId?: undefined }
     )
-    result: { authSessionDeletionSessionToken: string; identityVerificationSessionToken?: string }
-    errorCode:
-      | "invalid_auth_session_token"
-      | "unexpected_error"
-      | "auth_session_not_found"
-      | "conflict"
+    result: { sessionDeletionSessionToken: string; identityVerificationSessionToken?: string }
+    errorCode: "invalid_session_token" | "unexpected_error" | "session_not_found" | "conflict"
   }
-  cancel_auth_session_deletion: {
+  cancel_session_deletion: {
     values: {
-      authSessionToken: string
-      authSessionDeletionSessionToken: string
-      authSessionDeletionSessionId: string
+      sessionToken: string
+      sessionDeletionSessionToken: string
+      sessionDeletionSessionId: string
     }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
-      | "invalid_auth_session_deletion_session_token"
+      | "invalid_session_deletion_session_token"
       | "session_mismatch"
       | "identity_not_verified"
       | "conflict"
   }
-  verify_auth_session_deletion_user_password: {
-    values: { authSessionToken: string; authSessionDeletionSessionToken: string; password: string }
+  verify_session_deletion_user_password: {
+    values: { sessionToken: string; sessionDeletionSessionToken: string; password: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
-      | "invalid_auth_session_deletion_session_token"
+      | "invalid_session_deletion_session_token"
       | "session_mismatch"
       | "user_identity_already_verified"
       | "passkey_required"
@@ -942,30 +930,30 @@ export interface Actions {
       | "rate_limited"
       | "incorrect_password"
   }
-  confirm_auth_session_deletion: {
+  confirm_session_deletion: {
     values: {
-      authSessionToken: string
-      authSessionDeletionSessionToken: string
-      authSessionDeletionSessionId: string
+      sessionToken: string
+      sessionDeletionSessionToken: string
+      sessionDeletionSessionId: string
     }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
-      | "invalid_auth_session_deletion_session_token"
+      | "invalid_session_deletion_session_token"
       | "session_mismatch"
       | "identity_not_verified"
       | "conflict"
   }
   cancel_application_action: {
     values: {
-      authSessionToken: string
+      sessionToken: string
       applicationActionSessionToken: string
       operationId: string
     }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_application_action_session_token"
       | "session_mismatch"
@@ -973,14 +961,14 @@ export interface Actions {
   }
   verify_application_action_user_password: {
     values: {
-      authSessionToken: string
+      sessionToken: string
       applicationActionSessionToken: string
       operationId: string
       password: string
     }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_application_action_session_token"
       | "session_mismatch"
@@ -992,15 +980,15 @@ export interface Actions {
       | "incorrect_password"
   }
   start_account_deletion: {
-    values: { authSessionToken: string }
+    values: { sessionToken: string }
     result: { accountDeletionSessionToken: string; identityVerificationSessionToken?: string }
-    errorCode: "invalid_auth_session_token" | "unexpected_error" | "conflict"
+    errorCode: "invalid_session_token" | "unexpected_error" | "conflict"
   }
   cancel_account_deletion: {
-    values: { authSessionToken: string; accountDeletionSessionToken: string }
+    values: { sessionToken: string; accountDeletionSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_account_deletion_session_token"
       | "session_mismatch"
@@ -1008,10 +996,10 @@ export interface Actions {
       | "conflict"
   }
   verify_account_deletion_user_password: {
-    values: { authSessionToken: string; accountDeletionSessionToken: string; password: string }
+    values: { sessionToken: string; accountDeletionSessionToken: string; password: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_account_deletion_session_token"
       | "session_mismatch"
@@ -1023,10 +1011,10 @@ export interface Actions {
       | "incorrect_password"
   }
   confirm_account_deletion: {
-    values: { authSessionToken: string; accountDeletionSessionToken: string }
+    values: { sessionToken: string; accountDeletionSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_account_deletion_session_token"
       | "session_mismatch"
@@ -1034,30 +1022,30 @@ export interface Actions {
       | "conflict"
   }
   start_password_update: {
-    values: { authSessionToken: string }
+    values: { sessionToken: string }
     result: { passwordUpdateSessionToken: string; identityVerificationSessionToken?: string }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "passkey_required"
       | "password_not_set"
       | "conflict"
   }
   cancel_password_update: {
-    values: { authSessionToken: string; passwordUpdateSessionToken: string }
+    values: { sessionToken: string; passwordUpdateSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_password_update_session_token"
       | "session_mismatch"
       | "conflict"
   }
   verify_password_update_user_password: {
-    values: { authSessionToken: string; passwordUpdateSessionToken: string; password: string }
+    values: { sessionToken: string; passwordUpdateSessionToken: string; password: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_password_update_session_token"
       | "session_mismatch"
@@ -1069,13 +1057,13 @@ export interface Actions {
   }
   set_password_update_new_password: {
     values: {
-      authSessionToken: string
+      sessionToken: string
       passwordUpdateSessionToken: string
       newPassword: string | null
     }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_password_update_session_token"
       | "session_mismatch"
@@ -1133,7 +1121,7 @@ export interface Actions {
   }
   set_password_reset_new_password: {
     values: { passwordResetSessionToken: string; newPassword: string }
-    result: { authSessionToken: string }
+    result: { sessionToken: string }
     errorCode:
       | "invalid_password_reset_session_token"
       | "unexpected_error"
@@ -1162,10 +1150,10 @@ export interface Actions {
     errorCode: "invalid_oauth_signin_session_token" | "unexpected_error" | "conflict"
   }
   start_oauth_account_connection: {
-    values: { authSessionToken: string; provider: string; redirectURL?: string; errorURL?: string }
+    values: { sessionToken: string; provider: string; redirectURL?: string; errorURL?: string }
     result: { oauthAccountConnectionSessionToken: string; identityVerificationSessionToken: string }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "oauth_provider_not_found"
       | "invalid_redirect_url"
@@ -1173,10 +1161,10 @@ export interface Actions {
       | "conflict"
   }
   cancel_oauth_account_connection: {
-    values: { authSessionToken: string; oauthAccountConnectionSessionToken: string }
+    values: { sessionToken: string; oauthAccountConnectionSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_oauth_account_connection_session_token"
       | "session_mismatch"
@@ -1184,10 +1172,10 @@ export interface Actions {
       | "conflict"
   }
   issue_oauth_account_connection_authorization_url: {
-    values: { authSessionToken: string; oauthAccountConnectionSessionToken: string }
+    values: { sessionToken: string; oauthAccountConnectionSessionToken: string }
     result: { authorizationURL: string }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_oauth_account_connection_session_token"
       | "session_mismatch"
@@ -1196,23 +1184,23 @@ export interface Actions {
       | "conflict"
   }
   start_oauth_account_disconnection: {
-    values: { authSessionToken: string; oauthAccountId: string }
+    values: { sessionToken: string; oauthAccountId: string }
     result: {
       oauthAccountDisconnectionSessionToken: string
       identityVerificationSessionToken: string
     }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "oauth_account_not_found"
       | "last_signin_method"
       | "conflict"
   }
   cancel_oauth_account_disconnection: {
-    values: { authSessionToken: string; oauthAccountDisconnectionSessionToken: string }
+    values: { sessionToken: string; oauthAccountDisconnectionSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_oauth_account_disconnection_session_token"
       | "session_mismatch"
@@ -1220,11 +1208,11 @@ export interface Actions {
       | "conflict"
   }
   confirm_oauth_account_disconnection: {
-    values: { authSessionToken: string; oauthAccountDisconnectionSessionToken: string }
+    values: { sessionToken: string; oauthAccountDisconnectionSessionToken: string }
     result: {}
     errorCode:
       | "last_signin_method"
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_oauth_account_disconnection_session_token"
       | "session_mismatch"
@@ -1264,7 +1252,7 @@ export interface Actions {
       emailCode: string
       rememberDevice?: boolean
     }
-    result: { verifiedAction: TwoFactorVerifyingAction; authSessionToken?: string }
+    result: { verifiedAction: TwoFactorVerifyingAction; sessionToken?: string }
     errorCode:
       | "invalid_two_factor_verification_session_token"
       | "unexpected_error"
@@ -1283,7 +1271,7 @@ export interface Actions {
       phoneCode: string
       rememberDevice?: boolean
     }
-    result: { verifiedAction: TwoFactorVerifyingAction; authSessionToken?: string }
+    result: { verifiedAction: TwoFactorVerifyingAction; sessionToken?: string }
     errorCode:
       | "invalid_two_factor_verification_session_token"
       | "unexpected_error"
@@ -1298,7 +1286,7 @@ export interface Actions {
   }
   verify_two_factor_verification_totp: {
     values: { twoFactorVerificationSessionToken: string; totp: string; rememberDevice?: boolean }
-    result: { verifiedAction: TwoFactorVerifyingAction; authSessionToken?: string }
+    result: { verifiedAction: TwoFactorVerifyingAction; sessionToken?: string }
     errorCode:
       | "invalid_two_factor_verification_session_token"
       | "unexpected_error"
@@ -1312,7 +1300,7 @@ export interface Actions {
   }
   verify_two_factor_verification_recovery_code: {
     values: { twoFactorVerificationSessionToken: string; recoveryCode: string }
-    result: { verifiedAction: TwoFactorVerifyingAction; authSessionToken?: string }
+    result: { verifiedAction: TwoFactorVerifyingAction; sessionToken?: string }
     errorCode:
       | "invalid_two_factor_verification_session_token"
       | "unexpected_error"
@@ -1323,10 +1311,10 @@ export interface Actions {
       | "account_limit_reached"
   }
   verify_identity_verification_user_password: {
-    values: { authSessionToken: string; identityVerificationSessionToken: string; password: string }
+    values: { sessionToken: string; identityVerificationSessionToken: string; password: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_identity_verification_session_token"
       | "session_mismatch"
@@ -1337,10 +1325,10 @@ export interface Actions {
       | "conflict"
   }
   verify_identity_verification_totp: {
-    values: { authSessionToken: string; identityVerificationSessionToken: string; totp: string }
+    values: { sessionToken: string; identityVerificationSessionToken: string; totp: string }
     result: { verifiedAction: VerifyingAction }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_identity_verification_session_token"
       | "session_mismatch"
@@ -1352,13 +1340,13 @@ export interface Actions {
   }
   verify_identity_verification_recovery_code: {
     values: {
-      authSessionToken: string
+      sessionToken: string
       identityVerificationSessionToken: string
       recoveryCode: string
     }
     result: { verifiedAction: VerifyingAction }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_identity_verification_session_token"
       | "session_mismatch"
@@ -1369,20 +1357,20 @@ export interface Actions {
       | "conflict"
   }
   start_two_factor_registration: {
-    values: { authSessionToken: string }
+    values: { sessionToken: string }
     result: { twoFactorRegistrationSessionToken: string; identityVerificationSessionToken: string }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "passkey_required"
       | "password_not_set"
       | "conflict"
   }
   cancel_two_factor_registration: {
-    values: { authSessionToken: string; twoFactorRegistrationSessionToken: string }
+    values: { sessionToken: string; twoFactorRegistrationSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_two_factor_registration_session_token"
       | "session_mismatch"
@@ -1390,10 +1378,10 @@ export interface Actions {
       | "conflict"
   }
   issue_two_factor_registration_totp_key: {
-    values: { authSessionToken: string; twoFactorRegistrationSessionToken: string }
+    values: { sessionToken: string; twoFactorRegistrationSessionToken: string }
     result: { totpKey: string; totpKeyURI: string }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_two_factor_registration_session_token"
       | "session_mismatch"
@@ -1401,10 +1389,10 @@ export interface Actions {
       | "conflict"
   }
   issue_two_factor_registration_email_code: {
-    values: { authSessionToken: string; twoFactorRegistrationSessionToken: string }
+    values: { sessionToken: string; twoFactorRegistrationSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_two_factor_registration_session_token"
       | "session_mismatch"
@@ -1414,10 +1402,10 @@ export interface Actions {
       | "conflict"
   }
   issue_two_factor_registration_phone_code: {
-    values: { authSessionToken: string; twoFactorRegistrationSessionToken: string }
+    values: { sessionToken: string; twoFactorRegistrationSessionToken: string }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_two_factor_registration_session_token"
       | "session_mismatch"
@@ -1427,11 +1415,11 @@ export interface Actions {
       | "conflict"
   }
   verify_two_factor_registration_totp: {
-    values: { authSessionToken: string; twoFactorRegistrationSessionToken: string; totp: string }
+    values: { sessionToken: string; twoFactorRegistrationSessionToken: string; totp: string }
     // Only when the user had no recovery codes left.
     result: { recoveryCodes?: string[] }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_two_factor_registration_session_token"
       | "session_mismatch"
@@ -1443,13 +1431,13 @@ export interface Actions {
   }
   verify_two_factor_registration_email_code: {
     values: {
-      authSessionToken: string
+      sessionToken: string
       twoFactorRegistrationSessionToken: string
       emailCode: string
     }
     result: { recoveryCodes?: string[] }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_two_factor_registration_session_token"
       | "session_mismatch"
@@ -1461,13 +1449,13 @@ export interface Actions {
   }
   verify_two_factor_registration_phone_code: {
     values: {
-      authSessionToken: string
+      sessionToken: string
       twoFactorRegistrationSessionToken: string
       phoneCode: string
     }
     result: { recoveryCodes?: string[] }
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_two_factor_registration_session_token"
       | "session_mismatch"
@@ -1478,19 +1466,19 @@ export interface Actions {
       | "conflict"
   }
   start_two_factor_deletion: {
-    values: { authSessionToken: string; twoFactorMethod: TwoFactorMethod }
+    values: { sessionToken: string; twoFactorMethod: TwoFactorMethod }
     result: { twoFactorDeletionSessionToken: string; identityVerificationSessionToken: string }
-    errorCode: "invalid_auth_session_token" | "unexpected_error" | "two_factor_not_set" | "conflict"
+    errorCode: "invalid_session_token" | "unexpected_error" | "two_factor_not_set" | "conflict"
   }
   cancel_two_factor_deletion: {
     values: {
-      authSessionToken: string
+      sessionToken: string
       twoFactorDeletionSessionToken: string
       twoFactorDeletionSessionId: string
     }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_two_factor_deletion_session_token"
       | "session_mismatch"
@@ -1499,13 +1487,13 @@ export interface Actions {
   }
   confirm_two_factor_deletion: {
     values: {
-      authSessionToken: string
+      sessionToken: string
       twoFactorDeletionSessionToken: string
       twoFactorDeletionSessionId: string
     }
     result: {}
     errorCode:
-      | "invalid_auth_session_token"
+      | "invalid_session_token"
       | "unexpected_error"
       | "invalid_two_factor_deletion_session_token"
       | "session_mismatch"
@@ -1523,7 +1511,7 @@ export type OAuthCallbackErrorCode =
   | "email_address_already_used"
   | "signup_not_allowed"
   | "signin_not_allowed"
-  | "invalid_auth_session_token"
+  | "invalid_session_token"
   | "session_mismatch"
   | "oauth_account_already_used"
   | "oauth_account_not_connected"
@@ -1539,7 +1527,7 @@ export type ActionErrorCode<A extends ActionName = ActionName> = Actions[A]["err
 type KeyOfUnion<T> = T extends unknown ? keyof T : never
 export type SessionTokenKey = Extract<
   KeyOfUnion<ActionValues<ActionName> | ActionResultValues<ActionName>>,
-  `${string}SessionToken`
+  "sessionToken" | `${string}SessionToken`
 >
 
 type OmitSessionTokens<T> = T extends unknown ? Omit<T, SessionTokenKey> : never
@@ -1559,7 +1547,7 @@ export type ActionInput<A extends ActionName> = EmptyInput<OmitSessionTokens<Act
 export type ActionOutput<A extends ActionName> = OmitSessionTokens<ActionResultValues<A>>
 
 export const sessionTokenCookieNames: Record<SessionTokenKey, string> = {
-  authSessionToken: "auth_session_token",
+  sessionToken: "session_token",
   signupSessionToken: "signup_session_token",
   emailCodeSigninSessionToken: "email_code_signin_session_token",
   phoneCodeSigninSessionToken: "phone_code_signin_session_token",
@@ -1572,7 +1560,7 @@ export const sessionTokenCookieNames: Record<SessionTokenKey, string> = {
   passkeyOnlyUpdateSessionToken: "passkey_only_update_session_token",
   recoveryCodeGenerationSessionToken: "recovery_code_generation_session_token",
   accountRecoverySessionToken: "account_recovery_session_token",
-  authSessionDeletionSessionToken: "auth_session_deletion_session_token",
+  sessionDeletionSessionToken: "session_deletion_session_token",
   applicationActionSessionToken: "application_action_session_token",
   accountDeletionSessionToken: "account_deletion_session_token",
   passwordUpdateSessionToken: "password_update_session_token",
@@ -1590,7 +1578,7 @@ export const verifyingActionSessionTokenKeys: Record<VerifyingAction, SessionTok
   phone_number_update: "phoneNumberUpdateSessionToken",
   passkey_registration: "passkeyRegistrationSessionToken",
   passkey_deletion: "passkeyDeletionSessionToken",
-  auth_session_deletion: "authSessionDeletionSessionToken",
+  session_deletion: "sessionDeletionSessionToken",
   account_deletion: "accountDeletionSessionToken",
   oauth_account_connection: "oauthAccountConnectionSessionToken",
   oauth_account_disconnection: "oauthAccountDisconnectionSessionToken",
@@ -1677,10 +1665,10 @@ const actionAuthMethodsByName = {
   set_account_recovery_passkey_webauthn_credential: ["passkey"],
   verify_account_recovery_passkey_webauthn_signature: ["passkey"],
   set_account_recovery_passkey_name: ["passkey"],
-  start_auth_session_deletion: null,
-  cancel_auth_session_deletion: null,
-  verify_auth_session_deletion_user_password: ["password"],
-  confirm_auth_session_deletion: null,
+  start_session_deletion: null,
+  cancel_session_deletion: null,
+  verify_session_deletion_user_password: ["password"],
+  confirm_session_deletion: null,
   cancel_application_action: null,
   verify_application_action_user_password: ["password"],
   start_account_deletion: null,
@@ -1859,8 +1847,8 @@ export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey
   set_signup_passkey_webauthn_credential: [],
   set_signup_passkey_name: ["signupSessionToken"],
   sign_in: [],
-  sign_out: ["authSessionToken"],
-  sign_out_all_devices: ["authSessionToken"],
+  sign_out: ["sessionToken"],
+  sign_out_all_devices: ["sessionToken"],
   switch_account: [],
   sign_out_all_accounts: [],
   check_username_availability: [],
@@ -1921,16 +1909,16 @@ export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey
   set_account_recovery_passkey_webauthn_credential: [],
   verify_account_recovery_passkey_webauthn_signature: [],
   set_account_recovery_passkey_name: ["accountRecoverySessionToken"],
-  start_auth_session_deletion: [],
-  cancel_auth_session_deletion: ["authSessionDeletionSessionToken"],
-  verify_auth_session_deletion_user_password: ["identityVerificationSessionToken"],
-  confirm_auth_session_deletion: ["authSessionDeletionSessionToken"],
+  start_session_deletion: [],
+  cancel_session_deletion: ["sessionDeletionSessionToken"],
+  verify_session_deletion_user_password: ["identityVerificationSessionToken"],
+  confirm_session_deletion: ["sessionDeletionSessionToken"],
   cancel_application_action: ["applicationActionSessionToken"],
   verify_application_action_user_password: ["identityVerificationSessionToken"],
   start_account_deletion: [],
   cancel_account_deletion: ["accountDeletionSessionToken"],
   verify_account_deletion_user_password: ["identityVerificationSessionToken"],
-  confirm_account_deletion: ["authSessionToken", "accountDeletionSessionToken"],
+  confirm_account_deletion: ["sessionToken", "accountDeletionSessionToken"],
   start_password_update: [],
   cancel_password_update: ["passwordUpdateSessionToken"],
   verify_password_update_user_password: ["identityVerificationSessionToken"],
@@ -1974,6 +1962,8 @@ export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey
 export const sessionsEndedByError: {
   [A in ActionName]?: { [E in ActionErrorCode<A>]?: readonly SessionTokenKey[] }
 } = {
+  // The session was ended from elsewhere at the same time.
+  sign_out: { conflict: ["sessionToken"] },
   complete_signup_without_passkey_registration: {
     email_address_already_used: ["signupSessionToken"],
     phone_number_already_used: ["signupSessionToken"]

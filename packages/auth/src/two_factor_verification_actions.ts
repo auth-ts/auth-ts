@@ -1,7 +1,7 @@
 import type { ActionResultValues } from "./action_definitions"
 import type { ActionResult } from "./actions"
 import { constantTimeCompare } from "./crypto"
-import { isAccountLimitReached } from "./device_auth_session"
+import { isAccountLimitReached } from "./device_session"
 import { hashEmailCode } from "./email_code"
 import { notifySignedIn, sendNotificationEmail } from "./emails"
 import { ItemNotFoundError } from "./errors"
@@ -22,7 +22,7 @@ import {
   requestEventTwoFactorVerificationStarted
 } from "./request_events"
 import { resetRateLimit, type Server } from "./server"
-import { createSessionToken } from "./session"
+import { createSessionToken } from "./session_token"
 import {
   createSentCodeProof,
   sendTwoFactorEmailCode,
@@ -227,13 +227,13 @@ async function completeTwoFactorVerification(
     return { errorCode: "account_limit_reached" }
   }
 
-  let authSession = null
-  let authSessionSecret: Uint8Array | null = null
+  let session = null
+  let sessionSecret: Uint8Array | null = null
   let rememberedDeviceToken: string | null = null
 
   try {
     if (passwordResetSessionId === null) {
-      ;({ authSession, authSessionSecret, rememberedDeviceToken } =
+      ;({ session, sessionSecret, rememberedDeviceToken } =
         await completeTwoFactorVerificationForSignin(
           server,
           id,
@@ -273,7 +273,7 @@ async function completeTwoFactorVerification(
     ...(passwordResetSessionId !== null && { passwordResetSessionId })
   })
 
-  if (authSession === null || authSessionSecret === null) {
+  if (session === null || sessionSecret === null) {
     return { values: { verifiedAction: verifyingAction } }
   }
 
@@ -281,14 +281,14 @@ async function completeTwoFactorVerification(
     setRememberedDeviceTokenCookie(server, user.id, rememberedDeviceToken)
   }
 
-  logSignedInRequestEvent(server, requestId, clientIPAddress, user.id, authSession.id)
+  logSignedInRequestEvent(server, requestId, clientIPAddress, user.id, session.id)
   await notifySignedIn(server, requestId, clientIPAddress, actionName, user)
-  await callOnSignin(server, requestId, clientIPAddress, actionName, user.id, authSession.id)
+  await callOnSignin(server, requestId, clientIPAddress, actionName, user.id, session.id)
 
   return {
     values: {
       verifiedAction: verifyingAction,
-      authSessionToken: createSessionToken(authSession.id, authSessionSecret)
+      sessionToken: createSessionToken(session.id, sessionSecret)
     }
   }
 }

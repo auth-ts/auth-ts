@@ -7,7 +7,7 @@ import { generateHashingSalt } from "./hashing"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session"
+import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { fromUnixSeconds, toUnixSeconds } from "./time"
 import { getUserAvailableTwoFactorMethods } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
@@ -25,7 +25,7 @@ import { generateChallenge } from "./webauthn/parse"
 
 export interface IdentityVerificationSession {
   id: string
-  authSessionId: string
+  sessionId: string
   secretHash: Uint8Array
   verifyingAction: VerifyingAction
   verifyingActionId: string
@@ -48,7 +48,7 @@ export const identityVerificationSessionVerifyingActionEmailAddressUpdate = "ema
 export const identityVerificationSessionVerifyingActionPhoneNumberUpdate = "phone_number_update"
 export const identityVerificationSessionVerifyingActionPasskeyRegistration = "passkey_registration"
 export const identityVerificationSessionVerifyingActionPasskeyDeletion = "passkey_deletion"
-export const identityVerificationSessionVerifyingActionAuthSessionDeletion = "auth_session_deletion"
+export const identityVerificationSessionVerifyingActionSessionDeletion = "session_deletion"
 export const identityVerificationSessionVerifyingActionAccountDeletion = "account_deletion"
 export const identityVerificationSessionVerifyingActionOAuthAccountConnection =
   "oauth_account_connection"
@@ -121,7 +121,7 @@ function compareSecretAgainstHash(
 
 export function createIdentityVerificationSession(
   server: Server,
-  authSessionId: string,
+  sessionId: string,
   verifyingAction: VerifyingAction,
   verifyingActionId: string,
   createdAt: Date
@@ -133,7 +133,7 @@ export function createIdentityVerificationSession(
 
   const identityVerificationSession: IdentityVerificationSession = {
     id: generateItemId(),
-    authSessionId,
+    sessionId,
     secretHash: hashSessionSecret(identityVerificationSessionSecret),
     verifyingAction,
     verifyingActionId,
@@ -233,7 +233,7 @@ export async function getIdentityVerificationSession(
 
   const identityVerificationSession: IdentityVerificationSession = {
     id: identityVerificationSessionId,
-    authSessionId: record.sessionId!,
+    sessionId: record.sessionId!,
     secretHash: record.secretHash!,
     verifyingAction,
     verifyingActionId: record.targetId!,

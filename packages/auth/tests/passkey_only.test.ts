@@ -151,7 +151,7 @@ describe.each([
 
     await updatePasskeyOnly(app, browser, passkey, true)
     expect(await getUserId(app, browser)).toBe(userId)
-    expect(await otherBrowser.run("sign_out")).toBe("invalid_auth_session_token")
+    expect(await otherBrowser.run("sign_out")).toBe("invalid_session_token")
 
     expect(await emailBrowser.run("verify_email_code_signin_email_code", { emailCode })).toBe(
       "invalid_email_code_signin_session_token"
@@ -209,8 +209,8 @@ describe.each([
       throw new Error(result.errorCode)
     }
 
-    expect([...visitor.cookies.keys()]).toEqual(["__Host-auth_session_token"])
-    expect(result.values).not.toHaveProperty("authSessionToken")
+    expect([...visitor.cookies.keys()]).toEqual(["__Host-session_token"])
+    expect(result.values).not.toHaveProperty("sessionToken")
     expect(result.values.recoveryCodes).toHaveLength(10)
     expect(result.values.recoveryCodes.some((code) => recoveryCodes.includes(code))).toBe(false)
 
@@ -221,7 +221,7 @@ describe.each([
     const passkeys = await app.auth.getUserPasskeys(userId)
     expect(passkeys.map(({ name }) => name)).toEqual(["New laptop"])
     expect(passkeys[0]!.id).not.toBe(passkeyId)
-    expect(await browser.run("sign_out")).toBe("invalid_auth_session_token")
+    expect(await browser.run("sign_out")).toBe("invalid_session_token")
     expect(await app.database.count("session")).toBe(1)
     expect(await app.database.countOperations("passkey_registration")).toBe(0)
     expect(await signInWithPasskey(app, app.openBrowser(), passkey)).toBe("passkey_not_found")
@@ -345,9 +345,9 @@ test("only a passkey confirms identity", async () => {
     await expectOk(browser.run("cancel_identity_verification"))
   }
 
-  await expectOk(browser.run("start_auth_session_deletion", { allOtherDevices: true }))
+  await expectOk(browser.run("start_session_deletion", { allOtherDevices: true }))
 
-  expect(await browser.run("verify_auth_session_deletion_user_password", { password })).toBe(
+  expect(await browser.run("verify_session_deletion_user_password", { password })).toBe(
     "passkey_required"
   )
 
@@ -418,7 +418,7 @@ test("turning it on needs a passkey, recovery codes and a passkey check", async 
   expect(await browser.run("confirm_passkey_only_update")).toBe("recovery_codes_not_set")
   await generateRecoveryCodes(app, browser)
   await expectOk(browser.run("confirm_passkey_only_update"))
-  expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
 })
 
 test.each(["cancel_identity_verification", "cancel_passkey_only_update"] as const)(
@@ -433,7 +433,7 @@ test.each(["cancel_identity_verification", "cancel_passkey_only_update"] as cons
     }
 
     await expectOk(browser.run(action))
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
     expect(await app.database.countOperations("passkey_only_update")).toBe(0)
     expect((await app.auth.getUser(userId)).passkeyOnly).toBe(false)
   }
@@ -752,11 +752,11 @@ describe("account recovery", () => {
     const { visitor } = await startRecovery(app)
 
     visitor.cookies.set(
-      "__Host-auth_session_token",
+      "__Host-session_token",
       visitor.cookies.get("__Host-account_recovery_session_token")!
     )
 
-    expect(await visitor.run("start_account_deletion")).toBe("invalid_auth_session_token")
+    expect(await visitor.run("start_account_deletion")).toBe("invalid_session_token")
   })
 
   test("signs in for as long as the session option says", async () => {
@@ -765,11 +765,9 @@ describe("account recovery", () => {
     await registerAccountRecoveryPasskey(app, visitor, createPasskey())
     await expectOk(visitor.run("set_account_recovery_passkey_name", { passkeyName: "New laptop" }))
 
-    const { authSession } = await app.auth.validateRequestAuthSessionToken(visitor.openPage())
+    const { session } = await app.auth.validateRequestSessionToken(visitor.openPage())
 
-    expect(authSession.expiresAt.getTime() - authSession.createdAt.getTime()).toBe(
-      1000 * 60 * 60 * 24 * 30
-    )
+    expect(session.expiresAt.getTime() - session.createdAt.getTime()).toBe(1000 * 60 * 60 * 24 * 30)
   })
 
   test("needs a passkey that works", async () => {

@@ -7,7 +7,7 @@ import { type DatabaseAdapter, DatabaseConstraintError } from "../src/database_a
 import { createDrizzleAuthDatabase } from "../src/drizzle"
 import {
   createAuth,
-  InvalidAuthSessionTokenError,
+  InvalidSessionTokenError,
   InvalidOAuthAccessTokenError,
   type OAuthProvider
 } from "../src/index"
@@ -670,7 +670,7 @@ describe("1. 6-digit SMS/TOTP rate limits (3 / 60 min + reset on success)", () =
         )
       ).toBe(true)
 
-      // 2) Simulate rate_limit reset failure during phone-code sign-in: auth session cookie must still be issued.
+      // 2) Simulate rate_limit reset failure during phone-code sign-in: session cookie must still be issued.
       const signinBrowser = app.openBrowser()
       advanceTime(30 * second)
       await expectOk(signinBrowser.run("start_phone_code_signin", { phoneNumber }))
@@ -679,11 +679,9 @@ describe("1. 6-digit SMS/TOTP rate limits (3 / 60 min + reset on success)", () =
       resetSpy.mockRejectedValueOnce(new Error("simulated phone signin reset failure"))
       await expectOk(signinBrowser.run("verify_phone_code_signin_phone_code", { phoneCode: code }))
 
-      const { authSession } = await app.auth.validateRequestAuthSessionToken(
-        signinBrowser.openPage()
-      )
+      const { session } = await app.auth.validateRequestSessionToken(signinBrowser.openPage())
 
-      expect(authSession.userId).toBe(userId)
+      expect(session.userId).toBe(userId)
 
       expect(
         app.logs.some(
@@ -717,7 +715,7 @@ describe("2. Password reset session retention and optional sign-out-all choice",
       const device2 = app.openBrowser()
       await expectOk(device2.run("sign_in", { emailAddress, password }))
 
-      expect(await app.auth.getUserAuthSessions(userId)).toHaveLength(2)
+      expect(await app.auth.getUserSessions(userId)).toHaveLength(2)
 
       const resetBrowser = app.openBrowser()
       await expectOk(resetBrowser.run("start_password_reset", { emailAddress }))
@@ -731,24 +729,24 @@ describe("2. Password reset session retention and optional sign-out-all choice",
       await expectOk(resetBrowser.run("set_password_reset_new_password", { newPassword }))
 
       // Declining sign-out-all preserves existing sessions alongside the fresh reset session.
-      const sessions = await app.auth.getUserAuthSessions(userId)
+      const sessions = await app.auth.getUserSessions(userId)
       expect(sessions).toHaveLength(3)
 
       for (const browser of [device1, device2, resetBrowser]) {
-        const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-        expect(authSession.userId).toBe(userId)
+        const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+        expect(session.userId).toBe(userId)
       }
 
       // Choosing to sign out of all devices revokes every session, including prior devices and the fresh reset session.
       await expectOk(resetBrowser.run("sign_out_all_devices"))
-      expect(await app.auth.getUserAuthSessions(userId)).toHaveLength(0)
+      expect(await app.auth.getUserSessions(userId)).toHaveLength(0)
 
       for (const browser of [device1, device2, resetBrowser]) {
-        await expect(app.auth.validateRequestAuthSessionToken(browser.openPage())).rejects.toThrow(
-          InvalidAuthSessionTokenError
+        await expect(app.auth.validateRequestSessionToken(browser.openPage())).rejects.toThrow(
+          InvalidSessionTokenError
         )
 
-        expect(await browser.run("sign_out")).toBe("invalid_auth_session_token")
+        expect(await browser.run("sign_out")).toBe("invalid_session_token")
       }
     })
   })
@@ -765,7 +763,7 @@ describe("2. Password reset session retention and optional sign-out-all choice",
     await expectOk(device1.run("verify_password_update_user_password", { password }))
     await expectOk(device1.run("set_password_update_new_password", { newPassword }))
 
-    expect(await app.auth.getUserAuthSessions(userId)).toHaveLength(2)
+    expect(await app.auth.getUserSessions(userId)).toHaveLength(2)
     expect(await device2.run("sign_out")).toBe("ok")
   })
 })
@@ -2181,7 +2179,7 @@ describe("11. General CBOR extension parser and completeAccountDeletion FK order
       const browser = app.openBrowser()
       await signUp(app, browser)
 
-      // Add a second auth session, passkey, OAuth account, 2FA TOTP + recovery codes, and a pending verification.
+      // Add a second session, passkey, OAuth account, 2FA TOTP + recovery codes, and a pending verification.
       const secondBrowser = app.openBrowser()
       await expectOk(secondBrowser.run("sign_in", { emailAddress, password }))
 

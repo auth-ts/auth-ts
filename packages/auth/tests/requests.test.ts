@@ -276,7 +276,7 @@ test("sets Clear-Site-Data cache header only on successful sign-out and account 
   expect(signOutResponse.headers.get("Clear-Site-Data")).toBe('"cache"')
   browser.saveCookies(signOutResponse.headers)
   // Sibling account cookie is still present and valid.
-  expect(await app.auth.getDeviceAuthSessions(browser.openPage())).toHaveLength(1)
+  expect(await app.auth.getDeviceSessions(browser.openPage())).toHaveLength(1)
 
   // Sign back in and test sign_out_all_devices.
   await expectOk(browser.run("sign_in", { emailAddress: "a@example.com", password }))

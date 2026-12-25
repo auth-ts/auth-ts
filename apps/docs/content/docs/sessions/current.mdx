@@ -6,7 +6,7 @@ description: "Validate the request on the server and return only what the page n
 Call `loadAccount()` from the route loader. Redirect visitors without a valid session to sign-in and let other errors reach the route error boundary.
 
 ```tsx title="src/routes/account.tsx"
-import { InvalidAuthSessionTokenError } from "@auth-ts/auth"
+import { InvalidSessionTokenError } from "@auth-ts/auth"
 import { redirect } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
@@ -14,11 +14,11 @@ import { auth } from "../lib/auth"
 
 const loadAccount = createServerFn().handler(async () => {
   try {
-    const { authSession } = await auth.validateRequestAuthSessionToken(getRequest())
-    const user = await auth.getUser(authSession.userId)
+    const { session } = await auth.validateRequestSessionToken(getRequest())
+    const user = await auth.getUser(session.userId)
     return { userEmailAddress: user.emailAddress }
   } catch (error) {
-    if (error instanceof InvalidAuthSessionTokenError) {
+    if (error instanceof InvalidSessionTokenError) {
       throw redirect({ href: "/sign-in" })
     }
 
@@ -26,5 +26,7 @@ const loadAccount = createServerFn().handler(async () => {
   }
 })
 ```
+
+To check who is asking without reading the database each time, use a [session JWT](/docs/sessions/jwt).
 
 See [the complete account page](/docs/first-sign-in#add-the-account-page) for the route, component and sign-out button.

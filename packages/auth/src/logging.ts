@@ -138,7 +138,7 @@ export function logRouteInternalError(
 export interface RequestEventTags {
   userId?: string
   passkeyId?: string
-  authSessionId?: string
+  sessionId?: string
   signupSessionId?: string
   emailCodeSigninSessionId?: string
   phoneCodeSigninSessionId?: string
@@ -152,8 +152,8 @@ export interface RequestEventTags {
   passkeyOnlyUpdateSessionId?: string
   recoveryCodeGenerationSessionId?: string
   accountRecoverySessionId?: string
-  authSessionDeletionSessionId?: string
-  targetAuthSessionId?: string
+  sessionDeletionSessionId?: string
+  targetSessionId?: string
   applicationActionSessionId?: string
   accountDeletionSessionId?: string
   passwordUpdateSessionId?: string

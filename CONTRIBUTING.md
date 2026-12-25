@@ -131,7 +131,7 @@ It runs the common steps on a local Cloudflare D1, and shows the round trips, st
 Every pull request runs all tests on Node 26, and a `compatibility` job for 22 and 24:
 
 - It packs the package once, installs that file in an empty app on 22, 24 and 26, generates a schema and signs a user up and in.
-- It runs the tests that depend on Node most on 22 and 24: password hashing, passkeys, TOTP and encryption. Add a file to that list in `.github/workflows/ci.yml` if it covers code that uses `node:crypto`, WebAssembly or anything else that differs between versions.
+- It runs the tests that depend on Node most on 22 and 24: password hashing, passkeys, TOTP, encryption and session JWTs. Add a file to that list in `.github/workflows/ci.yml` if it covers code that uses `node:crypto`, WebAssembly or anything else that differs between versions.
 
 A `mongodb` job runs the MongoDB tests on the oldest drivers and the oldest server that the package allows.
 

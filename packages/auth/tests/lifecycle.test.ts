@@ -432,8 +432,8 @@ describe.each([
     app.requests.length = 0
     await expectOk(finish())
 
-    const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-    const info = { userId, authSessionId: authSession.id, clientIPAddress }
+    const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+    const info = { userId, sessionId: session.id, clientIPAddress }
     expect(app.events).toEqual([{ callback: "onSignin", info }])
     expect(app.requests).toHaveLength(2)
     expect(app.emails.length).toBeGreaterThan(emails)
@@ -510,14 +510,14 @@ describe.each([
 
     const browser = app.openBrowser()
     await signUp(app, browser)
-    expect([...browser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
     await expectOk(browser.run("sign_in", { emailAddress, password }))
     expect(await signInWithOAuth(app, app.openBrowser())).toBe("ok")
 
     const resetBrowser = app.openBrowser()
     const reset = signins["a password reset by email"]!
     await expectOk((await reset.start(app, resetBrowser, {} as Account))())
-    expect([...resetBrowser.cookies.keys()]).toEqual(["__Host-auth_session_token"])
+    expect([...resetBrowser.cookies.keys()]).toEqual(["__Host-session_token"])
 
     expect(app.emails.map(({ type }) => type)).toEqual([
       "sendSignupEmailAddressVerificationCodeEmail",
@@ -558,8 +558,8 @@ describe.each([
 
     suspended.add(userId)
     expect(await getUserId(app, browser)).toBe(userId)
-    await app.auth.deleteUserAuthSessions(userId)
-    await expect(getUserId(app, browser)).rejects.toThrow("invalid auth session token")
+    await app.auth.deleteUserSessions(userId)
+    await expect(getUserId(app, browser)).rejects.toThrow("invalid session token")
 
     expect(await browser.run("sign_in", { emailAddress, password })).toBe("signin_not_allowed")
     await expectOk(app.openBrowser().run("sign_in", { ...other, password }))
@@ -729,8 +729,8 @@ test("nothing else calls them", async () => {
   expect(await browser.run("confirm_account_deletion")).toBe("identity_not_verified")
 
   advanceTime(2 * hour)
-  const { authSession } = await app.auth.validateRequestAuthSessionToken(browser.openPage())
-  expect(authSession.expiresAt.getTime()).toBeGreaterThan(Date.now() + 6.9 * 24 * hour)
+  const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+  expect(session.expiresAt.getTime()).toBeGreaterThan(Date.now() + 6.9 * 24 * hour)
 
   expect(await browser.run("confirm_account_deletion")).toBe(
     "invalid_account_deletion_session_token"

@@ -14,12 +14,14 @@ Handle [action errors](/docs/reference/action/sign_out_all_devices) before leavi
 
 It also forgets every [remembered device](/docs/account/two-factor#remember-a-device), including this one.
 
+If you use [session JWTs](/docs/sessions/jwt#when-a-session-ends), other devices can keep passing those checks for up to 5 minutes, or your `jwt.expirationTime`.
+
 ## From your server
 
 `sign_out_all_devices` is for users signing themselves out. To end someone's sessions yourself, for example when an admin suspends them or they report a stolen account, call this on the server with their user ID:
 
 ```ts
-await auth.deleteUserAuthSessions(userId)
+await auth.deleteUserSessions(userId)
 ```
 
 It doesn't check who is calling, so check first that they're allowed to. Never expose it to the browser with a user ID that the browser sends. It also ends the user's unfinished account changes and forgets their [remembered devices](/docs/account/two-factor#remember-a-device), even if they aren't signed in anywhere.
@@ -28,10 +30,10 @@ The user can still sign in again, and finish a sign-in or password reset they've
 
 ### Sign every user out (incident response)
 
-During a security incident — such as a suspected secret compromise or widespread session exposure — call `deleteAllAuthSessions` on the server to sign every user out everywhere:
+During a security incident — such as a suspected secret compromise or widespread session exposure — call `deleteAllSessions` on the server to sign every user out everywhere:
 
 ```ts
-await auth.deleteAllAuthSessions()
+await auth.deleteAllSessions()
 ```
 
-This deletes every active signed-in session, all session-bound verifications (unfinished account changes) and all remembered devices across all users. Like `deleteUserAuthSessions`, it does not check who is calling — verify that the caller is authorized first.
+This deletes every active signed-in session, all session-bound verifications (unfinished account changes) and all remembered devices across all users. Like `deleteUserSessions`, it does not check who is calling — verify that the caller is authorized first.

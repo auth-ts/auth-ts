@@ -91,7 +91,7 @@ There's no trigger, so set it yourself when your own code changes a user. Do it 
 await db
   .update(user)
   .set({ name, updatedAt: Math.floor(Date.now() / 1000) })
-  .where(eq(user.id, authSession.userId))
+  .where(eq(user.id, session.userId))
 ```
 
 Both columns are in whole seconds since 1970, like every time in these tables except the ones in `rate_limit`. If you write the SQL yourself, use `unixepoch()` on SQLite and D1:
@@ -392,7 +392,7 @@ await client
   .db()
   .collection<{ _id: string }>("user")
   .updateOne(
-    { _id: authSession.userId },
+    { _id: session.userId },
     { $set: { updatedAt: Math.floor(Date.now() / 1000) }, $unset: { name: "" } }
   )
 ```

@@ -7,12 +7,12 @@ import { authClient } from "../../lib/auth-client"
 import { normalizeVerificationCode } from "../../lib/base"
 import { getIdentityErrorRedirect, verifiedActionPaths } from "../../lib/identity"
 import { getErrorMessage } from "../../lib/messages"
-import { redirectOnError, redirectTo, requireAuthSession } from "../../lib/session"
+import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/two_factor.css?url"
 
 const loadPage = createServerFn().handler(async () => {
-  const { authSession } = await requireAuthSession()
+  const { session } = await requireSession()
 
   const { identityVerificationSession } = await redirectOnError(
     auth.validateRequestIdentityVerificationSessionToken(getRequest()),
@@ -21,7 +21,7 @@ const loadPage = createServerFn().handler(async () => {
     "identity_verification_session_token"
   )
 
-  if (identityVerificationSession.authSessionId !== authSession.id) {
+  if (identityVerificationSession.sessionId !== session.id) {
     redirectTo("/account", "identity_verification_session_token")
   }
 
