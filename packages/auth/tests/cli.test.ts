@@ -674,7 +674,7 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
     origin: env.ORIGIN,
     trustedOrigins: [env.ORIGIN],
     cookies: { domain: env.DOMAIN },
-    session: { jwt: { key: [env.JWT_SECRET_KEY, env.OLD_JWT_SECRET_KEY], issuer: env.ISSUER } },
+    jwt: { key: [env.JWT_SECRET_KEY, env.OLD_JWT_SECRET_KEY], issuer: env.ISSUER },
     rateLimit:`
 
   await write("src/lib/auth.ts", config.replace("rateLimit:", options))
@@ -682,10 +682,7 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
   expect(await read("src/lib/auth-schema.ts")).toBe(expected)
 
   // Text that is there is still checked.
-  await write(
-    "src/lib/auth.ts",
-    config.replace("rateLimit:", 'session: { jwt: { key: "short" } }, rateLimit:')
-  )
+  await write("src/lib/auth.ts", config.replace("rateLimit:", 'jwt: { key: "short" }, rateLimit:'))
 
   expect((await run("generate")).output).toContain("at least 32 characters")
 })

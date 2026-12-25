@@ -36,7 +36,7 @@ session: {
 | `updateAge` | `3600`, an hour  | Seconds that have to pass before a session in use is extended again.                    |
 | `maxAge`    | Unlimited        | Maximum total seconds a session can last from when it was created, even if kept active. |
 
-`session` also has [`accountSwitching`](/docs/sessions/account-switching), which keeps people signed in to several accounts at once, and [`jwt`](/docs/sessions/jwt), which checks who is signed in without the database.
+`session` also has [`accountSwitching`](/docs/sessions/account-switching), which keeps people signed in to several accounts at once. To check who is signed in without the database, use [session JWTs](/docs/sessions/jwt).
 
 - **Use whole seconds.** `expiresIn` has to be at least 2, `updateAge` at least 1 and `maxAge` (when set) at least 2. All three can be up to 3,153,600,000, which is 100 years. `updateAge` has to be less than `expiresIn`, and `maxAge` must be greater than or equal to `expiresIn`. Otherwise `createAuth` throws an error.
 - **You can set just one.** If `expiresIn` is under 2 hours and you leave out `updateAge`, it's half of `expiresIn`, rounded down. Leave out `maxAge` for unlimited sliding sessions.

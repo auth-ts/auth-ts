@@ -1,6 +1,11 @@
 import { encodeBase64 } from "@oslojs/encoding"
 import type { ActionOption, AuthMethod } from "./action_definitions"
 import { type ResolvedSessionOptions, resolveSessionOptions, type SessionOptions } from "./session"
+import {
+  type ResolvedSessionJWTOptions,
+  resolveSessionJWTOptions,
+  type SessionJWTOptions
+} from "./session_jwt"
 import { cleanDatabase, cleanRateLimits } from "./database"
 import type { DatabaseAdapter } from "./database_adapter"
 import type { DeviceSession } from "./device_session"
@@ -60,6 +65,8 @@ interface BaseAuthOptions extends LifecycleOptions {
   cookies?: CookiesOptions
   setCookie?: SetCookie
   session?: SessionOptions
+  /** Lets your server check who the user is without reading the database. Off by default. */
+  jwt?: SessionJWTOptions
   basePath?: string
   rateLimit?: RateLimitConfig
   allowSignup?: AllowSignup
@@ -175,6 +182,7 @@ export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOp
   allowSignup: AllowSignup
   allowSignin: AllowSignin
   session: ResolvedSessionOptions
+  jwt: ResolvedSessionJWTOptions | null
   basePath: string
   emails: Emails
   phoneMessages: PhoneMessages
@@ -431,6 +439,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     onSignin: options.onSignin,
     onAccountDeleted: options.onAccountDeleted,
     session,
+    jwt: resolveSessionJWTOptions(options.jwt),
     basePath: options.basePath ?? "/api/auth",
     emails,
     phoneMessages,

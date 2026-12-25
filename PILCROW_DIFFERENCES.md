@@ -347,12 +347,12 @@ The names come from products that have this feature:
 
 ## Session JWTs
 
-His apps read the session from the database for every request, and so does ours by default. `session.jwt` is based on the "Stateless tokens" page he wrote for Lucia, [which was later removed](https://github.com/lucia-auth/lucia/blob/5dbdccca6d0bdd50cbc27ca068f3144b4d886ff2/pages/sessions/stateless-tokens.md).
+His apps read the session from the database for every request, and so does ours by default. The `jwt` option is based on the "Stateless tokens" page he wrote for Lucia, [which was later removed](https://github.com/lucia-auth/lucia/blob/5dbdccca6d0bdd50cbc27ca068f3144b4d886ff2/pages/sessions/stateless-tokens.md).
 
 From that page:
 
 - **A short JWT next to the session token.** It's signed with HS256 by default, and the session in the database still decides who is signed in.
-- **It lasts 5 minutes,** his maximum. `session.jwt.expirationTime` can change that, up to 7 days, which is Supabase's maximum for its own.
+- **It lasts 5 minutes,** his maximum. `jwt.expirationTime` can change that, up to 7 days, which is Supabase's maximum for its own.
 - **Public keys if other servers check it.** He suggests Ed25519 or ECDSA. Ours also has RS256.
 - **`jose` signs and checks the JWTs.** It's one of the two packages he names.
 

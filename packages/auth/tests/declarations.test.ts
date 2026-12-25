@@ -36,7 +36,6 @@ import {
   type AccountDeletedInfo,
   type AuthDatabase,
   type JWKS,
-  type SessionJWT,
   type CookieOptions,
   type CookiesOptions,
   type DeviceSession,
@@ -50,8 +49,7 @@ import {
   type SignupInfo,
   type TwoFactorMethod,
   type ValidatePassword,
-  type VerifiedSession,
-  type VerifiedSessionJWT
+  type SessionJWTPayload
 } from "@auth-ts/auth"
 
 declare const database: AuthDatabase
@@ -66,7 +64,6 @@ export const onAccountDeleted = async ({ userId }: AccountDeletedInfo) => {}
 export const jwt: SessionJWTOptions = { algorithm: "ES256", key: ["a", "b"] }
 
 export const session: SessionOptions = {
-  jwt,
   expiresIn: 60 * 60 * 24 * 30,
   updateAge: 60 * 60 * 24,
   maxAge: 60 * 60 * 24 * 90,
@@ -120,12 +117,12 @@ export const auth = createAuth({
 
 export const getAccounts = (request: Request): Promise<DeviceSession[]> => auth.getDeviceSessions(request)
 export const getMethods = (userId: string): Promise<TwoFactorMethod[]> => auth.getUserTwoFactorMethods(userId)
-export const getUser = (request: Request): Promise<VerifiedSession> => auth.validateRequestSessionJWT(request)
-export const getJWT = async (request: Request): Promise<SessionJWT> => {
+export const getUser = (request: Request): Promise<SessionJWTPayload> => auth.validateRequestSessionJWT(request)
+export const getJWT = async (request: Request): Promise<string> => {
   const { session } = await auth.validateRequestSessionToken(request)
   return await auth.createSessionJWT(session, { audience: "a", claims: { role: "authenticated" } })
 }
-export const checkJWT = (jwt: string): Promise<VerifiedSessionJWT> => auth.validateSessionJWT(jwt, { audience: "a" })
+export const checkJWT = (jwt: string): Promise<SessionJWTPayload> => auth.validateSessionJWT(jwt, { audience: "a" })
 export const getKeys = (): Promise<JWKS> => auth.getJWKS()
 export const signedOut: Promise<void> = auth.deleteUserSessions("a")
 export const allSignedOut: Promise<void> = auth.deleteAllSessions()

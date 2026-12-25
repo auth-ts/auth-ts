@@ -14,11 +14,6 @@ import {
   type InsertInput,
   type SelectedFields
 } from "./database_adapter"
-import {
-  type ResolvedSessionJWTOptions,
-  resolveSessionJWTOptions,
-  type SessionJWTOptions
-} from "./session_jwt"
 import { ItemConflictError, ItemNotFoundError, PasskeyRequiredError } from "./errors"
 import { logActionInternalError } from "./logging"
 import { createRememberedDeviceDeletionStep } from "./remembered_device"
@@ -69,8 +64,6 @@ export interface SessionOptions {
   maxAge?: number
   /** Whether a browser can be signed in to up to five accounts and switch between them. */
   accountSwitching?: boolean
-  /** Lets your server check who the user is without reading the database. Off by default. */
-  jwt?: SessionJWTOptions
 }
 
 export interface ResolvedSessionOptions {
@@ -78,7 +71,6 @@ export interface ResolvedSessionOptions {
   updateAge: number
   maxAge: number | null
   accountSwitching: boolean
-  jwt: ResolvedSessionJWTOptions | null
 }
 
 const maxSessionOptionSeconds = 60 * 60 * 24 * 365 * 100
@@ -99,8 +91,7 @@ export function resolveSessionOptions({
   expiresIn = 60 * 60 * 24 * 7,
   updateAge,
   maxAge,
-  accountSwitching = false,
-  jwt
+  accountSwitching = false
 }: SessionOptions = {}): ResolvedSessionOptions {
   // Times are stored in whole seconds, so a shorter session could never be extended.
   checkSeconds("expiresIn", expiresIn, 2)
@@ -125,8 +116,7 @@ export function resolveSessionOptions({
     expiresIn,
     updateAge: updateAge ?? Math.min(60 * 60, Math.floor(expiresIn / 2)),
     maxAge: maxAge ?? null,
-    accountSwitching,
-    jwt: resolveSessionJWTOptions(jwt)
+    accountSwitching
   }
 }
 
