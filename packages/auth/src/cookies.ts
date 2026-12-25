@@ -53,6 +53,11 @@ export const temporarySessionTokenCookieName = "session_token_temporary"
 export const notRememberedSessionTokenCookieName = "session_token_not_remembered"
 // A short-lived JWT next to the active session. It's never accepted without it.
 export const sessionJWTCookieName = "session_jwt"
+// The IDs of the sessions that this browser ended last. Their JWTs aren't accepted anymore. Only
+// signing in, switching or signing out sets it, so late responses can't bring a session back.
+export const endedSessionsCookieName = "sessions_ended"
+// The longest a JWT can last.
+const endedSessionsCookieMaxAge = 60 * 60 * 24 * 7
 // Followed by the user ID, so each account in a browser is remembered separately.
 export const rememberedDeviceTokenCookiePrefix = "remembered_device_token_"
 
@@ -94,8 +99,16 @@ export function getSessionId(sessionToken: string | null): string | null {
 
 export function setActiveSessionCookies(server: Server, sessionToken: string): void {
   const cookies = server.sessionCookies
+  const sessionId = getSessionId(sessionToken)!
+  const previousSessionId = getSessionId(getRequestSessionToken(server))
+
+  // The user switched back to it.
+  if (isEndedSession(server, sessionId)) {
+    endCookie(server, endedSessionsCookieName)
+  }
+
   // It's useless next to another session, but still has the ID of the previous user.
-  endCookie(server, sessionJWTCookieName)
+  endSessionJWTs(server, previousSessionId === sessionId ? null : previousSessionId)
 
   if (isTemporarySessionToken(sessionToken)) {
     endCookie(server, sessionTokenCookieNames.sessionToken)
@@ -143,10 +156,23 @@ function endDeviceSessionCookie(server: Server): void {
   }
 }
 
+export function endSessionJWTs(server: Server, ...sessionIds: (string | null)[]): void {
+  const endedIds = sessionIds.filter((id) => id !== null)
+  endCookie(server, sessionJWTCookieName)
+
+  if (server.jwt?.enabled === true && endedIds.length > 0) {
+    server.sessionCookies.set(endedSessionsCookieName, endedIds.join("."))
+  }
+}
+
+export function isEndedSession(server: Server, sessionId: string): boolean {
+  return getServerCookie(server, endedSessionsCookieName)?.split(".").includes(sessionId) === true
+}
+
 export function endActiveSessionCookies(server: Server): void {
   server.sessionCookies.set(sessionTokenCookieNames.sessionToken, "")
   endCookie(server, temporarySessionTokenCookieName)
-  endCookie(server, sessionJWTCookieName)
+  endSessionJWTs(server, getSessionId(getRequestSessionToken(server)))
 
   if (server.accountSwitching) {
     server.sessionCookies.set(renewedSessionTokenCookieName, "")
@@ -344,6 +370,10 @@ function getCookieMaxAge(name: string, value: string): number {
 
   if (name.startsWith(rememberedDeviceTokenCookiePrefix)) {
     return rememberedDeviceDurationSeconds
+  }
+
+  if (name === endedSessionsCookieName) {
+    return endedSessionsCookieMaxAge
   }
 
   return name === sessionTokenCookieNames.sessionToken ||

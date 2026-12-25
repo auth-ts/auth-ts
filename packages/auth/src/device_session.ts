@@ -10,7 +10,7 @@ import {
   getRequestSessionToken
 } from "./session"
 import {
-  sessionJWTCookieName,
+  endSessionJWTs,
   getSessionId,
   getCookieNamesWithId,
   getServerCookie,
@@ -304,6 +304,7 @@ export async function signOutAllDeviceAccounts(server: Server): Promise<void> {
   const deviceSessions = await validateDeviceSessionTokens(server, getDeviceSessionTokens(server))
 
   await deleteDeviceSessions(server, deviceSessions)
+  endSessionJWTs(server, ...deviceSessions.map(({ id }) => id))
 
   for (const cookieName of [
     sessionTokenCookieName,
@@ -314,6 +315,5 @@ export async function signOutAllDeviceAccounts(server: Server): Promise<void> {
   }
 
   endCookie(server, temporarySessionTokenCookieName)
-  endCookie(server, sessionJWTCookieName)
   endCookie(server, notRememberedSessionTokenCookieName)
 }

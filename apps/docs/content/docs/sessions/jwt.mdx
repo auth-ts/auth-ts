@@ -37,7 +37,7 @@ export const auth = createAuth({
 | `issuer`         | None     | Your app's public address, for [JWTs for other services](#send-a-jwt-to-another-service). [Supabase](#supabase) needs the address of your auth route here. |
 | `audience`       | None     | Who the JWTs for other services are for, if a call doesn't say.                                                                                            |
 
-If several of your apps use the same key, give each its own `issuer`. Otherwise one app could accept another's cookies.
+Give each of your apps its own key. If several need the same one, such as to check each other's JWTs, set a different `issuer` in every one of them. Otherwise one app could accept another's cookies.
 
 ### Change how long they last
 
@@ -65,7 +65,7 @@ If nobody is signed in, it throws `InvalidSessionTokenError`, like [`validateReq
 
 ### When a session ends
 
-Signing out or switching accounts takes effect in that browser right away, because the JWT only works with the session cookie it was created for.
+Signing out or switching accounts takes effect in that browser right away, because the JWT only works with the session cookie it was created for. A `sessions_ended` cookie keeps the ID of the session for 7 days, so that a slow response can't bring it back.
 
 If a session is ended from somewhere else, such as by [signing out another device](/docs/sessions/sign-out-device) or with [`deleteUserSessions`](/docs/sessions/everywhere#from-your-server), the JWT keeps working until it ends, up to 5 minutes later by default. Use `validateRequestSessionToken` where that's too long, such as for payments, admin pages or changes to an account. All of Auth.ts's own actions already do.
 
@@ -166,7 +166,7 @@ The service accepts it until `exp`, even if the user signs out before that.
 ```ts
 import { InvalidSessionJWTError } from "@auth-ts/auth"
 
-const jwt = request.headers.get("Authorization")?.replace("Bearer ", "") ?? ""
+const jwt = request.headers.get("Authorization")?.match(/^Bearer (.+)$/i)?.[1] ?? ""
 
 try {
   const { userId } = await auth.validateSessionJWT(jwt, {
@@ -362,6 +362,15 @@ Requests made at the same time share one call. The JWT is only kept in memory, s
 
 - **Forget it when the user changes.** Call `queryClient.clear()` after someone signs in, signs out or switches accounts. It also removes the previous user's data. [Other open tabs](/docs/sessions/account-switching#other-tabs) keep their own copy.
 - **Create a `QueryClient` for each request on your server,** such as in `getRouter`. If requests share one, a user can get someone else's JWT.
+- **Keep it out of the page's HTML.** TanStack Start can put every query from your server in there, so leave this one out:
+
+```ts
+const queryClient = new QueryClient({
+  defaultOptions: {
+    dehydrate: { shouldDehydrateQuery: ({ queryKey }) => queryKey[0] !== "session-jwt" }
+  }
+})
+```
 
 Both services need a [public key](#keys) with `ES256` or `RS256`, not `EdDSA`. Your auth route has to be on the internet, so they can load it. Both use `role` as the Postgres role for the request. Turn on row-level security for every table they can reach.
 
@@ -403,7 +412,7 @@ using (
 );
 ```
 
-Without the second check, Supabase can accept a JWT you made for another service.
+Without the second check, Supabase can accept a JWT you made for another service. Never sign one with this key that has `role: "service_role"` in its claims, because that role skips all policies.
 
 For a private Realtime channel, wait for the JWT before you subscribe. Otherwise Supabase can refuse it with an "Unauthorized" error:
 
