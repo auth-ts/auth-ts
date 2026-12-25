@@ -715,6 +715,42 @@ describe("sessions are extended as if there were no JWTs", () => {
   })
 })
 
+test("a JWT that has already ended is never sent", async () => {
+  const start = Date.now()
+
+  // Smaller steps than the clock takes, so one of them has a new second at the wrong moment.
+  for (let offset = 0; offset < 1000; offset += 50) {
+    vi.useFakeTimers({ toFake: ["Date"], now: start })
+    const { check, setCookie } = await setup()
+    const FakeDate = Date
+    let time = start + 60 * minute - 1000 + offset
+
+    // Every look at the clock is a little later than the last.
+    class TickingDate extends FakeDate {
+      constructor(...values: [] | [number]) {
+        super(values.length > 0 ? values[0]! : TickingDate.now())
+      }
+
+      static now() {
+        return (time += 60)
+      }
+    }
+
+    // stubGlobal would restore it after the fake timers have ended.
+    globalThis.Date = TickingDate as DateConstructor
+
+    try {
+      await check()
+    } finally {
+      globalThis.Date = FakeDate
+    }
+
+    for (const [name, , options] of setCookie.mock.calls) {
+      expect(options.maxAge, `${name} after ${offset}`).toBeGreaterThan(0)
+    }
+  }
+})
+
 test("the cookie doesn't have the hash that's in the database", async () => {
   const { app, browser, check } = await setup()
   await check()
@@ -1413,7 +1449,7 @@ describe("validateSessionJWT", () => {
       })
     }
 
-    for (const issuer of [undefined, "urn:example:auth"]) {
+    for (const issuer of [undefined, "urn:example:auth", "ftp://example.com"]) {
       const app = await createTestApp({ jwt: { ...jwt, issuer } })
       expect((await get(app, path, url)).status).toBe(404)
     }
@@ -1454,7 +1490,9 @@ describe("validateSessionJWT", () => {
       null,
       "a",
       ...Object.keys(claims.session).map((name) => ({ ...claims.session, [name]: undefined })),
-      { ...claims.session, expires_at: "1" }
+      { ...claims.session, expires_at: "1" },
+      { ...claims.session, created_at: 1e20 },
+      { ...claims.session, created_at: 1.5 }
     ]) {
       const jwt = createJWT(header, { ...claims, session }, createSecretSignature(secret))
       await expectInvalid(app, jwt)

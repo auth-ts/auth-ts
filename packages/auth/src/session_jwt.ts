@@ -431,7 +431,12 @@ function createSessionClaim(session: Session): Record<string, unknown> {
 }
 
 const isText = (value: unknown): value is string => typeof value === "string"
-const isTime = (value: unknown): value is number => typeof value === "number"
+
+// The last second that a Date can have.
+const maxUnixSeconds = 8_640_000_000_000
+
+const isTime = (value: unknown): value is number =>
+  Number.isInteger(value) && Math.abs(value as number) <= maxUnixSeconds
 
 function parseSessionClaim(payload: JWTPayload | null): ValidatedSession | null {
   const session = payload?.session
@@ -585,6 +590,12 @@ export async function validateRequestSessionJWT(server: Server): Promise<Validat
 
   const now = toUnixSeconds(new Date())
   const expiresAt = createCookieJWTExpiration(server, session, now)
+
+  // A new second began since the check, and the session is due to be extended or has ended.
+  if (expiresAt <= now) {
+    return validatedSession
+  }
+
   const [key] = await getKeys(options)
 
   const jwt = await signJWT(options.algorithm, key, cookieJWTType, {
@@ -741,8 +752,8 @@ export function createOpenIDConfiguration({
   const { algorithm, issuer } = jwt!
   const origin = configuredOrigin ?? (issuer === null ? null : new URL(issuer).origin)
 
-  // The origin of a URL without a host, such as urn:example, is the text "null".
-  if (origin === null || origin === "null") {
+  // Nothing can load the keys from any other address, such as urn:example, which has the origin "null".
+  if (origin === null || !/^https?:/.test(origin)) {
     return null
   }
 
