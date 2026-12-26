@@ -1,6 +1,6 @@
 import { afterEach, expect, expectTypeOf, test, vi } from "vitest"
-import { createAuthClient } from "../src/client"
-import { createTestApp } from "./helpers/app"
+import { type AuthClientOptions, AuthRequestError, createAuthClient } from "../src/client"
+import { advanceTime, createTestApp, signUp } from "./helpers/app"
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -46,19 +46,157 @@ test("sends the ID of the session the page was loaded with", async () => {
   ])
 })
 
-test("returns an error code, and throws when there is none", async () => {
-  const failed = respond({ ok: false, requestId: "a", errorCode: "user_not_found" })
+const catchError = async (fetch: AuthClientOptions["fetch"]): Promise<unknown> => {
+  try {
+    await createAuthClient({ fetch }).sendAction("sign_out")
+  } catch (error) {
+    return error
+  }
+
+  throw new Error("sendAction didn't throw")
+}
+
+test.each(["user_not_found", "rate_limited"])("returns the error code %s", async (errorCode) => {
+  const failed = respond({ ok: false, requestId: "a", errorCode })
   const values = { emailAddress: "user@example.com", password: "" }
 
   expect(await createAuthClient({ fetch: failed }).sendAction("sign_in", values)).toEqual({
     ok: false,
     requestId: "a",
-    errorCode: "user_not_found"
+    errorCode
+  })
+})
+
+test.each([304, 400, 403, 429, 500, 502])("throws an AuthRequestError for a %i", async (status) => {
+  const error = await catchError(async () => new Response(null, { status }))
+  expect(error).toBeInstanceOf(AuthRequestError)
+  expect(error).toBeInstanceOf(Error)
+
+  expect(error).toMatchObject({
+    name: "AuthRequestError",
+    message: `Unexpected response status code ${status}`,
+    status
+  })
+})
+
+test.each([429, 502])("cancels the unused body of a %i", async (status) => {
+  const cancel = vi.fn()
+  const body = new ReadableStream({ cancel })
+  const error = await catchError(async () => new Response(body, { status }))
+  expect(error).toMatchObject({ name: "AuthRequestError", status })
+  expect(cancel).toHaveBeenCalledOnce()
+})
+
+test("a body that can't be cancelled doesn't hide the status", async () => {
+  const locked = new ReadableStream()
+  locked.getReader()
+
+  const bodies = {
+    empty: null,
+    locked,
+    failing: new ReadableStream({ cancel: () => Promise.reject(new Error("can't cancel")) }),
+    throwing: new ReadableStream({
+      cancel() {
+        throw new Error("can't cancel")
+      }
+    }),
+    broken: new ReadableStream({ start: (controller) => controller.error(new Error("broken")) }),
+    neverFinishing: new ReadableStream({ cancel: () => new Promise(() => {}) })
+  }
+
+  for (const [name, body] of Object.entries(bodies)) {
+    const response = new Response(null, { status: 502 })
+    // A response can't be created with a locked body.
+    Object.defineProperty(response, "body", { value: body })
+    const error = await catchError(async () => response)
+    expect(error, name).toBeInstanceOf(AuthRequestError)
+
+    expect(error, name).toMatchObject({
+      name: "AuthRequestError",
+      message: "Unexpected response status code 502",
+      status: 502
+    })
+  }
+})
+
+test("only cancels the body of a response that isn't 2xx", async () => {
+  const response = Response.json({ ok: true, requestId: "a", values: {} })
+  const cancel = vi.spyOn(response.body!, "cancel")
+  const client = createAuthClient({ fetch: async () => response })
+  expect(await client.sendAction("sign_out")).toEqual({ ok: true, requestId: "a", values: {} })
+  expect(cancel).not.toHaveBeenCalled()
+})
+
+test("doesn't take a result from a response that isn't 2xx", async () => {
+  const fetch = respond({ ok: true, requestId: "a", values: {} }, 502)
+  expect(await catchError(fetch)).toBeInstanceOf(AuthRequestError)
+})
+
+test("sends a failed request only once, and throws the error from fetch", async () => {
+  const failures = [
+    new TypeError("Failed to fetch"),
+    new DOMException("This operation was aborted", "AbortError"),
+    "not an error"
+  ]
+
+  for (const failure of failures) {
+    const custom = vi.fn(() => Promise.reject(failure))
+    expect(await catchError(custom)).toBe(failure)
+    expect(custom).toHaveBeenCalledOnce()
+
+    const global = vi.fn(() => Promise.reject(failure))
+    vi.stubGlobal("fetch", global)
+    expect(await catchError(undefined)).toBe(failure)
+    expect(global).toHaveBeenCalledOnce()
+  }
+})
+
+test("throws the error from reading a body that isn't JSON", async () => {
+  for (const body of ["<!doctype html>", ""]) {
+    const error = await catchError(async () => new Response(body))
+    expect(error).toBeInstanceOf(SyntaxError)
+    expect(error).not.toBeInstanceOf(AuthRequestError)
+  }
+})
+
+test("tells the limit of an action from the limit for all requests", async () => {
+  const app = await createTestApp({ methods: ["password"] })
+  await signUp(app, app.openBrowser())
+  const ip = "203.0.113.7"
+
+  // Each IP address gets 100 requests and one more every second, so the clock is stopped.
+  advanceTime(0)
+
+  const client = createAuthClient({
+    baseURL: "https://example.com",
+    fetch(url, init) {
+      const request = new Request(url, init)
+      request.headers.set("Sec-Fetch-Site", "same-origin")
+      request.headers.set("X-Real-IP", ip)
+      return app.auth.handleRequest({ request })
+    }
   })
 
-  await expect(
-    createAuthClient({ fetch: respond({}, 429) }).sendAction("sign_in", values)
-  ).rejects.toThrow("Unexpected response status code 429")
+  const errorCodes = new Set<string>()
+  let error: unknown
+
+  for (let i = 0; i <= 100 && error === undefined; i++) {
+    try {
+      const result = await client.sendAction("sign_in", {
+        emailAddress: "user@example.com",
+        password: "wrong password"
+      })
+
+      expect(result.requestId).toMatch(/^[a-z0-9]{32}$/)
+      if (!result.ok) errorCodes.add(result.errorCode)
+    } catch (thrown) {
+      error = thrown
+    }
+  }
+
+  expect([...errorCodes]).toEqual(["incorrect_password", "rate_limited"])
+  expect(error).toBeInstanceOf(AuthRequestError)
+  expect(error).toMatchObject({ status: 429 })
 })
 
 test("returns the request ID that the server logged", async () => {
@@ -81,7 +219,13 @@ test("returns the request ID that the server logged", async () => {
 test("types each action", () => {
   const client = createAuthClient()
 
+  expectTypeOf<AuthRequestError["status"]>().toEqualTypeOf<number>()
+
   const checkTypes = async () => {
+    const error = new AuthRequestError(429)
+    // @ts-expect-error the status can't be changed
+    error.status = 200
+
     // @ts-expect-error the values are required
     await client.sendAction("sign_in")
 

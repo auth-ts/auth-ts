@@ -142,20 +142,16 @@ github: {
 
 ## Add the button
 
-Add this to your sign-in page:
+Add this to your sign-in page. `runAction` comes from [your first sign-in](/docs/first-sign-in#handle-failed-requests):
 
 ```tsx
-async function signInWithGoogle() {
-  const result = await authClient.sendAction("start_oauth_signin", {
-    provider: "google"
+function signInWithGoogle() {
+  void runAction(async () => {
+    const result = await authClient.sendAction("start_oauth_signin", { provider: "google" })
+    if (!result.ok) return result.errorCode
+
+    window.location.href = result.values.authorizationURL
   })
-
-  if (!result.ok) {
-    alert(result.errorCode)
-    return
-  }
-
-  window.location.href = result.values.authorizationURL
 }
 ```
 

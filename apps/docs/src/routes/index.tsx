@@ -116,15 +116,20 @@ export const auth = createAuth({
 const clientExample = `import { authClient } from "./auth-client"
 import { getErrorMessage } from "./messages"
 
-const result = await authClient.sendAction(
-  "start_email_code_signin",
-  { emailAddress: "ada@example.com" }
-)
+try {
+  const result = await authClient.sendAction(
+    "start_email_code_signin",
+    { emailAddress: "ada@example.com" }
+  )
 
-if (result.ok) {
-  window.location.assign("/sign-in/verify-email-code")
-} else {
-  alert(getErrorMessage(result.errorCode))
+  if (result.ok) {
+    window.location.assign("/sign-in/verify-email-code")
+  } else {
+    alert(getErrorMessage(result.errorCode))
+  }
+} catch (error) {
+  console.error(error)
+  alert("Check your inbox before you ask for another code.")
 }`
 
 function Home() {
