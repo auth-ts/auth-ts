@@ -25,7 +25,10 @@ export const Route = createRootRoute({
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "auth.ts demo" }
     ],
-    links: [{ rel: "stylesheet", href: baseStylesheet }]
+    links: [
+      { rel: "stylesheet", href: baseStylesheet },
+      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" }
+    ]
   }),
   // The accounts always belong with the page, so load both on every navigation.
   loader: { handler: () => loadAccounts(), staleReloadMode: "blocking" },
@@ -95,6 +98,7 @@ function RootComponent() {
     <>
       <header>
         <Link id="home-link" to="/">
+          <img src="/favicon.svg" alt="" width="20" height="20" />
           auth.ts demo
         </Link>
         <div id="header-controls">

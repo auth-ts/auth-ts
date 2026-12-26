@@ -2,14 +2,16 @@ html {
   color-scheme: light;
   --page-color: #ffffff;
   --text-color: #141830;
-  --button-color: #554cde;
+  --accent: #6366f1;
+  --button-color: var(--accent);
   --button-text-color: #ffffff;
   --disabled-background-color: #e3e5f0;
   --input-border-color: #8387a2;
   --input-background-color: #f5f6fe;
   --disabled-color: #5c6279;
-  --link-color: #5149de;
+  --link-color: var(--accent);
 
+  accent-color: var(--accent);
   background-color: var(--page-color);
   color: var(--text-color);
   padding: 0 1rem;
@@ -23,7 +25,10 @@ html.dark {
   --input-border-color: #707791;
   --input-background-color: #1a1d30;
   --disabled-color: #afb4cd;
-  --link-color: #aba8ff;
+}
+
+:focus-visible {
+  outline-color: var(--accent);
 }
 
 body {
@@ -46,6 +51,9 @@ header {
 }
 
 #home-link {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
   font-weight: bold;
   font-size: 0.85rem;
 }

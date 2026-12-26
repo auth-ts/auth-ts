@@ -7,10 +7,8 @@
   --muted: #5c6279;
   --paper: #fff;
   --line: #e3e5f0;
-  --accent: #5149de;
+  --accent: #6366f1;
   --wash: #f5f6fe;
-  --art: #9894f6;
-  --focus: #504acc;
   --color-fd-background: var(--paper);
   --color-fd-foreground: var(--ink);
   --color-fd-muted-foreground: var(--muted);
@@ -21,8 +19,6 @@
   --color-fd-border: var(--line);
   --color-fd-secondary: var(--wash);
   --color-fd-secondary-foreground: var(--ink);
-  --color-fd-primary: var(--accent);
-  --color-fd-primary-foreground: white;
   font-family: "Inter Variable", sans-serif;
   font-feature-settings: "cv11";
 }
@@ -31,16 +27,21 @@
   --muted: #afb4cd;
   --paper: #111320;
   --line: #2b3045;
-  --accent: #aba8ff;
   --wash: #1a1d30;
-  --art: #726acd;
-  --focus: #beb4ff;
   --color-fd-background: var(--paper);
   --color-fd-card: #17192c;
   --color-fd-secondary: #1a1c2e;
   --color-fd-border: var(--line);
   --color-fd-muted-foreground: var(--muted);
-  --color-fd-primary-foreground: #131329;
+}
+:root,
+.dark {
+  --color-fd-primary: var(--accent);
+  --color-fd-primary-foreground: white;
+  --color-fd-ring: var(--accent);
+  --color-fd-accent: color-mix(in srgb, var(--accent) 12%, transparent);
+  --color-fd-accent-foreground: var(--ink);
+  accent-color: var(--accent);
 }
 button,
 summary,
@@ -51,11 +52,11 @@ button:disabled {
   cursor: default;
 }
 :focus-visible {
-  outline: 3px solid var(--focus);
+  outline: 3px solid var(--accent);
   outline-offset: 3px;
 }
 ::selection {
-  background: #a79dff55;
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 .frame {
   width: min(1152px, 90%);
@@ -97,11 +98,8 @@ button:disabled {
   color: var(--ink);
   white-space: nowrap;
 }
-.brand svg {
-  width: 34px;
-  height: 34px;
+.brand img {
   margin-left: -4px;
-  color: var(--accent);
 }
 .site-nav {
   margin-left: 52px;
@@ -208,16 +206,16 @@ button:disabled {
     box-shadow 0.16s;
 }
 .primary {
-  background: #554cde;
+  background: var(--accent);
   color: white;
   box-shadow:
     inset 0 1px #ffffff35,
-    0 2px 4px #29158f24;
-  border: 1px solid #423ace;
+    0 2px 4px color-mix(in srgb, var(--accent) 20%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 85%, black);
 }
 .primary:hover {
-  background: #453bcb;
-  box-shadow: 0 4px 10px #29158f22;
+  background: color-mix(in srgb, var(--accent) 88%, black);
+  box-shadow: 0 4px 10px color-mix(in srgb, var(--accent) 20%, transparent);
 }
 .secondary {
   background: var(--paper);
@@ -286,11 +284,15 @@ button:disabled {
 }
 .art:before {
   content: "";
-  background: radial-gradient(ellipse closest-side, #8474f840, transparent);
+  background: radial-gradient(
+    ellipse closest-side,
+    color-mix(in srgb, var(--accent) 25%, transparent),
+    transparent
+  );
 }
 .fingerprint {
-  color: var(--art);
-  opacity: 0.68;
+  color: var(--accent);
+  opacity: 0.46;
   mask-image: radial-gradient(ellipse closest-side, #000 34%, #0009 70%, transparent);
 }
 .showcase {
@@ -1100,10 +1102,10 @@ article,
 .configurator input:checked + span {
   background: var(--accent);
   border-color: var(--accent);
-  color: var(--paper);
+  color: var(--color-fd-primary-foreground);
 }
 .configurator input:focus-visible + span {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 .configurator .choices {
