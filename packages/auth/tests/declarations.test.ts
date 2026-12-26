@@ -93,7 +93,7 @@ export const auth = createAuth({
   cookies,
   setCookie,
   session,
-  jwt: { algorithm: "ES256", key: ["a", "b"] },
+  jwt,
   allowSignup: async (info) => info.provider === "google" || (await isInvited(info)),
   allowSignin: isActive,
   onSignup,
@@ -153,6 +153,52 @@ export const exportData = async (request: Request, operationId: string) => {
   const { headers } = await auth.completeApplicationAction(request, { action: "export_data", operationId })
   return { action: applicationActionSession.action, started, headers }
 }
+`
+    )
+
+    // The declarations of these can only use what the package exports.
+    await writeFile(
+      join(dir, "wrapper.ts"),
+      `
+import {
+  createAuth,
+  type AuthDatabase,
+  type AuthOptions,
+  type ConfiguredAuth,
+  type OAuthProvider,
+  type SessionJWTOptions
+} from "@auth-ts/auth"
+
+declare const database: AuthDatabase
+declare const acme: OAuthProvider
+const send = async () => {}
+
+const email = {
+  database,
+  emailAddress: {
+    sendSignupEmailAddressVerificationCodeEmail: send,
+    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
+    sendIdentityVerificationEmailCode: send
+  },
+  signinCode: { sendSigninEmailCode: send }
+}
+
+const provider = {
+  ...acme,
+  getUser: async (token: string) => ({ ...(await acme.getUser(token)), region: "US" })
+}
+
+const setup = { ...email, oauth: { acme: provider }, applicationActions: ["export"] as const }
+
+export const wrap = <Options extends AuthOptions>(options: Options) => createAuth(options)
+export const direct = createAuth(setup)
+export const wrapped = wrap(setup)
+export const annotated: ConfiguredAuth<typeof setup> = direct
+
+export const jwt: SessionJWTOptions = { key: "x".repeat(32) }
+export const withJWT = createAuth({ ...email, jwt })
+export const jwtOff: SessionJWTOptions = { enabled: false }
+export const withJWTOff = createAuth({ ...email, jwt: jwtOff })
 `
     )
 
@@ -237,7 +283,7 @@ configuredClient.sendAction("cancel_application_action", { operationId: "a" })
           declaration: true,
           emitDeclarationOnly: true
         },
-        files: ["auth.ts", "client.ts", ...files]
+        files: ["auth.ts", "client.ts", "wrapper.ts", ...files]
       })
     )
 
@@ -262,11 +308,12 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
       join(dir, "tsconfig.exact.json"),
       JSON.stringify({
         extends: "./tsconfig.json",
-        compilerOptions: { exactOptionalPropertyTypes: true, noEmit: true },
+        compilerOptions: { exactOptionalPropertyTypes: true, outDir: "exact" },
         files: [
           "auth.ts",
           "client.ts",
           "exact.ts",
+          "wrapper.ts",
           "typed_actions.ts",
           "typed_methods.ts",
           "typed_oauth_options.ts",
@@ -371,6 +418,9 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
 
     const client = await readFile(join(dir, "client.d.ts"), "utf8")
     const server = await readFile(join(dir, "auth.d.ts"), "utf8")
+    const wrapper = await readFile(join(dir, "wrapper.d.ts"), "utf8")
+    expect(await readFile(join(dir, "exact/wrapper.d.ts"), "utf8")).toContain("withJWT")
+    expect(wrapper).toContain("(options: Options) => ConfiguredAuth<Options")
     expect(server).toContain(".ConfiguredAuth<")
     expect(server).toContain("SignupInfo")
     expect(server).toContain("SigninCompletedInfo")
