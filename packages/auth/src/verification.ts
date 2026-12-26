@@ -88,6 +88,10 @@ export function getUserActions(verifyingAction: VerifyingAction): readonly UserA
   return userActions[verifyingAction]
 }
 
+export function isVerifyingAction(action: string): action is VerifyingAction {
+  return Object.hasOwn(userActions, action)
+}
+
 export const anyUserActions: readonly UserAction[] = Object.values(userActions).flat()
 
 // Runs when something the user can verify their identity with changes or is removed. Whoever had the
