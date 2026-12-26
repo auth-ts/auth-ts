@@ -21,6 +21,20 @@ export const auth = createAuth({
 
 `internalError` and `backgroundJob` stay `true` unless you explicitly turn them off.
 
+## Refused actions during development
+
+While you develop, the terminal also says why an action was refused, because the browser only gets an empty `400`:
+
+```txt
+[auth.ts] sign_in was refused because password isn't turned on.
+```
+
+You see this for actions that are turned off or don't exist, and for values that are missing or have the wrong type. It never has the submitted values.
+
+- **Only during development:** `NODE_ENV` has to be `development`, which `vite dev` and other development servers set. Without it, `@auth-ts/auth` assumes production and prints nothing, because anyone can send these requests and fill your logs.
+- **Not next to the JSON logs:** with `actionResult: true` you get `request_rejected` instead.
+- **To turn it off,** set `actionResult: false`.
+
 ## Log flags
 
 | Flag                  | Default | What it records                                                                                                                            |

@@ -67,6 +67,7 @@ import {
   validateRequestEmailCodeSigninSessionToken,
   getEmailCodeSigninSessionUserEmailAddress
 } from "./email_code_signin"
+import type { EmailAddressOptions, IdentityVerificationEmailOptions } from "./emails"
 import { ItemNotFoundError } from "./errors"
 import {
   type IdentityVerificationSession,
@@ -135,6 +136,7 @@ import {
   InvalidPhoneNumberUpdateSessionTokenError,
   validateRequestPhoneNumberUpdateSessionToken
 } from "./phone_number_update"
+import type { IdentityVerificationPhoneOptions, PhoneNumberOptions } from "./phone_messages"
 import {
   type AccountRecoverySession,
   InvalidAccountRecoverySessionTokenError,
@@ -777,10 +779,22 @@ const expectedErrors = [
   InvalidSignupSessionTokenError
 ]
 
+// Without this, TypeScript can't infer the options when sendIdentityVerificationEmailCode or
+// sendIdentityVerificationPhoneCode is missing, so ConfigurationProblem couldn't say so.
+type InferredSenders<Senders> = Senders extends IdentityVerificationEmailOptions
+  ? EmailAddressOptions & Partial<IdentityVerificationEmailOptions>
+  : Senders extends IdentityVerificationPhoneOptions
+    ? PhoneNumberOptions & Partial<IdentityVerificationPhoneOptions>
+    : Senders
+
 // TypeScript adds the keys of the other side to flag ? { google } : { github }, as undefined.
 type InferredProviders = Record<string, OAuthProvider | undefined>
 type InferredOptions<Options = AuthOptions> = Options extends unknown
-  ? { [K in keyof Options]: K extends "oauth" ? InferredProviders | undefined : Options[K] }
+  ? {
+      [K in keyof Options]: K extends "oauth"
+        ? InferredProviders | undefined
+        : InferredSenders<Options[K]>
+    }
   : never
 
 type ProviderUser<Providers extends InferredProviders> = Providers extends unknown
@@ -807,7 +821,7 @@ export function createAuth<
   >
     ? OptionsParameter<Config, TOAuthProviders, InferredKeys>
     : OptionsParameter<Config, TOAuthProviders, InferredKeys, {}>) &
-    CheckConfiguration<ConfigurationProblem<Config>>
+    CheckConfiguration<ConfigurationProblem<Config, InferredOptions>>
 ): ConfiguredAuth<Config, ProviderUser<TOAuthProviders>>
 
 // Keep accepting widened options objects and callers that specify the providers explicitly.
@@ -817,9 +831,9 @@ export function createAuth<
   InferredKeys extends keyof AuthOptions = never
 >(
   // Config is only in the branch for an error, so options it doesn't know are still refused.
-  options: unknown extends CheckConfiguration<ConfigurationProblem<Config>>
+  options: unknown extends CheckConfiguration<ConfigurationProblem<Config, InferredOptions>>
     ? OptionsParameter<Config, TOAuthProviders, InferredKeys, {}>
-    : Config & ConfigurationProblem<Config>
+    : Config & ConfigurationProblem<Config, InferredOptions>
 ): Auth<ProviderUser<TOAuthProviders>>
 
 export function createAuth(options: AuthOptions): Auth {

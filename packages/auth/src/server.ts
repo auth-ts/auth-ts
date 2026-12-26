@@ -38,6 +38,7 @@ import type { AllowSignin, LifecycleOptions } from "./lifecycle"
 import type { LoggingOptions } from "./logging"
 import {
   backgroundJobClearData,
+  isDevelopment,
   logActionInternalError,
   logBackgroundJobError,
   logBackgroundJobRun,
@@ -190,6 +191,8 @@ export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOp
   phoneMessages: PhoneMessages
   twoFactorSenders: TwoFactorSenders
   logging: LoggingOptions
+  // Whether to print why an action was refused, for whoever is building the app.
+  explainRejections: boolean
   clientIPAddressHeader: string
   clientIPCountryHeader: string | null
   cpuIntensiveSemaphore: Semaphore
@@ -320,8 +323,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     | undefined = options.password?.twoFactor
 
   const twoFactor = twoFactorOptions !== undefined
-  const twoFactorEmailCode = Boolean(twoFactorOptions?.sendTwoFactorEmailCode)
-  const twoFactorPhoneCode = Boolean(twoFactorOptions?.sendTwoFactorPhoneCode)
+  const twoFactorEmailCode = typeof twoFactorOptions?.sendTwoFactorEmailCode === "function"
+  const twoFactorPhoneCode = typeof twoFactorOptions?.sendTwoFactorPhoneCode === "function"
   const twoFactorTOTP = Boolean(twoFactorOptions?.totp)
 
   if (twoFactor && !twoFactorEmailCode && !twoFactorPhoneCode && !twoFactorTOTP) {
@@ -355,6 +358,27 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     (passwordlessIdentityVerification ||
       (twoFactor &&
         (twoFactorPhoneCode || Boolean(phoneMessages.sendIdentityVerificationPhoneCode))))
+
+  // Without these, the identity check would only fail once a user asks for a code.
+  if (
+    identityVerificationEmailCode &&
+    !twoFactorEmailCode &&
+    !emails.sendIdentityVerificationEmailCode
+  ) {
+    throw new Error(
+      "emailAddress needs sendIdentityVerificationEmailCode when passkey, signinCode or oauth is turned on"
+    )
+  }
+
+  if (
+    identityVerificationPhoneCode &&
+    !twoFactorPhoneCode &&
+    !phoneMessages.sendIdentityVerificationPhoneCode
+  ) {
+    throw new Error(
+      "phoneNumber needs sendIdentityVerificationPhoneCode when passkey, signinCode or oauth is turned on"
+    )
+  }
 
   // Otherwise a stolen password would be enough to register an authenticator app and lock out the user.
   if (
@@ -471,6 +495,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       requestEvent: false,
       ...options.logs
     },
+    // With true they are in the JSON logs, and with false the app doesn't want them.
+    explainRejections: options.logs?.actionResult === undefined && isDevelopment(),
     clientIPAddressHeader: options.clientIPAddressHeader ?? "X-Real-IP",
     clientIPCountryHeader: options.clientIPCountryHeader || null,
     cpuIntensiveSemaphore: new Semaphore(

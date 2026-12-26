@@ -275,6 +275,7 @@ test("only removes email addresses when asked", async ({ run, read, write }) => 
           "sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail",
           "sendPhoneNumberUpdateNewPhoneNumberVerificationCode"
         )
+        .replace("sendIdentityVerificationEmailCode", "sendIdentityVerificationPhoneCode")
     )
     .replace("sendPasswordResetEmailCodeEmail", "sendPasswordResetPhoneCode")
 
