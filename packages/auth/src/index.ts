@@ -5,6 +5,7 @@ import type {
   OptionsParameter,
   UnknownOption
 } from "./client_types"
+import type { MethodName, PickMethods } from "./method_types"
 import {
   type AccountDeletionSession,
   InvalidAccountDeletionSessionTokenError,
@@ -728,6 +729,14 @@ export interface Auth<
   createPasskeySigninAttempt(): Promise<PasskeySigninAttempt>
 }
 
+/** The methods of `Auth` for what these options can turn on. */
+export type ConfiguredAuth<
+  Config,
+  TOAuthUser extends OAuthUser = OAuthUser,
+  TApplicationAction extends string = string
+> = PickMethods<Auth<TOAuthUser, TApplicationAction>, MethodName<Config>> &
+  ClientCapabilities<Config>
+
 const expectedErrors = [
   ItemNotFoundError,
   IdentityNotVerifiedError,
@@ -783,7 +792,7 @@ export function createAuth<
     ? OptionsParameter<Config, TOAuthProviders, InferredKeys>
     : OptionsParameter<Config, TOAuthProviders, InferredKeys, {}>) &
     CheckConfiguration<ConfigurationProblem<Config>>
-): Auth<ProviderUser<TOAuthProviders>, ApplicationActionName<Config>> & ClientCapabilities<Config>
+): ConfiguredAuth<Config, ProviderUser<TOAuthProviders>, ApplicationActionName<Config>>
 
 // Keep accepting widened options objects and callers that specify the providers explicitly.
 export function createAuth<

@@ -12,13 +12,14 @@ import type { OAuthProvider } from "./oauth"
 import type { AuthOptions } from "./server"
 import type { TOTPOptions } from "./two_factor_options"
 
-// Widened settings retain all actions they might enable.
-type Field<C, K extends PropertyKey> = C extends unknown
+// Widened settings retain all actions they might enable. So does any, which is why the checks for a
+// setting that's off exclude its value first: any extends false, but Exclude<any, false> isn't never.
+export type Field<C, K extends PropertyKey> = C extends unknown
   ? K extends keyof C
     ? Exclude<C[K], undefined>
     : never
   : never
-type Has<C, K extends string> = [Field<C, K>] extends [never] ? never : K
+export type Has<C, K extends string> = [Field<C, K>] extends [never] ? never : K
 type Active<T, K> = T extends { enabled: false } ? never : K
 type On<C, K extends string> = Active<Field<C, K>, K>
 // Each member of a union is checked on its own, here and below, because the server only gets one of them.
@@ -38,13 +39,15 @@ type SendsWith<Method, F extends string, Feature extends string> = Method extend
 
 type AllowsPasskeyOnly<C, Passkey = Field<C, "passkey">> = Passkey extends { enabled: false }
   ? never
-  : [Field<Passkey, "allowPasskeyOnly">] extends [false]
+  : [Exclude<Field<Passkey, "allowPasskeyOnly">, false>] extends [never]
     ? never
     : "passkeyOnly" | "recoveryCodes"
 
-type AccountSwitching<C, S = Field<C, "session">> = [Field<S, "accountSwitching">] extends [false]
+type AccountSwitching<C, S = Field<C, "session">> = [
+  Exclude<Field<S, "accountSwitching">, false>
+] extends [never]
   ? never
-  : Has<S, "accountSwitching">
+  : "accountSwitching"
 
 type TwoFactorMethods<T> =
   | ([Has<T, "sendTwoFactorEmailCode">] extends [never] ? never : "EmailCode")
@@ -63,13 +66,13 @@ type TwoFactor<C, T = Field<Field<C, "password">, "twoFactor">> = T extends unkn
   : never
 
 type AllowsRememberDevice<C, T = Field<Field<C, "password">, "twoFactor">> = [
-  Field<T, "allowRememberDevice">
-] extends [false]
+  Exclude<Field<T, "allowRememberDevice">, false>
+] extends [never]
   ? never
-  : Has<T, "allowRememberDevice">
+  : "allowRememberDevice"
 
-type KeyOfUnion<T> = T extends unknown ? keyof T : never
-type OAuth<C> = [KeyOfUnion<Field<C, "oauth">>] extends [never] ? never : Has<C, "oauth">
+export type KeyOfUnion<T> = T extends unknown ? keyof T : never
+export type OAuth<C> = [KeyOfUnion<Field<C, "oauth">>] extends [never] ? never : Has<C, "oauth">
 type ProviderOf<P> = P extends unknown ? Exclude<P[keyof P], undefined> : never
 type EnabledOAuth<C> = Active<ProviderOf<Field<C, "oauth">>, "oauth">
 
@@ -110,7 +113,9 @@ type Enabled<C> =
   | TwoFactor<C>
   | AllowsRememberDevice<C>
   | IdentityVerification<C>
-  | ([Field<C, "applicationActions">] extends [readonly []] ? never : Has<C, "applicationActions">)
+  | ([Exclude<Field<C, "applicationActions">, readonly []>] extends [never]
+      ? never
+      : "applicationActions")
   | Sends<C, "emailAddress", "signinCode", "sendSigninEmailCode", "signinEmailCode">
   | Sends<C, "phoneNumber", "signinCode", "sendSigninPhoneCode", "signinPhoneCode">
   | Sends<
@@ -249,7 +254,7 @@ type WithPassword<C, Password> = Password extends unknown
   ? Omit<C, "password"> & { password: Password }
   : never
 
-type Setups<C> = C extends unknown
+export type Setups<C> = C extends unknown
   ? "password" extends keyof C
     ? SetupOf<WithPassword<C, C["password"]>>
     : SetupOf<C>
@@ -314,7 +319,7 @@ type InputWith<
         : Omit<ActionInput<A>, "rememberDevice">
       : ActionInput<A>
 
-type ActionOf<S extends Setup> = S extends unknown ? AvailableActions<S["has"]> : never
+export type ActionOf<S extends Setup> = S extends unknown ? AvailableActions<S["has"]> : never
 
 // What the setups that have the action take.
 type InputFor<A extends ActionName, S extends Setup> = S extends unknown

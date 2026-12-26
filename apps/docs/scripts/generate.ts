@@ -523,11 +523,31 @@ mdx(
   "server",
   "Server functions",
   "Methods on the auth object returned by createAuth.",
-  "Call these functions in server code. Signatures below show parameters and return types. [Read the current user](/docs/sessions/current) for a complete loader.\n\nA function for a feature you never turned on acts as if there is nothing saved: lists are empty, counts are 0, looking something up by ID throws " +
-    inline("ItemNotFoundError") +
-    " and reading a cookie throws its usual error. With " +
+  "Call these functions in server code. Signatures below show parameters and return types. [Read the current user](/docs/sessions/current) for a complete loader.\n\nYour " +
+    inline("auth") +
+    " only has the functions for what you’ve configured. This page lists all of them. With " +
     inline("enabled: false") +
-    ", you still get what’s in the database.\n\n" +
+    ", you can still get what’s in the database, but the functions for pages that no longer work are gone.\n\nIf TypeScript can’t tell what your options turn on, " +
+    inline("auth") +
+    " keeps every function that might be needed. One for a feature that was never on acts as if there is nothing saved: lists are empty, counts are 0, looking something up by ID throws " +
+    inline("ItemNotFoundError") +
+    " and reading a cookie throws its usual error.\n\n## Pass auth to a helper\n\n" +
+    inline("Auth") +
+    " is the type with every function, so your " +
+    inline("auth") +
+    " usually doesn’t fit it. In a helper that several apps share, name the functions it needs instead. Use " +
+    inline("Partial") +
+    " for the ones that some of the apps don’t have:" +
+    fence(
+      'import type { Auth } from "@auth-ts/auth"\n\ntype UserAuth = Pick<Auth, "getUser"> & Partial<Pick<Auth, "getUserPasskeys">>\n\nexport async function exportUser(auth: UserAuth, userId: string) {\n  const user = await auth.getUser(userId)\n  const passkeys = (await auth.getUserPasskeys?.(userId)) ?? []\n  return { emailAddress: user.emailAddress, passkeys: passkeys.map(({ name }) => name) }\n}'
+    ) +
+    "In a single app, " +
+    inline("typeof auth") +
+    " is enough. To get every function, give your options the type " +
+    inline("AuthOptions") +
+    " before you pass them to " +
+    inline("createAuth") +
+    ".\n\n" +
     Object.entries(serverGroups)
       .map(([group, methods]) => "## " + group + "\n\n" + methods.join(""))
       .join("")
