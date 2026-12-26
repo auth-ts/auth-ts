@@ -82,8 +82,13 @@ test("uses each function from its own option, whatever the others have", async (
 })
 
 test("ignores functions that are only in other options", () => {
-  const isRight = (optionName: OptionName, name: string) => name in rightOptions[optionName]
-  expect(getSenders(isRight).sent).toEqual({})
+  // createAuth refuses a setup like this one without them.
+  const required = ["sendIdentityVerificationEmailCode", "sendIdentityVerificationPhoneCode"]
+
+  const isRight = (optionName: OptionName, name: string) =>
+    name in rightOptions[optionName] && !required.includes(name)
+
+  expect(Object.keys(getSenders(isRight).sent)).toEqual(required)
 })
 
 test("a function can use the other fields of its option", async () => {

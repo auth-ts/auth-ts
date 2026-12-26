@@ -131,13 +131,18 @@ interface NeedsIdentityVerification {
   "add sendIdentityVerificationEmailCode or sendIdentityVerificationPhoneCode when totp is the only second step": never
 }
 
+type NeedsIdentityCode<Message extends string> = { [K in Message]: never }
+
 interface AlwaysOffersTOTP {
   password: { enabled?: true; twoFactor: { enabled?: true; totp: object } }
 }
 
-/** `never` unless a setup can't work whatever its dynamic settings turn out to be. */
-export type ConfigurationProblem<C> = 0 extends 1 & C
-  ? never // C is any.
+/**
+ * `never` unless a setup can't work whatever its dynamic settings turn out to be. C is its Constraint
+ * when TypeScript couldn't infer it, which says nothing about the setup.
+ */
+export type ConfigurationProblem<C, Constraint> = [Constraint] extends [C]
+  ? never // Also if C is any.
   : | ([On<C, "password"> | On<C, "signinCode"> | EnabledOAuth<C>] extends [never]
         ? NeedsSigninMethod
         : never)
@@ -146,6 +151,27 @@ export type ConfigurationProblem<C> = 0 extends 1 & C
           ? NeedsIdentityVerification
           : never
         : never)
+    | ([MissingIdentityCode<C>] extends [never] ? never : NeedsIdentityCode<MissingIdentityCode<C>>)
+
+// AuthOptions refuses these setups too, but only says that passkey, signinCode or oauth must be undefined.
+// A misspelled function is left to it, because that error suggests the right name.
+type MissingIdentityCode<C> = C extends unknown
+  ? [Field<C, "passkey" | "signinCode" | "oauth">] extends [undefined]
+    ? never
+    : | MissingFrom<C, "emailAddress", "sendIdentityVerificationEmailCode">
+      | MissingFrom<C, "phoneNumber", "sendIdentityVerificationPhoneCode">
+  : never
+
+type MissingFrom<
+  C,
+  Identifier extends "emailAddress" | "phoneNumber",
+  Send extends string,
+  Senders = Field<C, Identifier>
+> = [Senders] extends [Record<Send, object>]
+  ? never
+  : [UnknownKey<Senders, Field<AuthOptions, Identifier>>] extends [never]
+    ? `add ${Send} to ${Identifier}`
+    : never
 
 type UnknownKey<Options, Known> = Exclude<KeyOfUnion<Options>, KeyOfUnion<Known>>
 type TwoFactorField<C> = Field<Field<C, "password">, "twoFactor">
