@@ -127,54 +127,34 @@ export const misspelled = (): void => {
   // @ts-expect-error enabled
   createAuth({ database, oauth: { google: { ...google, enable: false } } })
 
-  createAuth({
-    database,
-    // @ts-expect-error enabled
-    oauth: flag ? { google: { ...google, enable: false } } : { github }
-  })
+  // @ts-expect-error enabled
+  createAuth({ database, oauth: flag ? { google: { ...google, enable: false } } : { github } })
 
-  createAuth({
-    database,
-    // @ts-expect-error scope isn't an option, on the other side
-    oauth: flag ? { google } : { github: { ...github, scope: [] } }
-  })
+  // @ts-expect-error scope isn't an option, on the other side
+  createAuth({ database, oauth: flag ? { google } : { github: { ...github, scope: [] } } })
 
-  createAuth({
-    database,
-    // @ts-expect-error callbackURL, on both sides
-    oauth: flag ? { a: { ...google, callbackUrl: "" } } : { b: { ...github, callbackUrl: "" } }
-  })
+  // oxfmt-ignore
+  // @ts-expect-error callbackURL, on both sides
+  createAuth({ database, oauth: flag ? { a: { ...google, callbackUrl: "" } } : { b: { ...github, callbackUrl: "" } } })
 
-  createAuth({
-    database,
-    // @ts-expect-error automaticLinking, for the same provider
-    oauth: flag ? { google: { ...google, automaticLink: false } } : { google }
-  })
+  // oxfmt-ignore
+  // @ts-expect-error automaticLinking, for the same provider
+  createAuth({ database, oauth: flag ? { google: { ...google, automaticLink: false } } : { google } })
 
-  createAuth({
-    database,
-    // @ts-expect-error enabled, with nothing on the other side
-    oauth: flag ? { google: { ...google, enable: false } } : {}
-  })
+  // @ts-expect-error enabled, with nothing on the other side
+  createAuth({ database, oauth: flag ? { google: { ...google, enable: false } } : {} })
 
-  createAuth({
-    database,
-    // @ts-expect-error enabled, in a nested condition
-    oauth: flag ? { google } : flag ? { github: { ...github, enable: false } } : { other: github }
-  })
+  // oxfmt-ignore
+  // @ts-expect-error enabled, in a nested condition
+  createAuth({ database, oauth: flag ? { google } : flag ? { github: { ...github, enable: false } } : { other: github } })
 
-  createAuth({
-    database,
-    // @ts-expect-error enabled, next to a provider with its own user
-    oauth: flag ? { google: { ...google, enable: false } } : { github: labeled }
-  })
+  // oxfmt-ignore
+  // @ts-expect-error enabled, next to a provider with its own user
+  createAuth({ database, oauth: flag ? { google: { ...google, enable: false } } : { github: labeled } })
 
-  createAuth(
-    flag
-      ? // @ts-expect-error enabled, in a condition around all of the options
-        { database, oauth: { google: { ...google, enable: false } } }
-      : { database, oauth: { github } }
-  )
+  // oxfmt-ignore
+  // @ts-expect-error enabled, in a condition around all of the options
+  createAuth(flag ? { database, oauth: { google: { ...google, enable: false } } } : { database, oauth: { github } })
 
   // @ts-expect-error github isn't the provider that was named
   createAuth<{ google: OAuthProvider }>({ database, oauth: { github } })
@@ -407,11 +387,9 @@ export const databaseWrapper = <Database extends AuthOptions["database"]>(
   // @ts-expect-error enabled
   createAuth({ database: genericDatabase, oauth: { google: { ...google, enable: false } } })
 
-  createAuth({
-    database: genericDatabase,
-    // @ts-expect-error enabled, in a condition
-    oauth: flag ? { google: { ...google, enable: false } } : { github }
-  })
+  // oxfmt-ignore
+  // @ts-expect-error enabled, in a condition
+  createAuth({ database: genericDatabase, oauth: flag ? { google: { ...google, enable: false } } : { github } })
 }
 
 export const optionsWrapper = <Options extends { basePath: string }>(options: Options): void => {

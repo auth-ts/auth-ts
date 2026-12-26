@@ -1,4 +1,12 @@
-import type { InputParameter, TypedClient } from "./client_types"
+import type {
+  IfSetupKnown,
+  InputFor,
+  InputParameter,
+  Setup,
+  SetupIn,
+  KnownClient,
+  UnknownClient
+} from "./client_types"
 import type { ActionErrorCode, ActionInput, ActionName, ActionOutput } from "./action_definitions"
 
 export type { ActionErrorCode, ActionInput, ActionName, ActionOutput } from "./action_definitions"
@@ -12,10 +20,28 @@ export type ActionResult<A extends ActionName> =
   | { ok: false; requestId: string; errorCode: ActionErrorCode<A> }
 
 // Written inline, TypeScript 7.1.2 overflows its stack on Parameters<TypedAuthClient<T>["sendAction"]>.
-type ActionInputs<A extends ActionName> = { [K in A]: ActionInput<K> }
+type ActionInputs<A extends ActionName, T> = {
+  [K in A]: IfSetupKnown<
+    T,
+    [Setup] extends [SetupIn<T>] ? ActionInput<K> : InputFor<K, SetupIn<T>>,
+    ActionInput<K>
+  >
+}
 
-export type ActionInputParameter<A extends ActionName> = InputParameter<A, ActionInputs<A>>
+/**
+ * What `sendAction` takes after the name of the action. Pass `typeof auth` as `T` for only what that
+ * configuration takes.
+ */
+// The declarations of an app write this name with T, instead of how the values are worked out.
+export type ActionInputParameter<A extends ActionName, T = unknown> = InputParameter<
+  A,
+  ActionInputs<A, T>
+>
 
+/**
+ * A client that can send every action. For one that only has what a configuration accepts, use
+ * `TypedAuthClient<typeof auth>`.
+ */
 export interface AuthClient {
   sendAction<A extends ActionName>(
     action: A,
@@ -23,9 +49,21 @@ export interface AuthClient {
   ): Promise<ActionResult<A>>
 }
 
-// Give declaration emit a public name for the overloads instead of expanding every action.
+/**
+ * The type of `sendAction` by itself. Pass `typeof auth` as `T` for only the actions and values that
+ * configuration accepts.
+ */
+// The declarations of an app write this name when T is a type parameter, such as in
+// <T>() => createAuthClient<T>().sendAction. TypeScript looks up a property of an interface right away,
+// so TypedAuthClient<T>["sendAction"] can't do that.
+//
+// With the ["sendAction"] inside, on each client, editors with TypeScript 6 or older don't suggest the
+// values of an action.
+export type SendAction<T = unknown> = IfSetupKnown<T, KnownClient<T>, UnknownClient>["sendAction"]
+
+/** The client that `createAuthClient<T>()` returns. */
 export interface TypedAuthClient<T = unknown> {
-  sendAction: TypedClient<T>["sendAction"]
+  sendAction: SendAction<T>
 }
 
 export interface AuthClientOptions {

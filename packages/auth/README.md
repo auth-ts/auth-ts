@@ -24,7 +24,7 @@ Sign-up, sign-in and account management for TypeScript apps, with your own serve
 | SQLite or Postgres, without Drizzle | [Two functions that run SQL](https://authts.dev/docs/database#without-drizzle) |
 | Any other                           | [Your own adapter](https://authts.dev/docs/database#without-sql)               |
 
-The guides use [TanStack Start](https://tanstack.com/start). [Other frameworks](https://authts.dev/docs/installation#can-i-use-another-framework) work if they can pass a Web `Request` to a function and return its `Response`. On Node.js, you need version 22 or newer.
+The guides use [TanStack Start](https://tanstack.com/start). [Other frameworks](https://authts.dev/docs/installation#can-i-use-another-framework) work if they can pass a Web `Request` to a function and return its `Response`. You need TypeScript 5.4 or newer. On Node.js, you need version 22 or newer.
 
 ## Install
 
