@@ -5520,15 +5520,6 @@ export async function verifyPasswordResetEmailCodeAction(
     return { errorCode: "incorrect_email_code" }
   }
 
-  logPasswordResetCodeVerifiedRequestEvent(
-    server,
-    requestId,
-    clientIPAddress,
-    passwordResetSession.id,
-    passwordResetSession.userId,
-    userEmailAddress
-  )
-
   let twoFactorVerified: boolean
 
   try {
@@ -5553,6 +5544,15 @@ export async function verifyPasswordResetEmailCodeAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  logPasswordResetCodeVerifiedRequestEvent(
+    server,
+    requestId,
+    clientIPAddress,
+    passwordResetSession.id,
+    passwordResetSession.userId,
+    userEmailAddress
+  )
 
   let user
 
