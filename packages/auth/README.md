@@ -156,14 +156,20 @@ export const authClient = createAuthClient<typeof auth>()
 Your sign-up form sends the email address:
 
 ```ts
-const result = await authClient.sendAction("start_signup", { emailAddress })
+try {
+  const result = await authClient.sendAction("start_signup", { emailAddress })
 
-if (!result.ok) {
-  console.log(result.errorCode)
+  if (!result.ok) {
+    console.log(result.errorCode)
+  }
+} catch (error) {
+  console.error("The request failed", error)
 }
 ```
 
-The code is printed in the terminal. Two more actions create the account and sign the person in: `verify_signup_email_address_verification_code`, then `complete_signup_without_passkey_registration`.
+If the request fails, the code may still have been sent. Check the terminal, or your inbox if you've connected email delivery, before requesting another code.
+
+Two more actions create the account and sign the person in: `verify_signup_email_address_verification_code`, then `complete_signup_without_passkey_registration`.
 
 ### 5. Add the pages
 
