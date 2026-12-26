@@ -396,10 +396,12 @@ type ClientKey<S extends Setup> = [ActionOf<S>] extends [never]
   ? "client" | "none"
   : "client" | "some"
 
-// A function whose own type parameter is the options can send every action, like it can use every
-// method of auth. The functions only compare equal then.
-export type TypedClient<T> = {
-  [K in ClientKey<SetupIn<T>>]: (() => ClientKey<SetupIn<T>>) extends () => K
-    ? Send<Setup, unknown>
-    : Send<SetupIn<T>, T>
+// Inside a function whose own type parameter is T, nobody knows the setup yet. The functions only
+// compare equal then.
+export type IfSetupKnown<T, Known, Unknown> = {
+  [K in ClientKey<SetupIn<T>>]: (() => ClientKey<SetupIn<T>>) extends () => K ? Unknown : Known
 }[ClientKey<SetupIn<T>>]
+
+export type KnownClient<T> = Send<SetupIn<T>, T>
+// Such a function can send every action, like it can use every method of auth.
+export type UnknownClient = Send<Setup, unknown>

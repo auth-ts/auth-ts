@@ -1,4 +1,12 @@
-import type { InputFor, InputParameter, Setup, SetupIn, TypedClient } from "./client_types"
+import type {
+  IfSetupKnown,
+  InputFor,
+  InputParameter,
+  Setup,
+  SetupIn,
+  KnownClient,
+  UnknownClient
+} from "./client_types"
 import type { ActionErrorCode, ActionInput, ActionName, ActionOutput } from "./action_definitions"
 
 export type { ActionErrorCode, ActionInput, ActionName, ActionOutput } from "./action_definitions"
@@ -13,7 +21,11 @@ export type ActionResult<A extends ActionName> =
 
 // Written inline, TypeScript 7.1.2 overflows its stack on Parameters<TypedAuthClient<T>["sendAction"]>.
 type ActionInputs<A extends ActionName, T> = {
-  [K in A]: [Setup] extends [SetupIn<T>] ? ActionInput<K> : InputFor<K, SetupIn<T>>
+  [K in A]: IfSetupKnown<
+    T,
+    [Setup] extends [SetupIn<T>] ? ActionInput<K> : InputFor<K, SetupIn<T>>,
+    ActionInput<K>
+  >
 }
 
 /**
@@ -26,16 +38,29 @@ export type ActionInputParameter<A extends ActionName, T = unknown> = InputParam
   ActionInputs<A, T>
 >
 
-export interface AuthClient {
-  sendAction<A extends ActionName>(
-    action: A,
-    ...parameters: ActionInputParameter<A>
-  ): Promise<ActionResult<A>>
-}
+/**
+ * A client that can send every action. For one that only has what a configuration accepts, use
+ * `TypedAuthClient<typeof auth>`.
+ */
+// The declarations of an app can only write a sendAction that depends on a type parameter as
+// AuthClient<T>["sendAction"]. TypeScript looks up a property of an interface right away, so this
+// can't be one.
+export type AuthClient<T = never> = IfSetupKnown<
+  T,
+  [T] extends [never]
+    ? {
+        sendAction<A extends ActionName>(
+          action: A,
+          ...parameters: ActionInputParameter<A>
+        ): Promise<ActionResult<A>>
+      }
+    : KnownClient<T>,
+  UnknownClient
+>
 
 // Give declaration emit a public name for the overloads instead of expanding every action.
 export interface TypedAuthClient<T = unknown> {
-  sendAction: TypedClient<T>["sendAction"]
+  sendAction: AuthClient<T>["sendAction"]
 }
 
 export interface AuthClientOptions {

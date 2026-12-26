@@ -138,7 +138,8 @@ test("consumers can emit compact declarations from the published entry points", 
     expect(server).toContain('readonly ["export_data", "delete_project"]')
     expect(client.match(/TypedAuthClient/g)).toHaveLength(2)
     const send = await readFile(join(dir, "loose/send.d.ts"), "utf8")
-    expect(send).toContain(".ActionInputParameter<A, ")
+    expect(send).toContain("ActionInputParameter<A, import(")
+    expect(send).toContain('createSend: <T>() => AuthClient<T>["sendAction"]')
     // The package keeps these to itself, so apps can't start to depend on them.
     expect(send).not.toMatch(/\b(Actions|ActionValues|SessionTokenKey|ActionIdentifiers)\b/)
     // Avoid expanding the entire set of action overloads into every consumer.
