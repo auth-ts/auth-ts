@@ -162,8 +162,9 @@ type NestedOption =
   | "cookies"
   | "logs"
 
-/** `never` without misspelled options inside of these. */
-export type UnknownNestedOption<C> =
+/** `never` without options that auth.ts doesn't have. */
+export type UnknownOption<C> =
+  | UnknownKey<C, AuthOptions>
   | { [K in NestedOption]: UnknownKey<Field<C, K>, Field<AuthOptions, K>> }[NestedOption]
   | UnknownKey<TwoFactorField<C>, TwoFactorField<AuthOptions>>
   | UnknownKey<Field<TwoFactorField<C>, "totp">, TOTPOptions>
