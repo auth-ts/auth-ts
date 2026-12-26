@@ -170,6 +170,14 @@ export const widened = async (options: AuthOptions): Promise<void> => {
   await createAuthClient<typeof maybe>().sendAction("start_password_reset", phone)
 }
 
+export const wrapper = async <Options extends AuthOptions>(options: Options): Promise<void> => {
+  const auth = createAuth(options)
+  const client = createAuthClient<typeof auth>()
+  await client.sendAction("start_password_reset", phone)
+  await client.sendAction("start_phone_code_signin", phone)
+  await client.sendAction("start_email_code_signin", email)
+}
+
 export async function sendAnyAction<A extends ActionName>(
   action: A,
   ...values: ActionInputParameter<A>

@@ -21,17 +21,24 @@ type Field<C, K extends PropertyKey> = C extends unknown
 type Has<C, K extends string> = [Field<C, K>] extends [never] ? never : K
 type Active<T, K> = T extends { enabled: false } ? never : K
 type On<C, K extends string> = Active<Field<C, K>, K>
-type Sends<C, K extends string, F extends string, Feature extends string> = [On<C, K>] extends [
-  never
-]
+// Each member of a union is checked on its own, here and below, because the server only gets one of them.
+type Sends<
+  C,
+  Identifier extends "emailAddress" | "phoneNumber",
+  K extends string,
+  F extends string,
+  Feature extends string
+> = [Has<C, Identifier>] extends [never] ? never : SendsWith<Field<C, K>, F, Feature>
+
+type SendsWith<Method, F extends string, Feature extends string> = Method extends { enabled: false }
   ? never
-  : [Has<Field<C, K>, F>] extends [never]
+  : [Has<Method, F>] extends [never]
     ? never
     : Feature
 
-type AllowsPasskeyOnly<C> = [On<C, "passkey">] extends [never]
+type AllowsPasskeyOnly<C, Passkey = Field<C, "passkey">> = Passkey extends { enabled: false }
   ? never
-  : [Field<Field<C, "passkey">, "allowPasskeyOnly">] extends [false]
+  : [Field<Passkey, "allowPasskeyOnly">] extends [false]
     ? never
     : "passkeyOnly" | "recoveryCodes"
 
@@ -44,16 +51,16 @@ type TwoFactorMethods<T> =
   | ([Has<T, "sendTwoFactorPhoneCode">] extends [never] ? never : "PhoneCode")
   | ([Has<T, "totp">] extends [never] ? never : "TOTP")
 
-type TwoFactor<C, T = Field<Field<C, "password">, "twoFactor">> = [T] extends [never]
-  ? never
-  : | "twoFactor"
+type TwoFactor<C, T = Field<Field<C, "password">, "twoFactor">> = T extends unknown
+  ? | "twoFactor"
     | "recoveryCodes"
     | `twoFactor${TwoFactorMethods<T>}`
     | ([On<C, "password">] extends [never]
         ? never
-        : [T] extends [{ enabled: false }]
+        : T extends { enabled: false }
           ? never
           : "twoFactorRegistration" | `twoFactorRegistration${TwoFactorMethods<T>}`)
+  : never
 
 type AllowsRememberDevice<C, T = Field<Field<C, "password">, "twoFactor">> = [
   Field<T, "allowRememberDevice">
@@ -104,10 +111,16 @@ type Enabled<C> =
   | AllowsRememberDevice<C>
   | IdentityVerification<C>
   | ([Field<C, "applicationActions">] extends [readonly []] ? never : Has<C, "applicationActions">)
-  | Sends<C, "signinCode", "sendSigninEmailCode", "signinEmailCode">
-  | Sends<C, "signinCode", "sendSigninPhoneCode", "signinPhoneCode">
-  | Sends<C, "password", "sendPasswordResetEmailCodeEmail", "passwordResetEmailCode">
-  | Sends<C, "password", "sendPasswordResetPhoneCode", "passwordResetPhoneCode">
+  | Sends<C, "emailAddress", "signinCode", "sendSigninEmailCode", "signinEmailCode">
+  | Sends<C, "phoneNumber", "signinCode", "sendSigninPhoneCode", "signinPhoneCode">
+  | Sends<
+      C,
+      "emailAddress",
+      "password",
+      "sendPasswordResetEmailCodeEmail",
+      "passwordResetEmailCode"
+    >
+  | Sends<C, "phoneNumber", "password", "sendPasswordResetPhoneCode", "passwordResetPhoneCode">
 
 // createSharedServer throws these too, for settings that are only known when the app runs.
 interface NeedsSigninMethod {
@@ -149,8 +162,9 @@ type NestedOption =
   | "cookies"
   | "logs"
 
-/** `never` without misspelled options inside of these. */
-export type UnknownNestedOption<C> =
+/** `never` without options that auth.ts doesn't have. */
+export type UnknownOption<C> =
+  | UnknownKey<C, AuthOptions>
   | { [K in NestedOption]: UnknownKey<Field<C, K>, Field<AuthOptions, K>> }[NestedOption]
   | UnknownKey<TwoFactorField<C>, TwoFactorField<AuthOptions>>
   | UnknownKey<Field<TwoFactorField<C>, "totp">, TOTPOptions>
@@ -221,16 +235,34 @@ type Signup<E> =
         : "signupPhoneNumber"
       : never)
 
+type Capability = AuthMethod | ActionOption
+
+/** What one set of options turns on. A conditional configuration has several. */
+export interface Setup {
+  has: Capability
+}
+
+type SetupOf<C> = C extends unknown ? { has: Enabled<C> | Signup<Enabled<C>> } : never
+
+// Two-step verification stays set up while passwords are off, but some of its actions need both.
+type WithPassword<C, Password> = Password extends unknown
+  ? Omit<C, "password"> & { password: Password }
+  : never
+
+type Setups<C> = C extends unknown
+  ? "password" extends keyof C
+    ? SetupOf<WithPassword<C, C["password"]>>
+    : SetupOf<C>
+  : never
+
 declare const capabilities: unique symbol
 export type ClientCapabilities<C> = {
-  readonly [capabilities]?: Enabled<C> | Signup<Enabled<C>>
+  readonly [capabilities]?: Setups<C>
 }
 
 type Intersect<U> = (U extends unknown ? (arg: U) => void : never) extends (arg: infer I) => void
   ? I
   : never
-
-type Capability = AuthMethod | ActionOption
 
 type Email = { emailAddress: string }
 type Phone = { phoneNumber: string }
@@ -269,7 +301,7 @@ type SignOutInput<Available> = [
       | ("allowRememberDevice" extends Available ? never : "forgetDevice")
     >
 
-type InputFor<
+type InputWith<
   A extends ActionName,
   Available extends Capability
 > = A extends keyof ActionIdentifiers
@@ -282,23 +314,30 @@ type InputFor<
         : Omit<ActionInput<A>, "rememberDevice">
       : ActionInput<A>
 
-type ParametersFor<A extends ActionName, Available extends Capability> = [Capability] extends [
-  Available
-]
-  ? ActionInputParameter<A>
-  : InputParameter<A, { [K in A]: InputFor<K, Available> }>
+type ActionOf<S extends Setup> = S extends unknown ? AvailableActions<S["has"]> : never
 
-export type ArgumentsFor<A extends ActionName, Available extends Capability = Capability> = [
+// What the setups that have the action take.
+type InputFor<A extends ActionName, S extends Setup> = S extends unknown
+  ? A extends AvailableActions<S["has"]>
+    ? InputWith<A, S["has"]>
+    : never
+  : never
+
+type ParametersFor<A extends ActionName, S extends Setup> = [Setup] extends [S]
+  ? ActionInputParameter<A>
+  : InputParameter<A, { [K in A]: InputFor<K, S> }>
+
+export type ArgumentsFor<A extends ActionName, S extends Setup = Setup> = [
   action: A,
-  ...values: ParametersFor<A, Available>
+  ...values: ParametersFor<A, S>
 ]
 export type ResultFor<A extends ActionName> = Promise<ActionResult<A>>
 
-type Send<Available extends Capability, Names extends ActionName = AvailableActions<Available>> = {
+type Send<S extends Setup, Names extends ActionName = ActionOf<S>> = {
   // Literal overloads carry the action documentation into signature help.
-  sendAction: Intersect<ActionHints<Available>[Names]> &
-    (<A extends Names>(action: A, ...values: ParametersFor<A, Available>) => ResultFor<A>)
+  sendAction: Intersect<ActionHints<S>[Names]> &
+    (<A extends Names>(action: A, ...values: ParametersFor<A, S>) => ResultFor<A>)
 }
 export type TypedClient<T> = typeof capabilities extends keyof T
-  ? Send<Extract<T[typeof capabilities], Capability>>
-  : Send<Capability>
+  ? Send<Extract<T[typeof capabilities], Setup>>
+  : Send<Setup>

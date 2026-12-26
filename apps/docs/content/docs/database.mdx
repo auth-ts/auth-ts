@@ -3,7 +3,7 @@ title: "Database"
 description: "Generate tables for your configuration and apply your first migration."
 ---
 
-Start with a [Drizzle connection](/docs/installation#connect-your-database) exported as `db` from `src/lib/database.ts`. The [configurator](/docs/configurator) includes connection and migration files for SQLite, Postgres and Cloudflare D1.
+Start with a [Drizzle connection](/docs/installation#connect-your-database) exported as `db` from `src/lib/database.ts`. The [configurator](/docs/configurator) includes connection and migration files for SQLite, Postgres and Cloudflare D1. It also has the connection and setup script for [MongoDB](#mongodb), which needs neither Drizzle nor migrations.
 
 ## Generate your schema
 
@@ -365,8 +365,12 @@ import { createCollections } from "@auth-ts/auth/adapters/mongodb"
 import { MongoClient } from "mongodb"
 
 const client = new MongoClient(process.env.MONGODB_URI!)
-await createCollections(client)
-await client.close()
+
+try {
+  await createCollections(client)
+} finally {
+  await client.close()
+}
 ```
 
 ```bash

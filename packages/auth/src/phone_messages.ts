@@ -28,8 +28,19 @@ export interface PasswordPhoneSenders {
 
 export type PhoneMessages = PhoneNumberOptions &
   IdentityVerificationPhoneOptions &
-  SigninPhoneCodeOptions &
-  PasswordPhoneSenders
+  Omit<SigninPhoneCodeOptions & PasswordPhoneSenders, "enabled">
+
+// The option that each function belongs to.
+export const phoneMessageOptionNames: Record<
+  keyof PhoneMessages,
+  "phoneNumber" | "password" | "signinCode"
+> = {
+  sendSignupPhoneNumberVerificationCode: "phoneNumber",
+  sendPhoneNumberUpdateNewPhoneNumberVerificationCode: "phoneNumber",
+  sendIdentityVerificationPhoneCode: "phoneNumber",
+  sendPasswordResetPhoneCode: "password",
+  sendSigninPhoneCode: "signinCode"
+}
 
 export async function sendSignupPhoneNumberVerificationCode(
   server: Server,
