@@ -38,6 +38,7 @@ import type { AllowSignin, LifecycleOptions } from "./lifecycle"
 import type { LoggingOptions } from "./logging"
 import {
   backgroundJobClearData,
+  isDevelopment,
   logActionInternalError,
   logBackgroundJobError,
   logBackgroundJobRun,
@@ -190,6 +191,8 @@ export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOp
   phoneMessages: PhoneMessages
   twoFactorSenders: TwoFactorSenders
   logging: LoggingOptions
+  // Whether to print why an action was refused, for whoever is building the app.
+  explainRejections: boolean
   clientIPAddressHeader: string
   clientIPCountryHeader: string | null
   cpuIntensiveSemaphore: Semaphore
@@ -492,6 +495,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       requestEvent: false,
       ...options.logs
     },
+    // With true they are in the JSON logs, and with false the app doesn't want them.
+    explainRejections: options.logs?.actionResult === undefined && isDevelopment(),
     clientIPAddressHeader: options.clientIPAddressHeader ?? "X-Real-IP",
     clientIPCountryHeader: options.clientIPCountryHeader || null,
     cpuIntensiveSemaphore: new Semaphore(
