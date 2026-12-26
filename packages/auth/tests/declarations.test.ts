@@ -2,6 +2,13 @@ import { spawnSync } from "node:child_process"
 import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { join, normalize, resolve } from "node:path"
 import { build } from "tsdown"
+import {
+  isCallExpression,
+  isObjectLiteralExpression,
+  isPropertyAssignment,
+  isVariableStatement
+} from "typescript/ast"
+import { API } from "typescript/sync"
 import { expect, test } from "vitest"
 import { createParityCalls } from "./helpers/client_parity"
 
@@ -360,7 +367,69 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
     expect(client.match(/TypedAuthClient/g)).toHaveLength(2)
     // Avoid expanding the entire set of action overloads into every consumer.
     expect(client.length).toBeLessThan(4096)
+
+    // What an editor shows when you point at a function of auth, or at an email in createAuth.
+    const descriptions = getEditorDescriptions(join(dir, "auth.ts"))
+    expect(descriptions.auth.size).toBeGreaterThan(50)
+    expect(descriptions.emailAddress.size).toBe(9)
+
+    for (const [name, description] of [...descriptions.auth, ...descriptions.emailAddress]) {
+      expect(description, name).not.toBe("")
+    }
+
+    expect(descriptions.auth.get("validateRequestSessionToken")).toContain("signed-in user")
+    expect(descriptions.auth.get("getUser")).toContain("`session.userId`")
+
+    expect(descriptions.auth.get("validateRequestSessionDeletionSessionToken")).toContain(
+      "`start_session_deletion`"
+    )
+
+    expect(
+      descriptions.emailAddress.get("sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail")
+    ).toContain("Sign-up doesn't use this.")
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
 }, 20000)
+
+function getEditorDescriptions(file: string): Record<"auth" | "emailAddress", Map<string, string>> {
+  const api = new API()
+
+  try {
+    const program = api.createProgram([file], { strict: true, skipLibCheck: true, types: [] })
+    const { checker } = program.getProject()
+
+    const [declaration] = program
+      .getSourceFile(file)!
+      .statements.filter(isVariableStatement)
+      .flatMap((statement) => [...statement.declarationList.declarations])
+      .filter(({ name }) => name.getText() === "auth")
+
+    const call = declaration!.initializer!
+    if (!isCallExpression(call)) throw new Error("auth isn't a call")
+    const options = call.arguments[0]!
+    if (!isObjectLiteralExpression(options)) throw new Error("createAuth has no options")
+
+    const emailAddress = options.properties
+      .filter(isPropertyAssignment)
+      .find(({ name }) => name.getText() === "emailAddress")!
+
+    const describe = (type: Parameters<typeof checker.getPropertiesOfType>[0]) =>
+      new Map(
+        checker
+          .getPropertiesOfType(type)
+          .map((symbol) => [symbol.name, symbol.getDocumentationComment(checker)] as const)
+      )
+
+    const auth = describe(checker.getTypeAtLocation(declaration!.name))
+
+    // These only exist for createAuthClient.
+    for (const name of auth.keys()) {
+      if (name.startsWith("__")) auth.delete(name)
+    }
+
+    return { auth, emailAddress: describe(checker.getContextualType(emailAddress.initializer)!) }
+  } finally {
+    api.close()
+  }
+}
