@@ -14,7 +14,7 @@ import { createConsumerApp, emitAndUseDeclarations, runTypeScript } from "./help
 
 const root = resolve(import.meta.dirname, "..")
 
-// Builds the package and runs TypeScript nine times, which took over 30 seconds on GitHub.
+// Builds the package and runs TypeScript several times, which took over 30 seconds on GitHub.
 // tests/typescript/versions.ts compiles the same app with the other versions that we support.
 test("consumers can emit compact declarations from the published entry points", async () => {
   const dir = await mkdtemp(join(root, ".declarations-"))
@@ -38,7 +38,7 @@ test("consumers can emit compact declarations from the published entry points", 
 
     await createConsumerApp(dir)
 
-    const drivers = ["mongodb-6", "mongodb-7", "mongodb"]
+    const drivers = ["mongodb-7", "mongodb"]
     const getDriverTypes = (driver: string) => join(root, "node_modules", driver, "mongodb.d.ts")
 
     for (const driver of drivers) {

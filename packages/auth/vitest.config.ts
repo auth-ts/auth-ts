@@ -50,7 +50,7 @@ class Sequencer extends BaseSequencer {
   }
 }
 
-// Such as mongodb-6, to run the tests on MongoDB with an older driver.
+// Such as mongodb-7, to run the tests on MongoDB with an older driver.
 const { MONGODB_DRIVER: mongodb = "mongodb" } = process.env
 
 export default defineConfig({
