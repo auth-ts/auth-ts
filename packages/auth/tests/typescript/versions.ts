@@ -107,6 +107,8 @@ const client = createAuthClient()
 
 const service = ts.createLanguageService({
   ...ts.sys,
+  // A boolean in ts.sys. Linux has true, which TypeScript would call.
+  useCaseSensitiveFileNames: () => ts.sys.useCaseSensitiveFileNames,
   getCompilationSettings: () => ({ strict: true, module: ts.ModuleKind.NodeNext, types: [] }),
   getScriptFileNames: () => [file],
   getScriptVersion: () => "1",
