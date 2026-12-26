@@ -110,53 +110,31 @@ export const misspelled = (): void => {
   // @ts-expect-error enabled
   createAuth({ database, emailAddress, password: { ...password, enable: false } })
 
-  createAuth({
-    database,
-    emailAddress,
-    password,
-    // @ts-expect-error enabled
-    passkey: { allowPasskeyOnly: true, enable: false }
-  })
+  // oxfmt-ignore
+  // @ts-expect-error enabled
+  createAuth({ database, emailAddress, password, passkey: { allowPasskeyOnly: true, enable: false } })
 
   // @ts-expect-error enabled
   createAuth({ database, emailAddress, signinCode: { ...signinCode, enable: false } })
 
-  createAuth({
-    database,
-    emailAddress,
-    password,
-    // @ts-expect-error accountSwitching
-    session: { expiresIn: 60, accountSwitchng: true }
-  })
+  // oxfmt-ignore
+  // @ts-expect-error accountSwitching
+  createAuth({ database, emailAddress, password, session: { expiresIn: 60, accountSwitchng: true } })
 
-  createAuth({
-    database,
-    emailAddress,
-    password,
-    // @ts-expect-error algorithm
-    jwt: { key: "a", algoritm: "ES256" }
-  })
+  // @ts-expect-error algorithm
+  createAuth({ database, emailAddress, password, jwt: { key: "a", algoritm: "ES256" } })
 
-  createAuth({
-    database,
-    // @ts-expect-error sendIdentityVerificationEmailCode
-    emailAddress: { ...emailAddress, sendIdentityVerificationEmail: send },
-    password
-  })
+  // oxfmt-ignore
+  // @ts-expect-error sendIdentityVerificationEmailCode
+  createAuth({ database, emailAddress: { ...emailAddress, sendIdentityVerificationEmail: send }, password })
 
-  createAuth({
-    database,
-    emailAddress,
-    // @ts-expect-error enabled
-    password: { ...password, twoFactor: { sendTwoFactorEmailCode: send, enable: false } }
-  })
+  // oxfmt-ignore
+  // @ts-expect-error enabled
+  createAuth({ database, emailAddress, password: { ...password, twoFactor: { sendTwoFactorEmailCode: send, enable: false } } })
 
-  createAuth({
-    database,
-    emailAddress,
-    // @ts-expect-error issuer
-    password: { ...password, twoFactor: { totp: { ...totp, issur: "a" } } }
-  })
+  // oxfmt-ignore
+  // @ts-expect-error issuer
+  createAuth({ database, emailAddress, password: { ...password, twoFactor: { totp: { ...totp, issur: "a" } } } })
 
   // @ts-expect-error prefix
   createAuth({ database, emailAddress, password, cookies: { prefx: "myapp" } })

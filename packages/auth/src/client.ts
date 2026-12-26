@@ -1,4 +1,4 @@
-import type { InputParameter, TypedClient } from "./client_types"
+import type { InputFor, InputParameter, Setup, SetupIn, TypedClient } from "./client_types"
 import type { ActionErrorCode, ActionInput, ActionName, ActionOutput } from "./action_definitions"
 
 export type { ActionErrorCode, ActionInput, ActionName, ActionOutput } from "./action_definitions"
@@ -12,9 +12,19 @@ export type ActionResult<A extends ActionName> =
   | { ok: false; requestId: string; errorCode: ActionErrorCode<A> }
 
 // Written inline, TypeScript 7.1.2 overflows its stack on Parameters<TypedAuthClient<T>["sendAction"]>.
-type ActionInputs<A extends ActionName> = { [K in A]: ActionInput<K> }
+type ActionInputs<A extends ActionName, T> = {
+  [K in A]: [Setup] extends [SetupIn<T>] ? ActionInput<K> : InputFor<K, SetupIn<T>>
+}
 
-export type ActionInputParameter<A extends ActionName> = InputParameter<A, ActionInputs<A>>
+/**
+ * What `sendAction` takes after the name of the action. Pass `typeof auth` as `T` for only what that
+ * configuration takes.
+ */
+// The declarations of an app write this name with T, instead of how the values are worked out.
+export type ActionInputParameter<A extends ActionName, T = unknown> = InputParameter<
+  A,
+  ActionInputs<A, T>
+>
 
 export interface AuthClient {
   sendAction<A extends ActionName>(

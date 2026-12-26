@@ -367,7 +367,7 @@ type InputWith<
 export type ActionOf<S extends Setup> = S extends unknown ? AvailableActions<S["has"]> : never
 
 // What the setups that have the action take.
-type InputFor<A extends ActionName, S extends Setup> = S extends unknown
+export type InputFor<A extends ActionName, S extends Setup> = S extends unknown
   ? A extends AvailableActions<S["has"]>
     ? InputWith<A, S["has"]>
     : never
@@ -383,12 +383,12 @@ export type ArgumentsFor<A extends ActionName, S extends Setup = Setup> = [
 ]
 export type ResultFor<A extends ActionName> = Promise<ActionResult<A>>
 
-type Send<S extends Setup, Names extends ActionName = ActionOf<S>> = {
+type Send<S extends Setup, T, Names extends ActionName = ActionOf<S>> = {
   // Literal overloads carry the action documentation into signature help.
   sendAction: Intersect<ActionHints<S>[Names]> &
-    (<A extends Names>(action: A, ...values: ParametersFor<A, S>) => ResultFor<A>)
+    (<A extends Names>(action: A, ...values: ActionInputParameter<A, T>) => ResultFor<A>)
 }
-type SetupIn<T> = typeof capabilities extends keyof T
+export type SetupIn<T> = typeof capabilities extends keyof T
   ? Extract<T[typeof capabilities], Setup>
   : Setup
 
@@ -400,6 +400,6 @@ type ClientKey<S extends Setup> = [ActionOf<S>] extends [never]
 // method of auth. The functions only compare equal then.
 export type TypedClient<T> = {
   [K in ClientKey<SetupIn<T>>]: (() => ClientKey<SetupIn<T>>) extends () => K
-    ? Send<Setup>
-    : Send<SetupIn<T>>
+    ? Send<Setup, unknown>
+    : Send<SetupIn<T>, T>
 }[ClientKey<SetupIn<T>>]

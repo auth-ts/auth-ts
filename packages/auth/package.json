@@ -42,6 +42,7 @@
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:typescript": "vitest run --config tests/typescript/vitest.config.ts",
     "benchmark": "vitest run --config benchmarks/vitest.config.ts"
   },
   "dependencies": {

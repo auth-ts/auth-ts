@@ -7,7 +7,7 @@ description: "Start with email codes in a TanStack Start app."
 pnpm add @auth-ts/auth
 ```
 
-On Node.js, you need version 22 or newer.
+You need TypeScript 5.4 or newer. On Node.js, you need version 22 or newer.
 
 The examples use [TanStack Start](https://tanstack.com/start) with Drizzle on Cloudflare D1 or Neon Postgres, or with MongoDB.
 
@@ -125,6 +125,17 @@ export const authClient = createAuthClient<typeof auth>()
 On the server, `auth` only has [the functions](/docs/reference/server) for what you've configured too.
 
 Use `createAuthClient()` for the full action list, when the client can't import the type of your server. That can be an app in another repository, or code that several apps with different methods share. Both call the same endpoint, and the server still refuses the actions of a method that is off.
+
+If your package emits declarations and a function with a type parameter returns `sendAction` by itself, write its return type. TypeScript reports an error otherwise, because it can't write that type by itself:
+
+```ts
+import { createAuthClient, type TypedAuthClient } from "@auth-ts/auth/client"
+
+export const createSend = <T>(): TypedAuthClient<T>["sendAction"] =>
+  createAuthClient<T>().sendAction
+```
+
+It isn't needed if the function returns the whole client, or without a type parameter.
 
 Next, [create the database tables](/docs/database), or [the collections](/docs/database#mongodb) on MongoDB. To start from a different set of methods, use the [configurator](/docs/configurator).
 
