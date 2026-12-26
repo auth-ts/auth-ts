@@ -20,6 +20,7 @@ const compilerOptions = {
  * stop the compiler of whoever imports them.
  */
 const uses = `
+import type { AuthDatabase } from "@auth-ts/auth"
 import {
   createAuthClient,
   type ActionErrorCode,
@@ -36,6 +37,18 @@ import type { direct } from "./wrapper.js"
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 const check = <_T extends true>(): void => {}
 
+declare const database: AuthDatabase
+const send = async (): Promise<void> => {}
+const emailOptions = {
+  database,
+  emailAddress: {
+    sendSignupEmailAddressVerificationCodeEmail: send,
+    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
+    sendIdentityVerificationEmailCode: send
+  },
+  signinCode: { sendSigninEmailCode: send }
+}
+
 const password = { emailAddress: "a", password: "b" }
 const configured = createAuthClient<typeof auth>()
 const small = createAuthClient<typeof direct>()
@@ -48,6 +61,8 @@ for (const send of [
   sends.configuredSend,
   spread.sendAction,
   sends.createSend<typeof auth>(),
+  sends.createSendFunction<typeof auth>(),
+  sends.createAnnotatedSend<typeof auth>(),
   sends.createSendObject(configured).send,
   sends.createTypedClient<typeof auth>().sendAction
 ]) {
@@ -71,7 +86,9 @@ for (const send of [
   sends.smallSend,
   sends.createClient("https://example.com").send,
   sends.createSend<typeof direct>(),
+  sends.createSendFunction<typeof direct>(),
   sends.createSendObject(small).send,
+  sends.createAppSend(emailOptions),
   sends.createTypedClient<typeof direct>().sendAction
 ]) {
   void send("start_signup", { emailAddress: "a" })
@@ -103,6 +120,8 @@ check<Equal<Name<typeof sends.configuredObject.send>, ConfiguredName>>()
 check<Equal<Name<typeof sends.sendAction>, ConfiguredName>>()
 check<Equal<Name<typeof sends.smallObject.send>, SmallName>>()
 check<Equal<Name<typeof sends.clientObject.send>, ActionName>>()
+const created = sends.createSend<typeof auth>()
+check<Equal<typeof created, typeof configured.sendAction>>()
 check<Equal<Name<typeof sends.forward>, ConfiguredName>>()
 check<Equal<Name<sends.Service["send"]>, ConfiguredName>>()
 check<Equal<Name<typeof sends.forwardFunction>, SmallName>>()
@@ -117,6 +136,18 @@ const signIn = (...values: ActionInputParameter<"sign_in", typeof auth>) => conf
 void signIn(password)
 // @ts-expect-error no usernames
 void signIn({ username: "a", password: "b" })
+
+void sends.forwardFor(configured, "sign_in", password)
+void sends.forwardFor(small, "sign_out")
+void sends.forwardFor(createAuthClient(), "sign_in", { username: "a", password: "b" })
+// @ts-expect-error no usernames
+void sends.forwardFor(configured, "sign_in", { username: "a", password: "b" })
+// @ts-expect-error needs values
+void sends.forwardFor(configured, "sign_in")
+// @ts-expect-error no text codes
+void sends.forwardFor(configured, "issue_two_factor_verification_phone_code")
+// @ts-expect-error account switching is off
+void sends.forwardFor(small, "sign_out", { sessionId: "a" })
 
 export const readResults = async (
   action: "sign_out" | "cancel_signup",
@@ -398,9 +429,11 @@ export const setStatus = (error: AuthRequestError) => void (error.status = 200)
   await writeFile(
     join(dir, "send.ts"),
     `
+import { createAuth, type AuthOptions } from "@auth-ts/auth"
 import {
   createAuthClient,
   type ActionInput,
+  type ActionInputParameter,
   type ActionName,
   type ActionResult,
   type AuthClient,
@@ -442,11 +475,35 @@ export const sendGenericResult = async <A extends ActionName>(
 
 export const createClient = (baseURL: string) => ({ send: createAuthClient<typeof direct>({ baseURL }).sendAction })
 
-// TypeScript can't write what these return by itself, because T decides which actions there are.
-export const createSend = <T>(): TypedAuthClient<T>["sendAction"] => createAuthClient<T>().sendAction
-export const createSendObject = <T>(client: TypedAuthClient<T>): { send: TypedAuthClient<T>["sendAction"] } => ({
-  send: client.sendAction
-})
+// These don't know the configuration yet, so inside they can send everything.
+export const forwardFor = <T, A extends Parameters<TypedAuthClient<T>["sendAction"]>[0]>(
+  client: TypedAuthClient<T>,
+  action: A,
+  ...values: ActionInputParameter<A, T>
+) => client.sendAction(action, ...values)
+export const createApp = <Options extends AuthOptions>(options: Options) => {
+  const auth = createAuth(options)
+  const client = createAuthClient<typeof auth>()
+  const send = <A extends ActionName>(action: A, ...values: ActionInputParameter<A, typeof auth>) =>
+    client.sendAction(action, ...values)
+  void send("sign_in", { username: "a", password: "b" })
+  // @ts-expect-error needs values
+  void send("sign_in")
+  return client
+}
+
+// T decides which actions these have, so whoever calls them has to get the ones of their configuration.
+export const createSend = <T>() => createAuthClient<T>().sendAction
+export function createSendFunction<T>() {
+  const { sendAction } = createAuthClient<T>()
+  return sendAction
+}
+export const createSendObject = <T>(client: TypedAuthClient<T>) => ({ send: client.sendAction })
+export const createAnnotatedSend = <T>(): TypedAuthClient<T>["sendAction"] => createAuthClient<T>().sendAction
+export const createAppSend = <Options extends AuthOptions>(options: Options) => {
+  const auth = createAuth(options)
+  return createAuthClient<typeof auth>().sendAction
+}
 export const createTypedClient = <T>() => createAuthClient<T>()
 export const untyped: AuthClient["sendAction"] = configured.sendAction
 `
