@@ -221,7 +221,7 @@ async function readConfig(file: string): Promise<SchemaOptions> {
 
   if (!(database instanceof AuthDatabase)) {
     throw new CLIError(
-      "The database in createAuth isn't a SQL database, so there is no schema to generate."
+      "generate only works with Drizzle and createAuthDatabase. For MongoDB, run createCollections instead."
     )
   }
 

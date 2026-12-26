@@ -1,7 +1,8 @@
 {
   "name": "@auth-ts/auth",
   "version": "0.0.0",
-  "description": "A port of Pilcrow's auth examples and Lucia",
+  "description": "Sign-up, sign-in and account management for TypeScript apps, with your own database and UI",
+  "homepage": "https://authts.dev",
   "license": "MIT",
   "repository": {
     "type": "git",

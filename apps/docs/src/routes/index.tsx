@@ -183,7 +183,9 @@ function Home() {
           </div>
         </section>
         <p className="support">
-          <Link {...docsLink("database")}>Drizzle with SQLite, Postgres or Cloudflare D1.</Link>{" "}
+          <Link {...docsLink("database")}>
+            Drizzle with SQLite, Postgres or Cloudflare D1, or MongoDB.
+          </Link>{" "}
           <Link {...docsLink("installation")}>The guides use TanStack Start.</Link>
         </p>
         <section className="methods frame">

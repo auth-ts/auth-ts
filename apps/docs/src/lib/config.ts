@@ -19,7 +19,7 @@ export const databases = [
   "Postgres",
   "Cloudflare D1",
   "MongoDB",
-  "Custom adapter"
+  "Your own SQL functions"
 ] as const
 export const sessionLengths = {
   "1 hour": "60 * 60",
@@ -88,7 +88,7 @@ export function configure(c: Config) {
   const pg = c.database === "Postgres"
   const d1 = c.database === "Cloudflare D1"
   const mongo = c.database === "MongoDB"
-  const custom = c.database === "Custom adapter"
+  const custom = c.database === "Your own SQL functions"
   const oauth = c.google || c.github
   const email = c.email || (c.password && c.login !== "phone")
   const phone = c.phone || (c.password && c.login !== "email")
@@ -282,6 +282,16 @@ docker exec auth-mongodb mongosh --quiet --eval 'rs.initiate({ _id: "rs0", membe
           ? "pnpm exec cf d1 migrations apply <DATABASE_ID> --local --dir migrations --pattern 'migrations/*/migration.sql'"
           : "pnpm exec drizzle-kit migrate")
 
+  const databaseNote = pg
+    ? "Set DATABASE_URL to a Neon connection string before running the commands."
+    : d1
+      ? "Provide a DB binding and the cf CLI. Replace <DATABASE_ID> with its ID."
+      : custom
+        ? 'Export query and transaction from src/lib/adapter.ts. For Postgres, set dialect to "postgresql". Apply the generated SQL with your migration tool.'
+        : mongo
+          ? "Add .env to .gitignore. You need MongoDB 7 or newer as a replica set, which Atlas clusters are. On Node.js, version 8 of the driver needs 22.24 or newer."
+          : "Use Node.js 22.13 or newer, which has node:sqlite, and a persistent filesystem. Add auth.sqlite to .gitignore, because it holds your users' data."
+
   const files: Record<string, string> = {
     "src/lib/auth.ts": `import { createAuth } from "@auth-ts/auth"
 import { setCookie } from "@tanstack/react-start/server"
@@ -344,6 +354,9 @@ export default defineConfig({
     install,
     replicaSet,
     migrate,
+    databaseNote,
+    // The section of the database guide.
+    databaseSection: custom ? "without-drizzle" : mongo ? "mongodb" : "generate-your-schema",
     valid: (email || phone || oauth) && !secondStepMissing,
     secondStepMissing,
     delivery: email || phone,

@@ -17,7 +17,7 @@ import {
 } from "./helpers/app"
 import { DocumentDatabase } from "./helpers/document_database"
 
-// Runs the Google and GitHub settings from the README and the examples.
+// Runs the Google and GitHub settings from the guide and the examples.
 
 type Providers = Record<"google" | "github", OAuthProvider>
 
@@ -38,8 +38,10 @@ async function readExample(example: string): Promise<Providers> {
   return await evaluate(oauth!)
 }
 
-async function readREADME(): Promise<Providers> {
-  const source = await readFile(`${root}/README.md`, "utf8")
+const guide = `${root}/apps/docs/content/docs/sign-in/oauth.mdx`
+
+async function readGuide(): Promise<Providers> {
+  const source = await readFile(guide, "utf8")
   const [, google] = /\n {4}(google: \{\n[^]*?\n {4}\})/.exec(source)!
   const [, github] = /\n(github: \{\n[^]*?\n\})/.exec(source)!
   return await evaluate(`{ ${google}, ${github} }`)
@@ -82,7 +84,7 @@ async function getOnlyAccount(app: TestApp): Promise<Record<string, unknown>> {
 }
 
 const sources = {
-  README: readREADME,
+  "the guide": readGuide,
   "the D1 example": () => readExample("tanstack-start-d1"),
   "the MongoDB example": () => readExample("tanstack-start-mongodb"),
   "the Neon example": () => readExample("tanstack-start-neon")
@@ -175,10 +177,10 @@ describe.each(Object.entries(sources))("%s", (_, read) => {
   })
 })
 
-test("the README has the same Google settings everywhere", async () => {
-  const source = await readFile(`${root}/README.md`, "utf8")
+test("the guide has the same Google settings everywhere", async () => {
+  const source = await readFile(guide, "utf8")
   const settings = source.match(/\n {4}google: \{\n[^]*?\n {4}\}/g)!
-  expect(settings).toHaveLength(3)
+  expect(settings).toHaveLength(2)
   expect(new Set(settings).size).toBe(1)
 })
 

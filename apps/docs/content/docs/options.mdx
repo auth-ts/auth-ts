@@ -56,7 +56,7 @@ Turning passkeys off never lets them in another way. Read [how to stop allowing 
 
 ## Password validation
 
-Passwords accept printable Unicode characters (10 to 100 UTF-16 code units, no leading or trailing space, rejecting ASCII/C1 control characters `< 0x20`, `0x7f..0x9f` and lone surrogates `0xd800..0xdfff`) and are checked against Have I Been Pwned.
+Passwords accept printable Unicode characters (10 to 100 UTF-16 code units, no leading or trailing space, rejecting ASCII/C1 control characters `< 0x20`, `0x7f..0x9f` and lone surrogates `0xd800..0xdfff`) and are checked against Have I Been Pwned. Most emoji count as two.
 
 Add `password.validate` (`ValidatePassword`) to enforce context-specific checks, such as rejecting passwords that contain the user's email address, phone number, username or your app's name:
 
@@ -82,7 +82,7 @@ If you spread `emailAddress` or `phoneNumber` into the options, TypeScript may n
 | Option                               | Default                          | What it does                                                                                                                                                                                                       |
 | ------------------------------------ | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [`username`](/docs/account/username) | Off                              | Use `username: {}` to let signed-in users choose a name. With passwords enabled, accept it for sign-in and reset.                                                                                                  |
-| `database`                           | Required                         | Your Drizzle database, as `{ db }`.                                                                                                                                                                                |
+| `database`                           | Required                         | Where accounts are stored: Drizzle as `{ db }`, [MongoDB](/docs/database#mongodb), [your own SQL functions](/docs/database#without-drizzle) or [your own adapter](/docs/database#without-sql).                     |
 | `basePath`                           | `/api/auth`                      | Where the auth route lives. Set the same value in `createAuthClient`.                                                                                                                                              |
 | `origin`                             | Derived from request             | Static public origin, such as `"https://example.com"`, instead of deriving it from `Host` and `X-Forwarded-Proto`. See [Behind a proxy](/docs/production/proxy).                                                   |
 | `trustedOrigins`                     | `[]`                             | Which [other apps](/docs/production/several-apps) can call this auth server.                                                                                                                                       |

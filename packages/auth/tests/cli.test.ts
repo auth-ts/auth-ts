@@ -204,6 +204,22 @@ test("writes SQL, and never replaces it", async ({ run, read, write }) => {
   expect(second.output).toContain("migrations/auth.sql already exists")
 })
 
+test("says what to do for a database without a schema", async ({ run, write }) => {
+  await write(
+    "auth.ts",
+    config.replace(
+      /database: createAuthDatabase\(\{[^]*?\n {2}\}\)/,
+      "database: { findOne() {} } as never"
+    )
+  )
+
+  expect(await run("generate")).toEqual({
+    code: 1,
+    output:
+      "generate only works with Drizzle and createAuthDatabase. For MongoDB, run createCollections instead."
+  })
+})
+
 test("doesn't replace a file it didn't write", async ({ run, read, write }) => {
   await write("auth.ts", config)
   await write("auth-schema.ts", "mine")
