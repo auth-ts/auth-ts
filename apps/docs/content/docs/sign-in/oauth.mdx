@@ -219,7 +219,62 @@ An address that the provider hasn't verified is never connected, whatever you se
 
 ## Only Google, GitHub and others
 
-In the [configurator](/docs/configurator), turn off **Email code** and select **Google**, **GitHub** or both. Copy the generated `auth.ts`. With only `oauth` enabled, the provider handles sign-up and sign-in. No email delivery callbacks are required.
+You don't need passwords, codes or emails. This is a complete `src/lib/auth.ts` for an app where Google is the only way to sign in:
+
+```ts
+import { createAuth } from "@auth-ts/auth"
+import { setCookie } from "@tanstack/react-start/server"
+import { db } from "./database"
+
+export const auth = createAuth({
+  database: { db },
+  oauth: {
+    google: {
+      clientId: process.env.GOOGLE_CLIENT_ID!,
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
+      authorizationURL: "https://accounts.google.com/o/oauth2/v2/auth",
+      tokenURL: "https://oauth2.googleapis.com/token",
+      scopes: ["openid", "email", "profile"],
+      async getUser(accessToken) {
+        const response = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          redirect: "manual",
+          signal: AbortSignal.timeout(10_000)
+        })
+
+        if (!response.ok) {
+          throw new Error(`Google returned status code ${response.status}`)
+        }
+
+        const user = (await response.json()) as {
+          sub: string
+          email?: string
+          email_verified?: boolean
+          hd?: string
+          name?: string
+          picture?: string
+        }
+
+        return {
+          id: user.sub,
+          label: user.email ?? user.sub,
+          emailAddress: user.email ?? null,
+          emailAddressVerified:
+            user.email_verified === true &&
+            (user.email?.endsWith("@gmail.com") === true || Boolean(user.hd)),
+          name: user.name ?? null,
+          picture: user.picture ?? null
+        }
+      }
+    }
+  },
+  setCookie
+})
+```
+
+Add more providers next to `google`. For GitHub or both, you can also turn off **Email code** in the [configurator](/docs/configurator), select the providers and copy the generated `auth.ts`.
+
+To let people [add an email address](/docs/account/email) later, set `emailAddress`. Signing up by email stays off until you also add `password`, `signinCode` or `passkey`.
 
 Add `passkey: {}` to let signed-in users [register a passkey](/docs/account/add-passkey). To offer passwords or codes alongside a provider, select those methods as well. The configurator adds the required delivery callbacks.
 
