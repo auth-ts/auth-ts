@@ -59,6 +59,15 @@ export class AuthRequestError extends Error {
   }
 }
 
+// Frees the connection. The caller doesn't wait, because this can fail or never finish.
+async function cancelBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel()
+  } catch {
+    // The status says more about what went wrong.
+  }
+}
+
 /**
  * Pass `typeof auth` to suggest only configured actions. Use a type-only import for the server.
  *
@@ -87,6 +96,7 @@ export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
       })
 
       if (!response.ok) {
+        void cancelBody(response)
         throw new AuthRequestError(response.status)
       }
 
