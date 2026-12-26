@@ -1703,7 +1703,7 @@ export async function sendEmail(
 }
 ```
 
-Import it in `src/lib/auth.ts`, then add the emails below to `createAuth`. The ones with a code are required. The others are optional, and aren't sent if you leave them out.
+Import it in `src/lib/auth.ts`, then add the emails below to `createAuth`. The ones with a code are required. The others are optional, and aren't sent if you leave them out. Put each one in the option shown here. In another option it does nothing.
 
 ### Email addresses
 
