@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from "node:fs"
 import { dirname, resolve } from "node:path"
-import { expect, test } from "vitest"
+import { runInNewContext } from "node:vm"
+import { expect, test, vi } from "vitest"
 import { API, ModuleKind, ModuleResolutionKind, ScriptTarget } from "typescript/sync"
 import { configure, initial, methods, databases, type Config } from "../src/lib/config"
 import { flows, stepLabels } from "../src/lib/flows"
@@ -489,7 +490,7 @@ test("every database has instructions and links to its section of the guide", ()
   expect(slugs).toContain("without-sql")
 })
 
-test("the quick start in the README is the same as in the guides, and compiles", () => {
+test("the quick start in the README is the same as in the guides, and works", async () => {
   const readme = "../../packages/auth/README.md"
 
   const guides = ["installation", "database", "first-sign-in"].flatMap((page) =>
@@ -500,6 +501,36 @@ test("the quick start in the README is the same as in the guides, and compiles",
   const [call, ...others] = readSamples(readme).filter((sample) => !guides.includes(sample))
   expect(call).toContain('sendAction("start_signup"')
   expect(others).toEqual([])
+
+  // It has to handle an error code, and a request that fails.
+  const run = async (sendAction: () => Promise<unknown>) => {
+    const log = vi.fn()
+    const error = vi.fn()
+
+    await runInNewContext(`(async () => {${call}})()`, {
+      authClient: { sendAction },
+      emailAddress: "ada@example.com",
+      console: { log, error }
+    })
+
+    return { log: log.mock.calls, error: error.mock.calls }
+  }
+
+  expect(await run(async () => ({ ok: true }))).toEqual({ log: [], error: [] })
+
+  expect(await run(async () => ({ ok: false, errorCode: "rate_limited" }))).toEqual({
+    log: [["rate_limited"]],
+    error: []
+  })
+
+  const failure = new TypeError("Failed to fetch")
+
+  expect(await run(() => Promise.reject(failure))).toEqual({
+    log: [],
+    error: [["The request failed", failure]]
+  })
+
+  expect(readFileSync(readme, "utf8")).toContain("the code may still have been sent")
 
   const files = Array.from(
     readFileSync(readme, "utf8").matchAll(/^`([^`\n]+)`\n\n```ts\n([^]*?)^```$/gm),
