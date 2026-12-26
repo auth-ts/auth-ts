@@ -196,13 +196,14 @@ type OptionNames<C> = { name: "named" } extends { name: NamedOption<keyof C> }
   ? "options" | "named"
   : "options" | "unnamed"
 
-/**
- * `never` unless C is a type parameter, such as Options extends AuthOptions. With { ...options, passkey },
- * the type would combine both passkeys instead of replacing the first, and could leave out a method.
- */
-export type OnlyTypeParameter<C> = {
-  [K in OptionNames<C>]: (() => OptionNames<C>) extends () => K ? unknown : never
+/** `Generic` while C is a type parameter itself, such as Options extends AuthOptions. */
+export type IfTypeParameter<C, Generic, Known> = {
+  [K in OptionNames<C>]: (() => OptionNames<C>) extends () => K ? Generic : Known
 }[OptionNames<C>]
+
+// With { ...options, passkey }, the type would combine both passkeys instead of replacing the first, and
+// could leave out a method.
+export type OnlyTypeParameter<C> = IfTypeParameter<C, unknown, never>
 
 type AuthInput<Config, Providers> = AuthOptions &
   Config &

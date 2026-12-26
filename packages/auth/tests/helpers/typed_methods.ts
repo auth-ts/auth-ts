@@ -2,6 +2,7 @@ import {
   type Auth,
   type AuthDatabase,
   type AuthOptions,
+  type ConfiguredAuth,
   createAuth,
   type OAuthProvider,
   type PasskeyOptions,
@@ -409,6 +410,71 @@ export const helpers = async (options: AuthOptions): Promise<void> => {
   const annotatedOptions: AuthOptions = email
   const annotated: Auth = createAuth(annotatedOptions)
   useEverything(annotated)
+}
+
+const provider = {
+  ...acme,
+  getUser: async (token: string) => ({ ...(await acme.getUser(token)), region: "US" })
+}
+
+const setup = { ...email, oauth: { acme: provider }, applicationActions: ["export"] as const }
+
+const wrap = <Options extends AuthOptions>(options: Options) => createAuth(options)
+const direct = createAuth(setup)
+const wrapped = wrap(setup)
+const annotated: ConfiguredAuth<typeof setup> = direct
+
+// All three know the provider's user and the names in applicationActions.
+export const configured = async (request: Request): Promise<void> => {
+  has<typeof wrapped, MethodOf<typeof direct> & keyof Auth>(true)
+  has<typeof annotated, MethodOf<typeof direct> & keyof Auth>(true)
+  wrapped satisfies typeof direct
+  annotated satisfies typeof direct
+
+  const directUser = await direct.getOAuthUser("a")
+  directUser.region satisfies string
+  const wrappedUser = await wrapped.getOAuthUser("a")
+  wrappedUser.region satisfies string
+  const annotatedUser = await annotated.getOAuthUser("a")
+  annotatedUser.region satisfies string
+
+  await direct.startApplicationAction(request, { action: "export" })
+  await wrapped.startApplicationAction(request, { action: "export" })
+  await annotated.startApplicationAction(request, { action: "export" })
+  // @ts-expect-error not in applicationActions
+  await direct.startApplicationAction(request, { action: "import" })
+  // @ts-expect-error not in applicationActions
+  await wrapped.startApplicationAction(request, { action: "import" })
+  // @ts-expect-error not in applicationActions
+  await annotated.startApplicationAction(request, { action: "import" })
+
+  const fromDirect = await direct.validateRequestApplicationActionSessionToken(request)
+  fromDirect.applicationActionSession.action satisfies "export"
+  const fromWrapped = await wrapped.validateRequestApplicationActionSessionToken(request)
+  fromWrapped.applicationActionSession.action satisfies "export"
+  const fromAnnotated = await annotated.validateRequestApplicationActionSessionToken(request)
+  fromAnnotated.applicationActionSession.action satisfies "export"
+
+  const client = createAuthClient<typeof annotated>()
+  await client.sendAction("start_oauth_signin", { provider: "acme" })
+  // @ts-expect-error no passkeys
+  await client.sendAction("start_passkey_signin")
+
+  const named = createAuth<{ acme: typeof provider }>({ ...email, oauth: { acme: provider } })
+  const namedUser = await named.getOAuthUser("a")
+  namedUser.region satisfies string
+}
+
+// Inside, any action could be one of theirs.
+export const insideWrapper = async <Options extends AuthOptions>(
+  options: Options,
+  request: Request
+): Promise<Auth> => {
+  const auth = createAuth(options)
+  await auth.startApplicationAction(request, { action: "export" })
+  const user = await auth.getOAuthUser("a")
+  user.id satisfies string
+  return auth
 }
 
 // The client still finds the configuration, and the types of the results stay.
