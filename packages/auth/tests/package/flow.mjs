@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { InvalidSessionTokenError } from "@auth-ts/auth"
-import { createAuthClient } from "@auth-ts/auth/client"
+import { AuthRequestError, createAuthClient } from "@auth-ts/auth/client"
 import { migrate } from "drizzle-orm/pglite/migrator"
 import { auth, codes, db } from "./auth.ts"
 
@@ -43,6 +43,15 @@ async function run(action, values) {
   const result = await client.sendAction(action, values)
   return result.ok ? "ok" : result.errorCode
 }
+
+// Passkeys are off, so the server refuses this.
+await assert.rejects(client.sendAction("start_passkey_signin"), (error) => {
+  assert(error instanceof AuthRequestError && error instanceof Error)
+  assert.equal(error.name, "AuthRequestError")
+  assert.equal(error.message, "Unexpected response status code 400")
+  assert.equal(error.status, 400)
+  return true
+})
 
 async function getSignedInUser() {
   const { session } = await auth.validateRequestSessionToken(openPage())

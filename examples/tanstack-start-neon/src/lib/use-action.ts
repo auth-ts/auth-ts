@@ -1,5 +1,6 @@
+import { AuthRequestError } from "@auth-ts/auth/client"
 import { useState } from "react"
-import { unexpectedErrorMessage } from "./messages"
+import { tooManyRequestsMessage, unexpectedErrorMessage } from "./messages"
 
 export function useAction() {
   const [pending, setPending] = useState<string | null>(null)
@@ -15,7 +16,12 @@ export function useAction() {
       }
     } catch (error) {
       console.error(error)
-      alert(unexpectedErrorMessage)
+
+      alert(
+        error instanceof AuthRequestError && error.status === 429
+          ? tooManyRequestsMessage
+          : unexpectedErrorMessage
+      )
     } finally {
       setPending(null)
     }

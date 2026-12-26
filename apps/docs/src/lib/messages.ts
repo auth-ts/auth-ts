@@ -93,7 +93,7 @@ export const messages = {
   two_factor_not_set: "This isn’t set up on your account.",
   two_factor_not_verified: "Complete two-step verification first.",
   two_factor_required: "Complete two-step verification to continue.",
-  unexpected_error: "Something went wrong. Please try again.",
+  unexpected_error: "Something went wrong. Reload the page and check before you try again.",
   used_for_two_factor: "You use this for two-step verification. Remove that method first.",
   user_identity_already_verified: "Your identity is already confirmed. Continue.",
   user_identity_not_verified: "Confirm your identity first.",

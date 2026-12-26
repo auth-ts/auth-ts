@@ -270,7 +270,7 @@ export const elsewhere = createCollections(client.db("other"))
     await writeFile(
       join(dir, "client.ts"),
       `
-import {createAuthClient, type AuthClient} from "@auth-ts/auth/client"
+import {AuthRequestError, createAuthClient, type AuthClient} from "@auth-ts/auth/client"
 import type {auth} from "./auth.js"
 
 export const authClient = createAuthClient()
@@ -281,6 +281,10 @@ void configuredClient.sendAction("verify_two_factor_verification_totp", { totp: 
 void configuredClient.sendAction("issue_two_factor_verification_phone_code")
 void configuredClient.sendAction("sign_out", { sessionId: "a", forgetDevice: true })
 configuredClient.sendAction("cancel_application_action", { operationId: "a" })
+export const getStatus = (error: unknown): number | null =>
+  error instanceof AuthRequestError ? error.status : null
+// @ts-expect-error it's readonly
+export const setStatus = (error: AuthRequestError) => void (error.status = 200)
 `
     )
 
