@@ -24,6 +24,7 @@ interface D1 extends Batch {
 }
 
 export interface DrizzleDatabaseOptions extends AuthDatabaseNames {
+  /** Your Drizzle connection, on SQLite or Postgres. */
   db: PostgresDatabase | SQLiteDatabase
 }
 

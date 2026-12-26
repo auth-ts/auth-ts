@@ -489,6 +489,15 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
       "`start_session_deletion`"
     )
 
+    for (const name of [
+      "`{ db }`",
+      "`MongoDatabase`",
+      "`createAuthDatabase`",
+      "`DatabaseAdapter`"
+    ]) {
+      expect(descriptions.options.get("database")).toContain(name)
+    }
+
     expect(
       descriptions.emailAddress.get("sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail")
     ).toContain("Sign-up doesn't use this.")
@@ -499,7 +508,7 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
 
 function getEditorDescriptions(
   file: string
-): Record<"auth" | "everyMethod" | "emailAddress", Map<string, string>> {
+): Record<"auth" | "everyMethod" | "options" | "emailAddress", Map<string, string>> {
   const api = new API()
 
   try {
@@ -539,6 +548,7 @@ function getEditorDescriptions(
     return {
       auth,
       everyMethod: describe(checker.getTypeAtLocation(find("everyMethod").name)),
+      options: describe(checker.getContextualType(options)!),
       emailAddress: describe(checker.getContextualType(emailAddress.initializer)!)
     }
   } finally {

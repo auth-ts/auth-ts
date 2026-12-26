@@ -62,6 +62,10 @@ import type { ValidatePassword } from "./user"
 import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
 interface BaseAuthOptions extends LifecycleOptions {
+  /**
+   * Where accounts are stored: Drizzle as `{ db }`, a `MongoDatabase`, the result of
+   * `createAuthDatabase` for your own SQL functions, or your own `DatabaseAdapter`.
+   */
   database: DrizzleDatabaseOptions | DatabaseAdapter
   origin?: string
   trustedOrigins?: string[]

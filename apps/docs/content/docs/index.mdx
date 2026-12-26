@@ -24,6 +24,6 @@ New users start with [sign-up](/docs/sign-up/email). Once signed in, they can [c
 
 - **Server** — Mount [one handler](/docs/installation) and use [server functions](/docs/reference/server) to load the current user and pending sessions.
 - **Client** — Call `sendAction` from your own form. Check `result.ok` and handle [typed errors](/docs/reference/errors) before moving to the next screen.
-- **Database** — Generate [tables](/docs/database) for the methods you enable. An unfinished sign-up lives in a [separate session](/docs/sessions) until the last step.
+- **Database** — Use Drizzle, MongoDB, your own SQL functions or your own adapter, and create [the tables or collections](/docs/database). An unfinished sign-up lives in a [separate session](/docs/sessions) until the last step.
 
 The flows are based on Pilcrow’s examples. Read the [implementation notes](https://github.com/auth-ts/auth-ts/blob/main/PILCROW_DIFFERENCES.md) for differences and tradeoffs.

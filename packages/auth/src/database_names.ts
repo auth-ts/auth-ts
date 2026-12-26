@@ -1,7 +1,9 @@
 export type Dialect = "sqlite" | "postgresql"
 
 export interface AuthDatabaseNames {
+  /** Names tables in the plural, such as `users`. Off by default. */
   plural?: boolean
+  /** Names tables and columns like `emailAddress` instead of `email_address`. Off by default. */
   camelCase?: boolean
 }
 
