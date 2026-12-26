@@ -6,8 +6,10 @@ import {
   InvalidSessionJWTError,
   InvalidSessionTokenError,
   ItemNotFoundError,
+  type OAuthProvider,
   type Session
 } from "../../src/index"
+import { encryptOAuthTokens } from "../../src/oauth_token_encryption"
 import { actions } from "./actions"
 import { type Browser, origin } from "./app"
 import { DocumentDatabase } from "./document_database"
@@ -70,10 +72,11 @@ async function isAcceptedBy(auth: Pick<Auth, "handleRequest">, call: Call): Prom
 const userId = "user"
 const id = "a"
 const createdAt = 0
+const accessToken = "token"
 const bytes = new Uint8Array([1])
 
 // Something saved for every option, as if each was on before.
-async function createDatabase(): Promise<DocumentDatabase> {
+async function createDatabase(provider: OAuthProvider): Promise<DocumentDatabase> {
   const database = new DocumentDatabase()
   await database.insert("user", { values: { id: userId, createdAt, updatedAt: createdAt } })
 
@@ -89,6 +92,12 @@ async function createDatabase(): Promise<DocumentDatabase> {
     }
   })
 
+  const tokens = await encryptOAuthTokens(
+    provider,
+    { accessToken, refreshToken: null, accessTokenExpiresAt: null },
+    `acme:${id}`
+  )
+
   await database.insert("oauthAccount", {
     values: {
       id,
@@ -97,7 +106,7 @@ async function createDatabase(): Promise<DocumentDatabase> {
       provider: "acme",
       providerUserId: id,
       label: "Ada",
-      accessToken: "token"
+      ...tokens
     }
   })
 
@@ -106,26 +115,53 @@ async function createDatabase(): Promise<DocumentDatabase> {
   return database
 }
 
+// How the server says that a method has nothing to do in this setup.
+const refusal =
+  /needs the jwt option|needs the setCookie option|needs jwt\.algorithm|is not in applicationActions/
+
+function isRefusal(error: unknown): boolean {
+  return (
+    error instanceof ItemNotFoundError || (error instanceof Error && refusal.test(error.message))
+  )
+}
+
+// Any other error fails the test, because then the call doesn't show whether the method works.
+async function succeeds<T>(promise: Promise<T>, check: (value: T) => void): Promise<boolean> {
+  let value: T
+
+  try {
+    value = await promise
+  } catch (error) {
+    if (isRefusal(error)) {
+      return false
+    }
+
+    throw error
+  }
+
+  check(value)
+  return true
+}
+
 // The request has no cookies, so a method that works says that there is no session or JWT.
 async function throwsOnly(
   promise: Promise<unknown>,
   expected: new (...values: never[]) => Error
 ): Promise<boolean> {
-  return await promise.then(
-    () => false,
-    (error: unknown) => error instanceof expected
+  const error: unknown = await promise.then(
+    () => new Error(`didn't throw ${expected.name}`),
+    (reason: unknown) => reason
   )
-}
 
-async function isFound(promise: Promise<unknown>): Promise<boolean> {
-  return !(await throwsOnly(promise, ItemNotFoundError))
-}
+  if (error instanceof expected) {
+    return true
+  }
 
-async function resolves(promise: Promise<unknown>): Promise<boolean> {
-  return await promise.then(
-    () => true,
-    () => false
-  )
+  if (isRefusal(error)) {
+    return false
+  }
+
+  throw error
 }
 
 interface MethodCall {
@@ -167,13 +203,23 @@ const methodCalls: Partial<Record<keyof Auth, MethodCall>> = {
     args: `"a"`,
     isUseful: async (auth) => (await auth.getUserPasskeyCount(userId)) > 0
   },
-  getPasskey: { args: `"a"`, isUseful: (auth) => isFound(auth.getPasskey(id)) },
+  getPasskey: {
+    args: `"a"`,
+    isUseful: (auth) => succeeds(auth.getPasskey(id), (passkey) => expect(passkey.id).toBe(id))
+  },
   getUserOAuthAccounts: {
     args: `"a"`,
     isUseful: async (auth) => (await auth.getUserOAuthAccounts(userId)).length > 0
   },
-  getOAuthAccount: { args: `"a"`, isUseful: (auth) => isFound(auth.getOAuthAccount(id)) },
-  getOAuthAccessToken: { args: `"a"`, isUseful: (auth) => isFound(auth.getOAuthAccessToken(id)) },
+  getOAuthAccount: {
+    args: `"a"`,
+    isUseful: (auth) => succeeds(auth.getOAuthAccount(id), (account) => expect(account.id).toBe(id))
+  },
+  getOAuthAccessToken: {
+    args: `"a"`,
+    isUseful: (auth) =>
+      succeeds(auth.getOAuthAccessToken(id), (token) => expect(token).toBe(accessToken))
+  },
   getUserTwoFactorMethods: {
     args: `"a"`,
     isUseful: async (auth) => (await auth.getUserTwoFactorMethods(userId)).length > 0
@@ -200,7 +246,9 @@ const methodCalls: Partial<Record<keyof Auth, MethodCall>> = {
   createSessionJWT: {
     args: `session, { key: "a" }`,
     isUseful: (auth) =>
-      resolves(auth.createSessionJWT(session, { ...jwtOptions, algorithm: "HS256" }))
+      succeeds(auth.createSessionJWT(session, { ...jwtOptions, algorithm: "HS256" }), (jwt) =>
+        expect(jwt.split(".")).toHaveLength(3)
+      )
   },
   validateSessionJWT: {
     args: `"a", { key: "a" }`,
@@ -210,7 +258,10 @@ const methodCalls: Partial<Record<keyof Auth, MethodCall>> = {
         InvalidSessionJWTError
       )
   },
-  getJWKS: { args: "", isUseful: (auth) => resolves(auth.getJWKS()) }
+  getJWKS: {
+    args: "",
+    isUseful: (auth) => succeeds(auth.getJWKS(), ({ keys }) => expect(keys).toHaveLength(1))
+  }
 }
 
 /** The calls to add to typed_parity.ts, which only compile if the types agree with every server. */
@@ -218,7 +269,7 @@ export async function createParityCalls(): Promise<string> {
   const calls = await getCalls()
   const { config } = createProviderServer()
 
-  const database = await createDatabase()
+  const database = await createDatabase(config)
 
   const { privateKey } = generateKeyPairSync("ec", {
     namedCurve: "P-256",

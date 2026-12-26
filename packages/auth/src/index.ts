@@ -2,6 +2,7 @@ import type {
   CheckConfiguration,
   ClientCapabilities,
   ConfigurationProblem,
+  OnlyTypeParameter,
   OptionsParameter,
   UnknownOption
 } from "./client_types"
@@ -793,6 +794,12 @@ export function createAuth<
     : OptionsParameter<Config, TOAuthProviders, InferredKeys, {}>) &
     CheckConfiguration<ConfigurationProblem<Config>>
 ): ConfiguredAuth<Config, ProviderUser<TOAuthProviders>, ApplicationActionName<Config>>
+
+// For a function whose own type parameter is the options, so its caller gets the methods for theirs. It
+// only has Config, so a call that names the providers never gets here.
+export function createAuth<Config extends AuthOptions>(
+  options: Config & OnlyTypeParameter<Config>
+): ConfiguredAuth<Config>
 
 // Keep accepting widened options objects and callers that specify the providers explicitly.
 export function createAuth<
