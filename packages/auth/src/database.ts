@@ -41,10 +41,11 @@ export interface AuthDatabaseDriver {
 }
 
 export interface AuthDatabaseOptions extends AuthDatabaseDriver, AuthDatabaseNames {
+  /** `"sqlite"` unless you set it. */
   dialect?: Dialect
 }
 
-/** The adapter for every SQL database. */
+/** The adapter for Drizzle and `createAuthDatabase`. */
 export class AuthDatabase implements DatabaseAdapter {
   public readonly dialect: Dialect
   public readonly names: AuthDatabaseNames
@@ -158,6 +159,7 @@ export async function cleanRateLimits(database: DatabaseAdapter): Promise<void> 
   })
 }
 
+/** Connects SQLite or Postgres without Drizzle, through two functions that run SQL. */
 export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
   const { dialect = "sqlite", plural = false, camelCase = false } = options
   return new AuthDatabase(options, dialect, { plural, camelCase })

@@ -18,8 +18,19 @@ export function Configurator() {
   const [config, set] = useState(initial)
   const [active, select] = useState("src/lib/auth.ts")
 
-  const { files, guides, install, replicaSet, migrate, valid, secondStepMissing, delivery, totp } =
-    configure(config)
+  const {
+    files,
+    guides,
+    install,
+    replicaSet,
+    migrate,
+    databaseNote,
+    databaseSection,
+    valid,
+    secondStepMissing,
+    delivery,
+    totp
+  } = configure(config)
 
   const mongo = config.database === "MongoDB"
 
@@ -231,20 +242,20 @@ export function Configurator() {
             <h3>Set up your app</h3>
             <Code code={install} title="Install dependencies" />
             <p>
-              Save the files above in your TanStack Start app.{" "}
-              {config.database === "Postgres"
-                ? "Set DATABASE_URL to a Neon connection string before running the commands."
-                : config.database === "Cloudflare D1"
-                  ? "Provide a DB binding and the cf CLI. Replace <DATABASE_ID> with its ID."
-                  : config.database === "Custom adapter"
-                    ? "Implement the three database operations in src/lib/adapter.ts. Apply the generated SQL with your migration tool."
-                    : mongo
-                      ? "Add .env to .gitignore. You need MongoDB 7 or newer as a replica set, which Atlas clusters are. On Node.js, version 8 of the driver needs 22.24 or newer."
-                      : "Use a Node runtime with node:sqlite support and a persistent filesystem. Add auth.sqlite to .gitignore, because it holds your users' data."}{" "}
-              <Link {...docsLink("database")} hash={mongo ? "mongodb" : undefined}>
+              Save the files above in your TanStack Start app. {databaseNote}{" "}
+              <Link {...docsLink("database")} hash={databaseSection}>
                 Database guide
               </Link>
             </p>
+            {config.database === "Your own SQL functions" && (
+              <p>
+                For a database without SQL, write{" "}
+                <Link {...docsLink("database")} hash="without-sql">
+                  your own adapter
+                </Link>{" "}
+                instead.
+              </p>
+            )}
             {mongo && (
               <p>
                 This setup is for a server that keeps running, such as Node.js. A Cloudflare Worker
