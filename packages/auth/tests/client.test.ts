@@ -79,6 +79,54 @@ test.each([304, 400, 403, 429, 500, 502])("throws an AuthRequestError for a %i",
   })
 })
 
+test.each([429, 502])("cancels the unused body of a %i", async (status) => {
+  const cancel = vi.fn()
+  const body = new ReadableStream({ cancel })
+  const error = await catchError(async () => new Response(body, { status }))
+  expect(error).toMatchObject({ name: "AuthRequestError", status })
+  expect(cancel).toHaveBeenCalledOnce()
+})
+
+test("a body that can't be cancelled doesn't hide the status", async () => {
+  const locked = new ReadableStream()
+  locked.getReader()
+
+  const bodies = {
+    empty: null,
+    locked,
+    failing: new ReadableStream({ cancel: () => Promise.reject(new Error("can't cancel")) }),
+    throwing: new ReadableStream({
+      cancel() {
+        throw new Error("can't cancel")
+      }
+    }),
+    broken: new ReadableStream({ start: (controller) => controller.error(new Error("broken")) }),
+    neverFinishing: new ReadableStream({ cancel: () => new Promise(() => {}) })
+  }
+
+  for (const [name, body] of Object.entries(bodies)) {
+    const response = new Response(null, { status: 502 })
+    // A response can't be created with a locked body.
+    Object.defineProperty(response, "body", { value: body })
+    const error = await catchError(async () => response)
+    expect(error, name).toBeInstanceOf(AuthRequestError)
+
+    expect(error, name).toMatchObject({
+      name: "AuthRequestError",
+      message: "Unexpected response status code 502",
+      status: 502
+    })
+  }
+})
+
+test("only cancels the body of a response that isn't 2xx", async () => {
+  const response = Response.json({ ok: true, requestId: "a", values: {} })
+  const cancel = vi.spyOn(response.body!, "cancel")
+  const client = createAuthClient({ fetch: async () => response })
+  expect(await client.sendAction("sign_out")).toEqual({ ok: true, requestId: "a", values: {} })
+  expect(cancel).not.toHaveBeenCalled()
+})
+
 test("doesn't take a result from a response that isn't 2xx", async () => {
   const fetch = respond({ ok: true, requestId: "a", values: {} }, 502)
   expect(await catchError(fetch)).toBeInstanceOf(AuthRequestError)
