@@ -41,7 +41,8 @@ export class UsernameAlreadySetError extends Error {
 }
 
 export class InvalidActionValuesError extends Error {
-  constructor() {
-    super("invalid action values")
+  /** The reason is printed during development, so it can't have anything from the request in it. */
+  constructor(reason: string) {
+    super(reason)
   }
 }

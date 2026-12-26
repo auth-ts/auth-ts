@@ -1,5 +1,11 @@
+import { actionAuthMethods } from "./action_definitions"
+
 export interface Logger {
   logging: LoggingOptions
+}
+
+interface RejectionLogger extends Logger {
+  explainRejections: boolean
 }
 
 export interface LoggingOptions {
@@ -13,6 +19,16 @@ export interface LoggingOptions {
 
 function timestamp(): number {
   return Math.floor(Date.now() / 1000)
+}
+
+/** False if it can't tell, because anyone can fill the logs of a public server. */
+export function isDevelopment(): boolean {
+  try {
+    // Bundlers only replace this exact text. Where they don't, there might be no process.
+    return process.env.NODE_ENV === "development"
+  } catch {
+    return false
+  }
 }
 
 function log(value: object): void {
@@ -51,6 +67,38 @@ export function logRequestRejected(
     status,
     reason
   })
+}
+
+/** `actionName` can be anything that the browser sent, but `explanation` can't. */
+export function logActionRejected(
+  server: RejectionLogger,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  reason: "unknown_action" | "disabled_action" | "invalid_action_values",
+  explanation: string
+): void {
+  logRequestRejected(server, requestId, clientIPAddress, 400, reason)
+
+  if (server.explainRejections) {
+    console.warn(`[auth.ts] ${formatActionName(actionName)} was refused because ${explanation}.`)
+  }
+}
+
+// Escapes everything that could start a new line, move the cursor or change the order of the text.
+function formatActionName(actionName: string): string {
+  if (Object.hasOwn(actionAuthMethods, actionName)) {
+    return actionName
+  }
+
+  const start = actionName.slice(0, 80)
+
+  const escaped = JSON.stringify(start).replace(
+    /[^ -~]/g,
+    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`
+  )
+
+  return start === actionName ? escaped : `${escaped} (shortened)`
 }
 
 export function logActionSuccessResult(
