@@ -319,7 +319,7 @@ export async function requireSession() {
 }
 ```
 
-The page's loader calls it before reading the email address:
+The page's loader calls `loadAccount()`, which runs on the server. It calls `requireSession()` before reading the email address:
 
 `src/routes/account.tsx`
 
