@@ -296,21 +296,19 @@ function SignInPage() {
 
 ### 6. Show the signed-in user
 
-`src/routes/account.tsx`
+This function returns the session, or sends visitors without one to sign in. Every page that needs a signed-in user can use it:
 
-```tsx
+`src/lib/session.ts`
+
+```ts
 import { InvalidSessionTokenError } from "@auth-ts/auth"
-import { createFileRoute, redirect } from "@tanstack/react-router"
-import { createServerFn } from "@tanstack/react-start"
+import { redirect } from "@tanstack/react-router"
 import { getRequest } from "@tanstack/react-start/server"
-import { auth } from "../lib/auth"
-import { authClient } from "../lib/auth-client"
+import { auth } from "./auth"
 
-const loadAccount = createServerFn().handler(async () => {
+export async function requireSession() {
   try {
-    const { session } = await auth.validateRequestSessionToken(getRequest())
-    const user = await auth.getUser(session.userId)
-    return { userEmailAddress: user.emailAddress }
+    return await auth.validateRequestSessionToken(getRequest())
   } catch (error) {
     if (error instanceof InvalidSessionTokenError) {
       throw redirect({ href: "/sign-in" })
@@ -318,6 +316,24 @@ const loadAccount = createServerFn().handler(async () => {
 
     throw error
   }
+}
+```
+
+The page's loader calls it before reading the email address:
+
+`src/routes/account.tsx`
+
+```tsx
+import { createFileRoute } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { auth } from "../lib/auth"
+import { authClient } from "../lib/auth-client"
+import { requireSession } from "../lib/session"
+
+const loadAccount = createServerFn().handler(async () => {
+  const { session } = await requireSession()
+  const user = await auth.getUser(session.userId)
+  return { userEmailAddress: user.emailAddress }
 })
 
 export const Route = createFileRoute("/account")({
