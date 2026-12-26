@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { strict as assert } from "node:assert"
 const read = (path) => readFileSync("dist/client" + path, "utf8")
 const { pages } = JSON.parse(read("/pages.json"))
@@ -55,9 +55,11 @@ for (const file of ["README.md", "SECURITY.md", "PILCROW_DIFFERENCES.md", "CONTR
   const source = readFileSync("../../" + file, "utf8")
 
   for (const [link, path, anchor] of source.matchAll(
-    /https:\/\/authts\.dev(\/[^\s)#]*)?(?:#([^\s)]+))?/g
+    /https:\/\/authts\.dev(\/[^\s)"'#]*)?(?:#([^\s)"']+))?/g
   )) {
     const page = documents.get(path ?? "/")
+    if (!page && !anchor && statSync("dist/client" + path, { throwIfNoEntry: false })?.isFile())
+      continue
     if (!page || (anchor && !page.includes('id="' + anchor + '"')))
       broken.push(file + " -> " + link)
   }
