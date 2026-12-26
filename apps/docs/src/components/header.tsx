@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router"
 import { useSearchContext } from "fumadocs-ui/contexts/search"
 import { ThemeSwitch } from "fumadocs-ui/layouts/shared/slots/theme-switch"
 import { LogoGithub, Magnifier } from "@gravity-ui/icons"
-import { Logo } from "./logo"
 
 export const repo = "https://github.com/auth-ts/auth-ts"
 
@@ -49,7 +48,7 @@ export const searchTrigger = { sm: SearchTrigger, full: FullSearchTrigger }
 export function Brand() {
   return (
     <span className="brand">
-      <Logo />
+      <img src="/favicon.svg" alt="" width="34" height="34" />
       auth.ts
     </span>
   )
