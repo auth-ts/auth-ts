@@ -348,6 +348,41 @@ export const secondSteps = (): void => {
   })
 }
 
+// configuration_errors.test.ts checks what the errors say.
+export const identityChecks = (anything: any, code?: SigninCodeOptions): void => {
+  // @ts-expect-error sendIdentityVerificationEmailCode
+  createAuth({ database, emailAddress: withoutIdentity, signinCode })
+  // @ts-expect-error sendIdentityVerificationEmailCode
+  createAuth({ database, emailAddress: withoutIdentity, password, passkey: {} })
+  // @ts-expect-error sendIdentityVerificationEmailCode
+  createAuth({ database, emailAddress: withoutIdentity, password, passkey: { enabled: false } })
+  // @ts-expect-error sendIdentityVerificationEmailCode
+  createAuth({ database, emailAddress: withoutIdentity, password, signinCode: code })
+  // @ts-expect-error sendIdentityVerificationPhoneCode
+  createAuth({ database, emailAddress, phoneNumber: phoneWithoutIdentity, password, passkey: {} })
+
+  createAuth({ database, emailAddress: withoutIdentity, password })
+  createAuth({ database, emailAddress: withoutIdentity, password, passkey: undefined })
+  createAuth({ database, emailAddress: withoutIdentity, password, signinCode: anything })
+  createAuth({ database, emailAddress: anything, passkey: {}, signinCode })
+  createAuth({ database, emailAddress: withoutIdentity, phoneNumber, password })
+
+  createAuth({
+    database,
+    phoneNumber: phoneWithoutIdentity,
+    password: { sendPasswordResetPhoneCode: send }
+  })
+
+  const passwordOnly = { database, emailAddress: withoutIdentity, password }
+  createAuth(flag ? passwordOnly : { database, emailAddress, signinCode })
+  // @ts-expect-error one of them has no sendIdentityVerificationEmailCode
+  createAuth(flag ? passwordOnly : { ...passwordOnly, signinCode })
+}
+
+export const passwordOnlyWrapper = <Password extends PasswordOptions>(password: Password): void => {
+  createAuth({ database, emailAddress: withoutIdentity, password })
+}
+
 export const callbacks = (): void => {
   const auth = createAuth({
     database,

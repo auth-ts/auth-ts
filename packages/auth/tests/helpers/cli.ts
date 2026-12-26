@@ -41,7 +41,8 @@ export const auth = createAuth({
   }),
   emailAddress: {
     sendSignupEmailAddressVerificationCodeEmail: send,
-    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send
+    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
+    sendIdentityVerificationEmailCode: send
   },
   password: { sendPasswordResetEmailCodeEmail: send },
   rateLimit: "memory"

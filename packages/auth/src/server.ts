@@ -356,6 +356,27 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       (twoFactor &&
         (twoFactorPhoneCode || Boolean(phoneMessages.sendIdentityVerificationPhoneCode))))
 
+  // Without these, the identity check would only fail once a user asks for a code.
+  if (
+    identityVerificationEmailCode &&
+    !twoFactorEmailCode &&
+    !emails.sendIdentityVerificationEmailCode
+  ) {
+    throw new Error(
+      "emailAddress needs sendIdentityVerificationEmailCode when passkey, signinCode or oauth is turned on"
+    )
+  }
+
+  if (
+    identityVerificationPhoneCode &&
+    !twoFactorPhoneCode &&
+    !phoneMessages.sendIdentityVerificationPhoneCode
+  ) {
+    throw new Error(
+      "phoneNumber needs sendIdentityVerificationPhoneCode when passkey, signinCode or oauth is turned on"
+    )
+  }
+
   // Otherwise a stolen password would be enough to register an authenticator app and lock out the user.
   if (
     twoFactorRegistration &&
