@@ -1519,7 +1519,8 @@ export type OAuthCallbackErrorCode =
   | "two_factor_required"
   | "account_limit_reached"
 
-export type ActionName = keyof Actions
+// With only keyof Actions, the declarations of an app would have to name Actions on TypeScript 5.4.
+export type ActionName = Extract<keyof Actions, string>
 export type ActionValues<A extends ActionName> = Actions[A]["values"]
 export type ActionResultValues<A extends ActionName> = Actions[A]["result"]
 export type ActionErrorCode<A extends ActionName = ActionName> = Actions[A]["errorCode"]
@@ -1530,7 +1531,10 @@ export type SessionTokenKey = Extract<
   "sessionToken" | `${string}SessionToken`
 >
 
-type OmitSessionTokens<T> = T extends unknown ? Omit<T, SessionTokenKey> : never
+// Not Omit, because the declarations of an app would have to name SessionTokenKey.
+type OmitSessionTokens<T> = T extends unknown
+  ? { [K in keyof T as Exclude<K, SessionTokenKey>]: T[K] }
+  : never
 
 // {} would accept numbers, strings and objects with any property.
 type EmptyInput<T> = T extends unknown

@@ -7,7 +7,7 @@ description: "Start with email codes in a TanStack Start app."
 pnpm add @auth-ts/auth
 ```
 
-On Node.js, you need version 22 or newer.
+You need TypeScript 5.4 or newer. On Node.js, you need version 22 or newer.
 
 The examples use [TanStack Start](https://tanstack.com/start) with Drizzle on Cloudflare D1 or Neon Postgres, or with MongoDB.
 
@@ -121,6 +121,8 @@ export const authClient = createAuthClient<typeof auth>()
 `authClient.sendAction()` calls the server. Action names, values and error codes are all typed. See [how sessions work](/docs/sessions) for cookie lifetimes and renewal.
 
 `import type` only imports the type, so your server code stays out of the browser bundle. With it, your editor suggests the actions for the methods you configured. It also reports an error if you send a phone number, email address or username your app isn't set up for.
+
+For a function or component that only takes `sendAction`, use the type `SendAction<typeof auth>`. Without `typeof auth`, it has every action.
 
 On the server, `auth` only has [the functions](/docs/reference/server) for what you've configured too.
 

@@ -126,6 +126,32 @@ pnpm --filter @auth-ts/auth benchmark
 
 It runs the common steps on a local Cloudflare D1, and shows the round trips, statements, and rows read and written of each. It doesn't measure time.
 
+## Supported TypeScript versions
+
+Apps can use TypeScript 5.4 or newer. Older versions don't have `NoInfer`, which our declarations use. TypeScript doesn't publish a list of the versions it supports, so this doesn't follow one.
+
+`packages/auth/tests/typescript/versions.ts` installs the packed package in an empty app with each version. It writes the declarations of that app, then compiles code that only has those, with `exactOptionalPropertyTypes` on and off. The app is in `tests/helpers/consumer_app.ts`. `declarations.test.ts` uses the same one with the version in our `package.json`.
+
+- **Pull requests** test 5.4, 5.9, 6.0 and the version we use.
+- **Every week and before each release,** the TypeScript workflow tests the last patch of every version from 5.4. It asks npm for the list, so new ones are included. The nightly build runs every week too, but can't fail the workflow.
+
+To run it yourself:
+
+```bash
+pnpm --filter @auth-ts/auth build
+pnpm --filter @auth-ts/auth pack --out /tmp/auth.tgz
+AUTH_PACKAGE=/tmp/auth.tgz TYPESCRIPT_VERSIONS="5.4 pinned" pnpm --filter @auth-ts/auth test:typescript
+```
+
+Leave `TYPESCRIPT_VERSIONS` out for every version, or use `next` for the nightly build.
+
+When you change types:
+
+- **Put the call and the mistake on one line** after `@ts-expect-error`, with `// oxfmt-ignore` if it's too long. Before version 7, TypeScript reports some errors at the call and not at the property.
+- **Don't let an interface or `keyof` of ours end up in the declarations of an app.** They can only name what the package exports.
+
+To stop supporting a version, change `oldest` in `versions.ts`, the oldest one in `ci.yml`, this section, the README and the installation guide, and say so in a changeset.
+
 ## Supported Node versions
 
 Every pull request runs all tests on Node 26, and a `compatibility` job for 22 and 24:

@@ -1,0 +1,47 @@
+name: TypeScript
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  # The Release workflow runs this before it publishes.
+  workflow_call:
+    outputs:
+      passed:
+        value: ${{ jobs.stable.outputs.passed }}
+
+permissions:
+  contents: read
+
+jobs:
+  # Every version from the oldest that the docs allow. It gets the list from npm, so new ones are included.
+  stable:
+    runs-on: ubuntu-latest
+    env:
+      TYPESCRIPT_VERSIONS: all
+    outputs:
+      passed: ${{ steps.passed.outputs.passed }}
+    steps: &steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @auth-ts/auth build
+      - run: pnpm --filter @auth-ts/auth pack --out "$RUNNER_TEMP/auth.tgz"
+      - run: pnpm --filter @auth-ts/auth test:typescript
+        env:
+          AUTH_PACKAGE: ${{ runner.temp }}/auth.tgz
+      - id: passed
+        run: echo "passed=1" >> "$GITHUB_OUTPUT"
+
+  # Only shows what the next version may break. It never fails the workflow or stops a release.
+  nightly:
+    if: github.event_name == 'schedule'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    env:
+      TYPESCRIPT_VERSIONS: next
+    steps: *steps
