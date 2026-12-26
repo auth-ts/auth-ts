@@ -27,7 +27,9 @@ import {
   type ActionInputParameter,
   type ActionName,
   type ActionOutput,
-  type ActionResult
+  type ActionResult,
+  type AuthClient,
+  type TypedAuthClient
 } from "@auth-ts/auth/client"
 import type { auth } from "./auth.js"
 import { configuredClient } from "./client.js"
@@ -128,6 +130,19 @@ check<Equal<Name<typeof sends.forwardFunction>, SmallName>>()
 check<Equal<Name<typeof sends.forwardAny>, ActionName>>()
 check<Equal<Extract<ConfiguredName, "sign_in" | "issue_two_factor_verification_phone_code">, "sign_in">>()
 check<Equal<Extract<SmallName, "sign_out" | "sign_in">, "sign_out">>()
+
+// Not a configuration, such as what Extract returns if nothing matches, so there's nothing to send.
+type NoAuth = Extract<typeof auth, { nothing: string }>
+const nothing = createAuthClient<NoAuth>()
+check<Equal<NoAuth, never>>()
+check<Equal<Name<TypedAuthClient<never>["sendAction"]>, never>>()
+check<Equal<Name<ReturnType<typeof sends.createSend<never>>>, never>>()
+// @ts-expect-error there are no actions
+void nothing.sendAction("sign_in", password)
+// @ts-expect-error there are no actions
+void sends.forwardFor(nothing, "sign_in", password)
+// Without a type, it's everything.
+check<Equal<Name<AuthClient["sendAction"]>, ActionName>>()
 
 // Only what the configuration takes. Without it, everything.
 check<Equal<ActionInputParameter<"sign_out", typeof direct>, [values?: Record<string, never>]>>()
