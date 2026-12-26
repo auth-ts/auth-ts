@@ -24,7 +24,7 @@ pnpm --filter docs test
 pnpm --filter docs deploy:check
 ```
 
-TanStack Start prerenders each route and both JSON indexes. The build checks local links and search coverage and writes a sitemap and robots file. Only `apps/docs/dist/client` is published. The deployment check runs the Cloudflare CLI in dry-run mode.
+TanStack Start prerenders each route and both JSON indexes. The build checks local links and search coverage and writes a sitemap, a robots file and cache headers for the stylesheet and fonts. Only `apps/docs/dist/client` is published. The deployment check runs the Cloudflare CLI in dry-run mode.
 
 ## Cloudflare Workers
 
