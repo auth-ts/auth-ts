@@ -187,15 +187,18 @@ export const deleteProject = createServerFn({ method: "POST" })
   })
 ```
 
-Start it from a button, and send them to your [identity page](/docs/account/verify):
+Start it from a button, and send them to your [identity page](/docs/account/verify). `runAction` shows a message if something fails, and comes from [your first sign-in](/docs/first-sign-in#handle-failed-requests):
 
 ```tsx title="src/lib/delete-project-button.tsx"
 import { startProjectDeletion } from "./project-deletion"
+import { runAction } from "./run-action"
 
 export function DeleteProjectButton({ projectId }: { projectId: string }) {
-  async function start() {
-    await startProjectDeletion({ data: projectId })
-    window.location.href = "/verify-identity"
+  function start() {
+    void runAction(async () => {
+      await startProjectDeletion({ data: projectId })
+      window.location.href = "/verify-identity"
+    })
   }
 
   return <button onClick={start}>Delete project</button>
@@ -210,6 +213,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { authClient } from "../lib/auth-client"
 import { deleteProject, loadProjectDeletion } from "../lib/project-deletion"
+import { runAction } from "../lib/run-action"
 
 const loadPage = createServerFn().handler(async () => {
   try {
@@ -237,25 +241,27 @@ export const Route = createFileRoute("/delete-project")({
 function DeleteProjectPage() {
   const { operationId, projectName } = Route.useLoaderData()
 
-  async function confirm() {
-    try {
+  function confirm() {
+    void runAction(async () => {
       await deleteProject({ data: operationId })
       window.location.href = "/projects"
-    } catch {
-      alert("The project wasn't deleted. Please start again.")
-    }
+    })
   }
 
-  async function cancel() {
-    const result = await authClient.sendAction("cancel_application_action", { operationId })
+  function cancel() {
+    void runAction(async () => {
+      const result = await authClient.sendAction("cancel_application_action", { operationId })
 
-    if (!result.ok && result.errorCode === "conflict") {
-      alert("This request has changed. Please check it again.")
-      window.location.reload()
-      return
-    }
+      if (!result.ok) {
+        if (result.errorCode !== "conflict") return result.errorCode
 
-    window.location.href = "/projects"
+        alert("This request has changed. Please check it again.")
+        window.location.reload()
+        return
+      }
+
+      window.location.href = "/projects"
+    })
   }
 
   return (

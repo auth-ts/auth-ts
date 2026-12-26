@@ -3,7 +3,10 @@ import type { ActionErrorCode, ActionInput, ActionName, ActionOutput } from "./a
 
 export type { ActionErrorCode, ActionInput, ActionName, ActionOutput } from "./action_definitions"
 
-/** The server logs `requestId` with unexpected errors, or with every result if `logs.actionResult` is on. */
+/**
+ * The server logs `requestId` with unexpected errors, or with every result if `logs.actionResult` is
+ * on. If the request itself fails, there is no result and `sendAction` throws. See `AuthRequestError`.
+ */
 export type ActionResult<A extends ActionName> =
   | { ok: true; requestId: string; values: ActionOutput<A> }
   | { ok: false; requestId: string; errorCode: ActionErrorCode<A> }
@@ -28,6 +31,7 @@ export interface TypedAuthClient<T = unknown> {
 export interface AuthClientOptions {
   baseURL?: string
   basePath?: string
+  /** `sendAction` throws the errors of this function unchanged. */
   fetch?: (url: string, init: RequestInit) => Promise<Response>
   /**
    * For account switching: the ID of the session the page shows. If another account is active by
@@ -38,7 +42,28 @@ export interface AuthClientOptions {
   getSessionId?: () => string | undefined
 }
 
-/** Pass `typeof auth` to suggest only configured actions. Use a type-only import for the server. */
+/**
+ * `sendAction` throws this if the response isn't 2xx, such as a 429 when an IP address sends too many
+ * requests. It has no `errorCode` or `requestId`. After a 5xx, the action may still have worked, so
+ * check before you send it again. If there is no response at all, you get the error from `fetch`.
+ */
+export class AuthRequestError extends Error {
+  public override name = "AuthRequestError"
+
+  /** The HTTP status code of the response. */
+  readonly status: number
+
+  constructor(status: number) {
+    super(`Unexpected response status code ${status}`)
+    this.status = status
+  }
+}
+
+/**
+ * Pass `typeof auth` to suggest only configured actions. Use a type-only import for the server.
+ *
+ * `sendAction` returns typed errors as `{ ok: false, errorCode }`, and throws if the request fails.
+ */
 export function createAuthClient<T = unknown>(options?: AuthClientOptions): TypedAuthClient<T>
 
 export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
@@ -62,7 +87,7 @@ export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
       })
 
       if (!response.ok) {
-        throw new Error(`Unexpected response status code ${response.status}`)
+        throw new AuthRequestError(response.status)
       }
 
       return (await response.json()) as ActionResult<A>
