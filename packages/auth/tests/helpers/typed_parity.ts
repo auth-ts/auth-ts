@@ -20,6 +20,18 @@ const phoneNumber = {
 // A variable can have functions that the app has no use for. TypeScript only refuses them in a literal.
 const password = { sendPasswordResetEmailCodeEmail: send, sendPasswordResetPhoneCode: send }
 const signinCode = { sendSigninEmailCode: send, sendSigninPhoneCode: send }
+
+// Functions in the wrong option do nothing. These types leave them out, so the client can't know of them.
+const emailFunctions = { sendPasswordResetEmailCodeEmail: send, sendSigninEmailCode: send }
+const textFunctions = { sendPasswordResetPhoneCode: send, sendSigninPhoneCode: send }
+const allFunctions = { ...emailFunctions, ...textFunctions }
+const resetByEmail: Pick<typeof password, "sendPasswordResetEmailCodeEmail"> = emailFunctions
+const resetByText: Pick<typeof password, "sendPasswordResetPhoneCode"> = textFunctions
+const signinByEmail: Pick<typeof signinCode, "sendSigninEmailCode"> = emailFunctions
+const signinByText: Pick<typeof signinCode, "sendSigninPhoneCode"> = textFunctions
+const resetByBoth: typeof password = allFunctions
+const signinByBoth: typeof signinCode = allFunctions
+
 const totp = { issuer: "Example", encryptionKey: "a test key with at least 32 characters" }
 
 const createAuths = (database: AuthOptions["database"], acme: OAuthProvider) => {
@@ -57,6 +69,27 @@ const createAuths = (database: AuthOptions["database"], acme: OAuthProvider) => 
       emailAddress,
       phoneNumber,
       signinCode: { sendSigninEmailCode: send }
+    }),
+    misplacedEmailSignin: createAuth({
+      ...shared,
+      emailAddress,
+      phoneNumber,
+      password: resetByEmail,
+      signinCode: signinByText
+    }),
+    misplacedTextSignin: createAuth({
+      ...shared,
+      emailAddress,
+      phoneNumber,
+      password: resetByText,
+      signinCode: signinByEmail
+    }),
+    rightAndMisplaced: createAuth({
+      ...shared,
+      emailAddress,
+      phoneNumber,
+      password: resetByBoth,
+      signinCode: signinByBoth
     }),
     passwordOff: createAuth({
       ...emailOptions,
