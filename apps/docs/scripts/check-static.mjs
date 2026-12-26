@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { strict as assert } from "node:assert"
 const read = (path) => readFileSync("dist/client" + path, "utf8")
 const { pages } = JSON.parse(read("/pages.json"))
@@ -21,6 +21,17 @@ for (const name of Object.keys(JSON.parse(readFileSync("src/generated/actions.js
   assert(urls.has("/docs/reference/action/" + name), name)
 }
 
+const assets = readdirSync("dist/client/assets").map((name) => "/assets/" + name)
+const stylesheets = assets.filter((path) => path.endsWith(".css"))
+const fonts = assets.filter((path) => path.endsWith(".woff2"))
+const inter = fonts.filter((path) => path.includes("/inter-latin-wght-normal-"))
+assert.equal(inter.length, 1, "The preload and the stylesheet must share one Inter file")
+
+assert(
+  stylesheets.some((path) => read(path).includes(inter[0])),
+  "The stylesheet doesn't use " + inter[0]
+)
+
 const broken = []
 
 const documents = new Map(
@@ -41,6 +52,10 @@ for (const [url, html] of documents) {
     assert(head.includes('"' + tag + '"'), "Missing " + tag + " on " + url)
   }
 
+  const preloads = head.match(/<link\b[^>]*\bas="font"[^>]*>/g) ?? []
+  assert.equal(preloads.length, 1, "Expected one font preload on " + url)
+  assert(preloads[0].includes('href="' + inter[0] + '"'), "Wrong font preload on " + url)
+  assert.match(preloads[0], /crossorigin/i, "The font would download twice on " + url)
   assert(html.includes("<h1"), "Missing heading on " + url)
   if (url !== "/") assert(search.includes('"' + url + '"'), "Missing in search " + url)
 
@@ -116,6 +131,17 @@ writeFileSync(
 writeFileSync(
   "dist/client/robots.txt",
   "User-agent: *\nAllow: /\nSitemap: " + origin + "/sitemap.xml\n"
+)
+
+// These names change with their contents, so a browser never has to ask for them again. Cloudflare
+// also applies the rules to 404 responses. During a deploy, a rule for /assets/* could make a browser
+// remember for a year that a new file is missing. Cloudflare allows 100 rules, too few for the
+// scripts.
+writeFileSync(
+  "dist/client/_headers",
+  [...stylesheets, ...fonts]
+    .map((path) => path + "\n  Cache-Control: public, max-age=31536000, immutable\n")
+    .join("")
 )
 
 console.log("Verified " + urls.size + " prerendered pages and their links.")
