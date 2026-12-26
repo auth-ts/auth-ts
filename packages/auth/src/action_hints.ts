@@ -1,7 +1,6 @@
-import type { ActionOption, AuthMethod } from "./action_definitions"
-import type { ArgumentsFor, ResultFor } from "./client_types"
+import type { ArgumentsFor, ResultFor, Setup } from "./client_types"
 
-export interface ActionHints<Available extends AuthMethod | ActionOption> {
+export interface ActionHints<S extends Setup> {
   /** Check whether a username is available, ignoring case. This public check does not reserve the name. */
   check_username_availability(
     ...args: ArgumentsFor<"check_username_availability">
@@ -11,7 +10,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
   set_username(...args: ArgumentsFor<"set_username">): ResultFor<"set_username">
 
   /** Start sign-up with one configured email address or phone number. Enter the verification code before choosing a credential. Pass rememberMe: false for cookies that usually end when the browser closes. */
-  start_signup(...args: ArgumentsFor<"start_signup", Available>): ResultFor<"start_signup">
+  start_signup(...args: ArgumentsFor<"start_signup", S>): ResultFor<"start_signup">
 
   /** End this sign-up. Start again with start_signup. */
   cancel_signup(...args: ArgumentsFor<"cancel_signup">): ResultFor<"cancel_signup">
@@ -57,10 +56,10 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
   ): ResultFor<"set_signup_passkey_name">
 
   /** Sign in with a password and one identifier. Use a configured email address, phone number or username. Pass rememberMe: false for cookies that usually end when the browser closes. */
-  sign_in(...args: ArgumentsFor<"sign_in", Available>): ResultFor<"sign_in">
+  sign_in(...args: ArgumentsFor<"sign_in", S>): ResultFor<"sign_in">
 
   /** End the current session and its unfinished account changes. With account switching, pass sessionId to sign out one account on this browser. With allowRememberDevice, pass forgetDevice to ask for the second step at the next sign-in. */
-  sign_out(...args: ArgumentsFor<"sign_out", Available>): ResultFor<"sign_out">
+  sign_out(...args: ArgumentsFor<"sign_out", S>): ResultFor<"sign_out">
 
   /** Make another account that is signed in on this browser the active one. Reload the page afterwards. */
   switch_account(...args: ArgumentsFor<"switch_account">): ResultFor<"switch_account">
@@ -337,7 +336,7 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
 
   /** Request a reset code by configured email address, phone number or username. Hide the destination for username resets. Pass rememberMe: false for cookies that usually end when the browser closes. */
   start_password_reset(
-    ...args: ArgumentsFor<"start_password_reset", Available>
+    ...args: ArgumentsFor<"start_password_reset", S>
   ): ResultFor<"start_password_reset">
 
   /** Discard the current password reset attempt. */
@@ -493,17 +492,17 @@ export interface ActionHints<Available extends AuthMethod | ActionOption> {
 
   /** Finish the second step with the emailed code. With allowRememberDevice, pass rememberDevice to skip it in this browser for 30 days. When resetting a password, next call set_password_reset_new_password. */
   verify_two_factor_verification_email_code(
-    ...args: ArgumentsFor<"verify_two_factor_verification_email_code", Available>
+    ...args: ArgumentsFor<"verify_two_factor_verification_email_code", S>
   ): ResultFor<"verify_two_factor_verification_email_code">
 
   /** Finish the second step with the texted code. With allowRememberDevice, pass rememberDevice to skip it in this browser for 30 days. When resetting a password, next call set_password_reset_new_password. */
   verify_two_factor_verification_phone_code(
-    ...args: ArgumentsFor<"verify_two_factor_verification_phone_code", Available>
+    ...args: ArgumentsFor<"verify_two_factor_verification_phone_code", S>
   ): ResultFor<"verify_two_factor_verification_phone_code">
 
   /** Finish the second step with a code from the authenticator app. With allowRememberDevice, pass rememberDevice to skip it in this browser for 30 days. When resetting a password, next call set_password_reset_new_password. */
   verify_two_factor_verification_totp(
-    ...args: ArgumentsFor<"verify_two_factor_verification_totp", Available>
+    ...args: ArgumentsFor<"verify_two_factor_verification_totp", S>
   ): ResultFor<"verify_two_factor_verification_totp">
 
   /** Finish the second step with a recovery code, which then stops working. Two-step verification stays on. */
