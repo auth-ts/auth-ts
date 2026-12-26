@@ -50,6 +50,22 @@ const onlyNeedsMethod: Partial<Record<ActionOption, (server: SharedServer) => bo
   passwordResetPhoneCode: (server) => Boolean(server.phoneMessages.sendPasswordResetPhoneCode)
 }
 
+// With only sign-in codes, signing up also needs the function that sends them. An app that has the
+// identifier but not the function shouldn't be told to add the identifier.
+function getMissingSignupSenders(server: SharedServer, options: readonly ActionOption[]): string[] {
+  const senders: string[] = []
+
+  if (options.includes("signupEmailAddress") && server.emailAddress) {
+    senders.push("signinCode.sendSigninEmailCode")
+  }
+
+  if (options.includes("signupPhoneNumber") && server.phoneNumber) {
+    senders.push("signinCode.sendSigninPhoneCode")
+  }
+
+  return senders
+}
+
 /** Why the app's setup doesn't have an action, or null if it does. */
 export function getDisabledReason(server: SharedServer, actionName: ActionName): string | null {
   const authMethods = actionAuthMethods[actionName]
@@ -74,7 +90,11 @@ export function getDisabledReason(server: SharedServer, actionName: ActionName):
     return methodReason
   }
 
-  const requirements = options.map((option) => optionRequirements[option]).join(" or ")
+  const missingSenders = getMissingSignupSenders(server, options)
+
+  const requirements = (
+    missingSenders.length > 0 ? missingSenders : options.map((option) => optionRequirements[option])
+  ).join(" or ")
 
   return methodReason === null
     ? `it needs ${requirements} in createAuth`

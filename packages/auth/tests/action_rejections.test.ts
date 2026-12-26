@@ -68,6 +68,33 @@ describe("during development", () => {
     ])
   })
 
+  test("says that a value can be null, which removes it", async () => {
+    const { app, messages } = await createApp("development", {
+      methods: ["password", "signinCode"],
+      phoneNumber: true,
+      username: true
+    })
+
+    const fields = {
+      set_password_update_new_password: "newPassword",
+      set_username_update_new_username: "newUsername",
+      set_email_address_update_new_email_address: "newEmailAddress",
+      set_phone_number_update_new_phone_number: "newPhoneNumber"
+    }
+
+    for (const [action, field] of Object.entries(fields)) {
+      await refuse(app, action, { [field]: 1 })
+      await refuse(app, action)
+      const message = `[auth.ts] ${action} was refused because ${field} must be a string or null.`
+      expect(messages.splice(0)).toEqual([message, message])
+
+      // Nobody is signed in, but the value is accepted.
+      const removal = await app.openBrowser().run(action as ActionName, { [field]: null } as never)
+      expect(removal).toBe("invalid_session_token")
+      expect(messages).toEqual([])
+    }
+  })
+
   test.for<[logs: Partial<LoggingOptions>, messages: number, records: number]>([
     [{ actionResult: true }, 0, 3],
     [{ actionResult: false }, 0, 0],
@@ -265,6 +292,25 @@ const cases: [action: ActionName, before: object, reason: string, ...after: obje
     "it needs emailAddress or phoneNumber in createAuth",
     { oauth, passkey: {}, emailAddress },
     { oauth, passkey: {}, phoneNumber }
+  ],
+  [
+    "start_signup",
+    { emailAddress, signinCode: {} },
+    "it needs signinCode.sendSigninEmailCode in createAuth",
+    { emailAddress, signinCode: { sendSigninEmailCode: send } }
+  ],
+  [
+    "start_signup",
+    { phoneNumber, signinCode: {} },
+    "it needs signinCode.sendSigninPhoneCode in createAuth",
+    { phoneNumber, signinCode: { sendSigninPhoneCode: send } }
+  ],
+  [
+    "start_signup",
+    { emailAddress, phoneNumber, signinCode: {} },
+    "it needs signinCode.sendSigninEmailCode or signinCode.sendSigninPhoneCode in createAuth",
+    { emailAddress, phoneNumber, signinCode: { sendSigninEmailCode: send } },
+    { emailAddress, phoneNumber, signinCode: { sendSigninPhoneCode: send } }
   ],
   [
     "start_email_code_signin",

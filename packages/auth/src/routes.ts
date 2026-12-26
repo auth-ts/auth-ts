@@ -401,7 +401,13 @@ class ActionValues<A extends ActionName> {
   }
 
   getStringOrNull(key: ActionInputKey<A>): string | null {
-    return this.getOwn(key) === null ? null : this.getString(key)
+    const value = this.getOwn(key)
+
+    if (value !== null && typeof value !== "string") {
+      throw new InvalidActionValuesError(`${key} must be a string or null`)
+    }
+
+    return value
   }
 
   getStringOrDefault(key: ActionInputKey<A>, defaultValue: string): string {
