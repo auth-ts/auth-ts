@@ -32,9 +32,10 @@ const signinByText: Pick<typeof signinCode, "sendSigninPhoneCode"> = textFunctio
 const resetByBoth: typeof password = allFunctions
 const signinByBoth: typeof signinCode = allFunctions
 
+const off = { enabled: false } as const
 const totp = { issuer: "Example", encryptionKey: "a test key with at least 32 characters" }
 
-const createAuths = (database: AuthOptions["database"], acme: OAuthProvider) => {
+const createAuths = (database: AuthOptions["database"], acme: OAuthProvider, flag: boolean) => {
   const shared = { database, rateLimit: false } as const
   const emailOptions = { ...shared, emailAddress, password, signinCode }
 
@@ -91,6 +92,44 @@ const createAuths = (database: AuthOptions["database"], acme: OAuthProvider) => 
       password: resetByBoth,
       signinCode: signinByBoth
     }),
+    conditional: createAuth(
+      flag
+        ? { ...shared, username: {}, emailAddress, signinCode }
+        : { ...shared, phoneNumber, password }
+    ),
+    conditionalSigninCode: createAuth({
+      ...shared,
+      emailAddress,
+      phoneNumber,
+      password,
+      signinCode: flag ? { ...off, sendSigninEmailCode: send } : { sendSigninPhoneCode: send }
+    }),
+    conditionalPassword: createAuth({
+      ...shared,
+      emailAddress,
+      phoneNumber,
+      signinCode,
+      password: flag
+        ? { ...off, sendPasswordResetPhoneCode: send, twoFactor: { sendTwoFactorEmailCode: send } }
+        : { sendPasswordResetEmailCodeEmail: send }
+    }),
+    conditionalTwoFactor: createAuth({
+      ...shared,
+      emailAddress,
+      phoneNumber,
+      password: {
+        ...password,
+        twoFactor: flag
+          ? { ...off, sendTwoFactorPhoneCode: send }
+          : { sendTwoFactorEmailCode: send }
+      }
+    }),
+    conditionalPasskey: createAuth({
+      ...shared,
+      emailAddress,
+      signinCode,
+      passkey: flag ? { ...off, allowPasskeyOnly: true } : {}
+    }),
     passwordOff: createAuth({
       ...emailOptions,
       password: { ...password, enabled: false, twoFactor: { sendTwoFactorEmailCode: send, totp } }
@@ -140,7 +179,8 @@ type Auths = ReturnType<typeof createAuths>
 
 export const createParityAuths: (
   database: AuthOptions["database"],
-  acme: OAuthProvider
+  acme: OAuthProvider,
+  flag: boolean
 ) => Record<string, Auth> = createAuths
 
 const email = { emailAddress: "a@example.com" }
@@ -228,17 +268,16 @@ export const widened = async (
   await unrestricted.sendAction("start_email_code_signin", email)
 }
 
-// Each setup only has its own actions, even though together they have both identifiers and methods.
-export const conditional = async (database: AuthOptions["database"]): Promise<void> => {
-  const flag = Date.now() > 0
-
-  const auth = createAuth(
-    flag ? { database, emailAddress, signinCode } : { database, phoneNumber, password }
-  )
-
-  const client = createAuthClient<typeof auth>()
+// Only one of the setups runs, so a call that needs parts of both is never accepted.
+export const conditional = async (): Promise<void> => {
+  const client = createAuthClient<Auths["conditional"]>()
+  await client.sendAction("start_signup", email)
+  await client.sendAction("start_signup", phone)
   await client.sendAction("start_email_code_signin", email)
   await client.sendAction("verify_email_code_signin_email_code", { emailCode: "a" })
+  await client.sendAction("issue_identity_verification_email_code")
+  await client.sendAction("set_username", username)
+  await client.sendAction("sign_in", { ...phone, password: "example" })
   await client.sendAction("start_password_reset", phone)
   await client.sendAction("verify_password_reset_phone_code", { phoneCode: "a" })
   // @ts-expect-error sign-in codes only go to email addresses
@@ -249,6 +288,45 @@ export const conditional = async (database: AuthOptions["database"]): Promise<vo
   await client.sendAction("start_password_reset", email)
   // @ts-expect-error passwords are only reset by text
   await client.sendAction("verify_password_reset_email_code", { emailCode: "a" })
+  // @ts-expect-error no passwords with email addresses
+  await client.sendAction("sign_in", { ...email, password: "example" })
+  // @ts-expect-error no passwords with usernames
+  await client.sendAction("sign_in", { ...username, password: "example" })
+  // @ts-expect-error no passwords with usernames
+  await client.sendAction("start_password_reset", username)
+  // @ts-expect-error no identity checks with phone numbers
+  await client.sendAction("issue_identity_verification_phone_code")
+}
+
+// The same goes for a condition inside of an option.
+export const conditionalMethods = async (): Promise<void> => {
+  const signin = createAuthClient<Auths["conditionalSigninCode"]>()
+  await signin.sendAction("start_phone_code_signin", phone)
+  // @ts-expect-error only set while sign-in codes are off
+  await signin.sendAction("start_email_code_signin", email)
+
+  const reset = createAuthClient<Auths["conditionalPassword"]>()
+  await reset.sendAction("start_password_reset", email)
+  await reset.sendAction("start_two_factor_deletion", { twoFactorMethod: "email_code" })
+  // @ts-expect-error only set while passwords are off
+  await reset.sendAction("start_password_reset", phone)
+  // @ts-expect-error only set while passwords are off
+  await reset.sendAction("verify_password_reset_phone_code", { phoneCode: "a" })
+  // @ts-expect-error only set while passwords are off
+  await reset.sendAction("start_two_factor_registration")
+  // @ts-expect-error only set while passwords are off
+  await reset.sendAction("verify_two_factor_verification_email_code", { emailCode: "a" })
+
+  const twoFactor = createAuthClient<Auths["conditionalTwoFactor"]>()
+  await twoFactor.sendAction("issue_two_factor_registration_email_code")
+  await twoFactor.sendAction("issue_two_factor_verification_phone_code")
+  // @ts-expect-error only set while registrations are off
+  await twoFactor.sendAction("issue_two_factor_registration_phone_code")
+
+  const passkey = createAuthClient<Auths["conditionalPasskey"]>()
+  await passkey.sendAction("start_passkey_signin")
+  // @ts-expect-error only set while passkeys are off
+  await passkey.sendAction("start_passkey_only_update", { passkeyOnly: true })
 }
 
 // TypeScript 7.1.2 overflowed its stack on these three, where the configuration is a type parameter.

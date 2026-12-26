@@ -47,7 +47,7 @@ async function getCalls(): Promise<Call[]> {
 }
 
 // The endpoint answers 400 when an action is turned off, or when it can't use the identifier.
-async function isAccepted(auth: Auth, call: Call): Promise<boolean> {
+async function isAcceptedBy(auth: Auth, call: Call): Promise<boolean> {
   const { status } = await auth.handleRequest({
     request: new Request(`${origin}/api/auth/action`, {
       method: "POST",
@@ -63,21 +63,30 @@ async function isAccepted(auth: Auth, call: Call): Promise<boolean> {
 /** The calls to add to typed_parity.ts, which only compile if the types agree with every server. */
 export async function createParityCalls(): Promise<string> {
   const calls = await getCalls()
-  const auths = createParityAuths(new DocumentDatabase(), createProviderServer().config)
+  const { config } = createProviderServer()
+
+  // Conditional setups are different in each.
+  const servers = [true, false].map((flag) =>
+    createParityAuths(new DocumentDatabase(), config, flag)
+  )
+
+  const isAccepted = async (name: string, call: Call) =>
+    (await Promise.all(servers.map((auths) => isAcceptedBy(auths[name]!, call)))).includes(true)
+
   const lines: string[] = []
 
   // Otherwise a value could be the reason for an error below, instead of the action.
   for (const call of calls) {
     const isUsernameSignup = call.action === "start_signup" && "username" in call.values
-    expect(await isAccepted(auths.everything!, call), call.action).toBe(!isUsernameSignup)
+    expect(await isAccepted("everything", call), call.action).toBe(!isUsernameSignup)
   }
 
-  for (const [name, auth] of Object.entries(auths)) {
+  for (const name of Object.keys(servers[0]!)) {
     lines.push(`export const ${name}Calls = async (): Promise<void> => {`)
     lines.push(`  const client = createAuthClient<Auths["${name}"]>()`)
 
     for (const call of calls) {
-      if (!(await isAccepted(auth, call))) {
+      if (!(await isAccepted(name, call))) {
         lines.push(`  // @ts-expect-error the server refuses ${call.action} with ${name}`)
       }
 
