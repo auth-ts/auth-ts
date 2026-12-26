@@ -1,3 +1,5 @@
+import { type Session, validateActionSession } from "./session"
+import { logActionInternalError } from "./logging"
 import { sessionTokenCookieNames, type VerifyingAction } from "./action_definitions"
 import { constantTimeCompare } from "./crypto"
 import { type Check, type InsertStep, parent } from "./database_adapter"
@@ -11,7 +13,7 @@ import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./s
 import { fromUnixSeconds, toUnixSeconds } from "./time"
 import { getUserAvailableTwoFactorMethods } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
-import type { User } from "./user"
+import { getUser, type User, verifyUserPassword } from "./user"
 import {
   createCodeIncludes,
   createCodeInsertStep,
@@ -110,6 +112,58 @@ export function getIdentityVerificationMethodErrorCode(
   return method === "recovery_code" || twoFactorMethods.some((name) => name === method)
     ? null
     : "two_factor_required"
+}
+
+// Returns null when the password is right. Changing the password has its own check, because the error
+// codes are different.
+export async function verifyActionUserPassword(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  userId: string,
+  verifyingAction: VerifyingAction,
+  password: string
+): Promise<
+  | "conflict"
+  | "unexpected_error"
+  | "passkey_required"
+  | "two_factor_required"
+  | "rate_limited"
+  | "incorrect_password"
+  | null
+> {
+  let user
+
+  try {
+    user = await getUser(server, userId)
+  } catch (error) {
+    if (error instanceof ItemNotFoundError) {
+      return "conflict"
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to get user: ${String(error)}`
+    )
+
+    return "unexpected_error"
+  }
+
+  const methodErrorCode = getIdentityVerificationMethodErrorCode(user, verifyingAction, "password")
+
+  if (methodErrorCode !== null) {
+    return methodErrorCode
+  }
+
+  if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
+    return "rate_limited"
+  }
+
+  return (await verifyUserPassword(server, user, password)) ? null : "incorrect_password"
 }
 
 function compareSecretAgainstHash(
@@ -321,6 +375,67 @@ export async function validateIdentityVerificationSessionToken(
   }
 
   return identityVerificationSession
+}
+
+export async function validateActionIdentityVerificationSession(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  sessionToken: string,
+  identityVerificationSessionToken: string
+): Promise<
+  | { session: Session; identityVerificationSession: IdentityVerificationSession }
+  | {
+      errorCode:
+        | "invalid_session_token"
+        | "invalid_identity_verification_session_token"
+        | "unexpected_error"
+        | "session_mismatch"
+    }
+> {
+  const validated = await validateActionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionName,
+    sessionToken
+  )
+
+  if ("errorCode" in validated) {
+    return validated
+  }
+
+  const { session } = validated
+
+  let identityVerificationSession
+
+  try {
+    identityVerificationSession = await validateIdentityVerificationSessionToken(
+      server,
+      identityVerificationSessionToken
+    )
+  } catch (error) {
+    if (error instanceof InvalidIdentityVerificationSessionTokenError) {
+      return { errorCode: "invalid_identity_verification_session_token" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to validate identity verification session token: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
+
+  if (identityVerificationSession.sessionId !== session.id) {
+    return { errorCode: "session_mismatch" }
+  }
+
+  return { session, identityVerificationSession }
 }
 
 export const identityVerificationSessionTokenCookieName: string =

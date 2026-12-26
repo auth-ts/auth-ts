@@ -1,14 +1,11 @@
 import type { VerifyingAction } from "./action_definitions"
 import type { ActionResult } from "./actions"
-import { validateActionSession } from "./session"
-import { constantTimeCompare } from "./crypto"
 import { ItemNotFoundError } from "./errors"
 import {
   getIdentityVerificationMethodErrorCode,
   type IdentityVerificationSession,
-  InvalidIdentityVerificationSessionTokenError,
   setIdentityVerificationSessionUserPasswordAsVerified,
-  validateIdentityVerificationSessionToken
+  validateActionIdentityVerificationSession
 } from "./identity_verification"
 import { logActionInternalError } from "./logging"
 import {
@@ -28,7 +25,7 @@ import {
   verifyUserTOTP
 } from "./two_factor"
 import { notifyRecoveryCodeUsed } from "./two_factor_verification_actions"
-import { getUser, hashUserPassword, type User } from "./user"
+import { getUser, type User, verifyUserPassword } from "./user"
 
 export const actionVerifyIdentityVerificationUserPassword =
   "verify_identity_verification_user_password"
@@ -36,7 +33,7 @@ export const actionVerifyIdentityVerificationTOTP = "verify_identity_verificatio
 export const actionVerifyIdentityVerificationRecoveryCode =
   "verify_identity_verification_recovery_code"
 
-async function validateActionIdentityVerificationSession(
+async function validateActionIdentityVerificationUser(
   server: Server,
   requestId: string,
   clientIPAddress: string,
@@ -54,37 +51,25 @@ async function validateActionIdentityVerificationSession(
         | "conflict"
     }
 > {
-  const validated = await validateActionSession(
+  const validated = await validateActionIdentityVerificationSession(
     server,
     requestId,
     clientIPAddress,
     actionName,
-    sessionToken
+    sessionToken,
+    identityVerificationSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
+  const { session, identityVerificationSession } = validated
 
   try {
-    const identityVerificationSession = await validateIdentityVerificationSessionToken(
-      server,
-      identityVerificationSessionToken
-    )
-
-    if (identityVerificationSession.sessionId !== session.id) {
-      return { errorCode: "session_mismatch" }
-    }
-
     const user = await getUser(server, session.userId)
     return { identityVerificationSession, user }
   } catch (error) {
-    if (error instanceof InvalidIdentityVerificationSessionTokenError) {
-      return { errorCode: "invalid_identity_verification_session_token" }
-    }
-
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
     }
@@ -94,7 +79,7 @@ async function validateActionIdentityVerificationSession(
       requestId,
       clientIPAddress,
       actionName,
-      `failed to validate identity verification session token: ${String(error)}`
+      `failed to get user: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
@@ -120,7 +105,7 @@ export async function verifyIdentityVerificationUserPasswordAction(
   identityVerificationSessionToken: string,
   password: string
 ): Promise<ActionResult<"verify_identity_verification_user_password">> {
-  const validated = await validateActionIdentityVerificationSession(
+  const validated = await validateActionIdentityVerificationUser(
     server,
     requestId,
     clientIPAddress,
@@ -149,14 +134,7 @@ export async function verifyIdentityVerificationUserPasswordAction(
     return { errorCode: "rate_limited" }
   }
 
-  if (
-    user.passwordHash === null ||
-    user.passwordSalt === null ||
-    !constantTimeCompare(
-      user.passwordHash,
-      await hashUserPassword(server, password, user.passwordSalt)
-    )
-  ) {
+  if (!(await verifyUserPassword(server, user, password))) {
     logIdentityVerificationTwoFactorRequestEvent(
       server,
       requestEventIdentityVerificationUserPasswordVerificationFailed,
@@ -210,7 +188,7 @@ export async function verifyIdentityVerificationTOTPAction(
   identityVerificationSessionToken: string,
   totp: string
 ): Promise<ActionResult<"verify_identity_verification_totp">> {
-  const validated = await validateActionIdentityVerificationSession(
+  const validated = await validateActionIdentityVerificationUser(
     server,
     requestId,
     clientIPAddress,
@@ -327,7 +305,7 @@ export async function verifyIdentityVerificationRecoveryCodeAction(
   identityVerificationSessionToken: string,
   recoveryCode: string
 ): Promise<ActionResult<"verify_identity_verification_recovery_code">> {
-  const validated = await validateActionIdentityVerificationSession(
+  const validated = await validateActionIdentityVerificationUser(
     server,
     requestId,
     clientIPAddress,
