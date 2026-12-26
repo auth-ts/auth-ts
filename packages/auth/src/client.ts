@@ -38,6 +38,14 @@ export type ActionInputParameter<A extends ActionName, T = unknown> = InputParam
   ActionInputs<A, T>
 >
 
+// The type argument of AuthClient if you leave it out. An explicit one is never the same, not even
+// never or any.
+declare const omitted: unique symbol
+type IsOmitted<T> =
+  (<Value>() => Value extends T ? 1 : 2) extends <Value>() => Value extends typeof omitted ? 1 : 2
+    ? true
+    : false
+
 /**
  * A client that can send every action. For one that only has what a configuration accepts, use
  * `TypedAuthClient<typeof auth>`.
@@ -45,9 +53,9 @@ export type ActionInputParameter<A extends ActionName, T = unknown> = InputParam
 // The declarations of an app can only write a sendAction that depends on a type parameter as
 // AuthClient<T>["sendAction"]. TypeScript looks up a property of an interface right away, so this
 // can't be one.
-export type AuthClient<T = never> = IfSetupKnown<
+export type AuthClient<T = typeof omitted> = IfSetupKnown<
   T,
-  [T] extends [never]
+  IsOmitted<T> extends true
     ? {
         sendAction<A extends ActionName>(
           action: A,
