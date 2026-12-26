@@ -7,6 +7,18 @@ Convert the number to international form such as `+14155550123` before sending i
 
 <Walkthrough id="sign-up/phone" />
 
+## Clean up the number
+
+A phone number needs a plus sign, the country code and the number, with nothing in between. Remove the spaces and punctuation people type before you send it:
+
+```ts
+const phoneNumber = value.replace(/[\s().-]/g, "")
+```
+
+This doesn't add a country code. If someone leaves it out, ask for it.
+
+## Ask for the code
+
 Keep the six digits as a string so leading zeros survive. Only offer the code-only path when phone code sign-in is enabled.
 
 ## Only phone numbers

@@ -6,6 +6,13 @@ import { configure, initial, methods, databases, type Config } from "../src/lib/
 import { flows, stepLabels } from "../src/lib/flows"
 import actions from "../src/generated/actions.json"
 
+function readSamples(page: string): string[] {
+  return Array.from(
+    readFileSync(page, "utf8").matchAll(/^```.*\n([^]*?)^```$/gm),
+    ([, sample]) => sample
+  )
+}
+
 test("every method combination offers valid guides and a way to start", () => {
   const keys = Object.keys(methods) as (keyof typeof methods)[]
 
@@ -409,6 +416,140 @@ test("the generated MongoDB files compile with the driver", () => {
   }
 })
 
+test("the instructions for your own SQL functions match what createAuthDatabase takes", () => {
+  const api = new API()
+  const dir = mkdtempSync(resolve("tests/fixture-"))
+
+  try {
+    const { files, databaseNote, install, migrate } = configure({
+      ...initial,
+      database: "Your own SQL functions"
+    })
+
+    const [, imported] = /import \{ (.+) \} from "\.\/adapter"/.exec(files["src/lib/database.ts"])!
+    expect(databaseNote).toContain(`Export ${imported.replace(", ", " and ")} from`)
+    expect(databaseNote).toContain('dialect to "postgresql"')
+    expect(migrate).toContain("--sql")
+    expect(JSON.stringify([files, install, migrate])).not.toMatch(/drizzle/i)
+
+    const sources = {
+      "adapter.ts": `import type { AuthDatabaseDriver } from "@auth-ts/auth"
+declare const driver: AuthDatabaseDriver
+export const { ${imported} } = driver
+// Fails if the instructions leave out a function.
+export const names: Record<keyof AuthDatabaseDriver, unknown> = { ${imported} }`,
+      "database.ts": files["src/lib/database.ts"],
+      "auth.ts": files["src/lib/auth.ts"]
+    }
+
+    const paths = Object.entries(sources).map(([name, source]) => {
+      writeFileSync(resolve(dir, name), source)
+      return resolve(dir, name)
+    })
+
+    const program = api.createProgram(paths, {
+      types: ["node"],
+      strict: true,
+      skipLibCheck: true,
+      target: ScriptTarget.ESNext,
+      module: ModuleKind.ESNext,
+      moduleResolution: ModuleResolutionKind.Bundler
+    })
+
+    expect(program.getSyntacticDiagnostics()).toEqual([])
+    expect(program.getSemanticDiagnostics(paths)).toEqual([])
+  } finally {
+    api.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("every database has instructions and links to its section of the guide", () => {
+  const guide = readFileSync("content/docs/database.mdx", "utf8")
+
+  const slugs = Array.from(guide.matchAll(/^## (.+)$/gm), ([, heading]) =>
+    heading.toLowerCase().replaceAll(" ", "-")
+  )
+
+  const sections = databases.map((database) => {
+    const { databaseNote, databaseSection } = configure({ ...initial, database })
+    expect(databaseNote, database).not.toBe("")
+    expect(slugs, database).toContain(databaseSection)
+    return databaseSection
+  })
+
+  expect(sections).toEqual([
+    "generate-your-schema",
+    "generate-your-schema",
+    "generate-your-schema",
+    "mongodb",
+    "without-drizzle"
+  ])
+
+  expect(slugs).toContain("without-sql")
+})
+
+test("the quick start in the README is the same as in the guides, and compiles", () => {
+  const readme = "../../packages/auth/README.md"
+
+  const guides = ["installation", "database", "first-sign-in"].flatMap((page) =>
+    readSamples(`content/docs/${page}.mdx`)
+  )
+
+  // The guides have complete pages instead of this call.
+  const [call, ...others] = readSamples(readme).filter((sample) => !guides.includes(sample))
+  expect(call).toContain('sendAction("start_signup"')
+  expect(others).toEqual([])
+
+  const files = Array.from(
+    readFileSync(readme, "utf8").matchAll(/^`([^`\n]+)`\n\n```ts\n([^]*?)^```$/gm),
+    ([, name, source]) => [name, source]
+  )
+
+  expect(files.map(([name]) => name)).toEqual([
+    "src/lib/database.ts",
+    "drizzle.config.ts",
+    "src/lib/auth.ts",
+    "src/routes/api/auth/$.ts",
+    "src/lib/auth-client.ts"
+  ])
+
+  const api = new API()
+  const dir = mkdtempSync(resolve("tests/fixture-"))
+
+  try {
+    // The route needs the types that TanStack Start generates, and drizzle-kit isn't installed here.
+    const paths = [
+      ...files.filter(([name]) => name.startsWith("src/lib/")),
+      [
+        "src/lib/call.ts",
+        `import { authClient } from "./auth-client"\ndeclare const emailAddress: string\n${call}`
+      ]
+    ].map(([name, source]) => {
+      const path = resolve(dir, name)
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path, source)
+      return path
+    })
+
+    const program = api.createProgram(paths, {
+      types: ["node"],
+      strict: true,
+      skipLibCheck: true,
+      target: ScriptTarget.ESNext,
+      module: ModuleKind.ESNext,
+      moduleResolution: ModuleResolutionKind.Bundler,
+      paths: { "drizzle-orm/*": [resolve("../../packages/auth/node_modules/drizzle-orm/*")] }
+    })
+
+    expect(program.getSyntacticDiagnostics()).toEqual([])
+    expect(program.getSemanticDiagnostics(paths)).toEqual([])
+  } finally {
+    api.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test("generated server and client compile and filter editor suggestions", () => {
   const api = new API()
   const dir = mkdtempSync(resolve("tests/fixture-"))
@@ -572,15 +713,11 @@ test("every generated setup and every Google sample compiles with exact optional
 
   expect(setups).toHaveLength(186)
 
-  const guides = ["content/docs/sign-in/oauth.mdx", "../../packages/auth/README.md"].flatMap(
-    (page) =>
-      Array.from(
-        readFileSync(page, "utf8").matchAll(/^```(\w*).*\n([^]*?)^```$/gm),
-        ([, , sample]) => sample
-      ).filter((sample) => sample.includes("    google: {\n      clientId"))
+  const guides = readSamples("content/docs/sign-in/oauth.mdx").filter((sample) =>
+    sample.includes("    google: {\n      clientId")
   )
 
-  expect(guides).toHaveLength(4)
+  expect(guides).toHaveLength(2)
 
   try {
     const path = resolve(dir, "setups.ts")
@@ -687,7 +824,7 @@ test("Cloudflare proxy headers are only added for Cloudflare D1", () => {
   expect(d1).toContain('clientIPAddressHeader: "CF-Connecting-IP"')
   expect(d1).toContain('clientIPCountryHeader: "CF-IPCountry"')
 
-  for (const database of ["SQLite", "Postgres", "MongoDB", "Custom adapter"] as const) {
+  for (const database of ["SQLite", "Postgres", "MongoDB", "Your own SQL functions"] as const) {
     const source = configure({ ...initial, database }).files["src/lib/auth.ts"]
     expect(source, database).not.toContain("clientIPAddressHeader")
     expect(source, database).not.toContain("clientIPCountryHeader")

@@ -267,7 +267,7 @@ Texted codes are six digits and last 10 minutes. Codes that verify an email addr
 
 Sending a code again makes a new one, and the last one stops working right away. The operation doesn't get more time. If a code can't be delivered, send it again. For a sign-up or a new email address or phone number, [there's a limit](/docs/production/rate-limits#limits), and one that fails counts. An email address gets 5, then 1 more every 30 minutes. A phone number gets 3, until there were none for an hour. Only a hash of each code is stored, so you can't look one up in the database.
 
-[Rate limits](/docs/production/rate-limits#limits) apply per number and per IP address. Texts for [identity verification](/docs/account/verify) have their own interval. Check your [proxy settings](/docs/production/proxy) before enabling SMS.
+[Rate limits](/docs/production/rate-limits#limits) apply per number and per IP address. Texts for [identity verification](/docs/account/verify) have their own 30 seconds, so a stranger who asks for sign-in codes can't hold them up. Check your [proxy settings](/docs/production/proxy) before enabling SMS.
 
 ## Before you go live
 

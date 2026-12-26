@@ -19,6 +19,8 @@ In the simulation, select **Already taken** to see a successful check with `avai
 
 The complete example above waits 300 ms after typing stops. It ignores late responses and skips the check for the current name. If the request fails, leave availability unknown. A successful check never reserves a name.
 
+The check works without signing in, so you can also use it on your sign-up page. It means anyone can find out whether a username exists.
+
 ## Save the first name
 
 Submit `set_username` from a signed-in page. It needs no identity check, and can also change the capitalization later. For a different name it returns `username_already_set`. If someone else took the name, replace any earlier “available” message and check again when the input changes.

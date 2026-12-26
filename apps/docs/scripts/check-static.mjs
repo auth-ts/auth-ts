@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { strict as assert } from "node:assert"
 const read = (path) => readFileSync("dist/client" + path, "utf8")
 const { pages } = JSON.parse(read("/pages.json"))
@@ -48,6 +48,30 @@ for (const [url, html] of documents) {
     if (!documents.has(link) || (anchor && !documents.get(link).includes('id="' + anchor + '"')))
       broken.push(url + " -> " + link + (anchor ? "#" + anchor : ""))
   }
+}
+
+// GitHub and npm show these files, so the build of this site has to check their links to it.
+for (const file of ["README.md", "SECURITY.md", "PILCROW_DIFFERENCES.md", "CONTRIBUTING.md"]) {
+  const source = readFileSync("../../" + file, "utf8")
+
+  for (const [link, path, anchor] of source.matchAll(
+    /https:\/\/authts\.dev(\/[^\s)#]*)?(?:#([^\s)]+))?/g
+  )) {
+    const page = documents.get(path ?? "/")
+    if (!page || (anchor && !page.includes('id="' + anchor + '"')))
+      broken.push(file + " -> " + link)
+  }
+
+  for (const [link, path] of source.matchAll(
+    /https:\/\/github\.com\/auth-ts\/auth-ts\/(?:blob|tree)\/main\/([^\s)#]+)/g
+  )) {
+    if (!existsSync("../../" + path)) broken.push(file + " -> " + link)
+  }
+}
+
+// Relative links and links to a heading don't work the same on GitHub and npm.
+for (const [, link] of readFileSync("../../README.md", "utf8").matchAll(/\]\(([^)]+)\)/g)) {
+  if (!link.startsWith("https://")) broken.push("README.md -> " + link)
 }
 
 assert.deepEqual(broken, [])
