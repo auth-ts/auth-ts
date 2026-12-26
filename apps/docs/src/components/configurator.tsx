@@ -18,8 +18,10 @@ export function Configurator() {
   const [config, set] = useState(initial)
   const [active, select] = useState("src/lib/auth.ts")
 
-  const { files, guides, install, migrate, valid, secondStepMissing, delivery, totp } =
+  const { files, guides, install, replicaSet, migrate, valid, secondStepMissing, delivery, totp } =
     configure(config)
+
+  const mongo = config.database === "MongoDB"
 
   const file = Object.hasOwn(files, active) ? active : "src/lib/auth.ts"
   return (
@@ -236,9 +238,23 @@ export function Configurator() {
                   ? "Provide a DB binding and the cf CLI. Replace <DATABASE_ID> with its ID."
                   : config.database === "Custom adapter"
                     ? "Implement the three database operations in src/lib/adapter.ts. Apply the generated SQL with your migration tool."
-                    : "Use a Node runtime with node:sqlite support and a persistent filesystem. Add auth.sqlite to .gitignore, because it holds your users' data."}{" "}
-              <Link {...docsLink("database")}>Database guide</Link>
+                    : mongo
+                      ? "Add .env to .gitignore. You need MongoDB 7 or newer as a replica set, which Atlas clusters are. On Node.js, version 8 of the driver needs 22.24 or newer."
+                      : "Use a Node runtime with node:sqlite support and a persistent filesystem. Add auth.sqlite to .gitignore, because it holds your users' data."}{" "}
+              <Link {...docsLink("database")} hash={mongo ? "mongodb" : undefined}>
+                Database guide
+              </Link>
             </p>
+            {mongo && (
+              <p>
+                This setup is for a server that keeps running, such as Node.js. A Cloudflare Worker
+                can’t use a connection again in another request, so start from the{" "}
+                <a href="https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-mongodb">
+                  Workers example
+                </a>{" "}
+                there.
+              </p>
+            )}
             {config.username && (
               <p>
                 People can <Link {...docsLink("account/username")}>choose a username</Link> after
@@ -267,22 +283,40 @@ export function Configurator() {
                     .{" "}
                   </>
                 )}
-                Read{" "}
-                <Link {...docsLink("database")} hash="stop-using-two-step-verification">
-                  how to stop using it
-                </Link>{" "}
-                before you remove it later.
+                {mongo ? (
+                  <>
+                    Before you remove it later, check that no user has{" "}
+                    <code>twoFactorEnabled: true</code>.
+                  </>
+                ) : (
+                  <>
+                    Read{" "}
+                    <Link {...docsLink("database")} hash="stop-using-two-step-verification">
+                      how to stop using it
+                    </Link>{" "}
+                    before you remove it later.
+                  </>
+                )}
               </p>
             )}
             {config.passkey && config.allowPasskeyOnly && (
               <p>
                 People can <Link {...docsLink("account/passkey-only")}>allow only passkeys</Link>{" "}
-                after they save <Link {...docsLink("account/recovery-codes")}>recovery codes</Link>.
-                Read{" "}
-                <Link {...docsLink("database")} hash="stop-allowing-passkey-only-accounts">
-                  how to stop allowing it
-                </Link>{" "}
-                before you remove it later.
+                after they save <Link {...docsLink("account/recovery-codes")}>recovery codes</Link>.{" "}
+                {mongo ? (
+                  <>
+                    Before you remove it later, check that no user has{" "}
+                    <code>passkeyOnly: true</code>.
+                  </>
+                ) : (
+                  <>
+                    Read{" "}
+                    <Link {...docsLink("database")} hash="stop-allowing-passkey-only-accounts">
+                      how to stop allowing it
+                    </Link>{" "}
+                    before you remove it later.
+                  </>
+                )}
               </p>
             )}
             {!config.allowSignup && (
@@ -360,7 +394,28 @@ export function Configurator() {
                 <code>/api/auth/callback/github</code> · GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET
               </p>
             )}
-            <Code code={migrate} title="Create the tables" />
+            {replicaSet && (
+              <>
+                <Code code={replicaSet} title="Start MongoDB on your computer" />
+                <p>
+                  If the second command can’t connect, wait a few seconds and run it again. For
+                  Atlas or another server, skip both and put its connection string in .env, with the
+                  name of your database before the <code>?</code>.
+                </p>
+              </>
+            )}
+            <Code
+              code={migrate}
+              title={mongo ? "Create the collections and indexes" : "Create the tables"}
+            />
+            {mongo && (
+              <p>
+                This only adds what’s missing. Run it before you start or deploy your app, and again
+                after you update <code>@auth-ts/auth</code>. Then start your app with{" "}
+                <code>pnpm dev</code>, which also reads .env. In production, set MONGODB_URI on your
+                server.
+              </p>
+            )}
             <h3>Build the screens</h3>
             <ul>
               {guides.map((g) => (

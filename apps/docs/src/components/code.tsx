@@ -28,7 +28,7 @@ export function CopyButton({ text, label = "Copy code" }: { text: string; label?
 // Tokenize small interactive samples without shipping a highlighter.
 function highlight(code: string) {
   const pattern =
-    /(\/\/[^\n]*|"(?:[^"\\]|\\.)*"|'[^'\n]*'|`[^`]*`|\b(?:import|export|type|from|function|return|new|async|await|const|if|throw|true|false)\b|[\w$]+(?=\())/g
+    /((?<!:)\/\/[^\n]*|"(?:[^"\\]|\\.)*"|'[^'\n]*'|`[^`]*`|\b(?:import|export|type|from|function|return|new|async|await|const|if|throw|true|false)\b|[\w$]+(?=\())/g
 
   return code.split(pattern).map((word, i) =>
     i % 2 ? (
