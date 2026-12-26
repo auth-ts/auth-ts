@@ -5,7 +5,7 @@ import {
   startPasswordResetAction,
   signInUserAction
 } from "./actions"
-import { type Session, InvalidSessionTokenError, validateSessionToken } from "./session"
+import { validateActionSession } from "./session"
 import { ItemConflictError, ItemNotFoundError, UsernameAlreadySetError } from "./errors"
 import { logActionInternalError } from "./logging"
 import { startPhoneNumberPasswordResetAction } from "./phone_number_actions"
@@ -53,25 +53,19 @@ export async function setUsernameAction(
   sessionToken: string,
   username: string
 ): Promise<ActionResult<"set_username">> {
-  let session: Session
+  const validated = await validateActionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionSetUsername,
+    sessionToken
+  )
 
-  try {
-    session = await validateSessionToken(server, sessionToken)
-  } catch (error) {
-    if (error instanceof InvalidSessionTokenError) {
-      return { errorCode: "invalid_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSetUsername,
-      `failed to validate session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
+
+  const { session } = validated
 
   if (!verifyUsernamePattern(username)) {
     return { errorCode: "invalid_username" }

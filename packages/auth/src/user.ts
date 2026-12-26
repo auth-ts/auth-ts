@@ -1,4 +1,4 @@
-import { sha1 } from "./crypto"
+import { constantTimeCompare, sha1 } from "./crypto"
 import { encodeHexLowerCase } from "@oslojs/encoding"
 import { DatabaseConstraintError, type Where } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError, UsernameAlreadySetError } from "./errors"
@@ -52,6 +52,21 @@ export async function hashUserPassword(
   } finally {
     server.cpuIntensiveSemaphore.release()
   }
+}
+
+export async function verifyUserPassword(
+  server: Server,
+  user: User,
+  password: string
+): Promise<boolean> {
+  return (
+    user.passwordHash !== null &&
+    user.passwordSalt !== null &&
+    constantTimeCompare(
+      user.passwordHash,
+      await hashUserPassword(server, password, user.passwordSalt)
+    )
+  )
 }
 
 export async function verifyUserPasswordStrength(password: string): Promise<boolean> {
