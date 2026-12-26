@@ -147,8 +147,15 @@ jobs:
   # The TypeScript workflow tests all of them.
   typescript:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Version 7 is several times as fast, so the one we use doesn't need its own job.
+        versions: ["5.4", "5.9", "6.0 pinned"]
     outputs:
-      passed: ${{ steps.passed.outputs.passed }}
+      shard-0: ${{ steps.passed.outputs.shard-0 }}
+      shard-1: ${{ steps.passed.outputs.shard-1 }}
+      shard-2: ${{ steps.passed.outputs.shard-2 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -164,9 +171,9 @@ jobs:
       - run: pnpm --filter @auth-ts/auth test:typescript
         env:
           AUTH_PACKAGE: ${{ runner.temp }}/auth.tgz
-          TYPESCRIPT_VERSIONS: 5.4 5.9 6.0 pinned
+          TYPESCRIPT_VERSIONS: ${{ matrix.versions }}
       - id: passed
-        run: echo "passed=1" >> "$GITHUB_OUTPUT"
+        run: echo "shard-${{ strategy.job-index }}=${{ strategy.job-total }}" >> "$GITHUB_OUTPUT"
 
   # The required check. GitHub counts a skipped one as passed, so this always runs.
   # It also calls a job a success when it found no runner, so each one reports how many ran.
