@@ -18,6 +18,7 @@ import {
   type TestApp,
   type TestAppOptions
 } from "./helpers/app"
+import { runBefore } from "./helpers/steps"
 import { setTwoFactorMethods } from "./helpers/two_factor"
 
 const emailAddress = "user@example.com"
@@ -163,6 +164,35 @@ test.each(actions)(
     expect(browser.cookies).toEqual(cookies)
     expect(app.logs).toHaveLength(1)
     expect(app.logs[0]).toMatchObject({ type: "action_internal_error", action: name })
+  }
+)
+
+test.each(flowActions)(
+  "$name returns unexpected_error if only its second session can't be read",
+  async ({ name, run }) => {
+    const app = await createTestApp({
+      methods: allMethodsWithOAuth,
+      allowPasskeyOnly: true,
+      phoneNumber: true,
+      username: true,
+      twoFactor,
+      applicationActions: ["export_data"]
+    })
+
+    const browser = await startEveryFlow(app, emailAddress)
+    const cookies = new Map(browser.cookies)
+
+    const read = runBefore(
+      (step) => "findOne" in step && step.findOne === "verification",
+      () => Promise.reject(new Error("the database is down"))
+    )
+
+    expect(await run(browser)).toBe("unexpected_error")
+    expect(read.hasRun()).toBe(true)
+    expect(browser.cookies).toEqual(cookies)
+    expect(app.logs).toHaveLength(1)
+    expect(app.logs[0]).toMatchObject({ type: "action_internal_error", action: name })
+    expect(app.logs[0]!.message).toMatch(/^failed to validate .+: Error: the database is down$/)
   }
 )
 
