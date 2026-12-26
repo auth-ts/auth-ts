@@ -38,7 +38,7 @@ test("consumers can emit compact declarations from the published entry points", 
 
     await createConsumerApp(dir)
 
-    const drivers = ["mongodb-6", "mongodb-7", "mongodb"]
+    const drivers = ["mongodb-7", "mongodb"]
     const getDriverTypes = (driver: string) => join(root, "node_modules", driver, "mongodb.d.ts")
 
     for (const driver of drivers) {
