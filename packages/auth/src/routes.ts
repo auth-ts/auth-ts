@@ -384,7 +384,9 @@ class ActionValues<A extends ActionName> {
 
     // Without account switching, this would sign out the wrong session.
     if (!this.server.accountSwitching) {
-      throw new InvalidActionValuesError("sessionId needs session.accountSwitching in createAuth")
+      throw new InvalidActionValuesError(
+        "sessionId needs session.accountSwitching set to true in createAuth"
+      )
     }
 
     return sessionId
