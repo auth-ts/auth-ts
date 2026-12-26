@@ -32,6 +32,18 @@ assert(
   "The stylesheet doesn't use " + inter[0]
 )
 
+const faces = stylesheets.flatMap((path) => read(path).match(/@font-face\s*\{[^}]*\}/g) ?? [])
+const subsets = faces.map((face) => /url\(["']?([^"')]+)/.exec(face)?.[1])
+assert.equal(faces.length, fonts.length, "Each font file needs exactly one face")
+assert.deepEqual(new Set(subsets), new Set(fonts), "A font file has no face")
+
+for (const face of faces) {
+  assert.match(face, /font-display:\s*optional/, "A late font would change the text: " + face)
+  assert.match(face, /font-weight:\s*100 900/, "Missing weights: " + face)
+  assert.match(face, /unicode-range:/, "Missing subset: " + face)
+}
+
+const shield = /\bd="([^"]+)"/.exec(read("/favicon.svg"))[1]
 const broken = []
 
 const documents = new Map(
@@ -57,6 +69,21 @@ for (const [url, html] of documents) {
   assert(preloads[0].includes('href="' + inter[0] + '"'), "Wrong font preload on " + url)
   assert.match(preloads[0], /crossorigin/i, "The font would download twice on " + url)
   assert(html.includes("<h1"), "Missing heading on " + url)
+
+  // The logo and the theme switch have to be right before any script or image has loaded.
+  const brands = html.match(/<span class="brand">.*?<\/span>/g) ?? []
+  assert(brands.length > 0, "Missing logo on " + url)
+  for (const brand of brands) assert(brand.includes(shield), "The logo isn't inline on " + url)
+  assert(!/<img\b[^>]*favicon/.test(html), "The logo is loaded as an image on " + url)
+  assert(!/<link\b[^>]*\bas="image"/.test(html), "Unexpected image preload on " + url)
+
+  const [beforeSwitch, themeSwitch] = html.split("data-theme-toggle")
+  assert(beforeSwitch.includes("dataset.themeChoice="), "The theme is read too late on " + url)
+
+  for (const label of ["Light", "Dark", "System"]) {
+    assert(themeSwitch?.includes('aria-label="' + label + '"'), "Missing " + label + " on " + url)
+  }
+
   if (url !== "/") assert(search.includes('"' + url + '"'), "Missing in search " + url)
 
   for (const [, link, anchor] of html.matchAll(/href="(\/docs[^"?#]*)(?:#([^"]+))?"/g)) {
@@ -64,6 +91,9 @@ for (const [url, html] of documents) {
       broken.push(url + " -> " + link + (anchor ? "#" + anchor : ""))
   }
 }
+
+const notFound = read("/404.html")
+assert(notFound.includes(shield) && !notFound.includes("<img"), "The 404 page loads its logo")
 
 // GitHub and npm show these files, so the build of this site has to check their links to it.
 for (const file of ["README.md", "SECURITY.md", "PILCROW_DIFFERENCES.md", "CONTRIBUTING.md"]) {

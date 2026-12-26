@@ -15,6 +15,22 @@ export default defineConfig(({ command }) => ({
     tsconfigPaths: true,
     alias: [{ find: /^use-sync-external-store\/shim$/, replacement: "react" }]
   },
+  css: {
+    postcss: {
+      plugins: [
+        {
+          // Fontsource uses `swap`, so text changes font when Inter arrives late, on a slow
+          // connection. With `optional`, the page keeps its first font until it's loaded again.
+          postcssPlugin: "optional-fonts",
+          Declaration: {
+            "font-display": (declaration) => {
+              declaration.value = "optional"
+            }
+          }
+        }
+      ]
+    }
+  },
   plugins: [
     fumadocsMdx({ updateViteConfig: command === "serve" }),
     tailwindcss(),
