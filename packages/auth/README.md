@@ -308,7 +308,8 @@ import { auth } from "./auth"
 
 export async function requireSession() {
   try {
-    return await auth.validateRequestSessionToken(getRequest())
+    const { session } = await auth.validateRequestSessionToken(getRequest())
+    return session
   } catch (error) {
     if (error instanceof InvalidSessionTokenError) {
       throw redirect({ href: "/sign-in" })
@@ -331,7 +332,7 @@ import { authClient } from "../lib/auth-client"
 import { requireSession } from "../lib/session"
 
 const loadAccount = createServerFn().handler(async () => {
-  const { session } = await requireSession()
+  const session = await requireSession()
   const user = await auth.getUser(session.userId)
   return { userEmailAddress: user.emailAddress }
 })
@@ -345,7 +346,12 @@ function AccountPage() {
   const { userEmailAddress } = Route.useLoaderData()
 
   async function signOut() {
-    await authClient.sendAction("sign_out")
+    const result = await authClient.sendAction("sign_out")
+    if (!result.ok) {
+      alert(result.errorCode)
+      return
+    }
+
     window.location.href = "/sign-in"
   }
 
