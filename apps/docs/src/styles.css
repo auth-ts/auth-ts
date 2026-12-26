@@ -555,7 +555,6 @@ button:disabled {
   display: flex;
   gap: 26px;
   padding: 24px 0;
-  border-top: 1px solid var(--line);
   font-size: 14px;
 }
 .foot > a {
@@ -632,7 +631,7 @@ button:disabled {
 }
 .facts {
   background: var(--wash);
-  border-top: 1px solid var(--line);
+  border-block: 1px solid var(--line);
 }
 .facts ul {
   padding: 32px 0;
