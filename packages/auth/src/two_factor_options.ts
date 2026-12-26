@@ -8,28 +8,29 @@ export interface TOTPOptions {
   encryptionKey: string | string[]
 }
 
-interface TwoFactorBaseOptions {
+// These aren't interfaces, because the declarations of an app can't name one that isn't exported.
+type TwoFactorBaseOptions = {
   /** Set to false to stop new registrations. Accounts that have a second step still need it. */
   enabled?: boolean
   /** Lets people skip the second step of a password sign-in for 30 days in a browser they choose. */
   allowRememberDevice?: boolean
 }
 
-interface TOTPMethod {
+type TOTPMethod = {
   totp: TOTPOptions
 }
 
-interface EmailCodeMethod {
+type EmailCodeMethod = {
   sendTwoFactorEmailCode: (emailAddress: string, emailCode: string) => Promise<void>
 }
 
-interface PhoneCodeMethod {
+type PhoneCodeMethod = {
   sendTwoFactorPhoneCode: (phoneNumber: string, phoneCode: string) => Promise<void>
 }
 
 export type TwoFactorMethod = "email_code" | "phone_code" | "totp"
 
-interface TwoFactorNotifications {
+type TwoFactorNotifications = {
   sendTwoFactorRegisteredNotificationEmail?: (
     emailAddress: string,
     twoFactorMethod: TwoFactorMethod

@@ -1,10 +1,9 @@
 import type { ActionResult } from "./actions"
 import { type Session, validateActionSession } from "./session"
-import { constantTimeCompare } from "./crypto"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
   identityVerificationSessionVerifyingActionUsernameUpdate,
-  getIdentityVerificationMethodErrorCode
+  verifyActionUserPassword
 } from "./identity_verification"
 import { logActionInternalError } from "./logging"
 import {
@@ -16,7 +15,7 @@ import {
 } from "./request_events"
 import type { Server } from "./server"
 import { createSessionToken } from "./session_token"
-import { getUser, hashUserPassword, verifyUsernamePattern } from "./user"
+import { getUser, verifyUsernamePattern } from "./user"
 import {
   completeUsernameRemoval,
   completeUsernameUpdate,
@@ -267,76 +266,30 @@ export async function verifyUsernameUpdateUserPasswordAction(
     return { errorCode: "user_identity_already_verified" }
   }
 
-  let user
-
-  try {
-    user = await getUser(server, session.userId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      return { errorCode: "conflict" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyUsernameUpdateUserPassword,
-      `failed to get user: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  const methodErrorCode = getIdentityVerificationMethodErrorCode(
-    user,
-    identityVerificationSessionVerifyingActionUsernameUpdate,
-    "password"
-  )
-
-  if (methodErrorCode !== null) {
-    return { errorCode: methodErrorCode }
-  }
-
-  if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
-    return { errorCode: "rate_limited" }
-  }
-
-  if (user.passwordHash === null || user.passwordSalt === null) {
-    logUsernameUpdateUserPasswordVerificationFailedRequestEvent(
-      server,
-      requestId,
-      clientIPAddress,
-      session.id,
-      session.userId,
-      usernameUpdateSession.id
-    )
-
-    return { errorCode: "incorrect_password" }
-  }
-
-  const passwordHash = await hashUserPassword(server, password, user.passwordSalt)
-
-  if (!constantTimeCompare(user.passwordHash, passwordHash)) {
-    logUsernameUpdateUserPasswordVerificationFailedRequestEvent(
-      server,
-      requestId,
-      clientIPAddress,
-      session.id,
-      session.userId,
-      usernameUpdateSession.id
-    )
-
-    return { errorCode: "incorrect_password" }
-  }
-
-  logUsernameUpdateUserPasswordVerifiedRequestEvent(
+  const errorCode = await verifyActionUserPassword(
     server,
     requestId,
     clientIPAddress,
-    session.id,
+    actionVerifyUsernameUpdateUserPassword,
     session.userId,
-    usernameUpdateSession.id
+    identityVerificationSessionVerifyingActionUsernameUpdate,
+    password
   )
+
+  if (errorCode === "incorrect_password") {
+    logUsernameUpdateUserPasswordVerificationFailedRequestEvent(
+      server,
+      requestId,
+      clientIPAddress,
+      session.id,
+      session.userId,
+      usernameUpdateSession.id
+    )
+  }
+
+  if (errorCode !== null) {
+    return { errorCode }
+  }
 
   try {
     await setUsernameUpdateSessionAsUserIdentityVerified(server, usernameUpdateSession.id)
@@ -355,6 +308,15 @@ export async function verifyUsernameUpdateUserPasswordAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  logUsernameUpdateUserPasswordVerifiedRequestEvent(
+    server,
+    requestId,
+    clientIPAddress,
+    session.id,
+    session.userId,
+    usernameUpdateSession.id
+  )
 
   return { values: {} }
 }

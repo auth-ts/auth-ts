@@ -2,9 +2,13 @@ import type {
   CheckConfiguration,
   ClientCapabilities,
   ConfigurationProblem,
+  Field,
+  IfTypeParameter,
+  OnlyTypeParameter,
   OptionsParameter,
   UnknownOption
 } from "./client_types"
+import type { MethodName, PickMethods } from "./method_types"
 import {
   type AccountDeletionSession,
   InvalidAccountDeletionSessionTokenError,
@@ -730,6 +734,20 @@ export interface Auth<
   createPasskeySigninAttempt(): Promise<PasskeySigninAttempt>
 }
 
+type ConfiguredUser<Config> = ProviderUser<Extract<Field<Config, "oauth">, InferredProviders>>
+// A function whose own type parameter is the options can name any action.
+type ConfiguredAction<Config> = IfTypeParameter<Config, string, ApplicationActionName<Config>>
+
+/** The methods of `Auth` for what these options can turn on. Without `TOAuthUser`, it's from the options. */
+export type ConfiguredAuth<Config, TOAuthUser extends OAuthUser = never> = PickMethods<
+  Auth<
+    [TOAuthUser] extends [never] ? ConfiguredUser<Config> : TOAuthUser,
+    ConfiguredAction<Config>
+  >,
+  MethodName<Config>
+> &
+  ClientCapabilities<Config>
+
 const expectedErrors = [
   ItemNotFoundError,
   IdentityNotVerifiedError,
@@ -783,6 +801,13 @@ type ProviderUser<Providers extends InferredProviders> = Providers extends unkno
   ? Awaited<ReturnType<NonNullable<Providers[keyof Providers]>["getUser"]>>
   : never
 
+// For a function whose own type parameter is the options, so its caller gets the methods for theirs. It
+// only has Config, so a call that names the providers never gets here. It has to be the first, because
+// the next one takes these calls too with exactOptionalPropertyTypes, without the provider's user.
+export function createAuth<Config extends AuthOptions>(
+  options: Config & OnlyTypeParameter<Config>
+): ConfiguredAuth<Config>
+
 /** Configure authentication. Pass `typeof auth` to createAuthClient to narrow action suggestions. */
 export function createAuth<
   TOAuthProviders extends InferredProviders = Record<string, OAuthProvider>,
@@ -797,7 +822,7 @@ export function createAuth<
     ? OptionsParameter<Config, TOAuthProviders, InferredKeys>
     : OptionsParameter<Config, TOAuthProviders, InferredKeys, {}>) &
     CheckConfiguration<ConfigurationProblem<Config, InferredOptions>>
-): Auth<ProviderUser<TOAuthProviders>, ApplicationActionName<Config>> & ClientCapabilities<Config>
+): ConfiguredAuth<Config, ProviderUser<TOAuthProviders>>
 
 // Keep accepting widened options objects and callers that specify the providers explicitly.
 export function createAuth<

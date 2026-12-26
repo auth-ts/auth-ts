@@ -155,6 +155,8 @@ export const authClient = createAuthClient<typeof auth>()
 
 `import type` only imports the type, so your server code stays out of the browser bundle. With it, your editor suggests the actions for the methods you configured. It also reports an error if you send a phone number, email address or username your app isn't set up for.
 
+On the server, `auth` only has [the functions](https://authts.dev/docs/reference/server) for what you've configured too.
+
 Use `createAuthClient()` for the full action list, when the client can't import the type of your server. That can be an app in another repository, or code that several apps with different methods share. Both call the same endpoint, and the server still refuses the actions of a method that is off.
 
 ### 4. Add sign-up
@@ -296,21 +298,20 @@ function SignInPage() {
 
 ### 6. Show the signed-in user
 
-`src/routes/account.tsx`
+This function returns the session, or sends visitors without one to sign in. Every page that needs a signed-in user can use it:
 
-```tsx
+`src/lib/session.ts`
+
+```ts
 import { InvalidSessionTokenError } from "@auth-ts/auth"
-import { createFileRoute, redirect } from "@tanstack/react-router"
-import { createServerFn } from "@tanstack/react-start"
+import { redirect } from "@tanstack/react-router"
 import { getRequest } from "@tanstack/react-start/server"
-import { auth } from "../lib/auth"
-import { authClient } from "../lib/auth-client"
+import { auth } from "./auth"
 
-const loadAccount = createServerFn().handler(async () => {
+export async function requireSession() {
   try {
     const { session } = await auth.validateRequestSessionToken(getRequest())
-    const user = await auth.getUser(session.userId)
-    return { userEmailAddress: user.emailAddress }
+    return session
   } catch (error) {
     if (error instanceof InvalidSessionTokenError) {
       throw redirect({ href: "/sign-in" })
@@ -318,6 +319,24 @@ const loadAccount = createServerFn().handler(async () => {
 
     throw error
   }
+}
+```
+
+The page's loader calls `loadAccount()`, which runs on the server. It calls `requireSession()` before reading the email address:
+
+`src/routes/account.tsx`
+
+```tsx
+import { createFileRoute } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { auth } from "../lib/auth"
+import { authClient } from "../lib/auth-client"
+import { requireSession } from "../lib/session"
+
+const loadAccount = createServerFn().handler(async () => {
+  const session = await requireSession()
+  const user = await auth.getUser(session.userId)
+  return { userEmailAddress: user.emailAddress }
 })
 
 export const Route = createFileRoute("/account")({
@@ -329,7 +348,12 @@ function AccountPage() {
   const { userEmailAddress } = Route.useLoaderData()
 
   async function signOut() {
-    await authClient.sendAction("sign_out")
+    const result = await authClient.sendAction("sign_out")
+    if (!result.ok) {
+      alert(result.errorCode)
+      return
+    }
+
     window.location.href = "/sign-in"
   }
 

@@ -14,6 +14,7 @@ import { createParityCalls } from "./helpers/client_parity"
 
 const root = resolve(import.meta.dirname, "..")
 
+// Builds the package and runs TypeScript six times, which took over 30 seconds on GitHub.
 test("consumers can emit compact declarations from the published entry points", async () => {
   const dir = await mkdtemp(join(root, ".declarations-"))
 
@@ -42,6 +43,7 @@ test("consumers can emit compact declarations from the published entry points", 
 import {
   createAuth,
   type AccountDeletedInfo,
+  type Auth,
   type AuthDatabase,
   type JWKS,
   type CookieOptions,
@@ -92,6 +94,7 @@ export const auth = createAuth({
   cookies,
   setCookie,
   session,
+  jwt,
   allowSignup: async (info) => info.provider === "google" || (await isInvited(info)),
   allowSignin: isActive,
   onSignup,
@@ -123,9 +126,14 @@ export const auth = createAuth({
   applicationActions: ["export_data", "delete_project"]
 })
 
+export declare const everyMethod: Auth
+
 export const getAccounts = (request: Request): Promise<DeviceSession[]> => auth.getDeviceSessions(request)
 export const getMethods = (userId: string): Promise<TwoFactorMethod[]> => auth.getUserTwoFactorMethods(userId)
 export const getUser = (request: Request): Promise<ValidatedSession> => auth.validateRequestSessionJWT(request)
+export const getPasskeys = (userId: string) =>
+  // @ts-expect-error no passkeys
+  auth.getUserPasskeys(userId)
 export const getJWT = async (request: Request): Promise<string> => {
   const { session } = await auth.validateRequestSessionToken(request)
   return await auth.createSessionJWT(session, { audience: "a", claims: { role: "authenticated" } })
@@ -146,6 +154,88 @@ export const exportData = async (request: Request, operationId: string) => {
   const { headers } = await auth.completeApplicationAction(request, { action: "export_data", operationId })
   return { action: applicationActionSession.action, started, headers }
 }
+`
+    )
+
+    // The declarations of these can only use what the package exports.
+    await writeFile(
+      join(dir, "wrapper.ts"),
+      `
+import {
+  createAuth,
+  type AuthDatabase,
+  type AuthOptions,
+  type ConfiguredAuth,
+  type OAuthProvider,
+  type PasswordEmailAndPhoneOptions,
+  type PasswordOptions,
+  type PasswordPhoneOptions,
+  type SessionJWTOptions
+} from "@auth-ts/auth"
+
+declare const database: AuthDatabase
+declare const acme: OAuthProvider
+const send = async () => {}
+
+const email = {
+  database,
+  emailAddress: {
+    sendSignupEmailAddressVerificationCodeEmail: send,
+    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
+    sendIdentityVerificationEmailCode: send
+  },
+  signinCode: { sendSigninEmailCode: send }
+}
+
+const provider = {
+  ...acme,
+  getUser: async (token: string) => ({ ...(await acme.getUser(token)), region: "US" })
+}
+
+const setup = { ...email, oauth: { acme: provider }, applicationActions: ["export"] as const }
+
+export const wrap = <Options extends AuthOptions>(options: Options) => createAuth(options)
+export const direct = createAuth(setup)
+export const wrapped = wrap(setup)
+export const annotated: ConfiguredAuth<typeof setup> = direct
+
+export const jwt: SessionJWTOptions = { key: "x".repeat(32) }
+export const withJWT = createAuth({ ...email, jwt })
+export const jwtOff: SessionJWTOptions = { enabled: false }
+export const withJWTOff = createAuth({ ...email, jwt: jwtOff })
+
+const phoneNumber = {
+  sendSignupPhoneNumberVerificationCode: send,
+  sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send,
+  sendIdentityVerificationPhoneCode: send
+}
+
+const { emailAddress } = email
+const resetEmail = { sendPasswordResetEmailCodeEmail: send }
+const resetPhone = { sendPasswordResetPhoneCode: send }
+const totp = { issuer: "app", encryptionKey: "x".repeat(32) }
+
+export const emailTwoFactor: NonNullable<PasswordOptions["twoFactor"]> = { totp }
+export const withEmailTwoFactor = createAuth({
+  database,
+  emailAddress,
+  password: { ...resetEmail, twoFactor: emailTwoFactor }
+})
+export const phoneTwoFactor: NonNullable<PasswordPhoneOptions["twoFactor"]> = { totp }
+export const withPhoneTwoFactor = createAuth({
+  database,
+  phoneNumber,
+  password: { ...resetPhone, twoFactor: phoneTwoFactor }
+})
+export const twoFactor: NonNullable<PasswordEmailAndPhoneOptions["twoFactor"]> = { totp }
+export const withTwoFactor = createAuth({
+  database,
+  emailAddress,
+  phoneNumber,
+  password: { ...resetEmail, twoFactor }
+})
+export const password: PasswordEmailAndPhoneOptions = { ...resetPhone, twoFactor }
+export const withPassword = createAuth({ database, emailAddress, phoneNumber, password })
 `
     )
 
@@ -198,6 +288,7 @@ configuredClient.sendAction("cancel_application_action", { operationId: "a" })
     const files = [
       "typed_actions.ts",
       "typed_identifiers.ts",
+      "typed_methods.ts",
       "typed_oauth_options.ts",
       "typed_options.ts",
       "typed_parity.ts",
@@ -229,7 +320,7 @@ configuredClient.sendAction("cancel_application_action", { operationId: "a" })
           declaration: true,
           emitDeclarationOnly: true
         },
-        files: ["auth.ts", "client.ts", ...files]
+        files: ["auth.ts", "client.ts", "wrapper.ts", ...files]
       })
     )
 
@@ -254,12 +345,14 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
       join(dir, "tsconfig.exact.json"),
       JSON.stringify({
         extends: "./tsconfig.json",
-        compilerOptions: { exactOptionalPropertyTypes: true, noEmit: true },
+        compilerOptions: { exactOptionalPropertyTypes: true, outDir: "exact" },
         files: [
           "auth.ts",
           "client.ts",
           "exact.ts",
+          "wrapper.ts",
           "typed_actions.ts",
+          "typed_methods.ts",
           "typed_oauth_options.ts",
           "typed_parity.ts",
           "typed_session_jwt_options.ts"
@@ -317,6 +410,7 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
         extends: "../tsconfig.json",
         compilerOptions: { exactOptionalPropertyTypes: true },
         files: [
+          "../tests/helpers/typed_methods.ts",
           "../tests/helpers/typed_oauth_options.ts",
           "../tests/helpers/typed_parity.ts",
           "../tests/helpers/typed_session_jwt_options.ts",
@@ -333,6 +427,8 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
     )
 
     expect(source.stdout, source.stderr).toContain("canary.ts(1,14): error TS2375")
+    expect(source.stdout).toMatch(/tests\/helpers\/typed_methods\.ts$/m)
+    expect(source.stdout).not.toContain("typed_methods.ts(")
     expect(source.stdout).toMatch(/tests\/helpers\/typed_oauth_options\.ts$/m)
     expect(source.stdout).not.toContain("typed_oauth_options.ts(")
     expect(source.stdout).toMatch(/tests\/helpers\/typed_parity\.ts$/m)
@@ -359,7 +455,10 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
 
     const client = await readFile(join(dir, "client.d.ts"), "utf8")
     const server = await readFile(join(dir, "auth.d.ts"), "utf8")
-    expect(server).toContain("ClientCapabilities")
+    const wrapper = await readFile(join(dir, "wrapper.d.ts"), "utf8")
+    expect(await readFile(join(dir, "exact/wrapper.d.ts"), "utf8")).toContain("withJWT")
+    expect(wrapper).toContain("(options: Options) => ConfiguredAuth<Options")
+    expect(server).toContain(".ConfiguredAuth<")
     expect(server).toContain("SignupInfo")
     expect(server).toContain("SigninCompletedInfo")
     expect(server).toContain("session: SessionOptions")
@@ -370,11 +469,17 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
 
     // What an editor shows when you point at a function of auth, or at an email in createAuth.
     const descriptions = getEditorDescriptions(join(dir, "auth.ts"))
-    expect(descriptions.auth.size).toBeGreaterThan(50)
+    expect(descriptions.everyMethod.size).toBeGreaterThan(50)
+    expect(descriptions.auth.size).toBeLessThan(descriptions.everyMethod.size)
+    expect(descriptions.auth.has("getUserPasskeys")).toBe(false)
     expect(descriptions.emailAddress.size).toBe(9)
 
-    for (const [name, description] of [...descriptions.auth, ...descriptions.emailAddress]) {
+    for (const [name, description] of [...descriptions.everyMethod, ...descriptions.emailAddress]) {
       expect(description, name).not.toBe("")
+    }
+
+    for (const [name, description] of descriptions.auth) {
+      expect(description, name).toBe(descriptions.everyMethod.get(name))
     }
 
     expect(descriptions.auth.get("validateRequestSessionToken")).toContain("signed-in user")
@@ -390,22 +495,25 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
-}, 20000)
+}, 60_000)
 
-function getEditorDescriptions(file: string): Record<"auth" | "emailAddress", Map<string, string>> {
+function getEditorDescriptions(
+  file: string
+): Record<"auth" | "everyMethod" | "emailAddress", Map<string, string>> {
   const api = new API()
 
   try {
     const program = api.createProgram([file], { strict: true, skipLibCheck: true, types: [] })
     const { checker } = program.getProject()
 
-    const [declaration] = program
+    const declarations = program
       .getSourceFile(file)!
       .statements.filter(isVariableStatement)
       .flatMap((statement) => [...statement.declarationList.declarations])
-      .filter(({ name }) => name.getText() === "auth")
 
-    const call = declaration!.initializer!
+    const find = (variable: string) => declarations.find(({ name }) => name.getText() === variable)!
+
+    const call = find("auth").initializer!
     if (!isCallExpression(call)) throw new Error("auth isn't a call")
     const options = call.arguments[0]!
     if (!isObjectLiteralExpression(options)) throw new Error("createAuth has no options")
@@ -421,14 +529,18 @@ function getEditorDescriptions(file: string): Record<"auth" | "emailAddress", Ma
           .map((symbol) => [symbol.name, symbol.getDocumentationComment(checker)] as const)
       )
 
-    const auth = describe(checker.getTypeAtLocation(declaration!.name))
+    const auth = describe(checker.getTypeAtLocation(find("auth").name))
 
     // These only exist for createAuthClient.
     for (const name of auth.keys()) {
       if (name.startsWith("__")) auth.delete(name)
     }
 
-    return { auth, emailAddress: describe(checker.getContextualType(emailAddress.initializer)!) }
+    return {
+      auth,
+      everyMethod: describe(checker.getTypeAtLocation(find("everyMethod").name)),
+      emailAddress: describe(checker.getContextualType(emailAddress.initializer)!)
+    }
   } finally {
     api.close()
   }
