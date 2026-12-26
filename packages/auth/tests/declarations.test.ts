@@ -14,6 +14,7 @@ import { createParityCalls } from "./helpers/client_parity"
 
 const root = resolve(import.meta.dirname, "..")
 
+// Builds the package and runs TypeScript six times, which took over 30 seconds on GitHub.
 test("consumers can emit compact declarations from the published entry points", async () => {
   const dir = await mkdtemp(join(root, ".declarations-"))
 
@@ -494,7 +495,7 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
-}, 20000)
+}, 60_000)
 
 function getEditorDescriptions(
   file: string
