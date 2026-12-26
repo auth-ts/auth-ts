@@ -347,9 +347,24 @@ export interface Auth<
   TOAuthUser extends OAuthUser = OAuthUser,
   TApplicationAction extends string = string
 > {
+  /**
+   * Answers every request to `/api/auth`, or your `basePath`: the actions that `sendAction` calls
+   * and the redirects from OAuth providers. Mount it for every method on a catch-all route, such as
+   * `ANY: auth.handleRequest` in TanStack Start.
+   */
   handleRequest(context: { request: Request }): Promise<Response>
+  /**
+   * Deletes expired sessions, verifications and rate limits. Nothing calls it for you, so run it
+   * once a day from a scheduler. It rejects if it fails, so the scheduler can report it.
+   */
   cleanDatabase(): Promise<void>
 
+  /**
+   * The account deletion that `start_account_deletion` began, for the pages where the user enters
+   * their password and confirms. Check that `sessionId` is the current session's. Ask them to
+   * confirm once `identityVerified` is true. Throws `InvalidAccountDeletionSessionTokenError` if
+   * there is none.
+   */
   validateRequestAccountDeletionSessionToken(request: Request): Promise<{
     accountDeletionSession: AccountDeletionSession
     accountDeletionSessionToken: string
@@ -359,10 +374,24 @@ export interface Auth<
     applicationActionSession: ApplicationActionSession<TApplicationAction>
     applicationActionSessionToken: string
   }>
+  /**
+   * The sign-out of other devices that `start_session_deletion` began, for the pages where the user
+   * enters their password and confirms. It isn't the user's own session, which is
+   * `validateRequestSessionToken`. `targetSessionId` is the device to sign out, or null with
+   * `allOtherDevices`. Check that `sessionId` is the current session's. Once `identityVerified` is
+   * true, pass its `id` to `confirm_session_deletion`. Throws
+   * `InvalidSessionDeletionSessionTokenError` if there is none.
+   */
   validateRequestSessionDeletionSessionToken(request: Request): Promise<{
     sessionDeletionSession: SessionDeletionSession
     sessionDeletionSessionToken: string
   }>
+  /**
+   * The session of the user who sent the request. Call it first in every loader and server function
+   * that needs a signed-in user, with the current request, such as `getRequest()` in TanStack
+   * Start. Then pass `session.userId` to `getUser`. Throws `InvalidSessionTokenError` if nobody is
+   * signed in, so send them to your sign-in page. Keep `sessionToken` on the server.
+   */
   validateRequestSessionToken(request: Request): Promise<{ session: Session; sessionToken: string }>
   /**
    * The session of the user who sent the request. Doesn't read the database again until
@@ -386,78 +415,196 @@ export interface Auth<
    * `jwt` with `ES256`, `EdDSA` or `RS256`.
    */
   getJWKS(): Promise<JWKS>
+  /**
+   * The change that `start_email_address_update` began, for the pages where the user enters their
+   * password, the new email address and its code. `newEmailAddress` is null until they enter one.
+   * Check that `sessionId` is the current session's. Throws
+   * `InvalidEmailAddressUpdateSessionTokenError` if there is none.
+   */
   validateRequestEmailAddressUpdateSessionToken(request: Request): Promise<{
     emailAddressUpdateSession: EmailAddressUpdateSession
     emailAddressUpdateSessionToken: string
   }>
+  /**
+   * The sign-in that `start_email_code_signin` began, for the page where the user enters the code.
+   * They aren't signed in yet. To show where the code went, pass its `id` to
+   * `getEmailCodeSigninSessionUserEmailAddress`. Throws `InvalidEmailCodeSigninSessionTokenError`
+   * if there is none.
+   */
   validateRequestEmailCodeSigninSessionToken(request: Request): Promise<{
     emailCodeSigninSession: EmailCodeSigninSession
     emailCodeSigninSessionToken: string
   }>
+  /**
+   * The change that `start_phone_number_update` began, for the pages where the user enters their
+   * password, the new phone number and its code. `newPhoneNumber` is null until they enter one.
+   * Check that `sessionId` is the current session's. Throws
+   * `InvalidPhoneNumberUpdateSessionTokenError` if there is none.
+   */
   validateRequestPhoneNumberUpdateSessionToken(request: Request): Promise<{
     phoneNumberUpdateSession: PhoneNumberUpdateSession
     phoneNumberUpdateSessionToken: string
   }>
+  /**
+   * The sign-in that `start_phone_code_signin` began, for the page where the user enters the code.
+   * They aren't signed in yet. To show where the code went, pass its `id` to
+   * `getPhoneCodeSigninSessionUserPhoneNumber`. Throws `InvalidPhoneCodeSigninSessionTokenError` if
+   * there is none.
+   */
   validateRequestPhoneCodeSigninSessionToken(request: Request): Promise<{
     phoneCodeSigninSession: PhoneCodeSigninSession
     phoneCodeSigninSessionToken: string
   }>
+  /**
+   * The identity check before a sensitive change, for the page where the user confirms it's them.
+   * `verifyingAction` is the change to continue with afterwards. With two-step verification,
+   * `userPasswordVerified` and `twoFactorMethods` say which step is next. Check that `sessionId` is
+   * the current session's. Throws `InvalidIdentityVerificationSessionTokenError` if there is none.
+   */
   validateRequestIdentityVerificationSessionToken(request: Request): Promise<{
     identityVerificationSession: IdentityVerificationSession
     identityVerificationSessionToken: string
   }>
+  /**
+   * The connection that `start_oauth_account_connection` began, for the page that sends the user to
+   * the `provider`. Check that `sessionId` is the current session's. Once `identityVerified` is
+   * true, call `issue_oauth_account_connection_authorization_url`. Throws
+   * `InvalidOAuthAccountConnectionSessionTokenError` if there is none.
+   */
   validateRequestOAuthAccountConnectionSessionToken(request: Request): Promise<{
     oauthAccountConnectionSession: OAuthAccountConnectionSession
     oauthAccountConnectionSessionToken: string
   }>
+  /**
+   * The disconnection that `start_oauth_account_disconnection` began, for the page where the user
+   * confirms. To show the account, pass `oauthAccountId` to `getOAuthAccount`. Check that
+   * `sessionId` is the current session's. Ask them to confirm once `identityVerified` is true.
+   * Throws `InvalidOAuthAccountDisconnectionSessionTokenError` if there is none.
+   */
   validateRequestOAuthAccountDisconnectionSessionToken(request: Request): Promise<{
     oauthAccountDisconnectionSession: OAuthAccountDisconnectionSession
     oauthAccountDisconnectionSessionToken: string
   }>
+  /**
+   * The sign-in that `start_oauth_signin` began, while the user is at the provider. `handleRequest`
+   * finishes it when they come back, so most apps don't need this. Throws
+   * `InvalidOAuthSigninSessionTokenError` if there is none.
+   */
   validateRequestOAuthSigninSessionToken(
     request: Request
   ): Promise<{ oauthSigninSession: OAuthSigninSession; oauthSigninSessionToken: string }>
+  /**
+   * The deletion that `start_passkey_deletion` began, for the page where the user confirms. To show
+   * the passkey's name, pass `passkeyId` to `getPasskey`. Check that `sessionId` is the current
+   * session's. Ask them to confirm once `identityVerified` is true. Throws
+   * `InvalidPasskeyDeletionSessionTokenError` if there is none.
+   */
   validateRequestPasskeyDeletionSessionToken(request: Request): Promise<{
     passkeyDeletionSession: PasskeyDeletionSession
     passkeyDeletionSessionToken: string
   }>
+  /**
+   * The registration that `start_passkey_registration` began, for the pages where a signed-in user
+   * creates a passkey and names it. The browser prompt needs `passkeyRegistrationChallenge`. Check
+   * that `sessionId` is the current session's. Continue once `identityVerified` is true. Throws
+   * `InvalidPasskeyRegistrationSessionTokenError` if there is none.
+   */
   validateRequestPasskeyRegistrationSessionToken(request: Request): Promise<{
     passkeyRegistrationSession: PasskeyRegistrationSession
     passkeyRegistrationSessionToken: string
   }>
+  /**
+   * The reset that `start_password_reset` began, for the pages where the user enters the code and a
+   * new password. They aren't signed in. Ask for the new password once `identityVerified` is true,
+   * and also `twoFactorVerified` if the user has two-step verification. If `startedWithUsername` is
+   * true, don't show where the code went. Throws `InvalidPasswordResetTokenError` if there is none.
+   */
   validateRequestPasswordResetToken(
     request: Request
   ): Promise<{ passwordResetSession: PasswordResetSession; passwordResetSessionToken: string }>
+  /**
+   * The change that `start_password_update` began, for the pages where a signed-in user enters
+   * their current password and a new one. `initialPassword` is true if they had none. Check that
+   * `sessionId` is the current session's. Ask for the new one once `identityVerified` is true.
+   * Throws `InvalidPasswordUpdateSessionTokenError` if there is none.
+   */
   validateRequestPasswordUpdateSessionToken(
     request: Request
   ): Promise<{ passwordUpdateSession: PasswordUpdateSession; passwordUpdateSessionToken: string }>
+  /**
+   * The sign-up that `start_signup` began, for the pages where someone enters the code and then
+   * sets a password or passkey, if your app has them. There's no user yet. It has an `emailAddress`
+   * or a `phoneNumber`, and `emailAddressVerified` or `phoneNumberVerified` says whether the code
+   * was right. Throws `InvalidSignupSessionTokenError` if there is none.
+   */
   validateRequestSignupSessionToken(
     request: Request
   ): Promise<{ signupSession: SignupSession; signupSessionToken: string }>
+  /**
+   * The recovery that `start_account_recovery` began with a recovery code, for the pages where the
+   * user creates a new passkey and names it. They aren't signed in yet. Ask for the name once
+   * `passkeyVerified` is true. Throws `InvalidAccountRecoverySessionTokenError` if there is none.
+   */
   validateRequestAccountRecoverySessionToken(request: Request): Promise<{
     accountRecoverySession: AccountRecoverySession
     accountRecoverySessionToken: string
   }>
+  /**
+   * The change that `start_username_update` began, for the pages where the user enters their
+   * password and a new username. Check that `sessionId` is the current session's. Ask for the
+   * username once `identityVerified` is true. Throws `InvalidUsernameUpdateSessionTokenError` if
+   * there is none.
+   */
   validateRequestUsernameUpdateSessionToken(request: Request): Promise<{
     usernameUpdateSession: UsernameUpdateSession
     usernameUpdateSessionToken: string
   }>
+  /**
+   * The change that `start_passkey_only_update` began, for the page where the user confirms.
+   * `passkeyOnly` says whether it turns passkey-only sign-in on or off. Check that `sessionId` is
+   * the current session's. Ask them to confirm once `identityVerified` is true. Throws
+   * `InvalidPasskeyOnlyUpdateSessionTokenError` if there is none.
+   */
   validateRequestPasskeyOnlyUpdateSessionToken(request: Request): Promise<{
     passkeyOnlyUpdateSession: PasskeyOnlyUpdateSession
     passkeyOnlyUpdateSessionToken: string
   }>
+  /**
+   * What `start_recovery_code_generation` began, for the page where the user makes new recovery
+   * codes. Check that `sessionId` is the current session's. Offer it once `identityVerified` is
+   * true. Throws `InvalidRecoveryCodeGenerationSessionTokenError` if there is none.
+   */
   validateRequestRecoveryCodeGenerationSessionToken(request: Request): Promise<{
     recoveryCodeGenerationSession: RecoveryCodeGenerationSession
     recoveryCodeGenerationSessionToken: string
   }>
+  /**
+   * The second step after a password sign-in or a password reset code, for the page where the user
+   * enters it. `verifyingAction` says which of the two. Offer the `twoFactorMethods`, or only a
+   * recovery code if there are none. They aren't signed in yet. Throws
+   * `InvalidTwoFactorVerificationSessionTokenError` if there is none.
+   */
   validateRequestTwoFactorVerificationSessionToken(request: Request): Promise<{
     twoFactorVerificationSession: TwoFactorVerificationSession
     twoFactorVerificationSessionToken: string
   }>
+  /**
+   * The setup that `start_two_factor_registration` began, for the pages where the user adds an
+   * authenticator app, email codes or text codes. Check that `sessionId` is the current session's.
+   * Continue once `identityVerified` is true. Throws
+   * `InvalidTwoFactorRegistrationSessionTokenError` if there is none.
+   */
   validateRequestTwoFactorRegistrationSessionToken(request: Request): Promise<{
     twoFactorRegistrationSession: TwoFactorRegistrationSession
     twoFactorRegistrationSessionToken: string
   }>
+  /**
+   * The removal that `start_two_factor_deletion` began, for the page where the user confirms. It
+   * removes `twoFactorMethod`, and turns off two-step verification if `lastTwoFactorMethod` is
+   * true. Check that `sessionId` is the current session's. Ask them to confirm once
+   * `identityVerified` is true. Throws `InvalidTwoFactorDeletionSessionTokenError` if there is
+   * none.
+   */
   validateRequestTwoFactorDeletionSessionToken(request: Request): Promise<{
     twoFactorDeletionSession: TwoFactorDeletionSession
     twoFactorDeletionSessionToken: string
@@ -474,7 +621,19 @@ export interface Auth<
     operation: ApplicationAction<TApplicationAction>
   ): Promise<ApplicationActionResult>
 
+  /**
+   * Reads a user by ID, such as `session.userId` from `validateRequestSessionToken`. Only return
+   * the fields your page needs, because it also has the password hash. `emailAddress`,
+   * `phoneNumber`, `username`, `name` and `picture` can be null. Throws `ItemNotFoundError` if
+   * there's no such user.
+   */
   getUser(userId: string): Promise<User>
+  /**
+   * Where a user is signed in, last used first, to list their devices. Pass `session.userId` from
+   * `validateRequestSessionToken`. It has no secrets. The list includes the current session, so
+   * compare each `id` with `session.id`. Sign out the current one with `sign_out`, and only the
+   * others with `start_session_deletion`, which refuses the current one.
+   */
   getUserSessions(userId: string): Promise<SessionInfo[]>
   /** The accounts signed in on this browser, the active one first. */
   getDeviceSessions(request: Request): Promise<DeviceSession[]>
@@ -484,7 +643,15 @@ export interface Auth<
   deleteAllSessions(): Promise<void>
   /** Empty without the `passkey` option. */
   getUserPasskeys(userId: string): Promise<Passkey[]>
+  /**
+   * How many passkeys a user has, to decide whether to offer adding one or verifying with one. 0
+   * without the `passkey` option.
+   */
   getUserPasskeyCount(userId: string): Promise<number>
+  /**
+   * Reads a passkey by ID, to show its name before the user renames or deletes it. Check that its
+   * `userId` is the current user's. Throws `ItemNotFoundError` if there's no such passkey.
+   */
   getPasskey(passkeyId: string): Promise<Passkey>
   /** 0 without `passkey.allowPasskeyOnly` and `password.twoFactor`. */
   getUserRecoveryCodeCount(userId: string): Promise<number>
@@ -492,19 +659,70 @@ export interface Auth<
   getUserTwoFactorMethods(userId: string): Promise<TwoFactorMethod[]>
   /** Empty without the `oauth` option. */
   getUserOAuthAccounts(userId: string): Promise<OAuthAccount[]>
+  /**
+   * Reads a connected account by ID, to show its `provider` and `label` before the user disconnects
+   * it. Check that its `userId` is the current user's. Throws `ItemNotFoundError` if there's no
+   * such account.
+   */
   getOAuthAccount(oauthAccountId: string): Promise<OAuthAccount>
+  /**
+   * An access token to call the provider's API for a user. Takes an ID from `getUserOAuthAccounts`,
+   * and refreshes the token when it's about to expire. Keep it on the server. Throws
+   * `InvalidOAuthAccessTokenError` if the user has to sign in with the provider again.
+   */
   getOAuthAccessToken(oauthAccountId: string): Promise<string>
+  /**
+   * Asks the provider for the user's current details, with an ID from `getUserOAuthAccounts`. Saves
+   * the new label, and the name and picture if the user has none. Fields you added in the
+   * provider's `getUser` are returned, but never saved. Throws `InvalidOAuthAccessTokenError` if
+   * the user has to sign in with the provider again.
+   */
   getOAuthUser(oauthAccountId: string): Promise<TOAuthUser>
+  /**
+   * Where the code of an email sign-in went, to show it on the page that asks for the code. Pass
+   * the `id` from `validateRequestEmailCodeSigninSessionToken`. Throws `ItemNotFoundError` if it's
+   * gone.
+   */
   getEmailCodeSigninSessionUserEmailAddress(emailCodeSigninSessionId: string): Promise<string>
+  /**
+   * Where the emailed code of an identity check goes, to show it on the page that asks for the
+   * code. Pass the `id` from `validateRequestIdentityVerificationSessionToken`. Throws
+   * `ItemNotFoundError` if the check is gone or the user has no email address.
+   */
   getIdentityVerificationSessionUserEmailAddress(
     identityVerificationSessionId: string
   ): Promise<string>
+  /**
+   * Where the code of a password reset by email went, to show it on the page that asks for the
+   * code. Pass the `id` from `validateRequestPasswordResetToken`. Don't show it if
+   * `startedWithUsername` is true. Throws `ItemNotFoundError` if it's gone.
+   */
   getPasswordResetUserEmailAddress(passwordResetSessionId: string): Promise<string>
+  /**
+   * Where the code of a text message sign-in went, to show it on the page that asks for the code.
+   * Pass the `id` from `validateRequestPhoneCodeSigninSessionToken`. Throws `ItemNotFoundError` if
+   * it's gone.
+   */
   getPhoneCodeSigninSessionUserPhoneNumber(phoneCodeSigninSessionId: string): Promise<string>
+  /**
+   * Where the texted code of an identity check goes, to show it on the page that asks for the code.
+   * Pass the `id` from `validateRequestIdentityVerificationSessionToken`. Throws
+   * `ItemNotFoundError` if the check is gone or the user has no phone number.
+   */
   getIdentityVerificationSessionUserPhoneNumber(
     identityVerificationSessionId: string
   ): Promise<string>
+  /**
+   * Where the code of a password reset by text went, to show it on the page that asks for the code.
+   * Pass the `id` from `validateRequestPasswordResetToken`. Don't show it if `startedWithUsername`
+   * is true. Throws `ItemNotFoundError` if it's gone.
+   */
   getPasswordResetUserPhoneNumber(passwordResetSessionId: string): Promise<string>
+  /**
+   * Suggests a name for a new passkey, such as the password manager that made it. Pass
+   * `passkeyWebauthnAuthenticatorId` from the sign-up, passkey registration or account recovery
+   * session. Null if it isn't a known one.
+   */
   getWebauthnAuthenticatorName(authenticatorId: Uint8Array): string | null
   /** Needs the `passkey` option. */
   createPasskeySigninAttempt(): Promise<PasskeySigninAttempt>
