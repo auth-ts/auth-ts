@@ -311,6 +311,7 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
         compilerOptions: { exactOptionalPropertyTypes: true },
         files: [
           "../tests/helpers/typed_oauth_options.ts",
+          "../tests/helpers/typed_parity.ts",
           "../tests/helpers/typed_session_jwt_options.ts",
           "canary.ts"
         ],
@@ -327,6 +328,8 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
     expect(source.stdout, source.stderr).toContain("canary.ts(1,14): error TS2375")
     expect(source.stdout).toMatch(/tests\/helpers\/typed_oauth_options\.ts$/m)
     expect(source.stdout).not.toContain("typed_oauth_options.ts(")
+    expect(source.stdout).toMatch(/tests\/helpers\/typed_parity\.ts$/m)
+    expect(source.stdout).not.toContain("typed_parity.ts(")
     expect(source.stdout).toMatch(/tests\/helpers\/typed_session_jwt_options\.ts$/m)
     expect(source.stdout).not.toContain("typed_session_jwt_options.ts(")
 
