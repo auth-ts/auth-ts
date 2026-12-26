@@ -8,6 +8,6 @@
 - If your options aren't fully known, such as with the type `AuthOptions`, `auth` keeps every method that might be needed.
 - `Auth` is still the type with every method, so a configured `auth` usually doesn't fit `helper(auth: Auth)`. Name the methods the helper needs, such as `Pick<Auth, "getUser">`.
 - `ConfiguredAuth<typeof options>` is the type of `auth` for your options, with your provider's user and the names in `applicationActions`. A generic function that passes its options to `createAuth` returns the same.
-- An app that emits declarations can now export an `auth` whose `jwt` is a `SessionJWTOptions` variable.
+- An app that emits declarations can now export an `auth` whose `jwt`, `password` or `twoFactor` is a variable with its own type, such as `SessionJWTOptions`.
 
 Only the types changed. The object still has every method when the app runs.
