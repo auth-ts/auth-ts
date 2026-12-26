@@ -143,16 +143,41 @@ jobs:
       - id: passed
         run: echo "passed=1" >> "$GITHUB_OUTPUT"
 
+  # The oldest version of TypeScript that the docs allow, the last ones before 7 and the one we use.
+  # The TypeScript workflow tests all of them.
+  typescript:
+    runs-on: ubuntu-latest
+    outputs:
+      passed: ${{ steps.passed.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @auth-ts/auth build
+      - run: pnpm --filter @auth-ts/auth pack --out "$RUNNER_TEMP/auth.tgz"
+      - run: pnpm --filter @auth-ts/auth test:typescript
+        env:
+          AUTH_PACKAGE: ${{ runner.temp }}/auth.tgz
+          TYPESCRIPT_VERSIONS: 5.4 5.9 6.0 pinned
+      - id: passed
+        run: echo "passed=1" >> "$GITHUB_OUTPUT"
+
   # The required check. GitHub counts a skipped one as passed, so this always runs.
   # It also calls a job a success when it found no runner, so each one reports how many ran.
   check:
     if: always()
-    needs: [lint, test, mongodb, compatibility]
+    needs: [lint, test, mongodb, compatibility, typescript]
     runs-on: ubuntu-latest
     steps:
       - run: |
           jq --exit-status '
-            keys == ["compatibility", "lint", "mongodb", "test"] and
+            keys == ["compatibility", "lint", "mongodb", "test", "typescript"] and
             all(
               .result == "success" and
               (.outputs | length as $count | $count > 0 and all(. == "\($count)"))

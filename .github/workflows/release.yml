@@ -49,16 +49,21 @@ jobs:
     outputs: *shard-outputs
     steps: *test-steps
 
+  typescript:
+    uses: ./.github/workflows/typescript.yml
+    permissions:
+      contents: read
+
   # GitHub calls a job a success when it found no runner, so each one reports how many ran.
   check-tests:
-    needs: [test-node-24, test-node-22]
+    needs: [test-node-24, test-node-22, typescript]
     runs-on: ubuntu-latest
     outputs:
       passed: ${{ steps.passed.outputs.passed }}
     steps:
       - run: |
           jq --exit-status '
-            keys == ["test-node-22", "test-node-24"] and
+            keys == ["test-node-22", "test-node-24", "typescript"] and
             all(
               .result == "success" and
               (.outputs | length as $count | $count > 0 and all(. == "\($count)"))
