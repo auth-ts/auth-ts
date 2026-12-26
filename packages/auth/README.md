@@ -1,4 +1,4 @@
-# auth.ts
+# <img src="https://authts.dev/favicon.svg" width="36" height="36" align="middle" alt="" /> auth.ts
 
 Sign-up, sign-in and account management for TypeScript apps, with your own server, database and UI.
 
