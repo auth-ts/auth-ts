@@ -9,9 +9,20 @@ pnpm add @auth-ts/auth
 
 On Node.js, you need version 22 or newer.
 
-The examples use [TanStack Start](https://tanstack.com/start) with Drizzle on Cloudflare D1 or Neon Postgres.
+The examples use [TanStack Start](https://tanstack.com/start) with Drizzle on Cloudflare D1 or Neon Postgres, or with MongoDB.
 
 ## Connect your database
+
+### MongoDB
+
+Skip the Drizzle steps. Choose **MongoDB** in the [configurator](/docs/configurator) and copy all of its files, including `auth.ts` and the script that creates the collections. Run the commands it shows, then continue with [your first sign-in](/docs/first-sign-in).
+
+To write them yourself, add `src/lib/database.ts` and `scripts/push.ts` from [the MongoDB guide](/docs/database#mongodb). `database.ts` exports `database` instead of `db` there, so change two lines of the `auth.ts` below:
+
+- Replace `import { db } from "./database"` with `import { database } from "./database"`.
+- Replace `database: { db },` with `database,`.
+
+### Drizzle
 
 If your app already uses Drizzle, export its connection as `db` from `src/lib/database.ts`. Otherwise, install Drizzle:
 
@@ -67,6 +78,16 @@ export const auth = createAuth({
 
 This prints the codes in the terminal. [Send emails](/docs/production/delivery) shows how to send them.
 
+[Your first sign-up and sign-in pages](/docs/first-sign-in) use two of these four functions:
+
+- **`sendSignupEmailAddressVerificationCodeEmail`** sends the code for a new account.
+- **`sendSigninEmailCode`** sends the code each time someone signs in.
+
+The other two are for later, when a signed-in user changes their account. Their actions already work without a page for them, so `createAuth` asks for both now:
+
+- **`sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail`** sends a code to the new address when someone [changes their email address](/docs/account/email).
+- **`sendIdentityVerificationEmailCode`** sends a code to [confirm it's them](/docs/account/verify) before a sensitive change, such as deleting their account.
+
 `db` is your Drizzle database, on SQLite or Postgres. Drizzle 0.45 and 1.0 both work. `setCookie` lets auth.ts renew the session cookie, so people who keep using your app stay signed in. Drizzle's SQLite proxy needs its `batch` function, and its Postgres proxy doesn't work.
 
 ## Mount the handler
@@ -95,9 +116,11 @@ export const authClient = createAuthClient<typeof auth>()
 
 `authClient.sendAction()` calls the server. Action names, values and error codes are all typed. See [how sessions work](/docs/sessions) for cookie lifetimes and renewal.
 
-With a type-only import, your editor suggests the actions for the methods you configured. It also reports an error if you send a phone number, email address or username your app isn't set up for. Use `createAuthClient()` for the full action list. Both call the same endpoint.
+`import type` only imports the type, so your server code stays out of the browser bundle. With it, your editor suggests the actions for the methods you configured. It also reports an error if you send a phone number, email address or username your app isn't set up for.
 
-Next, [create the database tables](/docs/database). To start from a different set of methods, use the [configurator](/docs/configurator).
+Use `createAuthClient()` for the full action list, when the client can't import the type of your server. That can be an app in another repository, or code that several apps with different methods share. Both call the same endpoint, and the server still refuses the actions of a method that is off.
+
+Next, [create the database tables](/docs/database), or [the collections](/docs/database#mongodb) on MongoDB. To start from a different set of methods, use the [configurator](/docs/configurator).
 
 ## Can I use another framework?
 
