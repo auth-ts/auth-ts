@@ -6,13 +6,14 @@ import {
 } from "./action_definitions"
 import type { SharedServer } from "./server"
 
-// What each one needs in createAuth.
+// What each one needs in createAuth. A setting can be there but false or empty, so naming it isn't
+// enough.
 const optionRequirements: Record<ActionOption, string> = {
   emailAddress: "emailAddress",
   phoneNumber: "phoneNumber",
   username: "username",
-  passkeyOnly: "passkey.allowPasskeyOnly",
-  recoveryCodes: "password.twoFactor, or passkey turned on with allowPasskeyOnly,",
+  passkeyOnly: "passkey.allowPasskeyOnly set to true",
+  recoveryCodes: "password.twoFactor, or passkey turned on with allowPasskeyOnly set to true,",
   signupEmailAddress: "emailAddress",
   signupPhoneNumber: "phoneNumber",
   signinEmailCode: "signinCode.sendSigninEmailCode with emailAddress",
@@ -28,15 +29,15 @@ const optionRequirements: Record<ActionOption, string> = {
   twoFactorEmailCode: "password.twoFactor.sendTwoFactorEmailCode",
   twoFactorPhoneCode: "password.twoFactor.sendTwoFactorPhoneCode",
   twoFactorTOTP: "password.twoFactor.totp",
-  allowRememberDevice: "password.twoFactor.allowRememberDevice",
+  allowRememberDevice: "password.twoFactor.allowRememberDevice set to true",
   twoFactorRegistration: "password and password.twoFactor turned on",
   twoFactorRegistrationEmailCode:
     "password and password.twoFactor turned on with sendTwoFactorEmailCode",
   twoFactorRegistrationPhoneCode:
     "password and password.twoFactor turned on with sendTwoFactorPhoneCode",
   twoFactorRegistrationTOTP: "password and password.twoFactor turned on with totp",
-  applicationActions: "applicationActions",
-  accountSwitching: "session.accountSwitching"
+  applicationActions: "at least one action name added to applicationActions",
+  accountSwitching: "session.accountSwitching set to true"
 }
 
 // These are also off while their method is, even if the app has everything else they need.

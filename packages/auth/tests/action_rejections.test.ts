@@ -95,6 +95,25 @@ describe("during development", () => {
     }
   })
 
+  test("says how to sign out another session on this device", async () => {
+    for (const session of [undefined, { accountSwitching: false }]) {
+      const { app, messages } = await createApp("development", { session })
+      await refuse(app, "sign_out", { sessionId: "hunter2" })
+
+      expect(messages).toEqual([
+        "[auth.ts] sign_out was refused because sessionId needs session.accountSwitching set to true in createAuth."
+      ])
+    }
+
+    const { app, messages } = await createApp("development", {
+      session: { accountSwitching: true }
+    })
+
+    const result = await app.openBrowser().run("sign_out", { sessionId: "hunter2" })
+    expect(result).toBe("session_not_found")
+    expect(messages).toEqual([])
+  })
+
   test.for<[logs: Partial<LoggingOptions>, messages: number, records: number]>([
     [{ actionResult: true }, 0, 3],
     [{ actionResult: false }, 0, 0],
@@ -252,7 +271,9 @@ const emailCheck =
   "it needs emailAddress.sendIdentityVerificationEmailCode, and password.twoFactor or passkey, signinCode or oauth turned on, in createAuth"
 
 // Each setup after the reason follows its advice, so the action has to be on there.
-const cases: [action: ActionName, before: object, reason: string, ...after: object[]][] = [
+type Case = [action: ActionName, before: object, reason: string, ...after: object[]]
+
+const cases: Case[] = [
   [
     "sign_in",
     { emailAddress, signinCode },
@@ -340,7 +361,7 @@ const cases: [action: ActionName, before: object, reason: string, ...after: obje
   [
     "start_passkey_only_update",
     { emailAddress, password },
-    "passkey isn't turned on, and it also needs passkey.allowPasskeyOnly in createAuth",
+    "passkey isn't turned on, and it also needs passkey.allowPasskeyOnly set to true in createAuth",
     { emailAddress, password, passkey: { allowPasskeyOnly: true } }
   ],
   [
@@ -352,7 +373,7 @@ const cases: [action: ActionName, before: object, reason: string, ...after: obje
   [
     "start_recovery_code_generation",
     { emailAddress, password, passkey: { allowPasskeyOnly: true, ...off } },
-    "it needs password.twoFactor, or passkey turned on with allowPasskeyOnly, in createAuth",
+    "it needs password.twoFactor, or passkey turned on with allowPasskeyOnly set to true, in createAuth",
     { emailAddress, password, passkey: { allowPasskeyOnly: true } },
     withTwoFactor
   ],
@@ -408,18 +429,37 @@ const cases: [action: ActionName, before: object, reason: string, ...after: obje
     "it needs username in createAuth",
     { emailAddress, password, username: {} }
   ],
+  // Turned off gets the same advice as left out.
+  ...[{}, { allowPasskeyOnly: false }].map((passkey): Case => [
+    "start_passkey_only_update",
+    { emailAddress, password, passkey },
+    "it needs passkey.allowPasskeyOnly set to true in createAuth",
+    { emailAddress, password, passkey: { allowPasskeyOnly: true } }
+  ]),
   [
-    "switch_account",
-    { oauth },
-    "it needs session.accountSwitching in createAuth",
-    { oauth, session: { accountSwitching: true } }
+    "start_recovery_code_generation",
+    { emailAddress, password, passkey: { allowPasskeyOnly: false } },
+    "it needs password.twoFactor, or passkey turned on with allowPasskeyOnly set to true, in createAuth",
+    { emailAddress, password, passkey: { allowPasskeyOnly: true } },
+    withTwoFactor
   ],
-  [
-    "cancel_application_action",
-    { oauth },
-    "it needs applicationActions in createAuth",
-    { oauth, applicationActions: ["a"] }
-  ]
+  ...(["switch_account", "sign_out_all_accounts"] as const).flatMap((action) =>
+    [{}, { session: {} }, { session: { accountSwitching: false } }].map((before): Case => [
+      action,
+      { oauth, ...before },
+      "it needs session.accountSwitching set to true in createAuth",
+      { oauth, session: { accountSwitching: true } }
+    ])
+  ),
+  ...(["cancel_application_action", "verify_application_action_user_password"] as const).flatMap(
+    (action) =>
+      [{}, { applicationActions: [] }].map((before): Case => [
+        action,
+        { emailAddress, password, ...before },
+        "it needs at least one action name added to applicationActions in createAuth",
+        { emailAddress, password, applicationActions: ["a"] }
+      ])
+  )
 ]
 
 test.for(cases)("explains why %s is off, case %$", ([action, before, reason, ...after]) => {
