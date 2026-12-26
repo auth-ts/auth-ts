@@ -13,7 +13,8 @@ const slowFiles: Record<string, number> = {
   "cli_migrations_databases.test.ts": 48,
   "option_migrations_sqlite_stable.test.ts": 47,
   "drizzle_push.test.ts": 42,
-  "option_migrations_postgres_stable.test.ts": 42
+  "option_migrations_postgres_stable.test.ts": 42,
+  "declarations.test.ts": 17
 }
 
 function getSeconds({ moduleId }: TestSpecification): number {

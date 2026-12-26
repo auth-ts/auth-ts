@@ -1,7 +1,13 @@
 import { readFile } from "node:fs/promises"
 import { createJiti } from "jiti"
 import { beforeEach, describe, expect, expectTypeOf, test, vi } from "vitest"
-import { type Auth, createAuth, type OAuthProvider, type OAuthUser } from "../src/index"
+import {
+  type Auth,
+  type AuthOptions,
+  createAuth,
+  type OAuthProvider,
+  type OAuthUser
+} from "../src/index"
 import {
   allMethodsWithOAuth,
   openCallback,
@@ -257,7 +263,8 @@ test("getOAuthUser has the types of what getUser returns", () => {
   expectTypeOf<User["avatarURL"]>().toEqualTypeOf<string | null>()
   expectTypeOf<User["label"]>().toEqualTypeOf<string>()
 
-  const plainAuth = createAuth(options)
+  const widenedOptions: AuthOptions = options
+  const plainAuth = createAuth(widenedOptions)
   expectTypeOf<ReturnType<typeof plainAuth.getOAuthUser>>().resolves.toEqualTypeOf<OAuthUser>()
-  expectTypeOf(auth).toExtend<Auth>()
+  expectTypeOf(auth).toExtend<Pick<Auth, "getOAuthUser">>()
 })

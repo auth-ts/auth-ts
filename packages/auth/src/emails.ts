@@ -7,7 +7,8 @@ export interface SigninCodeOptions {
   sendSigninEmailCode: (emailAddress: string, emailCode: string) => Promise<void>
 }
 
-export interface PasswordEmailSenders {
+// Not an interface, because the package doesn't export it, so the declarations of an app can't name it.
+export type PasswordEmailSenders = {
   enabled?: boolean
   sendPasswordResetEmailCodeEmail: (emailAddress: string, emailCode: string) => Promise<void>
   sendPasswordUpdatedEmail?: (emailAddress: string) => Promise<void>

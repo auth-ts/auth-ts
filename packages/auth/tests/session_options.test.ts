@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest"
 import {
+  type AuthOptions,
   createAuth,
   InvalidSessionTokenError,
   type SessionOptions,
@@ -149,7 +150,7 @@ describe("after changing the settings", () => {
   function redeploy(app: TestApp, session: SessionOptions) {
     const send = async () => {}
 
-    const auth = createAuth({
+    const options: AuthOptions = {
       database: app.database.database,
       session,
       password: { sendPasswordResetEmailCodeEmail: send },
@@ -157,9 +158,9 @@ describe("after changing the settings", () => {
         sendSignupEmailAddressVerificationCodeEmail: send,
         sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send
       }
-    })
+    }
 
-    return { ...app, auth }
+    return { ...app, auth: createAuth(options) }
   }
 
   test("a session keeps its end until it's next extended", async () => {
