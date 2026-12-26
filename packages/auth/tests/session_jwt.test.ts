@@ -704,6 +704,47 @@ describe("ended sessions", () => {
     }
   )
 
+  test.each(["none", "the active one", "the other one"] as const)(
+    "signing out of all accounts marks every session here as ended, with %s ended elsewhere",
+    async (endedElsewhere) => {
+      const { app, browser, userId } = await setup(
+        { key: secret },
+        { session: { accountSwitching: true } }
+      )
+
+      // What a late response could bring back.
+      const getActiveCookies = async () => {
+        const { id } = await app.auth.validateRequestSessionJWT(browser.openPage())
+        const names = ["__Host-session_token", jwtCookie]
+        return { id, cookies: names.map((name) => [name, browser.cookies.get(name)!] as const) }
+      }
+
+      const first = await getActiveCookies()
+      const otherUserId = await signUp(app, browser, { emailAddress: "other@example.com" })
+      const active = await getActiveCookies()
+      const phone = app.openBrowser()
+      await expectOk(phone.run("sign_in", { emailAddress: "user@example.com", password }))
+
+      if (endedElsewhere !== "none") {
+        await app.auth.deleteUserSessions(
+          endedElsewhere === "the active one" ? otherUserId : userId
+        )
+      }
+
+      await expectOk(browser.run("sign_out_all_accounts"))
+
+      // Not the session on the phone, and no tokens are left.
+      expect([...browser.cookies.keys()].sort()).toEqual(
+        [first.id, active.id].map((id) => `__Host-session_ended_${id}`).sort()
+      )
+
+      for (const { cookies } of [first, active]) {
+        cookies.forEach(([name, value]) => browser.cookies.set(name, value))
+        await expectSignedOut(app, browser)
+      }
+    }
+  )
+
   test("a late switch can't undo signing out of all accounts", async () => {
     const { app, browser, check } = await setup(
       { key: secret },

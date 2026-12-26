@@ -121,6 +121,7 @@ export interface TestAppOptions extends Pick<
   notices?: boolean
   names?: { plural?: boolean; camelCase?: boolean }
   createDatabase?: CreateTestDatabase
+  changeOptions?: (options: AuthOptions) => AuthOptions
 }
 
 export interface BrowserOptions {
@@ -210,6 +211,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     notices = true,
     names,
     createDatabase = createSQLiteDatabase,
+    changeOptions = (options) => options,
     ...authOptions
   } = options
 
@@ -286,7 +288,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       : undefined
   }
 
-  const auth = createAuth({
+  const testOptions = {
     ...authOptions,
     database: database.database,
     username: username ? {} : undefined,
@@ -373,7 +375,9 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       sendSigninPhoneCode: sendText("sendSigninPhoneCode")
     }),
     oauth: configured.includes("oauth") ? (oauth ?? { acme: provider.config }) : undefined
-  } as AuthOptions)
+  } as AuthOptions
+
+  const auth = createAuth(changeOptions(testOptions))
 
   function openBrowser({
     sessionId,

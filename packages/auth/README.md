@@ -61,6 +61,16 @@ export const auth = createAuth({
 
 This prints the codes in the terminal. [Send emails](#send-emails) shows how to send them.
 
+The sign-up and sign-in pages in this guide use two of these four functions:
+
+- **`sendSignupEmailAddressVerificationCodeEmail`** sends the code for a new account.
+- **`sendSigninEmailCode`** sends the code each time someone signs in.
+
+The other two are for later, when a signed-in user changes their account. Their actions already work without a page for them, so `createAuth` asks for both now:
+
+- **`sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail`** sends a code to the new address when someone [changes their email address](https://authts.dev/docs/account/email).
+- **`sendIdentityVerificationEmailCode`** sends a code to [confirm it's them](#confirm-its-them) before a sensitive change, such as deleting their account.
+
 `db` is your Drizzle database, on SQLite or Postgres. Drizzle 0.45 and 1.0 both work. `setCookie` lets auth.ts renew the session cookie, so people who keep using your app stay signed in. Drizzle's SQLite proxy needs its `batch` function, and its Postgres proxy doesn't work.
 
 Every sign-in method is off until you add it:
@@ -136,20 +146,16 @@ You can change `name` and `picture` in the `user` table yourself. Set `updated_a
 
 ```ts
 import { createAuthClient } from "@auth-ts/auth/client"
-
-export const authClient = createAuthClient()
-```
-
-`authClient.sendAction()` calls the server. Action names, values and error codes are all typed. The server sets and clears the session cookies. They are `HttpOnly`, so scripts on your pages can't read them.
-
-To limit editor suggestions to configured actions, import the server type. This keeps the server out of the browser bundle.
-
-```ts
-import { createAuthClient } from "@auth-ts/auth/client"
 import type { auth } from "./auth"
 
 export const authClient = createAuthClient<typeof auth>()
 ```
+
+`authClient.sendAction()` calls the server. Action names, values and error codes are all typed. The server sets and clears the session cookies. They are `HttpOnly`, so scripts on your pages can't read them.
+
+`import type` only imports the type, so your server code stays out of the browser bundle. With it, your editor suggests the actions for the methods you configured. It also reports an error if you send a phone number, email address or username your app isn't set up for.
+
+Use `createAuthClient()` for the full action list, when the client can't import the type of your server. That can be an app in another repository, or code that several apps with different methods share. Both call the same endpoint, and the server still refuses the actions of a method that is off.
 
 ### 4. Add sign-up
 
@@ -1703,7 +1709,7 @@ export async function sendEmail(
 }
 ```
 
-Import it in `src/lib/auth.ts`, then add the emails below to `createAuth`. The ones with a code are required. The others are optional, and aren't sent if you leave them out.
+Import it in `src/lib/auth.ts`, then add the emails below to `createAuth`. The ones with a code are required. The others are optional, and aren't sent if you leave them out. Put each one in the option shown here. In another option it does nothing.
 
 ### Email addresses
 

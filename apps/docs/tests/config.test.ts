@@ -1,5 +1,5 @@
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from "node:fs"
-import { resolve } from "node:path"
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from "node:fs"
+import { dirname, resolve } from "node:path"
 import { expect, test } from "vitest"
 import { API, ModuleKind, ModuleResolutionKind, ScriptTarget } from "typescript/sync"
 import { configure, initial, methods, databases, type Config } from "../src/lib/config"
@@ -249,6 +249,166 @@ test("the formatter hasn't changed what an example means", () => {
   }
 })
 
+test("identity codes are only set up when something can send them", () => {
+  const keys = Object.keys(methods) as (keyof typeof methods)[]
+  const twoFactorMethods = { totp: true, email: true, phone: true }
+
+  for (const login of ["email", "phone", "both"] as const)
+    for (const twoFactor of [false, true])
+      for (let mask = 0; mask < 1 << keys.length; mask++) {
+        const config = { ...initial, login, twoFactor, twoFactorMethods }
+
+        keys.forEach((k, i) => {
+          config[k] = Boolean(mask & (1 << i))
+        })
+
+        const { valid, files } = configure(config)
+        if (!valid) continue
+        const source = files["src/lib/auth.ts"]
+        const others = keys.some((k) => k !== "password" && config[k])
+        const used = others || twoFactor
+
+        expect(source.includes("sendIdentityVerificationEmailCode")).toBe(
+          used && source.includes("emailAddress: {")
+        )
+
+        expect(source.includes("sendIdentityVerificationPhoneCode")).toBe(
+          used && source.includes("phoneNumber: {")
+        )
+      }
+
+  const passwordOnly = { ...initial, email: false, password: true }
+
+  expect(configure(passwordOnly).files["src/lib/auth.ts"].match(/send\w+/g)).toEqual([
+    "sendSignupEmailAddressVerificationCodeEmail",
+    "sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail",
+    "sendPasswordResetEmailCodeEmail"
+  ])
+
+  expect(
+    configure({ ...passwordOnly, login: "phone" }).files["src/lib/auth.ts"].match(/send\w+/g)
+  ).toEqual([
+    "sendSignupPhoneNumberVerificationCode",
+    "sendPhoneNumberUpdateNewPhoneNumberVerificationCode",
+    "sendPasswordResetPhoneCode"
+  ])
+})
+
+test("the terminal shows which code each function sends", () => {
+  const source = configure({
+    ...initial,
+    phone: true,
+    password: true,
+    login: "both",
+    twoFactor: true,
+    twoFactorMethods: { totp: true, email: true, phone: true }
+  }).files["src/lib/auth.ts"]
+
+  const labels = Array.from(
+    source.matchAll(
+      /(send\w+): async \(to, code\) => \{\s+console\.log\(to, `([^`]+): \$\{code\}`\)/g
+    ),
+    ([, name, label]) => [name, label]
+  )
+
+  expect(labels).toHaveLength(source.match(/send\w+/g)!.length)
+  expect(labels).toHaveLength(12)
+
+  for (const channel of ["Email", "Phone"]) {
+    const channelLabels = labels.filter(([name]) => name.includes(channel)).map(([, l]) => l)
+    expect(new Set(channelLabels).size).toBe(6)
+  }
+})
+
+test("MongoDB gets its own setup, without Drizzle or SQL", () => {
+  const output = configure({ ...initial, database: "MongoDB" })
+  const { files } = output
+
+  expect(Object.keys(files)).toEqual([
+    "src/lib/auth.ts",
+    "src/lib/auth-client.ts",
+    "src/routes/api/auth/$.ts",
+    "src/lib/database.ts",
+    "scripts/push.ts",
+    ".env"
+  ])
+
+  expect(JSON.stringify(output)).not.toMatch(/drizzle|sql|migrat(?!e":)|auth-ts generate/i)
+  expect(files["src/lib/auth.ts"]).toContain('import { database } from "./database"')
+  expect(files["src/lib/auth.ts"]).toContain("createAuth({\n  database,\n")
+  expect(output.install).toBe("pnpm add @auth-ts/auth mongodb")
+
+  // The app and the script use the same client options, so also the same database.
+  const client = "const client = new MongoClient(process.env.MONGODB_URI!)"
+  expect(files["src/lib/database.ts"]).toContain(client)
+  expect(files["scripts/push.ts"]).toContain(client)
+
+  // It connects to what the commands start.
+  const name = /--replSet (\w+)/.exec(output.replicaSet!)![1]
+  expect(output.replicaSet).toContain(`_id: "${name}"`)
+  expect(files[".env"]).toBe(`MONGODB_URI=mongodb://localhost:27017/auth?replicaSet=${name}`)
+
+  for (const database of databases) {
+    if (database === "MongoDB") continue
+    const other = configure({ ...initial, database })
+    expect(other.replicaSet, database).toBeNull()
+    expect(JSON.stringify(other), database).not.toMatch(/mongo/i)
+  }
+})
+
+test("the MongoDB setup is the same in the configurator, the guide and the example", () => {
+  const { files, migrate, replicaSet } = configure({ ...initial, database: "MongoDB" })
+  const guide = readFileSync("content/docs/database.mdx", "utf8")
+  const example = "../../examples/tanstack-start-mongodb/"
+
+  for (const name of ["src/lib/database.ts", "scripts/push.ts"]) {
+    expect(guide).toContain('```ts title="' + name + '"\n' + files[name] + "\n```")
+  }
+
+  expect(guide).toContain("```bash\n" + migrate + "\n```")
+  expect(readFileSync(example + "scripts/push.ts", "utf8")).toBe(files["scripts/push.ts"] + "\n")
+  expect(readFileSync(example + ".env.example", "utf8")).toContain(files[".env"] + "\n")
+  const readme = readFileSync(example + "README.md", "utf8")
+  for (const command of replicaSet!.split("\n")) expect(readme).toContain(command)
+})
+
+test("the generated MongoDB files compile with the driver", () => {
+  const api = new API()
+  const dir = mkdtempSync(resolve("tests/fixture-"))
+
+  try {
+    const { files } = configure({ ...initial, database: "MongoDB", password: true, passkey: true })
+
+    const paths = Object.keys(files)
+      .filter((name) => name.endsWith(".ts") && !name.startsWith("src/routes/"))
+      .map((name) => {
+        const path = resolve(dir, name)
+        mkdirSync(dirname(path), { recursive: true })
+        writeFileSync(path, files[name])
+        return path
+      })
+
+    expect(paths).toHaveLength(4)
+    const packages = resolve("../../packages/auth/node_modules")
+
+    const program = api.createProgram(paths, {
+      types: ["node"],
+      strict: true,
+      skipLibCheck: true,
+      target: ScriptTarget.ESNext,
+      module: ModuleKind.ESNext,
+      moduleResolution: ModuleResolutionKind.Bundler,
+      paths: { mongodb: [packages + "/mongodb"], "drizzle-orm/*": [packages + "/drizzle-orm/*"] }
+    })
+
+    expect(program.getSyntacticDiagnostics()).toEqual([])
+    expect(program.getSemanticDiagnostics(paths)).toEqual([])
+  } finally {
+    api.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test("generated server and client compile and filter editor suggestions", () => {
   const api = new API()
   const dir = mkdtempSync(resolve("tests/fixture-"))
@@ -396,7 +556,8 @@ test("every generated setup and every Google sample compiles with exact optional
       accountSwitching: true,
       applicationActions: true,
       database: "Cloudflare D1"
-    }
+    },
+    { login: "phone", database: "MongoDB" }
   ]
 
   const setups = extras.flatMap((extra) =>
@@ -409,7 +570,7 @@ test("every generated setup and every Google sample compiles with exact optional
       .filter(({ valid }) => valid)
   )
 
-  expect(setups).toHaveLength(124)
+  expect(setups).toHaveLength(186)
 
   const guides = ["content/docs/sign-in/oauth.mdx", "../../packages/auth/README.md"].flatMap(
     (page) =>
@@ -442,6 +603,7 @@ test("every generated setup and every Google sample compiles with exact optional
       `import { createAuth, type SetCookie } from "@auth-ts/auth"
 import { createAuthClient } from "@auth-ts/auth/client"
 declare const db: import("drizzle-orm/node-sqlite").NodeSQLiteDatabase
+declare const database: import("@auth-ts/auth").DatabaseAdapter
 declare const setCookie: SetCookie
 ${samples.map((sample) => "{\n" + sample.replaceAll("export ", "") + "\n}").join("\n")}`
     )
@@ -525,7 +687,7 @@ test("Cloudflare proxy headers are only added for Cloudflare D1", () => {
   expect(d1).toContain('clientIPAddressHeader: "CF-Connecting-IP"')
   expect(d1).toContain('clientIPCountryHeader: "CF-IPCountry"')
 
-  for (const database of ["SQLite", "Postgres", "Custom adapter"] as const) {
+  for (const database of ["SQLite", "Postgres", "MongoDB", "Custom adapter"] as const) {
     const source = configure({ ...initial, database }).files["src/lib/auth.ts"]
     expect(source, database).not.toContain("clientIPAddressHeader")
     expect(source, database).not.toContain("clientIPCountryHeader")

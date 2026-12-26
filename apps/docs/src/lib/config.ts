@@ -14,7 +14,13 @@ export const twoFactorMethods = {
   email: "Email code",
   phone: "Text message"
 }
-export const databases = ["SQLite", "Postgres", "Cloudflare D1", "Custom adapter"] as const
+export const databases = [
+  "SQLite",
+  "Postgres",
+  "Cloudflare D1",
+  "MongoDB",
+  "Custom adapter"
+] as const
 export const sessionLengths = {
   "1 hour": "60 * 60",
   "1 day": "60 * 60 * 24",
@@ -58,13 +64,30 @@ function block(key: string, lines: string[]) {
   return key + ": {\n" + lines.map((l) => "    " + l).join(",\n") + "\n  }"
 }
 
-const sender = (name: string) =>
-  name + ": async (to, code) => {\n      console.log(to, code)\n    }"
+// What each function prints, so the codes in the terminal can be told apart.
+const codeNames = {
+  sendSignupEmailAddressVerificationCodeEmail: "Sign-up email address verification code",
+  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: "New email address verification code",
+  sendIdentityVerificationEmailCode: "Identity verification code",
+  sendSigninEmailCode: "Sign-in code",
+  sendPasswordResetEmailCodeEmail: "Password reset code",
+  sendTwoFactorEmailCode: "Two-step verification code",
+  sendSignupPhoneNumberVerificationCode: "Sign-up phone number verification code",
+  sendPhoneNumberUpdateNewPhoneNumberVerificationCode: "New phone number verification code",
+  sendIdentityVerificationPhoneCode: "Identity verification code",
+  sendSigninPhoneCode: "Sign-in code",
+  sendPasswordResetPhoneCode: "Password reset code",
+  sendTwoFactorPhoneCode: "Two-step verification code"
+}
+
+const sender = (name: keyof typeof codeNames) =>
+  name + ": async (to, code) => {\n      console.log(to, `" + codeNames[name] + ": ${code}`)\n    }"
 
 export function configure(c: Config) {
   const sqlite = c.database === "SQLite"
   const pg = c.database === "Postgres"
   const d1 = c.database === "Cloudflare D1"
+  const mongo = c.database === "MongoDB"
   const custom = c.database === "Custom adapter"
   const oauth = c.google || c.github
   const email = c.email || (c.password && c.login !== "phone")
@@ -80,19 +103,19 @@ export function configure(c: Config) {
   const secondStepMissing =
     c.password && c.twoFactor && !second.totp && !second.email && !second.phone
 
-  const parts = [custom ? "database: authDatabase" : "database: { db }"]
+  // With only a password, that confirms every change, so nothing would send these codes.
+  const identityCodes = c.email || c.phone || c.passkey || oauth || (c.password && c.twoFactor)
+
+  const parts = [mongo ? "database" : custom ? "database: authDatabase" : "database: { db }"]
   const guides: FlowKey[] = []
 
   if (email) {
     parts.push(
-      block(
-        "emailAddress",
-        [
-          "sendSignupEmailAddressVerificationCodeEmail",
-          "sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail",
-          "sendIdentityVerificationEmailCode"
-        ].map(sender)
-      )
+      block("emailAddress", [
+        sender("sendSignupEmailAddressVerificationCodeEmail"),
+        sender("sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail"),
+        ...(identityCodes ? [sender("sendIdentityVerificationEmailCode")] : [])
+      ])
     )
 
     guides.push("sign-up/email")
@@ -100,14 +123,11 @@ export function configure(c: Config) {
 
   if (phone) {
     parts.push(
-      block(
-        "phoneNumber",
-        [
-          "sendSignupPhoneNumberVerificationCode",
-          "sendPhoneNumberUpdateNewPhoneNumberVerificationCode",
-          "sendIdentityVerificationPhoneCode"
-        ].map(sender)
-      )
+      block("phoneNumber", [
+        sender("sendSignupPhoneNumberVerificationCode"),
+        sender("sendPhoneNumberUpdateNewPhoneNumberVerificationCode"),
+        ...(identityCodes ? [sender("sendIdentityVerificationPhoneCode")] : [])
+      ])
     )
 
     guides.push("sign-up/phone")
@@ -222,7 +242,13 @@ export const db = drizzle(process.env.DATABASE_URL!)`
 import { drizzle } from "drizzle-orm/d1"
 
 export const db = drizzle(env.DB)`
-        : `import { createAuthDatabase } from "@auth-ts/auth"
+        : mongo
+          ? `import { MongoDatabase } from "@auth-ts/auth/adapters/mongodb"
+import { MongoClient } from "mongodb"
+
+const client = new MongoClient(process.env.MONGODB_URI!)
+export const database = new MongoDatabase(client)`
+          : `import { createAuthDatabase } from "@auth-ts/auth"
 import { query, transaction } from "./adapter"
 
 export const authDatabase = createAuthDatabase({
@@ -235,21 +261,31 @@ export const authDatabase = createAuthDatabase({
     "pnpm add @auth-ts/auth" +
     (custom
       ? ""
-      : " drizzle-orm@1.0.0-rc.6" +
-        (pg ? " @neondatabase/serverless" : "") +
-        "\npnpm add -D drizzle-kit@1.0.0-rc.6")
+      : mongo
+        ? " mongodb"
+        : " drizzle-orm@1.0.0-rc.6" +
+          (pg ? " @neondatabase/serverless" : "") +
+          "\npnpm add -D drizzle-kit@1.0.0-rc.6")
+
+  // MongoDB only has transactions in a replica set. One member is enough for development.
+  const replicaSet = mongo
+    ? `docker run --name auth-mongodb --detach --publish 127.0.0.1:27017:27017 mongo:8 --replSet rs0
+docker exec auth-mongodb mongosh --quiet --eval 'rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "localhost:27017" }] })'`
+    : null
 
   const migrate = custom
     ? "pnpm exec auth-ts generate --sql --output migrations/0001_auth.sql"
-    : "pnpm exec auth-ts generate\npnpm exec drizzle-kit generate\n" +
-      (d1
-        ? "pnpm exec cf d1 migrations apply <DATABASE_ID> --local --dir migrations --pattern 'migrations/*/migration.sql'"
-        : "pnpm exec drizzle-kit migrate")
+    : mongo
+      ? "node --env-file=.env scripts/push.ts"
+      : "pnpm exec auth-ts generate\npnpm exec drizzle-kit generate\n" +
+        (d1
+          ? "pnpm exec cf d1 migrations apply <DATABASE_ID> --local --dir migrations --pattern 'migrations/*/migration.sql'"
+          : "pnpm exec drizzle-kit migrate")
 
   const files: Record<string, string> = {
     "src/lib/auth.ts": `import { createAuth } from "@auth-ts/auth"
 import { setCookie } from "@tanstack/react-start/server"
-import { ${custom ? "authDatabase" : "db"} } from "./database"
+import { ${mongo ? "database" : custom ? "authDatabase" : "db"} } from "./database"
 
 export const auth = createAuth({
   ${parts.join(",\n  ")}
@@ -281,7 +317,20 @@ export const Route = createFileRoute("/api/auth/$")({
     "src/lib/database.ts": db
   }
 
-  if (!custom)
+  if (mongo) {
+    files["scripts/push.ts"] = `import { createCollections } from "@auth-ts/auth/adapters/mongodb"
+import { MongoClient } from "mongodb"
+
+const client = new MongoClient(process.env.MONGODB_URI!)
+
+try {
+  await createCollections(client)
+} finally {
+  await client.close()
+}`
+
+    files[".env"] = "MONGODB_URI=mongodb://localhost:27017/auth?replicaSet=rs0"
+  } else if (!custom)
     files["drizzle.config.ts"] = `import { defineConfig } from "drizzle-kit"
 
 export default defineConfig({
@@ -293,6 +342,7 @@ export default defineConfig({
     files,
     guides: c.allowSignup ? guides : guides.filter((guide) => !guide.startsWith("sign-up/")),
     install,
+    replicaSet,
     migrate,
     valid: (email || phone || oauth) && !secondStepMissing,
     secondStepMissing,
