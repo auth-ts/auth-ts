@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest"
 import { type AuthOptions, createAuth } from "../src/index"
 import { createSharedServer } from "../src/server"
-import { createTestApp, expectOk, signUp, type TestApp, type TestAppOptions } from "./helpers/app"
+import { createTestApp, expectOk, signUp, type TestApp } from "./helpers/app"
 import { DocumentDatabase } from "./helpers/document_database"
 
 const emailAddress = "user@example.com"

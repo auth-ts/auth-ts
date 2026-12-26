@@ -21,16 +21,13 @@ const phoneNumber = {
 const password = { sendPasswordResetEmailCodeEmail: send, sendPasswordResetPhoneCode: send }
 const signinCode = { sendSigninEmailCode: send, sendSigninPhoneCode: send }
 
-// Functions in the wrong option do nothing. These types leave them out, so the client can't know of them.
+// Functions in the wrong option do nothing.
 const emailFunctions = { sendPasswordResetEmailCodeEmail: send, sendSigninEmailCode: send }
 const textFunctions = { sendPasswordResetPhoneCode: send, sendSigninPhoneCode: send }
 const allFunctions = { ...emailFunctions, ...textFunctions }
+// The type can also leave them out.
 const resetByEmail: Pick<typeof password, "sendPasswordResetEmailCodeEmail"> = emailFunctions
-const resetByText: Pick<typeof password, "sendPasswordResetPhoneCode"> = textFunctions
-const signinByEmail: Pick<typeof signinCode, "sendSigninEmailCode"> = emailFunctions
 const signinByText: Pick<typeof signinCode, "sendSigninPhoneCode"> = textFunctions
-const resetByBoth: typeof password = allFunctions
-const signinByBoth: typeof signinCode = allFunctions
 
 const off = { enabled: false } as const
 const totp = { issuer: "Example", encryptionKey: "a test key with at least 32 characters" }
@@ -38,6 +35,8 @@ const totp = { issuer: "Example", encryptionKey: "a test key with at least 32 ch
 const createAuths = (database: AuthOptions["database"], acme: OAuthProvider, flag: boolean) => {
   const shared = { database, rateLimit: false } as const
   const emailOptions = { ...shared, emailAddress, password, signinCode }
+  const passwordWithNote = { ...password, note: "for the app" }
+  const optionsWithNote = { ...shared, phoneNumber, password, note: "for the app" }
 
   return {
     email: createAuth(emailOptions),
@@ -75,6 +74,13 @@ const createAuths = (database: AuthOptions["database"], acme: OAuthProvider, fla
       ...shared,
       emailAddress,
       phoneNumber,
+      password: emailFunctions,
+      signinCode: textFunctions
+    }),
+    misplacedWithoutType: createAuth({
+      ...shared,
+      emailAddress,
+      phoneNumber,
       password: resetByEmail,
       signinCode: signinByText
     }),
@@ -82,16 +88,23 @@ const createAuths = (database: AuthOptions["database"], acme: OAuthProvider, fla
       ...shared,
       emailAddress,
       phoneNumber,
-      password: resetByText,
-      signinCode: signinByEmail
+      password: textFunctions,
+      signinCode: emailFunctions
     }),
     rightAndMisplaced: createAuth({
       ...shared,
       emailAddress,
       phoneNumber,
-      password: resetByBoth,
-      signinCode: signinByBoth
+      password: allFunctions,
+      signinCode: allFunctions
     }),
+    ownPropertyInPassword: createAuth({
+      ...shared,
+      emailAddress,
+      password: passwordWithNote,
+      applicationActions: ["export_data"]
+    }),
+    ownPropertyInOptions: createAuth(optionsWithNote),
     conditional: createAuth(
       flag
         ? { ...shared, username: {}, emailAddress, signinCode }
@@ -328,6 +341,33 @@ export const conditionalMethods = async (): Promise<void> => {
   await passkey.sendAction("start_passkey_signin")
   // @ts-expect-error only set while passkeys are off
   await passkey.sendAction("start_passkey_only_update", { passkeyOnly: true })
+}
+
+// The app's own properties and misplaced functions leave the configured actions as they are.
+export const ownProperties = async (): Promise<void> => {
+  const nested = createAuthClient<Auths["ownPropertyInPassword"]>()
+  await nested.sendAction("start_password_reset", email)
+  // @ts-expect-error no passkeys
+  await nested.sendAction("start_passkey_signin")
+
+  void (async (auth: Auths["ownPropertyInPassword"]) => {
+    await auth.startApplicationAction(new Request("a"), { action: "export_data" })
+    // @ts-expect-error not in applicationActions
+    await auth.startApplicationAction(new Request("a"), { action: "import_data" })
+  })
+
+  const topLevel = createAuthClient<Auths["ownPropertyInOptions"]>()
+  await topLevel.sendAction("start_password_reset", phone)
+  // @ts-expect-error no passkeys
+  await topLevel.sendAction("start_passkey_signin")
+
+  const misplaced = createAuthClient<Auths["misplacedEmailSignin"]>()
+  await misplaced.sendAction("start_password_reset", email)
+  await misplaced.sendAction("start_phone_code_signin", phone)
+  // @ts-expect-error its function is in password
+  await misplaced.sendAction("start_email_code_signin", email)
+  // @ts-expect-error its function is in signinCode
+  await misplaced.sendAction("start_password_reset", phone)
 }
 
 // TypeScript 7.1.2 overflowed its stack on these three, where the configuration is a type parameter.
