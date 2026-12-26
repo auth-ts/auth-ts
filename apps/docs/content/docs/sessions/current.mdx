@@ -3,20 +3,18 @@ title: "Get the current user"
 description: "Validate the request on the server and return only what the page needs."
 ---
 
-Call `loadAccount()` from the route loader. Redirect visitors without a valid session to sign-in and let other errors reach the route error boundary.
+Add this function to your app. It returns the session, or redirects visitors without a valid one to sign-in. Other errors reach the route error boundary.
 
-```tsx title="src/routes/account.tsx"
+```ts title="src/lib/session.ts"
 import { InvalidSessionTokenError } from "@auth-ts/auth"
 import { redirect } from "@tanstack/react-router"
-import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
-import { auth } from "../lib/auth"
+import { auth } from "./auth"
 
-const loadAccount = createServerFn().handler(async () => {
+export async function requireSession() {
   try {
     const { session } = await auth.validateRequestSessionToken(getRequest())
-    const user = await auth.getUser(session.userId)
-    return { userEmailAddress: user.emailAddress }
+    return session
   } catch (error) {
     if (error instanceof InvalidSessionTokenError) {
       throw redirect({ href: "/sign-in" })
@@ -24,9 +22,29 @@ const loadAccount = createServerFn().handler(async () => {
 
     throw error
   }
+}
+```
+
+Call it first in every server function that needs a signed-in user. It only runs on the server, so don't call it straight from a route loader, which also runs in the browser:
+
+```tsx title="src/routes/account.tsx"
+import { createServerFn } from "@tanstack/react-start"
+import { auth } from "../lib/auth"
+import { requireSession } from "../lib/session"
+
+const loadAccount = createServerFn().handler(async () => {
+  const session = await requireSession()
+  const user = await auth.getUser(session.userId)
+  return { userEmailAddress: user.emailAddress }
 })
 ```
 
-To check who is asking without reading the database each time, use a [session JWT](/docs/sessions/jwt).
+Then call `loadAccount()` from the route loader. See [the complete account page](/docs/first-sign-in#add-the-account-page) for the route, component and sign-out button.
 
-See [the complete account page](/docs/first-sign-in#add-the-account-page) for the route, component and sign-out button.
+## When you only need the user ID
+
+`session.userId` is often enough, such as to load the user's own projects. Leave out `getUser` then, because it reads the database again. If you do need it, only return the fields that the page shows. The user it returns also has the password hash.
+
+## Without reading the database each time
+
+`requireSession` reads the session from the database on every call. With the [`jwt` option](/docs/sessions/jwt), `auth.validateRequestSessionJWT(getRequest())` mostly skips that, and throws the same error if nobody is signed in. But someone who was signed out from another device can still pass until their JWT ends, 5 minutes by default. Use it to read data, but not for payments, admin pages or changes to an account.
