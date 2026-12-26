@@ -18,6 +18,8 @@ An email sign-in screen needs just two actions. Send a code, then check it. Sele
 
 <Walkthrough id="sign-in/email" />
 
+A request can also fail without a result, such as when the connection drops. `sendAction` throws then, so [handle that too](/docs/reference/errors#when-a-request-fails).
+
 New users start with [sign-up](/docs/sign-up/email). Once signed in, they can [choose a username](/docs/account/username), [register a passkey](/docs/account/add-passkey), [connect an account](/docs/account/connect) or [change a phone number](/docs/account/phone).
 
 ## How it fits together

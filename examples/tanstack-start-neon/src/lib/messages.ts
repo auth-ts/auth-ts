@@ -52,7 +52,11 @@ const messages: Record<string, string> = {
   weak_password: "This password is too weak. Please choose a stronger password."
 }
 
-export const unexpectedErrorMessage = "An unexpected error occurred. Please try again."
+// The change may have been saved, so this doesn't tell people to just try again.
+export const unexpectedErrorMessage =
+  "An unexpected error occurred. Reload the page and check before you try again."
+
+export const tooManyRequestsMessage = "Too many requests. Wait a moment and try again."
 
 export function getErrorMessage(errorCode: string): string {
   return messages[errorCode] ?? unexpectedErrorMessage
