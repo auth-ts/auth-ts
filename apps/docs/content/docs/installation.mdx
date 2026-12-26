@@ -34,7 +34,7 @@ pnpm add drizzle-orm@1.0.0-rc.6
 pnpm add -D drizzle-kit@1.0.0-rc.6
 ```
 
-Then connect to a SQLite file:
+Then connect to a SQLite file. On Node.js, this needs version 22.13 or newer, because it uses the built-in `node:sqlite`:
 
 ```ts title="src/lib/database.ts"
 import { drizzle } from "drizzle-orm/node-sqlite"

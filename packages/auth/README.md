@@ -34,7 +34,7 @@ pnpm add @auth-ts/auth
 
 ## Quick start
 
-This adds sign-up and sign-in with email codes to a TanStack Start app, with Drizzle and SQLite. For another database or other sign-in methods, copy the files from the [configurator](https://authts.dev/docs/configurator).
+This adds sign-up and sign-in with email codes to a TanStack Start app, with Drizzle and SQLite. On Node.js, this setup needs version 22.13 or newer, because it uses the built-in `node:sqlite`. For another database or other sign-in methods, copy the files from the [configurator](https://authts.dev/docs/configurator).
 
 ### 1. Connect your database
 

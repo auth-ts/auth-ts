@@ -290,7 +290,7 @@ docker exec auth-mongodb mongosh --quiet --eval 'rs.initiate({ _id: "rs0", membe
         ? 'Export query and transaction from src/lib/adapter.ts. For Postgres, set dialect to "postgresql". Apply the generated SQL with your migration tool.'
         : mongo
           ? "Add .env to .gitignore. You need MongoDB 7 or newer as a replica set, which Atlas clusters are. On Node.js, version 8 of the driver needs 22.24 or newer."
-          : "Use a Node runtime with node:sqlite support and a persistent filesystem. Add auth.sqlite to .gitignore, because it holds your users' data."
+          : "Use Node.js 22.13 or newer, which has node:sqlite, and a persistent filesystem. Add auth.sqlite to .gitignore, because it holds your users' data."
 
   const files: Record<string, string> = {
     "src/lib/auth.ts": `import { createAuth } from "@auth-ts/auth"
