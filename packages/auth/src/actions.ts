@@ -69,15 +69,13 @@ import {
 import {
   completeIdentityVerification,
   getIdentityVerificationSessionUserEmailAddress,
-  type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionAccountDeletion,
   identityVerificationSessionVerifyingActionApplicationAction,
   identityVerificationSessionVerifyingActionEmailAddressUpdate,
-  InvalidIdentityVerificationSessionTokenError,
   issueIdentityVerificationSessionEmailCode,
   revokeIdentityVerificationSessionEmailCode,
-  validateIdentityVerificationSessionToken,
   getIdentityVerificationMethodErrorCode,
+  type IdentityVerificationSession,
   verifyActionUserPassword,
   validateActionIdentityVerificationSession
 } from "./identity_verification"
@@ -2629,42 +2627,20 @@ export async function verifyIdentityVerificationEmailCodeAction(
   identityVerificationSessionToken: string,
   emailCode: string
 ): Promise<ActionResult<"verify_identity_verification_email_code">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionIdentityVerificationSession(
     server,
     requestId,
     clientIPAddress,
     actionVerifyIdentityVerificationEmailCode,
-    sessionToken
+    sessionToken,
+    identityVerificationSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let identityVerificationSession: IdentityVerificationSession
-
-  try {
-    identityVerificationSession = await validateIdentityVerificationSessionToken(
-      server,
-      identityVerificationSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidIdentityVerificationSessionTokenError) {
-      return { errorCode: "invalid_identity_verification_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyIdentityVerificationEmailCode,
-      `failed to validate identity verification session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
+  const { session, identityVerificationSession } = validated
 
   let userEmailAddress: string
 
@@ -2687,10 +2663,6 @@ export async function verifyIdentityVerificationEmailCodeAction(
     )
 
     return { errorCode: "unexpected_error" }
-  }
-
-  if (identityVerificationSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
   }
 
   let user

@@ -45,6 +45,7 @@ The other functions, types, log events and files follow the same rule. The sessi
 | The log for starting a passkey registration had two session IDs swapped.                                                      | They are in the right place.                                                 |
 | When updating your email address or password, a right password was logged as verified even if saving that failed.             | It is logged once it is saved, as when deleting an account.                  |
 | A right password reset code was logged as verified even if saving that failed.                                                | It is logged once it is saved.                                               |
+| Checking an email code for someone else's identity check showed whether that user still had an email address.                 | It returns `session_mismatch` before their address is read.                  |
 | `/update-email-address/verify-new-email-address` redirected to `/update-email-address`, which doesn't exist.                  | It goes to `set-new-email-address`, in the example.                          |
 | Seven page scripts called a function that doesn't exist when your session had expired, so nothing happened.                   | You are sent to sign in, in the example.                                     |
 | The passkey button broke once the sign-in page had been open for 50 minutes.                                                  | It works, in the example.                                                    |
