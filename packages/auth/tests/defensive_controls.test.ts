@@ -110,7 +110,7 @@ function serializeError(error: unknown, seen = new Set<unknown>()): string {
   return parts.join("\n")
 }
 
-function createBrowserForAuth(auth: Auth) {
+function createBrowserForAuth(auth: Pick<Auth, "handleRequest">) {
   const cookies = new Map<string, string>()
 
   function getHeaders(): Record<string, string> {
