@@ -1,5 +1,5 @@
 import { type Auth, type AuthOptions, createAuth, type OAuthProvider } from "../../src/index"
-import { createAuthClient } from "../../src/client"
+import { createAuthClient, type TypedAuthClient } from "../../src/client"
 
 // Compiled against the source here. declarations.test.ts also sends every action to these servers, and
 // compiles this file against the published package together with what they accepted.
@@ -249,6 +249,36 @@ export const conditional = async (database: AuthOptions["database"]): Promise<vo
   await client.sendAction("start_password_reset", email)
   // @ts-expect-error passwords are only reset by text
   await client.sendAction("verify_password_reset_email_code", { emailCode: "a" })
+}
+
+// TypeScript 7.1.2 overflowed its stack on these three, where the configuration is a type parameter.
+type ActionOf<Name extends keyof Auths> = Parameters<TypedAuthClient<Auths[Name]>["sendAction"]>[0]
+
+export const accept = <T>(
+  _client: TypedAuthClient<T>,
+  ..._parameters: Parameters<TypedAuthClient<T>["sendAction"]>
+): void => {}
+
+type EmailActionOf<T extends Auths["email"]> = Parameters<TypedAuthClient<T>["sendAction"]>[0]
+
+export const parameters = (): void => {
+  const client = createAuthClient<Auths["email"]>()
+  type Action = Parameters<typeof client.sendAction>[0]
+  const action: Action = "start_email_code_signin"
+  const same: ActionOf<"email"> = action
+  const sameAgain: Action = same
+  // @ts-expect-error no phone numbers
+  const refused: Action = "start_phone_code_signin"
+  // @ts-expect-error no phone numbers
+  const refusedToo: ActionOf<"email"> = "start_phone_code_signin"
+  const phoneAction: ActionOf<"phone"> = "start_phone_code_signin"
+  const emailAction: EmailActionOf<Auths["email"]> = action
+  void [sameAgain, refused, refusedToo, phoneAction, emailAction]
+
+  const forward = (...values: Parameters<typeof client.sendAction>) => client.sendAction(...values)
+  // @ts-expect-error no phone numbers
+  void (() => forward("start_phone_code_signin", phone))
+  void accept
 }
 
 const createWithPassword = <Password extends typeof password>(
