@@ -118,6 +118,8 @@ export const authClient = createAuthClient<typeof auth>()
 
 `import type` only imports the type, so your server code stays out of the browser bundle. With it, your editor suggests the actions for the methods you configured. It also reports an error if you send a phone number, email address or username your app isn't set up for.
 
+On the server, `auth` only has [the functions](/docs/reference/server) for what you've configured too.
+
 Use `createAuthClient()` for the full action list, when the client can't import the type of your server. That can be an app in another repository, or code that several apps with different methods share. Both call the same endpoint, and the server still refuses the actions of a method that is off.
 
 Next, [create the database tables](/docs/database), or [the collections](/docs/database#mongodb) on MongoDB. To start from a different set of methods, use the [configurator](/docs/configurator).

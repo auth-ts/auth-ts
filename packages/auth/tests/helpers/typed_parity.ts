@@ -2,7 +2,8 @@ import { type Auth, type AuthOptions, createAuth, type OAuthProvider } from "../
 import { createAuthClient, type TypedAuthClient } from "../../src/client"
 
 // Compiled against the source here. declarations.test.ts also sends every action to these servers, and
-// compiles this file against the published package together with what they accepted.
+// compiles this file against the published package together with what they accepted. It does the same
+// for the methods of auth that don't belong to an action.
 const send = async (): Promise<void> => {}
 
 const emailAddress = {
@@ -32,7 +33,15 @@ const signinByText: Pick<typeof signinCode, "sendSigninPhoneCode"> = textFunctio
 const off = { enabled: false } as const
 const totp = { issuer: "Example", encryptionKey: "a test key with at least 32 characters" }
 
-const createAuths = (database: AuthOptions["database"], acme: OAuthProvider, flag: boolean) => {
+const secret = "a session jwt secret with 32 characters"
+const setCookie = (): void => {}
+
+const createAuths = (
+  database: AuthOptions["database"],
+  acme: OAuthProvider,
+  flag: boolean,
+  privateKey: string
+) => {
   const shared = { database, rateLimit: false } as const
   const emailOptions = { ...shared, emailAddress, password, signinCode }
   const passwordWithNote = { ...password, note: "for the app" }
@@ -165,6 +174,14 @@ const createAuths = (database: AuthOptions["database"], acme: OAuthProvider, fla
       phoneNumber,
       password: { ...password, twoFactor: { enabled: false, sendTwoFactorPhoneCode: send } }
     }),
+    sessionJWT: createAuth({ ...emailOptions, setCookie, jwt: { key: secret } }),
+    sessionJWTWithoutCookie: createAuth({ ...emailOptions, jwt: { key: secret } }),
+    sessionJWTOff: createAuth({ ...emailOptions, jwt: { enabled: false, algorithm: "ES256" } }),
+    sessionJWTPublicKey: createAuth({
+      ...emailOptions,
+      setCookie,
+      jwt: { algorithm: "ES256", key: privateKey }
+    }),
     oauthOnly: createAuth({ ...shared, oauth: { acme }, passkey: { allowPasskeyOnly: true } }),
     everything: createAuth({
       ...shared,
@@ -194,8 +211,9 @@ type Auths = ReturnType<typeof createAuths>
 export const createParityAuths: (
   database: AuthOptions["database"],
   acme: OAuthProvider,
-  flag: boolean
-) => Record<string, Auth> = createAuths
+  flag: boolean,
+  privateKey: string
+) => Record<string, Pick<Auth, "handleRequest">> = createAuths
 
 const email = { emailAddress: "a@example.com" }
 const phone = { phoneNumber: "+14155550123" }
