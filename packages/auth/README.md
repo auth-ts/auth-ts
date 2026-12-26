@@ -1979,6 +1979,8 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 
 Every result has a `requestId`, whether `ok` is true or false. The server logs it with unexpected errors, so include it when you report one. To log every result, set `logs: { actionResult: true }`.
 
+When an action is turned off, doesn't exist or gets the wrong values, the browser only gets an empty `400`. During development, with `NODE_ENV` set to `development`, the terminal says why an action was refused, such as `sign_in was refused because password isn't turned on`. Set `logs: { actionResult: false }` to turn that off.
+
 ## Table and column names
 
 Names are singular and in snake_case by default, such as `recovery_code` and `email_address`. Two options change that:

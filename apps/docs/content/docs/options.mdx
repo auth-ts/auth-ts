@@ -106,3 +106,5 @@ See [Security architecture](/docs/production/security) for cryptographic details
 `createAuthClient` takes `basePath`, `baseURL` and `fetch`. `baseURL` is the auth server's URL and defaults to the current site. Pass your own `fetch` to add headers, a timeout or logging. It also takes `getSessionId`, for [account switching](/docs/sessions/account-switching#other-tabs).
 
 Every result has a `requestId`, whether `ok` is true or false. The server logs it with unexpected errors, so include it when you report one. To log every result, set `logs: { actionResult: true }`.
+
+When an action is turned off, doesn't exist or gets the wrong values, the browser only gets an empty `400`. During development, with `NODE_ENV` set to `development`, the terminal says [why an action was refused](/docs/production/logging#refused-actions-during-development), such as `sign_in was refused because password isn't turned on`. Set `logs: { actionResult: false }` to turn that off.

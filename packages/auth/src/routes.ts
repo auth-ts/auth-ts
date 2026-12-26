@@ -5,7 +5,6 @@ import {
   type ActionValues as ActionValuesOf,
   type SessionTokenKey,
   actionAuthMethods,
-  actionOptions,
   sessionTokenCookieNames,
   type AccountIdentifier,
   type UserIdentifier
@@ -218,6 +217,7 @@ import {
 import {
   logActionErrorResult,
   logActionInternalError,
+  logActionRejected,
   logActionSuccessResult,
   logRequestRejected,
   logRouteInternalError
@@ -301,6 +301,7 @@ import {
 } from "./device_session_actions"
 import { getRequestSessionToken, InvalidSessionTokenError } from "./session"
 import { createOpenIDConfiguration, getJWKS, hasPublicJWKs } from "./session_jwt"
+import { getDisabledReason } from "./disabled_action"
 import { InvalidActionValuesError } from "./errors"
 import { handleOAuthCallback } from "./oauth_callback"
 import { generateLongItemId } from "./random"
@@ -315,6 +316,20 @@ import {
   type Server,
   type SharedServer
 } from "./server"
+
+function describeIdentifiers(options: {
+  emailAddress: boolean
+  phoneNumber: boolean
+  username?: boolean
+}): string {
+  const identifiers = (["emailAddress", "phoneNumber", "username"] as const).filter(
+    (identifier) => options[identifier]
+  )
+
+  return identifiers.length === 1
+    ? `it takes only ${identifiers[0]}, as a string`
+    : `it takes only one of ${identifiers.join(", ")}, as a string`
+}
 
 class ActionValues<A extends ActionName> {
   readonly sessionTokenKeys: SessionTokenKey[] = []
@@ -363,9 +378,15 @@ class ActionValues<A extends ActionName> {
       return null
     }
 
+    if (typeof sessionId !== "string") {
+      throw new InvalidActionValuesError("sessionId must be a string")
+    }
+
     // Without account switching, this would sign out the wrong session.
-    if (typeof sessionId !== "string" || !this.server.accountSwitching) {
-      throw new InvalidActionValuesError()
+    if (!this.server.accountSwitching) {
+      throw new InvalidActionValuesError(
+        "sessionId needs session.accountSwitching set to true in createAuth"
+      )
     }
 
     return sessionId
@@ -375,14 +396,20 @@ class ActionValues<A extends ActionName> {
     const value = this.getOwn(key)
 
     if (typeof value !== "string") {
-      throw new InvalidActionValuesError()
+      throw new InvalidActionValuesError(`${key} must be a string`)
     }
 
     return value
   }
 
   getStringOrNull(key: ActionInputKey<A>): string | null {
-    return this.getOwn(key) === null ? null : this.getString(key)
+    const value = this.getOwn(key)
+
+    if (value !== null && typeof value !== "string") {
+      throw new InvalidActionValuesError(`${key} must be a string or null`)
+    }
+
+    return value
   }
 
   getStringOrDefault(key: ActionInputKey<A>, defaultValue: string): string {
@@ -401,7 +428,7 @@ class ActionValues<A extends ActionName> {
       return { phoneNumber }
     }
 
-    throw new InvalidActionValuesError()
+    throw new InvalidActionValuesError(describeIdentifiers(options))
   }
 
   getAccountIdentifier(options: {
@@ -426,7 +453,7 @@ class ActionValues<A extends ActionName> {
       return { username }
     }
 
-    throw new InvalidActionValuesError()
+    throw new InvalidActionValuesError(describeIdentifiers(options))
   }
 
   getTargetSessionId(): string | null {
@@ -441,14 +468,14 @@ class ActionValues<A extends ActionName> {
       return null
     }
 
-    throw new InvalidActionValuesError()
+    throw new InvalidActionValuesError("it needs either sessionId or allOtherDevices: true")
   }
 
   getBoolean(key: ActionInputKey<A>): boolean {
     const value = this.getOwn(key)
 
     if (typeof value !== "boolean") {
-      throw new InvalidActionValuesError()
+      throw new InvalidActionValuesError(`${key} must be true or false`)
     }
 
     return value
@@ -462,7 +489,7 @@ class ActionValues<A extends ActionName> {
     try {
       return decodeBase64(this.getString(key))
     } catch {
-      throw new InvalidActionValuesError()
+      throw new InvalidActionValuesError(`${key} must be a Base64 string`)
     }
   }
 }
@@ -667,16 +694,30 @@ async function actionRoute(
   } as ActionRequest
 
   if (!Object.hasOwn(actionAuthMethods, actionName)) {
-    logRequestRejected(server, requestId, clientIPAddress, 400, "unknown_action")
+    logActionRejected(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      "unknown_action",
+      "there's no action with that name"
+    )
+
     return new Response(null, { status: 400 })
   }
 
-  if (
-    actionAuthMethods[actionName]?.some((authMethod) => server.enabledAuthMethods[authMethod]) ===
-      false ||
-    actionOptions[actionName]?.some((option) => server[option]) === false
-  ) {
-    logRequestRejected(server, requestId, clientIPAddress, 400, "disabled_action")
+  const disabledReason = getDisabledReason(server, actionName)
+
+  if (disabledReason !== null) {
+    logActionRejected(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      "disabled_action",
+      disabledReason
+    )
+
     return new Response(null, { status: 400 })
   }
 
@@ -2229,7 +2270,15 @@ async function actionRoute(
     }
   } catch (error) {
     if (error instanceof InvalidActionValuesError) {
-      logRequestRejected(server, requestId, clientIPAddress, 400, "invalid_action_values")
+      logActionRejected(
+        server,
+        requestId,
+        clientIPAddress,
+        actionName,
+        "invalid_action_values",
+        error.message
+      )
+
       return new Response(null, { status: 400 })
     }
 
