@@ -13,6 +13,7 @@ import {
   verifyIdentityWithEmailCode
 } from "./helpers/app"
 import { createPasskey } from "./helpers/passkey"
+import { setTwoFactorMethods } from "./helpers/two_factor"
 
 interface Flow {
   action: VerifyingAction
@@ -215,27 +216,34 @@ test("refuses another account's passkey and a wrong signature", async () => {
 test.each([
   {
     column: "email_address",
+    method: "email_code",
     verify: (browser: Browser) =>
       browser.run("verify_identity_verification_email_code", { emailCode: "A" })
   },
   {
     column: "phone_number",
+    method: "phone_code",
     verify: (browser: Browser) =>
       browser.run("verify_identity_verification_phone_code", { phoneCode: "000000" })
   }
-])("refuses another session before reading its user's $column", async ({ column, verify }) => {
-  const app = await createTestApp({ phoneNumber: true })
+] as const)("refuses another session, whatever its user's $column", async (values) => {
+  const { column, method, verify } = values
+  const app = await createTestApp({ phoneNumber: true, twoFactor: { methods: [method] } })
   const otherBrowser = app.openBrowser()
   const otherUserId = await signUp(app, otherBrowser, { emailAddress: "other@example.com" })
   await expectOk(otherBrowser.run("start_account_deletion"))
   const browser = app.openBrowser()
   await signUp(app, browser)
 
-  for (const value of ["'+14155550123'", "NULL"]) {
-    await app.database.query(`UPDATE user SET ${column} = ${value} WHERE id = '${otherUserId}'`)
-    browser.cookies.set(identityCookie, otherBrowser.cookies.get(identityCookie)!)
-    expect(await verify(browser)).toBe("session_mismatch")
-    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
+  for (const methods of [[], [method]]) {
+    await setTwoFactorMethods(app, methods)
+
+    for (const value of ["'+14155550123'", "NULL"]) {
+      await app.database.query(`UPDATE user SET ${column} = ${value} WHERE id = '${otherUserId}'`)
+      browser.cookies.set(identityCookie, otherBrowser.cookies.get(identityCookie)!)
+      expect(await verify(browser)).toBe("session_mismatch")
+      expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
+    }
   }
 
   expect(await app.database.countOperations("identity_verification")).toBe(1)
