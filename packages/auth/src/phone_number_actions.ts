@@ -16,10 +16,7 @@ import {
   PhoneNumberNotSetError
 } from "./errors"
 import {
-  type IdentityVerificationSession,
-  InvalidIdentityVerificationSessionTokenError,
   completeIdentityVerification,
-  validateIdentityVerificationSessionToken,
   getIdentityVerificationMethodErrorCode,
   verifyActionUserPassword,
   identityVerificationSessionVerifyingActionPhoneNumberUpdate,
@@ -1010,42 +1007,20 @@ export async function verifyIdentityVerificationPhoneCodeAction(
   identityVerificationSessionToken: string,
   phoneCode: string
 ): Promise<ActionResult<"verify_identity_verification_phone_code">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionIdentityVerificationSession(
     server,
     requestId,
     clientIPAddress,
     actionVerifyIdentityVerificationPhoneCode,
-    sessionToken
+    sessionToken,
+    identityVerificationSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let identityVerificationSession: IdentityVerificationSession
-
-  try {
-    identityVerificationSession = await validateIdentityVerificationSessionToken(
-      server,
-      identityVerificationSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidIdentityVerificationSessionTokenError) {
-      return { errorCode: "invalid_identity_verification_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyIdentityVerificationPhoneCode,
-      `failed to validate identity verification session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
+  const { session, identityVerificationSession } = validated
 
   let userPhoneNumber: string
 
@@ -1068,10 +1043,6 @@ export async function verifyIdentityVerificationPhoneCodeAction(
     )
 
     return { errorCode: "unexpected_error" }
-  }
-
-  if (identityVerificationSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
   }
 
   let user

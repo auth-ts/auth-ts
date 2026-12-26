@@ -210,3 +210,35 @@ test("refuses another account's passkey and a wrong signature", async () => {
 
   expect(await browser.run("confirm_account_deletion")).toBe("identity_not_verified")
 })
+
+// Otherwise it would tell whether the other user has an email address or phone number.
+test.each([
+  {
+    column: "email_address",
+    verify: (browser: Browser) =>
+      browser.run("verify_identity_verification_email_code", { emailCode: "A" })
+  },
+  {
+    column: "phone_number",
+    verify: (browser: Browser) =>
+      browser.run("verify_identity_verification_phone_code", { phoneCode: "000000" })
+  }
+])("refuses another session before reading its user's $column", async ({ column, verify }) => {
+  const app = await createTestApp({ phoneNumber: true })
+  const otherBrowser = app.openBrowser()
+  const otherUserId = await signUp(app, otherBrowser, { emailAddress: "other@example.com" })
+  await expectOk(otherBrowser.run("start_account_deletion"))
+  const browser = app.openBrowser()
+  await signUp(app, browser)
+
+  for (const value of ["'+14155550123'", "NULL"]) {
+    await app.database.query(`UPDATE user SET ${column} = ${value} WHERE id = '${otherUserId}'`)
+    browser.cookies.set(identityCookie, otherBrowser.cookies.get(identityCookie)!)
+    expect(await verify(browser)).toBe("session_mismatch")
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
+  }
+
+  expect(await app.database.countOperations("identity_verification")).toBe(1)
+  // The session's own user still gets a conflict.
+  expect(await verify(otherBrowser)).toBe("conflict")
+})
