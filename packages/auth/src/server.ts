@@ -10,20 +10,22 @@ import { cleanDatabase, cleanRateLimits } from "./database"
 import type { DatabaseAdapter } from "./database_adapter"
 import type { DeviceSession } from "./device_session"
 import { createDrizzleAuthDatabase, type DrizzleDatabaseOptions } from "./drizzle"
-import type {
-  EmailAddressOptions,
-  Emails,
-  IdentityVerificationEmailOptions,
-  PasskeyOptions,
-  PasswordEmailSenders,
-  SigninCodeOptions
+import {
+  type EmailAddressOptions,
+  emailOptionNames,
+  type Emails,
+  type IdentityVerificationEmailOptions,
+  type PasskeyOptions,
+  type PasswordEmailSenders,
+  type SigninCodeOptions
 } from "./emails"
-import type {
-  IdentityVerificationPhoneOptions,
-  PasswordPhoneSenders,
-  PhoneMessages,
-  PhoneNumberOptions,
-  SigninPhoneCodeOptions
+import {
+  type IdentityVerificationPhoneOptions,
+  type PasswordPhoneSenders,
+  type PhoneMessages,
+  phoneMessageOptionNames,
+  type PhoneNumberOptions,
+  type SigninPhoneCodeOptions
 } from "./phone_messages"
 import type {
   TOTPOptions,
@@ -248,6 +250,27 @@ export function getAuthDatabase({ database }: Pick<AuthOptions, "database">): Da
   return "findOne" in database ? database : createDrizzleAuthDatabase(database)
 }
 
+// A variable can also have functions of another option, which TypeScript only refuses in a literal. Those
+// must not turn anything on, or replace the ones in the right place.
+function getSenders<T>(
+  options: AuthOptions,
+  optionNames: Record<keyof T & string, keyof AuthOptions>
+): T {
+  const senders: Record<string, unknown> = {}
+
+  for (const [name, optionName] of Object.entries<keyof AuthOptions>(optionNames)) {
+    const option = options[optionName] as Record<string, unknown> | undefined
+    const send = option?.[name]
+
+    if (typeof send === "function") {
+      // It can use the other fields of its option.
+      senders[name] = send.bind(option)
+    }
+  }
+
+  return senders as T
+}
+
 export function createSharedServer(options: AuthOptions): SharedServer {
   const session = resolveSessionOptions(options.session)
   const password = Boolean(options.password)
@@ -277,17 +300,13 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     throw new Error("password and signinCode need the emailAddress or phoneNumber functions")
   }
 
-  const emails = (
-    options.emailAddress
-      ? { ...options.emailAddress, ...options.password, ...options.passkey, ...options.signinCode }
-      : {}
-  ) as Emails
+  const emails = options.emailAddress
+    ? getSenders<Emails>(options, emailOptionNames)
+    : ({} as Emails)
 
-  const phoneMessages = (
-    options.phoneNumber
-      ? { ...options.phoneNumber, ...options.password, ...options.signinCode }
-      : {}
-  ) as PhoneMessages
+  const phoneMessages = options.phoneNumber
+    ? getSenders<PhoneMessages>(options, phoneMessageOptionNames)
+    : ({} as PhoneMessages)
 
   const emailAddress = Boolean(options.emailAddress)
   const phoneNumber = Boolean(options.phoneNumber)

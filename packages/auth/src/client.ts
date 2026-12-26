@@ -8,10 +8,10 @@ export type ActionResult<A extends ActionName> =
   | { ok: true; requestId: string; values: ActionOutput<A> }
   | { ok: false; requestId: string; errorCode: ActionErrorCode<A> }
 
-export type ActionInputParameter<A extends ActionName> = InputParameter<
-  A,
-  { [K in A]: ActionInput<K> }
->
+// Written inline, TypeScript 7.1.2 overflows its stack on Parameters<TypedAuthClient<T>["sendAction"]>.
+type ActionInputs<A extends ActionName> = { [K in A]: ActionInput<K> }
+
+export type ActionInputParameter<A extends ActionName> = InputParameter<A, ActionInputs<A>>
 
 export interface AuthClient {
   sendAction<A extends ActionName>(
