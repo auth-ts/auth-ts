@@ -10,11 +10,11 @@ import {
 } from "typescript/ast"
 import { API } from "typescript/sync"
 import { expect, test } from "vitest"
-import { createConsumerApp, emitAndUseDeclarations } from "./helpers/consumer_app"
+import { createConsumerApp, emitAndUseDeclarations, runTypeScript } from "./helpers/consumer_app"
 
 const root = resolve(import.meta.dirname, "..")
 
-// Builds the package and runs TypeScript eight times, which took over 30 seconds on GitHub.
+// Builds the package and runs TypeScript nine times, which took over 30 seconds on GitHub.
 // tests/typescript/versions.ts compiles the same app with the other versions that we support.
 test("consumers can emit compact declarations from the published entry points", async () => {
   const dir = await mkdtemp(join(root, ".declarations-"))
@@ -60,15 +60,17 @@ test("consumers can emit compact declarations from the published entry points", 
 
     const tsc = resolve(root, "../../node_modules/typescript/bin/tsc")
 
-    const [loose, exact] = await Promise.all([
+    const [loose, exact, merging] = await Promise.all([
       emitAndUseDeclarations(tsc, dir, { exact: false, outDir: "loose" }),
-      emitAndUseDeclarations(tsc, dir, { exact: true, outDir: "exact" })
+      emitAndUseDeclarations(tsc, dir, { exact: true, outDir: "exact" }),
+      runTypeScript(tsc, dir, ["--project", "tsconfig.merging.json"])
     ])
 
     expect(loose.output).toBe("")
     expect(loose.status).toBe(0)
     expect(exact.output).toBe("")
     expect(exact.status).toBe(0)
+    expect(merging).toEqual({ status: 0, output: "" })
 
     // Other source files may have errors in this mode, so only the ones in the fixture count. The error
     // in canary.ts only exists in this mode, so it shows that TypeScript checked the listed files.
@@ -139,7 +141,7 @@ test("consumers can emit compact declarations from the published entry points", 
     expect(client.match(/TypedAuthClient/g)).toHaveLength(2)
     const send = await readFile(join(dir, "loose/send.d.ts"), "utf8")
     expect(send).toContain("ActionInputParameter<A, import(")
-    expect(send).toContain('createSend: <T>() => AuthClient<T>["sendAction"]')
+    expect(send).toContain('createSend: <T>() => import("@auth-ts/auth/client").SendAction<T>')
     // The package keeps these to itself, so apps can't start to depend on them.
     expect(send).not.toMatch(/\b(Actions|ActionValues|SessionTokenKey|ActionIdentifiers)\b/)
     // Avoid expanding the entire set of action overloads into every consumer.

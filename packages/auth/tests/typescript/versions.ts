@@ -91,6 +91,43 @@ await writeFile(
   })
 )
 
+// Prints what an editor suggests at the end of the code. It's a script, because each version needs its own
+// copy of TypeScript, and ours has no types for this.
+await writeFile(
+  join(dir, "suggest.cjs"),
+  `
+const [, , name, code] = process.argv
+const ts = require("typescript-" + name)
+const file = __dirname + "/suggestions.ts"
+const source = \`import { createAuthClient } from "@auth-ts/auth/client"
+import type { direct } from "./wrapper.js"
+const configured = createAuthClient<typeof direct>()
+const client = createAuthClient()
+\` + code
+
+const service = ts.createLanguageService({
+  ...ts.sys,
+  getCompilationSettings: () => ({ strict: true, module: ts.ModuleKind.NodeNext, types: [] }),
+  getScriptFileNames: () => [file],
+  getScriptVersion: () => "1",
+  getScriptSnapshot: (path) => {
+    const text = path === file ? source + " })" : ts.sys.readFile(path)
+    return text === undefined ? undefined : ts.ScriptSnapshot.fromString(text)
+  },
+  getCurrentDirectory: () => __dirname,
+  getDefaultLibFileName: ts.getDefaultLibFilePath
+})
+
+const { entries } = service.getCompletionsAtPosition(file, source.length, {})
+console.log(JSON.stringify(entries.map((entry) => entry.name).sort()))
+`
+)
+
+async function getSuggestions(name: string, code: string): Promise<string[]> {
+  const { stdout } = await run(process.execPath, [join(dir, "suggest.cjs"), name, code])
+  return JSON.parse(stdout)
+}
+
 describe.concurrent.each(versions)("TypeScript $name", ({ name }) => {
   const tsc = join(dir, "node_modules", `typescript-${name}`, "bin/tsc")
 
@@ -110,9 +147,9 @@ describe.concurrent.each(versions)("TypeScript $name", ({ name }) => {
     expect(exact).toEqual({ status: 0, output: "" })
   })
 
-  test("supports the MongoDB adapter, and apps that use a bundler", async () => {
-    const [mongodb, bundler] = await Promise.all(
-      ["mongodb", "bundler"].map((project) =>
+  test("supports the MongoDB adapter, bundlers, and adding to the interfaces of the client", async () => {
+    const [mongodb, bundler, merging] = await Promise.all(
+      ["mongodb", "bundler", "merging"].map((project) =>
         runTypeScript(tsc, dir, [
           "--project",
           `tsconfig.${project}.json`,
@@ -124,5 +161,18 @@ describe.concurrent.each(versions)("TypeScript $name", ({ name }) => {
 
     expect(mongodb).toEqual({ status: 0, output: "" })
     expect(bundler).toEqual({ status: 0, output: "" })
+    expect(merging).toEqual({ status: 0, output: "" })
+  })
+
+  // Version 7 has no language service in JavaScript.
+  test.runIf(/^[56]\./.test(name))("suggests the values of an action in an editor", async () => {
+    const [configured, client] = await Promise.all([
+      getSuggestions(name, 'configured.sendAction("start_signup", {'),
+      getSuggestions(name, 'client.sendAction("sign_in", {')
+    ])
+
+    // Without the type of the values, it suggests every global variable instead.
+    expect(configured).toContain("emailAddress")
+    expect(client).toContain("emailAddress")
   })
 })
