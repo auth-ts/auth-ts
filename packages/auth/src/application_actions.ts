@@ -3,13 +3,13 @@ import {
   deleteApplicationActionSession,
   InvalidApplicationActionSessionTokenError,
   setApplicationActionSessionAsUserIdentityVerified,
-  validateApplicationActionSessionToken
+  validateApplicationActionSessionToken,
+  type ApplicationActionSession
 } from "./application_action"
-import { InvalidSessionTokenError, validateSessionToken } from "./session"
-import { constantTimeCompare } from "./crypto"
+import { type Session, validateActionSession } from "./session"
 import { ItemNotFoundError } from "./errors"
 import {
-  getIdentityVerificationMethodErrorCode,
+  verifyActionUserPassword,
   identityVerificationSessionVerifyingActionApplicationAction
 } from "./identity_verification"
 import { logActionInternalError } from "./logging"
@@ -18,38 +18,40 @@ import {
   logApplicationActionUserPasswordVerifiedRequestEvent
 } from "./request_events"
 import type { Server } from "./server"
-import { getUser, hashUserPassword } from "./user"
 
 export const actionCancelApplicationAction = "cancel_application_action"
 export const actionVerifyApplicationActionUserPassword = "verify_application_action_user_password"
 
-export async function cancelApplicationAction(
+async function validateActionApplicationActionSession(
   server: Server,
   requestId: string,
   clientIPAddress: string,
+  actionName: string,
   sessionToken: string,
-  applicationActionSessionToken: string,
-  operationId: string
-): Promise<ActionResult<"cancel_application_action">> {
-  let session
-
-  try {
-    session = await validateSessionToken(server, sessionToken)
-  } catch (error) {
-    if (error instanceof InvalidSessionTokenError) {
-      return { errorCode: "invalid_session_token" }
+  applicationActionSessionToken: string
+): Promise<
+  | { session: Session; applicationActionSession: ApplicationActionSession }
+  | {
+      errorCode:
+        | "invalid_session_token"
+        | "invalid_application_action_session_token"
+        | "unexpected_error"
+        | "session_mismatch"
     }
+> {
+  const validated = await validateActionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionName,
+    sessionToken
+  )
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelApplicationAction,
-      `failed to validate session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
+
+  const { session } = validated
 
   let applicationActionSession
 
@@ -67,7 +69,7 @@ export async function cancelApplicationAction(
       server,
       requestId,
       clientIPAddress,
-      actionCancelApplicationAction,
+      actionName,
       `failed to validate application action session: ${String(error)}`
     )
 
@@ -77,6 +79,32 @@ export async function cancelApplicationAction(
   if (applicationActionSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
   }
+
+  return { session, applicationActionSession }
+}
+
+export async function cancelApplicationAction(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  sessionToken: string,
+  applicationActionSessionToken: string,
+  operationId: string
+): Promise<ActionResult<"cancel_application_action">> {
+  const validated = await validateActionApplicationActionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionCancelApplicationAction,
+    sessionToken,
+    applicationActionSessionToken
+  )
+
+  if ("errorCode" in validated) {
+    return validated
+  }
+
+  const { applicationActionSession } = validated
 
   // Another tab started a new one, so this isn't what the user was asked about.
   if (applicationActionSession.operationId !== operationId) {
@@ -113,52 +141,20 @@ export async function verifyApplicationActionUserPassword(
   operationId: string,
   password: string
 ): Promise<ActionResult<"verify_application_action_user_password">> {
-  let session
+  const validated = await validateActionApplicationActionSession(
+    server,
+    requestId,
+    clientIPAddress,
+    actionVerifyApplicationActionUserPassword,
+    sessionToken,
+    applicationActionSessionToken
+  )
 
-  try {
-    session = await validateSessionToken(server, sessionToken)
-  } catch (error) {
-    if (error instanceof InvalidSessionTokenError) {
-      return { errorCode: "invalid_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyApplicationActionUserPassword,
-      `failed to validate session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
+  if ("errorCode" in validated) {
+    return validated
   }
 
-  let applicationActionSession
-
-  try {
-    applicationActionSession = await validateApplicationActionSessionToken(
-      server,
-      applicationActionSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidApplicationActionSessionTokenError) {
-      return { errorCode: "invalid_application_action_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyApplicationActionUserPassword,
-      `failed to validate application action session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (applicationActionSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { session, applicationActionSession } = validated
 
   // Another tab started a new one, so the user didn't enter their password for it.
   if (applicationActionSession.operationId !== operationId) {
@@ -169,41 +165,17 @@ export async function verifyApplicationActionUserPassword(
     return { errorCode: "user_identity_already_verified" }
   }
 
-  let user
-
-  try {
-    user = await getUser(server, session.userId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      return { errorCode: "conflict" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyApplicationActionUserPassword,
-      `failed to get user: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  const methodErrorCode = getIdentityVerificationMethodErrorCode(
-    user,
+  const errorCode = await verifyActionUserPassword(
+    server,
+    requestId,
+    clientIPAddress,
+    actionVerifyApplicationActionUserPassword,
+    session.userId,
     identityVerificationSessionVerifyingActionApplicationAction,
-    "password"
+    password
   )
 
-  if (methodErrorCode !== null) {
-    return { errorCode: methodErrorCode }
-  }
-
-  if (!(await server.userPasswordAuthenticationRateLimit.consume(user.id))) {
-    return { errorCode: "rate_limited" }
-  }
-
-  if (user.passwordHash === null || user.passwordSalt === null) {
+  if (errorCode === "incorrect_password") {
     logApplicationActionUserPasswordVerificationFailedRequestEvent(
       server,
       requestId,
@@ -212,23 +184,10 @@ export async function verifyApplicationActionUserPassword(
       session.userId,
       applicationActionSession.id
     )
-
-    return { errorCode: "incorrect_password" }
   }
 
-  const passwordHash = await hashUserPassword(server, password, user.passwordSalt)
-
-  if (!constantTimeCompare(user.passwordHash, passwordHash)) {
-    logApplicationActionUserPasswordVerificationFailedRequestEvent(
-      server,
-      requestId,
-      clientIPAddress,
-      session.id,
-      session.userId,
-      applicationActionSession.id
-    )
-
-    return { errorCode: "incorrect_password" }
+  if (errorCode !== null) {
+    return { errorCode }
   }
 
   try {

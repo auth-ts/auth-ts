@@ -39,7 +39,8 @@ import { fromUnixSeconds, toUnixSeconds } from "./time"
 
 export type SessionJWTAlgorithm = "HS256" | "ES256" | "EdDSA" | "RS256"
 
-interface JWTSettings {
+// Not an interface, because the declarations of an app can't name one that isn't exported.
+type JWTSettings = {
   /**
    * Set to `false` to turn JWTs off for a while. `validateRequestSessionJWT` then reads the
    * database every time.

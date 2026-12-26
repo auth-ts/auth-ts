@@ -14,6 +14,7 @@ import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import type { Passkey } from "./passkey"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
+import { logActionInternalError } from "./logging"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
@@ -356,6 +357,35 @@ export async function validateSignupSessionToken(
   }
 
   return signupSession
+}
+
+export async function validateActionSignupSession(
+  server: Server,
+  requestId: string,
+  clientIPAddress: string,
+  actionName: string,
+  signupSessionToken: string
+): Promise<
+  | { signupSession: SignupSession }
+  | { errorCode: "invalid_signup_session_token" | "unexpected_error" }
+> {
+  try {
+    return { signupSession: await validateSignupSessionToken(server, signupSessionToken) }
+  } catch (error) {
+    if (error instanceof InvalidSignupSessionTokenError) {
+      return { errorCode: "invalid_signup_session_token" }
+    }
+
+    logActionInternalError(
+      server,
+      requestId,
+      clientIPAddress,
+      actionName,
+      `failed to validate signup session token: ${String(error)}`
+    )
+
+    return { errorCode: "unexpected_error" }
+  }
 }
 
 export const signupSessionTokenCookieName: string = sessionTokenCookieNames.signupSessionToken

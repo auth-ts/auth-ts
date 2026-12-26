@@ -10,7 +10,9 @@ const sendCode = async (_emailAddress: string, code: string) => {
   codes.push(code)
 }
 
-export const auth: Auth = createAuth({
+type Methods = "handleRequest" | "validateRequestSessionToken" | "getUser"
+
+export const auth: Pick<Auth, Methods> = createAuth({
   database: { db },
   emailAddress: {
     sendSignupEmailAddressVerificationCodeEmail: sendCode,

@@ -3,9 +3,8 @@ import { type Session, validateActionSession } from "./session"
 import { sendOAuthAccountDisconnectedNotificationEmail } from "./emails"
 import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
-  InvalidIdentityVerificationSessionTokenError,
-  validateIdentityVerificationSessionToken,
-  getIdentityVerificationMethodErrorCode
+  getIdentityVerificationMethodErrorCode,
+  validateActionIdentityVerificationSession
 } from "./identity_verification"
 import { issueIdentityVerificationSessionOAuthState } from "./identity_verification_oauth"
 import {
@@ -326,46 +325,20 @@ export async function issueIdentityVerificationOAuthAuthorizationURLAction(
   redirectURL: string,
   errorURL: string
 ): Promise<ActionResult<"issue_identity_verification_oauth_authorization_url">> {
-  const validated = await validateActionSession(
+  const validated = await validateActionIdentityVerificationSession(
     server,
     requestId,
     clientIPAddress,
     actionIssueIdentityVerificationOAuthAuthorizationURL,
-    sessionToken
+    sessionToken,
+    identityVerificationSessionToken
   )
 
   if ("errorCode" in validated) {
     return validated
   }
 
-  const { session } = validated
-
-  let identityVerificationSession
-
-  try {
-    identityVerificationSession = await validateIdentityVerificationSessionToken(
-      server,
-      identityVerificationSessionToken
-    )
-  } catch (error) {
-    if (error instanceof InvalidIdentityVerificationSessionTokenError) {
-      return { errorCode: "invalid_identity_verification_session_token" }
-    }
-
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionIssueIdentityVerificationOAuthAuthorizationURL,
-      `failed to validate identity verification session token: ${String(error)}`
-    )
-
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (identityVerificationSession.sessionId !== session.id) {
-    return { errorCode: "session_mismatch" }
-  }
+  const { session, identityVerificationSession } = validated
 
   let user
 
