@@ -5,56 +5,76 @@ description: "Create an account, sign out and return with a fresh email code."
 
 Complete [installation](/docs/installation) and [create the tables](/docs/database) first. Run your app locally with the development callbacks. Each code will appear in the server terminal.
 
+## Handle failed requests
+
+An action that doesn't succeed, such as with a wrong code, returns an `errorCode`. If the request itself fails, such as when the connection drops, `sendAction` throws instead. The forms on this page use this function for both:
+
+```ts title="src/lib/run-action.ts"
+import { AuthRequestError } from "@auth-ts/auth/client"
+
+export async function runAction(task: () => Promise<string | void>) {
+  try {
+    const message = await task()
+    if (message) alert(message)
+  } catch (error) {
+    console.error(error)
+
+    alert(
+      error instanceof AuthRequestError && error.status === 429
+        ? "Too many requests. Wait a moment and try again."
+        : "We couldn't confirm that this worked. Reload the page and check before you try again."
+    )
+  }
+}
+```
+
+The action may have worked even though the answer got lost, so never send it again automatically. Read [when a request fails](/docs/reference/errors#when-a-request-fails). To show a sentence instead of the `errorCode`, use the [message dictionary](/docs/reference/errors#message-dictionary).
+
 ## Add a sign-up page
 
 ```tsx title="src/routes/sign-up.tsx"
 import { createFileRoute } from "@tanstack/react-router"
 import { type FormEvent, useState } from "react"
 import { authClient } from "../lib/auth-client"
+import { runAction } from "../lib/run-action"
 
 export const Route = createFileRoute("/sign-up")({ component: SignUpPage })
 
 function SignUpPage() {
   const [codeSent, setCodeSent] = useState(false)
 
-  async function sendCode(event: FormEvent<HTMLFormElement>) {
+  function sendCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const emailAddress = String(new FormData(event.currentTarget).get("email"))
 
-    const result = await authClient.sendAction("start_signup", {
-      emailAddress
+    void runAction(async () => {
+      const result = await authClient.sendAction("start_signup", { emailAddress })
+      if (!result.ok) return result.errorCode
+
+      setCodeSent(true)
     })
-
-    if (!result.ok) {
-      alert(result.errorCode)
-      return
-    }
-
-    setCodeSent(true)
   }
 
-  async function verifyCode(event: FormEvent<HTMLFormElement>) {
+  function verifyCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const code = String(new FormData(event.currentTarget).get("code"))
 
-    const verifyResult = await authClient.sendAction(
-      "verify_signup_email_address_verification_code",
-      { verificationCode: code.replace("-", "") }
-    )
+    void runAction(async () => {
+      const verifyResult = await authClient.sendAction(
+        "verify_signup_email_address_verification_code",
+        { verificationCode: code.replace("-", "") }
+      )
 
-    if (!verifyResult.ok) {
-      alert(verifyResult.errorCode)
-      return
-    }
+      // If only the last step failed before, the address is already verified. Go on with that step.
+      if (!verifyResult.ok && verifyResult.errorCode !== "email_address_already_verified") {
+        return verifyResult.errorCode
+      }
 
-    const result = await authClient.sendAction("complete_signup_without_passkey_registration")
+      const result = await authClient.sendAction("complete_signup_without_passkey_registration")
+      if (!result.ok) return result.errorCode
 
-    if (!result.ok) {
-      alert(result.errorCode)
-      return
-    }
-
-    window.location.href = "/account"
+      window.location.href = "/account"
+    })
   }
 
   if (!codeSent) {
@@ -77,45 +97,46 @@ function SignUpPage() {
 }
 ```
 
+If the answer to the last step gets lost, the account may already exist. Opening `/account` shows it if they're signed in, and otherwise sends them to sign in.
+
 ## Add a sign-in page
 
 ```tsx title="src/routes/sign-in.tsx"
 import { createFileRoute } from "@tanstack/react-router"
 import { type FormEvent, useState } from "react"
 import { authClient } from "../lib/auth-client"
+import { runAction } from "../lib/run-action"
 
 export const Route = createFileRoute("/sign-in")({ component: SignInPage })
 
 function SignInPage() {
   const [codeSent, setCodeSent] = useState(false)
 
-  async function sendCode(event: FormEvent<HTMLFormElement>) {
+  function sendCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const emailAddress = String(new FormData(event.currentTarget).get("email"))
-    const result = await authClient.sendAction("start_email_code_signin", { emailAddress })
 
-    if (!result.ok) {
-      alert(result.errorCode)
-      return
-    }
+    void runAction(async () => {
+      const result = await authClient.sendAction("start_email_code_signin", { emailAddress })
+      if (!result.ok) return result.errorCode
 
-    setCodeSent(true)
+      setCodeSent(true)
+    })
   }
 
-  async function verifyCode(event: FormEvent<HTMLFormElement>) {
+  function verifyCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const code = String(new FormData(event.currentTarget).get("code"))
 
-    const result = await authClient.sendAction("verify_email_code_signin_email_code", {
-      emailCode: code.replace("-", "").toUpperCase()
+    void runAction(async () => {
+      const result = await authClient.sendAction("verify_email_code_signin_email_code", {
+        emailCode: code.replace("-", "").toUpperCase()
+      })
+
+      if (!result.ok) return result.errorCode
+
+      window.location.href = "/account"
     })
-
-    if (!result.ok) {
-      alert(result.errorCode)
-      return
-    }
-
-    window.location.href = "/account"
   }
 
   if (!codeSent) {
@@ -169,6 +190,7 @@ import { createFileRoute } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { auth } from "../lib/auth"
 import { authClient } from "../lib/auth-client"
+import { runAction } from "../lib/run-action"
 import { requireSession } from "../lib/session"
 
 const loadAccount = createServerFn().handler(async () => {
@@ -185,14 +207,15 @@ export const Route = createFileRoute("/account")({
 function AccountPage() {
   const { userEmailAddress } = Route.useLoaderData()
 
-  async function signOut() {
-    const result = await authClient.sendAction("sign_out")
-    if (!result.ok) {
-      alert(result.errorCode)
-      return
-    }
+  function signOut() {
+    void runAction(async () => {
+      const result = await authClient.sendAction("sign_out")
 
-    window.location.href = "/sign-in"
+      // The session may have ended already, such as from another device.
+      if (!result.ok && result.errorCode !== "invalid_session_token") return result.errorCode
+
+      window.location.href = "/sign-in"
+    })
   }
 
   return (
@@ -203,6 +226,8 @@ function AccountPage() {
   )
 }
 ```
+
+With [account switching](/docs/sessions/account-switching), `invalid_session_token` can also mean that another account is active now. Load the page again then, instead of treating it as signed out.
 
 ## Try it
 

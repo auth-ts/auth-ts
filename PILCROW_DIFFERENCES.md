@@ -462,6 +462,7 @@ Ours:
 - **The endpoint is `POST /api/auth/action`.** His is `/action`. `basePath` changes the `/api/auth` part.
 - **`trustedOrigins`** lets apps on other subdomains call one auth server. His apps only accept `Sec-Fetch-Site: same-origin`. We also accept an `Origin` on that list, which is how his book says to do it.
 - **`createAuthClient`** gives you a typed `sendAction` and takes `baseURL`, `basePath` and `fetch`, and `getSessionId` for [account switching](#account-switching). By default your editor suggests every action. With `createAuthClient<typeof auth>()` it only suggests the ones you've set up on the server, and only takes the identifiers you've set up.
+- **A response that isn't 2xx throws `AuthRequestError`,** with its `status`. His `sendAction` throws a plain `Error` with the same message. Everything else that can fail, such as `fetch` or reading the JSON, throws its own error, as in his apps.
 - **The site's address comes from the request, or a static `origin`.** His passwordless app reads it from an `ORIGIN` setting. Here you can leave `origin` out to read from the request, or set `origin` to fix the OAuth callback URL, fallback origin and `Secure` cookie flag (unless an HTTPS caller in `trustedOrigins` overrides the WebAuthn origin, relative redirects and `Secure` flag).
 - **Request IDs are always random.** His come from Railway's header when there is one.
 - **`clientIPAddressHeader`** changes which header has the visitor's IP address. The default is his, `X-Real-IP`.

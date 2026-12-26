@@ -21,17 +21,18 @@ Without that check, someone who gets hold of one signed-in browser could sign th
 
 ## Start from the device list
 
-Load the sessions as on [the device list](/docs/sessions/devices). The button sends the `id` of the session to sign out as `sessionId`:
+Load the sessions as on [the device list](/docs/sessions/devices). The button sends the `id` of the session to sign out as `sessionId`. `runAction` shows what went wrong, and comes from [your first sign-in](/docs/first-sign-in#handle-failed-requests):
 
 ```tsx title="src/routes/account.tsx"
 const sessions = Route.useLoaderData()
 
-async function signOutDevice(sessionId: string) {
-  const result = await authClient.sendAction("start_session_deletion", { sessionId })
+function signOutDevice(sessionId: string) {
+  void runAction(async () => {
+    const result = await authClient.sendAction("start_session_deletion", { sessionId })
+    if (!result.ok) return result.errorCode
 
-  if (result.ok) {
     window.location.href = "/verify-identity"
-  }
+  })
 }
 
 return sessions.map(({ id, userAgent, current }) => (
@@ -55,6 +56,7 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../lib/auth"
 import { authClient } from "../lib/auth-client"
+import { runAction } from "../lib/run-action"
 
 const loadChoice = createServerFn().handler(async () => {
   try {
@@ -96,17 +98,21 @@ export const Route = createFileRoute("/sign-out-device")({
 function SignOutDevicePage() {
   const { sessionDeletionSessionId, allOtherDevices, userAgent } = Route.useLoaderData()
 
-  async function confirm() {
-    const result = await authClient.sendAction("confirm_session_deletion", {
-      sessionDeletionSessionId
+  function confirm() {
+    void runAction(async () => {
+      const result = await authClient.sendAction("confirm_session_deletion", {
+        sessionDeletionSessionId
+      })
+
+      if (!result.ok) {
+        if (result.errorCode !== "conflict") return result.errorCode
+
+        window.location.reload()
+        return
+      }
+
+      window.location.href = "/account"
     })
-
-    if (!result.ok && result.errorCode === "conflict") {
-      window.location.reload()
-      return
-    }
-
-    window.location.href = "/account"
   }
 
   return (
@@ -118,7 +124,7 @@ function SignOutDevicePage() {
 }
 ```
 
-If the user chose something else in another tab since, confirming returns `conflict` and nothing is signed out. Loading the page again shows the new choice. Cancelling takes the same ID.
+If the user chose something else in another tab since, confirming returns `conflict` and nothing is signed out. Loading the page again shows the new choice. After any other error, stay on the page, because the device may still be signed in. Cancelling takes the same ID.
 
 ## If the device was remembered
 

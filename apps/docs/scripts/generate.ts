@@ -553,6 +553,60 @@ mdx(
       .join("")
 )
 
+const requestFailureExample = `import { AuthRequestError } from "@auth-ts/auth/client"
+import { authClient } from "./auth-client"
+import { getErrorMessage } from "./messages"
+
+export async function sendCode(emailAddress: string) {
+  try {
+    const result = await authClient.sendAction("start_email_code_signin", { emailAddress })
+    if (!result.ok) return getErrorMessage(result.errorCode)
+
+    window.location.assign("/sign-in/verify-email-code")
+  } catch (error) {
+    console.error(error)
+
+    return error instanceof AuthRequestError && error.status === 429
+      ? "Too many requests. Wait a moment and try again."
+      : "Check your inbox before you ask for another code."
+  }
+}`
+
+const requestFailureGuide = `To use this for every form, copy [\`runAction\`](/docs/first-sign-in#handle-failed-requests).
+
+## When a request fails
+
+| What happened | \`sendAction\` throws |
+|---|---|
+| The response isn't 2xx | \`AuthRequestError\`, with the HTTP \`status\` |
+| No response, such as when the connection drops or the request is aborted | The error from \`fetch\` |
+| The response isn't JSON, such as a page from a proxy | A \`SyntaxError\` |
+
+None of them has a \`requestId\`. If you pass your own \`fetch\` and it throws, you get that error.
+
+**Check before you send an action again.** The action may have worked even though its answer got lost, or a proxy gave up and sent a 5xx. Sending it again can then return an error or send a second code. Load the page again, or see if they're signed in. The same goes for \`unexpected_error\`.
+
+If auth.ts itself refuses a request, nothing has changed yet. These are its statuses:
+
+| Status | Why | What to do |
+|---|---|---|
+| \`400\` | The action is off, doesn't exist or got the wrong values | Fix your code or configuration. [The terminal says why](/docs/production/logging#refused-actions-during-development) during development |
+| \`403\` | The request isn't from your own site or one in \`trustedOrigins\` | Check [\`trustedOrigins\`](/docs/production/several-apps), and that your proxy keeps the \`Sec-Fetch-Site\` and \`Origin\` headers |
+| \`404\` | There's nothing at that address | Set the same \`basePath\` in \`createAuth\` and \`createAuthClient\` |
+| \`415\` | The body isn't sent as JSON | Check your own \`fetch\` |
+| \`429\` | Too many requests from one IP address | Wait a moment and try again |
+
+When an app calls an auth server on another origin, the browser can hide the status. You then get the error from \`fetch\`.
+
+## Two kinds of rate limit
+
+- **\`result.errorCode === "rate_limited"\`** is the limit of one action, such as five wrong passwords. It's a normal result with a \`requestId\`.
+- **\`error.status === 429\`** is the limit for all requests from an IP address. It's an \`AuthRequestError\`, without a \`requestId\`.
+
+See [all limits](/docs/production/rate-limits).
+
+`
+
 mdx(
   "errors",
   "Error codes",
@@ -565,10 +619,11 @@ mdx(
     inline("result.requestId") +
     " is the ID your server [logs](/docs/options) with an unexpected error. A normal rejection gives you a typed " +
     inline("errorCode") +
-    ". Network failures and non-2xx responses throw, including a disabled action (400) and the HTTP request limit (429). OAuth callbacks return redirect errors instead.\n\n## Handle both cases" +
-    fence(
-      'import { getErrorMessage } from "./messages"\n\ntry {\n  const result = await authClient.sendAction("start_email_code_signin", { emailAddress })\n  if (!result.ok) return getErrorMessage(result.errorCode)\n  window.location.assign("/sign-in/verify-email-code")\n} catch {\n  return "Could not reach the sign-in service. Try again later."\n}'
-    ) +
+    ". If the request itself fails, there is no result and " +
+    inline("sendAction") +
+    " throws. OAuth callbacks return redirect errors instead.\n\n## Handle both cases" +
+    fence(requestFailureExample) +
+    requestFailureGuide +
     "## Message dictionary\n\nCopy this into " +
     inline("messages.ts") +
     ". Adapt the messages for your UI. An expired sign-in should return to sign-in. An expired account change should restart just that change." +
