@@ -1032,6 +1032,29 @@ describe("password reset", () => {
 })
 
 describe("removing a method", () => {
+  test("confirming deletes the cookie of the removal, and an error keeps it", async () => {
+    app = await createTestApp(everything)
+    const account = await createAccount(["email_code", "phone_code"])
+    const { browser } = account
+    const cookie = "__Host-two_factor_deletion_session_token"
+    await startDeletion(account, "email_code", "phone_code")
+    const token = browser.cookies.get(cookie)
+    expect(token).toMatch(/^[a-z0-9]+\../)
+
+    expect(
+      await browser.run("confirm_two_factor_deletion", { twoFactorDeletionSessionId: "a" })
+    ).toBe("conflict")
+
+    expect(browser.cookies.get(cookie)).toBe(token)
+    await expectOk(browser.run("confirm_two_factor_deletion", getTwoFactorDeletionValues(browser)))
+
+    expect(browser.setCookies).toEqual([
+      `${cookie}=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/; Secure`
+    ])
+
+    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
+  })
+
   test("a page can only confirm or cancel the removal it shows", async () => {
     app = await createTestApp(everything)
     const account = await createAccount(["email_code", "phone_code"])

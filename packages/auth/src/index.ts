@@ -3,7 +3,7 @@ import type {
   ClientCapabilities,
   ConfigurationProblem,
   OptionsParameter,
-  UnknownNestedOption
+  UnknownOption
 } from "./client_types"
 import {
   type AccountDeletionSession,
@@ -775,8 +775,14 @@ export function createAuth<
   const Config extends InferredOptions = AuthOptions,
   InferredKeys extends keyof AuthOptions = never
 >(
-  options: OptionsParameter<Config, TOAuthProviders, InferredKeys> &
-    CheckConfiguration<ConfigurationProblem<Config> | UnknownNestedOption<Config>>
+  // An option that auth.ts doesn't have is compared without Config, so a typo in a literal is refused. A
+  // variable can have the app's own, and Config is still inferred from it for the return type.
+  options: (unknown extends CheckConfiguration<
+    [InferredKeys] extends [never] ? never : UnknownOption<Config>
+  >
+    ? OptionsParameter<Config, TOAuthProviders, InferredKeys>
+    : OptionsParameter<Config, TOAuthProviders, InferredKeys, {}>) &
+    CheckConfiguration<ConfigurationProblem<Config>>
 ): Auth<ProviderUser<TOAuthProviders>, ApplicationActionName<Config>> & ClientCapabilities<Config>
 
 // Keep accepting widened options objects and callers that specify the providers explicitly.

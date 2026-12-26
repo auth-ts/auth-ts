@@ -106,9 +106,31 @@ export interface IdentityVerificationEmailOptions {
 
 export type Emails = EmailAddressOptions &
   IdentityVerificationEmailOptions &
-  SigninCodeOptions &
-  PasswordEmailSenders &
-  PasskeyOptions
+  Omit<SigninCodeOptions & PasswordEmailSenders & PasskeyOptions, "enabled" | "allowPasskeyOnly">
+
+// The option that each function belongs to.
+export const emailOptionNames: Record<
+  keyof Emails,
+  "emailAddress" | "password" | "passkey" | "signinCode"
+> = {
+  sendSignupEmailAddressVerificationCodeEmail: "emailAddress",
+  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: "emailAddress",
+  sendIdentityVerificationEmailCode: "emailAddress",
+  sendSignedInNotificationEmail: "emailAddress",
+  sendEmailAddressUpdatedNotificationEmail: "emailAddress",
+  sendEmailAddressRemovedNotificationEmail: "emailAddress",
+  sendRecoveryCodesGeneratedNotificationEmail: "emailAddress",
+  sendOAuthAccountConnectedNotificationEmail: "emailAddress",
+  sendOAuthAccountDisconnectedNotificationEmail: "emailAddress",
+  sendPasswordResetEmailCodeEmail: "password",
+  sendPasswordUpdatedEmail: "password",
+  sendPasswordRemovedEmail: "password",
+  sendPasskeyRegisteredNotificationEmail: "passkey",
+  sendPasskeyDeletedNotificationEmail: "passkey",
+  sendPasskeyOnlyUpdatedNotificationEmail: "passkey",
+  sendAccountRecoveredNotificationEmail: "passkey",
+  sendSigninEmailCode: "signinCode"
+}
 
 export async function sendSignupEmailAddressVerificationCodeEmail(
   server: Server,

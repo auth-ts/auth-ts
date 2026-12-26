@@ -4,6 +4,7 @@ import {
   type CookiesOptions,
   createAuth,
   type OAuthProvider,
+  type PasskeyOptions,
   type PasswordOptions,
   type SigninCodeOptions
 } from "../../src/index"
@@ -166,15 +167,21 @@ export const misspelled = (): void => {
   createAuth({ database, emailAddress, password, logs: { actionResults: true } })
 }
 
-// A variable can have the app's own properties. The client then allows every action.
-export const ownProperties = (passkey: object): void => {
+// A variable can have the app's own properties, which don't change what the client suggests. Settings that
+// are only known when the app runs still leave their actions available.
+export const ownProperties = (passkey: PasskeyOptions): void => {
   const withNote = { ...password, note: "a" }
   createAuth({ database, emailAddress, password: withNote })
+  const auth = createAuth({ database, emailAddress, password: withNote, passkey })
   const options = { database, emailAddress, password, passkey, note: "a" }
-  const auth = createAuth(options)
+  const authWithNote = createAuth(options)
+  const passkeyOnly = { passkeyOnly: true }
+  void createAuthClient<typeof auth>().sendAction("start_passkey_only_update", passkeyOnly)
+  void createAuthClient<typeof authWithNote>().sendAction("start_passkey_only_update", passkeyOnly)
 
-  void createAuthClient<typeof auth>().sendAction("start_passkey_only_update", {
-    passkeyOnly: true
+  // @ts-expect-error no sign-in codes
+  void createAuthClient<typeof authWithNote>().sendAction("start_email_code_signin", {
+    emailAddress: "a"
   })
 }
 

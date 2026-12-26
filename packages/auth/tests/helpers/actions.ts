@@ -34,6 +34,7 @@ const signup = "signupSessionToken"
 const identity = "identityVerificationSessionToken"
 const passkey = createPasskey()
 const signature = passkey.sign(new Uint8Array(32))
+const { webauthnCredentialId: _, ...accountRecoverySignature } = signature
 const emailAddress = "user@example.com"
 const passkeyName = "Laptop"
 const emailCode = "AAAAAAAA"
@@ -279,7 +280,7 @@ const cases: Case = {
   },
   verify_account_recovery_passkey_webauthn_signature: {
     sessions: ["accountRecoverySessionToken"],
-    values: signature
+    values: accountRecoverySignature
   },
   set_account_recovery_passkey_name: {
     sessions: ["accountRecoverySessionToken"],
