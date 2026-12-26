@@ -37,6 +37,7 @@ type Shared =
   | "validateRequestAccountDeletionSessionToken"
   | "getUser"
   | "getUserSessions"
+  | "getDeviceSessions"
   | "deleteUserSessions"
   | "deleteAllSessions"
 
@@ -163,7 +164,7 @@ export const singleMethods = async (request: Request): Promise<void> => {
   await emailAuth.getOAuthUser("a")
   // @ts-expect-error no passkeys
   await emailAuth.getUserPasskeys("a")
-  // @ts-expect-error no account switching
+  // Returns the current account without account switching.
   await emailAuth.getDeviceSessions(request)
   // @ts-expect-error no application actions
   await emailAuth.startApplicationAction(request, { action: "export_data" })
@@ -218,7 +219,18 @@ export const addedOptions = (): void => {
   const actions = createAuth({ ...email, applicationActions: ["export_data"] })
   has<typeof actions, EmailOnly | ApplicationActions>(true)
   const switching = createAuth({ ...email, session: { accountSwitching: true } })
-  has<typeof switching, EmailOnly | "getDeviceSessions">(true)
+  has<typeof switching, EmailOnly>(true)
+
+  const oneAccount = createAuth({ ...email, session: { accountSwitching: false } })
+  has<typeof oneAccount, EmailOnly>(true)
+
+  // As a variable, [] is a never[].
+  const withoutNames = { ...email, applicationActions: [] } satisfies AuthOptions
+  const noActions = createAuth(withoutNames)
+  has<typeof noActions, EmailOnly>(true)
+  const someNames: string[] = []
+  const someActions = createAuth({ ...email, applicationActions: someNames })
+  has<typeof someActions, EmailOnly | ApplicationActions>(true)
 
   const none = createAuth({
     ...email,
@@ -308,7 +320,7 @@ export const widened = (
 
   has<
     typeof unknownOptions,
-    EmailOnly | Passkeys | PasskeyOnly | RecoveryCodes | ApplicationActions | "getDeviceSessions"
+    EmailOnly | Passkeys | PasskeyOnly | RecoveryCodes | ApplicationActions
   >(true)
 
   const providers = createAuth<{ acme: OAuthProvider }>({ database, oauth: { acme } })
@@ -320,7 +332,7 @@ export const widened = (
   const passkey = createAuth({ ...email, passkey: passkeyOptions })
   has<typeof passkey, EmailOnly | Passkeys | PasskeyOnly | RecoveryCodes>(true)
   const session = createAuth({ ...email, session: sessionOptions })
-  has<typeof session, EmailOnly | "getDeviceSessions">(true)
+  has<typeof session, EmailOnly>(true)
 }
 
 // Each side's methods, but not the ones that would need parts of both.
@@ -355,13 +367,25 @@ const createWithOptions = <Options extends AuthOptions>(options: Options) => {
   return { auth, use }
 }
 
+// The option that is added here replaces the caller's, so their type can't decide.
+const createWithActions = <Options extends AuthOptions>(options: Options) =>
+  createAuth({ ...options, applicationActions: ["export_data"] })
+
 export const generic = (): void => {
   const { auth: on } = createWithPasskey({ allowPasskeyOnly: false })
   has<typeof on, EmailOnly | Passkeys>(true)
   const { auth: off } = createWithPasskey({ enabled: false } as const)
   has<typeof off, EmailOnly | SavedPasskeys>(true)
   const { auth } = createWithOptions(email)
-  has<Pick<typeof auth, "getUser">, "getUser">(true)
+  has<typeof auth, EmailOnly>(true)
+  // @ts-expect-error no passkeys
+  void auth.getUserPasskeys("a")
+  // @ts-expect-error no passkeys
+  void createAuthClient<typeof auth>().sendAction("start_passkey_signin")
+  const { auth: widest } = createWithOptions<AuthOptions>(email)
+  has<typeof widest, keyof Auth>(true)
+  const withActions = createWithActions({ ...email, applicationActions: [] })
+  has<Pick<typeof withActions, ApplicationActions>, ApplicationActions>(true)
 }
 
 // Helpers name the methods they need. Partial is for ones that not every app has.

@@ -17,7 +17,6 @@ type Feature =
 interface Requirements {
   startApplicationAction: "cancel_application_action"
   completeApplicationAction: "cancel_application_action"
-  getDeviceSessions: "switch_account"
   createPasskeySigninAttempt: "verify_passkey_signin_webauthn_signature"
   getEmailCodeSigninSessionUserEmailAddress: "verify_email_code_signin_email_code"
   getPhoneCodeSigninSessionUserPhoneNumber: "verify_phone_code_signin_phone_code"

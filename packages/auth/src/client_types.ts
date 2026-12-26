@@ -100,6 +100,12 @@ type IdentityVerification<C> =
   | IdentityCode<C, "emailAddress", "sendIdentityVerificationEmailCode", "EmailCode">
   | IdentityCode<C, "phoneNumber", "sendIdentityVerificationPhoneCode", "PhoneCode">
 
+// A variable with [] has the type never[], and names that aren't known yet are strings.
+type ConfirmedOperation<
+  C,
+  Names = Field<C, "applicationActions">
+> = Names extends readonly (infer Name)[] ? Name : never
+
 type Enabled<C> =
   | On<C, "password">
   | On<C, "passkey">
@@ -113,9 +119,7 @@ type Enabled<C> =
   | TwoFactor<C>
   | AllowsRememberDevice<C>
   | IdentityVerification<C>
-  | ([Exclude<Field<C, "applicationActions">, readonly []>] extends [never]
-      ? never
-      : "applicationActions")
+  | ([ConfirmedOperation<C>] extends [never] ? never : "applicationActions")
   | Sends<C, "emailAddress", "signinCode", "sendSigninEmailCode", "signinEmailCode">
   | Sends<C, "phoneNumber", "signinCode", "sendSigninPhoneCode", "signinPhoneCode">
   | Sends<
@@ -185,6 +189,20 @@ export type CheckConfiguration<P> = {
       ? unknown
       : P
 }[ProblemKey<P>]
+
+type NamedOption<K> = K extends keyof AuthOptions ? "named" : never
+// In an object, because a conditional type is never decided while either side is generic by itself.
+type OptionNames<C> = { name: "named" } extends { name: NamedOption<keyof C> }
+  ? "options" | "named"
+  : "options" | "unnamed"
+
+/**
+ * `never` unless C is a type parameter, such as Options extends AuthOptions. With { ...options, passkey },
+ * the type would combine both passkeys instead of replacing the first, and could leave out a method.
+ */
+export type OnlyTypeParameter<C> = {
+  [K in OptionNames<C>]: (() => OptionNames<C>) extends () => K ? unknown : never
+}[OptionNames<C>]
 
 type AuthInput<Config, Providers> = AuthOptions &
   Config &
@@ -343,6 +361,18 @@ type Send<S extends Setup, Names extends ActionName = ActionOf<S>> = {
   sendAction: Intersect<ActionHints<S>[Names]> &
     (<A extends Names>(action: A, ...values: ParametersFor<A, S>) => ResultFor<A>)
 }
-export type TypedClient<T> = typeof capabilities extends keyof T
-  ? Send<Extract<T[typeof capabilities], Setup>>
-  : Send<Setup>
+type SetupIn<T> = typeof capabilities extends keyof T
+  ? Extract<T[typeof capabilities], Setup>
+  : Setup
+
+type ClientKey<S extends Setup> = [ActionOf<S>] extends [never]
+  ? "client" | "none"
+  : "client" | "some"
+
+// A function whose own type parameter is the options can send every action, like it can use every
+// method of auth. The functions only compare equal then.
+export type TypedClient<T> = {
+  [K in ClientKey<SetupIn<T>>]: (() => ClientKey<SetupIn<T>>) extends () => K
+    ? Send<Setup>
+    : Send<SetupIn<T>>
+}[ClientKey<SetupIn<T>>]
