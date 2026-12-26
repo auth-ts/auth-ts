@@ -34,7 +34,7 @@ pnpm add drizzle-orm@1.0.0-rc.6
 pnpm add -D drizzle-kit@1.0.0-rc.6
 ```
 
-Then connect to a SQLite file:
+Then connect to a SQLite file. On Node.js, this needs version 22.13 or newer, because it uses the built-in `node:sqlite`:
 
 ```ts title="src/lib/database.ts"
 import { drizzle } from "drizzle-orm/node-sqlite"
@@ -43,6 +43,10 @@ export const db = drizzle("auth.sqlite")
 ```
 
 Add `auth.sqlite` to `.gitignore`, because it holds your users' data. For Postgres or Cloudflare D1, copy the connection from the [configurator](/docs/configurator).
+
+### Another database
+
+To use SQLite or Postgres without Drizzle, pass [two functions that run SQL](/docs/database#without-drizzle). For any other database, write [an adapter](/docs/database#without-sql). Pass either one as `database` in the `auth.ts` below, in place of `{ db }`.
 
 ## Create the auth server
 

@@ -1,9 +1,19 @@
 ---
 title: "Database"
-description: "Generate tables for your configuration and apply your first migration."
+description: "Connect your database and create what auth.ts stores in it."
 ---
 
-Start with a [Drizzle connection](/docs/installation#connect-your-database) exported as `db` from `src/lib/database.ts`. The [configurator](/docs/configurator) includes connection and migration files for SQLite, Postgres and Cloudflare D1. It also has the connection and setup script for [MongoDB](#mongodb), which needs neither Drizzle nor migrations.
+Pass one of these to `createAuth` as `database`:
+
+| Your database                    | What to pass                                                                            | How to create the tables                           |
+| -------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| SQLite or Postgres, Drizzle      | `{ db }`, with your Drizzle connection                                                  | [Generate a Drizzle schema](#generate-your-schema) |
+| MongoDB                          | [`new MongoDatabase(client)`](#mongodb)                                                 | [`createCollections`](#mongodb)                    |
+| SQLite, your own SQL functions   | [`createAuthDatabase({ query, transaction })`](#without-drizzle)                        | [Generate SQL](#without-drizzle)                   |
+| Postgres, your own SQL functions | [`createAuthDatabase({ query, transaction, dialect: "postgresql" })`](#without-drizzle) | [Generate SQL](#without-drizzle)                   |
+| Any other                        | [Your own `DatabaseAdapter`](#without-sql)                                              | Up to your adapter                                 |
+
+The [configurator](/docs/configurator) has the files for SQLite, Postgres, Cloudflare D1 and MongoDB. The next steps are for Drizzle, and start with a [connection](/docs/installation#connect-your-database) exported as `db` from `src/lib/database.ts`.
 
 ## Generate your schema
 
@@ -279,7 +289,7 @@ The next migration also drops three indexes of `verification` and creates them a
 
 ## Table and column names
 
-Names are singular and in snake_case by default, such as `recovery_code` and `email_address`. Two options change that:
+With Drizzle and `createAuthDatabase`, names are singular and in snake_case by default, such as `recovery_code` and `email_address`. Two options change that:
 
 ```ts
 export const auth = createAuth({
@@ -376,6 +386,8 @@ try {
 ```bash
 node --env-file=.env scripts/push.ts
 ```
+
+It creates the collections for every option. When you turn one on later, skip the steps that say to create the tables again.
 
 Without the indexes, nothing keeps email addresses and usernames unique, and there's no error that tells you.
 

@@ -651,7 +651,7 @@ mdx(
   "database",
   "Database tables",
   "The full SQLite schema with every method, a country header and database rate limits.",
-  "Generate your own [database schema](/docs/database) for your selected methods, dialect and naming options. This reference uses the defaults. Times are stored as Unix seconds except `reset_at` in `rate_limit`, which is in milliseconds. SQLite has no booleans, so flags such as `passkey_only` are `0` or `1`. On Postgres they are `BOOLEAN`.\n\n" +
+  "Generate your own [database schema](/docs/database) for your selected methods, dialect and naming options. This reference uses the defaults. Times are stored as Unix seconds except `reset_at` in `rate_limit`, which is in milliseconds. SQLite has no booleans, so flags such as `passkey_only` are `0` or `1`. On Postgres they are `BOOLEAN`. MongoDB has collections instead. See [how records are stored](/docs/database#how-records-are-stored).\n\n" +
     sql
       .split(/(?=CREATE TABLE )/)
       .map((part) => "## " + part.split(" ")[2] + fence(part, "sql"))
