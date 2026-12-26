@@ -267,6 +267,33 @@ test("needs a way to send identity check codes", async () => {
   })
 })
 
+test.for([
+  { channel: "email", needs: "emailAddress needs sendIdentityVerificationEmailCode" },
+  { channel: "phone", needs: "phoneNumber needs sendIdentityVerificationPhoneCode" }
+])("a second step can only send $channel identity checks with a function", async (options) => {
+  const email = options.channel === "email"
+
+  const create = (send: unknown) =>
+    createTestApp({
+      methods: ["password", "passkey"],
+      emailAddress: email,
+      phoneNumber: !email,
+      leftOut: ["sendIdentityVerificationEmailCode", "sendIdentityVerificationPhoneCode"],
+      twoFactor: { methods: ["totp"] },
+      changeOptions: (setup) => {
+        const twoFactor = setup.password!.twoFactor as unknown as Record<string, unknown>
+        twoFactor[email ? "sendTwoFactorEmailCode" : "sendTwoFactorPhoneCode"] = send
+        return setup
+      }
+    })
+
+  for (const send of [true, "send", {}]) {
+    await expect(create(send)).rejects.toThrow(options.needs)
+  }
+
+  await create(async () => {})
+})
+
 test("an account made while passwords were off can't sign in with one", async () => {
   const app = await createTestApp()
   await signUp(app, app.openBrowser(), { password: null })

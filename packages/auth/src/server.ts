@@ -323,8 +323,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     | undefined = options.password?.twoFactor
 
   const twoFactor = twoFactorOptions !== undefined
-  const twoFactorEmailCode = Boolean(twoFactorOptions?.sendTwoFactorEmailCode)
-  const twoFactorPhoneCode = Boolean(twoFactorOptions?.sendTwoFactorPhoneCode)
+  const twoFactorEmailCode = typeof twoFactorOptions?.sendTwoFactorEmailCode === "function"
+  const twoFactorPhoneCode = typeof twoFactorOptions?.sendTwoFactorPhoneCode === "function"
   const twoFactorTOTP = Boolean(twoFactorOptions?.totp)
 
   if (twoFactor && !twoFactorEmailCode && !twoFactorPhoneCode && !twoFactorTOTP) {
