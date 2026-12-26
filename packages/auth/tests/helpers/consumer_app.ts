@@ -29,6 +29,7 @@ import {
   type ActionOutput,
   type ActionResult,
   type AuthClient,
+  type SendAction,
   type TypedAuthClient
 } from "@auth-ts/auth/client"
 import type { auth } from "./auth.js"
@@ -54,6 +55,7 @@ const emailOptions = {
 const password = { emailAddress: "a", password: "b" }
 const configured = createAuthClient<typeof auth>()
 const small = createAuthClient<typeof direct>()
+const createNamedSend = <T>(): SendAction<T> => createAuthClient<T>().sendAction
 
 for (const send of [
   configuredClient.sendAction,
@@ -65,6 +67,7 @@ for (const send of [
   sends.createSend<typeof auth>(),
   sends.createSendFunction<typeof auth>(),
   sends.createAnnotatedSend<typeof auth>(),
+  createNamedSend<typeof auth>(),
   sends.createSendObject(configured).send,
   sends.createTypedClient<typeof auth>().sendAction
 ]) {
@@ -131,11 +134,33 @@ check<Equal<Name<typeof sends.forwardAny>, ActionName>>()
 check<Equal<Extract<ConfiguredName, "sign_in" | "issue_two_factor_verification_phone_code">, "sign_in">>()
 check<Equal<Extract<SmallName, "sign_out" | "sign_in">, "sign_out">>()
 
+// The type by itself, such as for a parameter.
+declare const sendConfigured: SendAction<typeof auth>
+declare const sendSmall: SendAction<typeof direct>
+declare const sendAny: SendAction
+check<Equal<SendAction<typeof auth>, typeof configured.sendAction>>()
+check<Equal<ReturnType<typeof sends.createSend<typeof direct>>, SendAction<typeof direct>>>()
+check<Equal<Name<SendAction>, ActionName>>()
+void sendConfigured("sign_in", { ...password, rememberMe: false })
+void sendSmall("start_signup", { emailAddress: "a" })
+void sendAny("sign_in", { username: "a", password: "b" })
+// @ts-expect-error no usernames
+void sendConfigured("sign_in", { username: "a", password: "b" })
+// @ts-expect-error no text codes
+void sendConfigured("issue_two_factor_verification_phone_code")
+// @ts-expect-error needs values
+void sendConfigured("sign_in")
+// @ts-expect-error no passwords
+void sendSmall("sign_in", password)
+// @ts-expect-error no such action
+void sendAny("nope")
+
 // Not a configuration, such as what Extract returns if nothing matches, so there's nothing to send.
 type NoAuth = Extract<typeof auth, { nothing: string }>
 const nothing = createAuthClient<NoAuth>()
 check<Equal<NoAuth, never>>()
 check<Equal<Name<TypedAuthClient<never>["sendAction"]>, never>>()
+check<Equal<Name<SendAction<never>>, never>>()
 check<Equal<Name<ReturnType<typeof sends.createSend<never>>>, never>>()
 // @ts-expect-error there are no actions
 void nothing.sendAction("sign_in", password)
@@ -440,7 +465,8 @@ export const setStatus = (error: AuthRequestError) => void (error.status = 200)
 `
   )
 
-  // Every way to export sendAction without the rest of its client. uses.ts reads their declarations.
+  // Every way to export sendAction without the rest of its client. uses.ts reads their declarations. This
+  // doesn't import SendAction, because most apps won't, and TypeScript has to find the name by itself.
   await writeFile(
     join(dir, "send.ts"),
     `
@@ -522,6 +548,50 @@ export const createAppSend = <Options extends AuthOptions>(options: Options) => 
 export const createTypedClient = <T>() => createAuthClient<T>()
 export const untyped: AuthClient["sendAction"] = configured.sendAction
 `
+  )
+
+  // An app can add to both interfaces. That changes them everywhere, so this has its own tsconfig.json.
+  await writeFile(
+    join(dir, "merging.ts"),
+    `
+import { createAuthClient, type AuthClient, type TypedAuthClient } from "@auth-ts/auth/client"
+import type { auth } from "./auth.js"
+
+declare module "@auth-ts/auth/client" {
+  interface AuthClient {
+    appName: string
+  }
+  interface TypedAuthClient<T> {
+    configuration?: T
+  }
+}
+
+const configured = createAuthClient<typeof auth>()
+export const configuration: typeof auth | undefined = configured.configuration
+// @ts-expect-error only what's added
+void configured.appName
+void configured.sendAction("sign_in", { emailAddress: "a", password: "b" })
+// @ts-expect-error no usernames
+void configured.sendAction("sign_in", { username: "a", password: "b" })
+export const createSend = <T>(client: TypedAuthClient<T>) => client.sendAction
+
+export const client: AuthClient = { ...createAuthClient(), appName: "app" }
+export const appName: string = client.appName
+void client.sendAction("sign_in", { username: "a", password: "b" })
+// @ts-expect-error no such action
+void client.sendAction("nope")
+// @ts-expect-error appName is missing
+export const incomplete: AuthClient = createAuthClient()
+`
+  )
+
+  await writeFile(
+    join(dir, "tsconfig.merging.json"),
+    JSON.stringify({
+      extends: "./tsconfig.json",
+      compilerOptions: { outDir: "merging" },
+      files: ["merging.ts"]
+    })
   )
 
   // The package's own typecheck compiles the same files against the source.

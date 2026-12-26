@@ -38,37 +38,32 @@ export type ActionInputParameter<A extends ActionName, T = unknown> = InputParam
   ActionInputs<A, T>
 >
 
-// The type argument of AuthClient if you leave it out. An explicit one is never the same, not even
-// never or any.
-declare const omitted: unique symbol
-type IsOmitted<T> =
-  (<Value>() => Value extends T ? 1 : 2) extends <Value>() => Value extends typeof omitted ? 1 : 2
-    ? true
-    : false
-
 /**
  * A client that can send every action. For one that only has what a configuration accepts, use
  * `TypedAuthClient<typeof auth>`.
  */
-// The declarations of an app can only write a sendAction that depends on a type parameter as
-// AuthClient<T>["sendAction"]. TypeScript looks up a property of an interface right away, so this
-// can't be one.
-export type AuthClient<T = typeof omitted> = IfSetupKnown<
-  T,
-  IsOmitted<T> extends true
-    ? {
-        sendAction<A extends ActionName>(
-          action: A,
-          ...parameters: ActionInputParameter<A>
-        ): Promise<ActionResult<A>>
-      }
-    : KnownClient<T>,
-  UnknownClient
->
+export interface AuthClient {
+  sendAction<A extends ActionName>(
+    action: A,
+    ...parameters: ActionInputParameter<A>
+  ): Promise<ActionResult<A>>
+}
 
-// Give declaration emit a public name for the overloads instead of expanding every action.
+/**
+ * The type of `sendAction` by itself. Pass `typeof auth` as `T` for only the actions and values that
+ * configuration accepts.
+ */
+// The declarations of an app write this name when T is a type parameter, such as in
+// <T>() => createAuthClient<T>().sendAction. TypeScript looks up a property of an interface right away,
+// so TypedAuthClient<T>["sendAction"] can't do that.
+//
+// With the ["sendAction"] inside, on each client, editors with TypeScript 6 or older don't suggest the
+// values of an action.
+export type SendAction<T = unknown> = IfSetupKnown<T, KnownClient<T>, UnknownClient>["sendAction"]
+
+/** The client that `createAuthClient<T>()` returns. */
 export interface TypedAuthClient<T = unknown> {
-  sendAction: AuthClient<T>["sendAction"]
+  sendAction: SendAction<T>
 }
 
 export interface AuthClientOptions {
