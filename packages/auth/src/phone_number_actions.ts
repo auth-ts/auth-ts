@@ -2092,15 +2092,6 @@ export async function verifyPasswordResetPhoneCodeAction(
     return { errorCode: "incorrect_phone_code" }
   }
 
-  logPasswordResetPhoneCodeVerifiedRequestEvent(
-    server,
-    requestId,
-    clientIPAddress,
-    passwordResetSession.id,
-    passwordResetSession.userId,
-    userPhoneNumber
-  )
-
   let twoFactorVerified: boolean
 
   try {
@@ -2125,6 +2116,15 @@ export async function verifyPasswordResetPhoneCodeAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  logPasswordResetPhoneCodeVerifiedRequestEvent(
+    server,
+    requestId,
+    clientIPAddress,
+    passwordResetSession.id,
+    passwordResetSession.userId,
+    userPhoneNumber
+  )
 
   await resetRateLimit(
     server,
