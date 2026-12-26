@@ -128,7 +128,8 @@ const createAuths = (database: AuthOptions["database"], acme: OAuthProvider, fla
       ...shared,
       emailAddress,
       signinCode,
-      passkey: flag ? { ...off, allowPasskeyOnly: true } : {}
+      // With {}, TypeScript would drop the other branch.
+      passkey: flag ? { ...off, allowPasskeyOnly: true } : { allowPasskeyOnly: false }
     }),
     passwordOff: createAuth({
       ...emailOptions,
