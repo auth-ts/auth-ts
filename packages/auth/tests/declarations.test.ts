@@ -166,6 +166,9 @@ import {
   type AuthOptions,
   type ConfiguredAuth,
   type OAuthProvider,
+  type PasswordEmailAndPhoneOptions,
+  type PasswordOptions,
+  type PasswordPhoneOptions,
   type SessionJWTOptions
 } from "@auth-ts/auth"
 
@@ -199,6 +202,39 @@ export const jwt: SessionJWTOptions = { key: "x".repeat(32) }
 export const withJWT = createAuth({ ...email, jwt })
 export const jwtOff: SessionJWTOptions = { enabled: false }
 export const withJWTOff = createAuth({ ...email, jwt: jwtOff })
+
+const phoneNumber = {
+  sendSignupPhoneNumberVerificationCode: send,
+  sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send,
+  sendIdentityVerificationPhoneCode: send
+}
+
+const { emailAddress } = email
+const resetEmail = { sendPasswordResetEmailCodeEmail: send }
+const resetPhone = { sendPasswordResetPhoneCode: send }
+const totp = { issuer: "app", encryptionKey: "x".repeat(32) }
+
+export const emailTwoFactor: NonNullable<PasswordOptions["twoFactor"]> = { totp }
+export const withEmailTwoFactor = createAuth({
+  database,
+  emailAddress,
+  password: { ...resetEmail, twoFactor: emailTwoFactor }
+})
+export const phoneTwoFactor: NonNullable<PasswordPhoneOptions["twoFactor"]> = { totp }
+export const withPhoneTwoFactor = createAuth({
+  database,
+  phoneNumber,
+  password: { ...resetPhone, twoFactor: phoneTwoFactor }
+})
+export const twoFactor: NonNullable<PasswordEmailAndPhoneOptions["twoFactor"]> = { totp }
+export const withTwoFactor = createAuth({
+  database,
+  emailAddress,
+  phoneNumber,
+  password: { ...resetEmail, twoFactor }
+})
+export const password: PasswordEmailAndPhoneOptions = { ...resetPhone, twoFactor }
+export const withPassword = createAuth({ database, emailAddress, phoneNumber, password })
 `
     )
 

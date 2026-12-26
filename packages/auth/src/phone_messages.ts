@@ -21,7 +21,8 @@ export interface SigninPhoneCodeOptions {
   sendSigninPhoneCode: (phoneNumber: string, phoneCode: string) => Promise<void>
 }
 
-export interface PasswordPhoneSenders {
+// Not an interface, because the package doesn't export it, so the declarations of an app can't name it.
+export type PasswordPhoneSenders = {
   enabled?: boolean
   sendPasswordResetPhoneCode: (phoneNumber: string, phoneCode: string) => Promise<void>
 }
