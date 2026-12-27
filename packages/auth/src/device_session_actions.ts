@@ -8,7 +8,6 @@ import type { ActionServer } from "./server"
 
 export const actionSwitchAccount = "switch_account"
 export const actionSignOutAllAccounts = "sign_out_all_accounts"
-const actionSignOut = "sign_out"
 
 export async function switchAccountAction(
   server: ActionServer,
