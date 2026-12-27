@@ -599,6 +599,7 @@ export const incomplete: AuthClient = createAuthClient()
     "typed_actions.ts",
     "typed_identifiers.ts",
     "typed_methods.ts",
+    "typed_misspelled_options.ts",
     "typed_oauth_options.ts",
     "typed_options.ts",
     "typed_parity.ts",
@@ -658,6 +659,7 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
         "wrapper.ts",
         "typed_actions.ts",
         "typed_methods.ts",
+        "typed_misspelled_options.ts",
         "typed_oauth_options.ts",
         "typed_parity.ts",
         "typed_session_jwt_options.ts"

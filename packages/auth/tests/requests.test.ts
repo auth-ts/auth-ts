@@ -194,6 +194,28 @@ test("hides the reason for an unexpected error, and logs it", async () => {
   ])
 })
 
+test("logs an unexpected error under the function that was called", async () => {
+  const { auth, logs } = await createTestApp({
+    methods: allMethodsWithOAuth,
+    jwt: { key: "a session jwt secret with 32 characters" },
+    setCookie: () => {}
+  })
+
+  // Every function that takes a request reads its URL first, and none of them expects this one.
+  const request = { url: "not a URL", headers: new Headers() } as Request
+
+  const names = Object.keys(auth).filter(
+    (name) => name.startsWith("validateRequest") || name === "getDeviceSessions"
+  ) as Extract<keyof typeof auth, `validateRequest${string}` | "getDeviceSessions">[]
+
+  expect(names).toContain("validateRequestSessionJWT")
+
+  for (const name of names) {
+    await expect(auth[name](request), name).rejects.toThrow(/^unexpected error/)
+    expect(logs.splice(0), name).toMatchObject([{ type: "request_error", action: name }])
+  }
+})
+
 test("rejects TRACE requests with 404 and sets security headers", async () => {
   const app = await createTestApp({ methods: allMethodsWithOAuth })
 

@@ -31,11 +31,11 @@ export function recordSteps() {
   }
 }
 
-// Runs once, right before the first round trip with a step that matches.
+// Runs once, right before the first round trip with a step that matches. Restore it to use it again.
 export function runBefore(
   matches: (step: Step) => boolean,
   callback: () => Promise<unknown>
-): { hasRun(): boolean } {
+): { hasRun(): boolean; restore(): void } {
   let hasRun = false
   const { run } = singleSteps
   const { transaction } = AuthDatabase.prototype
@@ -47,20 +47,26 @@ export function runBefore(
     }
   }
 
-  vi.spyOn(singleSteps, "run").mockImplementation(async function (this: AuthDatabase, step) {
+  const runSpy = vi.spyOn(singleSteps, "run")
+  const transactionSpy = vi.spyOn(AuthDatabase.prototype, "transaction")
+
+  runSpy.mockImplementation(async function (this: AuthDatabase, step) {
     await check([step])
     return await run.call(this as never, step)
   })
 
-  vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementation(async function (
-    this: AuthDatabase,
-    steps
-  ) {
+  transactionSpy.mockImplementation(async function (this: AuthDatabase, steps) {
     await check(steps)
     return await transaction.call(this, steps)
   })
 
-  return { hasRun: () => hasRun }
+  return {
+    hasRun: () => hasRun,
+    restore(): void {
+      runSpy.mockRestore()
+      transactionSpy.mockRestore()
+    }
+  }
 }
 
 export function isWrite(step: Step, table: TableName): boolean {

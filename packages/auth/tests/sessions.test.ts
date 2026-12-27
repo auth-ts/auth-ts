@@ -196,6 +196,90 @@ test.each(flowActions)(
   }
 )
 
+// Returns a function that puts back every row as it is now.
+async function saveRows({ database }: TestApp): Promise<() => Promise<void>> {
+  const tables = await database.tables()
+
+  for (const table of tables) {
+    await database.query(`CREATE TEMP TABLE "saved_${table}" AS SELECT * FROM "${table}"`)
+  }
+
+  return async () => {
+    // Otherwise, the order of the tables would matter.
+    await database.query("PRAGMA foreign_keys = OFF")
+
+    for (const table of tables) {
+      await database.query(`DELETE FROM "${table}"`)
+      await database.query(`INSERT INTO "${table}" SELECT * FROM "saved_${table}"`)
+    }
+
+    await database.query("PRAGMA foreign_keys = ON")
+  }
+}
+
+// Fails each step of the database in turn, so this also gets past the sessions, to rate limits and to
+// what the action reads and saves. Each attempt starts with the same rows and no rate limits, because
+// one that is refused early would hide the steps after it.
+test.each(actions)(
+  "$name is the action in the logs, whichever step of the database fails",
+  async ({ name, options, run }) => {
+    const app = await createTestApp({
+      session: { accountSwitching: options?.includes("accountSwitching") },
+      methods: allMethodsWithOAuth,
+      allowPasskeyOnly: true,
+      phoneNumber: true,
+      username: true,
+      twoFactor,
+      applicationActions: ["export_data"]
+    })
+
+    const browser = await startEveryFlow(app, emailAddress)
+
+    if (name.includes("two_factor")) {
+      await setTwoFactorMethods(app, ["email_code"])
+    }
+
+    await app.database.query("DELETE FROM rate_limit")
+    const restoreRows = await saveRows(app)
+    const cookies = new Map(browser.cookies)
+    let failedStep = 0
+    let hasFailed = true
+    let result: string | undefined
+
+    while (hasFailed) {
+      failedStep++
+      let step = 0
+      app.logs.length = 0
+      await restoreRows()
+      browser.cookies.clear()
+      cookies.forEach((value, cookie) => browser.cookies.set(cookie, value))
+
+      const failure = runBefore(
+        () => ++step === failedStep,
+        () => Promise.reject(new Error("the database is down"))
+      )
+
+      result = await run(browser)
+      hasFailed = failure.hasRun()
+      failure.restore()
+
+      if (hasFailed) {
+        expect(app.logs, `step ${failedStep}`).toMatchObject([
+          { type: "action_internal_error", action: name }
+        ])
+      }
+    }
+
+    // The last attempt is the only one where nothing failed.
+    expect(failedStep).toBeGreaterThan(1)
+    expect(result).not.toBe("rate_limited")
+
+    if (name === "start_phone_code_signin") {
+      expect(result).toBe("ok")
+    }
+  }
+)
+
 // His basic example has no error code for these when another request gets there first.
 const withoutConflict = [
   "verify_phone_number_update_user_password",

@@ -106,45 +106,6 @@ export const cookieSettings = (cookies: CookiesOptions): void => {
   createAuth({ ...options, cookieDomain: "example.com" })
 }
 
-export const misspelled = (): void => {
-  // @ts-expect-error enabled
-  createAuth({ database, emailAddress, password: { ...password, enable: false } })
-
-  // oxfmt-ignore
-  // @ts-expect-error enabled
-  createAuth({ database, emailAddress, password, passkey: { allowPasskeyOnly: true, enable: false } })
-
-  // @ts-expect-error enabled
-  createAuth({ database, emailAddress, signinCode: { ...signinCode, enable: false } })
-
-  // oxfmt-ignore
-  // @ts-expect-error accountSwitching
-  createAuth({ database, emailAddress, password, session: { expiresIn: 60, accountSwitchng: true } })
-
-  // @ts-expect-error algorithm
-  createAuth({ database, emailAddress, password, jwt: { key: "a", algoritm: "ES256" } })
-
-  // oxfmt-ignore
-  // @ts-expect-error sendIdentityVerificationEmailCode
-  createAuth({ database, emailAddress: { ...emailAddress, sendIdentityVerificationEmail: send }, password })
-
-  // oxfmt-ignore
-  // @ts-expect-error enabled
-  createAuth({ database, emailAddress, password: { ...password, twoFactor: { sendTwoFactorEmailCode: send, enable: false } } })
-
-  // oxfmt-ignore
-  // @ts-expect-error issuer
-  createAuth({ database, emailAddress, password: { ...password, twoFactor: { totp: { ...totp, issur: "a" } } } })
-
-  // @ts-expect-error prefix
-  createAuth({ database, emailAddress, password, cookies: { prefx: "myapp" } })
-  // @ts-expect-error domain
-  createAuth({ database, emailAddress, password, cookies: { prefix: "myapp", domains: "a.com" } })
-
-  // @ts-expect-error actionResult
-  createAuth({ database, emailAddress, password, logs: { actionResults: true } })
-}
-
 // A variable can have the app's own properties, which don't change what the client suggests. Settings that
 // are only known when the app runs still leave their actions available.
 export const ownProperties = (passkey: PasskeyOptions): void => {

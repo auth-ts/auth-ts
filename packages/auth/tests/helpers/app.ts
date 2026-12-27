@@ -437,9 +437,20 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     const browser: Browser = {
       cookies: new Map(),
       setCookies: [],
-      sendAction: (action, ...values) => client.sendAction(action, ...values),
+      async sendAction(action, ...values) {
+        const result = await client.sendAction(action, ...values)
+
+        // Whatever a test is about, an error has to be logged under the action that was sent.
+        for (const { type, requestId, action: loggedAction } of logs) {
+          if (type === "action_internal_error" && requestId === result.requestId) {
+            expect(loggedAction).toBe(action)
+          }
+        }
+
+        return result
+      },
       async run(action, values) {
-        const result = await client.sendAction(action, ...([values] as any))
+        const result = await browser.sendAction(action, ...([values] as any))
         return result.ok ? "ok" : result.errorCode
       },
       openPage: () => new Request(baseURL, { headers: getHeaders() }),

@@ -79,18 +79,20 @@ test("consumers can emit compact declarations from the published entry points", 
       "export const canary: { optional?: string } = { optional: undefined }"
     )
 
+    const fixtures = [
+      "typed_methods.ts",
+      "typed_misspelled_options.ts",
+      "typed_oauth_options.ts",
+      "typed_parity.ts",
+      "typed_session_jwt_options.ts"
+    ]
+
     await writeFile(
       join(dir, "tsconfig.source.json"),
       JSON.stringify({
         extends: "../tsconfig.json",
         compilerOptions: { exactOptionalPropertyTypes: true },
-        files: [
-          "../tests/helpers/typed_methods.ts",
-          "../tests/helpers/typed_oauth_options.ts",
-          "../tests/helpers/typed_parity.ts",
-          "../tests/helpers/typed_session_jwt_options.ts",
-          "canary.ts"
-        ],
+        files: [...fixtures.map((file) => `../tests/helpers/${file}`), "canary.ts"],
         include: []
       })
     )
@@ -102,14 +104,11 @@ test("consumers can emit compact declarations from the published entry points", 
     )
 
     expect(source.stdout, source.stderr).toContain("canary.ts(1,14): error TS2375")
-    expect(source.stdout).toMatch(/tests\/helpers\/typed_methods\.ts$/m)
-    expect(source.stdout).not.toContain("typed_methods.ts(")
-    expect(source.stdout).toMatch(/tests\/helpers\/typed_oauth_options\.ts$/m)
-    expect(source.stdout).not.toContain("typed_oauth_options.ts(")
-    expect(source.stdout).toMatch(/tests\/helpers\/typed_parity\.ts$/m)
-    expect(source.stdout).not.toContain("typed_parity.ts(")
-    expect(source.stdout).toMatch(/tests\/helpers\/typed_session_jwt_options\.ts$/m)
-    expect(source.stdout).not.toContain("typed_session_jwt_options.ts(")
+
+    for (const file of fixtures) {
+      expect(source.stdout).toMatch(new RegExp(`tests/helpers/${file}$`, "m"))
+      expect(source.stdout).not.toContain(`${file}(`)
+    }
 
     for (const driver of drivers) {
       const { status, stdout, stderr } = spawnSync(
