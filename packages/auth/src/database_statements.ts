@@ -8,7 +8,14 @@ import {
   type Step,
   type TableName
 } from "./database_adapter"
-import { type Dialect, toCamelCase } from "./database_names"
+import {
+  type AuthDatabaseNames,
+  type Dialect,
+  quoteName,
+  renameColumn,
+  renameTable,
+  toCamelCase
+} from "./database_names"
 import { tables } from "./schema"
 
 export interface DatabaseStatement {
@@ -24,6 +31,8 @@ type AnyWhere = { or?: readonly AnyWhere[] } & { [field: string]: unknown }
 type AnyAssignments = Record<string, unknown>
 type AnyFind = Extract<Step, { findOne: TableName } | { findMany: TableName }>
 type GetParent = (field: string) => string
+
+const tableNames = new Set(tables.map(({ name }) => name))
 
 const columns = new Map(
   tables.flatMap((table) =>
@@ -451,6 +460,29 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
   }
 
   return { statement: compileDelete(step), params, readResult: readCount }
+}
+
+export function toDialectStatement(
+  statement: string,
+  dialect: Dialect,
+  names: AuthDatabaseNames
+): string {
+  let paramCount = 0
+  return statement.replace(/'[^']*'|\?|\b[a-z][a-z_]*\b/g, (match) => {
+    if (match.startsWith("'")) {
+      return match
+    }
+
+    if (match === "?") {
+      paramCount++
+      return dialect === "postgresql" ? `$${paramCount}` : match
+    }
+
+    return quoteName(
+      tableNames.has(match) ? renameTable(match, names) : renameColumn(match, names),
+      dialect
+    )
+  })
 }
 
 function isOperator(value: unknown): value is Record<string, unknown> {

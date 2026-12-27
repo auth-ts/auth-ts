@@ -19,8 +19,7 @@ import {
   type Dialect,
   quoteName,
   renameColumn,
-  renameTable,
-  toDialectStatement
+  renameTable
 } from "./database_names"
 import type { SharedServer } from "./server"
 import { toUnixSeconds } from "./time"
@@ -29,7 +28,8 @@ import {
   compileStep,
   type DatabaseStatement,
   getColumnName,
-  getTableName
+  getTableName,
+  toDialectStatement
 } from "./database_statements"
 import { stripErrorParams } from "./error_redaction"
 

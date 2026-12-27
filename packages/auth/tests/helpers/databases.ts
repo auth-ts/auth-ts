@@ -13,7 +13,8 @@ import {
   relatedVerificationActions,
   type TableName
 } from "../../src/database_adapter"
-import { type Dialect, toCamelCase, toDialectStatement } from "../../src/database_names"
+import { type Dialect, toCamelCase } from "../../src/database_names"
+import { toDialectStatement } from "../../src/database_statements"
 import { generateSQL, type SchemaOptions } from "../../src/schema"
 import { openPostgres } from "./postgres"
 
