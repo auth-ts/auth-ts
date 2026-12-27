@@ -45,17 +45,6 @@ import {
 } from "./two_factor_verification"
 import { getUser, type User } from "./user"
 
-export const actionCancelTwoFactorVerification = "cancel_two_factor_verification"
-export const actionIssueTwoFactorVerificationEmailCode = "issue_two_factor_verification_email_code"
-export const actionIssueTwoFactorVerificationPhoneCode = "issue_two_factor_verification_phone_code"
-export const actionVerifyTwoFactorVerificationEmailCode =
-  "verify_two_factor_verification_email_code"
-export const actionVerifyTwoFactorVerificationPhoneCode =
-  "verify_two_factor_verification_phone_code"
-export const actionVerifyTwoFactorVerificationTOTP = "verify_two_factor_verification_totp"
-export const actionVerifyTwoFactorVerificationRecoveryCode =
-  "verify_two_factor_verification_recovery_code"
-
 type StartedTwoFactorVerification =
   | { errorCode: "two_factor_required"; twoFactorVerificationSessionToken: string }
   | { errorCode: "unexpected_error" }

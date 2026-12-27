@@ -6,9 +6,6 @@ import { isSigninAllowed } from "./lifecycle"
 import { logActionInternalError } from "./logging"
 import type { ActionServer } from "./server"
 
-export const actionSwitchAccount = "switch_account"
-export const actionSignOutAllAccounts = "sign_out_all_accounts"
-
 export async function switchAccountAction(
   server: ActionServer,
   sessionId: string

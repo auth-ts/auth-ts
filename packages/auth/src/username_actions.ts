@@ -12,9 +12,6 @@ import {
   verifyUsernamePattern
 } from "./user"
 
-export const actionCheckUsernameAvailability = "check_username_availability"
-export const actionSetUsername = "set_username"
-
 export async function checkUsernameAvailabilityAction(
   server: ActionServer,
   username: string

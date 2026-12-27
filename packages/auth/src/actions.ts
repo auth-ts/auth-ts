@@ -7,7 +7,12 @@ import {
   validateAccountDeletionSessionToken,
   type AccountDeletionSession
 } from "./account_deletion"
-import type { ActionErrorCode, ActionName, ActionResultValues } from "./action_definitions"
+import type {
+  ActionErrorCode,
+  ActionName,
+  ActionResultValues,
+  EmptyValues
+} from "./action_definitions"
 import {
   createSession,
   deleteSession,
@@ -237,25 +242,8 @@ import type { TwoFactorMethod } from "./two_factor_options"
 import { startTwoFactorVerification } from "./two_factor_verification_actions"
 import { deleteUserVerification, isVerifyingAction } from "./verification"
 
-export const actionStartSignup = "start_signup"
-export const actionCancelSignup = "cancel_signup"
-export const actionSendSignupEmailAddressVerificationCode =
-  "send_signup_email_address_verification_code"
-export const actionVerifySignupEmailAddressVerificationCode =
-  "verify_signup_email_address_verification_code"
-export const actionSetSignupPassword = "set_signup_password"
-export const actionCompleteSignupWithoutPasskeyRegistration =
-  "complete_signup_without_passkey_registration"
-export const actionSetSignupPasskeyWebauthnCredential = "set_signup_passkey_webauthn_credential"
-export const actionSetSignupPasskeyName = "set_signup_passkey_name"
-
-export const actionSignIn = "sign_in"
-
-export const actionSignOut = "sign_out"
-export const actionSignOutAllDevices = "sign_out_all_devices"
-
 export type ActionResult<A extends ActionName = ActionName> =
-  | { values: ActionResultValues<A> }
+  | { values: EmptyValues<ActionResultValues<A>> }
   // Only set when a second step has to follow.
   | { errorCode: ActionErrorCode<A>; twoFactorVerificationSessionToken?: string }
 
@@ -1226,16 +1214,6 @@ export async function signOutAllDevicesAction(
   return { values: {} }
 }
 
-export const actionStartEmailCodeSignin = "start_email_code_signin"
-export const actionCancelEmailCodeSignin = "cancel_email_code_signin"
-export const actionVerifyEmailCodeSigninEmailCode = "verify_email_code_signin_email_code"
-
-export const actionStartPasskeySignin = "start_passkey_signin"
-export const actionCancelPasskeySignin = "cancel_passkey_signin"
-export const actionVerifyPasskeySigninWebauthnSignature = "verify_passkey_signin_webauthn_signature"
-
-export const actionGetWebauthnCredentialIds = "get_webauthn_credential_ids"
-
 export async function startPasskeySigninAction(
   server: ActionServer,
   requestId: string,
@@ -1750,24 +1728,6 @@ export async function getWebauthnCredentialIdsAction(
 
   return { values: { webauthnCredentialIds } }
 }
-
-export const actionCancelIdentityVerification = "cancel_identity_verification"
-export const actionVerifyIdentityVerificationPasskeyWebauthnSignature =
-  "verify_identity_verification_passkey_webauthn_signature"
-export const actionIssueIdentityVerificationEmailCode = "issue_identity_verification_email_code"
-export const actionRevokeIdentityVerificationEmailCode = "revoke_identity_verification_email_code"
-export const actionVerifyIdentityVerificationEmailCode = "verify_identity_verification_email_code"
-
-export const actionStartEmailAddressUpdate = "start_email_address_update"
-export const actionCancelEmailAddressUpdate = "cancel_email_address_update"
-export const actionVerifyEmailAddressUpdateUserPassword =
-  "verify_email_address_update_user_password"
-export const actionSetEmailAddressUpdateNewEmailAddress =
-  "set_email_address_update_new_email_address"
-export const actionSendEmailAddressUpdateNewEmailAddressVerificationCode =
-  "send_email_address_update_new_email_address_verification_code"
-export const actionVerifyEmailAddressUpdateNewEmailAddressVerificationCode =
-  "verify_email_address_update_new_email_address_verification_code"
 
 export async function cancelIdentityVerificationAction(
   server: ActionServer,
@@ -2909,21 +2869,6 @@ export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAct
   return { values: {} }
 }
 
-export const actionStartPasskeyRegistration = "start_passkey_registration"
-export const actionCancelPasskeyRegistration = "cancel_passkey_registration"
-export const actionSetPasskeyRegistrationPasskeyWebauthnCredential =
-  "set_passkey_registration_passkey_webauthn_credential"
-export const actionSetPasskeyRegistrationPasskeyName = "set_passkey_registration_passkey_name"
-
-export const actionStartPasskeyDeletion = "start_passkey_deletion"
-export const actionCancelPasskeyDeletion = "cancel_passkey_deletion"
-export const actionConfirmPasskeyDeletion = "confirm_passkey_deletion"
-
-export const actionStartAccountDeletion = "start_account_deletion"
-export const actionCancelAccountDeletion = "cancel_account_deletion"
-export const actionVerifyAccountDeletionUserPassword = "verify_account_deletion_user_password"
-export const actionConfirmAccountDeletion = "confirm_account_deletion"
-
 async function validateActionPasskeyRegistrationSession(
   server: ActionServer,
   sessionToken: string,
@@ -3866,16 +3811,6 @@ export async function confirmAccountDeletionAction(
 
   return { values: {} }
 }
-
-export const actionStartPasswordUpdate = "start_password_update"
-export const actionCancelPasswordUpdate = "cancel_password_update"
-export const actionVerifyPasswordUpdateUserPassword = "verify_password_update_user_password"
-export const actionSetPasswordUpdateNewPassword = "set_password_update_new_password"
-
-export const actionStartPasswordReset = "start_password_reset"
-export const actionCancelPasswordReset = "cancel_password_reset"
-export const actionVerifyPasswordResetEmailCode = "verify_password_reset_email_code"
-export const actionSetPasswordResetNewPassword = "set_password_reset_new_password"
 
 async function validateActionPasswordUpdateSession(
   server: ActionServer,

@@ -27,11 +27,6 @@ import {
   validateUsernameUpdateSessionToken
 } from "./username_update"
 
-export const actionStartUsernameUpdate = "start_username_update"
-export const actionCancelUsernameUpdate = "cancel_username_update"
-export const actionVerifyUsernameUpdateUserPassword = "verify_username_update_user_password"
-export const actionSetUsernameUpdateNewUsername = "set_username_update_new_username"
-
 async function validateActionUsernameUpdateSession(
   server: ActionServer,
   sessionToken: string,

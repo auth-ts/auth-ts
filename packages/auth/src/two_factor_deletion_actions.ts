@@ -24,10 +24,6 @@ import {
 } from "./two_factor_deletion"
 import { getUser, type User } from "./user"
 
-export const actionStartTwoFactorDeletion = "start_two_factor_deletion"
-export const actionCancelTwoFactorDeletion = "cancel_two_factor_deletion"
-export const actionConfirmTwoFactorDeletion = "confirm_two_factor_deletion"
-
 async function validateActionTwoFactorDeletionSession(
   server: ActionServer,
   sessionToken: string,

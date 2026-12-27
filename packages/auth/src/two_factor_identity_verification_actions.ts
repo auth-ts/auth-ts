@@ -27,12 +27,6 @@ import {
 import { notifyRecoveryCodeUsed } from "./two_factor_verification_actions"
 import { getUser, type User, verifyUserPassword } from "./user"
 
-export const actionVerifyIdentityVerificationUserPassword =
-  "verify_identity_verification_user_password"
-export const actionVerifyIdentityVerificationTOTP = "verify_identity_verification_totp"
-export const actionVerifyIdentityVerificationRecoveryCode =
-  "verify_identity_verification_recovery_code"
-
 async function validateActionIdentityVerificationUser(
   server: ActionServer,
   sessionToken: string,
