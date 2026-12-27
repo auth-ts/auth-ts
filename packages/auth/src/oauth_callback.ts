@@ -78,7 +78,7 @@ import {
   logOAuthSigninCompletedWithSignupRequestEvent
 } from "./request_events"
 import { checkRemovedConfiguration } from "./removed_configuration"
-import type { Server } from "./server"
+import { type ActionServer, bindActionContext, type Server } from "./server"
 import { createSessionToken, isTemporarySessionToken } from "./session_token"
 import { isSignupAllowed } from "./signup"
 import { getUser, getUserByEmailAddress, type User } from "./user"
@@ -92,7 +92,7 @@ interface CallbackResult {
 }
 
 interface CallbackContext {
-  server: Server
+  server: ActionServer
   requestId: string
   clientIPAddress: string
 }
@@ -113,6 +113,7 @@ export async function handleOAuthCallback(
   clientIPAddress: string,
   encodedProviderName: string
 ): Promise<Response> {
+  bindActionContext(server, { requestId, clientIPAddress, actionName: routeOAuthCallback })
   const context: CallbackContext = { server, requestId, clientIPAddress }
   let providerName: string
 

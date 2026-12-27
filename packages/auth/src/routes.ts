@@ -309,6 +309,7 @@ import { getClientIPAddressRateLimitKey } from "./ratelimit"
 import { checkRemovedConfiguration } from "./removed_configuration"
 import { isTemporarySessionToken } from "./session_token"
 import {
+  bindActionContext,
   createServer,
   getClientIPAddress,
   getTrustedOrigin,
@@ -721,6 +722,7 @@ async function actionRoute(
     return new Response(null, { status: 400 })
   }
 
+  bindActionContext(server, { requestId, clientIPAddress, actionName })
   let result: ActionResult
 
   try {
