@@ -19,7 +19,7 @@ const loadPage = createServerFn().handler(async () => {
 
   if (!passwordResetSession.identityVerified) {
     redirectTo(
-      passwordResetSession.emailCodeHash === null
+      !passwordResetSession.emailCodeSent
         ? "/reset-password/verify-phone-code"
         : "/reset-password/verify-email-code"
     )

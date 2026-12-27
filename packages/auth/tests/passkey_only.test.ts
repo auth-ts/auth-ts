@@ -216,7 +216,7 @@ describe.each([
 
     const user = await app.auth.getUser(userId)
     expect(user).toMatchObject({ passkeyOnly: true, emailAddress, phoneNumber })
-    expect(user.passwordHash).not.toBeNull()
+    expect(user.hasPassword).toBe(true)
 
     const passkeys = await app.auth.getUserPasskeys(userId)
     expect(passkeys.map(({ name }) => name)).toEqual(["New laptop"])

@@ -338,7 +338,7 @@ test("an account without a password can add one with a password reset", async ()
   )
 
   await expectOk(browser.run("set_password_reset_new_password", { newPassword }))
-  expect((await app.auth.getUser(userId)).passwordHash).not.toBeNull()
+  expect((await app.auth.getUser(userId)).hasPassword).toBe(true)
 
   expect(await app.openBrowser().run("sign_in", { emailAddress, password: newPassword })).toBe("ok")
 })

@@ -24,7 +24,7 @@ if (session.identityVerified) {
   return { step: twoFactorEnabled && !session.twoFactorVerified ? "two-factor" : "new-password" }
 }
 
-const byEmail = session.emailCodeHash !== null
+const byEmail = session.emailCodeSent
 return {
   step: byEmail ? "email-code" : "phone-code",
   destination: session.startedWithUsername

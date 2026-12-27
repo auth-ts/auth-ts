@@ -4,11 +4,15 @@ import {
   type AuthOptions,
   type ConfiguredAuth,
   createAuth,
+  type DatabaseRecords,
   type OAuthProvider,
   type PasskeyOptions,
+  type Session,
   type SessionJWTOptions,
   type SessionOptions,
-  type SetCookie
+  type SetCookie,
+  type SignupSession,
+  type User
 } from "../../src/index"
 import { createAuthClient } from "../../src/client"
 
@@ -502,4 +506,62 @@ export const inferred = async (request: Request): Promise<void> => {
   await client.sendAction("start_oauth_signin", { provider: "acme" })
   // @ts-expect-error no passkeys
   await client.sendAction("start_passkey_signin")
+}
+
+// Check every nested session, including flows where the app only needs a few IDs.
+type SessionValidator = Extract<keyof Auth, `validateRequest${string}Token`>
+type ResultOf<M extends keyof Auth> = Awaited<ReturnType<Auth[M]>>
+type SessionOf<M extends SessionValidator> = Exclude<ResultOf<M>[keyof ResultOf<M>], string>
+type PrivateField =
+  | `${string}Hash`
+  | `${string}Salt`
+  | `${string}PublicKey`
+  | "password"
+  | "totpKey"
+  | "codeVerifier"
+  | "state"
+  | "accessToken"
+  | "refreshToken"
+  | "accessTokenExpiresAt"
+  | "refreshLockExpiresAt"
+type PrivatePasskeyField = PrivateField | "webauthnCredentialId" | "webauthnAuthenticatorId"
+type PrivateSessionFields = {
+  [M in SessionValidator]: Extract<keyof SessionOf<M>, PrivateField>
+}[SessionValidator]
+const noPrivateFields = <_Fields extends never>(): void => {}
+noPrivateFields<PrivateSessionFields>()
+noPrivateFields<Extract<keyof User | keyof Session | keyof SignupSession, PrivateField>>()
+noPrivateFields<Extract<keyof ResultOf<"getUser">, PrivateField>>()
+noPrivateFields<Extract<keyof ResultOf<"getPasskey">, PrivatePasskeyField>>()
+noPrivateFields<Extract<keyof ResultOf<"getUserPasskeys">[number], PrivatePasskeyField>>()
+noPrivateFields<Extract<keyof ResultOf<"getOAuthAccount">, PrivateField>>()
+noPrivateFields<Extract<keyof ResultOf<"getUserOAuthAccounts">[number], PrivateField>>()
+
+export const publicResults = async (auth: Auth, request: Request): Promise<void> => {
+  const { session, sessionToken } = await auth.validateRequestSessionToken(request)
+  session satisfies Session
+  sessionToken satisfies string
+  await auth.createSessionJWT(session)
+  const user = await auth.getUser(session.userId)
+  user satisfies User
+  user.hasPassword satisfies boolean
+  const { signupSession } = await auth.validateRequestSignupSessionToken(request)
+  signupSession satisfies SignupSession
+  signupSession.passkeyRegistrationChallenge satisfies Uint8Array | null
+  signupSession.passkeyWebauthnCredentialId satisfies Uint8Array | null
+  const { passwordResetSession } = await auth.validateRequestPasswordResetToken(request)
+  passwordResetSession.emailCodeSent satisfies boolean
+  passwordResetSession.phoneCodeSent satisfies boolean
+  const account = await auth.getOAuthAccount("a")
+  const token = await auth.getOAuthAccessToken(account.id)
+  token satisfies string
+}
+
+// Adapters still work with the full records.
+export const storedFields = (records: DatabaseRecords): void => {
+  records.user.passwordHash satisfies Uint8Array | null
+  records.user.passwordSalt satisfies Uint8Array | null
+  records.session.secretHash satisfies Uint8Array
+  records.verification.codeHash satisfies Uint8Array | null
+  records.passkey.cosePublicKey satisfies Uint8Array
 }

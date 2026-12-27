@@ -46,7 +46,7 @@ const loadPage = createServerFn().handler(async () => {
     userEmailAddress: user.emailAddress,
     userPhoneNumber: user.phoneNumber,
     userDisplayUsername: user.displayUsername,
-    userPasswordSet: user.passwordHash !== null,
+    userPasswordSet: user.hasPassword,
     passkeyOnly: user.passkeyOnly,
     twoFactorEnabled: user.twoFactorEnabled,
     twoFactorMethods,

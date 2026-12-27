@@ -69,7 +69,7 @@ export function getIdentityVerificationMethods(options: {
   return {
     passkey: passkeyCount > 0,
     passwordVerificationPath:
-      passkeyRequired || user.passwordHash === null || verifyingAction === undefined
+      passkeyRequired || !user.hasPassword || verifyingAction === undefined
         ? undefined
         : passwordVerificationPaths[verifyingAction],
     totp: false,

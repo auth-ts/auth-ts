@@ -32,7 +32,7 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/verify-identity")
   }
 
-  if (twoFactorRegistrationSession.emailCodeHash === null) {
+  if (!twoFactorRegistrationSession.emailCodeSent) {
     redirectTo("/set-up-two-factor")
   }
 

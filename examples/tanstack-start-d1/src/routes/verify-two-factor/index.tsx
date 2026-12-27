@@ -23,7 +23,7 @@ const loadPage = createServerFn().handler(async () => {
     "two_factor_verification_session_token"
   )
 
-  const { verifyingAction, twoFactorMethods, emailCodeHash, phoneCodeHash } =
+  const { verifyingAction, twoFactorMethods, emailCodeSent, phoneCodeSent } =
     twoFactorVerificationSession
 
   const [firstMethod] = twoFactorMethods
@@ -36,8 +36,8 @@ const loadPage = createServerFn().handler(async () => {
     verifyingAction,
     firstMethod,
     twoFactorMethods,
-    emailCodeSent: emailCodeHash !== null,
-    phoneCodeSent: phoneCodeHash !== null
+    emailCodeSent,
+    phoneCodeSent
   }
 })
 

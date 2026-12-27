@@ -43,7 +43,7 @@ Then call `loadAccount()` from the route loader. See [the complete account page]
 
 ## When you only need the user ID
 
-`session.userId` is often enough, such as to load the user's own projects. Leave out `getUser` then, because it reads the database again. If you do need it, only return the fields that the page shows. The user it returns also has the password hash.
+`session.userId` is often enough, such as to load the user's own projects. Leave out `getUser` then, because it reads the database again. If you do need it, only return the fields that the page shows. Use `user.hasPassword` to check whether they have a password. Keep the separate `sessionToken` on the server.
 
 ## Without reading the database each time
 

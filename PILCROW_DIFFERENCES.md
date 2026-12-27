@@ -86,7 +86,7 @@ His apps store the code for a sign-up or a new email address as it is, and send 
 - **They keep his eight digits,** and six by text.
 - **Sending one again makes a new code,** because the last one can't be read back. The last one stops working right away, even if the new one can't be delivered. The operation doesn't get more time, and the attempts aren't reset.
 - **A code that is replaced while it's being checked is refused.** Sign-ups return `incorrect_verification_code`, and new email addresses and phone numbers return `conflict`.
-- **The functions that read a session** return the hash and salt, such as `emailAddressVerificationCodeHash`, where his return the code.
+- **The functions that read a session** leave out codes, hashes and salts. For password resets, identity checks and two-step verification, `emailCodeSent` and `phoneCodeSent` tell the app which codes were issued.
 
 ## Cookies
 

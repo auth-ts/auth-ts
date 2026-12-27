@@ -25,7 +25,7 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/account", "identity_verification_session_token")
   }
 
-  if (identityVerificationSession.emailCodeHash === null) {
+  if (!identityVerificationSession.emailCodeSent) {
     redirectTo("/verify-identity")
   }
 

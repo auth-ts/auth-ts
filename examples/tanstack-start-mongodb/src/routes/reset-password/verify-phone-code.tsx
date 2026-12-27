@@ -22,7 +22,7 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/reset-password/set-new-password")
   }
 
-  if (passwordResetSession.phoneCodeHash === null) {
+  if (!passwordResetSession.phoneCodeSent) {
     redirectTo("/reset-password/verify-email-code")
   }
 

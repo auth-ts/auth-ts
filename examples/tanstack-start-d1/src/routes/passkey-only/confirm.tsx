@@ -37,7 +37,7 @@ const loadPage = createServerFn().handler(async () => {
     passkeyOnly: passkeyOnlyUpdateSession.passkeyOnly,
     passkeyCount: await auth.getUserPasskeyCount(user.id),
     signinMethods: [
-      ...(user.passwordHash !== null ? ["Password"] : []),
+      ...(user.hasPassword ? ["Password"] : []),
       ...(user.emailAddress !== null ? ["Email code"] : []),
       ...(user.phoneNumber !== null ? ["Text message code"] : []),
       ...providerNames

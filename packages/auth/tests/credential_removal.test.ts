@@ -64,7 +64,7 @@ const kinds = [
   },
   {
     name: "password",
-    key: "passwordHash",
+    key: "hasPassword",
     action: "set_password_update_new_password",
     valueKey: "newPassword",
     event: "password_removal_completed"
@@ -150,10 +150,10 @@ describe.each([
     )
 
     const user = await app.auth.getUser(userId)
-    expect(user[key]).toBeNull()
+    expect(user[key]).toBe(name === "password" ? false : null)
 
     for (const other of kinds.filter((kind) => kind.name !== name)) {
-      expect(user[other.key], other.name).not.toBeNull()
+      expect(user[other.key], other.name).toBeTruthy()
     }
 
     if (name === "username") {
@@ -161,7 +161,9 @@ describe.each([
     }
 
     if (name === "password") {
-      expect(user.passwordSalt).toBeNull()
+      expect(await app.database.query("SELECT password_hash, password_salt FROM user")).toEqual([
+        { password_hash: null, password_salt: null }
+      ])
     }
 
     expect(JSON.stringify(app.logs)).toContain(event)
@@ -471,7 +473,7 @@ test.each(kinds)("only null removes the $name", async ({ name, key, action, valu
     }
   }
 
-  expect((await app.auth.getUser(userId))[key]).not.toBeNull()
+  expect((await app.auth.getUser(userId))[key]).toBeTruthy()
 })
 
 test.each(kinds)("a $name can only be removed by its own update", async ({ name, key }) => {
@@ -503,7 +505,7 @@ test.each(kinds)("a $name can only be removed by its own update", async ({ name,
 
   expect(await remove(browser, name)).toBe(`invalid_${name}_update_session_token`)
   expect(browser.cookies.has(cookie)).toBe(false)
-  expect((await app.auth.getUser(userId))[key]).not.toBeNull()
+  expect((await app.auth.getUser(userId))[key]).toBeTruthy()
 })
 
 test("refuses to remove the last way to sign in", async () => {
@@ -533,7 +535,7 @@ test("refuses to remove the last way to sign in", async () => {
 
   const user = await app.auth.getUser(userId)
   expect(user.username).not.toBeNull()
-  expect(user.passwordHash).not.toBeNull()
+  expect(user.hasPassword).toBe(true)
 })
 
 test("password-only apps confirm with the password", async () => {
@@ -703,7 +705,7 @@ test.each(kinds)("a $name removal can be cancelled", async ({ name, key }) => {
   await expectOk(browser.run(`cancel_${name}_update`))
   expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
   expect(await app.database.countOperations(`${name}_update`)).toBe(0)
-  expect((await app.auth.getUser(userId))[key]).not.toBeNull()
+  expect((await app.auth.getUser(userId))[key]).toBeTruthy()
 })
 
 test("sending a removal four times removes it once", async () => {

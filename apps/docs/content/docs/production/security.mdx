@@ -160,7 +160,11 @@ Every table below uses the default singular `snake_case` names from `packages/au
 
 ## Field projection and access control
 
-`auth.getUser(userId)` returns the full `User` object, including `passwordHash` and `passwordSalt` (so server code can check `user.passwordHash !== null`, for example). **Never return raw `User`, `Session`, `Passkey` or `OAuthAccount` objects from route loaders or API endpoints.** Always project an explicit allowlist of UI fields:
+`auth.getUser(userId)` returns `hasPassword` and leaves out the password hash and salt. Session validators omit stored hashes, salts, OAuth state and PKCE verifiers. **Keep the token returned alongside each session on the server.** The browser sends it in an HttpOnly cookie.
+
+`getPasskey` and `getUserPasskeys` return the ID, user ID, name and creation time. Use `get_webauthn_credential_ids` for a WebAuthn prompt. Registration and recovery sessions include the challenges and IDs needed to finish those steps. OAuth account results omit tokens. Only call `getOAuthAccessToken` on the server after checking ownership.
+
+Server results can still contain personal data and account settings. Return only what the page needs after checking who can see it.
 
 ```ts
 const { session } = await auth.validateRequestSessionToken(request)
@@ -172,7 +176,7 @@ return {
   displayUsername: user.displayUsername,
   name: user.name,
   picture: user.picture,
-  hasPassword: user.passwordHash !== null,
+  hasPassword: user.hasPassword,
   twoFactorEnabled: user.twoFactorEnabled,
   passkeyOnly: user.passkeyOnly
 }
