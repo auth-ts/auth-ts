@@ -352,6 +352,39 @@ describe("the last way to sign in can't be removed", () => {
     ).toBe("last_signin_method")
   })
 
+  test("a passkey, when the only connected provider is turned off before it's confirmed", async () => {
+    const app = await createApp()
+    const browser = app.openBrowser()
+    expect(await signInWithOAuth(app, browser)).toBe("ok")
+    const userId = await getUserId(app, browser)
+    const passkeyId = await addPasskey(app, browser)
+    await expectOk(browser.run("start_account_deletion"))
+    await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
+    expect(await verifyIdentityWithOAuth(app, browser)).toBe("ok")
+
+    const laterApp = await createApp({
+      oauth: { acme: { ...config, enabled: false }, other: config },
+      createDatabase: async () => app.database
+    })
+
+    const laterBrowser = laterApp.openBrowser()
+    browser.cookies.forEach((value, name) => laterBrowser.cookies.set(name, value))
+    const cookies = new Map(laterBrowser.cookies)
+
+    expect([...cookies.keys()].sort()).toEqual([
+      "__Host-account_deletion_session_token",
+      "__Host-passkey_deletion_session_token",
+      "__Host-session_token"
+    ])
+
+    expect(await laterBrowser.run("confirm_passkey_deletion")).toBe("last_signin_method")
+    cookies.delete("__Host-passkey_deletion_session_token")
+    expect(laterBrowser.cookies).toEqual(cookies)
+
+    expect(await laterApp.auth.getUserPasskeys(userId)).toMatchObject([{ id: passkeyId }])
+    expect(await getUserId(laterApp, laterBrowser)).toBe(userId)
+  })
+
   test.each([
     ["password", "ok"],
     ["signinCode", "ok"],
