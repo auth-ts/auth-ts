@@ -33,7 +33,7 @@ import {
   createSQLiteDatabaseWithoutForeignKeys
 } from "./helpers/databases"
 import { createPasskey } from "./helpers/passkey"
-import { recordSteps, singleSteps } from "./helpers/steps"
+import { recordSteps, runBefore, singleSteps } from "./helpers/steps"
 import {
   getTOTP,
   setTwoFactorMethods,
@@ -520,6 +520,34 @@ describe("the token", () => {
     expect(await signIn(visitor)).toBe("two_factor_required")
     expect(visitor.cookies.has(getCookieName(account))).toBe(false)
     expect(await countDevices()).toBe(1)
+  })
+
+  test("a failed read is an internal error, and keeps the cookie", async () => {
+    app = await createTestApp(options)
+    const account = await createAccount()
+    const browser = await rememberDevice(account)
+    const cookies = new Map(browser.cookies)
+    app.logs.length = 0
+
+    const read = runBefore(
+      (step) => "findOne" in step && step.findOne === "verification",
+      () => Promise.reject(new Error("the database is down"))
+    )
+
+    expect(await signIn(browser)).toBe("unexpected_error")
+    expect(read.hasRun()).toBe(true)
+    expect(browser.cookies).toEqual(cookies)
+
+    expect(app.logs).toMatchObject([
+      {
+        type: "action_internal_error",
+        action: "sign_in",
+        message: "Error: failed to get remembered device: Error: the database is down"
+      }
+    ])
+
+    read.restore()
+    await expectOk(signIn(browser))
   })
 
   test("of another account doesn't count", async () => {
