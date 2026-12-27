@@ -22,12 +22,15 @@ vi.mock("react", async (original) => ({
   useEffect: (effect: () => void) => effect()
 }))
 
+let userEmailAddress: string | null = "ada@example.com"
+
 vi.mock("@tanstack/react-router", () => ({
   redirect: (options: object) => options,
+  useRouter: () => ({ invalidate: vi.fn() }),
   createFileRoute: () => (options: object) => ({
     ...options,
     useLoaderData: () => ({
-      userEmailAddress: "ada@example.com",
+      userEmailAddress,
       sessionDeletionSessionId: "a",
       operationId: "a",
       projectName: "Project"
@@ -35,7 +38,10 @@ vi.mock("@tanstack/react-router", () => ({
   })
 }))
 
-vi.mock("@tanstack/react-start", () => ({ createServerFn: () => ({ handler: () => vi.fn() }) }))
+vi.mock("@tanstack/react-start", () => ({
+  createServerFn: () => ({ handler: (handle: unknown) => handle })
+}))
+
 vi.mock("@tanstack/react-start/server", () => ({ getRequest: vi.fn() }))
 
 const dir = mkdtempSync(resolve("tests/fixture-"))
@@ -44,10 +50,19 @@ const location = { href: "", hash: "", pathname: "", reload: vi.fn(), assign: vi
 const history = { state: { key: "a" }, replaceState: vi.fn() }
 const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
 const deleteProject = vi.fn<() => Promise<void>>()
+
+const auth = {
+  validateRequestEmailCodeSigninSessionToken: vi.fn<() => Promise<object>>(),
+  getEmailCodeSigninSessionUserEmailAddress: vi.fn<(id: string) => Promise<string>>()
+}
+
 const sendEmail = vi.fn<(...message: [string, string, string]) => Promise<void>>()
 
 const unconfirmed =
   "We couldn't confirm that this worked. Reload the page and check before you try again."
+
+const unconfirmedSignIn =
+  "We couldn't confirm that this worked. Choose “Check my account” to see if you're signed in before you try again."
 
 const tooMany = "Too many requests. Wait a moment and try again."
 
@@ -82,12 +97,13 @@ const samples: Record<string, string> = {
 
 vi.stubGlobal("docsTest", {
   authClient: createAuthClient({ fetch: (url, init) => fetch(url, init) }),
+  auth,
   deleteProject,
   sendEmail
 })
 
 for (const [name, source] of Object.entries(samples)) write(name, source)
-write("src/lib/auth.ts", "export const auth = {}")
+write("src/lib/auth.ts", "export const { auth } = globalThis.docsTest")
 write("src/lib/email.ts", "export const { sendEmail } = globalThis.docsTest")
 write("src/lib/auth-client.ts", "export const { authClient } = globalThis.docsTest")
 
@@ -148,6 +164,7 @@ beforeEach(() => {
   vi.stubGlobal("window", { location, history, addEventListener: vi.fn() })
   vi.spyOn(console, "error").mockImplementation(() => {})
   state = undefined
+  userEmailAddress = "ada@example.com"
   location.href = ""
   location.hash = ""
 })
@@ -164,36 +181,42 @@ const steps: [name: string, page: string, state: unknown, action: Parameters<typ
   ["starting sign-in", "sign-in", false, { email: "ada@example.com" }],
   ["finishing sign-in", "sign-in", true, { code: "AAAA-AAAA" }],
   ["confirming a sign-in link", "confirm-sign-in", "AAAAAAAA", { code: "AAAAAAAA" }],
+  ["cancelling a sign-in link", "confirm-sign-in", "AAAAAAAA", "Cancel sign-in"],
   ["signing out", "account", false, "Sign out"],
   ["signing out a device", "sign-out-device", false, "Sign out"],
   ["cancelling an application action", "delete-project", false, "Cancel"]
 ]
 
-test.each(steps)("%s shows every failure and stays on the page", async (_, page, from, action) => {
-  const failures: [response: () => Response, message: string][] = [
-    [() => fail("rate_limited"), "rate_limited"],
-    [() => new Response(null, { status: 429 }), tooMany],
-    [() => new Response(null, { status: 502 }), unconfirmed],
-    [() => new Response("<!doctype html>"), unconfirmed],
-    [
-      () => {
-        throw new TypeError("Failed to fetch")
-      },
-      unconfirmed
-    ]
-  ]
+test.each(steps)(
+  "%s shows every failure and stays on the page",
+  async (name, page, from, action) => {
+    const lost = name === "confirming a sign-in link" ? unconfirmedSignIn : unconfirmed
 
-  for (const [respond, message] of failures) {
-    state = from
-    fetch.mockClear()
-    fetch.mockImplementation(async () => respond())
-    await act(page, action)
-    expect(alert.mock.calls).toEqual([[message]])
-    expect(fetch).toHaveBeenCalledOnce()
-    expect(state).toBe(from)
-    expect(location.href).toBe("")
+    const failures: [response: () => Response, message: string][] = [
+      [() => fail("rate_limited"), "rate_limited"],
+      [() => new Response(null, { status: 429 }), tooMany],
+      [() => new Response(null, { status: 502 }), lost],
+      [() => new Response("<!doctype html>"), lost],
+      [
+        () => {
+          throw new TypeError("Failed to fetch")
+        },
+        lost
+      ]
+    ]
+
+    for (const [respond, message] of failures) {
+      state = from
+      fetch.mockClear()
+      fetch.mockImplementation(async () => respond())
+      await act(page, action)
+      expect(alert.mock.calls).toEqual([[message]])
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(state).toBe(from)
+      expect(location.href).toBe("")
+    }
   }
-})
+)
 
 test("sign-up can finish after only the last step failed", async () => {
   state = true
@@ -244,6 +267,47 @@ test("a sign-in link only fills in the code, and leaves the address bar", async 
     action: "verify_email_code_signin_email_code",
     values: { emailCode: "AAAAAAAA" }
   })
+})
+
+test("the page for a sign-in link shows whose sign-in is pending in this browser", async () => {
+  const { InvalidEmailCodeSigninSessionTokenError, ItemNotFoundError } =
+    await import("@auth-ts/auth")
+
+  const { Route } = await import(resolve(dir, "src/routes/confirm-sign-in.tsx"))
+  const validate = auth.validateRequestEmailCodeSigninSessionToken
+  validate.mockResolvedValue({ emailCodeSigninSession: { id: "a" } })
+  auth.getEmailCodeSigninSessionUserEmailAddress.mockResolvedValueOnce("ada@example.com")
+  expect(await Route.loader()).toEqual({ userEmailAddress: "ada@example.com" })
+  expect(auth.getEmailCodeSigninSessionUserEmailAddress).toHaveBeenCalledWith("a")
+
+  auth.getEmailCodeSigninSessionUserEmailAddress.mockRejectedValueOnce(new ItemNotFoundError())
+  expect(await Route.loader()).toEqual({ userEmailAddress: null })
+  validate.mockRejectedValueOnce(new InvalidEmailCodeSigninSessionTokenError())
+  expect(await Route.loader()).toEqual({ userEmailAddress: null })
+  validate.mockRejectedValueOnce(new Error("the database is down"))
+  await expect(Route.loader()).rejects.toThrow("the database is down")
+
+  // Without one, there's no form, but the code still leaves the address bar.
+  userEmailAddress = null
+  state = ""
+  location.hash = "#code=AAAAAAAA"
+  const elements = findElements(Route.component())
+  expect(history.replaceState).toHaveBeenCalledOnce()
+  expect(elements.some(({ type }) => type === "form")).toBe(false)
+  expect(JSON.stringify(elements)).toContain("no pending sign-in")
+})
+
+test("cancelling a sign-in link goes back to sign-in, also if it has already ended", async () => {
+  for (const respond of [succeed, () => fail("invalid_email_code_signin_session_token")]) {
+    state = "AAAAAAAA"
+    location.href = ""
+    fetch.mockResolvedValueOnce(respond())
+    await act("confirm-sign-in", "Cancel sign-in")
+    expect(alert).not.toHaveBeenCalled()
+    expect(location.href).toBe("/sign-in")
+  }
+
+  expect(sentActions()).toEqual(["cancel_email_code_signin", "cancel_email_code_signin"])
 })
 
 test("the sign-in email has a link with the code, and the code itself", async () => {

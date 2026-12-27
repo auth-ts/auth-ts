@@ -33,6 +33,8 @@ Above that field, tell people what to do next:
 
 Set `APP_ORIGIN` on your server to the exact origin where people sign in, such as `https://app.example.com`. The cookie is only for that host by default, so `www` or a preview URL won't do. Never take the origin from the request, because whoever sends it could point the link at their own site.
 
+With [`cookies.domain`](/docs/production/several-apps#subdomains), every subdomain can read the cookie of the pending sign-in or replace it with one for another account. Only use this recipe with it if you trust all of them.
+
 This uses `sendEmail` from [Deliver codes and notices](/docs/production/delivery):
 
 ```ts title="src/lib/sign-in-email.ts"
@@ -78,17 +80,51 @@ Only the code goes in the link. The token of the pending sign-in stays in the co
 
 ## Add the page for the link
 
-The page takes the code out of the address bar and fills in the field. Nothing is sent until someone presses the button, so a mail scanner or a preview that loads the page doesn't use up the code:
+The page shows which account they're about to sign in to, takes the code out of the address bar and fills in the field. Without a pending sign-in in this browser, it says so right away. Nothing is sent until someone presses a button, so a mail scanner or a preview that loads the page doesn't use up the code:
 
 ```tsx title="src/routes/confirm-sign-in.tsx"
-import { createFileRoute } from "@tanstack/react-router"
+import { InvalidEmailCodeSigninSessionTokenError, ItemNotFoundError } from "@auth-ts/auth"
+import { createFileRoute, useRouter } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
 import { type FormEvent, useEffect, useState } from "react"
+import { auth } from "../lib/auth"
 import { authClient } from "../lib/auth-client"
 import { runAction } from "../lib/run-action"
 
-export const Route = createFileRoute("/confirm-sign-in")({ component: ConfirmSignInPage })
+const noPendingSignIn =
+  "This browser has no pending sign-in, or it has ended. Enter the code in the browser where you asked for it, or start again here."
+
+const loadPendingSignIn = createServerFn().handler(async () => {
+  try {
+    const { emailCodeSigninSession } =
+      await auth.validateRequestEmailCodeSigninSessionToken(getRequest())
+
+    return {
+      userEmailAddress: await auth.getEmailCodeSigninSessionUserEmailAddress(
+        emailCodeSigninSession.id
+      )
+    }
+  } catch (error) {
+    if (
+      error instanceof InvalidEmailCodeSigninSessionTokenError ||
+      error instanceof ItemNotFoundError
+    ) {
+      return { userEmailAddress: null }
+    }
+
+    throw error
+  }
+})
+
+export const Route = createFileRoute("/confirm-sign-in")({
+  loader: () => loadPendingSignIn(),
+  component: ConfirmSignInPage
+})
 
 function ConfirmSignInPage() {
+  const { userEmailAddress } = Route.useLoaderData()
+  const router = useRouter()
   // Stays null until the browser has read the link, so nobody can submit the form before that.
   const [code, setCode] = useState<string | null>(null)
 
@@ -103,11 +139,16 @@ function ConfirmSignInPage() {
       setCode((current) => linkCode ?? current ?? "")
     }
 
+    // Someone may paste another link into this tab, for another pending sign-in.
+    function readNextLink() {
+      readLink()
+      void router.invalidate()
+    }
+
     readLink()
-    // Someone may paste another link into this tab.
-    window.addEventListener("hashchange", readLink)
-    return () => window.removeEventListener("hashchange", readLink)
-  }, [])
+    window.addEventListener("hashchange", readNextLink)
+    return () => window.removeEventListener("hashchange", readNextLink)
+  }, [router])
 
   function confirmSignIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -120,57 +161,91 @@ function ConfirmSignInPage() {
 
       if (!result.ok) {
         return result.errorCode === "invalid_email_code_signin_session_token"
-          ? "This browser has no pending sign-in, or it has ended. Enter the code in the browser where you asked for it, or start again here."
+          ? noPendingSignIn
           : result.errorCode
       }
 
       window.location.href = "/account"
+    }, "We couldn't confirm that this worked. Choose “Check my account” to see if you're signed in before you try again.")
+  }
+
+  function cancelSignIn() {
+    void runAction(async () => {
+      const result = await authClient.sendAction("cancel_email_code_signin")
+
+      // It may have ended already.
+      if (!result.ok && result.errorCode !== "invalid_email_code_signin_session_token") {
+        return result.errorCode
+      }
+
+      window.location.href = "/sign-in"
     })
   }
 
   return (
     <>
       <h1>Confirm your sign-in</h1>
-      {code !== null && (
-        <form onSubmit={confirmSignIn}>
-          <input
-            name="code"
-            placeholder="Code"
-            autoComplete="one-time-code"
-            value={code}
-            onChange={(event) => setCode(event.target.value)}
-            required
-          />
-          <button>Sign in</button>
-        </form>
+      {userEmailAddress === null && (
+        <>
+          <p>{noPendingSignIn}</p>
+          <a href="/sign-in">Start again in this browser</a>
+        </>
       )}
-      <a href="/sign-in">Start again in this browser</a>
+      {userEmailAddress !== null && code !== null && (
+        <>
+          <p>You're signing in as {userEmailAddress}. If that isn't you, cancel.</p>
+          <form onSubmit={confirmSignIn}>
+            <input
+              name="code"
+              placeholder="Code"
+              autoComplete="one-time-code"
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+              required
+            />
+            <button>Sign in</button>
+          </form>
+          <button onClick={cancelSignIn}>Cancel sign-in</button>
+        </>
+      )}
+      <a href="/account">Check my account</a>
     </>
   )
 }
 ```
 
+Keep the email address on the page. It's how people notice that someone else started the sign-in on a shared computer.
+
 `runAction` is from [your first sign-in](/docs/first-sign-in#handle-failed-requests).
 
 ## When it doesn't work
 
-| Result                                    | What happened                                                                | What to do                                                                      |
-| ----------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `invalid_email_code_signin_session_token` | This browser has no pending sign-in, or it expired or was completed          | Enter the code in the original browser, or start again in this one              |
-| `incorrect_email_code`                    | The code is mistyped, or from an older email                                 | Use the newest email that this browser asked for                                |
-| `rate_limited`                            | There were [too many attempts](/docs/production/rate-limits#limits)          | Wait 5 minutes                                                                  |
-| Any other `errorCode`                     | See [the action](/docs/reference/action/verify_email_code_signin_email_code) | Show a message from the [dictionary](/docs/reference/errors#message-dictionary) |
-| `sendAction` throws                       | The answer got lost, or the server refused the request                       | Open `/account`. If they aren't signed in, open the link once more              |
+| Result                                    | What happened                                                                | What to do                                                                                                      |
+| ----------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `invalid_email_code_signin_session_token` | This browser has no pending sign-in, or it expired or was completed          | Enter the code in the original browser, or start again in this one                                              |
+| `incorrect_email_code`                    | The code is mistyped, or from an older email                                 | Use the newest email that this browser asked for                                                                |
+| `rate_limited`                            | There were [too many attempts](/docs/production/rate-limits#limits)          | Wait 5 minutes                                                                                                  |
+| Any other `errorCode`                     | See [the action](/docs/reference/action/verify_email_code_signin_email_code) | Show a message from the [dictionary](/docs/reference/errors#message-dictionary)                                 |
+| `sendAction` throws                       | The answer got lost, or the server refused the request                       | Check `/account` first. If they aren't signed in, open the link again. The page says if they have to start over |
 
 After the link signs them in, the first tab still shows the field for the code. The code is used up by then, but both tabs share the session, so they can open `/account` there.
 
 ## Keep the code private
 
+Any script on this page can read the code and finish the sign-in, because the browser adds the cookie to its requests. The code stays in the address bar until the page's JavaScript has loaded. After that, it's still in the field and in `performance.getEntriesByType("navigation")`. So waiting to load other scripts doesn't help:
+
+- **Load no third-party scripts on this page,** including from your root layout. That covers analytics, tag managers, session replay, error reporting, chat, A/B tests and ads.
+- **Send strict [response headers](/docs/production/checklist#response-headers) with this page:** a `Content-Security-Policy` with a nonce and `frame-ancestors 'none'`, so no other site can show it in a frame and trick people into pressing the button, and `Cache-Control: no-store`. `auth.handleRequest` only sets them on its own responses.
+
+The email needs care too:
+
+- **Keep the code after the `#`.** In a query string such as `?code=`, or in the path, it would end up in the logs of your server, proxy and CDN, and in `Referer` headers.
 - **Turn off click tracking for this email.** It sends people through your email provider, which then has the whole link in its request logs.
-- **Don't load analytics, session replay or error reporting on this page,** including from your root layout. They can read the address before the page removes the code, or record the field.
+- **Check what your email provider keeps.** Many save the text of each email in their activity logs. Turn that off for this email, or limit who can see it and for how long.
+- **Expect some companies to rewrite links.** Security gateways such as Microsoft Defender Safe Links and Proofpoint can replace the link with their own, which can give them the whole address with the code. You can't turn that off for your users. The code alone still isn't enough without the cookie.
 - **Don't log the email or save the code,** such as in `localStorage`. Remove the development callback that prints it, and keep the body out of the errors that `sendEmail` throws. [auth.ts logs those](/docs/production/logging#timestamps-correlation-and-sanitization).
 
-The browser may still keep the address it first opened in its history. That code only works in the same browser profile, and only until the sign-in is completed or expires.
+**On a shared browser profile, an unfinished link is a risk.** The browser may keep the address with the code in its history or its recently closed tabs, next to the cookie. Until the sign-in is completed, cancelled or expires after an hour, whoever uses that profile next can open the link and sign in. Keep the cancel button, and tell people to use it if they don't finish.
 
 ## Why it stays in one browser
 
