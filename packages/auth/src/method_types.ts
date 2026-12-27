@@ -91,8 +91,11 @@ type Decided<Names> = [Names] extends [never] ? "names" | "none" : "names" | "so
 
 // While it's undecided, a generic function can use every method. Whoever calls it gets the ones for
 // their type.
+//
+// The last type is Pick<A, Names>, written out. With Pick itself, TypeScript 5.4 does 14% more type
+// instantiations in the app from tests/helpers/consumer_app.ts.
 export type PickMethods<A extends Auth, Names extends keyof A> = IfUnresolved<
   Decided<Names>,
   A,
-  Pick<A, Names>
+  { [N in Names]: A[N] }
 >
