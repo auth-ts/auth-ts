@@ -4,7 +4,7 @@ import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { useState } from "react"
 import { auth } from "../../lib/auth"
-import { authClient } from "../../lib/auth-client"
+import { authClient, getShownSessionId } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
 import { updatePasskeyUsername } from "../../lib/passkey-username"
 import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
@@ -72,6 +72,8 @@ function UpdateUsernameSetNewUsernamePage() {
     event.preventDefault()
 
     void run("submit", async () => {
+      const sessionId = getShownSessionId()
+
       const result = await authClient.sendAction("set_username_update_new_username", {
         newUsername: username
       })
@@ -84,7 +86,7 @@ function UpdateUsernameSetNewUsernamePage() {
         return await handleErrorCode(result.errorCode)
       }
 
-      void updatePasskeyUsername()
+      void updatePasskeyUsername(sessionId)
       await navigate({ to: "/account" })
     })
   }
@@ -99,6 +101,8 @@ function UpdateUsernameSetNewUsernamePage() {
     }
 
     void run("remove", async () => {
+      const sessionId = getShownSessionId()
+
       const result = await authClient.sendAction("set_username_update_new_username", {
         newUsername: null
       })
@@ -113,7 +117,7 @@ function UpdateUsernameSetNewUsernamePage() {
         return await handleErrorCode(result.errorCode)
       }
 
-      void updatePasskeyUsername()
+      void updatePasskeyUsername(sessionId)
       await navigate({ to: "/account" })
     })
   }

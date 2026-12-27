@@ -1,3 +1,4 @@
+import { readdir, readFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
@@ -10,11 +11,12 @@ const accounts = {
 
 interface AuthClientModule {
   authClient: { sendAction: (action: string) => Promise<unknown> }
+  getShownSessionId: () => string | undefined
   setShownSessionId: (sessionId: string) => void
 }
 
 interface PasskeyUsernameModule {
-  updatePasskeyUsername: () => Promise<void>
+  updatePasskeyUsername: (sessionId: string | undefined) => Promise<void>
 }
 
 // The account that the session cookie belongs to, which every tab shares.
@@ -59,22 +61,20 @@ async function loadExample(example: (typeof examples)[number]) {
     requireSession: async () => ({ session: { id: active.sessionId, userId: active.userId } })
   }))
 
-  const { authClient, setShownSessionId } = (await import(
-    `${lib}/auth-client.ts`
-  )) as AuthClientModule
+  const authClientModule = (await import(`${lib}/auth-client.ts`)) as AuthClientModule
 
   const { updatePasskeyUsername } = (await import(
     `${lib}/passkey-username.ts`
   )) as PasskeyUsernameModule
 
-  setShownSessionId(accounts.a.sessionId)
-  return { authClient, updatePasskeyUsername }
+  authClientModule.setShownSessionId(accounts.a.sessionId)
+  return { ...authClientModule, updatePasskeyUsername }
 }
 
 describe.each(examples)("%s", (example) => {
   test("updates the name of the user's passkeys", async () => {
-    const { updatePasskeyUsername } = await loadExample(example)
-    await updatePasskeyUsername()
+    const { getShownSessionId, updatePasskeyUsername } = await loadExample(example)
+    await updatePasskeyUsername(getShownSessionId())
 
     expect(signal).toHaveBeenCalledExactlyOnceWith({
       rpId: "example.com",
@@ -84,21 +84,55 @@ describe.each(examples)("%s", (example) => {
     })
   })
 
-  test("doesn't update another account's passkeys after a switch in another tab", async () => {
-    const { authClient, updatePasskeyUsername } = await loadExample(example)
+  // This page still shows the first account, or loaded the second one during the request.
+  test.each([accounts.a, accounts.b])(
+    "doesn't update another account's passkeys after a switch in another tab, showing $sessionId",
+    async (shown) => {
+      const { authClient, getShownSessionId, setShownSessionId, updatePasskeyUsername } =
+        await loadExample(example)
 
-    // The server saves the change for the first account. Another tab switches before the response.
-    vi.stubGlobal("fetch", async () => {
-      active = accounts.b
-      return Response.json({ ok: true, values: {} })
-    })
+      // The server saves the change for the first account. Another tab switches before the response.
+      vi.stubGlobal("fetch", async () => {
+        active = accounts.b
+        setShownSessionId(shown.sessionId)
+        return Response.json({ ok: true, values: {} })
+      })
 
-    const errors = vi.spyOn(console, "error")
-    await authClient.sendAction("verify_email_address_update_new_email_address_verification_code")
-    expect(active).toBe(accounts.b)
-    await updatePasskeyUsername()
+      const errors = vi.spyOn(console, "error")
+      const sessionId = getShownSessionId()
 
-    expect(signal).not.toHaveBeenCalled()
-    expect(errors).not.toHaveBeenCalled()
+      await authClient.sendAction("verify_email_address_update_new_email_address_verification_code")
+
+      expect(active).toBe(accounts.b)
+      expect(getShownSessionId()).toBe(shown.sessionId)
+      await updatePasskeyUsername(sessionId)
+
+      expect(signal).not.toHaveBeenCalled()
+      expect(errors).not.toHaveBeenCalled()
+    }
+  )
+
+  // The test above can't see where the pages get the ID.
+  test("gets the session ID right before every change that updates passkeys", async () => {
+    const routes = resolve(import.meta.dirname, "../../../examples", example, "src/routes")
+    const files = await readdir(routes, { recursive: true, encoding: "utf8" })
+    let updates = 0
+
+    for (const file of files.filter((name) => name.endsWith(".tsx"))) {
+      const source = await readFile(resolve(routes, file), "utf8")
+      const calls = source.split("updatePasskeyUsername(").slice(0, -1)
+
+      for (const before of calls) {
+        const change = before.slice(before.lastIndexOf("void run("))
+
+        expect(change, file).toMatch(
+          /getShownSessionId\(\)\s+const result = await authClient\.send/
+        )
+
+        updates++
+      }
+    }
+
+    expect(updates).toBe(6)
   })
 })
