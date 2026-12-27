@@ -11,12 +11,7 @@ import { generateItemId } from "./random"
 import { getRequestRememberedDeviceId } from "./remembered_device"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import {
-  compareSecretAgainstHash,
-  generateSessionSecret,
-  hashSessionSecret,
-  parseSessionToken
-} from "./session_token"
+import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -134,33 +129,11 @@ export async function validateSessionDeletionSessionToken(
   server: Server,
   sessionDeletionSessionToken: string
 ): Promise<SessionDeletionSession> {
-  let sessionDeletionSessionId: string
-  let sessionDeletionSessionSecret: Uint8Array
-
-  try {
-    ;({ sessionId: sessionDeletionSessionId, sessionSecret: sessionDeletionSessionSecret } =
-      parseSessionToken(sessionDeletionSessionToken))
-  } catch {
-    throw new InvalidSessionDeletionSessionTokenError()
-  }
-
-  let sessionDeletionSession: SessionDeletionSession
-
-  try {
-    sessionDeletionSession = await getSessionDeletionSession(server, sessionDeletionSessionId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidSessionDeletionSessionTokenError()
-    }
-
-    throw new Error(`failed to get session deletion session: ${String(error)}`)
-  }
-
-  if (!compareSecretAgainstHash(sessionDeletionSession, sessionDeletionSessionSecret)) {
-    throw new InvalidSessionDeletionSessionTokenError()
-  }
-
-  return sessionDeletionSession
+  return await validateFlowSessionToken(server, sessionDeletionSessionToken, {
+    getSession: getSessionDeletionSession,
+    invalidTokenError: InvalidSessionDeletionSessionTokenError,
+    label: "session deletion session"
+  })
 }
 
 export const sessionDeletionSessionTokenCookieName: string =
