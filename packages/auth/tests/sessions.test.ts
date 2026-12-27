@@ -196,8 +196,30 @@ test.each(flowActions)(
   }
 )
 
+// Returns a function that puts back every row as it is now.
+async function saveRows({ database }: TestApp): Promise<() => Promise<void>> {
+  const tables = await database.tables()
+
+  for (const table of tables) {
+    await database.query(`CREATE TEMP TABLE "saved_${table}" AS SELECT * FROM "${table}"`)
+  }
+
+  return async () => {
+    // Otherwise, the order of the tables would matter.
+    await database.query("PRAGMA foreign_keys = OFF")
+
+    for (const table of tables) {
+      await database.query(`DELETE FROM "${table}"`)
+      await database.query(`INSERT INTO "${table}" SELECT * FROM "saved_${table}"`)
+    }
+
+    await database.query("PRAGMA foreign_keys = ON")
+  }
+}
+
 // Fails each step of the database in turn, so this also gets past the sessions, to rate limits and to
-// what the action reads and saves.
+// what the action reads and saves. Each attempt starts with the same rows and no rate limits, because
+// one that is refused early would hide the steps after it.
 test.each(actions)(
   "$name is the action in the logs, whichever step of the database fails",
   async ({ name, options, run }) => {
@@ -217,14 +239,19 @@ test.each(actions)(
       await setTwoFactorMethods(app, ["email_code"])
     }
 
+    await app.database.query("DELETE FROM rate_limit")
+    const restoreRows = await saveRows(app)
     const cookies = new Map(browser.cookies)
     let failedStep = 0
     let hasFailed = true
+    let result: string | undefined
 
     while (hasFailed) {
       failedStep++
       let step = 0
       app.logs.length = 0
+      await restoreRows()
+      browser.cookies.clear()
       cookies.forEach((value, cookie) => browser.cookies.set(cookie, value))
 
       const failure = runBefore(
@@ -232,7 +259,7 @@ test.each(actions)(
         () => Promise.reject(new Error("the database is down"))
       )
 
-      await run(browser)
+      result = await run(browser)
       hasFailed = failure.hasRun()
       failure.restore()
 
@@ -243,7 +270,13 @@ test.each(actions)(
       }
     }
 
+    // The last attempt is the only one where nothing failed.
     expect(failedStep).toBeGreaterThan(1)
+    expect(result).not.toBe("rate_limited")
+
+    if (name === "start_phone_code_signin") {
+      expect(result).toBe("ok")
+    }
   }
 )
 
