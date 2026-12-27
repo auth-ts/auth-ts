@@ -469,3 +469,38 @@ test.for(cases)("explains why %s is off, case %$", ([action, before, reason, ...
     expect(getReason(options, action)).toBeNull()
   }
 })
+
+// With both, an action that takes either one would hide what is missing for the other.
+test.each([{ emailAddress }, { phoneNumber }])(
+  "only says to turn on the method if the app has everything else, with %o",
+  (identifier) => {
+    const setup = {
+      ...identifier,
+      oauth,
+      password,
+      passkey: { allowPasskeyOnly: true },
+      signinCode,
+      applicationActions: ["a"]
+    }
+
+    const withoutMethods = {
+      ...setup,
+      password: { ...password, ...off },
+      passkey: { ...setup.passkey, ...off },
+      signinCode: { ...signinCode, ...off }
+    }
+
+    const methodActions = actions.filter(
+      ({ name, authMethods }) =>
+        authMethods !== null && !authMethods.includes("oauth") && getReason(setup, name) === null
+    )
+
+    expect(methodActions.length).toBeGreaterThan(0)
+
+    for (const { name, authMethods } of methodActions) {
+      const [method] = authMethods!
+      const reason = authMethods!.length === 1 ? `${method} isn't turned on` : allMethods
+      expect(getReason(withoutMethods, name), name).toBe(reason)
+    }
+  }
+)

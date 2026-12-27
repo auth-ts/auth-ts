@@ -132,6 +132,17 @@ Merging to `main` deploys https://authts.dev and https://demo.authts.dev through
 
 The demo runs the D1 example with its own database, `auth-ts-demo`. If the migration in `examples/tanstack-start-d1/migrations` was replaced, drop every table in that database right before you merge, including `d1_migrations`. The deploy fails otherwise.
 
+## Changing the errors of an action
+
+`Actions` in `packages/auth/src/action_definitions.ts` lists the errors that each action can return. TypeScript refuses one that isn't in the list, but nothing notices when one in the list is never returned. After you add an error to the list, or remove a `return` of one, check each action you changed:
+
+1. **Delete the error** from that action in `Actions`, and run `pnpm --filter @auth-ts/auth typecheck`.
+2. **Look for a type error in `src`,** outside `action_definitions.ts`. If there is none, the action never returns it, so leave it out.
+3. **If there is one,** follow it to the `return` and check that this action can get there. A function that several actions share can declare more than one of them gets.
+4. **Put it back** if it can.
+
+A test run can't answer this. Some errors, such as many of the `conflict` ones, need two requests at the same time, so an error that no test returns can still be right. We don't check this in CI, because it takes a compile for each of the 800 or so errors, and step 3 needs a person.
+
 ## Counting database work
 
 After you change how something is saved, compare this with `main`:

@@ -196,6 +196,57 @@ test.each(flowActions)(
   }
 )
 
+// Fails each step of the database in turn, so this also gets past the sessions, to rate limits and to
+// what the action reads and saves.
+test.each(actions)(
+  "$name is the action in the logs, whichever step of the database fails",
+  async ({ name, options, run }) => {
+    const app = await createTestApp({
+      session: { accountSwitching: options?.includes("accountSwitching") },
+      methods: allMethodsWithOAuth,
+      allowPasskeyOnly: true,
+      phoneNumber: true,
+      username: true,
+      twoFactor,
+      applicationActions: ["export_data"]
+    })
+
+    const browser = await startEveryFlow(app, emailAddress)
+
+    if (name.includes("two_factor")) {
+      await setTwoFactorMethods(app, ["email_code"])
+    }
+
+    const cookies = new Map(browser.cookies)
+    let failedStep = 0
+    let hasFailed = true
+
+    while (hasFailed) {
+      failedStep++
+      let step = 0
+      app.logs.length = 0
+      cookies.forEach((value, cookie) => browser.cookies.set(cookie, value))
+
+      const failure = runBefore(
+        () => ++step === failedStep,
+        () => Promise.reject(new Error("the database is down"))
+      )
+
+      await run(browser)
+      hasFailed = failure.hasRun()
+      failure.restore()
+
+      if (hasFailed) {
+        expect(app.logs, `step ${failedStep}`).toMatchObject([
+          { type: "action_internal_error", action: name }
+        ])
+      }
+    }
+
+    expect(failedStep).toBeGreaterThan(1)
+  }
+)
+
 // His basic example has no error code for these when another request gets there first.
 const withoutConflict = [
   "verify_phone_number_update_user_password",
