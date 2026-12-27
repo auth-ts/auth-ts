@@ -107,7 +107,8 @@ function findFileDrift(sources: Sources, path: string): string[] {
   const problems: string[] = []
 
   const groups = Map.groupBy(present, (app) => {
-    let source = sources[app].get(path)!
+    // Git can check files out with CRLF on Windows.
+    let source = sources[app].get(path)!.replaceAll("\r\n", "\n")
 
     for (const text of exception?.text?.[app] ?? []) {
       if (!source.includes(text)) {
@@ -131,7 +132,8 @@ function findFileDrift(sources: Sources, path: string): string[] {
   }
 
   return others.flat().map((app) => {
-    const files = [largest[0], app].map((name) => `examples/${name}/${path}`)
+    // Quoted, because the name of a route can contain a `$`.
+    const files = [largest[0], app].map((name) => `'examples/${name}/${path}'`)
     return `${path} is different in ${app}. Run: git diff --no-index ${files.join(" ")}`
   })
 }
@@ -179,7 +181,7 @@ test.each(apps)("notices a change in only %s", (app) => {
   edit(edited, app, account)
 
   expect(findDrift(edited)).toEqual([
-    `${account} is different in ${app}. Run: git diff --no-index examples/${other}/${account} examples/${app}/${account}`
+    `${account} is different in ${app}. Run: git diff --no-index 'examples/${other}/${account}' 'examples/${app}/${account}'`
   ])
 
   const deleted = createSources()
@@ -216,6 +218,33 @@ test("allows the same change in every example", () => {
     sources[app].set("src/lib/new.ts", "")
     sources[app].set("src/routes/profile.tsx", sources[app].get(account)!)
     sources[app].delete(account)
+  }
+
+  expect(findDrift(sources)).toEqual([])
+})
+
+test("quotes the paths in the command it suggests", () => {
+  const sources = createSources()
+  const route = "src/routes/rename-passkey/$passkeyId.tsx"
+
+  for (const app of apps) {
+    sources[app].set(route, "// Shared\n")
+  }
+
+  edit(sources, neon, route)
+
+  expect(findDrift(sources)).toEqual([
+    `${route} is different in ${neon}. Run: git diff --no-index 'examples/${d1}/${route}' 'examples/${neon}/${route}'`
+  ])
+})
+
+test("allows a checkout with CRLF line endings", () => {
+  const sources = createSources()
+
+  for (const app of apps) {
+    for (const [path, source] of sources[app]) {
+      sources[app].set(path, source.replaceAll("\n", "\r\n"))
+    }
   }
 
   expect(findDrift(sources)).toEqual([])
