@@ -10,7 +10,12 @@ import {
 } from "typescript/ast"
 import { API } from "typescript/sync"
 import { expect, test } from "vitest"
-import { createConsumerApp, emitAndUseDeclarations, runTypeScript } from "./helpers/consumer_app"
+import {
+  createConsumerApp,
+  emitAndUseDeclarations,
+  runTypeScript,
+  typedFixtures
+} from "./helpers/consumer_app"
 
 const root = resolve(import.meta.dirname, "..")
 
@@ -81,20 +86,12 @@ test("consumers can emit compact declarations from the published entry points", 
       "export const canary: { optional?: string } = { optional: undefined }"
     )
 
-    const fixtures = [
-      "typed_methods.ts",
-      "typed_misspelled_options.ts",
-      "typed_oauth_options.ts",
-      "typed_parity.ts",
-      "typed_session_jwt_options.ts"
-    ]
-
     await writeFile(
       join(dir, "tsconfig.source.json"),
       JSON.stringify({
         extends: "../tsconfig.json",
         compilerOptions: { exactOptionalPropertyTypes: true },
-        files: [...fixtures.map((file) => `../tests/helpers/${file}`), "canary.ts"],
+        files: [...typedFixtures.exact.map((file) => `../tests/helpers/${file}`), "canary.ts"],
         include: []
       })
     )
@@ -107,7 +104,7 @@ test("consumers can emit compact declarations from the published entry points", 
 
     expect(source.stdout, source.stderr).toContain("canary.ts(1,14): error TS2375")
 
-    for (const file of fixtures) {
+    for (const file of typedFixtures.exact) {
       expect(source.stdout).toMatch(new RegExp(`tests/helpers/${file}$`, "m"))
       expect(source.stdout).not.toContain(`${file}(`)
     }

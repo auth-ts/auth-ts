@@ -1,5 +1,5 @@
 import type { ActionName, ActionValues, SessionTokenKey } from "./action_definitions"
-import type { ActionOf, Field, Has, KeyOfUnion, OAuth, Setups } from "./client_types"
+import type { ActionOf, Field, Has, IfUnresolved, KeyOfUnion, OAuth, Setups } from "./client_types"
 import type { Auth } from "./index"
 
 // What some methods need instead of an action. Saved data can still be read while its option is off.
@@ -89,8 +89,10 @@ export type MethodName<C> = MethodFor<ActionOf<Setups<C>> | FeatureOf<C>>
 // Stays undecided while any of the names depends on a type parameter.
 type Decided<Names> = [Names] extends [never] ? "names" | "none" : "names" | "some"
 
-// The functions only compare equal while it's undecided. A generic function can then use every method,
-// and whoever calls it gets the ones for their type.
-export type PickMethods<A extends Auth, Names extends keyof A> = {
-  [K in Decided<Names>]: (() => Decided<Names>) extends () => K ? A : Pick<A, Names>
-}[Decided<Names>]
+// While it's undecided, a generic function can use every method. Whoever calls it gets the ones for
+// their type.
+export type PickMethods<A extends Auth, Names extends keyof A> = IfUnresolved<
+  Decided<Names>,
+  A,
+  Pick<A, Names>
+>

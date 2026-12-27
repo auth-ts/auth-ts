@@ -204,17 +204,31 @@ export type UnknownOption<C> =
   | UnknownKey<TwoFactorField<C>, TwoFactorField<AuthOptions>>
   | UnknownKey<Field<TwoFactorField<C>, "totp">, TOTPOptions>
 
+/**
+ * `Generic` while Keys depends on a type parameter, and `Known` after that. A plain conditional type
+ * would stay undecided inside a generic function, which could then use neither.
+ *
+ * Until then, TypeScript can't take Keys apart, so K stands for all of it and the functions compare
+ * equal. After that, K is one name at a time, and a function that returns any of the names isn't one that
+ * returns K. Keys therefore has to end up with at least two names. With only one, they'd still be equal.
+ *
+ * Adding unknown doesn't change the type. Without it, errors before TypeScript 7 show IfUnresolved<...>
+ * instead of the options that createAuth takes.
+ */
+// oxlint-disable-next-line typescript/no-redundant-type-constituents
+export type IfUnresolved<Keys extends PropertyKey, Generic, Known> = unknown &
+  {
+    [K in Keys]: (() => Keys) extends () => K ? Generic : Known
+  }[Keys]
+
 type ProblemKey<P> = [P] extends [never] ? "options" | "valid" : "options" | "invalid"
 
-// The functions compare equal when the options depend on a type parameter, which leaves the check to
-// createSharedServer.
-export type CheckConfiguration<P> = {
-  [K in ProblemKey<P>]: (() => ProblemKey<P>) extends () => K
-    ? unknown
-    : [P] extends [never]
-      ? unknown
-      : P
-}[ProblemKey<P>]
+// When the options depend on a type parameter, this leaves the check to createSharedServer.
+export type CheckConfiguration<P> = IfUnresolved<
+  ProblemKey<P>,
+  unknown,
+  [P] extends [never] ? unknown : P
+>
 
 type NamedOption<K> = K extends keyof AuthOptions ? "named" : never
 // In an object, because a conditional type is never decided while either side is generic by itself.
@@ -223,9 +237,7 @@ type OptionNames<C> = { name: "named" } extends { name: NamedOption<keyof C> }
   : "options" | "unnamed"
 
 /** `Generic` while C is a type parameter itself, such as Options extends AuthOptions. */
-export type IfTypeParameter<C, Generic, Known> = {
-  [K in OptionNames<C>]: (() => OptionNames<C>) extends () => K ? Generic : Known
-}[OptionNames<C>]
+export type IfTypeParameter<C, Generic, Known> = IfUnresolved<OptionNames<C>, Generic, Known>
 
 // With { ...options, passkey }, the type would combine both passkeys instead of replacing the first, and
 // could leave out a method.
@@ -241,12 +253,9 @@ type KnownProviders<P> = { [Name in keyof P]: KnownProvider<P[Name]> }
 type UnknownProviderKey<P> =
   string extends KeyOfUnion<P> ? never : UnknownKey<ProviderOf<P>, OAuthProvider>
 
-// Generic when P depends on a type parameter, because only then do the functions compare equal.
 type Choose<P, Options, Known, Generic> = [P] extends [never]
   ? Options
-  : {
-      [K in ProblemKey<P>]: (() => ProblemKey<P>) extends () => K ? Generic : Known
-    }[ProblemKey<P>]
+  : IfUnresolved<ProblemKey<P>, Generic, Known>
 
 // Known leaves out a provider's extra fields, so a typo in one branch of a condition can't make itself
 // a valid option. Variables can still have them.
@@ -396,11 +405,8 @@ type ClientKey<S extends Setup> = [ActionOf<S>] extends [never]
   ? "client" | "none"
   : "client" | "some"
 
-// Inside a function whose own type parameter is T, nobody knows the setup yet. The functions only
-// compare equal then.
-export type IfSetupKnown<T, Known, Unknown> = {
-  [K in ClientKey<SetupIn<T>>]: (() => ClientKey<SetupIn<T>>) extends () => K ? Unknown : Known
-}[ClientKey<SetupIn<T>>]
+// Inside a function whose own type parameter is T, nobody knows the setup yet.
+export type IfSetupKnown<T, Known, Unknown> = IfUnresolved<ClientKey<SetupIn<T>>, Unknown, Known>
 
 export type KnownClient<T> = Send<SetupIn<T>, T>
 // Such a function can send every action, like it can use every method of auth.
