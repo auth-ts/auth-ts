@@ -8,6 +8,7 @@ import {
   connectOAuthAccount,
   createTestApp,
   expectOk,
+  getUserId,
   hour,
   minute,
   oauthURLs,
@@ -380,6 +381,31 @@ describe("disconnecting", () => {
     await expectOk(browser.run("confirm_oauth_account_disconnection"))
     expect(await app.auth.getUserOAuthAccounts(userId)).toEqual([])
     expect(app.logs).toHaveLength(1)
+  })
+
+  test("cancelling only clears its own cookie", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    const oauthAccountId = oauthAccount!.id
+    await expectOk(browser.run("start_account_deletion"))
+    await expectOk(browser.run("start_oauth_account_disconnection", { oauthAccountId }))
+    await verifyIdentityWithEmailCode(app, browser)
+
+    const cookies = new Map(browser.cookies)
+
+    expect([...cookies.keys()].sort()).toEqual([
+      "__Host-account_deletion_session_token",
+      "__Host-oauth_account_disconnection_session_token",
+      "__Host-session_token"
+    ])
+
+    await expectOk(browser.run("cancel_oauth_account_disconnection"))
+    cookies.delete("__Host-oauth_account_disconnection_session_token")
+    expect(browser.cookies).toEqual(cookies)
+
+    expect(await app.auth.getUserOAuthAccounts(userId)).toMatchObject([{ id: oauthAccountId }])
+    expect(await getUserId(app, browser)).toBe(userId)
   })
 })
 
