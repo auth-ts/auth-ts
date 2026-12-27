@@ -13,7 +13,7 @@ import {
   logUsernameUpdateUserPasswordVerificationFailedRequestEvent,
   logUsernameUpdateUserPasswordVerifiedRequestEvent
 } from "./request_events"
-import type { Server } from "./server"
+import type { ActionServer } from "./server"
 import { createSessionToken } from "./session_token"
 import { getUser, verifyUsernamePattern } from "./user"
 import {
@@ -33,7 +33,7 @@ export const actionVerifyUsernameUpdateUserPassword = "verify_username_update_us
 export const actionSetUsernameUpdateNewUsername = "set_username_update_new_username"
 
 async function validateActionUsernameUpdateSession(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   actionName: string,
@@ -49,13 +49,7 @@ async function validateActionUsernameUpdateSession(
         | "session_mismatch"
     }
 > {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionName,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -94,18 +88,12 @@ async function validateActionUsernameUpdateSession(
 }
 
 export async function startUsernameUpdateAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string
 ): Promise<ActionResult<"start_username_update">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionStartUsernameUpdate,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -197,7 +185,7 @@ export async function startUsernameUpdateAction(
 }
 
 export async function cancelUsernameUpdateAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -240,7 +228,7 @@ export async function cancelUsernameUpdateAction(
 }
 
 export async function verifyUsernameUpdateUserPasswordAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -268,9 +256,6 @@ export async function verifyUsernameUpdateUserPasswordAction(
 
   const errorCode = await verifyActionUserPassword(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyUsernameUpdateUserPassword,
     session.userId,
     identityVerificationSessionVerifyingActionUsernameUpdate,
     password
@@ -322,7 +307,7 @@ export async function verifyUsernameUpdateUserPasswordAction(
 }
 
 export async function setUsernameUpdateNewUsernameAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,

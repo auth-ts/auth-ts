@@ -11,7 +11,7 @@ import {
   requestEventTwoFactorDeletionCompleted,
   requestEventTwoFactorDeletionStarted
 } from "./request_events"
-import type { Server } from "./server"
+import type { ActionServer } from "./server"
 import { createSessionToken } from "./session_token"
 import { getUserTwoFactorMethods } from "./two_factor"
 import {
@@ -29,7 +29,7 @@ export const actionCancelTwoFactorDeletion = "cancel_two_factor_deletion"
 export const actionConfirmTwoFactorDeletion = "confirm_two_factor_deletion"
 
 async function validateActionTwoFactorDeletionSession(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   actionName: string,
@@ -52,13 +52,7 @@ async function validateActionTwoFactorDeletionSession(
         | "conflict"
     }
 > {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionName,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -112,19 +106,13 @@ async function validateActionTwoFactorDeletionSession(
 }
 
 export async function startTwoFactorDeletionAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
   twoFactorMethod: string
 ): Promise<ActionResult<"start_two_factor_deletion">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionStartTwoFactorDeletion,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -184,7 +172,7 @@ export async function startTwoFactorDeletionAction(
 }
 
 export async function cancelTwoFactorDeletionAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -227,7 +215,7 @@ export async function cancelTwoFactorDeletionAction(
 }
 
 export async function confirmTwoFactorDeletionAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,

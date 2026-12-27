@@ -7,7 +7,7 @@ import { generateEmailCode, hashEmailCode } from "./email_code"
 import { EmailAddressNotSetError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import { generateItemId } from "./random"
-import type { Server, SharedServer } from "./server"
+import type { ActionServer, Server, SharedServer } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { fromUnixSeconds, toUnixSeconds } from "./time"
@@ -117,10 +117,7 @@ export function getIdentityVerificationMethodErrorCode(
 // Returns null when the password is right. Changing the password has its own check, because the error
 // codes are different.
 export async function verifyActionUserPassword(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
+  server: ActionServer,
   userId: string,
   verifyingAction: VerifyingAction,
   password: string
@@ -142,14 +139,7 @@ export async function verifyActionUserPassword(
       return "conflict"
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to get user: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get user: ${String(error)}`)
     return "unexpected_error"
   }
 
@@ -378,10 +368,7 @@ export async function validateIdentityVerificationSessionToken(
 }
 
 export async function validateActionIdentityVerificationSession(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
+  server: ActionServer,
   sessionToken: string,
   identityVerificationSessionToken: string
 ): Promise<
@@ -394,13 +381,7 @@ export async function validateActionIdentityVerificationSession(
         | "session_mismatch"
     }
 > {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionName,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -422,9 +403,6 @@ export async function validateActionIdentityVerificationSession(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionName,
       `failed to validate identity verification session token: ${String(error)}`
     )
 

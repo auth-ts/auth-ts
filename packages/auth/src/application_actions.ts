@@ -17,13 +17,13 @@ import {
   logApplicationActionUserPasswordVerificationFailedRequestEvent,
   logApplicationActionUserPasswordVerifiedRequestEvent
 } from "./request_events"
-import type { Server } from "./server"
+import type { ActionServer } from "./server"
 
 export const actionCancelApplicationAction = "cancel_application_action"
 export const actionVerifyApplicationActionUserPassword = "verify_application_action_user_password"
 
 async function validateActionApplicationActionSession(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   actionName: string,
@@ -39,13 +39,7 @@ async function validateActionApplicationActionSession(
         | "session_mismatch"
     }
 > {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionName,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -84,7 +78,7 @@ async function validateActionApplicationActionSession(
 }
 
 export async function cancelApplicationAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -133,7 +127,7 @@ export async function cancelApplicationAction(
 }
 
 export async function verifyApplicationActionUserPassword(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -167,9 +161,6 @@ export async function verifyApplicationActionUserPassword(
 
   const errorCode = await verifyActionUserPassword(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyApplicationActionUserPassword,
     session.userId,
     identityVerificationSessionVerifyingActionApplicationAction,
     password

@@ -96,7 +96,7 @@ import {
   logSignupPhoneNumberVerificationFailedRequestEvent,
   logSignupPhoneNumberVerifiedRequestEvent
 } from "./request_events"
-import { resetRateLimit, type Server } from "./server"
+import { resetRateLimit, type ActionServer, type Server } from "./server"
 import { createSessionToken } from "./session_token"
 import {
   createPhoneNumberSignupSession,
@@ -819,7 +819,7 @@ export async function verifyPhoneCodeSigninPhoneCodeAction(
 }
 
 export async function issueIdentityVerificationPhoneCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -827,9 +827,6 @@ export async function issueIdentityVerificationPhoneCodeAction(
 ): Promise<ActionResult<"issue_identity_verification_phone_code">> {
   const validated = await validateActionIdentityVerificationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionIssueIdentityVerificationPhoneCode,
     sessionToken,
     identityVerificationSessionToken
   )
@@ -953,7 +950,7 @@ export async function issueIdentityVerificationPhoneCodeAction(
 }
 
 export async function revokeIdentityVerificationPhoneCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -961,9 +958,6 @@ export async function revokeIdentityVerificationPhoneCodeAction(
 ): Promise<ActionResult<"revoke_identity_verification_phone_code">> {
   const validated = await validateActionIdentityVerificationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionRevokeIdentityVerificationPhoneCode,
     sessionToken,
     identityVerificationSessionToken
   )
@@ -1000,7 +994,7 @@ export async function revokeIdentityVerificationPhoneCodeAction(
 }
 
 export async function verifyIdentityVerificationPhoneCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -1009,9 +1003,6 @@ export async function verifyIdentityVerificationPhoneCodeAction(
 ): Promise<ActionResult<"verify_identity_verification_phone_code">> {
   const validated = await validateActionIdentityVerificationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyIdentityVerificationPhoneCode,
     sessionToken,
     identityVerificationSessionToken
   )
@@ -1168,7 +1159,7 @@ export async function verifyIdentityVerificationPhoneCodeAction(
 }
 
 async function validateActionPhoneNumberUpdateSession(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   actionName: string,
@@ -1184,13 +1175,7 @@ async function validateActionPhoneNumberUpdateSession(
         | "session_mismatch"
     }
 > {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionName,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -1229,18 +1214,12 @@ async function validateActionPhoneNumberUpdateSession(
 }
 
 export async function startPhoneNumberUpdateAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string
 ): Promise<ActionResult<"start_phone_number_update">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionStartPhoneNumberUpdate,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -1303,7 +1282,7 @@ export async function startPhoneNumberUpdateAction(
 }
 
 export async function cancelPhoneNumberUpdateAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -1350,7 +1329,7 @@ export async function cancelPhoneNumberUpdateAction(
 }
 
 export async function verifyPhoneNumberUpdateUserPasswordAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -1378,9 +1357,6 @@ export async function verifyPhoneNumberUpdateUserPasswordAction(
 
   const errorCode = await verifyActionUserPassword(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyPhoneNumberUpdateUserPassword,
     session.userId,
     identityVerificationSessionVerifyingActionPhoneNumberUpdate,
     password
@@ -1432,7 +1408,7 @@ export async function verifyPhoneNumberUpdateUserPasswordAction(
 }
 
 export async function setPhoneNumberUpdateNewPhoneNumberAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -1627,7 +1603,7 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
 }
 
 export async function sendPhoneNumberUpdateNewPhoneNumberVerificationCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -1722,7 +1698,7 @@ export async function sendPhoneNumberUpdateNewPhoneNumberVerificationCodeAction(
 }
 
 export async function verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,

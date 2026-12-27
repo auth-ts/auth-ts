@@ -1394,8 +1394,6 @@ async function actionRoute(
 
       result = await cancelSessionDeletionAction(
         server,
-        requestId,
-        clientIPAddress,
         sessionToken,
         sessionDeletionSessionToken,
         sessionDeletionSessionId

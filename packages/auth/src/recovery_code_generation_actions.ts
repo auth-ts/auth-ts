@@ -15,7 +15,7 @@ import {
   logRecoveryCodeGenerationCompletedRequestEvent,
   logRecoveryCodeGenerationStartedRequestEvent
 } from "./request_events"
-import type { Server } from "./server"
+import type { ActionServer } from "./server"
 import { createSessionToken } from "./session_token"
 import { getUser } from "./user"
 
@@ -24,7 +24,7 @@ export const actionCancelRecoveryCodeGeneration = "cancel_recovery_code_generati
 export const actionConfirmRecoveryCodeGeneration = "confirm_recovery_code_generation"
 
 async function validateActionRecoveryCodeGenerationSession(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   actionName: string,
@@ -41,13 +41,7 @@ async function validateActionRecoveryCodeGenerationSession(
         | "identity_not_verified"
     }
 > {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionName,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -90,18 +84,12 @@ async function validateActionRecoveryCodeGenerationSession(
 }
 
 export async function startRecoveryCodeGenerationAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string
 ): Promise<ActionResult<"start_recovery_code_generation">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionStartRecoveryCodeGeneration,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -189,7 +177,7 @@ export async function startRecoveryCodeGenerationAction(
 }
 
 export async function cancelRecoveryCodeGenerationAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -232,7 +220,7 @@ export async function cancelRecoveryCodeGenerationAction(
 }
 
 export async function confirmRecoveryCodeGenerationAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,

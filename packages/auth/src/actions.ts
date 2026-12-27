@@ -194,7 +194,7 @@ import {
   logSignupEmailAddressVerifiedRequestEvent,
   logSignupStartedRequestEvent
 } from "./request_events"
-import type { Server } from "./server"
+import type { ActionServer, Server } from "./server"
 import { checkOtherSigninMethod } from "./signin_method"
 import { createSessionToken } from "./session_token"
 import {
@@ -1417,19 +1417,13 @@ export async function signInUserAction(
 }
 
 export async function signOutAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
   forgetDevice: boolean
 ): Promise<ActionResult<"sign_out">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionSignOut,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -1463,18 +1457,12 @@ export async function signOutAction(
 }
 
 export async function signOutAllDevicesAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string
 ): Promise<ActionResult<"sign_out_all_devices">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionSignOutAllDevices,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -1500,7 +1488,7 @@ export async function signOutAllDevicesAction(
     return { errorCode: "unexpected_error" }
   }
 
-  await endDeletedDeviceSessions(server, requestId, clientIPAddress, actionSignOutAllDevices)
+  await endDeletedDeviceSessions(server)
 
   return { values: {} }
 }
@@ -2139,18 +2127,12 @@ export async function verifyEmailCodeSigninEmailCodeAction(
 }
 
 export async function getWebauthnCredentialIdsAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string
 ): Promise<ActionResult<"get_webauthn_credential_ids">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionGetWebauthnCredentialIds,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -2200,7 +2182,7 @@ export const actionVerifyEmailAddressUpdateNewEmailAddressVerificationCode =
   "verify_email_address_update_new_email_address_verification_code"
 
 export async function cancelIdentityVerificationAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -2208,9 +2190,6 @@ export async function cancelIdentityVerificationAction(
 ): Promise<ActionResult<"cancel_identity_verification">> {
   const validated = await validateActionIdentityVerificationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionCancelIdentityVerification,
     sessionToken,
     identityVerificationSessionToken
   )
@@ -2262,7 +2241,7 @@ export async function cancelIdentityVerificationAction(
 }
 
 export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -2274,9 +2253,6 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
 ): Promise<ActionResult<"verify_identity_verification_passkey_webauthn_signature">> {
   const validated = await validateActionIdentityVerificationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyIdentityVerificationPasskeyWebauthnSignature,
     sessionToken,
     identityVerificationSessionToken
   )
@@ -2451,7 +2427,7 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
 }
 
 export async function issueIdentityVerificationEmailCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -2459,9 +2435,6 @@ export async function issueIdentityVerificationEmailCodeAction(
 ): Promise<ActionResult<"issue_identity_verification_email_code">> {
   const validated = await validateActionIdentityVerificationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionIssueIdentityVerificationEmailCode,
     sessionToken,
     identityVerificationSessionToken
   )
@@ -2577,7 +2550,7 @@ export async function issueIdentityVerificationEmailCodeAction(
 }
 
 export async function revokeIdentityVerificationEmailCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -2585,9 +2558,6 @@ export async function revokeIdentityVerificationEmailCodeAction(
 ): Promise<ActionResult<"revoke_identity_verification_email_code">> {
   const validated = await validateActionIdentityVerificationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionRevokeIdentityVerificationEmailCode,
     sessionToken,
     identityVerificationSessionToken
   )
@@ -2624,7 +2594,7 @@ export async function revokeIdentityVerificationEmailCodeAction(
 }
 
 export async function verifyIdentityVerificationEmailCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -2633,9 +2603,6 @@ export async function verifyIdentityVerificationEmailCodeAction(
 ): Promise<ActionResult<"verify_identity_verification_email_code">> {
   const validated = await validateActionIdentityVerificationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyIdentityVerificationEmailCode,
     sessionToken,
     identityVerificationSessionToken
   )
@@ -2790,7 +2757,7 @@ export async function verifyIdentityVerificationEmailCodeAction(
 }
 
 async function validateActionEmailAddressUpdateSession(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   actionName: string,
@@ -2806,13 +2773,7 @@ async function validateActionEmailAddressUpdateSession(
         | "session_mismatch"
     }
 > {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionName,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -2851,18 +2812,12 @@ async function validateActionEmailAddressUpdateSession(
 }
 
 export async function startEmailAddressUpdateAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string
 ): Promise<ActionResult<"start_email_address_update">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionStartEmailAddressUpdate,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -2925,7 +2880,7 @@ export async function startEmailAddressUpdateAction(
 }
 
 export async function cancelEmailAddressUpdateAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -2972,7 +2927,7 @@ export async function cancelEmailAddressUpdateAction(
 }
 
 export async function verifyEmailAddressUpdateUserPasswordAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -3000,9 +2955,6 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
 
   const errorCode = await verifyActionUserPassword(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyEmailAddressUpdateUserPassword,
     session.userId,
     identityVerificationSessionVerifyingActionEmailAddressUpdate,
     password
@@ -3054,7 +3006,7 @@ export async function verifyEmailAddressUpdateUserPasswordAction(
 }
 
 export async function setEmailAddressUpdateNewEmailAddressAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -3251,7 +3203,7 @@ export async function setEmailAddressUpdateNewEmailAddressAction(
 }
 
 export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -3342,20 +3294,14 @@ export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeActio
 }
 
 export async function verifyEmailAddressUpdateNewEmailAddressVerificationCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
   emailAddressUpdateSessionToken: string,
   verificationCode: string
 ): Promise<ActionResult<"verify_email_address_update_new_email_address_verification_code">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionVerifyEmailAddressUpdateNewEmailAddressVerificationCode,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -3535,7 +3481,7 @@ export const actionVerifyAccountDeletionUserPassword = "verify_account_deletion_
 export const actionConfirmAccountDeletion = "confirm_account_deletion"
 
 async function validateActionPasskeyRegistrationSession(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   actionName: string,
@@ -3552,13 +3498,7 @@ async function validateActionPasskeyRegistrationSession(
         | "identity_not_verified"
     }
 > {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionName,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -3601,18 +3541,12 @@ async function validateActionPasskeyRegistrationSession(
 }
 
 export async function startPasskeyRegistrationAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string
 ): Promise<ActionResult<"start_passkey_registration">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionStartPasskeyRegistration,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -3692,7 +3626,7 @@ export async function startPasskeyRegistrationAction(
 }
 
 export async function cancelPasskeyRegistrationAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -3735,7 +3669,7 @@ export async function cancelPasskeyRegistrationAction(
 }
 
 export async function setPasskeyRegistrationPasskeyWebauthnCredentialAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -3855,7 +3789,7 @@ export async function setPasskeyRegistrationPasskeyWebauthnCredentialAction(
 }
 
 export async function setPasskeyRegistrationPasskeyNameAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -4035,7 +3969,7 @@ export async function setPasskeyRegistrationPasskeyNameAction(
 }
 
 async function validateActionPasskeyDeletionSession(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   actionName: string,
@@ -4052,13 +3986,7 @@ async function validateActionPasskeyDeletionSession(
         | "identity_not_verified"
     }
 > {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionName,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -4101,19 +4029,13 @@ async function validateActionPasskeyDeletionSession(
 }
 
 export async function startPasskeyDeletionAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
   passkeyId: string
 ): Promise<ActionResult<"start_passkey_deletion">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionStartPasskeyDeletion,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -4220,7 +4142,7 @@ export async function startPasskeyDeletionAction(
 }
 
 export async function cancelPasskeyDeletionAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -4263,7 +4185,7 @@ export async function cancelPasskeyDeletionAction(
 }
 
 export async function confirmPasskeyDeletionAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -4371,7 +4293,7 @@ export async function confirmPasskeyDeletionAction(
 }
 
 async function validateActionAccountDeletionSession(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   actionName: string,
@@ -4387,13 +4309,7 @@ async function validateActionAccountDeletionSession(
         | "session_mismatch"
     }
 > {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionName,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -4432,18 +4348,12 @@ async function validateActionAccountDeletionSession(
 }
 
 export async function startAccountDeletionAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string
 ): Promise<ActionResult<"start_account_deletion">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionStartAccountDeletion,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -4507,7 +4417,7 @@ export async function startAccountDeletionAction(
 }
 
 export async function cancelAccountDeletionAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -4554,7 +4464,7 @@ export async function cancelAccountDeletionAction(
 }
 
 export async function verifyAccountDeletionUserPasswordAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -4582,9 +4492,6 @@ export async function verifyAccountDeletionUserPasswordAction(
 
   const errorCode = await verifyActionUserPassword(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyAccountDeletionUserPassword,
     session.userId,
     identityVerificationSessionVerifyingActionAccountDeletion,
     password
@@ -4636,7 +4543,7 @@ export async function verifyAccountDeletionUserPasswordAction(
 }
 
 export async function confirmAccountDeletionAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -4688,7 +4595,7 @@ export async function confirmAccountDeletionAction(
     accountDeletionSession.id
   )
 
-  await endDeletedDeviceSessions(server, requestId, clientIPAddress, actionConfirmAccountDeletion)
+  await endDeletedDeviceSessions(server)
 
   await callOnAccountDeleted(
     server,
@@ -4712,7 +4619,7 @@ export const actionVerifyPasswordResetEmailCode = "verify_password_reset_email_c
 export const actionSetPasswordResetNewPassword = "set_password_reset_new_password"
 
 async function validateActionPasswordUpdateSession(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   actionName: string,
@@ -4728,13 +4635,7 @@ async function validateActionPasswordUpdateSession(
         | "session_mismatch"
     }
 > {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionName,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -4773,18 +4674,12 @@ async function validateActionPasswordUpdateSession(
 }
 
 export async function startPasswordUpdateSessionAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string
 ): Promise<ActionResult<"start_password_update">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionStartPasswordUpdate,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -4884,7 +4779,7 @@ export async function startPasswordUpdateSessionAction(
 }
 
 export async function cancelPasswordUpdateSessionAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -4927,7 +4822,7 @@ export async function cancelPasswordUpdateSessionAction(
 }
 
 export async function verifyPasswordUpdateSessionUserPasswordAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -5025,7 +4920,7 @@ export async function verifyPasswordUpdateSessionUserPasswordAction(
 }
 
 export async function setPasswordUpdateSessionNewPasswordAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,

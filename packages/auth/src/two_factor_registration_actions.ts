@@ -17,7 +17,7 @@ import {
   requestEventTwoFactorRegistrationStarted,
   requestEventTwoFactorRegistrationVerificationFailed
 } from "./request_events"
-import { resetRateLimit, type Server } from "./server"
+import { resetRateLimit, type ActionServer, type Server } from "./server"
 import { createSessionToken } from "./session_token"
 import { createTOTPKeyURI, encodeTOTPKey, verifyTOTP } from "./totp"
 import { sendTwoFactorEmailCode, sendTwoFactorPhoneCode } from "./two_factor"
@@ -48,7 +48,7 @@ export const actionVerifyTwoFactorRegistrationPhoneCode =
   "verify_two_factor_registration_phone_code"
 
 async function validateActionTwoFactorRegistrationSession(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   actionName: string,
@@ -70,13 +70,7 @@ async function validateActionTwoFactorRegistrationSession(
         | "conflict"
     }
 > {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionName,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -125,18 +119,12 @@ async function validateActionTwoFactorRegistrationSession(
 }
 
 export async function startTwoFactorRegistrationAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string
 ): Promise<ActionResult<"start_two_factor_registration">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionStartTwoFactorRegistration,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -199,7 +187,7 @@ export async function startTwoFactorRegistrationAction(
 }
 
 export async function cancelTwoFactorRegistrationAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -327,7 +315,7 @@ async function completeRegistration(
 }
 
 export async function issueTwoFactorRegistrationTOTPKeyAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -382,7 +370,7 @@ export async function issueTwoFactorRegistrationTOTPKeyAction(
 }
 
 export async function issueTwoFactorRegistrationEmailCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -439,7 +427,7 @@ export async function issueTwoFactorRegistrationEmailCodeAction(
 }
 
 export async function issueTwoFactorRegistrationPhoneCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -504,7 +492,7 @@ export async function issueTwoFactorRegistrationPhoneCodeAction(
 }
 
 export async function verifyTwoFactorRegistrationTOTPAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -601,7 +589,7 @@ export async function verifyTwoFactorRegistrationTOTPAction(
 }
 
 export async function verifyTwoFactorRegistrationEmailCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -660,7 +648,7 @@ export async function verifyTwoFactorRegistrationEmailCodeAction(
 }
 
 export async function verifyTwoFactorRegistrationPhoneCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,

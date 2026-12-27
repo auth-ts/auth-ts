@@ -19,7 +19,7 @@ import {
   logPasskeyOnlyUpdateStartedRequestEvent,
   logPasskeyRenamedRequestEvent
 } from "./request_events"
-import type { Server } from "./server"
+import type { ActionServer } from "./server"
 import { createSessionToken } from "./session_token"
 import { getUser } from "./user"
 
@@ -29,20 +29,14 @@ export const actionCancelPasskeyOnlyUpdate = "cancel_passkey_only_update"
 export const actionConfirmPasskeyOnlyUpdate = "confirm_passkey_only_update"
 
 export async function renamePasskeyAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
   passkeyId: string,
   passkeyName: string
 ): Promise<ActionResult<"rename_passkey">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionRenamePasskey,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -85,7 +79,7 @@ export async function renamePasskeyAction(
 }
 
 async function validateActionPasskeyOnlyUpdateSession(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   actionName: string,
@@ -102,13 +96,7 @@ async function validateActionPasskeyOnlyUpdateSession(
         | "identity_not_verified"
     }
 > {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionName,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -151,19 +139,13 @@ async function validateActionPasskeyOnlyUpdateSession(
 }
 
 export async function startPasskeyOnlyUpdateAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
   passkeyOnly: boolean
 ): Promise<ActionResult<"start_passkey_only_update">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionStartPasskeyOnlyUpdate,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -277,7 +259,7 @@ export async function startPasskeyOnlyUpdateAction(
 }
 
 export async function cancelPasskeyOnlyUpdateAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -320,7 +302,7 @@ export async function cancelPasskeyOnlyUpdateAction(
 }
 
 export async function confirmPasskeyOnlyUpdateAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -427,12 +409,7 @@ export async function confirmPasskeyOnlyUpdateAction(
 
   // Turning it off doesn't end any sessions.
   if (passkeyOnly) {
-    await endDeletedDeviceSessions(
-      server,
-      requestId,
-      clientIPAddress,
-      actionConfirmPasskeyOnlyUpdate
-    )
+    await endDeletedDeviceSessions(server)
   }
 
   await sendNotificationEmail(

@@ -17,7 +17,7 @@ import {
   requestEventIdentityVerificationUserPasswordVerificationFailed,
   requestEventIdentityVerificationUserPasswordVerified
 } from "./request_events"
-import { resetRateLimit, type Server } from "./server"
+import { resetRateLimit, type ActionServer } from "./server"
 import {
   completeIdentityVerificationWithTwoFactor,
   type TwoFactorProof,
@@ -34,7 +34,7 @@ export const actionVerifyIdentityVerificationRecoveryCode =
   "verify_identity_verification_recovery_code"
 
 async function validateActionIdentityVerificationUser(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   actionName: string,
@@ -53,9 +53,6 @@ async function validateActionIdentityVerificationUser(
 > {
   const validated = await validateActionIdentityVerificationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionName,
     sessionToken,
     identityVerificationSessionToken
   )
@@ -98,7 +95,7 @@ function getTwoFactorErrorCode(
 }
 
 export async function verifyIdentityVerificationUserPasswordAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -181,7 +178,7 @@ export async function verifyIdentityVerificationUserPasswordAction(
 }
 
 export async function verifyIdentityVerificationTOTPAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -298,7 +295,7 @@ export async function verifyIdentityVerificationTOTPAction(
 }
 
 export async function verifyIdentityVerificationRecoveryCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,

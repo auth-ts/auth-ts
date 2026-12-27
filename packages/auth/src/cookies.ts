@@ -11,7 +11,7 @@ import {
 import { deleteReplacedSession, getRequestSessionToken } from "./session"
 import { activateDeviceSession } from "./device_session"
 import { rememberedDeviceDurationSeconds } from "./remembered_device"
-import type { Server } from "./server"
+import type { ActionServer, Server } from "./server"
 import { toUnixSeconds } from "./time"
 import {
   createTemporarySessionToken,
@@ -237,7 +237,7 @@ export function endActiveSessionCookies(server: Server): void {
 }
 
 export async function setSessionTokenCookies(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   actionName: string,
@@ -251,10 +251,10 @@ export async function setSessionTokenCookies(
   if (sessionToken === "") {
     endActiveSessionCookies(server)
   } else if (sessionToken !== undefined && server.accountSwitching) {
-    await activateDeviceSession(server, requestId, clientIPAddress, actionName, sessionToken)
+    await activateDeviceSession(server, sessionToken)
   } else if (sessionToken !== undefined) {
     setActiveSessionCookies(server, sessionToken)
-    await deleteReplacedSession(server, requestId, clientIPAddress, actionName, sessionToken)
+    await deleteReplacedSession(server, sessionToken)
   }
 
   const cookies = new Map([...getExtendedSessionCookies(server), ...server.sessionCookies])

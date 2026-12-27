@@ -22,7 +22,7 @@ import {
   logSessionDeletionUserPasswordVerificationFailedRequestEvent,
   logSessionDeletionUserPasswordVerifiedRequestEvent
 } from "./request_events"
-import type { Server } from "./server"
+import type { ActionServer } from "./server"
 import { createSessionToken } from "./session_token"
 
 export const actionStartSessionDeletion = "start_session_deletion"
@@ -31,10 +31,7 @@ export const actionVerifySessionDeletionUserPassword = "verify_session_deletion_
 export const actionConfirmSessionDeletion = "confirm_session_deletion"
 
 async function validateActionSessionDeletionSession(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
+  server: ActionServer,
   sessionToken: string,
   sessionDeletionSessionToken: string
 ): Promise<
@@ -47,13 +44,7 @@ async function validateActionSessionDeletionSession(
         | "session_mismatch"
     }
 > {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionName,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -73,14 +64,7 @@ async function validateActionSessionDeletionSession(
       return { errorCode: "invalid_session_deletion_session_token" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to validate session deletion session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to validate session deletion session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -92,20 +76,14 @@ async function validateActionSessionDeletionSession(
 }
 
 export async function startSessionDeletionAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
   // Null for every session of the user except this one.
   targetSessionId: string | null
 ): Promise<ActionResult<"start_session_deletion">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionStartSessionDeletion,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -123,14 +101,7 @@ export async function startSessionDeletionAction(
         return { errorCode: "session_not_found" }
       }
 
-      logActionInternalError(
-        server,
-        requestId,
-        clientIPAddress,
-        actionStartSessionDeletion,
-        `failed to get session: ${String(error)}`
-      )
-
+      logActionInternalError(server, `failed to get session: ${String(error)}`)
       return { errorCode: "unexpected_error" }
     }
 
@@ -157,14 +128,7 @@ export async function startSessionDeletionAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartSessionDeletion,
-      `failed to create session deletion session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to create session deletion session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -197,18 +161,13 @@ export async function startSessionDeletionAction(
 }
 
 export async function cancelSessionDeletionAction(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
+  server: ActionServer,
   sessionToken: string,
   sessionDeletionSessionToken: string,
   sessionDeletionSessionId: string
 ): Promise<ActionResult<"cancel_session_deletion">> {
   const validated = await validateActionSessionDeletionSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionCancelSessionDeletion,
     sessionToken,
     sessionDeletionSessionToken
   )
@@ -235,14 +194,7 @@ export async function cancelSessionDeletionAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelSessionDeletion,
-      `failed to delete session deletion session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to delete session deletion session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -250,7 +202,7 @@ export async function cancelSessionDeletionAction(
 }
 
 export async function verifySessionDeletionUserPasswordAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -259,9 +211,6 @@ export async function verifySessionDeletionUserPasswordAction(
 ): Promise<ActionResult<"verify_session_deletion_user_password">> {
   const validated = await validateActionSessionDeletionSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifySessionDeletionUserPassword,
     sessionToken,
     sessionDeletionSessionToken
   )
@@ -278,9 +227,6 @@ export async function verifySessionDeletionUserPasswordAction(
 
   const errorCode = await verifyActionUserPassword(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifySessionDeletionUserPassword,
     session.userId,
     identityVerificationSessionVerifyingActionSessionDeletion,
     password
@@ -310,9 +256,6 @@ export async function verifySessionDeletionUserPasswordAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionVerifySessionDeletionUserPassword,
       `failed to set session deletion session as user identity verified: ${String(error)}`
     )
 
@@ -332,7 +275,7 @@ export async function verifySessionDeletionUserPasswordAction(
 }
 
 export async function confirmSessionDeletionAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -341,9 +284,6 @@ export async function confirmSessionDeletionAction(
 ): Promise<ActionResult<"confirm_session_deletion">> {
   const validated = await validateActionSessionDeletionSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionConfirmSessionDeletion,
     sessionToken,
     sessionDeletionSessionToken
   )
@@ -370,14 +310,7 @@ export async function confirmSessionDeletionAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionConfirmSessionDeletion,
-      `failed to complete session deletion: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to complete session deletion: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -391,7 +324,7 @@ export async function confirmSessionDeletionAction(
     sessionDeletionSession.targetSessionId
   )
 
-  await endDeletedDeviceSessions(server, requestId, clientIPAddress, actionConfirmSessionDeletion)
+  await endDeletedDeviceSessions(server)
 
   return { values: {} }
 }

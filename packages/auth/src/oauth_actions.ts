@@ -43,7 +43,7 @@ import {
   logOAuthAccountDisconnectionStartedRequestEvent,
   logOAuthSigninStartedRequestEvent
 } from "./request_events"
-import type { Server } from "./server"
+import type { ActionServer, Server } from "./server"
 import { createSessionToken } from "./session_token"
 import { checkOtherSigninMethod } from "./signin_method"
 import { getUser } from "./user"
@@ -64,7 +64,7 @@ export const actionCancelOAuthAccountDisconnection = "cancel_oauth_account_disco
 export const actionConfirmOAuthAccountDisconnection = "confirm_oauth_account_disconnection"
 
 async function validateActionOAuthAccountConnectionSession(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   actionName: string,
@@ -81,13 +81,7 @@ async function validateActionOAuthAccountConnectionSession(
         | "identity_not_verified"
     }
 > {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionName,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -130,7 +124,7 @@ async function validateActionOAuthAccountConnectionSession(
 }
 
 async function validateActionOAuthAccountDisconnectionSession(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   actionName: string,
@@ -147,13 +141,7 @@ async function validateActionOAuthAccountDisconnectionSession(
         | "identity_not_verified"
     }
 > {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionName,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -316,7 +304,7 @@ export async function cancelOAuthSigninAction(
 }
 
 export async function issueIdentityVerificationOAuthAuthorizationURLAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -327,9 +315,6 @@ export async function issueIdentityVerificationOAuthAuthorizationURLAction(
 ): Promise<ActionResult<"issue_identity_verification_oauth_authorization_url">> {
   const validated = await validateActionIdentityVerificationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionIssueIdentityVerificationOAuthAuthorizationURL,
     sessionToken,
     identityVerificationSessionToken
   )
@@ -447,7 +432,7 @@ export async function issueIdentityVerificationOAuthAuthorizationURLAction(
 }
 
 export async function startOAuthAccountConnectionAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -455,13 +440,7 @@ export async function startOAuthAccountConnectionAction(
   redirectURL: string,
   errorURL: string
 ): Promise<ActionResult<"start_oauth_account_connection">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionStartOAuthAccountConnection,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -543,7 +522,7 @@ export async function startOAuthAccountConnectionAction(
 }
 
 export async function cancelOAuthAccountConnectionAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -586,7 +565,7 @@ export async function cancelOAuthAccountConnectionAction(
 }
 
 export async function issueOAuthAccountConnectionAuthorizationURLAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -649,19 +628,13 @@ export async function issueOAuthAccountConnectionAuthorizationURLAction(
 }
 
 export async function startOAuthAccountDisconnectionAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
   oauthAccountId: string
 ): Promise<ActionResult<"start_oauth_account_disconnection">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionStartOAuthAccountDisconnection,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -768,7 +741,7 @@ export async function startOAuthAccountDisconnectionAction(
 }
 
 export async function cancelOAuthAccountDisconnectionAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -811,7 +784,7 @@ export async function cancelOAuthAccountDisconnectionAction(
 }
 
 export async function confirmOAuthAccountDisconnectionAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,

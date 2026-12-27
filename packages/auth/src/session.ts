@@ -18,7 +18,7 @@ import {
 import { ItemConflictError, ItemNotFoundError, PasskeyRequiredError } from "./errors"
 import { logActionInternalError } from "./logging"
 import { createRememberedDeviceDeletionStep } from "./remembered_device"
-import type { Server, SharedServer } from "./server"
+import type { ActionServer, Server, SharedServer } from "./server"
 import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { generateItemId } from "./random"
 import {
@@ -437,10 +437,7 @@ export function getRequestSessionToken(server: Server): string | null {
 }
 
 export async function validateActionSession(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
+  server: ActionServer,
   sessionToken: string
 ): Promise<{ session: Session } | { errorCode: "invalid_session_token" | "unexpected_error" }> {
   let session
@@ -452,14 +449,7 @@ export async function validateActionSession(
       return { errorCode: "invalid_session_token" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to validate session token: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to validate session token: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -531,10 +521,7 @@ export async function deleteSessions(
 // Runs after signing in without accountSwitching. Otherwise a slow response that extends the previous
 // session could bring it back.
 export async function deleteReplacedSession(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
+  server: ActionServer,
   newSessionToken: string
 ): Promise<void> {
   const sessionToken = getRequestSessionToken(server)
@@ -557,13 +544,7 @@ export async function deleteReplacedSession(
       return
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to delete the previous session: ${String(error)}`
-    )
+    logActionInternalError(server, `failed to delete the previous session: ${String(error)}`)
   }
 }
 

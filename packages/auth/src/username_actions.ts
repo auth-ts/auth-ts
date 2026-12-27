@@ -10,7 +10,7 @@ import { ItemConflictError, ItemNotFoundError, UsernameAlreadySetError } from ".
 import { logActionInternalError } from "./logging"
 import { startPhoneNumberPasswordResetAction } from "./phone_number_actions"
 import { logUsernameUpdatedRequestEvent } from "./request_events"
-import type { Server } from "./server"
+import type { ActionServer, Server } from "./server"
 import {
   checkUserUsernameAvailability,
   getUserByUsername,
@@ -47,19 +47,13 @@ export async function checkUsernameAvailabilityAction(
 }
 
 export async function setUsernameAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
   username: string
 ): Promise<ActionResult<"set_username">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionSetUsername,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
