@@ -19,7 +19,7 @@ import {
   logPasskeyOnlyUpdateStartedRequestEvent,
   logPasskeyRenamedRequestEvent
 } from "./request_events"
-import type { Server } from "./server"
+import type { ActionServer } from "./server"
 import { createSessionToken } from "./session_token"
 import { getUser } from "./user"
 
@@ -29,20 +29,14 @@ export const actionCancelPasskeyOnlyUpdate = "cancel_passkey_only_update"
 export const actionConfirmPasskeyOnlyUpdate = "confirm_passkey_only_update"
 
 export async function renamePasskeyAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
   passkeyId: string,
   passkeyName: string
 ): Promise<ActionResult<"rename_passkey">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionRenamePasskey,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -61,14 +55,7 @@ export async function renamePasskeyAction(
       return { errorCode: "passkey_not_found" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionRenamePasskey,
-      `failed to set passkey name: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to set passkey name: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -85,10 +72,7 @@ export async function renamePasskeyAction(
 }
 
 async function validateActionPasskeyOnlyUpdateSession(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
+  server: ActionServer,
   sessionToken: string,
   passkeyOnlyUpdateSessionToken: string
 ): Promise<
@@ -102,13 +86,7 @@ async function validateActionPasskeyOnlyUpdateSession(
         | "identity_not_verified"
     }
 > {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionName,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -130,9 +108,6 @@ async function validateActionPasskeyOnlyUpdateSession(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionName,
       `failed to validate passkey only update session: ${String(error)}`
     )
 
@@ -151,19 +126,13 @@ async function validateActionPasskeyOnlyUpdateSession(
 }
 
 export async function startPasskeyOnlyUpdateAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
   passkeyOnly: boolean
 ): Promise<ActionResult<"start_passkey_only_update">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionStartPasskeyOnlyUpdate,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -180,14 +149,7 @@ export async function startPasskeyOnlyUpdateAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartPasskeyOnlyUpdate,
-      `failed to get user: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get user: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -205,9 +167,6 @@ export async function startPasskeyOnlyUpdateAction(
     } catch (error) {
       logActionInternalError(
         server,
-        requestId,
-        clientIPAddress,
-        actionStartPasskeyOnlyUpdate,
         `failed to get user passkey and recovery code counts: ${String(error)}`
       )
 
@@ -240,14 +199,7 @@ export async function startPasskeyOnlyUpdateAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartPasskeyOnlyUpdate,
-      `failed to create passkey only update session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to create passkey only update session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -277,17 +229,12 @@ export async function startPasskeyOnlyUpdateAction(
 }
 
 export async function cancelPasskeyOnlyUpdateAction(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
+  server: ActionServer,
   sessionToken: string,
   passkeyOnlyUpdateSessionToken: string
 ): Promise<ActionResult<"cancel_passkey_only_update">> {
   const validated = await validateActionPasskeyOnlyUpdateSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionCancelPasskeyOnlyUpdate,
     sessionToken,
     passkeyOnlyUpdateSessionToken
   )
@@ -305,14 +252,7 @@ export async function cancelPasskeyOnlyUpdateAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelPasskeyOnlyUpdate,
-      `failed to delete passkey only update session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to delete passkey only update session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -320,7 +260,7 @@ export async function cancelPasskeyOnlyUpdateAction(
 }
 
 export async function confirmPasskeyOnlyUpdateAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -328,9 +268,6 @@ export async function confirmPasskeyOnlyUpdateAction(
 ): Promise<ActionResult<"confirm_passkey_only_update">> {
   const validated = await validateActionPasskeyOnlyUpdateSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionConfirmPasskeyOnlyUpdate,
     sessionToken,
     passkeyOnlyUpdateSessionToken
   )
@@ -350,14 +287,7 @@ export async function confirmPasskeyOnlyUpdateAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionConfirmPasskeyOnlyUpdate,
-      `failed to get user: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get user: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -373,9 +303,6 @@ export async function confirmPasskeyOnlyUpdateAction(
     } catch (error) {
       logActionInternalError(
         server,
-        requestId,
-        clientIPAddress,
-        actionConfirmPasskeyOnlyUpdate,
         `failed to get user passkey and recovery code counts: ${String(error)}`
       )
 
@@ -404,14 +331,7 @@ export async function confirmPasskeyOnlyUpdateAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionConfirmPasskeyOnlyUpdate,
-      `failed to complete passkey only update: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to complete passkey only update: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -427,19 +347,13 @@ export async function confirmPasskeyOnlyUpdateAction(
 
   // Turning it off doesn't end any sessions.
   if (passkeyOnly) {
-    await endDeletedDeviceSessions(
-      server,
-      requestId,
-      clientIPAddress,
-      actionConfirmPasskeyOnlyUpdate
-    )
+    await endDeletedDeviceSessions(server)
   }
 
   await sendNotificationEmail(
     server,
     requestId,
     clientIPAddress,
-    actionConfirmPasskeyOnlyUpdate,
     user.emailAddress,
     emailTypePasskeyOnlyUpdatedNotification,
     server.emails.sendPasskeyOnlyUpdatedNotificationEmail &&

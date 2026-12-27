@@ -1,5 +1,5 @@
 import { logActionInternalError } from "./logging"
-import type { Server } from "./server"
+import type { ActionServer, Server } from "./server"
 import type { User } from "./user"
 
 export interface SigninInfo {
@@ -48,10 +48,7 @@ export async function isSigninAllowed(server: Server, userId: string): Promise<b
 }
 
 export async function callOnSignup(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
+  server: ActionServer,
   { id: userId, emailAddress, phoneNumber }: Pick<User, "id" | "emailAddress" | "phoneNumber">
 ): Promise<void> {
   const { onSignup, request } = server
@@ -59,21 +56,13 @@ export async function callOnSignup(
   try {
     await onSignup?.({ userId, emailAddress, phoneNumber, request })
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to call onSignup: ${formatError(error)}`
-    )
+    logActionInternalError(server, `failed to call onSignup: ${formatError(error)}`)
   }
 }
 
 export async function callOnSignin(
-  server: Server,
-  requestId: string,
+  server: ActionServer,
   clientIPAddress: string,
-  actionName: string,
   userId: string,
   sessionId: string
 ): Promise<void> {
@@ -82,35 +71,17 @@ export async function callOnSignin(
   try {
     await onSignin?.({ userId, sessionId, clientIPAddress, request })
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to call onSignin: ${formatError(error)}`
-    )
+    logActionInternalError(server, `failed to call onSignin: ${formatError(error)}`)
   }
 }
 
-export async function callOnAccountDeleted(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
-  userId: string
-): Promise<void> {
+export async function callOnAccountDeleted(server: ActionServer, userId: string): Promise<void> {
   const { onAccountDeleted, request } = server
 
   try {
     await onAccountDeleted?.({ userId, request })
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to call onAccountDeleted: ${formatError(error)}`
-    )
+    logActionInternalError(server, `failed to call onAccountDeleted: ${formatError(error)}`)
   }
 }
 

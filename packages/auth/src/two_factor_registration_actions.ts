@@ -17,7 +17,7 @@ import {
   requestEventTwoFactorRegistrationStarted,
   requestEventTwoFactorRegistrationVerificationFailed
 } from "./request_events"
-import { resetRateLimit, type Server } from "./server"
+import { resetRateLimit, type ActionServer, type Server } from "./server"
 import { createSessionToken } from "./session_token"
 import { createTOTPKeyURI, encodeTOTPKey, verifyTOTP } from "./totp"
 import { sendTwoFactorEmailCode, sendTwoFactorPhoneCode } from "./two_factor"
@@ -48,10 +48,7 @@ export const actionVerifyTwoFactorRegistrationPhoneCode =
   "verify_two_factor_registration_phone_code"
 
 async function validateActionTwoFactorRegistrationSession(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
+  server: ActionServer,
   sessionToken: string,
   twoFactorRegistrationSessionToken: string
 ): Promise<
@@ -70,13 +67,7 @@ async function validateActionTwoFactorRegistrationSession(
         | "conflict"
     }
 > {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionName,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -104,9 +95,6 @@ async function validateActionTwoFactorRegistrationSession(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionName,
       `failed to validate two factor registration session: ${String(error)}`
     )
 
@@ -125,18 +113,12 @@ async function validateActionTwoFactorRegistrationSession(
 }
 
 export async function startTwoFactorRegistrationAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string
 ): Promise<ActionResult<"start_two_factor_registration">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionStartTwoFactorRegistration,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -188,9 +170,6 @@ export async function startTwoFactorRegistrationAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionStartTwoFactorRegistration,
       `failed to create two factor registration session: ${String(error)}`
     )
 
@@ -199,17 +178,12 @@ export async function startTwoFactorRegistrationAction(
 }
 
 export async function cancelTwoFactorRegistrationAction(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
+  server: ActionServer,
   sessionToken: string,
   twoFactorRegistrationSessionToken: string
 ): Promise<ActionResult<"cancel_two_factor_registration">> {
   const validated = await validateActionTwoFactorRegistrationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionCancelTwoFactorRegistration,
     sessionToken,
     twoFactorRegistrationSessionToken
   )
@@ -227,9 +201,6 @@ export async function cancelTwoFactorRegistrationAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionCancelTwoFactorRegistration,
       `failed to delete two factor registration session: ${String(error)}`
     )
 
@@ -262,10 +233,9 @@ function logVerificationFailed(
 }
 
 async function completeRegistration(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
-  actionName: string,
   session: Session,
   twoFactorRegistrationSessionId: string,
   user: User,
@@ -292,14 +262,7 @@ async function completeRegistration(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to complete two factor registration: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to complete two factor registration: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -316,7 +279,6 @@ async function completeRegistration(
     server,
     requestId,
     clientIPAddress,
-    actionName,
     user.emailAddress,
     emailTypeTwoFactorRegisteredNotification,
     sendTwoFactorRegisteredNotificationEmail &&
@@ -327,17 +289,12 @@ async function completeRegistration(
 }
 
 export async function issueTwoFactorRegistrationTOTPKeyAction(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
+  server: ActionServer,
   sessionToken: string,
   twoFactorRegistrationSessionToken: string
 ): Promise<ActionResult<"issue_two_factor_registration_totp_key">> {
   const validated = await validateActionTwoFactorRegistrationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionIssueTwoFactorRegistrationTOTPKey,
     sessionToken,
     twoFactorRegistrationSessionToken
   )
@@ -362,9 +319,6 @@ export async function issueTwoFactorRegistrationTOTPKeyAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionIssueTwoFactorRegistrationTOTPKey,
       `failed to issue two factor registration session totp key: ${String(error)}`
     )
 
@@ -382,7 +336,7 @@ export async function issueTwoFactorRegistrationTOTPKeyAction(
 }
 
 export async function issueTwoFactorRegistrationEmailCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -390,9 +344,6 @@ export async function issueTwoFactorRegistrationEmailCodeAction(
 ): Promise<ActionResult<"issue_two_factor_registration_email_code">> {
   const validated = await validateActionTwoFactorRegistrationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionIssueTwoFactorRegistrationEmailCode,
     sessionToken,
     twoFactorRegistrationSessionToken
   )
@@ -424,14 +375,7 @@ export async function issueTwoFactorRegistrationEmailCodeAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionIssueTwoFactorRegistrationEmailCode,
-      `failed to send two factor email code: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to send two factor email code: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -439,7 +383,7 @@ export async function issueTwoFactorRegistrationEmailCodeAction(
 }
 
 export async function issueTwoFactorRegistrationPhoneCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -447,9 +391,6 @@ export async function issueTwoFactorRegistrationPhoneCodeAction(
 ): Promise<ActionResult<"issue_two_factor_registration_phone_code">> {
   const validated = await validateActionTwoFactorRegistrationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionIssueTwoFactorRegistrationPhoneCode,
     sessionToken,
     twoFactorRegistrationSessionToken
   )
@@ -489,14 +430,7 @@ export async function issueTwoFactorRegistrationPhoneCodeAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionIssueTwoFactorRegistrationPhoneCode,
-      `failed to send two factor phone code: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to send two factor phone code: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -504,7 +438,7 @@ export async function issueTwoFactorRegistrationPhoneCodeAction(
 }
 
 export async function verifyTwoFactorRegistrationTOTPAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -513,9 +447,6 @@ export async function verifyTwoFactorRegistrationTOTPAction(
 ): Promise<ActionResult<"verify_two_factor_registration_totp">> {
   const validated = await validateActionTwoFactorRegistrationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyTwoFactorRegistrationTOTP,
     sessionToken,
     twoFactorRegistrationSessionToken
   )
@@ -550,9 +481,6 @@ export async function verifyTwoFactorRegistrationTOTPAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionVerifyTwoFactorRegistrationTOTP,
       `failed to get two factor registration session totp key: ${String(error)}`
     )
 
@@ -578,7 +506,6 @@ export async function verifyTwoFactorRegistrationTOTPAction(
     server,
     requestId,
     clientIPAddress,
-    actionVerifyTwoFactorRegistrationTOTP,
     session,
     twoFactorRegistrationSession.id,
     user,
@@ -587,21 +514,14 @@ export async function verifyTwoFactorRegistrationTOTPAction(
   )
 
   if ("values" in result) {
-    await resetRateLimit(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyTwoFactorRegistrationTOTP,
-      server.userTwoFactorRegistrationCodeVerificationRateLimit,
-      user.id
-    )
+    await resetRateLimit(server, server.userTwoFactorRegistrationCodeVerificationRateLimit, user.id)
   }
 
   return result
 }
 
 export async function verifyTwoFactorRegistrationEmailCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -610,9 +530,6 @@ export async function verifyTwoFactorRegistrationEmailCodeAction(
 ): Promise<ActionResult<"verify_two_factor_registration_email_code">> {
   const validated = await validateActionTwoFactorRegistrationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyTwoFactorRegistrationEmailCode,
     sessionToken,
     twoFactorRegistrationSessionToken
   )
@@ -649,7 +566,6 @@ export async function verifyTwoFactorRegistrationEmailCodeAction(
     server,
     requestId,
     clientIPAddress,
-    actionVerifyTwoFactorRegistrationEmailCode,
     session,
     twoFactorRegistrationSession.id,
     user,
@@ -660,7 +576,7 @@ export async function verifyTwoFactorRegistrationEmailCodeAction(
 }
 
 export async function verifyTwoFactorRegistrationPhoneCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -669,9 +585,6 @@ export async function verifyTwoFactorRegistrationPhoneCodeAction(
 ): Promise<ActionResult<"verify_two_factor_registration_phone_code">> {
   const validated = await validateActionTwoFactorRegistrationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyTwoFactorRegistrationPhoneCode,
     sessionToken,
     twoFactorRegistrationSessionToken
   )
@@ -711,7 +624,6 @@ export async function verifyTwoFactorRegistrationPhoneCodeAction(
     server,
     requestId,
     clientIPAddress,
-    actionVerifyTwoFactorRegistrationPhoneCode,
     session,
     twoFactorRegistrationSession.id,
     user,
@@ -721,14 +633,7 @@ export async function verifyTwoFactorRegistrationPhoneCodeAction(
   )
 
   if ("values" in result) {
-    await resetRateLimit(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyTwoFactorRegistrationPhoneCode,
-      server.userTwoFactorRegistrationCodeVerificationRateLimit,
-      user.id
-    )
+    await resetRateLimit(server, server.userTwoFactorRegistrationCodeVerificationRateLimit, user.id)
   }
 
   return result

@@ -15,7 +15,7 @@ import {
   logRecoveryCodeGenerationCompletedRequestEvent,
   logRecoveryCodeGenerationStartedRequestEvent
 } from "./request_events"
-import type { Server } from "./server"
+import type { ActionServer } from "./server"
 import { createSessionToken } from "./session_token"
 import { getUser } from "./user"
 
@@ -24,10 +24,7 @@ export const actionCancelRecoveryCodeGeneration = "cancel_recovery_code_generati
 export const actionConfirmRecoveryCodeGeneration = "confirm_recovery_code_generation"
 
 async function validateActionRecoveryCodeGenerationSession(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
+  server: ActionServer,
   sessionToken: string,
   recoveryCodeGenerationSessionToken: string
 ): Promise<
@@ -41,13 +38,7 @@ async function validateActionRecoveryCodeGenerationSession(
         | "identity_not_verified"
     }
 > {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionName,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -69,9 +60,6 @@ async function validateActionRecoveryCodeGenerationSession(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionName,
       `failed to validate recovery code generation session: ${String(error)}`
     )
 
@@ -90,18 +78,12 @@ async function validateActionRecoveryCodeGenerationSession(
 }
 
 export async function startRecoveryCodeGenerationAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string
 ): Promise<ActionResult<"start_recovery_code_generation">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionStartRecoveryCodeGeneration,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -120,14 +102,7 @@ export async function startRecoveryCodeGenerationAction(
         return { errorCode: "conflict" }
       }
 
-      logActionInternalError(
-        server,
-        requestId,
-        clientIPAddress,
-        actionStartRecoveryCodeGeneration,
-        `failed to get user: ${String(error)}`
-      )
-
+      logActionInternalError(server, `failed to get user: ${String(error)}`)
       return { errorCode: "unexpected_error" }
     }
 
@@ -155,9 +130,6 @@ export async function startRecoveryCodeGenerationAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionStartRecoveryCodeGeneration,
       `failed to create recovery code generation session: ${String(error)}`
     )
 
@@ -189,17 +161,12 @@ export async function startRecoveryCodeGenerationAction(
 }
 
 export async function cancelRecoveryCodeGenerationAction(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
+  server: ActionServer,
   sessionToken: string,
   recoveryCodeGenerationSessionToken: string
 ): Promise<ActionResult<"cancel_recovery_code_generation">> {
   const validated = await validateActionRecoveryCodeGenerationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionCancelRecoveryCodeGeneration,
     sessionToken,
     recoveryCodeGenerationSessionToken
   )
@@ -219,9 +186,6 @@ export async function cancelRecoveryCodeGenerationAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionCancelRecoveryCodeGeneration,
       `failed to delete recovery code generation session: ${String(error)}`
     )
 
@@ -232,7 +196,7 @@ export async function cancelRecoveryCodeGenerationAction(
 }
 
 export async function confirmRecoveryCodeGenerationAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -240,9 +204,6 @@ export async function confirmRecoveryCodeGenerationAction(
 ): Promise<ActionResult<"confirm_recovery_code_generation">> {
   const validated = await validateActionRecoveryCodeGenerationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionConfirmRecoveryCodeGeneration,
     sessionToken,
     recoveryCodeGenerationSessionToken
   )
@@ -262,14 +223,7 @@ export async function confirmRecoveryCodeGenerationAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionConfirmRecoveryCodeGeneration,
-      `failed to get user: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get user: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -286,14 +240,7 @@ export async function confirmRecoveryCodeGenerationAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionConfirmRecoveryCodeGeneration,
-      `failed to complete recovery code generation: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to complete recovery code generation: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -310,7 +257,6 @@ export async function confirmRecoveryCodeGenerationAction(
     server,
     requestId,
     clientIPAddress,
-    actionConfirmRecoveryCodeGeneration,
     user.emailAddress,
     emailTypeRecoveryCodesGeneratedNotification,
     server.emails.sendRecoveryCodesGeneratedNotificationEmail

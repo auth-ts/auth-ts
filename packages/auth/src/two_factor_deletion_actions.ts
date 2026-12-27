@@ -11,7 +11,7 @@ import {
   requestEventTwoFactorDeletionCompleted,
   requestEventTwoFactorDeletionStarted
 } from "./request_events"
-import type { Server } from "./server"
+import type { ActionServer } from "./server"
 import { createSessionToken } from "./session_token"
 import { getUserTwoFactorMethods } from "./two_factor"
 import {
@@ -29,10 +29,7 @@ export const actionCancelTwoFactorDeletion = "cancel_two_factor_deletion"
 export const actionConfirmTwoFactorDeletion = "confirm_two_factor_deletion"
 
 async function validateActionTwoFactorDeletionSession(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
+  server: ActionServer,
   sessionToken: string,
   twoFactorDeletionSessionToken: string,
   twoFactorDeletionSessionId: string
@@ -52,13 +49,7 @@ async function validateActionTwoFactorDeletionSession(
         | "conflict"
     }
 > {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionName,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -86,9 +77,6 @@ async function validateActionTwoFactorDeletionSession(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionName,
       `failed to validate two factor deletion session: ${String(error)}`
     )
 
@@ -112,19 +100,13 @@ async function validateActionTwoFactorDeletionSession(
 }
 
 export async function startTwoFactorDeletionAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
   twoFactorMethod: string
 ): Promise<ActionResult<"start_two_factor_deletion">> {
-  const validated = await validateActionSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionStartTwoFactorDeletion,
-    sessionToken
-  )
+  const validated = await validateActionSession(server, sessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -171,31 +153,19 @@ export async function startTwoFactorDeletionAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartTwoFactorDeletion,
-      `failed to create two factor deletion session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to create two factor deletion session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 }
 
 export async function cancelTwoFactorDeletionAction(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
+  server: ActionServer,
   sessionToken: string,
   twoFactorDeletionSessionToken: string,
   twoFactorDeletionSessionId: string
 ): Promise<ActionResult<"cancel_two_factor_deletion">> {
   const validated = await validateActionTwoFactorDeletionSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionCancelTwoFactorDeletion,
     sessionToken,
     twoFactorDeletionSessionToken,
     twoFactorDeletionSessionId
@@ -212,14 +182,7 @@ export async function cancelTwoFactorDeletionAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelTwoFactorDeletion,
-      `failed to delete two factor deletion session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to delete two factor deletion session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -227,7 +190,7 @@ export async function cancelTwoFactorDeletionAction(
 }
 
 export async function confirmTwoFactorDeletionAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -236,9 +199,6 @@ export async function confirmTwoFactorDeletionAction(
 ): Promise<ActionResult<"confirm_two_factor_deletion">> {
   const validated = await validateActionTwoFactorDeletionSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionConfirmTwoFactorDeletion,
     sessionToken,
     twoFactorDeletionSessionToken,
     twoFactorDeletionSessionId
@@ -265,14 +225,7 @@ export async function confirmTwoFactorDeletionAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionConfirmTwoFactorDeletion,
-      `failed to complete two factor deletion: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to complete two factor deletion: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -288,7 +241,6 @@ export async function confirmTwoFactorDeletionAction(
     server,
     requestId,
     clientIPAddress,
-    actionConfirmTwoFactorDeletion,
     user.emailAddress,
     emailTypeTwoFactorDeletedNotification,
     sendTwoFactorDeletedNotificationEmail &&

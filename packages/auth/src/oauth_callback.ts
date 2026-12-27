@@ -78,7 +78,7 @@ import {
   logOAuthSigninCompletedWithSignupRequestEvent
 } from "./request_events"
 import { checkRemovedConfiguration } from "./removed_configuration"
-import type { Server } from "./server"
+import { type ActionServer, bindActionContext, type Server } from "./server"
 import { createSessionToken, isTemporarySessionToken } from "./session_token"
 import { isSignupAllowed } from "./signup"
 import { getUser, getUserByEmailAddress, type User } from "./user"
@@ -92,7 +92,7 @@ interface CallbackResult {
 }
 
 interface CallbackContext {
-  server: Server
+  server: ActionServer
   requestId: string
   clientIPAddress: string
 }
@@ -113,6 +113,7 @@ export async function handleOAuthCallback(
   clientIPAddress: string,
   encodedProviderName: string
 ): Promise<Response> {
+  bindActionContext(server, { requestId, clientIPAddress, actionName: routeOAuthCallback })
   const context: CallbackContext = { server, requestId, clientIPAddress }
   let providerName: string
 
@@ -354,9 +355,9 @@ async function signIn(
       session.id
     )
 
-    await notifySignedIn(server, requestId, clientIPAddress, routeOAuthCallback, user)
+    await notifySignedIn(server, requestId, clientIPAddress, user)
 
-    await callOnSignin(server, requestId, clientIPAddress, routeOAuthCallback, user.id, session.id)
+    await callOnSignin(server, clientIPAddress, user.id, session.id)
 
     return signedIn(session, sessionSecret)
   }
@@ -404,9 +405,9 @@ async function signIn(
     )
 
     await notifyOAuthAccountConnected(context, user, oauthSigninSession.provider, label)
-    await notifySignedIn(server, requestId, clientIPAddress, routeOAuthCallback, user)
+    await notifySignedIn(server, requestId, clientIPAddress, user)
 
-    await callOnSignin(server, requestId, clientIPAddress, routeOAuthCallback, user.id, session.id)
+    await callOnSignin(server, clientIPAddress, user.id, session.id)
 
     return signedIn(session, sessionSecret)
   }
@@ -447,7 +448,7 @@ async function signIn(
     session.id
   )
 
-  await callOnSignup(server, requestId, clientIPAddress, routeOAuthCallback, {
+  await callOnSignup(server, {
     id: session.userId,
     emailAddress: verifiedEmailAddress,
     phoneNumber: null
@@ -837,8 +838,7 @@ function getErrorCode(context: CallbackContext, error: unknown): OAuthCallbackEr
 }
 
 function logCallbackError(context: CallbackContext, errorMessage: string): void {
-  const { server, requestId, clientIPAddress } = context
-  logActionInternalError(server, requestId, clientIPAddress, routeOAuthCallback, errorMessage)
+  logActionInternalError(context.server, errorMessage)
 }
 
 async function redirect(
@@ -862,14 +862,7 @@ async function redirect(
     "Cache-Control": "no-cache, no-store, must-revalidate"
   })
 
-  await setSessionTokenCookies(
-    server,
-    requestId,
-    clientIPAddress,
-    routeOAuthCallback,
-    headers,
-    sessionTokens
-  )
+  await setSessionTokenCookies(server, headers, sessionTokens)
 
   return new Response(null, { status: 302, headers })
 }

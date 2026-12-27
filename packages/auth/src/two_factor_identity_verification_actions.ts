@@ -17,7 +17,7 @@ import {
   requestEventIdentityVerificationUserPasswordVerificationFailed,
   requestEventIdentityVerificationUserPasswordVerified
 } from "./request_events"
-import { resetRateLimit, type Server } from "./server"
+import { resetRateLimit, type ActionServer } from "./server"
 import {
   completeIdentityVerificationWithTwoFactor,
   type TwoFactorProof,
@@ -34,10 +34,7 @@ export const actionVerifyIdentityVerificationRecoveryCode =
   "verify_identity_verification_recovery_code"
 
 async function validateActionIdentityVerificationUser(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
+  server: ActionServer,
   sessionToken: string,
   identityVerificationSessionToken: string
 ): Promise<
@@ -53,9 +50,6 @@ async function validateActionIdentityVerificationUser(
 > {
   const validated = await validateActionIdentityVerificationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionName,
     sessionToken,
     identityVerificationSessionToken
   )
@@ -74,14 +68,7 @@ async function validateActionIdentityVerificationUser(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to get user: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get user: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 }
@@ -98,7 +85,7 @@ function getTwoFactorErrorCode(
 }
 
 export async function verifyIdentityVerificationUserPasswordAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -107,9 +94,6 @@ export async function verifyIdentityVerificationUserPasswordAction(
 ): Promise<ActionResult<"verify_identity_verification_user_password">> {
   const validated = await validateActionIdentityVerificationUser(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyIdentityVerificationUserPassword,
     sessionToken,
     identityVerificationSessionToken
   )
@@ -159,9 +143,6 @@ export async function verifyIdentityVerificationUserPasswordAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionVerifyIdentityVerificationUserPassword,
       `failed to set identity verification session user password as verified: ${String(error)}`
     )
 
@@ -181,7 +162,7 @@ export async function verifyIdentityVerificationUserPasswordAction(
 }
 
 export async function verifyIdentityVerificationTOTPAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -190,9 +171,6 @@ export async function verifyIdentityVerificationTOTPAction(
 ): Promise<ActionResult<"verify_identity_verification_totp">> {
   const validated = await validateActionIdentityVerificationUser(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyIdentityVerificationTOTP,
     sessionToken,
     identityVerificationSessionToken
   )
@@ -227,14 +205,7 @@ export async function verifyIdentityVerificationTOTPAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyIdentityVerificationTOTP,
-      `failed to verify user totp: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to verify user totp: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -265,14 +236,7 @@ export async function verifyIdentityVerificationTOTPAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyIdentityVerificationTOTP,
-      `failed to complete identity verification: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to complete identity verification: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -285,20 +249,13 @@ export async function verifyIdentityVerificationTOTPAction(
     identityVerificationSession
   )
 
-  await resetRateLimit(
-    server,
-    requestId,
-    clientIPAddress,
-    actionVerifyIdentityVerificationTOTP,
-    server.userTwoFactorCodeVerificationRateLimit,
-    user.id
-  )
+  await resetRateLimit(server, server.userTwoFactorCodeVerificationRateLimit, user.id)
 
   return { values: { verifiedAction: identityVerificationSession.verifyingAction } }
 }
 
 export async function verifyIdentityVerificationRecoveryCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
@@ -307,9 +264,6 @@ export async function verifyIdentityVerificationRecoveryCodeAction(
 ): Promise<ActionResult<"verify_identity_verification_recovery_code">> {
   const validated = await validateActionIdentityVerificationUser(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyIdentityVerificationRecoveryCode,
     sessionToken,
     identityVerificationSessionToken
   )
@@ -340,14 +294,7 @@ export async function verifyIdentityVerificationRecoveryCodeAction(
   try {
     proof = await verifyUserRecoveryCode(server, user.id, recoveryCode)
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyIdentityVerificationRecoveryCode,
-      `failed to verify user recovery code: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to verify user recovery code: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -378,14 +325,7 @@ export async function verifyIdentityVerificationRecoveryCodeAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyIdentityVerificationRecoveryCode,
-      `failed to complete identity verification: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to complete identity verification: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -398,13 +338,7 @@ export async function verifyIdentityVerificationRecoveryCodeAction(
     identityVerificationSession
   )
 
-  await notifyRecoveryCodeUsed(
-    server,
-    requestId,
-    clientIPAddress,
-    actionVerifyIdentityVerificationRecoveryCode,
-    user
-  )
+  await notifyRecoveryCodeUsed(server, requestId, clientIPAddress, user)
 
   return { values: { verifiedAction: identityVerificationSession.verifyingAction } }
 }

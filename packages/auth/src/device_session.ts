@@ -28,7 +28,7 @@ import { constantTimeCompare } from "./crypto"
 import { parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import { logActionInternalError } from "./logging"
-import type { Server } from "./server"
+import type { ActionServer, Server } from "./server"
 import { hashSessionSecret, parseSessionToken } from "./session_token"
 import { toUnixSeconds } from "./time"
 
@@ -195,10 +195,7 @@ export async function isAccountLimitReached(
 
 // Runs after signing in or switching. The other accounts on this device stay signed in.
 export async function activateDeviceSession(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
+  server: ActionServer,
   sessionToken: string
 ): Promise<void> {
   const cookies = server.sessionCookies
@@ -251,9 +248,6 @@ export async function activateDeviceSession(
   } catch (error) {
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionName,
       `failed to update the other sessions on this device: ${String(error)}`
     )
   }
@@ -286,12 +280,7 @@ function endInvalidDeviceSessions(
 }
 
 // Runs after deleting sessions of a user. Two sign-ins at the same time can leave several here.
-export async function endDeletedDeviceSessions(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string
-): Promise<void> {
+export async function endDeletedDeviceSessions(server: ActionServer): Promise<void> {
   const sessionTokens = getDeviceSessionTokens(server)
 
   // The active session always ends.
@@ -306,9 +295,6 @@ export async function endDeletedDeviceSessions(
   } catch (error) {
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionName,
       `failed to end the other sessions on this device: ${String(error)}`
     )
   }

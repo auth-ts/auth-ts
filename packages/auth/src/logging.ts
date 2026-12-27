@@ -1,4 +1,4 @@
-import { actionAuthMethods } from "./action_definitions"
+import { actionAuthMethods, type ActionName } from "./action_definitions"
 
 export interface Logger {
   logging: LoggingOptions
@@ -6,6 +6,18 @@ export interface Logger {
 
 interface RejectionLogger extends Logger {
   explainRejections: boolean
+}
+
+// What the logs of one request have in common. It's set once, when the request is dispatched.
+export interface ActionContext {
+  readonly requestId: string
+  // For logs. The one saved with a session is `ipAddress`.
+  readonly clientIPAddress: string
+  readonly actionName: ActionName | "oauth_callback"
+}
+
+export interface ActionLogger extends Logger {
+  readonly actionContext: ActionContext
 }
 
 export interface LoggingOptions {
@@ -141,16 +153,12 @@ export function logActionErrorResult(
   })
 }
 
-export function logActionInternalError(
-  server: Logger,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
-  errorMessage: string
-): void {
+export function logActionInternalError(server: ActionLogger, errorMessage: string): void {
   if (!server.logging.internalError) {
     return
   }
+
+  const { requestId, clientIPAddress, actionName } = server.actionContext
 
   log({
     type: "action_internal_error",

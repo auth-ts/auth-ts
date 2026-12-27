@@ -16,7 +16,7 @@ import type { Passkey } from "./passkey"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { logActionInternalError } from "./logging"
 import { generateItemId } from "./random"
-import type { Server } from "./server"
+import type { ActionServer, Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
@@ -360,10 +360,7 @@ export async function validateSignupSessionToken(
 }
 
 export async function validateActionSignupSession(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
+  server: ActionServer,
   signupSessionToken: string
 ): Promise<
   | { signupSession: SignupSession }
@@ -376,14 +373,7 @@ export async function validateActionSignupSession(
       return { errorCode: "invalid_signup_session_token" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to validate signup session token: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to validate signup session token: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 }

@@ -21,7 +21,7 @@ import {
   requestEventTwoFactorVerificationFailed,
   requestEventTwoFactorVerificationStarted
 } from "./request_events"
-import { resetRateLimit, type Server } from "./server"
+import { resetRateLimit, type ActionServer, type Server } from "./server"
 import { createSessionToken } from "./session_token"
 import {
   createSentCodeProof,
@@ -61,27 +61,24 @@ type StartedTwoFactorVerification =
   | { errorCode: "unexpected_error" }
 
 export async function startTwoFactorVerification(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
-  actionName: string,
   userId: string,
   passwordResetSessionId: null
 ): Promise<StartedTwoFactorVerification>
 export async function startTwoFactorVerification(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
-  actionName: string,
   userId: string,
   passwordResetSessionId: string
 ): Promise<StartedTwoFactorVerification | { errorCode: "conflict" }>
 
 export async function startTwoFactorVerification(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
-  actionName: string,
   userId: string,
   passwordResetSessionId: string | null
 ): Promise<StartedTwoFactorVerification | { errorCode: "conflict" }> {
@@ -99,9 +96,6 @@ export async function startTwoFactorVerification(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionName,
       `failed to create two factor verification session: ${String(error)}`
     )
 
@@ -124,10 +118,7 @@ export async function startTwoFactorVerification(
 }
 
 async function validateActionTwoFactorVerificationSession(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
+  server: ActionServer,
   twoFactorVerificationSessionToken: string
 ): Promise<
   | { twoFactorVerificationSession: TwoFactorVerificationSession; user: User }
@@ -151,9 +142,6 @@ async function validateActionTwoFactorVerificationSession(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionName,
       `failed to validate two factor verification session token: ${String(error)}`
     )
 
@@ -188,10 +176,9 @@ function logVerificationFailed(
 }
 
 async function completeTwoFactorVerification(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
-  actionName: string,
   twoFactorVerificationSession: TwoFactorVerificationSession,
   user: User,
   verificationMethod: string,
@@ -208,14 +195,7 @@ async function completeTwoFactorVerification(
   try {
     signinAllowed = await isSigninAllowed(server, user.id)
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to check if signin is allowed: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to check if signin is allowed: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -255,14 +235,7 @@ async function completeTwoFactorVerification(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to complete two factor verification: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to complete two factor verification: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -282,8 +255,8 @@ async function completeTwoFactorVerification(
   }
 
   logSignedInRequestEvent(server, requestId, clientIPAddress, user.id, session.id)
-  await notifySignedIn(server, requestId, clientIPAddress, actionName, user)
-  await callOnSignin(server, requestId, clientIPAddress, actionName, user.id, session.id)
+  await notifySignedIn(server, requestId, clientIPAddress, user)
+  await callOnSignin(server, clientIPAddress, user.id, session.id)
 
   return {
     values: {
@@ -294,10 +267,9 @@ async function completeTwoFactorVerification(
 }
 
 export async function notifyRecoveryCodeUsed(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
-  actionName: string,
   user: User
 ): Promise<void> {
   const { sendRecoveryCodeUsedNotificationEmail } = server.twoFactorSenders
@@ -306,7 +278,6 @@ export async function notifyRecoveryCodeUsed(
     server,
     requestId,
     clientIPAddress,
-    actionName,
     user.emailAddress,
     emailTypeRecoveryCodeUsedNotification,
     sendRecoveryCodeUsedNotificationEmail &&
@@ -319,16 +290,11 @@ export async function notifyRecoveryCodeUsed(
 }
 
 export async function cancelTwoFactorVerificationAction(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
+  server: ActionServer,
   twoFactorVerificationSessionToken: string
 ): Promise<ActionResult<"cancel_two_factor_verification">> {
   const validated = await validateActionTwoFactorVerificationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionCancelTwoFactorVerification,
     twoFactorVerificationSessionToken
   )
 
@@ -347,9 +313,6 @@ export async function cancelTwoFactorVerificationAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionCancelTwoFactorVerification,
       `failed to delete two factor verification session: ${String(error)}`
     )
 
@@ -360,16 +323,13 @@ export async function cancelTwoFactorVerificationAction(
 }
 
 export async function issueTwoFactorVerificationEmailCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   twoFactorVerificationSessionToken: string
 ): Promise<ActionResult<"issue_two_factor_verification_email_code">> {
   const validated = await validateActionTwoFactorVerificationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionIssueTwoFactorVerificationEmailCode,
     twoFactorVerificationSessionToken
   )
 
@@ -405,14 +365,7 @@ export async function issueTwoFactorVerificationEmailCodeAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionIssueTwoFactorVerificationEmailCode,
-      `failed to send two factor email code: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to send two factor email code: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -420,16 +373,13 @@ export async function issueTwoFactorVerificationEmailCodeAction(
 }
 
 export async function issueTwoFactorVerificationPhoneCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   twoFactorVerificationSessionToken: string
 ): Promise<ActionResult<"issue_two_factor_verification_phone_code">> {
   const validated = await validateActionTwoFactorVerificationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionIssueTwoFactorVerificationPhoneCode,
     twoFactorVerificationSessionToken
   )
 
@@ -473,14 +423,7 @@ export async function issueTwoFactorVerificationPhoneCodeAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionIssueTwoFactorVerificationPhoneCode,
-      `failed to send two factor phone code: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to send two factor phone code: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -488,7 +431,7 @@ export async function issueTwoFactorVerificationPhoneCodeAction(
 }
 
 export async function verifyTwoFactorVerificationEmailCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   twoFactorVerificationSessionToken: string,
@@ -497,9 +440,6 @@ export async function verifyTwoFactorVerificationEmailCodeAction(
 ): Promise<ActionResult<"verify_two_factor_verification_email_code">> {
   const validated = await validateActionTwoFactorVerificationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyTwoFactorVerificationEmailCode,
     twoFactorVerificationSessionToken
   )
 
@@ -540,7 +480,6 @@ export async function verifyTwoFactorVerificationEmailCodeAction(
     server,
     requestId,
     clientIPAddress,
-    actionVerifyTwoFactorVerificationEmailCode,
     twoFactorVerificationSession,
     user,
     "email_code",
@@ -550,7 +489,7 @@ export async function verifyTwoFactorVerificationEmailCodeAction(
 }
 
 export async function verifyTwoFactorVerificationPhoneCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   twoFactorVerificationSessionToken: string,
@@ -559,9 +498,6 @@ export async function verifyTwoFactorVerificationPhoneCodeAction(
 ): Promise<ActionResult<"verify_two_factor_verification_phone_code">> {
   const validated = await validateActionTwoFactorVerificationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyTwoFactorVerificationPhoneCode,
     twoFactorVerificationSessionToken
   )
 
@@ -605,7 +541,6 @@ export async function verifyTwoFactorVerificationPhoneCodeAction(
     server,
     requestId,
     clientIPAddress,
-    actionVerifyTwoFactorVerificationPhoneCode,
     twoFactorVerificationSession,
     user,
     "phone_code",
@@ -614,21 +549,14 @@ export async function verifyTwoFactorVerificationPhoneCodeAction(
   )
 
   if ("values" in result) {
-    await resetRateLimit(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyTwoFactorVerificationPhoneCode,
-      server.userTwoFactorCodeVerificationRateLimit,
-      user.id
-    )
+    await resetRateLimit(server, server.userTwoFactorCodeVerificationRateLimit, user.id)
   }
 
   return result
 }
 
 export async function verifyTwoFactorVerificationTOTPAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   twoFactorVerificationSessionToken: string,
@@ -637,9 +565,6 @@ export async function verifyTwoFactorVerificationTOTPAction(
 ): Promise<ActionResult<"verify_two_factor_verification_totp">> {
   const validated = await validateActionTwoFactorVerificationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyTwoFactorVerificationTOTP,
     twoFactorVerificationSessionToken
   )
 
@@ -667,14 +592,7 @@ export async function verifyTwoFactorVerificationTOTPAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyTwoFactorVerificationTOTP,
-      `failed to verify user totp: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to verify user totp: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -688,7 +606,6 @@ export async function verifyTwoFactorVerificationTOTPAction(
     server,
     requestId,
     clientIPAddress,
-    actionVerifyTwoFactorVerificationTOTP,
     twoFactorVerificationSession,
     user,
     "totp",
@@ -697,21 +614,14 @@ export async function verifyTwoFactorVerificationTOTPAction(
   )
 
   if ("values" in result) {
-    await resetRateLimit(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyTwoFactorVerificationTOTP,
-      server.userTwoFactorCodeVerificationRateLimit,
-      user.id
-    )
+    await resetRateLimit(server, server.userTwoFactorCodeVerificationRateLimit, user.id)
   }
 
   return result
 }
 
 export async function verifyTwoFactorVerificationRecoveryCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   twoFactorVerificationSessionToken: string,
@@ -719,9 +629,6 @@ export async function verifyTwoFactorVerificationRecoveryCodeAction(
 ): Promise<ActionResult<"verify_two_factor_verification_recovery_code">> {
   const validated = await validateActionTwoFactorVerificationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyTwoFactorVerificationRecoveryCode,
     twoFactorVerificationSessionToken
   )
 
@@ -740,14 +647,7 @@ export async function verifyTwoFactorVerificationRecoveryCodeAction(
   try {
     proof = await verifyUserRecoveryCode(server, user.id, recoveryCode)
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyTwoFactorVerificationRecoveryCode,
-      `failed to verify user recovery code: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to verify user recovery code: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -767,7 +667,6 @@ export async function verifyTwoFactorVerificationRecoveryCodeAction(
     server,
     requestId,
     clientIPAddress,
-    actionVerifyTwoFactorVerificationRecoveryCode,
     twoFactorVerificationSession,
     user,
     "recovery_code",
@@ -776,13 +675,7 @@ export async function verifyTwoFactorVerificationRecoveryCodeAction(
   )
 
   if ("values" in result) {
-    await notifyRecoveryCodeUsed(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyTwoFactorVerificationRecoveryCode,
-      user
-    )
+    await notifyRecoveryCodeUsed(server, requestId, clientIPAddress, user)
   }
 
   return result

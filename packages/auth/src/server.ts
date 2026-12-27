@@ -35,7 +35,7 @@ import type {
   TwoFactorSenders
 } from "./two_factor_options"
 import type { AllowSignin, LifecycleOptions } from "./lifecycle"
-import type { LoggingOptions } from "./logging"
+import type { ActionContext, ActionLogger, LoggingOptions } from "./logging"
 import {
   backgroundJobClearData,
   isDevelopment,
@@ -252,6 +252,9 @@ export interface Server extends SharedServer {
   userAgent: string | null
   https(): boolean
 }
+
+// What actions and the OAuth callback get. Functions that also run outside of them take a Server.
+export interface ActionServer extends Server, ActionLogger {}
 
 export function getAuthDatabase({ database }: Pick<AuthOptions, "database">): DatabaseAdapter {
   return "findOne" in database ? database : createDrizzleAuthDatabase(database)
@@ -720,23 +723,14 @@ function checkOAuthTokenEncryptionKeys(oauthProviders: Record<string, OAuthProvi
 }
 
 export async function resetRateLimit(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
+  server: ActionServer,
   rateLimit: RateLimiter,
   key: string
 ): Promise<void> {
   try {
     await rateLimit.reset?.(key)
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to reset rate limit: ${String(error)}`
-    )
+    logActionInternalError(server, `failed to reset rate limit: ${String(error)}`)
   }
 }
 
@@ -777,6 +771,14 @@ export async function createServer(shared: SharedServer, request: Request): Prom
       )
     }
   }) as Server
+}
+
+// Each request has its own server, so this never reaches another one. It can't be bound again.
+export function bindActionContext(
+  server: Server,
+  actionContext: ActionContext
+): asserts server is ActionServer {
+  Object.defineProperty(server, "actionContext", { value: Object.freeze(actionContext) })
 }
 
 function getRequestOrigin(request: Request): string {
