@@ -416,7 +416,6 @@ export async function confirmPasskeyOnlyUpdateAction(
     server,
     requestId,
     clientIPAddress,
-    actionConfirmPasskeyOnlyUpdate,
     user.emailAddress,
     emailTypePasskeyOnlyUpdatedNotification,
     server.emails.sendPasskeyOnlyUpdatedNotificationEmail &&

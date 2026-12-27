@@ -723,23 +723,14 @@ function checkOAuthTokenEncryptionKeys(oauthProviders: Record<string, OAuthProvi
 }
 
 export async function resetRateLimit(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
+  server: ActionServer,
   rateLimit: RateLimiter,
   key: string
 ): Promise<void> {
   try {
     await rateLimit.reset?.(key)
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to reset rate limit: ${String(error)}`
-    )
+    logActionInternalError(server, `failed to reset rate limit: ${String(error)}`)
   }
 }
 

@@ -250,7 +250,7 @@ function logVerificationFailed(
 }
 
 async function completeRegistration(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   actionName: string,
@@ -304,7 +304,6 @@ async function completeRegistration(
     server,
     requestId,
     clientIPAddress,
-    actionName,
     user.emailAddress,
     emailTypeTwoFactorRegisteredNotification,
     sendTwoFactorRegisteredNotificationEmail &&
@@ -575,14 +574,7 @@ export async function verifyTwoFactorRegistrationTOTPAction(
   )
 
   if ("values" in result) {
-    await resetRateLimit(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyTwoFactorRegistrationTOTP,
-      server.userTwoFactorRegistrationCodeVerificationRateLimit,
-      user.id
-    )
+    await resetRateLimit(server, server.userTwoFactorRegistrationCodeVerificationRateLimit, user.id)
   }
 
   return result
@@ -709,14 +701,7 @@ export async function verifyTwoFactorRegistrationPhoneCodeAction(
   )
 
   if ("values" in result) {
-    await resetRateLimit(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyTwoFactorRegistrationPhoneCode,
-      server.userTwoFactorRegistrationCodeVerificationRateLimit,
-      user.id
-    )
+    await resetRateLimit(server, server.userTwoFactorRegistrationCodeVerificationRateLimit, user.id)
   }
 
   return result

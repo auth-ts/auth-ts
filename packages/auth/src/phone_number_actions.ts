@@ -252,18 +252,12 @@ export async function startPhoneNumberSignupAction(
 }
 
 export async function sendSignupPhoneNumberVerificationCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   signupSessionToken: string
 ): Promise<ActionResult<"send_signup_phone_number_verification_code">> {
-  const validated = await validateActionSignupSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionSendSignupPhoneNumberVerificationCode,
-    signupSessionToken
-  )
+  const validated = await validateActionSignupSession(server, signupSessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -360,19 +354,13 @@ export async function sendSignupPhoneNumberVerificationCodeAction(
 }
 
 export async function verifySignupPhoneNumberVerificationCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   signupSessionToken: string,
   verificationCode: string
 ): Promise<ActionResult<"verify_signup_phone_number_verification_code">> {
-  const validated = await validateActionSignupSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionVerifySignupPhoneNumberVerificationCode,
-    signupSessionToken
-  )
+  const validated = await validateActionSignupSession(server, signupSessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -446,20 +434,13 @@ export async function verifySignupPhoneNumberVerificationCodeAction(
     signupSession.phoneNumber
   )
 
-  await resetRateLimit(
-    server,
-    requestId,
-    clientIPAddress,
-    actionVerifySignupPhoneNumberVerificationCode,
-    server.phoneNumberVerificationRateLimit,
-    signupSession.phoneNumber
-  )
+  await resetRateLimit(server, server.phoneNumberVerificationRateLimit, signupSession.phoneNumber)
 
   return { values: {} }
 }
 
 export async function signInWithPhoneNumberAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   phoneNumber: string,
@@ -651,7 +632,7 @@ export async function cancelPhoneCodeSigninAction(
 }
 
 export async function verifyPhoneCodeSigninPhoneCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   phoneCodeSigninSessionToken: string,
@@ -791,29 +772,13 @@ export async function verifyPhoneCodeSigninPhoneCodeAction(
 
   await resetRateLimit(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyPhoneCodeSigninPhoneCode,
     server.userPhoneCodeVerificationAuthenticationRateLimit,
     phoneCodeSigninSession.userId
   )
 
-  await notifySignedIn(
-    server,
-    requestId,
-    clientIPAddress,
-    actionVerifyPhoneCodeSigninPhoneCode,
-    user
-  )
+  await notifySignedIn(server, requestId, clientIPAddress, user)
 
-  await callOnSignin(
-    server,
-    requestId,
-    clientIPAddress,
-    actionVerifyPhoneCodeSigninPhoneCode,
-    phoneCodeSigninSession.userId,
-    session.id
-  )
+  await callOnSignin(server, clientIPAddress, phoneCodeSigninSession.userId, session.id)
 
   return { values: { sessionToken: createSessionToken(session.id, sessionSecret) } }
 }
@@ -1146,14 +1111,7 @@ export async function verifyIdentityVerificationPhoneCodeAction(
     userPhoneNumber
   )
 
-  await resetRateLimit(
-    server,
-    requestId,
-    clientIPAddress,
-    actionVerifyIdentityVerificationPhoneCode,
-    rateLimit,
-    session.userId
-  )
+  await resetRateLimit(server, rateLimit, session.userId)
 
   return { values: { verifiedAction: identityVerificationSession.verifyingAction } }
 }
@@ -1834,9 +1792,6 @@ export async function verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeActio
 
   await resetRateLimit(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyPhoneNumberUpdateNewPhoneNumberVerificationCode,
     server.phoneNumberVerificationRateLimit,
     phoneNumberUpdateSession.newPhoneNumber
   )
@@ -1959,7 +1914,7 @@ export async function startPhoneNumberPasswordResetAction(
 }
 
 export async function verifyPasswordResetPhoneCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   passwordResetSessionToken: string,
@@ -2075,9 +2030,6 @@ export async function verifyPasswordResetPhoneCodeAction(
 
   await resetRateLimit(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyPasswordResetPhoneCode,
     server.userPasswordResetPhoneCodeVerificationRateLimit,
     passwordResetSession.userId
   )

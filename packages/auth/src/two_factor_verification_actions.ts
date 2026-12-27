@@ -21,7 +21,7 @@ import {
   requestEventTwoFactorVerificationFailed,
   requestEventTwoFactorVerificationStarted
 } from "./request_events"
-import { resetRateLimit, type Server } from "./server"
+import { resetRateLimit, type ActionServer, type Server } from "./server"
 import { createSessionToken } from "./session_token"
 import {
   createSentCodeProof,
@@ -188,7 +188,7 @@ function logVerificationFailed(
 }
 
 async function completeTwoFactorVerification(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   actionName: string,
@@ -282,8 +282,8 @@ async function completeTwoFactorVerification(
   }
 
   logSignedInRequestEvent(server, requestId, clientIPAddress, user.id, session.id)
-  await notifySignedIn(server, requestId, clientIPAddress, actionName, user)
-  await callOnSignin(server, requestId, clientIPAddress, actionName, user.id, session.id)
+  await notifySignedIn(server, requestId, clientIPAddress, user)
+  await callOnSignin(server, clientIPAddress, user.id, session.id)
 
   return {
     values: {
@@ -294,7 +294,7 @@ async function completeTwoFactorVerification(
 }
 
 export async function notifyRecoveryCodeUsed(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   actionName: string,
@@ -306,7 +306,6 @@ export async function notifyRecoveryCodeUsed(
     server,
     requestId,
     clientIPAddress,
-    actionName,
     user.emailAddress,
     emailTypeRecoveryCodeUsedNotification,
     sendRecoveryCodeUsedNotificationEmail &&
@@ -488,7 +487,7 @@ export async function issueTwoFactorVerificationPhoneCodeAction(
 }
 
 export async function verifyTwoFactorVerificationEmailCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   twoFactorVerificationSessionToken: string,
@@ -550,7 +549,7 @@ export async function verifyTwoFactorVerificationEmailCodeAction(
 }
 
 export async function verifyTwoFactorVerificationPhoneCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   twoFactorVerificationSessionToken: string,
@@ -614,21 +613,14 @@ export async function verifyTwoFactorVerificationPhoneCodeAction(
   )
 
   if ("values" in result) {
-    await resetRateLimit(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyTwoFactorVerificationPhoneCode,
-      server.userTwoFactorCodeVerificationRateLimit,
-      user.id
-    )
+    await resetRateLimit(server, server.userTwoFactorCodeVerificationRateLimit, user.id)
   }
 
   return result
 }
 
 export async function verifyTwoFactorVerificationTOTPAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   twoFactorVerificationSessionToken: string,
@@ -697,21 +689,14 @@ export async function verifyTwoFactorVerificationTOTPAction(
   )
 
   if ("values" in result) {
-    await resetRateLimit(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyTwoFactorVerificationTOTP,
-      server.userTwoFactorCodeVerificationRateLimit,
-      user.id
-    )
+    await resetRateLimit(server, server.userTwoFactorCodeVerificationRateLimit, user.id)
   }
 
   return result
 }
 
 export async function verifyTwoFactorVerificationRecoveryCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   twoFactorVerificationSessionToken: string,

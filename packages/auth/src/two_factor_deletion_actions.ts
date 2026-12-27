@@ -276,7 +276,6 @@ export async function confirmTwoFactorDeletionAction(
     server,
     requestId,
     clientIPAddress,
-    actionConfirmTwoFactorDeletion,
     user.emailAddress,
     emailTypeTwoFactorDeletedNotification,
     sendTwoFactorDeletedNotificationEmail &&

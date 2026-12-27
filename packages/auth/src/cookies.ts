@@ -238,9 +238,6 @@ export function endActiveSessionCookies(server: Server): void {
 
 export async function setSessionTokenCookies(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
   headers: Headers,
   sessionTokens: Partial<Record<SessionTokenKey, string>>
 ): Promise<void> {

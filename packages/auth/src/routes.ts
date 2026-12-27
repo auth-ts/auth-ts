@@ -2297,9 +2297,6 @@ async function actionRoute(
 
   await setSessionTokenCookies(
     server,
-    requestId,
-    clientIPAddress,
-    actionName,
     headers,
     getActionSessionTokens(server, actionName, actionValues.sessionTokenKeys, result)
   )

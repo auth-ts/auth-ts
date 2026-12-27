@@ -1,5 +1,5 @@
 import { emailTypeSignedInNotification, logActionInternalError, logRequestEmail } from "./logging"
-import type { Server } from "./server"
+import type { ActionServer, Server } from "./server"
 import type { User } from "./user"
 
 export interface SigninCodeOptions {
@@ -240,10 +240,9 @@ export async function sendOAuthAccountDisconnectedNotificationEmail(
 }
 
 export async function notifySignedIn(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
-  actionName: string,
   user: User
 ): Promise<void> {
   if (user.emailAddress === null) {
@@ -263,21 +262,14 @@ export async function notifySignedIn(
       )
     }
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to send signed in email: ${String(error)}`
-    )
+    logActionInternalError(server, `failed to send signed in email: ${String(error)}`)
   }
 }
 
 export async function sendNotificationEmail(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
-  actionName: string,
   emailAddress: string | null,
   emailType: string,
   send: ((emailAddress: string) => Promise<void>) | undefined
@@ -290,12 +282,6 @@ export async function sendNotificationEmail(
     await send(emailAddress)
     logRequestEmail(server, requestId, clientIPAddress, emailAddress, emailType)
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to send notification email: ${String(error)}`
-    )
+    logActionInternalError(server, `failed to send notification email: ${String(error)}`)
   }
 }

@@ -24,7 +24,7 @@ import {
   logAccountRecoveryCodeVerificationFailedRequestEvent,
   logAccountRecoveryStartedRequestEvent
 } from "./request_events"
-import type { Server } from "./server"
+import type { ActionServer, Server } from "./server"
 import { createSessionToken } from "./session_token"
 import { getUser } from "./user"
 import {
@@ -477,7 +477,7 @@ export async function verifyAccountRecoveryPasskeyWebauthnSignatureAction(
 }
 
 export async function setAccountRecoveryPasskeyNameAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   accountRecoverySessionToken: string,
@@ -595,20 +595,12 @@ export async function setAccountRecoveryPasskeyNameAction(
     server,
     requestId,
     clientIPAddress,
-    actionSetAccountRecoveryPasskeyName,
     user.emailAddress,
     emailTypeAccountRecoveredNotification,
     server.emails.sendAccountRecoveredNotificationEmail
   )
 
-  await callOnSignin(
-    server,
-    requestId,
-    clientIPAddress,
-    actionSetAccountRecoveryPasskeyName,
-    user.id,
-    session.id
-  )
+  await callOnSignin(server, clientIPAddress, user.id, session.id)
 
   return {
     values: {

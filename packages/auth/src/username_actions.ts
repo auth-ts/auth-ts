@@ -108,7 +108,7 @@ export async function setUsernameAction(
 }
 
 export async function signInWithUsernameAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   username: string,

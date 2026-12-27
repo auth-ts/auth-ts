@@ -355,9 +355,9 @@ async function signIn(
       session.id
     )
 
-    await notifySignedIn(server, requestId, clientIPAddress, routeOAuthCallback, user)
+    await notifySignedIn(server, requestId, clientIPAddress, user)
 
-    await callOnSignin(server, requestId, clientIPAddress, routeOAuthCallback, user.id, session.id)
+    await callOnSignin(server, clientIPAddress, user.id, session.id)
 
     return signedIn(session, sessionSecret)
   }
@@ -405,9 +405,9 @@ async function signIn(
     )
 
     await notifyOAuthAccountConnected(context, user, oauthSigninSession.provider, label)
-    await notifySignedIn(server, requestId, clientIPAddress, routeOAuthCallback, user)
+    await notifySignedIn(server, requestId, clientIPAddress, user)
 
-    await callOnSignin(server, requestId, clientIPAddress, routeOAuthCallback, user.id, session.id)
+    await callOnSignin(server, clientIPAddress, user.id, session.id)
 
     return signedIn(session, sessionSecret)
   }
@@ -448,7 +448,7 @@ async function signIn(
     session.id
   )
 
-  await callOnSignup(server, requestId, clientIPAddress, routeOAuthCallback, {
+  await callOnSignup(server, {
     id: session.userId,
     emailAddress: verifiedEmailAddress,
     phoneNumber: null
@@ -863,14 +863,7 @@ async function redirect(
     "Cache-Control": "no-cache, no-store, must-revalidate"
   })
 
-  await setSessionTokenCookies(
-    server,
-    requestId,
-    clientIPAddress,
-    routeOAuthCallback,
-    headers,
-    sessionTokens
-  )
+  await setSessionTokenCookies(server, headers, sessionTokens)
 
   return new Response(null, { status: 302, headers })
 }

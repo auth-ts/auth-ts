@@ -282,14 +282,7 @@ export async function verifyIdentityVerificationTOTPAction(
     identityVerificationSession
   )
 
-  await resetRateLimit(
-    server,
-    requestId,
-    clientIPAddress,
-    actionVerifyIdentityVerificationTOTP,
-    server.userTwoFactorCodeVerificationRateLimit,
-    user.id
-  )
+  await resetRateLimit(server, server.userTwoFactorCodeVerificationRateLimit, user.id)
 
   return { values: { verifiedAction: identityVerificationSession.verifyingAction } }
 }

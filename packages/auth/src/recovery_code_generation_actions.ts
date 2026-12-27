@@ -298,7 +298,6 @@ export async function confirmRecoveryCodeGenerationAction(
     server,
     requestId,
     clientIPAddress,
-    actionConfirmRecoveryCodeGeneration,
     user.emailAddress,
     emailTypeRecoveryCodesGeneratedNotification,
     server.emails.sendRecoveryCodesGeneratedNotificationEmail

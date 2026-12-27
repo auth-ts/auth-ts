@@ -376,18 +376,12 @@ export async function startSignupAction(
 }
 
 export async function cancelSignupAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   signupSessionToken: string
 ): Promise<ActionResult<"cancel_signup">> {
-  const validated = await validateActionSignupSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionCancelSignup,
-    signupSessionToken
-  )
+  const validated = await validateActionSignupSession(server, signupSessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -417,18 +411,12 @@ export async function cancelSignupAction(
 }
 
 export async function sendSignupEmailAddressVerificationCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   signupSessionToken: string
 ): Promise<ActionResult<"send_signup_email_address_verification_code">> {
-  const validated = await validateActionSignupSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionSendSignupEmailAddressVerificationCode,
-    signupSessionToken
-  )
+  const validated = await validateActionSignupSession(server, signupSessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -517,19 +505,13 @@ export async function sendSignupEmailAddressVerificationCodeAction(
 }
 
 export async function verifySignupEmailAddressVerificationCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   signupSessionToken: string,
   verificationCode: string
 ): Promise<ActionResult<"verify_signup_email_address_verification_code">> {
-  const validated = await validateActionSignupSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionVerifySignupEmailAddressVerificationCode,
-    signupSessionToken
-  )
+  const validated = await validateActionSignupSession(server, signupSessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -641,19 +623,13 @@ async function runPasswordValidation(
 }
 
 export async function setSignupPasswordAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   signupSessionToken: string,
   password: string
 ): Promise<ActionResult<"set_signup_password">> {
-  const validated = await validateActionSignupSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionSetSignupPassword,
-    signupSessionToken
-  )
+  const validated = await validateActionSignupSession(server, signupSessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -806,24 +782,18 @@ export async function setSignupPasswordAction(
     session.id
   )
 
-  await callOnSignup(server, requestId, clientIPAddress, actionSetSignupPassword, user)
+  await callOnSignup(server, user)
 
   return { values: { sessionToken: createSessionToken(session.id, sessionSecret) } }
 }
 
 export async function completeSignupWithoutPasskeyRegistrationAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   signupSessionToken: string
 ): Promise<ActionResult<"complete_signup_without_passkey_registration">> {
-  const validated = await validateActionSignupSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionCompleteSignupWithoutPasskeyRegistration,
-    signupSessionToken
-  )
+  const validated = await validateActionSignupSession(server, signupSessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -938,32 +908,20 @@ export async function completeSignupWithoutPasskeyRegistrationAction(
     session.id
   )
 
-  await callOnSignup(
-    server,
-    requestId,
-    clientIPAddress,
-    actionCompleteSignupWithoutPasskeyRegistration,
-    user
-  )
+  await callOnSignup(server, user)
 
   return { values: { sessionToken: createSessionToken(session.id, sessionSecret) } }
 }
 
 export async function setSignupPasskeyWebauthnCredentialAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   signupSessionToken: string,
   webauthnAuthenticatorData: Uint8Array,
   webauthnClientDataJSON: Uint8Array
 ): Promise<ActionResult<"set_signup_passkey_webauthn_credential">> {
-  const validated = await validateActionSignupSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionSetSignupPasskeyWebauthnCredential,
-    signupSessionToken
-  )
+  const validated = await validateActionSignupSession(server, signupSessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -1101,19 +1059,13 @@ export async function setSignupPasskeyWebauthnCredentialAction(
 }
 
 export async function setSignupPasskeyNameAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   signupSessionToken: string,
   passkeyName: string
 ): Promise<ActionResult<"set_signup_passkey_name">> {
-  const validated = await validateActionSignupSession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionSetSignupPasskeyName,
-    signupSessionToken
-  )
+  const validated = await validateActionSignupSession(server, signupSessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -1273,13 +1225,13 @@ export async function setSignupPasskeyNameAction(
     session.id
   )
 
-  await callOnSignup(server, requestId, clientIPAddress, actionSetSignupPasskeyName, user)
+  await callOnSignup(server, user)
 
   return { values: { sessionToken: createSessionToken(session.id, sessionSecret) } }
 }
 
 export async function signInAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   emailAddress: string,
@@ -1314,7 +1266,7 @@ export async function signInAction(
 
 // The part of sign_in that is the same for every identifier.
 export async function signInUserAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   user: User,
@@ -1409,9 +1361,9 @@ export async function signInUserAction(
 
   logSignedInRequestEvent(server, requestId, clientIPAddress, user.id, session.id)
 
-  await notifySignedIn(server, requestId, clientIPAddress, actionSignIn, user)
+  await notifySignedIn(server, requestId, clientIPAddress, user)
 
-  await callOnSignin(server, requestId, clientIPAddress, actionSignIn, user.id, session.id)
+  await callOnSignin(server, clientIPAddress, user.id, session.id)
 
   return { values: { sessionToken: createSessionToken(session.id, sessionSecret) } }
 }
@@ -1591,7 +1543,7 @@ export async function cancelPasskeySigninAction(
 }
 
 export async function verifyPasskeySigninWebauthnSignatureAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   passkeySigninAttemptId: string,
@@ -1801,14 +1753,7 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
     }
   }
 
-  await callOnSignin(
-    server,
-    requestId,
-    clientIPAddress,
-    actionVerifyPasskeySigninWebauthnSignature,
-    passkey.userId,
-    session.id
-  )
+  await callOnSignin(server, clientIPAddress, passkey.userId, session.id)
 
   return { values: { sessionToken: createSessionToken(session.id, sessionSecret) } }
 }
@@ -1958,7 +1903,7 @@ export async function cancelEmailCodeSigninAction(
 }
 
 export async function verifyEmailCodeSigninEmailCodeAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   emailCodeSigninSessionToken: string,
@@ -2114,14 +2059,7 @@ export async function verifyEmailCodeSigninEmailCodeAction(
     )
   }
 
-  await callOnSignin(
-    server,
-    requestId,
-    clientIPAddress,
-    actionVerifyEmailCodeSigninEmailCode,
-    emailCodeSigninSession.userId,
-    session.id
-  )
+  await callOnSignin(server, clientIPAddress, emailCodeSigninSession.userId, session.id)
 
   return { values: { sessionToken: createSessionToken(session.id, sessionSecret) } }
 }
@@ -3112,7 +3050,6 @@ export async function setEmailAddressUpdateNewEmailAddressAction(
       server,
       requestId,
       clientIPAddress,
-      actionSetEmailAddressUpdateNewEmailAddress,
       emailAddress,
       emailTypeEmailAddressRemovedNotification,
       server.emails.sendEmailAddressRemovedNotificationEmail
@@ -4597,13 +4534,7 @@ export async function confirmAccountDeletionAction(
 
   await endDeletedDeviceSessions(server)
 
-  await callOnAccountDeleted(
-    server,
-    requestId,
-    clientIPAddress,
-    actionConfirmAccountDeletion,
-    session.userId
-  )
+  await callOnAccountDeleted(server, session.userId)
 
   return { values: {} }
 }
@@ -5006,7 +4937,6 @@ export async function setPasswordUpdateSessionNewPasswordAction(
       server,
       requestId,
       clientIPAddress,
-      actionSetPasswordUpdateNewPassword,
       user.emailAddress,
       emailTypePasswordRemovedNotification,
       server.emails.sendPasswordRemovedEmail
@@ -5460,7 +5390,7 @@ export async function verifyPasswordResetEmailCodeAction(
 }
 
 export async function setPasswordResetNewPasswordAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   passwordResetSessionToken: string,
@@ -5654,14 +5584,7 @@ export async function setPasswordResetNewPasswordAction(
     }
   }
 
-  await callOnSignin(
-    server,
-    requestId,
-    clientIPAddress,
-    actionSetPasswordResetNewPassword,
-    passwordResetSession.userId,
-    session.id
-  )
+  await callOnSignin(server, clientIPAddress, passwordResetSession.userId, session.id)
 
   return { values: { sessionToken: createSessionToken(session.id, sessionSecret) } }
 }
