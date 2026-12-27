@@ -24,9 +24,6 @@ export const actionVerifyApplicationActionUserPassword = "verify_application_act
 
 async function validateActionApplicationActionSession(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
   sessionToken: string,
   applicationActionSessionToken: string
 ): Promise<
@@ -61,9 +58,6 @@ async function validateActionApplicationActionSession(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionName,
       `failed to validate application action session: ${String(error)}`
     )
 
@@ -79,17 +73,12 @@ async function validateActionApplicationActionSession(
 
 export async function cancelApplicationAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   applicationActionSessionToken: string,
   operationId: string
 ): Promise<ActionResult<"cancel_application_action">> {
   const validated = await validateActionApplicationActionSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionCancelApplicationAction,
     sessionToken,
     applicationActionSessionToken
   )
@@ -112,14 +101,7 @@ export async function cancelApplicationAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelApplicationAction,
-      `failed to delete application action session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to delete application action session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -137,9 +119,6 @@ export async function verifyApplicationActionUserPassword(
 ): Promise<ActionResult<"verify_application_action_user_password">> {
   const validated = await validateActionApplicationActionSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyApplicationActionUserPassword,
     sessionToken,
     applicationActionSessionToken
   )
@@ -190,9 +169,6 @@ export async function verifyApplicationActionUserPassword(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionVerifyApplicationActionUserPassword,
       `failed to set application action session as user identity verified: ${String(error)}`
     )
 

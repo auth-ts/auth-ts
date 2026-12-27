@@ -871,21 +871,15 @@ async function actionRoute(
       result =
         sessionId === null
           ? await signOutAction(server, actionValues.getSessionToken("sessionToken"), forgetDevice)
-          : await signOutDeviceSessionAction(
-              server,
-              requestId,
-              clientIPAddress,
-              sessionId,
-              forgetDevice
-            )
+          : await signOutDeviceSessionAction(server, sessionId, forgetDevice)
     } else if (actionName === actionSignOutAllDevices) {
       const sessionToken = actionValues.getSessionToken("sessionToken")
       result = await signOutAllDevicesAction(server, sessionToken)
     } else if (actionName === actionSwitchAccount) {
       const sessionId = actionValues.getString("sessionId")
-      result = await switchAccountAction(server, requestId, clientIPAddress, sessionId)
+      result = await switchAccountAction(server, sessionId)
     } else if (actionName === actionSignOutAllAccounts) {
-      result = await signOutAllAccountsAction(server, requestId, clientIPAddress)
+      result = await signOutAllAccountsAction(server)
     } else if (actionName === actionStartEmailCodeSignin) {
       const emailAddress = actionValues.getString("emailAddress")
       server.rememberMe = actionValues.getBooleanOrDefault("rememberMe", true)
@@ -1395,8 +1389,6 @@ async function actionRoute(
 
       result = await cancelApplicationAction(
         server,
-        requestId,
-        clientIPAddress,
         sessionToken,
         applicationActionSessionToken,
         operationId
@@ -1769,8 +1761,6 @@ async function actionRoute(
 
       result = await cancelPasskeyOnlyUpdateAction(
         server,
-        requestId,
-        clientIPAddress,
         sessionToken,
         passkeyOnlyUpdateSessionToken
       )
@@ -1806,8 +1796,6 @@ async function actionRoute(
 
       result = await cancelRecoveryCodeGenerationAction(
         server,
-        requestId,
-        clientIPAddress,
         sessionToken,
         recoveryCodeGenerationSessionToken
       )
@@ -1835,12 +1823,7 @@ async function actionRoute(
         "accountRecoverySessionToken"
       )
 
-      result = await cancelAccountRecoveryAction(
-        server,
-        requestId,
-        clientIPAddress,
-        accountRecoverySessionToken
-      )
+      result = await cancelAccountRecoveryAction(server, accountRecoverySessionToken)
     } else if (actionName === actionSetAccountRecoveryPasskeyWebauthnCredential) {
       const accountRecoverySessionToken = actionValues.getSessionToken(
         "accountRecoverySessionToken"
@@ -1851,8 +1834,6 @@ async function actionRoute(
 
       result = await setAccountRecoveryPasskeyWebauthnCredentialAction(
         server,
-        requestId,
-        clientIPAddress,
         accountRecoverySessionToken,
         webauthnAuthenticatorData,
         webauthnClientDataJSON
@@ -1894,12 +1875,7 @@ async function actionRoute(
         "twoFactorVerificationSessionToken"
       )
 
-      result = await cancelTwoFactorVerificationAction(
-        server,
-        requestId,
-        clientIPAddress,
-        twoFactorVerificationSessionToken
-      )
+      result = await cancelTwoFactorVerificationAction(server, twoFactorVerificationSessionToken)
     } else if (actionName === actionIssueTwoFactorVerificationEmailCode) {
       const twoFactorVerificationSessionToken = actionValues.getSessionToken(
         "twoFactorVerificationSessionToken"
@@ -2053,8 +2029,6 @@ async function actionRoute(
 
       result = await cancelTwoFactorRegistrationAction(
         server,
-        requestId,
-        clientIPAddress,
         sessionToken,
         twoFactorRegistrationSessionToken
       )
@@ -2067,8 +2041,6 @@ async function actionRoute(
 
       result = await issueTwoFactorRegistrationTOTPKeyAction(
         server,
-        requestId,
-        clientIPAddress,
         sessionToken,
         twoFactorRegistrationSessionToken
       )
@@ -2173,8 +2145,6 @@ async function actionRoute(
 
       result = await cancelTwoFactorDeletionAction(
         server,
-        requestId,
-        clientIPAddress,
         sessionToken,
         twoFactorDeletionSessionToken,
         twoFactorDeletionSessionId

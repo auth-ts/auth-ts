@@ -24,7 +24,7 @@ import {
   logAccountRecoveryCodeVerificationFailedRequestEvent,
   logAccountRecoveryStartedRequestEvent
 } from "./request_events"
-import type { ActionServer, Server } from "./server"
+import type { ActionServer } from "./server"
 import { createSessionToken } from "./session_token"
 import { getUser } from "./user"
 import {
@@ -49,10 +49,7 @@ export const actionVerifyAccountRecoveryPasskeyWebauthnSignature =
 export const actionSetAccountRecoveryPasskeyName = "set_account_recovery_passkey_name"
 
 async function validateActionAccountRecoverySession(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
+  server: ActionServer,
   accountRecoverySessionToken: string
 ): Promise<
   | { accountRecoverySession: AccountRecoverySession }
@@ -70,20 +67,13 @@ async function validateActionAccountRecoverySession(
       return { errorCode: "invalid_account_recovery_session_token" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to validate account recovery session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to validate account recovery session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 }
 
 export async function startAccountRecoveryAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   recoveryCode: string
@@ -114,14 +104,7 @@ export async function startAccountRecoveryAction(
       return { errorCode: "incorrect_recovery_code" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartAccountRecovery,
-      `failed to get recovery code user: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get recovery code user: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -135,14 +118,7 @@ export async function startAccountRecoveryAction(
   try {
     signinAllowed = await isSigninAllowed(server, user.id)
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartAccountRecovery,
-      `failed to check if signin is allowed: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to check if signin is allowed: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -168,14 +144,7 @@ export async function startAccountRecoveryAction(
       return { errorCode: "incorrect_recovery_code" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartAccountRecovery,
-      `failed to create account recovery session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to create account recovery session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -198,18 +167,10 @@ export async function startAccountRecoveryAction(
 }
 
 export async function cancelAccountRecoveryAction(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
+  server: ActionServer,
   accountRecoverySessionToken: string
 ): Promise<ActionResult<"cancel_account_recovery">> {
-  const validated = await validateActionAccountRecoverySession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionCancelAccountRecovery,
-    accountRecoverySessionToken
-  )
+  const validated = await validateActionAccountRecoverySession(server, accountRecoverySessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -224,14 +185,7 @@ export async function cancelAccountRecoveryAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelAccountRecovery,
-      `failed to delete account recovery session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to delete account recovery session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -239,20 +193,12 @@ export async function cancelAccountRecoveryAction(
 }
 
 export async function setAccountRecoveryPasskeyWebauthnCredentialAction(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
+  server: ActionServer,
   accountRecoverySessionToken: string,
   webauthnAuthenticatorData: Uint8Array,
   webauthnClientDataJSON: Uint8Array
 ): Promise<ActionResult<"set_account_recovery_passkey_webauthn_credential">> {
-  const validated = await validateActionAccountRecoverySession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionSetAccountRecoveryPasskeyWebauthnCredential,
-    accountRecoverySessionToken
-  )
+  const validated = await validateActionAccountRecoverySession(server, accountRecoverySessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -316,9 +262,6 @@ export async function setAccountRecoveryPasskeyWebauthnCredentialAction(
   } catch (error) {
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionSetAccountRecoveryPasskeyWebauthnCredential,
       `failed to check passkey webauthn credential id availability: ${String(error)}`
     )
 
@@ -345,9 +288,6 @@ export async function setAccountRecoveryPasskeyWebauthnCredentialAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionSetAccountRecoveryPasskeyWebauthnCredential,
       `failed to set account recovery session passkey webauthn credential: ${String(error)}`
     )
 
@@ -358,7 +298,7 @@ export async function setAccountRecoveryPasskeyWebauthnCredentialAction(
 }
 
 export async function verifyAccountRecoveryPasskeyWebauthnSignatureAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   accountRecoverySessionToken: string,
@@ -366,13 +306,7 @@ export async function verifyAccountRecoveryPasskeyWebauthnSignatureAction(
   webauthnClientDataJSON: Uint8Array,
   webauthnSignature: Uint8Array
 ): Promise<ActionResult<"verify_account_recovery_passkey_webauthn_signature">> {
-  const validated = await validateActionAccountRecoverySession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionVerifyAccountRecoveryPasskeyWebauthnSignature,
-    accountRecoverySessionToken
-  )
+  const validated = await validateActionAccountRecoverySession(server, accountRecoverySessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -430,9 +364,6 @@ export async function verifyAccountRecoveryPasskeyWebauthnSignatureAction(
   } catch (error) {
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionVerifyAccountRecoveryPasskeyWebauthnSignature,
       `failed to verify assertion signature with cose public key: ${String(error)}`
     )
 
@@ -464,9 +395,6 @@ export async function verifyAccountRecoveryPasskeyWebauthnSignatureAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionVerifyAccountRecoveryPasskeyWebauthnSignature,
       `failed to set account recovery session passkey as verified: ${String(error)}`
     )
 
@@ -483,13 +411,7 @@ export async function setAccountRecoveryPasskeyNameAction(
   accountRecoverySessionToken: string,
   passkeyName: string
 ): Promise<ActionResult<"set_account_recovery_passkey_name">> {
-  const validated = await validateActionAccountRecoverySession(
-    server,
-    requestId,
-    clientIPAddress,
-    actionSetAccountRecoveryPasskeyName,
-    accountRecoverySessionToken
-  )
+  const validated = await validateActionAccountRecoverySession(server, accountRecoverySessionToken)
 
   if ("errorCode" in validated) {
     return validated
@@ -514,14 +436,7 @@ export async function setAccountRecoveryPasskeyNameAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSetAccountRecoveryPasskeyName,
-      `failed to get user: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get user: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -530,14 +445,7 @@ export async function setAccountRecoveryPasskeyNameAction(
   try {
     signinAllowed = await isSigninAllowed(server, user.id)
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSetAccountRecoveryPasskeyName,
-      `failed to check if signin is allowed: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to check if signin is allowed: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -570,14 +478,7 @@ export async function setAccountRecoveryPasskeyNameAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSetAccountRecoveryPasskeyName,
-      `failed to complete account recovery: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to complete account recovery: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 

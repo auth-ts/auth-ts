@@ -1801,7 +1801,6 @@ export async function verifyPasswordResetPhoneCodeAction(
       server,
       requestId,
       clientIPAddress,
-      actionVerifyPasswordResetPhoneCode,
       user.id,
       passwordResetSession.id
     )

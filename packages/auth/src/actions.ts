@@ -1135,14 +1135,7 @@ export async function signInUserAction(
     rememberedDevice = await validateRequestRememberedDeviceToken(server, user.id)
 
     if (rememberedDevice === null) {
-      return await startTwoFactorVerification(
-        server,
-        requestId,
-        clientIPAddress,
-        actionSignIn,
-        user.id,
-        null
-      )
+      return await startTwoFactorVerification(server, requestId, clientIPAddress, user.id, null)
     }
   }
 
@@ -1158,14 +1151,7 @@ export async function signInUserAction(
 
     // It was forgotten in the meantime.
     if (error instanceof ItemNotFoundError && rememberedDevice !== null) {
-      return await startTwoFactorVerification(
-        server,
-        requestId,
-        clientIPAddress,
-        actionSignIn,
-        user.id,
-        null
-      )
+      return await startTwoFactorVerification(server, requestId, clientIPAddress, user.id, null)
     }
 
     logActionInternalError(server, `failed to create session: ${String(error)}`)
@@ -4575,7 +4561,6 @@ export async function verifyPasswordResetEmailCodeAction(
       server,
       requestId,
       clientIPAddress,
-      actionVerifyPasswordResetEmailCode,
       user.id,
       passwordResetSession.id
     )

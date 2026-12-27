@@ -25,9 +25,6 @@ export const actionConfirmRecoveryCodeGeneration = "confirm_recovery_code_genera
 
 async function validateActionRecoveryCodeGenerationSession(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
   sessionToken: string,
   recoveryCodeGenerationSessionToken: string
 ): Promise<
@@ -63,9 +60,6 @@ async function validateActionRecoveryCodeGenerationSession(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionName,
       `failed to validate recovery code generation session: ${String(error)}`
     )
 
@@ -108,14 +102,7 @@ export async function startRecoveryCodeGenerationAction(
         return { errorCode: "conflict" }
       }
 
-      logActionInternalError(
-        server,
-        requestId,
-        clientIPAddress,
-        actionStartRecoveryCodeGeneration,
-        `failed to get user: ${String(error)}`
-      )
-
+      logActionInternalError(server, `failed to get user: ${String(error)}`)
       return { errorCode: "unexpected_error" }
     }
 
@@ -143,9 +130,6 @@ export async function startRecoveryCodeGenerationAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionStartRecoveryCodeGeneration,
       `failed to create recovery code generation session: ${String(error)}`
     )
 
@@ -178,16 +162,11 @@ export async function startRecoveryCodeGenerationAction(
 
 export async function cancelRecoveryCodeGenerationAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   recoveryCodeGenerationSessionToken: string
 ): Promise<ActionResult<"cancel_recovery_code_generation">> {
   const validated = await validateActionRecoveryCodeGenerationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionCancelRecoveryCodeGeneration,
     sessionToken,
     recoveryCodeGenerationSessionToken
   )
@@ -207,9 +186,6 @@ export async function cancelRecoveryCodeGenerationAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionCancelRecoveryCodeGeneration,
       `failed to delete recovery code generation session: ${String(error)}`
     )
 
@@ -228,9 +204,6 @@ export async function confirmRecoveryCodeGenerationAction(
 ): Promise<ActionResult<"confirm_recovery_code_generation">> {
   const validated = await validateActionRecoveryCodeGenerationSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionConfirmRecoveryCodeGeneration,
     sessionToken,
     recoveryCodeGenerationSessionToken
   )
@@ -250,14 +223,7 @@ export async function confirmRecoveryCodeGenerationAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionConfirmRecoveryCodeGeneration,
-      `failed to get user: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get user: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -274,14 +240,7 @@ export async function confirmRecoveryCodeGenerationAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionConfirmRecoveryCodeGeneration,
-      `failed to complete recovery code generation: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to complete recovery code generation: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
