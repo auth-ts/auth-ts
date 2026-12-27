@@ -26,10 +26,10 @@ let userEmailAddress: string | null = "ada@example.com"
 
 vi.mock("@tanstack/react-router", () => ({
   redirect: (options: object) => options,
-  useRouter: () => ({ invalidate: vi.fn() }),
   createFileRoute: () => (options: object) => ({
     ...options,
     useLoaderData: () => ({
+      id: "a",
       userEmailAddress,
       sessionDeletionSessionId: "a",
       operationId: "a",
@@ -47,6 +47,7 @@ vi.mock("@tanstack/react-start/server", () => ({ getRequest: vi.fn() }))
 const dir = mkdtempSync(resolve("tests/fixture-"))
 const alert = vi.fn()
 const location = { href: "", hash: "", pathname: "", reload: vi.fn(), assign: vi.fn() }
+const addEventListener = vi.fn<(event: string, listener: () => void) => void>()
 const history = { state: { key: "a" }, replaceState: vi.fn() }
 const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
 const deleteProject = vi.fn<() => Promise<void>>()
@@ -161,10 +162,16 @@ const sentActions = () => fetch.mock.calls.map(([, { body }]) => JSON.parse(Stri
 
 beforeEach(() => {
   vi.stubGlobal("alert", alert)
-  vi.stubGlobal("window", { location, history, addEventListener: vi.fn() })
+  vi.stubGlobal("window", { location, history, addEventListener })
   vi.spyOn(console, "error").mockImplementation(() => {})
   state = undefined
   userEmailAddress = "ada@example.com"
+
+  auth.validateRequestEmailCodeSigninSessionToken.mockResolvedValue({
+    emailCodeSigninSession: { id: "a" }
+  })
+
+  auth.getEmailCodeSigninSessionUserEmailAddress.mockResolvedValue("ada@example.com")
   location.href = ""
   location.hash = ""
 })
@@ -254,11 +261,6 @@ test("a sign-in link only fills in the code, and leaves the address bar", async 
   Route.component()
   expect(state).toBe("AAAAAAAA")
 
-  fetch.mockResolvedValueOnce(fail("invalid_email_code_signin_session_token"))
-  await act("confirm-sign-in", { code: "AAAAAAAA" })
-  expect(alert.mock.calls).toEqual([[expect.stringContaining("no pending sign-in")]])
-  expect(location.href).toBe("")
-
   fetch.mockResolvedValueOnce(succeed())
   await act("confirm-sign-in", { code: "aaaa-aaaa" })
   expect(location.href).toBe("/account")
@@ -275,15 +277,13 @@ test("the page for a sign-in link shows whose sign-in is pending in this browser
 
   const { Route } = await import(resolve(dir, "src/routes/confirm-sign-in.tsx"))
   const validate = auth.validateRequestEmailCodeSigninSessionToken
-  validate.mockResolvedValue({ emailCodeSigninSession: { id: "a" } })
-  auth.getEmailCodeSigninSessionUserEmailAddress.mockResolvedValueOnce("ada@example.com")
-  expect(await Route.loader()).toEqual({ userEmailAddress: "ada@example.com" })
+  expect(await Route.loader()).toEqual({ id: "a", userEmailAddress: "ada@example.com" })
   expect(auth.getEmailCodeSigninSessionUserEmailAddress).toHaveBeenCalledWith("a")
 
   auth.getEmailCodeSigninSessionUserEmailAddress.mockRejectedValueOnce(new ItemNotFoundError())
-  expect(await Route.loader()).toEqual({ userEmailAddress: null })
+  expect(await Route.loader()).toEqual({ id: null, userEmailAddress: null })
   validate.mockRejectedValueOnce(new InvalidEmailCodeSigninSessionTokenError())
-  expect(await Route.loader()).toEqual({ userEmailAddress: null })
+  expect(await Route.loader()).toEqual({ id: null, userEmailAddress: null })
   validate.mockRejectedValueOnce(new Error("the database is down"))
   await expect(Route.loader()).rejects.toThrow("the database is down")
 
@@ -297,17 +297,59 @@ test("the page for a sign-in link shows whose sign-in is pending in this browser
   expect(JSON.stringify(elements)).toContain("no pending sign-in")
 })
 
-test("cancelling a sign-in link goes back to sign-in, also if it has already ended", async () => {
-  for (const respond of [succeed, () => fail("invalid_email_code_signin_session_token")]) {
-    state = "AAAAAAAA"
-    location.href = ""
-    fetch.mockResolvedValueOnce(respond())
-    await act("confirm-sign-in", "Cancel sign-in")
-    expect(alert).not.toHaveBeenCalled()
-    expect(location.href).toBe("/sign-in")
-  }
+test("cancelling a sign-in link goes back to sign-in", async () => {
+  state = "AAAAAAAA"
+  fetch.mockResolvedValueOnce(succeed())
+  await act("confirm-sign-in", "Cancel sign-in")
+  expect(alert).not.toHaveBeenCalled()
+  expect(sentActions()).toEqual(["cancel_email_code_signin"])
+  expect(location.href).toBe("/sign-in")
+})
 
-  expect(sentActions()).toEqual(["cancel_email_code_signin", "cancel_email_code_signin"])
+test.each(["Cancel sign-in", { code: "AAAAAAAA" }])(
+  "a sign-in link changes nothing if another tab replaced or ended the sign-in: %j",
+  async (action) => {
+    const { InvalidEmailCodeSigninSessionTokenError } = await import("@auth-ts/auth")
+    const validate = auth.validateRequestEmailCodeSigninSessionToken
+
+    for (const change of [
+      () => validate.mockResolvedValueOnce({ emailCodeSigninSession: { id: "b" } }),
+      () => validate.mockRejectedValueOnce(new InvalidEmailCodeSigninSessionTokenError())
+    ]) {
+      state = "AAAAAAAA"
+      location.reload.mockClear()
+      change()
+      await act("confirm-sign-in", action)
+      expect(alert.mock.calls).toEqual([[expect.stringContaining("has changed")]])
+      expect(location.reload).toHaveBeenCalledOnce()
+      expect(fetch).not.toHaveBeenCalled()
+      expect(location.href).toBe("")
+    }
+  }
+)
+
+test("another link in the same tab hides the form and loads the page again", async () => {
+  const { Route } = await import(resolve(dir, "src/routes/confirm-sign-in.tsx"))
+  const getForms = () => findElements(Route.component()).filter(({ type }) => type === "form")
+  state = "AAAAAAAA"
+  expect(getForms()).toHaveLength(1)
+  const [event, changeHash] = addEventListener.mock.lastCall!
+  expect(event).toBe("hashchange")
+
+  location.hash = "#top"
+  changeHash()
+  expect(location.reload).not.toHaveBeenCalled()
+
+  // The new code stays in the address, so that the page can read it again.
+  location.hash = "#code=BBBBBBBB"
+  changeHash()
+  expect(state).toBe(null)
+  expect(location.reload).toHaveBeenCalledOnce()
+  expect(history.replaceState).not.toHaveBeenCalled()
+
+  // Nothing of the old sign-in is shown while that takes a while, or if it fails.
+  location.hash = ""
+  expect(getForms()).toHaveLength(0)
 })
 
 test("the sign-in email has a link with the code, and the code itself", async () => {
