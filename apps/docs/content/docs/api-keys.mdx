@@ -48,8 +48,8 @@ There is no column for the key itself, only for its hash. With `onDelete: "casca
 
 ```ts title="src/lib/api-keys.ts"
 import { createHash, randomBytes } from "node:crypto"
-import { and, eq, gt, isNull } from "drizzle-orm"
-import { user } from "./auth-schema"
+import { and, eq, exists, gt, isNull } from "drizzle-orm"
+import { session, user } from "./auth-schema"
 import { db } from "./database"
 import { apiKey, type APIKeyPermission } from "./schema"
 
@@ -57,15 +57,47 @@ function hashAPIKey(key: string) {
   return createHash("sha256").update(key).digest("hex")
 }
 
-export async function insertAPIKey(userId: string, name: string, permissions: APIKeyPermission[]) {
+export async function insertAPIKey({
+  sessionId,
+  userId,
+  name,
+  permissions
+}: {
+  sessionId: string
+  userId: string
+  name: string
+  permissions: APIKeyPermission[]
+}) {
   const id = crypto.randomUUID()
   const key = "myapp_" + randomBytes(32).toString("base64url")
   const createdAt = new Date()
   const expiresAt = new Date(createdAt.getTime() + 1000 * 60 * 60 * 24 * 90)
 
-  await db
-    .insert(apiKey)
-    .values({ id, userId, name, keyHash: hashAPIKey(key), permissions, createdAt, expiresAt })
+  // It starts out revoked, so it doesn't work yet.
+  await db.insert(apiKey).values({
+    id,
+    userId,
+    name,
+    keyHash: hashAPIKey(key),
+    permissions,
+    createdAt,
+    expiresAt,
+    revokedAt: createdAt
+  })
+
+  // Turn it on, but only if the session that asked for it hasn't ended in the meantime.
+  const created = await db
+    .update(apiKey)
+    .set({ revokedAt: null })
+    .where(
+      and(
+        eq(apiKey.id, id),
+        exists(db.select({ id: session.id }).from(session).where(eq(session.id, sessionId)))
+      )
+    )
+    .returning({ id: apiKey.id })
+
+  if (created.length === 0) throw new Error("API key not created")
 
   return { id, key }
 }
@@ -94,6 +126,9 @@ export async function validateRequestAPIKey(request: Request) {
 - **Make the key from 32 random bytes,** and never let people choose one. SHA-256 is then enough, because nobody can guess the key from its hash. Passwords need a slow hash such as Argon2id, since people choose those.
 - **Start it with the name of your app.** People recognize it, and so do tools that look for [leaked secrets](https://github.blog/engineering/platform-security/behind-githubs-new-authentication-token-formats/).
 - **Give every key an end.** These last 90 days. Choose a time that fits what they're for.
+- **Check the session again in the query that turns it on.** Otherwise a request that was already running could still create a key after you've ended their sessions.
+
+SQLite and D1 run one write at a time. On Postgres, do both steps in a transaction that first locks the row of the session with `.for("share")`.
 
 ## Let people manage their keys
 
@@ -115,7 +150,12 @@ export const createAPIKey = createServerFn({ method: "POST" })
   }))
   .handler(async ({ data: { name, permissions } }) => {
     const session = await requireSession()
-    return await insertAPIKey(session.userId, name, permissions)
+    return await insertAPIKey({
+      sessionId: session.id,
+      userId: session.userId,
+      name,
+      permissions
+    })
   })
 
 export const loadAPIKeys = createServerFn().handler(async () => {
@@ -259,7 +299,7 @@ if (found === undefined || (await isSuspended(found.userId))) return null
 return found
 ```
 
-Save the suspension first, then end their sessions and revoke their keys:
+Save the suspension first, then end their sessions, and revoke their keys last:
 
 ```ts
 await suspendUser(userId)
@@ -280,9 +320,9 @@ export async function revokeAPIKeys(userId: string) {
 }
 ```
 
-A key that was already being created can still be saved after that. It doesn't work while they're suspended, so call `revokeAPIKeys` again right before `reinstateUser`. Then it never does.
+Keep this order. Once their sessions are gone, `insertAPIKey` can't turn on a new key, not even for a request that started earlier. Then `revokeAPIKeys` finds every key that works. They stay revoked after `reinstateUser`, so people create new ones.
 
-If someone only reports a stolen account, end their sessions and then revoke their keys.
+If someone only reports a stolen account, do the last two steps.
 
 ## Replace a key
 
@@ -320,7 +360,12 @@ export const createConfirmedAPIKey = createServerFn({ method: "POST" })
 
     await auth.completeApplicationAction(request, { action: "create_api_key", operationId })
 
-    return await insertAPIKey(session.userId, name, permissions)
+    return await insertAPIKey({
+      sessionId: session.id,
+      userId: session.userId,
+      name,
+      permissions
+    })
   })
 ```
 
@@ -350,7 +395,19 @@ export const apiKey = sqliteTable(
 
 Removing someone, or deleting the organization, then deletes the keys. They don't come back if the person joins again, and nobody can create one after they've left. [Without foreign keys](/docs/organizations#members-who-come-and-go), delete the keys yourself in the transaction that removes the membership.
 
-Only let people create a key with permissions that they have in that organization. If you ask them to confirm first, save the `organizationId` with the rest of the request, and check their permissions again right before `insertAPIKey`.
+Only let people create a key with permissions that they have in that organization. Give `insertAPIKey` the `organizationId` too, and check every permission in the query that turns the key on:
+
+```ts
+.where(
+  and(
+    eq(apiKey.id, id),
+    exists(db.select({ id: session.id }).from(session).where(eq(session.id, sessionId))),
+    ...permissions.map((permission) => withPermission(apiKey.organizationId, userId, permission))
+  )
+)
+```
+
+If they lose their role just before that, the key never works. On Postgres, also lock the row of the membership. If you ask people to confirm first, save the `organizationId` with the rest of the request, and take it from there.
 
 Also select `organizationId` in `validateRequestAPIKey`. Then check the key's permission and the user's, in the organization of the key:
 
@@ -367,7 +424,7 @@ const projects = await db
   .where(eq(project.organizationId, key.organizationId))
 ```
 
-[`hasPermission`](/docs/organizations#decide-what-each-role-may-do) reads the membership again, so a key never allows more than the person who created it does now. With a lower role, it can do less, and it can do more again if they get their old role back. Revoke it if you don't want that. If the route takes the ID of a project, also check that the project is in `key.organizationId`.
+[`hasPermission`](/docs/organizations#decide-what-each-role-may-do) reads the membership again, so a key never allows more than the person who created it does now. With a lower role, it can do less, and it can do more again if they get their old role back. If you don't want that, revoke their keys right after you change the role. If the route takes the ID of a project, also check that the project is in `key.organizationId`.
 
 `revokeAPIKey` only finds the person's own keys. To let owners and admins revoke the keys of others, add a permission such as `api_keys:revoke` to those roles, and replace its `where`:
 
