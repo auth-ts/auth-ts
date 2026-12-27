@@ -1537,7 +1537,7 @@ type OmitSessionTokens<T> = T extends unknown
   : never
 
 // {} would accept numbers, strings and objects with any property.
-type EmptyInput<T> = T extends unknown
+export type EmptyValues<T> = T extends unknown
   ? [keyof T] extends [never]
     ? Record<string, never>
     : T
@@ -1547,7 +1547,7 @@ export type ActionInputKey<A extends ActionName> = Exclude<
   KeyOfUnion<ActionValues<A>>,
   SessionTokenKey
 >
-export type ActionInput<A extends ActionName> = EmptyInput<OmitSessionTokens<ActionValues<A>>>
+export type ActionInput<A extends ActionName> = EmptyValues<OmitSessionTokens<ActionValues<A>>>
 export type ActionOutput<A extends ActionName> = OmitSessionTokens<ActionResultValues<A>>
 
 export const sessionTokenCookieNames: Record<SessionTokenKey, string> = {

@@ -7,7 +7,12 @@ import {
   validateAccountDeletionSessionToken,
   type AccountDeletionSession
 } from "./account_deletion"
-import type { ActionErrorCode, ActionName, ActionResultValues } from "./action_definitions"
+import type {
+  ActionErrorCode,
+  ActionName,
+  ActionResultValues,
+  EmptyValues
+} from "./action_definitions"
 import {
   createSession,
   deleteSession,
@@ -255,7 +260,7 @@ export const actionSignOut = "sign_out"
 export const actionSignOutAllDevices = "sign_out_all_devices"
 
 export type ActionResult<A extends ActionName = ActionName> =
-  | { values: ActionResultValues<A> }
+  | { values: EmptyValues<ActionResultValues<A>> }
   // Only set when a second step has to follow.
   | { errorCode: ActionErrorCode<A>; twoFactorVerificationSessionToken?: string }
 
