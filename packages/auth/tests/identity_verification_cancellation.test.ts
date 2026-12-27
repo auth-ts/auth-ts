@@ -1,17 +1,26 @@
 import { describe, expect, test, vi } from "vitest"
-import { sessionTokenCookieNames, type VerifyingAction } from "../src/action_definitions"
+import {
+  type SessionTokenKey,
+  sessionTokenCookieNames,
+  type VerifyingAction,
+  verifyingActionSessionTokenKeys
+} from "../src/action_definitions"
 import {
   allMethodsWithOAuth,
   type Browser,
   createTestApp,
   expectOk,
   generateRecoveryCodes,
+  getSessionDeletionValues,
   oauthURLs,
+  password,
   registerPasskey,
   signInWithOAuth,
   signUp,
   startApplicationAction,
-  type TestApp
+  type TestApp,
+  type TestAppOptions,
+  verifyIdentityWithEmailCode
 } from "./helpers/app"
 import { isWrite, runBefore } from "./helpers/steps"
 import { setTwoFactorMethods } from "./helpers/two_factor"
@@ -233,3 +242,220 @@ test.each(["other", "", "constructor", "__proto__", "toString"])(
     ])
   }
 )
+
+// The changes an app with only passwords has. Each can be verified with just the password.
+const passwordFlows = {
+  email_address_update: {
+    start: (_, browser) => browser.run("start_email_address_update"),
+    verify: (browser) => browser.run("verify_email_address_update_user_password", { password }),
+    cancel: (browser) => browser.run("cancel_email_address_update")
+  },
+  phone_number_update: {
+    start: (_, browser) => browser.run("start_phone_number_update"),
+    verify: (browser) => browser.run("verify_phone_number_update_user_password", { password }),
+    cancel: (browser) => browser.run("cancel_phone_number_update")
+  },
+  username_update: {
+    start: (_, browser) => browser.run("start_username_update"),
+    verify: (browser) => browser.run("verify_username_update_user_password", { password }),
+    cancel: (browser) => browser.run("cancel_username_update")
+  },
+  password_update: {
+    start: (_, browser) => browser.run("start_password_update"),
+    verify: (browser) => browser.run("verify_password_update_user_password", { password }),
+    cancel: (browser) => browser.run("cancel_password_update")
+  },
+  session_deletion: {
+    start: (_, browser) => browser.run("start_session_deletion", { allOtherDevices: true }),
+    verify: (browser) => browser.run("verify_session_deletion_user_password", { password }),
+    cancel: (browser) => browser.run("cancel_session_deletion", getSessionDeletionValues(browser))
+  },
+  application_action: {
+    start: async (app, browser) => {
+      await startApplicationAction(app, browser, "a")
+      return "ok"
+    },
+    verify: (browser) =>
+      browser.run("verify_application_action_user_password", { operationId: "a", password }),
+    cancel: (browser) => browser.run("cancel_application_action", { operationId: "a" })
+  },
+  account_deletion: {
+    start: (_, browser) => browser.run("start_account_deletion"),
+    verify: (browser) => browser.run("verify_account_deletion_user_password", { password }),
+    cancel: (browser) => browser.run("cancel_account_deletion")
+  }
+} satisfies Partial<
+  Record<
+    VerifyingAction,
+    {
+      start: (app: TestApp, browser: Browser) => Promise<string>
+      verify: (browser: Browser) => Promise<string>
+      cancel: (browser: Browser) => Promise<string>
+    }
+  >
+>
+
+type PasswordFlow = keyof typeof passwordFlows
+const passwordFlowNames = Object.keys(passwordFlows) as PasswordFlow[]
+
+const endedCookie = (key: SessionTokenKey) =>
+  `__Host-${sessionTokenCookieNames[key]}=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/; Secure`
+
+async function createPasswordAccount(options: TestAppOptions = {}) {
+  const app = await createTestApp({
+    methods: ["password"],
+    phoneNumber: true,
+    username: true,
+    applicationActions: ["export_data"],
+    logs: { actionResult: true },
+    ...options
+  })
+
+  const browser = app.openBrowser()
+  await signUp(app, browser)
+  await app.database.query("UPDATE user SET phone_number = '+14155550123'")
+  await expectOk(browser.run("set_username", { username: "davey" }))
+  return { app, browser }
+}
+
+describe("an app with only passwords", () => {
+  // As if the other methods were turned off during an identity check. The other changes stay pending.
+  async function setup(options?: TestAppOptions) {
+    const { app, browser } = await createPasswordAccount(options)
+
+    for (const { start } of Object.values(passwordFlows)) {
+      await expectOk(start(app, browser))
+    }
+
+    expect(browser.cookies.has(identityCookie)).toBe(false)
+    browser.cookies.set(identityCookie, "left over")
+    return { app, browser, cookies: new Map(browser.cookies) }
+  }
+
+  // Each has its own cookies for the session, which have to stay as they are.
+  const sessionOptions: [string, TestAppOptions][] = [
+    ["the default options", {}],
+    ["account switching", { session: { accountSwitching: true } }],
+    ["JWTs", { jwt: { key: "a test key with at least 32 characters" } }]
+  ]
+
+  describe.each(passwordFlowNames)("cancelling %s", (name) => {
+    const key = verifyingActionSessionTokenKeys[name]
+    const { cancel } = passwordFlows[name]
+
+    test.each(sessionOptions)("ends the identity check too, with %s", async (_, options) => {
+      const { browser, cookies } = await setup(options)
+      expect(await cancel(browser)).toBe("ok")
+
+      expect(browser.setCookies).toEqual([
+        endedCookie(key),
+        endedCookie("identityVerificationSessionToken")
+      ])
+
+      cookies.delete(`__Host-${sessionTokenCookieNames[key]}`)
+      cookies.delete(identityCookie)
+      expect(browser.cookies).toEqual(cookies)
+    })
+
+    test("keeps both cookies if it can't be deleted", async () => {
+      const { browser } = await setup()
+
+      runBefore(
+        (step) => isWrite(step, "verification"),
+        () => Promise.reject(new Error("the database is down"))
+      )
+
+      expect(await cancel(browser)).toBe("unexpected_error")
+      expect(browser.setCookies).toEqual([])
+    })
+
+    test("keeps both cookies if another request ended it at the same time", async () => {
+      const { app, browser } = await setup()
+
+      runBefore(
+        (step) => isWrite(step, "verification"),
+        () => app.database.query("DELETE FROM verification")
+      )
+
+      expect(await cancel(browser)).toBe("conflict")
+      expect(browser.setCookies).toEqual([])
+    })
+
+    test("only ends its own cookie if it was already gone", async () => {
+      const { app, browser } = await setup()
+      await app.database.query("DELETE FROM verification")
+      expect(await cancel(browser)).toMatch(/^invalid_\w+_session_token$/)
+      expect(browser.setCookies).toEqual([endedCookie(key)])
+    })
+  })
+
+  test("an application action isn't cancelled without its operation ID", async () => {
+    const { browser, cookies } = await setup()
+    const action = "cancel_application_action"
+    expect(await browser.run(action, { operationId: "b" })).toBe("conflict")
+    expect(browser.cookies).toEqual(cookies)
+    await expect(browser.run(action, {} as any)).rejects.toThrow("status code 400")
+    expect(browser.cookies).toEqual(cookies)
+  })
+
+  test("cancelling a sign-up or a password reset keeps the identity check", async () => {
+    const { browser } = await setup()
+
+    await expectOk(browser.run("start_signup", { emailAddress: "other@example.com" }))
+    await expectOk(browser.run("cancel_signup"))
+    expect(browser.setCookies).toEqual([endedCookie("signupSessionToken")])
+
+    await expectOk(browser.run("start_password_reset", { emailAddress: "user@example.com" }))
+    await expectOk(browser.run("cancel_password_reset"))
+    expect(browser.setCookies).toEqual([endedCookie("passwordResetSessionToken")])
+    expect(browser.cookies.has(identityCookie)).toBe(true)
+  })
+
+  // Every other change needs a method that also turns on identity checks.
+  test("doesn't have the other changes, even when their methods are turned off", async () => {
+    const { app, browser } = await createPasswordAccount({
+      disabledMethods: ["passkey", "signinCode"],
+      allowPasskeyOnly: true
+    })
+
+    const actions = Object.keys(verifyingActionSessionTokenKeys) as VerifyingAction[]
+    const others = actions.filter((action) => !Object.hasOwn(passwordFlows, action))
+    expect(others.length + passwordFlowNames.length).toBe(actions.length)
+    expect(others.length).toBeGreaterThan(0)
+
+    for (const action of [...others, "identity_verification"] as const) {
+      app.logs.length = 0
+
+      await expect(browser.run(`cancel_${action}`, {} as any), action).rejects.toThrow(
+        "status code 400"
+      )
+
+      expect(app.logs, action).toMatchObject([{ reason: "disabled_action" }])
+    }
+  })
+})
+
+// The cookie can already belong to the identity check of another change.
+describe.each<[string, TestAppOptions]>([
+  ["another method", { methods: ["password", "passkey"] }],
+  ["two-step methods", { twoFactor: { methods: ["email_code"] } }]
+])("in an app with %s", (_, options) => {
+  test.each(passwordFlowNames)(
+    "cancelling a verified %s keeps the identity check of another change",
+    async (name) => {
+      const { app, browser } = await createPasswordAccount(options)
+      const { start, verify, cancel } = passwordFlows[name]
+      const other = name === "account_deletion" ? "username_update" : "account_deletion"
+      await expectOk(start(app, browser))
+      await expectOk(verify(browser))
+      await expectOk(browser.run(`start_${other}`))
+      const identityToken = browser.cookies.get(identityCookie)
+      expect(identityToken).toBeDefined()
+
+      expect(await cancel(browser)).toBe("ok")
+      expect(browser.setCookies).toEqual([endedCookie(verifyingActionSessionTokenKeys[name])])
+      expect(browser.cookies.get(identityCookie)).toBe(identityToken)
+      await verifyIdentityWithEmailCode(app, browser)
+    }
+  )
+})
