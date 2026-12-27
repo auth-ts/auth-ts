@@ -220,7 +220,11 @@ function ConfirmSignInPage() {
 
 Keep the email address on the page. It's how people notice that someone else started the sign-in on a shared computer.
 
-Tabs share the cookie, so a new sign-in in another tab replaces the one this page shows. That's why both buttons first compare `id`, which isn't secret. The check and the action are two requests, so a sign-in that starts right between them isn't noticed. Cancelling then ends the new one, and they have to ask for another email. Confirming can't sign them in to it, because the old code doesn't work for the new sign-in.
+Tabs share the cookie, so a new sign-in in another tab replaces the one this page shows. That's why both buttons first compare `id`, which isn't secret. The check and the action are two requests, so a sign-in that starts right between them isn't noticed. The button then acts on the new one:
+
+- **Cancelling** ends it, and they have to ask for another email.
+- **Confirming with the old code** fails, and counts as one of the [attempts](/docs/production/rate-limits#limits) for the new account.
+- **Confirming with the new code,** if they typed it in, signs them in to the new account while the page still shows the old address.
 
 `runAction` is from [your first sign-in](/docs/first-sign-in#handle-failed-requests).
 
