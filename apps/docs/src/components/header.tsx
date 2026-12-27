@@ -48,7 +48,13 @@ export const searchTrigger = { sm: SearchTrigger, full: FullSearchTrigger }
 export function Brand() {
   return (
     <span className="brand">
-      <img src="/favicon.svg" alt="" width="34" height="34" />
+      {/* The same shield as favicon.svg. As an image, it would only appear after its own request. */}
+      <svg width="34" height="34" viewBox="0 0 64 64" fill="#6366f1" aria-hidden="true">
+        <path
+          fillRule="evenodd"
+          d="M32 3 57 12v14c0 16-9 27-25 35C16 53 7 42 7 26V12Zm0 10v37c10-6 15-13 15-24v-7Z"
+        />
+      </svg>
       auth.ts
     </span>
   )

@@ -240,7 +240,9 @@ header {
   color: var(--text-color);
 }
 
-.theme-picker button[aria-pressed="true"] {
+[data-theme-choice="light"] .theme-picker [aria-label="Light"],
+[data-theme-choice="dark"] .theme-picker [aria-label="Dark"],
+[data-theme-choice="system"] .theme-picker [aria-label="System"] {
   color: var(--link-color);
   background: var(--page-color);
   box-shadow: 0 1px 4px #0002;

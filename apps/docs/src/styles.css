@@ -98,7 +98,7 @@ button:disabled {
   color: var(--ink);
   white-space: nowrap;
 }
-.brand img {
+.brand svg {
   margin-left: -4px;
 }
 .site-nav {
@@ -135,6 +135,13 @@ button:disabled {
 .tools > a svg {
   width: 19px;
   height: 19px;
+}
+/* What the switch looks like once React has run, from the attribute that `ThemeChoice` sets. */
+[data-theme-choice="light"] [data-theme-toggle] [aria-label="Light"],
+[data-theme-choice="dark"] [data-theme-toggle] [aria-label="Dark"],
+[data-theme-choice="system"] [data-theme-toggle] [aria-label="System"] {
+  color: var(--color-fd-accent-foreground);
+  background: var(--color-fd-accent);
 }
 .home,
 .foot {

@@ -35,8 +35,13 @@ export const Route = createFileRoute("/docs/$")({
     await docsClient.getPage(data.path)?.preload()
     return { ...data, pageTree }
   },
-  head: ({ loaderData: data }) =>
-    data ? pageHead(data.url, data.title + " | auth.ts", data.description ?? data.title) : {},
+  head: async ({ loaderData: data }) => {
+    if (!data) return {}
+    // A prerendered page doesn't run the loader again, but React waits for this. If the content
+    // still had to load, a theme that differs from the system's would make React empty the page.
+    await docsClient.getPage(data.path)?.preload()
+    return pageHead(data.url, data.title + " | auth.ts", data.description ?? data.title)
+  },
   component: Page
 })
 

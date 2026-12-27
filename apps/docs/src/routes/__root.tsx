@@ -2,6 +2,7 @@ import inter from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router"
 import { RootProvider } from "fumadocs-ui/provider/tanstack"
 import { lazy } from "react"
+import { ThemeChoice } from "~/components/theme"
 import styles from "../styles.css?url"
 
 const SearchDialog = lazy(() => import("~/components/search"))
@@ -32,6 +33,7 @@ export const Route = createRootRoute({
           search={{ SearchDialog }}
           theme={{ defaultTheme: "system", enableSystem: true }}
         >
+          <ThemeChoice />
           <Outlet />
         </RootProvider>
         <Scripts />
