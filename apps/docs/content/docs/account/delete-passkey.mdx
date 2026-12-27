@@ -7,4 +7,8 @@ Use the ID from `auth.getUserPasskeys(user.id)` and show the passkey name on the
 
 <Walkthrough id="account/delete-passkey" />
 
+Ask people to remove the passkey from their password manager too, because it stays there and can still be offered at sign-in.
+
+Don't automate that with `signalUnknownCredential` or `signalAllAcceptedCredentials`: on iOS and macOS 26, they can also delete the passkey of [another account on the same site](https://bugs.webkit.org/show_bug.cgi?id=322267).
+
 If the server returns `last_signin_method`, help the user [add another way to sign in](/docs/account/remove#last-sign-in-method) before retrying.

@@ -6,6 +6,7 @@ import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { getEmailAddressUpdateErrorRedirect } from "../../lib/email-address-update"
 import { getErrorMessage } from "../../lib/messages"
+import { updatePasskeyUsername } from "../../lib/passkey-username"
 import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/update_email_address_set_new_email_address.css?url"
@@ -115,6 +116,7 @@ function UpdateEmailAddressSetNewEmailAddressPage() {
         return await handleError(result.errorCode)
       }
 
+      void updatePasskeyUsername()
       await navigate({ to: "/account" })
     })
   }

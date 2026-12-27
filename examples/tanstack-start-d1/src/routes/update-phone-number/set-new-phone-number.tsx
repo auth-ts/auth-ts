@@ -6,6 +6,7 @@ import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { getPhoneNumberUpdateErrorRedirect } from "../../lib/phone-number-update"
 import { getErrorMessage } from "../../lib/messages"
+import { updatePasskeyUsername } from "../../lib/passkey-username"
 import { normalizePhoneNumber } from "../../lib/phone-number"
 import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -118,6 +119,7 @@ function UpdatePhoneNumberSetNewPhoneNumberPage() {
         return await handleError(result.errorCode)
       }
 
+      void updatePasskeyUsername()
       await navigate({ to: "/account" })
     })
   }

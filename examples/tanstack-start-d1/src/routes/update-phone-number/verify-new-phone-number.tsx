@@ -7,6 +7,7 @@ import { authClient } from "../../lib/auth-client"
 import { normalizeVerificationCode } from "../../lib/base"
 import { getPhoneNumberUpdateErrorRedirect } from "../../lib/phone-number-update"
 import { getErrorMessage } from "../../lib/messages"
+import { updatePasskeyUsername } from "../../lib/passkey-username"
 import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/update_phone_number_verify_new_phone_number.css?url"
@@ -84,6 +85,7 @@ function UpdatePhoneNumberVerifyNewPhoneNumberPage() {
         return await handleError(result.errorCode)
       }
 
+      void updatePasskeyUsername()
       await navigate({ to: "/account" })
     })
   }

@@ -40,6 +40,33 @@ Removing only removes the username they had when they started. If they saved ano
 
 Use the [error messages](/docs/reference/errors#message-dictionary) for invalid names, conflicts and rate limits. The default limit allows five attempts with valid names, until there were none for 5 minutes.
 
+## Update the name in password managers
+
+A password manager keeps showing the name a passkey was created with. If that's the username, tell it the new one after every change. The same goes for an [email address](/docs/account/email) or [phone number](/docs/account/phone), which is what the example app uses.
+
+```ts
+async function updatePasskeyLabel(userId: string, label: string): Promise<void> {
+  try {
+    if (!window.PublicKeyCredential?.signalCurrentUserDetails) return
+
+    await PublicKeyCredential.signalCurrentUserDetails({
+      rpId: window.location.hostname,
+      userId: new TextEncoder()
+        .encode(userId)
+        .toBase64({ alphabet: "base64url", omitPadding: true }),
+      name: label,
+      displayName: label
+    })
+  } catch (error) {
+    console.error(error)
+  }
+}
+```
+
+`rpId` and `userId` must be the ones you [created the passkey](/docs/account/add-passkey) with. Choose the label the same way too.
+
+Call it as soon as the change succeeds, before you leave the page. Don't let the change depend on it: Firefox and older browsers don't have this method, and a password manager can ignore it.
+
 ## Display the name
 
 Read the user again with `auth.getUser(userId)` after saving. Both fields start as `null`.

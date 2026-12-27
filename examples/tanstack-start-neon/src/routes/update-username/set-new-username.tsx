@@ -6,6 +6,7 @@ import { useState } from "react"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
+import { updatePasskeyUsername } from "../../lib/passkey-username"
 import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import { useUsernameAvailability } from "../../lib/username"
@@ -83,6 +84,7 @@ function UpdateUsernameSetNewUsernamePage() {
         return await handleErrorCode(result.errorCode)
       }
 
+      void updatePasskeyUsername()
       await navigate({ to: "/account" })
     })
   }
@@ -111,6 +113,7 @@ function UpdateUsernameSetNewUsernamePage() {
         return await handleErrorCode(result.errorCode)
       }
 
+      void updatePasskeyUsername()
       await navigate({ to: "/account" })
     })
   }

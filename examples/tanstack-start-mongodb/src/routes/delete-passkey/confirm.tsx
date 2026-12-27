@@ -93,6 +93,7 @@ function DeletePasskeyConfirmPage() {
         Are you sure you want to delete passkey "{passkeyName}"? This action is permanent and cannot
         be undone.
       </p>
+      <p>Remove it from your password manager too, so it isn't offered when you sign in.</p>
       <div id="controls">
         <button
           id="confirm-button"
