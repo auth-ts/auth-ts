@@ -15,10 +15,11 @@ vi.mock("react", async (original) => ({
     return [
       state,
       (value: unknown) => {
-        state = value
+        state = typeof value === "function" ? value(state) : value
       }
     ]
-  }
+  },
+  useEffect: (effect: () => void) => effect()
 }))
 
 vi.mock("@tanstack/react-router", () => ({
@@ -39,9 +40,11 @@ vi.mock("@tanstack/react-start/server", () => ({ getRequest: vi.fn() }))
 
 const dir = mkdtempSync(resolve("tests/fixture-"))
 const alert = vi.fn()
-const location = { href: "", reload: vi.fn(), assign: vi.fn() }
+const location = { href: "", hash: "", pathname: "", reload: vi.fn(), assign: vi.fn() }
+const history = { state: { key: "a" }, replaceState: vi.fn() }
 const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
 const deleteProject = vi.fn<() => Promise<void>>()
+const sendEmail = vi.fn<(...message: [string, string, string]) => Promise<void>>()
 
 const unconfirmed =
   "We couldn't confirm that this worked. Reload the page and check before you try again."
@@ -68,6 +71,7 @@ function write(name: string, source: string): string {
 
 const samples: Record<string, string> = {
   ...getSamples("first-sign-in"),
+  ...getSamples("sign-in/magic-link"),
   "src/routes/sign-out-device.tsx": getSamples("sessions/sign-out-device")[
     "src/routes/sign-out-device.tsx"
   ],
@@ -78,11 +82,13 @@ const samples: Record<string, string> = {
 
 vi.stubGlobal("docsTest", {
   authClient: createAuthClient({ fetch: (url, init) => fetch(url, init) }),
-  deleteProject
+  deleteProject,
+  sendEmail
 })
 
 for (const [name, source] of Object.entries(samples)) write(name, source)
 write("src/lib/auth.ts", "export const auth = {}")
+write("src/lib/email.ts", "export const { sendEmail } = globalThis.docsTest")
 write("src/lib/auth-client.ts", "export const { authClient } = globalThis.docsTest")
 
 write(
@@ -139,10 +145,11 @@ const sentActions = () => fetch.mock.calls.map(([, { body }]) => JSON.parse(Stri
 
 beforeEach(() => {
   vi.stubGlobal("alert", alert)
-  vi.stubGlobal("window", { location })
+  vi.stubGlobal("window", { location, history, addEventListener: vi.fn() })
   vi.spyOn(console, "error").mockImplementation(() => {})
   state = undefined
   location.href = ""
+  location.hash = ""
 })
 
 afterEach(() => {
@@ -151,18 +158,18 @@ afterEach(() => {
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
-const steps: [name: string, page: string, codeSent: boolean, action: Parameters<typeof act>[1]][] =
-  [
-    ["starting sign-up", "sign-up", false, { email: "ada@example.com" }],
-    ["finishing sign-up", "sign-up", true, { code: "AAAA-AAAA" }],
-    ["starting sign-in", "sign-in", false, { email: "ada@example.com" }],
-    ["finishing sign-in", "sign-in", true, { code: "AAAA-AAAA" }],
-    ["signing out", "account", false, "Sign out"],
-    ["signing out a device", "sign-out-device", false, "Sign out"],
-    ["cancelling an application action", "delete-project", false, "Cancel"]
-  ]
+const steps: [name: string, page: string, state: unknown, action: Parameters<typeof act>[1]][] = [
+  ["starting sign-up", "sign-up", false, { email: "ada@example.com" }],
+  ["finishing sign-up", "sign-up", true, { code: "AAAA-AAAA" }],
+  ["starting sign-in", "sign-in", false, { email: "ada@example.com" }],
+  ["finishing sign-in", "sign-in", true, { code: "AAAA-AAAA" }],
+  ["confirming a sign-in link", "confirm-sign-in", "AAAAAAAA", { code: "AAAAAAAA" }],
+  ["signing out", "account", false, "Sign out"],
+  ["signing out a device", "sign-out-device", false, "Sign out"],
+  ["cancelling an application action", "delete-project", false, "Cancel"]
+]
 
-test.each(steps)("%s shows every failure and stays on the page", async (_, page, sent, action) => {
+test.each(steps)("%s shows every failure and stays on the page", async (_, page, from, action) => {
   const failures: [response: () => Response, message: string][] = [
     [() => fail("rate_limited"), "rate_limited"],
     [() => new Response(null, { status: 429 }), tooMany],
@@ -177,13 +184,13 @@ test.each(steps)("%s shows every failure and stays on the page", async (_, page,
   ]
 
   for (const [respond, message] of failures) {
-    state = sent
+    state = from
     fetch.mockClear()
     fetch.mockImplementation(async () => respond())
     await act(page, action)
     expect(alert.mock.calls).toEqual([[message]])
     expect(fetch).toHaveBeenCalledOnce()
-    expect(state).toBe(sent)
+    expect(state).toBe(from)
     expect(location.href).toBe("")
   }
 })
@@ -208,6 +215,48 @@ test("sign-up can finish after only the last step failed", async () => {
   ]
 
   expect(sentActions()).toEqual([...attempt, ...attempt])
+})
+
+test("a sign-in link only fills in the code, and leaves the address bar", async () => {
+  const { Route } = await import(resolve(dir, "src/routes/confirm-sign-in.tsx"))
+  location.pathname = "/confirm-sign-in"
+  location.hash = "#code=AAAAAAAA"
+  Route.component()
+  expect(state).toBe("AAAAAAAA")
+  expect(history.replaceState.mock.calls).toEqual([[history.state, "", "/confirm-sign-in"]])
+  expect(fetch).not.toHaveBeenCalled()
+
+  // React runs effects twice during development.
+  location.hash = ""
+  Route.component()
+  expect(state).toBe("AAAAAAAA")
+
+  fetch.mockResolvedValueOnce(fail("invalid_email_code_signin_session_token"))
+  await act("confirm-sign-in", { code: "AAAAAAAA" })
+  expect(alert.mock.calls).toEqual([[expect.stringContaining("no pending sign-in")]])
+  expect(location.href).toBe("")
+
+  fetch.mockResolvedValueOnce(succeed())
+  await act("confirm-sign-in", { code: "aaaa-aaaa" })
+  expect(location.href).toBe("/account")
+
+  expect(JSON.parse(fetch.mock.lastCall![1].body as string)).toMatchObject({
+    action: "verify_email_code_signin_email_code",
+    values: { emailCode: "AAAAAAAA" }
+  })
+})
+
+test("the sign-in email has a link with the code, and the code itself", async () => {
+  vi.stubEnv("APP_ORIGIN", "https://app.example.com")
+  const { sendSigninEmailCode } = await import(resolve(dir, "src/lib/sign-in-email.ts"))
+  await sendSigninEmailCode("ada@example.com", "AAAAAAAA")
+  const body = sendEmail.mock.lastCall![2]
+  expect(body).toContain("\nhttps://app.example.com/confirm-sign-in#code=AAAAAAAA\n")
+  expect(body).toContain("enter this code there: AAAAAAAA\n")
+
+  vi.stubEnv("APP_ORIGIN", "http://app.example.com")
+  await expect(import(resolve(dir, "src/lib/sign-in-email.ts?http"))).rejects.toThrow("HTTPS")
+  vi.unstubAllEnvs()
 })
 
 test("signing out leaves the page if the session has already ended", async () => {

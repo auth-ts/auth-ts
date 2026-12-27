@@ -1,0 +1,179 @@
+---
+title: "Magic link from an email code"
+description: "Add a sign-in link to the email code flow, for the browser that asked for it."
+---
+
+auth.ts has no magic links of its own. This optional recipe puts the [email code](/docs/sign-in/email) in a link, so people can click instead of typing it. The link only fills in the code. The same actions, expiry and limits still apply. It's for people who already have an account, not for [signing up](/docs/sign-up/email).
+
+**The link only works in the browser where they asked to sign in.** That browser profile has a cookie for the pending sign-in, and the code is useless without it. A new tab in the same profile works. Another browser, another device, a private window or the browser inside a mail app may not have the cookie. There, they can:
+
+- **Go back to the original browser** and enter the code from the email. Opening the link elsewhere doesn't use it up.
+- **Start again in the browser they want to use,** with a new email.
+
+So always keep the field for the code, and always put the code in the email too.
+
+## Start the sign-in
+
+Use the sign-in page from [your first sign-in](/docs/first-sign-in#add-a-sign-in-page). It already starts the attempt, which sets the cookie, and then shows a field for the code:
+
+```ts
+const result = await authClient.sendAction("start_email_code_signin", { emailAddress })
+if (!result.ok) return result.errorCode
+
+setCodeSent(true)
+```
+
+Above that field, tell people what to do next:
+
+```tsx
+<p>Open the link we emailed you in this browser, or enter the code here.</p>
+```
+
+## Send the link
+
+Set `APP_ORIGIN` on your server to the exact origin where people sign in, such as `https://app.example.com`. The cookie is only for that host by default, so `www` or a preview URL won't do. Never take the origin from the request, because whoever sends it could point the link at their own site.
+
+This uses `sendEmail` from [Deliver codes and notices](/docs/production/delivery):
+
+```ts title="src/lib/sign-in-email.ts"
+import { sendEmail } from "./email"
+
+const appOrigin = new URL(process.env.APP_ORIGIN!)
+
+// Only local development can go without HTTPS.
+if (appOrigin.protocol !== "https:" && appOrigin.hostname !== "localhost") {
+  throw new Error("APP_ORIGIN must use HTTPS")
+}
+
+export async function sendSigninEmailCode(emailAddress: string, emailCode: string): Promise<void> {
+  const link = new URL("/confirm-sign-in", appOrigin)
+  // Browsers never send the part after the # to a server.
+  link.hash = new URLSearchParams({ code: emailCode }).toString()
+
+  await sendEmail(
+    emailAddress,
+    "Sign in to your account",
+    `Open this link in the browser where you asked to sign in:
+
+${link.href}
+
+Or enter this code there: ${emailCode}
+
+If the link opens in another browser or on another device, go back and enter the code, or start again where you want to sign in.
+
+The link and the code expire after one hour and work once. Do not share or forward them. If you didn't request this, you can safely ignore this email.`
+  )
+}
+```
+
+Import it in `src/lib/auth.ts` and use it for sign-in codes:
+
+```ts
+signinCode: {
+  sendSigninEmailCode
+}
+```
+
+Only the code goes in the link. The token of the pending sign-in stays in the cookie. Never put it in the email, because then the email alone would be enough to sign in.
+
+## Add the page for the link
+
+The page takes the code out of the address bar and fills in the field. Nothing is sent until someone presses the button, so a mail scanner or a preview that loads the page doesn't use up the code:
+
+```tsx title="src/routes/confirm-sign-in.tsx"
+import { createFileRoute } from "@tanstack/react-router"
+import { type FormEvent, useEffect, useState } from "react"
+import { authClient } from "../lib/auth-client"
+import { runAction } from "../lib/run-action"
+
+export const Route = createFileRoute("/confirm-sign-in")({ component: ConfirmSignInPage })
+
+function ConfirmSignInPage() {
+  // Stays null until the browser has read the link, so nobody can submit the form before that.
+  const [code, setCode] = useState<string | null>(null)
+
+  useEffect(() => {
+    function readLink() {
+      const linkCode = new URLSearchParams(window.location.hash.slice(1)).get("code")
+
+      if (linkCode !== null) {
+        window.history.replaceState(window.history.state, "", window.location.pathname)
+      }
+
+      setCode((current) => linkCode ?? current ?? "")
+    }
+
+    readLink()
+    // Someone may paste another link into this tab.
+    window.addEventListener("hashchange", readLink)
+    return () => window.removeEventListener("hashchange", readLink)
+  }, [])
+
+  function confirmSignIn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const emailCode = String(new FormData(event.currentTarget).get("code"))
+
+    void runAction(async () => {
+      const result = await authClient.sendAction("verify_email_code_signin_email_code", {
+        emailCode: emailCode.replace("-", "").toUpperCase()
+      })
+
+      if (!result.ok) {
+        return result.errorCode === "invalid_email_code_signin_session_token"
+          ? "This browser has no pending sign-in, or it has ended. Enter the code in the browser where you asked for it, or start again here."
+          : result.errorCode
+      }
+
+      window.location.href = "/account"
+    })
+  }
+
+  return (
+    <>
+      <h1>Confirm your sign-in</h1>
+      {code !== null && (
+        <form onSubmit={confirmSignIn}>
+          <input
+            name="code"
+            placeholder="Code"
+            autoComplete="one-time-code"
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+            required
+          />
+          <button>Sign in</button>
+        </form>
+      )}
+      <a href="/sign-in">Start again in this browser</a>
+    </>
+  )
+}
+```
+
+`runAction` is from [your first sign-in](/docs/first-sign-in#handle-failed-requests).
+
+## When it doesn't work
+
+| Result                                    | What happened                                                                | What to do                                                                      |
+| ----------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `invalid_email_code_signin_session_token` | This browser has no pending sign-in, or it expired or was completed          | Enter the code in the original browser, or start again in this one              |
+| `incorrect_email_code`                    | The code is mistyped, or from an older email                                 | Use the newest email that this browser asked for                                |
+| `rate_limited`                            | There were [too many attempts](/docs/production/rate-limits#limits)          | Wait 5 minutes                                                                  |
+| Any other `errorCode`                     | See [the action](/docs/reference/action/verify_email_code_signin_email_code) | Show a message from the [dictionary](/docs/reference/errors#message-dictionary) |
+| `sendAction` throws                       | The answer got lost, or the server refused the request                       | Open `/account`. If they aren't signed in, open the link once more              |
+
+After the link signs them in, the first tab still shows the field for the code. The code is used up by then, but both tabs share the session, so they can open `/account` there.
+
+## Keep the code private
+
+- **Turn off click tracking for this email.** It sends people through your email provider, which then has the whole link in its request logs.
+- **Don't load analytics, session replay or error reporting on this page,** including from your root layout. They can read the address before the page removes the code, or record the field.
+- **Don't log the email or save the code,** such as in `localStorage`. Remove the development callback that prints it, and keep the body out of the errors that `sendEmail` throws. [auth.ts logs those](/docs/production/logging#timestamps-correlation-and-sanitization).
+
+The browser may still keep the address it first opened in its history. That code only works in the same browser profile, and only until the sign-in is completed or expires.
+
+## Why it stays in one browser
+
+If someone else enters your user's email address, the cookie is in their browser and the email is in your user's inbox. Opening the link signs in neither of them. A link that works in any browser would need another design, which auth.ts doesn't have.
+
+Pilcrow [recommends a session for each attempt](https://auth.pilcrowonpaper.com/email-code-authentication), which ties the code to the device that asked for it. He also prefers codes to single-use links. The link is our optional addition, not his recommendation.
