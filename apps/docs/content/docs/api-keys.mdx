@@ -103,7 +103,7 @@ export async function insertAPIKey({
     revokedAt: createdAt
   })
 
-  // Turn it on, but only if the session that asked for it hasn't ended in the meantime.
+  // Turn it on, but only if nobody has signed out the session that asked for it in the meantime.
   const created = await db
     .update(apiKey)
     .set({ revokedAt: null })
