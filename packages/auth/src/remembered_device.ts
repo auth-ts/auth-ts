@@ -1,11 +1,11 @@
 import type { Session } from "./session"
 import { getCookieNamesWithId, getServerCookie, rememberedDeviceTokenCookiePrefix } from "./cookies"
-import { constantTimeCompare } from "./crypto"
 import type { WriteStep } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import {
+  compareSecretAgainstHash,
   createSessionToken,
   generateSessionSecret,
   hashSessionSecret,
@@ -148,9 +148,7 @@ export async function validateRememberedDeviceToken(
     throw new Error(`failed to get remembered device: ${String(error)}`)
   }
 
-  if (
-    !constantTimeCompare(hashSessionSecret(rememberedDeviceSecret), rememberedDevice.secretHash)
-  ) {
+  if (!compareSecretAgainstHash(rememberedDevice, rememberedDeviceSecret)) {
     throw new InvalidRememberedDeviceTokenError()
   }
 

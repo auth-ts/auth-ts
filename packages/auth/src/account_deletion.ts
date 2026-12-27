@@ -1,5 +1,4 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { constantTimeCompare } from "./crypto"
 import type { Check } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
@@ -11,7 +10,12 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import {
+  compareSecretAgainstHash,
+  generateSessionSecret,
+  hashSessionSecret,
+  parseSessionToken
+} from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -27,13 +31,6 @@ export interface AccountDeletionSession {
   secretHash: Uint8Array
   identityVerified: boolean
   createdAt: Date
-}
-
-function compareSecretAgainstHash(
-  accountDeletionSession: AccountDeletionSession,
-  secret: Uint8Array
-): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), accountDeletionSession.secretHash)
 }
 
 export async function createAccountDeletionSession(

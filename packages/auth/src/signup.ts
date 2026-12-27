@@ -1,6 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { type Session, createSessionInsertInput, generateSession } from "./session"
-import { constantTimeCompare } from "./crypto"
 import {
   type Check,
   DatabaseConstraintError,
@@ -18,7 +17,12 @@ import { logActionInternalError } from "./logging"
 import { generateItemId } from "./random"
 import type { ActionServer, Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import {
+  compareSecretAgainstHash,
+  generateSessionSecret,
+  hashSessionSecret,
+  parseSessionToken
+} from "./session_token"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import type { User } from "./user"
 import {
@@ -84,10 +88,6 @@ export interface SignupSession {
   passkeyCOSEPublicKey: Uint8Array | null
   passkeyWebauthnAuthenticatorId: Uint8Array | null
   createdAt: Date
-}
-
-function compareSecretAgainstHash(signupSession: SignupSession, secret: Uint8Array): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), signupSession.secretHash)
 }
 
 export async function createSignupSession(

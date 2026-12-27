@@ -1,7 +1,6 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { InvalidSessionTokenError, validateRequestSessionToken } from "./session"
 import { getServerCookie, sendSessionTokenCookies, serializeCookie } from "./cookies"
-import { constantTimeCompare } from "./crypto"
 import { parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
@@ -17,6 +16,7 @@ import {
 } from "./request_events"
 import { getClientIPAddress, isTrustedRequest, type Server } from "./server"
 import {
+  compareSecretAgainstHash,
   createSessionToken,
   generateSessionSecret,
   hashSessionSecret,
@@ -62,13 +62,6 @@ export interface ApplicationActionResult {
 
 export interface ApplicationActionStartResult extends ApplicationActionResult {
   operationId: string
-}
-
-function compareSecretAgainstHash(
-  applicationActionSession: ApplicationActionSession,
-  secret: Uint8Array
-): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), applicationActionSession.secretHash)
 }
 
 export async function createApplicationActionSession(

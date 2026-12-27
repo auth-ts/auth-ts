@@ -1,7 +1,6 @@
 import type { TwoFactorVerifyingAction } from "./action_definitions"
 import { sessionTokenCookieNames } from "./action_definitions"
 import { type Session, createSessionInsertInput, generateSession } from "./session"
-import { constantTimeCompare } from "./crypto"
 import { type Check, type InsertStep, parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
@@ -11,7 +10,12 @@ import { generateItemId } from "./random"
 import { createRememberedDevice } from "./remembered_device"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import {
+  compareSecretAgainstHash,
+  generateSessionSecret,
+  hashSessionSecret,
+  parseSessionToken
+} from "./session_token"
 import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { getUserAvailableTwoFactorMethods, type TwoFactorProof } from "./two_factor"
@@ -216,12 +220,7 @@ export async function validateTwoFactorVerificationSessionToken(
     throw new Error(`failed to get two factor verification session: ${String(error)}`)
   }
 
-  if (
-    !constantTimeCompare(
-      hashSessionSecret(twoFactorVerificationSessionSecret),
-      twoFactorVerificationSession.secretHash
-    )
-  ) {
+  if (!compareSecretAgainstHash(twoFactorVerificationSession, twoFactorVerificationSessionSecret)) {
     throw new InvalidTwoFactorVerificationSessionTokenError()
   }
 

@@ -1,5 +1,4 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { constantTimeCompare } from "./crypto"
 import { DatabaseConstraintError, parent, type Source, type Where } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
@@ -11,7 +10,12 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import {
+  compareSecretAgainstHash,
+  generateSessionSecret,
+  hashSessionSecret,
+  parseSessionToken
+} from "./session_token"
 import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -28,13 +32,6 @@ export interface UsernameUpdateSession {
   secretHash: Uint8Array
   identityVerified: boolean
   createdAt: Date
-}
-
-function compareSecretAgainstHash(
-  usernameUpdateSession: UsernameUpdateSession,
-  secret: Uint8Array
-): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), usernameUpdateSession.secretHash)
 }
 
 export async function createUsernameUpdateSession(

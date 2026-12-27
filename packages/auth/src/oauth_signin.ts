@@ -1,6 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { type Session, createSessionInsertInput, generateSession } from "./session"
-import { constantTimeCompare } from "./crypto"
 import { type Check, DatabaseConstraintError, type WriteStep } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateOAuthSecret } from "./oauth"
@@ -15,7 +14,12 @@ import type { EncryptedOAuthTokens } from "./oauth_token_encryption"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import {
+  compareSecretAgainstHash,
+  generateSessionSecret,
+  hashSessionSecret,
+  parseSessionToken
+} from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createVerificationExpiration, deleteVerification } from "./verification"
@@ -29,13 +33,6 @@ export interface OAuthSigninSession {
   redirectURL: string
   errorURL: string
   createdAt: Date
-}
-
-function compareSecretAgainstHash(
-  oauthSigninSession: OAuthSigninSession,
-  secret: Uint8Array
-): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), oauthSigninSession.secretHash)
 }
 
 export async function createOAuthSigninSession(

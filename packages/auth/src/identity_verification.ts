@@ -1,7 +1,6 @@
 import { type Session, validateActionSession } from "./session"
 import { logActionInternalError } from "./logging"
 import { sessionTokenCookieNames, type VerifyingAction } from "./action_definitions"
-import { constantTimeCompare } from "./crypto"
 import { type Check, type InsertStep, parent } from "./database_adapter"
 import { generateEmailCode, hashEmailCode } from "./email_code"
 import { EmailAddressNotSetError, ItemNotFoundError } from "./errors"
@@ -9,7 +8,12 @@ import { generateHashingSalt } from "./hashing"
 import { generateItemId } from "./random"
 import type { ActionServer, Server, SharedServer } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import {
+  compareSecretAgainstHash,
+  generateSessionSecret,
+  hashSessionSecret,
+  parseSessionToken
+} from "./session_token"
 import { fromUnixSeconds, toUnixSeconds } from "./time"
 import { getUserAvailableTwoFactorMethods } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
@@ -154,13 +158,6 @@ export async function verifyActionUserPassword(
   }
 
   return (await verifyUserPassword(server, user, password)) ? null : "incorrect_password"
-}
-
-function compareSecretAgainstHash(
-  identityVerificationSession: IdentityVerificationSession,
-  secret: Uint8Array
-): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), identityVerificationSession.secretHash)
 }
 
 export function createIdentityVerificationSession(

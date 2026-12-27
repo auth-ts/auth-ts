@@ -1,5 +1,4 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { constantTimeCompare } from "./crypto"
 import {
   getServerCookie,
   getSessionId,
@@ -19,7 +18,12 @@ import { ItemConflictError, ItemNotFoundError, PasskeyRequiredError } from "./er
 import { logActionInternalError } from "./logging"
 import { createRememberedDeviceDeletionStep } from "./remembered_device"
 import type { ActionServer, Server, SharedServer } from "./server"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import {
+  compareSecretAgainstHash,
+  generateSessionSecret,
+  hashSessionSecret,
+  parseSessionToken
+} from "./session_token"
 import { generateItemId } from "./random"
 import {
   createNotPasskeyOnlyCondition,
@@ -132,10 +136,6 @@ export function createSessionExpiration(server: Server, now: Date, createdAt: Da
 }
 
 export const sessionTokenCookieName: string = sessionTokenCookieNames.sessionToken
-
-function compareSecretAgainstHash(session: Session, secret: Uint8Array): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), session.secretHash)
-}
 
 // Each sign-in inserts it together with what it uses up.
 export function generateSession(

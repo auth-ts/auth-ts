@@ -1,5 +1,4 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { constantTimeCompare } from "./crypto"
 import type { Check, WriteStep } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
@@ -11,7 +10,12 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import {
+  compareSecretAgainstHash,
+  generateSessionSecret,
+  hashSessionSecret,
+  parseSessionToken
+} from "./session_token"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   createUserVerificationInsertStep,
@@ -29,13 +33,6 @@ export interface PasskeyOnlyUpdateSession {
   passkeyOnly: boolean
   identityVerified: boolean
   createdAt: Date
-}
-
-function compareSecretAgainstHash(
-  passkeyOnlyUpdateSession: PasskeyOnlyUpdateSession,
-  secret: Uint8Array
-): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), passkeyOnlyUpdateSession.secretHash)
 }
 
 export async function createPasskeyOnlyUpdateSession(

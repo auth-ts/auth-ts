@@ -1,4 +1,4 @@
-import { sha256 } from "./crypto"
+import { constantTimeCompare, sha256 } from "./crypto"
 import { decodeBase64, encodeBase64 } from "@oslojs/encoding"
 
 export function generateSessionSecret(): Uint8Array {
@@ -9,6 +9,13 @@ export function generateSessionSecret(): Uint8Array {
 
 export function hashSessionSecret(secret: Uint8Array): Uint8Array {
   return sha256(secret)
+}
+
+export function compareSecretAgainstHash(
+  { secretHash }: { secretHash: Uint8Array },
+  secret: Uint8Array
+): boolean {
+  return constantTimeCompare(hashSessionSecret(secret), secretHash)
 }
 
 export function createSessionToken(sessionId: string, sessionSecret: Uint8Array): string {

@@ -1,5 +1,4 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { constantTimeCompare } from "./crypto"
 import type { Check } from "./database_adapter"
 import { generateEmailCode, hashEmailCode } from "./email_code"
 import { ItemNotFoundError } from "./errors"
@@ -13,7 +12,12 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import {
+  compareSecretAgainstHash,
+  generateSessionSecret,
+  hashSessionSecret,
+  parseSessionToken
+} from "./session_token"
 import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
@@ -170,12 +174,7 @@ export async function validateTwoFactorRegistrationSessionToken(
     throw new Error(`failed to get two factor registration session: ${String(error)}`)
   }
 
-  if (
-    !constantTimeCompare(
-      hashSessionSecret(twoFactorRegistrationSessionSecret),
-      twoFactorRegistrationSession.secretHash
-    )
-  ) {
+  if (!compareSecretAgainstHash(twoFactorRegistrationSession, twoFactorRegistrationSessionSecret)) {
     throw new InvalidTwoFactorRegistrationSessionTokenError()
   }
 

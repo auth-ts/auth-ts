@@ -1,5 +1,4 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { constantTimeCompare } from "./crypto"
 import { DatabaseConstraintError } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import {
@@ -12,7 +11,12 @@ import type { Passkey } from "./passkey"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import {
+  compareSecretAgainstHash,
+  generateSessionSecret,
+  hashSessionSecret,
+  parseSessionToken
+} from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -33,13 +37,6 @@ export interface PasskeyRegistrationSession {
   passkeyWebauthnCredentialId: Uint8Array | null
   passkeyWebauthnAuthenticatorId: Uint8Array | null
   createdAt: Date
-}
-
-function compareSecretAgainstHash(
-  passkeyRegistrationSession: PasskeyRegistrationSession,
-  secret: Uint8Array
-): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), passkeyRegistrationSession.secretHash)
 }
 
 export async function createPasskeyRegistrationSession(

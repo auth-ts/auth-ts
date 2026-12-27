@@ -1,6 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { type Session, createSessionInsertInput, generateSession } from "./session"
-import { constantTimeCompare } from "./crypto"
 import { type Check, DatabaseConstraintError, parent } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateItemId } from "./random"
@@ -11,7 +10,12 @@ import {
 } from "./recovery_code"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import {
+  compareSecretAgainstHash,
+  generateSessionSecret,
+  hashSessionSecret,
+  parseSessionToken
+} from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createVerificationExpiration, deleteVerification } from "./verification"
@@ -29,13 +33,6 @@ export interface AccountRecoverySession {
   passkeyWebauthnAuthenticatorId: Uint8Array | null
   passkeyVerified: boolean
   createdAt: Date
-}
-
-function compareSecretAgainstHash(
-  accountRecoverySession: AccountRecoverySession,
-  secret: Uint8Array
-): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), accountRecoverySession.secretHash)
 }
 
 export async function createAccountRecoverySession(

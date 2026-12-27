@@ -1,5 +1,4 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { constantTimeCompare } from "./crypto"
 import type { Check } from "./database_adapter"
 import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import { generateHashingSalt } from "./hashing"
@@ -12,7 +11,12 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import {
+  compareSecretAgainstHash,
+  generateSessionSecret,
+  hashSessionSecret,
+  parseSessionToken
+} from "./session_token"
 import {
   createNotPasskeyOnlyCondition,
   createOtherSigninMethodCheck,
@@ -41,13 +45,6 @@ export interface PasswordUpdateSession {
   // Whether it was started without a password.
   initialPassword: boolean
   createdAt: Date
-}
-
-function compareSecretAgainstHash(
-  passwordUpdateSession: PasswordUpdateSession,
-  secret: Uint8Array
-): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), passwordUpdateSession.secretHash)
 }
 
 export async function createPasswordUpdateSession(
