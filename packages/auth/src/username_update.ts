@@ -1,5 +1,4 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { constantTimeCompare } from "./crypto"
 import { DatabaseConstraintError, parent, type Source, type Where } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
@@ -11,7 +10,7 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -28,13 +27,6 @@ export interface UsernameUpdateSession {
   secretHash: Uint8Array
   identityVerified: boolean
   createdAt: Date
-}
-
-function compareSecretAgainstHash(
-  usernameUpdateSession: UsernameUpdateSession,
-  secret: Uint8Array
-): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), usernameUpdateSession.secretHash)
 }
 
 export async function createUsernameUpdateSession(
@@ -129,33 +121,11 @@ export async function validateUsernameUpdateSessionToken(
   server: Server,
   usernameUpdateSessionToken: string
 ): Promise<UsernameUpdateSession> {
-  let usernameUpdateSessionId: string
-  let usernameUpdateSessionSecret: Uint8Array
-
-  try {
-    ;({ sessionId: usernameUpdateSessionId, sessionSecret: usernameUpdateSessionSecret } =
-      parseSessionToken(usernameUpdateSessionToken))
-  } catch {
-    throw new InvalidUsernameUpdateSessionTokenError()
-  }
-
-  let usernameUpdateSession: UsernameUpdateSession
-
-  try {
-    usernameUpdateSession = await getUsernameUpdateSession(server, usernameUpdateSessionId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidUsernameUpdateSessionTokenError()
-    }
-
-    throw new Error(`failed to get username update session: ${String(error)}`)
-  }
-
-  if (!compareSecretAgainstHash(usernameUpdateSession, usernameUpdateSessionSecret)) {
-    throw new InvalidUsernameUpdateSessionTokenError()
-  }
-
-  return usernameUpdateSession
+  return await validateFlowSessionToken(server, usernameUpdateSessionToken, {
+    getSession: getUsernameUpdateSession,
+    invalidTokenError: InvalidUsernameUpdateSessionTokenError,
+    label: "username update session"
+  })
 }
 
 export const usernameUpdateSessionTokenCookieName: string =

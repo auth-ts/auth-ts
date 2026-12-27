@@ -1,6 +1,5 @@
 import type { Session } from "./session"
 import { getCookieNamesWithId, getServerCookie, rememberedDeviceTokenCookiePrefix } from "./cookies"
-import { constantTimeCompare } from "./crypto"
 import type { WriteStep } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import { generateItemId } from "./random"
@@ -9,7 +8,8 @@ import {
   createSessionToken,
   generateSessionSecret,
   hashSessionSecret,
-  parseSessionToken
+  parseSessionToken,
+  validateFlowSessionToken
 } from "./session_token"
 import { toUnixSeconds } from "./time"
 
@@ -126,35 +126,11 @@ export async function validateRememberedDeviceToken(
   server: Server,
   rememberedDeviceToken: string
 ): Promise<RememberedDevice> {
-  let rememberedDeviceId: string
-  let rememberedDeviceSecret: Uint8Array
-
-  try {
-    ;({ sessionId: rememberedDeviceId, sessionSecret: rememberedDeviceSecret } =
-      parseSessionToken(rememberedDeviceToken))
-  } catch {
-    throw new InvalidRememberedDeviceTokenError()
-  }
-
-  let rememberedDevice: RememberedDevice
-
-  try {
-    rememberedDevice = await getRememberedDevice(server, rememberedDeviceId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidRememberedDeviceTokenError()
-    }
-
-    throw new Error(`failed to get remembered device: ${String(error)}`)
-  }
-
-  if (
-    !constantTimeCompare(hashSessionSecret(rememberedDeviceSecret), rememberedDevice.secretHash)
-  ) {
-    throw new InvalidRememberedDeviceTokenError()
-  }
-
-  return rememberedDevice
+  return await validateFlowSessionToken(server, rememberedDeviceToken, {
+    getSession: getRememberedDevice,
+    invalidTokenError: InvalidRememberedDeviceTokenError,
+    label: "remembered device"
+  })
 }
 
 // Returns null if this browser isn't remembered for the user.

@@ -1,5 +1,4 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { constantTimeCompare } from "./crypto"
 import { type Check, parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
@@ -11,7 +10,7 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -134,38 +133,11 @@ export async function validateTwoFactorDeletionSessionToken(
   server: Server,
   twoFactorDeletionSessionToken: string
 ): Promise<TwoFactorDeletionSession> {
-  let twoFactorDeletionSessionId: string
-  let twoFactorDeletionSessionSecret: Uint8Array
-
-  try {
-    ;({ sessionId: twoFactorDeletionSessionId, sessionSecret: twoFactorDeletionSessionSecret } =
-      parseSessionToken(twoFactorDeletionSessionToken))
-  } catch {
-    throw new InvalidTwoFactorDeletionSessionTokenError()
-  }
-
-  let twoFactorDeletionSession: TwoFactorDeletionSession
-
-  try {
-    twoFactorDeletionSession = await getTwoFactorDeletionSession(server, twoFactorDeletionSessionId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidTwoFactorDeletionSessionTokenError()
-    }
-
-    throw new Error(`failed to get two factor deletion session: ${String(error)}`)
-  }
-
-  if (
-    !constantTimeCompare(
-      hashSessionSecret(twoFactorDeletionSessionSecret),
-      twoFactorDeletionSession.secretHash
-    )
-  ) {
-    throw new InvalidTwoFactorDeletionSessionTokenError()
-  }
-
-  return twoFactorDeletionSession
+  return await validateFlowSessionToken(server, twoFactorDeletionSessionToken, {
+    getSession: getTwoFactorDeletionSession,
+    invalidTokenError: InvalidTwoFactorDeletionSessionTokenError,
+    label: "two factor deletion session"
+  })
 }
 
 export async function validateRequestTwoFactorDeletionSessionToken(

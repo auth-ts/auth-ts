@@ -1,5 +1,4 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { constantTimeCompare } from "./crypto"
 import type { Check } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
@@ -12,7 +11,7 @@ import { generateItemId } from "./random"
 import { createRecoveryCodes } from "./recovery_code"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -29,13 +28,6 @@ export interface RecoveryCodeGenerationSession {
   secretHash: Uint8Array
   identityVerified: boolean
   createdAt: Date
-}
-
-function compareSecretAgainstHash(
-  recoveryCodeGenerationSession: RecoveryCodeGenerationSession,
-  secret: Uint8Array
-): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), recoveryCodeGenerationSession.secretHash)
 }
 
 export async function createRecoveryCodeGenerationSession(
@@ -125,40 +117,11 @@ export async function validateRecoveryCodeGenerationSessionToken(
   server: Server,
   recoveryCodeGenerationSessionToken: string
 ): Promise<RecoveryCodeGenerationSession> {
-  let recoveryCodeGenerationSessionId: string
-  let recoveryCodeGenerationSessionSecret: Uint8Array
-
-  try {
-    ;({
-      sessionId: recoveryCodeGenerationSessionId,
-      sessionSecret: recoveryCodeGenerationSessionSecret
-    } = parseSessionToken(recoveryCodeGenerationSessionToken))
-  } catch {
-    throw new InvalidRecoveryCodeGenerationSessionTokenError()
-  }
-
-  let recoveryCodeGenerationSession: RecoveryCodeGenerationSession
-
-  try {
-    recoveryCodeGenerationSession = await getRecoveryCodeGenerationSession(
-      server,
-      recoveryCodeGenerationSessionId
-    )
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidRecoveryCodeGenerationSessionTokenError()
-    }
-
-    throw new Error(`failed to get recovery code generation session: ${String(error)}`)
-  }
-
-  if (
-    !compareSecretAgainstHash(recoveryCodeGenerationSession, recoveryCodeGenerationSessionSecret)
-  ) {
-    throw new InvalidRecoveryCodeGenerationSessionTokenError()
-  }
-
-  return recoveryCodeGenerationSession
+  return await validateFlowSessionToken(server, recoveryCodeGenerationSessionToken, {
+    getSession: getRecoveryCodeGenerationSession,
+    invalidTokenError: InvalidRecoveryCodeGenerationSessionTokenError,
+    label: "recovery code generation session"
+  })
 }
 
 export const recoveryCodeGenerationSessionTokenCookieName: string =

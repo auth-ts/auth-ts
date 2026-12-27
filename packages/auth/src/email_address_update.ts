@@ -1,5 +1,4 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { constantTimeCompare } from "./crypto"
 import { type Check, DatabaseConstraintError, parent } from "./database_adapter"
 import { generateEmailAddressVerificationCode } from "./email_address_verification"
 import { hashEmailCode } from "./email_code"
@@ -14,7 +13,12 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import {
+  compareSecretAgainstHash,
+  generateSessionSecret,
+  hashSessionSecret,
+  parseSessionToken
+} from "./session_token"
 import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -40,13 +44,6 @@ export interface EmailAddressUpdateSession {
 // Only looked up for the action that finishes the change.
 interface EmailAddressAvailability {
   newEmailAddressAvailable?: boolean
-}
-
-function compareSecretAgainstHash(
-  emailAddressUpdateSession: EmailAddressUpdateSession,
-  secret: Uint8Array
-): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), emailAddressUpdateSession.secretHash)
 }
 
 export async function createEmailAddressUpdateSession(

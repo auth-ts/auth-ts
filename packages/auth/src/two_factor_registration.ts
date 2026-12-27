@@ -1,5 +1,4 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { constantTimeCompare } from "./crypto"
 import type { Check } from "./database_adapter"
 import { generateEmailCode, hashEmailCode } from "./email_code"
 import { ItemNotFoundError } from "./errors"
@@ -13,7 +12,7 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
@@ -143,43 +142,11 @@ export async function validateTwoFactorRegistrationSessionToken(
   server: Server,
   twoFactorRegistrationSessionToken: string
 ): Promise<TwoFactorRegistrationSession> {
-  let twoFactorRegistrationSessionId: string
-  let twoFactorRegistrationSessionSecret: Uint8Array
-
-  try {
-    ;({
-      sessionId: twoFactorRegistrationSessionId,
-      sessionSecret: twoFactorRegistrationSessionSecret
-    } = parseSessionToken(twoFactorRegistrationSessionToken))
-  } catch {
-    throw new InvalidTwoFactorRegistrationSessionTokenError()
-  }
-
-  let twoFactorRegistrationSession: TwoFactorRegistrationSession
-
-  try {
-    twoFactorRegistrationSession = await getTwoFactorRegistrationSession(
-      server,
-      twoFactorRegistrationSessionId
-    )
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidTwoFactorRegistrationSessionTokenError()
-    }
-
-    throw new Error(`failed to get two factor registration session: ${String(error)}`)
-  }
-
-  if (
-    !constantTimeCompare(
-      hashSessionSecret(twoFactorRegistrationSessionSecret),
-      twoFactorRegistrationSession.secretHash
-    )
-  ) {
-    throw new InvalidTwoFactorRegistrationSessionTokenError()
-  }
-
-  return twoFactorRegistrationSession
+  return await validateFlowSessionToken(server, twoFactorRegistrationSessionToken, {
+    getSession: getTwoFactorRegistrationSession,
+    invalidTokenError: InvalidTwoFactorRegistrationSessionTokenError,
+    label: "two factor registration session"
+  })
 }
 
 export async function validateRequestTwoFactorRegistrationSessionToken(

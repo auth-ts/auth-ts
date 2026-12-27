@@ -1,6 +1,32 @@
 import { describe, expect, test } from "vitest"
-import { sessionTokenCookieNames } from "../src/action_definitions"
-import { ItemNotFoundError } from "../src/index"
+import { type SessionTokenKey, sessionTokenCookieNames } from "../src/action_definitions"
+import {
+  InvalidAccountDeletionSessionTokenError,
+  InvalidAccountRecoverySessionTokenError,
+  InvalidApplicationActionSessionTokenError,
+  InvalidEmailAddressUpdateSessionTokenError,
+  InvalidEmailCodeSigninSessionTokenError,
+  InvalidIdentityVerificationSessionTokenError,
+  InvalidOAuthAccountConnectionSessionTokenError,
+  InvalidOAuthAccountDisconnectionSessionTokenError,
+  InvalidOAuthSigninSessionTokenError,
+  InvalidPasskeyDeletionSessionTokenError,
+  InvalidPasskeyOnlyUpdateSessionTokenError,
+  InvalidPasskeyRegistrationSessionTokenError,
+  InvalidPasswordResetTokenError,
+  InvalidPasswordUpdateSessionTokenError,
+  InvalidPhoneCodeSigninSessionTokenError,
+  InvalidPhoneNumberUpdateSessionTokenError,
+  InvalidRecoveryCodeGenerationSessionTokenError,
+  InvalidSessionDeletionSessionTokenError,
+  InvalidSessionTokenError,
+  InvalidSignupSessionTokenError,
+  InvalidTwoFactorDeletionSessionTokenError,
+  InvalidTwoFactorRegistrationSessionTokenError,
+  InvalidTwoFactorVerificationSessionTokenError,
+  InvalidUsernameUpdateSessionTokenError,
+  ItemNotFoundError
+} from "../src/index"
 import { actions } from "./helpers/actions"
 import {
   allMethodsWithOAuth,
@@ -18,7 +44,7 @@ import {
   type TestApp,
   type TestAppOptions
 } from "./helpers/app"
-import { runBefore } from "./helpers/steps"
+import { recordSteps, runBefore } from "./helpers/steps"
 import { setTwoFactorMethods } from "./helpers/two_factor"
 
 const emailAddress = "user@example.com"
@@ -77,6 +103,133 @@ async function startEveryFlow(
   return browser
 }
 
+// What each token is called in errors and logs, and the functions for pages that validate it.
+const flows = {
+  sessionToken: {
+    validate: "validateRequestSessionToken",
+    invalidTokenError: InvalidSessionTokenError,
+    label: "session"
+  },
+  signupSessionToken: {
+    validate: "validateRequestSignupSessionToken",
+    invalidTokenError: InvalidSignupSessionTokenError,
+    label: "signup session"
+  },
+  emailCodeSigninSessionToken: {
+    validate: "validateRequestEmailCodeSigninSessionToken",
+    invalidTokenError: InvalidEmailCodeSigninSessionTokenError,
+    label: "email code signin session"
+  },
+  phoneCodeSigninSessionToken: {
+    validate: "validateRequestPhoneCodeSigninSessionToken",
+    invalidTokenError: InvalidPhoneCodeSigninSessionTokenError,
+    label: "phone code signin session"
+  },
+  identityVerificationSessionToken: {
+    validate: "validateRequestIdentityVerificationSessionToken",
+    invalidTokenError: InvalidIdentityVerificationSessionTokenError,
+    label: "identity verification session"
+  },
+  emailAddressUpdateSessionToken: {
+    validate: "validateRequestEmailAddressUpdateSessionToken",
+    invalidTokenError: InvalidEmailAddressUpdateSessionTokenError,
+    label: "email address update session"
+  },
+  phoneNumberUpdateSessionToken: {
+    validate: "validateRequestPhoneNumberUpdateSessionToken",
+    invalidTokenError: InvalidPhoneNumberUpdateSessionTokenError,
+    label: "phone number update session"
+  },
+  usernameUpdateSessionToken: {
+    validate: "validateRequestUsernameUpdateSessionToken",
+    invalidTokenError: InvalidUsernameUpdateSessionTokenError,
+    label: "username update session"
+  },
+  passkeyRegistrationSessionToken: {
+    validate: "validateRequestPasskeyRegistrationSessionToken",
+    invalidTokenError: InvalidPasskeyRegistrationSessionTokenError,
+    label: "passkey registration session"
+  },
+  passkeyDeletionSessionToken: {
+    validate: "validateRequestPasskeyDeletionSessionToken",
+    invalidTokenError: InvalidPasskeyDeletionSessionTokenError,
+    label: "passkey deletion session"
+  },
+  passkeyOnlyUpdateSessionToken: {
+    validate: "validateRequestPasskeyOnlyUpdateSessionToken",
+    invalidTokenError: InvalidPasskeyOnlyUpdateSessionTokenError,
+    label: "passkey only update session"
+  },
+  recoveryCodeGenerationSessionToken: {
+    validate: "validateRequestRecoveryCodeGenerationSessionToken",
+    invalidTokenError: InvalidRecoveryCodeGenerationSessionTokenError,
+    label: "recovery code generation session"
+  },
+  accountRecoverySessionToken: {
+    validate: "validateRequestAccountRecoverySessionToken",
+    invalidTokenError: InvalidAccountRecoverySessionTokenError,
+    label: "account recovery session"
+  },
+  sessionDeletionSessionToken: {
+    validate: "validateRequestSessionDeletionSessionToken",
+    invalidTokenError: InvalidSessionDeletionSessionTokenError,
+    label: "session deletion session"
+  },
+  applicationActionSessionToken: {
+    validate: "validateRequestApplicationActionSessionToken",
+    invalidTokenError: InvalidApplicationActionSessionTokenError,
+    label: "application action session"
+  },
+  accountDeletionSessionToken: {
+    validate: "validateRequestAccountDeletionSessionToken",
+    invalidTokenError: InvalidAccountDeletionSessionTokenError,
+    label: "account deletion session"
+  },
+  passwordUpdateSessionToken: {
+    validate: "validateRequestPasswordUpdateSessionToken",
+    invalidTokenError: InvalidPasswordUpdateSessionTokenError,
+    label: "password update session"
+  },
+  passwordResetSessionToken: {
+    validate: "validateRequestPasswordResetToken",
+    invalidTokenError: InvalidPasswordResetTokenError,
+    label: "password reset session"
+  },
+  oauthSigninSessionToken: {
+    validate: "validateRequestOAuthSigninSessionToken",
+    invalidTokenError: InvalidOAuthSigninSessionTokenError,
+    label: "oauth signin session"
+  },
+  oauthAccountConnectionSessionToken: {
+    validate: "validateRequestOAuthAccountConnectionSessionToken",
+    invalidTokenError: InvalidOAuthAccountConnectionSessionTokenError,
+    label: "oauth account connection session"
+  },
+  oauthAccountDisconnectionSessionToken: {
+    validate: "validateRequestOAuthAccountDisconnectionSessionToken",
+    invalidTokenError: InvalidOAuthAccountDisconnectionSessionTokenError,
+    label: "oauth account disconnection session"
+  },
+  twoFactorVerificationSessionToken: {
+    validate: "validateRequestTwoFactorVerificationSessionToken",
+    invalidTokenError: InvalidTwoFactorVerificationSessionTokenError,
+    label: "two factor verification session"
+  },
+  twoFactorRegistrationSessionToken: {
+    validate: "validateRequestTwoFactorRegistrationSessionToken",
+    invalidTokenError: InvalidTwoFactorRegistrationSessionTokenError,
+    label: "two factor registration session"
+  },
+  twoFactorDeletionSessionToken: {
+    validate: "validateRequestTwoFactorDeletionSessionToken",
+    invalidTokenError: InvalidTwoFactorDeletionSessionTokenError,
+    label: "two factor deletion session"
+  }
+} as const satisfies Record<
+  SessionTokenKey,
+  { validate: keyof TestApp["auth"]; invalidTokenError: new () => Error; label: string }
+>
+
 const otherToken = `a.${Buffer.alloc(32).toString("base64")}`
 
 describe.each(actions.filter(({ sessions }) => sessions.length > 0))("$name", (action) => {
@@ -120,6 +273,125 @@ describe.each(actions.filter(({ sessions }) => sessions.length > 0))("$name", (a
         expect(browser.cookies.has("__Host-session_token")).toBe(session !== "sessionToken")
       }
     }
+  })
+})
+
+describe.each(Object.keys(flows) as SessionTokenKey[])("%s on a page", (tokenKey) => {
+  const { validate, invalidTokenError, label } = flows[tokenKey]
+  const table = tokenKey === "sessionToken" ? "session" : "verification"
+  const cookieName = `__Host-${sessionTokenCookieNames[tokenKey]}`
+  const recordRead = { findOne: table }
+
+  // Two-step verification also reads the user's methods, but only once it has found its record.
+  const reads =
+    tokenKey === "twoFactorVerificationSessionToken"
+      ? [recordRead, { findMany: "twoFactor" }]
+      : [recordRead]
+
+  async function startFlow() {
+    const app = await createTestApp({
+      methods: allMethodsWithOAuth,
+      allowPasskeyOnly: true,
+      phoneNumber: true,
+      username: true,
+      twoFactor,
+      applicationActions: ["export_data"]
+    })
+
+    const browser = await startEveryFlow(app, emailAddress)
+    const token = browser.cookies.get(cookieName)!
+
+    // This session is only there for users with two-step verification.
+    if (tokenKey === "twoFactorVerificationSessionToken") {
+      await setTwoFactorMethods(app, ["email_code"])
+    }
+
+    app.logs.length = 0
+
+    return {
+      app,
+      browser,
+      token,
+      id: token.split(".")[0]!,
+      steps: recordSteps(),
+      run: async (): Promise<object> => await app.auth[validate](browser.openPage())
+    }
+  }
+
+  test("returns the session without other reads", async () => {
+    const { app, token, id, steps, run } = await startFlow()
+    const result = await run()
+
+    expect(result).toEqual({
+      [tokenKey.slice(0, -"Token".length)]: expect.objectContaining({ id }),
+      [tokenKey]: token
+    })
+
+    expect(steps.getSingleSteps()).toMatchObject(reads)
+    expect(steps.getTransactions()).toEqual([])
+    expect(app.logs).toEqual([])
+  })
+
+  test("refuses a malformed token without reading the database", async () => {
+    const { app, browser, token, id, steps, run } = await startFlow()
+
+    for (const malformed of ["", id, `${id}.!`, `${token}.a`]) {
+      browser.cookies.set(cookieName, malformed)
+      const error = await run().catch((error: unknown) => error)
+      expect(error).toBeInstanceOf(invalidTokenError)
+      expect((error as Error).message).toBe(`invalid ${label} token`)
+    }
+
+    expect(steps.getSingleSteps()).toEqual([])
+    expect(steps.getTransactions()).toEqual([])
+    expect(app.logs).toEqual([])
+  })
+
+  test("refuses a missing record, another secret and an expired session without other reads", async () => {
+    const { app, browser, token, id, steps, run } = await startFlow()
+
+    async function expectInvalid(invalidToken: string, expectedReads: object[]): Promise<void> {
+      browser.cookies.set(cookieName, invalidToken)
+      steps.clear()
+      const error = await run().catch((error: unknown) => error)
+      expect(error).toBeInstanceOf(invalidTokenError)
+      expect((error as Error).message).toBe(`invalid ${label} token`)
+      expect(steps.getSingleSteps()).toMatchObject(expectedReads)
+      expect(steps.getTransactions()).toEqual([])
+    }
+
+    await expectInvalid(`a.${token.split(".")[1]}`, [recordRead])
+    await expectInvalid(`${id}.${Buffer.alloc(32).toString("base64")}`, reads)
+    await expectInvalid(`${id}.${Buffer.alloc(31).toString("base64")}`, reads)
+    const now = Math.floor(Date.now() / 1000)
+    await app.database.query(`UPDATE ${table} SET expires_at = ${now} WHERE id = '${id}'`)
+    await expectInvalid(token, [recordRead])
+    expect(app.logs).toEqual([])
+  })
+
+  test("a failed read is an unexpected error that names the session", async () => {
+    const { app, browser, steps, run } = await startFlow()
+    const cookies = new Map(browser.cookies)
+    steps.restore()
+
+    const read = runBefore(
+      (step) => "findOne" in step && step.findOne === table,
+      () => Promise.reject(new Error("the database is down"))
+    )
+
+    const error = await run().catch((error: unknown) => error)
+    expect(read.hasRun()).toBe(true)
+    expect(error).not.toBeInstanceOf(invalidTokenError)
+    expect((error as Error).message).toMatch(/^unexpected error \(request ID: .+\)$/)
+    expect(browser.cookies).toEqual(cookies)
+
+    expect(app.logs).toMatchObject([
+      {
+        type: "request_error",
+        action: validate,
+        message: `Error: failed to get ${label}: Error: the database is down`
+      }
+    ])
   })
 })
 
@@ -167,9 +439,13 @@ test.each(actions)(
   }
 )
 
-test.each(flowActions)(
-  "$name returns unexpected_error if only its second session can't be read",
-  async ({ name, run }) => {
+const flowSessionActions = actions.filter(
+  ({ sessions }) => sessions.length > 0 && sessions.at(-1) !== "sessionToken"
+)
+
+test.each(flowSessionActions)(
+  "$name returns unexpected_error if only the session of its flow can't be read",
+  async ({ name, sessions, run }) => {
     const app = await createTestApp({
       methods: allMethodsWithOAuth,
       allowPasskeyOnly: true,
@@ -192,7 +468,13 @@ test.each(flowActions)(
     expect(browser.cookies).toEqual(cookies)
     expect(app.logs).toHaveLength(1)
     expect(app.logs[0]).toMatchObject({ type: "action_internal_error", action: name })
-    expect(app.logs[0]!.message).toMatch(/^failed to validate .+: Error: the database is down$/)
+    const { label } = flows[sessions.at(-1)!]
+
+    expect(app.logs[0]!.message).toMatch(
+      new RegExp(
+        `^failed to validate ${label}( token)?: Error: failed to get ${label}: Error: the database is down$`
+      )
+    )
   }
 )
 

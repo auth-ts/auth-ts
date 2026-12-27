@@ -1,5 +1,4 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { constantTimeCompare } from "./crypto"
 import type { Check } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
@@ -11,7 +10,7 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -27,13 +26,6 @@ export interface AccountDeletionSession {
   secretHash: Uint8Array
   identityVerified: boolean
   createdAt: Date
-}
-
-function compareSecretAgainstHash(
-  accountDeletionSession: AccountDeletionSession,
-  secret: Uint8Array
-): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), accountDeletionSession.secretHash)
 }
 
 export async function createAccountDeletionSession(
@@ -125,33 +117,11 @@ export async function validateAccountDeletionSessionToken(
   server: Server,
   accountDeletionSessionToken: string
 ): Promise<AccountDeletionSession> {
-  let accountDeletionSessionId: string
-  let accountDeletionSessionSecret: Uint8Array
-
-  try {
-    ;({ sessionId: accountDeletionSessionId, sessionSecret: accountDeletionSessionSecret } =
-      parseSessionToken(accountDeletionSessionToken))
-  } catch {
-    throw new InvalidAccountDeletionSessionTokenError()
-  }
-
-  let accountDeletionSession: AccountDeletionSession
-
-  try {
-    accountDeletionSession = await getAccountDeletionSession(server, accountDeletionSessionId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidAccountDeletionSessionTokenError()
-    }
-
-    throw new Error(`failed to get account deletion session: ${String(error)}`)
-  }
-
-  if (!compareSecretAgainstHash(accountDeletionSession, accountDeletionSessionSecret)) {
-    throw new InvalidAccountDeletionSessionTokenError()
-  }
-
-  return accountDeletionSession
+  return await validateFlowSessionToken(server, accountDeletionSessionToken, {
+    getSession: getAccountDeletionSession,
+    invalidTokenError: InvalidAccountDeletionSessionTokenError,
+    label: "account deletion session"
+  })
 }
 
 export const accountDeletionSessionTokenCookieName: string =

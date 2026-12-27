@@ -1,5 +1,4 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { constantTimeCompare } from "./crypto"
 import type { Check } from "./database_adapter"
 import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
@@ -11,7 +10,7 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -29,13 +28,6 @@ export interface PasskeyDeletionSession {
   passkeyId: string
   identityVerified: boolean
   createdAt: Date
-}
-
-function compareSecretAgainstHash(
-  passkeyDeletionSession: PasskeyDeletionSession,
-  secret: Uint8Array
-): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), passkeyDeletionSession.secretHash)
 }
 
 export async function createPasskeyDeletionSession(
@@ -129,33 +121,11 @@ export async function validatePasskeyDeletionSessionToken(
   server: Server,
   passkeyDeletionSessionToken: string
 ): Promise<PasskeyDeletionSession> {
-  let passkeyDeletionSessionId: string
-  let passkeyDeletionSessionSecret: Uint8Array
-
-  try {
-    ;({ sessionId: passkeyDeletionSessionId, sessionSecret: passkeyDeletionSessionSecret } =
-      parseSessionToken(passkeyDeletionSessionToken))
-  } catch {
-    throw new InvalidPasskeyDeletionSessionTokenError()
-  }
-
-  let passkeyDeletionSession: PasskeyDeletionSession
-
-  try {
-    passkeyDeletionSession = await getPasskeyDeletionSession(server, passkeyDeletionSessionId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidPasskeyDeletionSessionTokenError()
-    }
-
-    throw new Error(`failed to get passkey deletion session: ${String(error)}`)
-  }
-
-  if (!compareSecretAgainstHash(passkeyDeletionSession, passkeyDeletionSessionSecret)) {
-    throw new InvalidPasskeyDeletionSessionTokenError()
-  }
-
-  return passkeyDeletionSession
+  return await validateFlowSessionToken(server, passkeyDeletionSessionToken, {
+    getSession: getPasskeyDeletionSession,
+    invalidTokenError: InvalidPasskeyDeletionSessionTokenError,
+    label: "passkey deletion session"
+  })
 }
 
 export const passkeyDeletionSessionTokenCookieName: string =

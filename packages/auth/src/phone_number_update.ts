@@ -1,5 +1,4 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { constantTimeCompare } from "./crypto"
 import { type Check, DatabaseConstraintError, parent } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
 import { generateHashingSalt } from "./hashing"
@@ -13,7 +12,7 @@ import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -39,13 +38,6 @@ export interface PhoneNumberUpdateSession {
   newPhoneNumberVerificationCodeSalt: Uint8Array | null
   newPhoneNumberVerificationCodeCreatedAt: Date | null
   createdAt: Date
-}
-
-function compareSecretAgainstHash(
-  phoneNumberUpdateSession: PhoneNumberUpdateSession,
-  secret: Uint8Array
-): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), phoneNumberUpdateSession.secretHash)
 }
 
 export async function createPhoneNumberUpdateSession(
@@ -153,33 +145,11 @@ export async function validatePhoneNumberUpdateSessionToken(
   server: Server,
   phoneNumberUpdateSessionToken: string
 ): Promise<PhoneNumberUpdateSession> {
-  let phoneNumberUpdateSessionId: string
-  let phoneNumberUpdateSessionSecret: Uint8Array
-
-  try {
-    ;({ sessionId: phoneNumberUpdateSessionId, sessionSecret: phoneNumberUpdateSessionSecret } =
-      parseSessionToken(phoneNumberUpdateSessionToken))
-  } catch {
-    throw new InvalidPhoneNumberUpdateSessionTokenError()
-  }
-
-  let phoneNumberUpdateSession: PhoneNumberUpdateSession
-
-  try {
-    phoneNumberUpdateSession = await getPhoneNumberUpdateSession(server, phoneNumberUpdateSessionId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidPhoneNumberUpdateSessionTokenError()
-    }
-
-    throw new Error(`failed to get phone number update session: ${String(error)}`)
-  }
-
-  if (!compareSecretAgainstHash(phoneNumberUpdateSession, phoneNumberUpdateSessionSecret)) {
-    throw new InvalidPhoneNumberUpdateSessionTokenError()
-  }
-
-  return phoneNumberUpdateSession
+  return await validateFlowSessionToken(server, phoneNumberUpdateSessionToken, {
+    getSession: getPhoneNumberUpdateSession,
+    invalidTokenError: InvalidPhoneNumberUpdateSessionTokenError,
+    label: "phone number update session"
+  })
 }
 
 export const phoneNumberUpdateSessionTokenCookieName: string =

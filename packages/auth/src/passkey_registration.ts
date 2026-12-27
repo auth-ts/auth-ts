@@ -1,5 +1,4 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { constantTimeCompare } from "./crypto"
 import { DatabaseConstraintError } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import {
@@ -12,7 +11,7 @@ import type { Passkey } from "./passkey"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -33,13 +32,6 @@ export interface PasskeyRegistrationSession {
   passkeyWebauthnCredentialId: Uint8Array | null
   passkeyWebauthnAuthenticatorId: Uint8Array | null
   createdAt: Date
-}
-
-function compareSecretAgainstHash(
-  passkeyRegistrationSession: PasskeyRegistrationSession,
-  secret: Uint8Array
-): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), passkeyRegistrationSession.secretHash)
 }
 
 export async function createPasskeyRegistrationSession(
@@ -154,36 +146,11 @@ export async function validatePasskeyRegistrationSessionToken(
   server: Server,
   passkeyRegistrationSessionToken: string
 ): Promise<PasskeyRegistrationSession> {
-  let passkeyRegistrationSessionId: string
-  let passkeyRegistrationSessionSecret: Uint8Array
-
-  try {
-    ;({ sessionId: passkeyRegistrationSessionId, sessionSecret: passkeyRegistrationSessionSecret } =
-      parseSessionToken(passkeyRegistrationSessionToken))
-  } catch {
-    throw new InvalidPasskeyRegistrationSessionTokenError()
-  }
-
-  let passkeyRegistrationSession: PasskeyRegistrationSession
-
-  try {
-    passkeyRegistrationSession = await getPasskeyRegistrationSession(
-      server,
-      passkeyRegistrationSessionId
-    )
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidPasskeyRegistrationSessionTokenError()
-    }
-
-    throw new Error(`failed to get passkey registration session: ${String(error)}`)
-  }
-
-  if (!compareSecretAgainstHash(passkeyRegistrationSession, passkeyRegistrationSessionSecret)) {
-    throw new InvalidPasskeyRegistrationSessionTokenError()
-  }
-
-  return passkeyRegistrationSession
+  return await validateFlowSessionToken(server, passkeyRegistrationSessionToken, {
+    getSession: getPasskeyRegistrationSession,
+    invalidTokenError: InvalidPasskeyRegistrationSessionTokenError,
+    label: "passkey registration session"
+  })
 }
 
 export const passkeyRegistrationSessionTokenCookieName: string =

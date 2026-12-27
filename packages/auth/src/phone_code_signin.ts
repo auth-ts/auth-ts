@@ -1,6 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { type Session, createSessionInsertInput, generateSession } from "./session"
-import { constantTimeCompare } from "./crypto"
 import { DatabaseConstraintError, parent } from "./database_adapter"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
@@ -8,7 +7,7 @@ import { generateHashingSalt } from "./hashing"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createNotPasskeyOnlyCondition, createPasskeyOnlyLockSteps } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -24,13 +23,6 @@ export interface PhoneCodeSigninSession {
   phoneCodeHash: Uint8Array
   phoneCodeSalt: Uint8Array
   createdAt: Date
-}
-
-function compareSecretAgainstHash(
-  phoneCodeSigninSession: PhoneCodeSigninSession,
-  secret: Uint8Array
-): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), phoneCodeSigninSession.secretHash)
 }
 
 export async function createPhoneCodeSigninSessionFromUserPhoneNumber(
@@ -143,33 +135,11 @@ export async function validatePhoneCodeSigninSessionToken(
   server: Server,
   phoneCodeSigninSessionToken: string
 ): Promise<PhoneCodeSigninSession> {
-  let phoneCodeSigninSessionId: string
-  let phoneCodeSigninSessionSecret: Uint8Array
-
-  try {
-    ;({ sessionId: phoneCodeSigninSessionId, sessionSecret: phoneCodeSigninSessionSecret } =
-      parseSessionToken(phoneCodeSigninSessionToken))
-  } catch {
-    throw new InvalidPhoneCodeSigninSessionTokenError()
-  }
-
-  let phoneCodeSigninSession: PhoneCodeSigninSession
-
-  try {
-    phoneCodeSigninSession = await getPhoneCodeSigninSession(server, phoneCodeSigninSessionId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidPhoneCodeSigninSessionTokenError()
-    }
-
-    throw new Error(`failed to get phone code signin session: ${String(error)}`)
-  }
-
-  if (!compareSecretAgainstHash(phoneCodeSigninSession, phoneCodeSigninSessionSecret)) {
-    throw new InvalidPhoneCodeSigninSessionTokenError()
-  }
-
-  return phoneCodeSigninSession
+  return await validateFlowSessionToken(server, phoneCodeSigninSessionToken, {
+    getSession: getPhoneCodeSigninSession,
+    invalidTokenError: InvalidPhoneCodeSigninSessionTokenError,
+    label: "phone code signin session"
+  })
 }
 
 export const phoneCodeSigninSessionTokenCookieName: string =

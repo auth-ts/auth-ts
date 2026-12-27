@@ -1,7 +1,6 @@
 import { type Session, validateActionSession } from "./session"
 import { logActionInternalError } from "./logging"
 import { sessionTokenCookieNames, type VerifyingAction } from "./action_definitions"
-import { constantTimeCompare } from "./crypto"
 import { type Check, type InsertStep, parent } from "./database_adapter"
 import { generateEmailCode, hashEmailCode } from "./email_code"
 import { EmailAddressNotSetError, ItemNotFoundError } from "./errors"
@@ -9,7 +8,7 @@ import { generateHashingSalt } from "./hashing"
 import { generateItemId } from "./random"
 import type { ActionServer, Server, SharedServer } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { fromUnixSeconds, toUnixSeconds } from "./time"
 import { getUserAvailableTwoFactorMethods } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
@@ -154,13 +153,6 @@ export async function verifyActionUserPassword(
   }
 
   return (await verifyUserPassword(server, user, password)) ? null : "incorrect_password"
-}
-
-function compareSecretAgainstHash(
-  identityVerificationSession: IdentityVerificationSession,
-  secret: Uint8Array
-): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), identityVerificationSession.secretHash)
 }
 
 export function createIdentityVerificationSession(
@@ -333,38 +325,11 @@ export async function validateIdentityVerificationSessionToken(
   server: Server,
   identityVerificationSessionToken: string
 ): Promise<IdentityVerificationSession> {
-  let identityVerificationSessionId: string
-  let identityVerificationSessionSecret: Uint8Array
-
-  try {
-    ;({
-      sessionId: identityVerificationSessionId,
-      sessionSecret: identityVerificationSessionSecret
-    } = parseSessionToken(identityVerificationSessionToken))
-  } catch {
-    throw new InvalidIdentityVerificationSessionTokenError()
-  }
-
-  let identityVerificationSession: IdentityVerificationSession
-
-  try {
-    identityVerificationSession = await getIdentityVerificationSession(
-      server,
-      identityVerificationSessionId
-    )
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidIdentityVerificationSessionTokenError()
-    }
-
-    throw new Error(`failed to get identity verification session: ${String(error)}`)
-  }
-
-  if (!compareSecretAgainstHash(identityVerificationSession, identityVerificationSessionSecret)) {
-    throw new InvalidIdentityVerificationSessionTokenError()
-  }
-
-  return identityVerificationSession
+  return await validateFlowSessionToken(server, identityVerificationSessionToken, {
+    getSession: getIdentityVerificationSession,
+    invalidTokenError: InvalidIdentityVerificationSessionTokenError,
+    label: "identity verification session"
+  })
 }
 
 export async function validateActionIdentityVerificationSession(

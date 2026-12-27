@@ -1,6 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { type Session, createSessionInsertInput, generateSession } from "./session"
-import { constantTimeCompare } from "./crypto"
 import { DatabaseConstraintError, parent } from "./database_adapter"
 import { generateEmailCode, hashEmailCode } from "./email_code"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
@@ -8,7 +7,7 @@ import { generateHashingSalt } from "./hashing"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, parseSessionToken } from "./session_token"
+import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createNotPasskeyOnlyCondition, createPasskeyOnlyLockSteps } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -24,13 +23,6 @@ export interface EmailCodeSigninSession {
   emailCodeHash: Uint8Array
   emailCodeSalt: Uint8Array
   createdAt: Date
-}
-
-function compareSecretAgainstHash(
-  emailCodeSigninSession: EmailCodeSigninSession,
-  secret: Uint8Array
-): boolean {
-  return constantTimeCompare(hashSessionSecret(secret), emailCodeSigninSession.secretHash)
 }
 
 export async function createEmailCodeSigninSessionFromUserEmailAddress(
@@ -143,33 +135,11 @@ export async function validateEmailCodeSigninSessionToken(
   server: Server,
   emailCodeSigninSessionToken: string
 ): Promise<EmailCodeSigninSession> {
-  let emailCodeSigninSessionId: string
-  let emailCodeSigninSessionSecret: Uint8Array
-
-  try {
-    ;({ sessionId: emailCodeSigninSessionId, sessionSecret: emailCodeSigninSessionSecret } =
-      parseSessionToken(emailCodeSigninSessionToken))
-  } catch {
-    throw new InvalidEmailCodeSigninSessionTokenError()
-  }
-
-  let emailCodeSigninSession: EmailCodeSigninSession
-
-  try {
-    emailCodeSigninSession = await getEmailCodeSigninSession(server, emailCodeSigninSessionId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidEmailCodeSigninSessionTokenError()
-    }
-
-    throw new Error(`failed to get email code signin session: ${String(error)}`)
-  }
-
-  if (!compareSecretAgainstHash(emailCodeSigninSession, emailCodeSigninSessionSecret)) {
-    throw new InvalidEmailCodeSigninSessionTokenError()
-  }
-
-  return emailCodeSigninSession
+  return await validateFlowSessionToken(server, emailCodeSigninSessionToken, {
+    getSession: getEmailCodeSigninSession,
+    invalidTokenError: InvalidEmailCodeSigninSessionTokenError,
+    label: "email code signin session"
+  })
 }
 
 export const emailCodeSigninSessionTokenCookieName: string =
