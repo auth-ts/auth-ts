@@ -65,6 +65,11 @@ const loadChoice = createServerFn().handler(async () => {
     const { sessionDeletionSession } =
       await auth.validateRequestSessionDeletionSessionToken(getRequest())
 
+    // Another session started this one, such as before switching accounts.
+    if (sessionDeletionSession.sessionId !== session.id) {
+      throw redirect({ href: "/account" })
+    }
+
     if (!sessionDeletionSession.identityVerified) {
       throw redirect({ href: "/verify-identity" })
     }
