@@ -5,6 +5,25 @@ import { createParityCalls } from "./client_parity"
 
 const root = resolve(import.meta.dirname, "../..")
 
+/**
+ * The typed_*.ts files here that also have to compile against the published package. The package's own
+ * typecheck compiles them against the source. A new one goes in `exact`, unless it needs `loose`.
+ */
+export const typedFixtures: Record<"exact" | "loose", string[]> = {
+  /** Compiled with exactOptionalPropertyTypes on and off. */
+  exact: [
+    "typed_actions.ts",
+    "typed_methods.ts",
+    "typed_misspelled_options.ts",
+    "typed_oauth_options.ts",
+    "typed_parity.ts",
+    "typed_password_options.ts",
+    "typed_session_jwt_options.ts"
+  ],
+  /** Only compiled with it off, because these set optional properties to undefined on purpose. */
+  loose: ["typed_identifiers.ts", "typed_options.ts"]
+}
+
 // Newer targets and the types of Node would hide what an app has to add on an older TypeScript.
 const compilerOptions = {
   strict: true,
@@ -645,18 +664,8 @@ void configured.sendAction("start_username_update")
     })
   )
 
-  // The package's own typecheck compiles the same files against the source.
-  const files = [
-    "typed_actions.ts",
-    "typed_identifiers.ts",
-    "typed_methods.ts",
-    "typed_misspelled_options.ts",
-    "typed_oauth_options.ts",
-    "typed_options.ts",
-    "typed_parity.ts",
-    "typed_password_options.ts",
-    "typed_session_jwt_options.ts"
-  ]
+  const appFiles = ["auth.ts", "client.ts", "send.ts", "wrapper.ts"]
+  const files = [...typedFixtures.exact, ...typedFixtures.loose]
 
   for (const file of files) {
     const source = await readFile(join(root, "tests/helpers", file), "utf8")
@@ -676,7 +685,7 @@ void configured.sendAction("start_username_update")
     join(dir, "tsconfig.json"),
     JSON.stringify({
       compilerOptions,
-      files: ["auth.ts", "client.ts", "send.ts", "wrapper.ts", ...files]
+      files: [...appFiles, ...files]
     })
   )
 
@@ -702,19 +711,7 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
     JSON.stringify({
       extends: "./tsconfig.json",
       compilerOptions: { exactOptionalPropertyTypes: true },
-      files: [
-        "auth.ts",
-        "client.ts",
-        "exact.ts",
-        "send.ts",
-        "wrapper.ts",
-        "typed_actions.ts",
-        "typed_methods.ts",
-        "typed_misspelled_options.ts",
-        "typed_oauth_options.ts",
-        "typed_parity.ts",
-        "typed_session_jwt_options.ts"
-      ]
+      files: [...appFiles, "exact.ts", ...typedFixtures.exact]
     })
   )
 }
