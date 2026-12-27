@@ -455,6 +455,7 @@ Ours:
 
 - **Errors are thrown** instead of returned.
 - **Several return values become an object:** `const { session, sessionToken } = …`
+- **The common part of checking a token is shared.** His apps repeat it for every flow: each session has its own `compareSecretAgainstHash`, and each function such as `validatePasskeyDeletionSessionToken` parses the token, finds the record and compares the secret itself. Ours has one `compareSecretAgainstHash`, and those functions pass what differs to `validateFlowSessionToken`: how to find the record, the error for an invalid token and the name of the session in the logs. The checks, their order and the errors are the same. Signed-in sessions, email address updates and password resets still do it themselves, because they also extend the session or can read more with it. So does the list of accounts on a device, which reads all of them at once.
 - **JSON keys are camelCase,** such as `signupSessionToken` instead of `signup_session_token`. Action names, error codes and base cookie names are unchanged, except for [`session`](#auth_session-is-session).
 
 ## Endpoint
