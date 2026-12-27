@@ -1,9 +1,4 @@
-import {
-  type ActionName,
-  type ActionOption,
-  actionAuthMethods,
-  actionOptions
-} from "./action_definitions"
+import { type ActionName, type ActionOption, actionRules } from "./action_definitions"
 import type { SharedServer } from "./server"
 
 // What each one needs in createAuth. A setting can be there but false or empty, so naming it isn't
@@ -69,19 +64,17 @@ function getMissingSignupSenders(server: SharedServer, options: readonly ActionO
 
 /** Why the app's setup doesn't have an action, or null if it does. */
 export function getDisabledReason(server: SharedServer, actionName: ActionName): string | null {
-  const authMethods = actionAuthMethods[actionName]
-  const options = actionOptions[actionName]
+  const { methods, options } = actionRules[actionName]
 
   // An action needs one of its methods and one of its options.
-  const methodIsOff =
-    authMethods?.some((authMethod) => server.enabledAuthMethods[authMethod]) === false
+  const methodIsOff = methods?.some((method) => server.enabledAuthMethods[method]) === false
 
   const optionIsOff = options?.some((option) => server[option]) === false
 
   const methodReason = methodIsOff
-    ? authMethods.length === 1
-      ? `${authMethods[0]} isn't turned on`
-      : `none of ${authMethods.slice(0, -1).join(", ")} and ${authMethods.at(-1)} is turned on`
+    ? methods.length === 1
+      ? `${methods[0]} isn't turned on`
+      : `none of ${methods.slice(0, -1).join(", ")} and ${methods.at(-1)} is turned on`
     : null
 
   if (

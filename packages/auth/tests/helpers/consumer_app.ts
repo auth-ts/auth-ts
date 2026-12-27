@@ -594,6 +594,57 @@ export const incomplete: AuthClient = createAuthClient()
     })
   )
 
+  // Without strictNullChecks, null is assignable to everything, also in the rules of the actions.
+  await writeFile(
+    join(dir, "loose_null.ts"),
+    `
+import { createAuth, type AuthDatabase } from "@auth-ts/auth"
+import { createAuthClient, type ActionName } from "@auth-ts/auth/client"
+
+declare const database: AuthDatabase
+const send = async () => {}
+
+export const auth = createAuth({
+  database,
+  emailAddress: {
+    sendSignupEmailAddressVerificationCodeEmail: send,
+    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
+    sendIdentityVerificationEmailCode: send
+  },
+  password: { sendPasswordResetEmailCodeEmail: send }
+})
+
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
+const check = <_T extends true>(): void => {}
+
+const client = createAuthClient()
+check<Equal<Parameters<typeof client.sendAction>[0], ActionName>>()
+void client.sendAction("start_passkey_signin")
+void client.sendAction("start_password_update")
+void client.sendAction("sign_out")
+
+const configured = createAuthClient<typeof auth>()
+// Needs a method, an option, both and neither.
+void configured.sendAction("start_password_update")
+void configured.sendAction("start_email_address_update")
+void configured.sendAction("sign_in", { emailAddress: "a", password: "b" })
+void configured.sendAction("sign_out")
+// @ts-expect-error no passkeys
+void configured.sendAction("start_passkey_signin")
+// @ts-expect-error no usernames
+void configured.sendAction("start_username_update")
+`
+  )
+
+  await writeFile(
+    join(dir, "tsconfig.loose_null.json"),
+    JSON.stringify({
+      extends: "./tsconfig.json",
+      compilerOptions: { outDir: "loose_null", strictNullChecks: false },
+      files: ["loose_null.ts"]
+    })
+  )
+
   // The package's own typecheck compiles the same files against the source.
   const files = [
     "typed_actions.ts",

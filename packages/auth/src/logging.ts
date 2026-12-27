@@ -1,4 +1,4 @@
-import { actionAuthMethods, type ActionName } from "./action_definitions"
+import { actionRules, type ActionName } from "./action_definitions"
 
 export interface Logger {
   logging: LoggingOptions
@@ -99,7 +99,7 @@ export function logActionRejected(
 
 // Escapes everything that could start a new line, move the cursor or change the order of the text.
 function formatActionName(actionName: string): string {
-  if (Object.hasOwn(actionAuthMethods, actionName)) {
+  if (Object.hasOwn(actionRules, actionName)) {
     return actionName
   }
 

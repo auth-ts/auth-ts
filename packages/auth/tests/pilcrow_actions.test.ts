@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import { actionAuthMethods, type AuthMethod } from "../src/action_definitions"
+import { actionRules, type AuthMethod } from "../src/action_definitions"
 
 // The actions in his actions.go files.
 
@@ -183,10 +183,10 @@ function getActions(methods: AuthMethod[]): string[] {
   // Passwords only have identity checks together with two-step verification.
   const hasIdentityChecks = methods.some((method) => method !== "password")
 
-  return Object.entries(actionAuthMethods)
+  return Object.entries(actionRules)
     .filter(([action]) => !otherActions.includes(action))
     .filter(([action]) => hasIdentityChecks || !action.includes("_identity_verification"))
-    .filter(([, authMethods]) => authMethods?.some((method) => methods.includes(method)) ?? true)
+    .filter(([, { methods: needed }]) => needed?.some((method) => methods.includes(method)) ?? true)
     .map(([action]) => action)
     .sort()
 }
@@ -204,7 +204,7 @@ test("there are no other actions", () => {
   expect(actions.size).toBe(48)
   expect(getActions(["password", "passkey", "signinCode"])).toEqual([...actions].sort())
 
-  expect(Object.keys(actionAuthMethods)).toHaveLength(119)
+  expect(Object.keys(actionRules)).toHaveLength(119)
 
   expect(getActions(["password", "passkey", "signinCode", "oauth"])).toEqual(
     [...actions, ...oauthActions].sort()
