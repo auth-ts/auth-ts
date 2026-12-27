@@ -143,7 +143,7 @@ export async function signInWithUsernameAction(
 
 // Sends the code by email if it can, or else by text.
 export async function startUsernamePasswordResetAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   username: string
