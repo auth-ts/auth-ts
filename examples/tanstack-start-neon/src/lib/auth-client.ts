@@ -7,4 +7,8 @@ export function setShownSessionId(sessionId: string | undefined): void {
   shownSessionId = sessionId
 }
 
-export const authClient = createAuthClient({ getSessionId: () => shownSessionId })
+export function getShownSessionId(): string | undefined {
+  return shownSessionId
+}
+
+export const authClient = createAuthClient({ getSessionId: getShownSessionId })
