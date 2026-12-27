@@ -5,6 +5,7 @@ import {
   sessionTokenCookieNames,
   sessionsEndedByError,
   sessionsEndedBySuccess,
+  type VerifyingAction,
   verifyingActionSessionTokenKeys
 } from "./action_definitions"
 import { deleteReplacedSession, getRequestSessionToken } from "./session"
@@ -278,6 +279,14 @@ function createTemporarySessionTokens(
   )
 }
 
+// The actions that cancel a change with an identity check. While passwords are the only method, the
+// endpoint refuses the ones that need another method before they get here.
+const verifyingActionCancellations: ReadonlySet<ActionName> = new Set(
+  (Object.keys(verifyingActionSessionTokenKeys) as VerifyingAction[]).map(
+    (verifyingAction) => `cancel_${verifyingAction}` as const
+  )
+)
+
 export function getActionSessionTokens(
   server: Server,
   actionName: ActionName,
@@ -305,13 +314,7 @@ export function getActionSessionTokens(
   if (
     !server.identityVerification &&
     "values" in result &&
-    (actionName === "cancel_email_address_update" ||
-      actionName === "cancel_phone_number_update" ||
-      actionName === "cancel_username_update" ||
-      actionName === "cancel_password_update" ||
-      actionName === "cancel_session_deletion" ||
-      actionName === "cancel_application_action" ||
-      actionName === "cancel_account_deletion")
+    verifyingActionCancellations.has(actionName)
   ) {
     sessionTokens.identityVerificationSessionToken = ""
   }
