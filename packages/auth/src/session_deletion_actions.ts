@@ -25,11 +25,6 @@ import {
 import type { ActionServer } from "./server"
 import { createSessionToken } from "./session_token"
 
-export const actionStartSessionDeletion = "start_session_deletion"
-export const actionCancelSessionDeletion = "cancel_session_deletion"
-export const actionVerifySessionDeletionUserPassword = "verify_session_deletion_user_password"
-export const actionConfirmSessionDeletion = "confirm_session_deletion"
-
 async function validateActionSessionDeletionSession(
   server: ActionServer,
   sessionToken: string,

@@ -40,14 +40,6 @@ import {
   parseClientDataJSON
 } from "./webauthn/parse"
 
-export const actionStartAccountRecovery = "start_account_recovery"
-export const actionCancelAccountRecovery = "cancel_account_recovery"
-export const actionSetAccountRecoveryPasskeyWebauthnCredential =
-  "set_account_recovery_passkey_webauthn_credential"
-export const actionVerifyAccountRecoveryPasskeyWebauthnSignature =
-  "verify_account_recovery_passkey_webauthn_signature"
-export const actionSetAccountRecoveryPasskeyName = "set_account_recovery_passkey_name"
-
 async function validateActionAccountRecoverySession(
   server: ActionServer,
   accountRecoverySessionToken: string

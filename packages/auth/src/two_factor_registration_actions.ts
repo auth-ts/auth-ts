@@ -36,17 +36,6 @@ import {
 } from "./two_factor_registration"
 import { getUser, type User } from "./user"
 
-export const actionStartTwoFactorRegistration = "start_two_factor_registration"
-export const actionCancelTwoFactorRegistration = "cancel_two_factor_registration"
-export const actionIssueTwoFactorRegistrationTOTPKey = "issue_two_factor_registration_totp_key"
-export const actionIssueTwoFactorRegistrationEmailCode = "issue_two_factor_registration_email_code"
-export const actionIssueTwoFactorRegistrationPhoneCode = "issue_two_factor_registration_phone_code"
-export const actionVerifyTwoFactorRegistrationTOTP = "verify_two_factor_registration_totp"
-export const actionVerifyTwoFactorRegistrationEmailCode =
-  "verify_two_factor_registration_email_code"
-export const actionVerifyTwoFactorRegistrationPhoneCode =
-  "verify_two_factor_registration_phone_code"
-
 async function validateActionTwoFactorRegistrationSession(
   server: ActionServer,
   sessionToken: string,

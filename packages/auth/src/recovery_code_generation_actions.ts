@@ -19,10 +19,6 @@ import type { ActionServer } from "./server"
 import { createSessionToken } from "./session_token"
 import { getUser } from "./user"
 
-export const actionStartRecoveryCodeGeneration = "start_recovery_code_generation"
-export const actionCancelRecoveryCodeGeneration = "cancel_recovery_code_generation"
-export const actionConfirmRecoveryCodeGeneration = "confirm_recovery_code_generation"
-
 async function validateActionRecoveryCodeGenerationSession(
   server: ActionServer,
   sessionToken: string,

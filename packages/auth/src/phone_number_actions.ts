@@ -101,26 +101,6 @@ import {
 } from "./signup"
 import { checkUserPhoneNumberAvailability, getUser, getUserByPhoneNumber } from "./user"
 
-export const actionSendSignupPhoneNumberVerificationCode =
-  "send_signup_phone_number_verification_code"
-export const actionVerifySignupPhoneNumberVerificationCode =
-  "verify_signup_phone_number_verification_code"
-export const actionStartPhoneCodeSignin = "start_phone_code_signin"
-export const actionCancelPhoneCodeSignin = "cancel_phone_code_signin"
-export const actionVerifyPhoneCodeSigninPhoneCode = "verify_phone_code_signin_phone_code"
-export const actionIssueIdentityVerificationPhoneCode = "issue_identity_verification_phone_code"
-export const actionRevokeIdentityVerificationPhoneCode = "revoke_identity_verification_phone_code"
-export const actionVerifyIdentityVerificationPhoneCode = "verify_identity_verification_phone_code"
-export const actionStartPhoneNumberUpdate = "start_phone_number_update"
-export const actionCancelPhoneNumberUpdate = "cancel_phone_number_update"
-export const actionVerifyPhoneNumberUpdateUserPassword = "verify_phone_number_update_user_password"
-export const actionSetPhoneNumberUpdateNewPhoneNumber = "set_phone_number_update_new_phone_number"
-export const actionSendPhoneNumberUpdateNewPhoneNumberVerificationCode =
-  "send_phone_number_update_new_phone_number_verification_code"
-export const actionVerifyPhoneNumberUpdateNewPhoneNumberVerificationCode =
-  "verify_phone_number_update_new_phone_number_verification_code"
-export const actionVerifyPasswordResetPhoneCode = "verify_password_reset_phone_code"
-
 export async function startPhoneNumberSignupAction(
   server: ActionServer,
   requestId: string,

@@ -23,11 +23,6 @@ import type { ActionServer } from "./server"
 import { createSessionToken } from "./session_token"
 import { getUser } from "./user"
 
-export const actionRenamePasskey = "rename_passkey"
-export const actionStartPasskeyOnlyUpdate = "start_passkey_only_update"
-export const actionCancelPasskeyOnlyUpdate = "cancel_passkey_only_update"
-export const actionConfirmPasskeyOnlyUpdate = "confirm_passkey_only_update"
-
 export async function renamePasskeyAction(
   server: ActionServer,
   requestId: string,

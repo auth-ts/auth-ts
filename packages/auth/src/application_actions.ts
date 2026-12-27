@@ -19,9 +19,6 @@ import {
 } from "./request_events"
 import type { ActionServer } from "./server"
 
-export const actionCancelApplicationAction = "cancel_application_action"
-export const actionVerifyApplicationActionUserPassword = "verify_application_action_user_password"
-
 async function validateActionApplicationActionSession(
   server: ActionServer,
   sessionToken: string,

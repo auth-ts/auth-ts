@@ -48,21 +48,6 @@ import { createSessionToken } from "./session_token"
 import { checkOtherSigninMethod } from "./signin_method"
 import { getUser } from "./user"
 
-export const actionStartOAuthSignin = "start_oauth_signin"
-export const actionCancelOAuthSignin = "cancel_oauth_signin"
-
-export const actionIssueIdentityVerificationOAuthAuthorizationURL =
-  "issue_identity_verification_oauth_authorization_url"
-
-export const actionStartOAuthAccountConnection = "start_oauth_account_connection"
-export const actionCancelOAuthAccountConnection = "cancel_oauth_account_connection"
-export const actionIssueOAuthAccountConnectionAuthorizationURL =
-  "issue_oauth_account_connection_authorization_url"
-
-export const actionStartOAuthAccountDisconnection = "start_oauth_account_disconnection"
-export const actionCancelOAuthAccountDisconnection = "cancel_oauth_account_disconnection"
-export const actionConfirmOAuthAccountDisconnection = "confirm_oauth_account_disconnection"
-
 async function validateActionOAuthAccountConnectionSession(
   server: ActionServer,
   sessionToken: string,
