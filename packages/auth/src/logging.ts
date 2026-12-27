@@ -153,33 +153,12 @@ export function logActionErrorResult(
   })
 }
 
-export function logActionInternalError(server: ActionLogger, errorMessage: string): void
-// Only until every action uses the one above.
-export function logActionInternalError(
-  server: Logger,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
-  errorMessage: string
-): void
-
-export function logActionInternalError(
-  server: Logger & Partial<ActionLogger>,
-  ...values: [string] | [string, string, string, string]
-): void {
+export function logActionInternalError(server: ActionLogger, errorMessage: string): void {
   if (!server.logging.internalError) {
     return
   }
 
-  const [requestId, clientIPAddress, actionName, message] =
-    values.length === 1
-      ? [
-          server.actionContext!.requestId,
-          server.actionContext!.clientIPAddress,
-          server.actionContext!.actionName,
-          values[0]
-        ]
-      : values
+  const { requestId, clientIPAddress, actionName } = server.actionContext
 
   log({
     type: "action_internal_error",
@@ -187,7 +166,7 @@ export function logActionInternalError(
     requestId,
     clientIPAddress,
     action: actionName,
-    message
+    message: errorMessage
   })
 }
 
