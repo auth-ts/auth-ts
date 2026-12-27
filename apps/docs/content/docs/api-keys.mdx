@@ -57,6 +57,22 @@ function hashAPIKey(key: string) {
   return createHash("sha256").update(key).digest("hex")
 }
 
+// A condition for the where of a query. An expired session stays in the table until the cleanup.
+function hasSession(sessionId: string, userId: string) {
+  return exists(
+    db
+      .select({ id: session.id })
+      .from(session)
+      .where(
+        and(
+          eq(session.id, sessionId),
+          eq(session.userId, userId),
+          gt(session.expiresAt, Math.floor(Date.now() / 1000))
+        )
+      )
+  )
+}
+
 export async function insertAPIKey({
   sessionId,
   userId,
@@ -68,6 +84,8 @@ export async function insertAPIKey({
   name: string
   permissions: APIKeyPermission[]
 }) {
+  if (permissions.length === 0) throw new Error("API key needs a permission")
+
   const id = crypto.randomUUID()
   const key = "myapp_" + randomBytes(32).toString("base64url")
   const createdAt = new Date()
@@ -89,12 +107,7 @@ export async function insertAPIKey({
   const created = await db
     .update(apiKey)
     .set({ revokedAt: null })
-    .where(
-      and(
-        eq(apiKey.id, id),
-        exists(db.select({ id: session.id }).from(session).where(eq(session.id, sessionId)))
-      )
-    )
+    .where(and(eq(apiKey.id, id), hasSession(sessionId, userId)))
     .returning({ id: apiKey.id })
 
   if (created.length === 0) throw new Error("API key not created")
@@ -401,7 +414,7 @@ Only let people create a key with permissions that they have in that organizatio
 .where(
   and(
     eq(apiKey.id, id),
-    exists(db.select({ id: session.id }).from(session).where(eq(session.id, sessionId))),
+    hasSession(sessionId, userId),
     ...permissions.map((permission) => withPermission(apiKey.organizationId, userId, permission))
   )
 )
