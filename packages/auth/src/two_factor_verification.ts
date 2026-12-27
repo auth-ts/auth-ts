@@ -10,12 +10,7 @@ import { generateItemId } from "./random"
 import { createRememberedDevice } from "./remembered_device"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import {
-  compareSecretAgainstHash,
-  generateSessionSecret,
-  hashSessionSecret,
-  parseSessionToken
-} from "./session_token"
+import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { getUserAvailableTwoFactorMethods, type TwoFactorProof } from "./two_factor"
@@ -193,38 +188,11 @@ export async function validateTwoFactorVerificationSessionToken(
   server: Server,
   twoFactorVerificationSessionToken: string
 ): Promise<TwoFactorVerificationSession> {
-  let twoFactorVerificationSessionId: string
-  let twoFactorVerificationSessionSecret: Uint8Array
-
-  try {
-    ;({
-      sessionId: twoFactorVerificationSessionId,
-      sessionSecret: twoFactorVerificationSessionSecret
-    } = parseSessionToken(twoFactorVerificationSessionToken))
-  } catch {
-    throw new InvalidTwoFactorVerificationSessionTokenError()
-  }
-
-  let twoFactorVerificationSession: TwoFactorVerificationSession
-
-  try {
-    twoFactorVerificationSession = await getTwoFactorVerificationSession(
-      server,
-      twoFactorVerificationSessionId
-    )
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidTwoFactorVerificationSessionTokenError()
-    }
-
-    throw new Error(`failed to get two factor verification session: ${String(error)}`)
-  }
-
-  if (!compareSecretAgainstHash(twoFactorVerificationSession, twoFactorVerificationSessionSecret)) {
-    throw new InvalidTwoFactorVerificationSessionTokenError()
-  }
-
-  return twoFactorVerificationSession
+  return await validateFlowSessionToken(server, twoFactorVerificationSessionToken, {
+    getSession: getTwoFactorVerificationSession,
+    invalidTokenError: InvalidTwoFactorVerificationSessionTokenError,
+    label: "two factor verification session"
+  })
 }
 
 export async function validateRequestTwoFactorVerificationSessionToken(

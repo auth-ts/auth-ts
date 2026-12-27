@@ -17,12 +17,7 @@ import type { EncryptedOAuthTokens } from "./oauth_token_encryption"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import {
-  compareSecretAgainstHash,
-  generateSessionSecret,
-  hashSessionSecret,
-  parseSessionToken
-} from "./session_token"
+import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -166,40 +161,11 @@ export async function validateOAuthAccountConnectionSessionToken(
   server: Server,
   oauthAccountConnectionSessionToken: string
 ): Promise<OAuthAccountConnectionSession> {
-  let oauthAccountConnectionSessionId: string
-  let oauthAccountConnectionSessionSecret: Uint8Array
-
-  try {
-    ;({
-      sessionId: oauthAccountConnectionSessionId,
-      sessionSecret: oauthAccountConnectionSessionSecret
-    } = parseSessionToken(oauthAccountConnectionSessionToken))
-  } catch {
-    throw new InvalidOAuthAccountConnectionSessionTokenError()
-  }
-
-  let oauthAccountConnectionSession: OAuthAccountConnectionSession
-
-  try {
-    oauthAccountConnectionSession = await getOAuthAccountConnectionSession(
-      server,
-      oauthAccountConnectionSessionId
-    )
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidOAuthAccountConnectionSessionTokenError()
-    }
-
-    throw new Error(`failed to get oauth account connection session: ${String(error)}`)
-  }
-
-  if (
-    !compareSecretAgainstHash(oauthAccountConnectionSession, oauthAccountConnectionSessionSecret)
-  ) {
-    throw new InvalidOAuthAccountConnectionSessionTokenError()
-  }
-
-  return oauthAccountConnectionSession
+  return await validateFlowSessionToken(server, oauthAccountConnectionSessionToken, {
+    getSession: getOAuthAccountConnectionSession,
+    invalidTokenError: InvalidOAuthAccountConnectionSessionTokenError,
+    label: "oauth account connection session"
+  })
 }
 
 export const oauthAccountConnectionSessionTokenCookieName: string =

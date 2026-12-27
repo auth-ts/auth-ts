@@ -11,12 +11,7 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import {
-  compareSecretAgainstHash,
-  generateSessionSecret,
-  hashSessionSecret,
-  parseSessionToken
-} from "./session_token"
+import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import {
   createNotPasskeyOnlyCondition,
   createOtherSigninMethodCheck,
@@ -146,33 +141,11 @@ export async function validatePasswordUpdateSessionToken(
   server: Server,
   passwordUpdateSessionToken: string
 ): Promise<PasswordUpdateSession> {
-  let passwordUpdateSessionId: string
-  let passwordUpdateSessionSecret: Uint8Array
-
-  try {
-    ;({ sessionId: passwordUpdateSessionId, sessionSecret: passwordUpdateSessionSecret } =
-      parseSessionToken(passwordUpdateSessionToken))
-  } catch {
-    throw new InvalidPasswordUpdateSessionTokenError()
-  }
-
-  let passwordUpdateSession: PasswordUpdateSession
-
-  try {
-    passwordUpdateSession = await getPasswordUpdateSession(server, passwordUpdateSessionId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidPasswordUpdateSessionTokenError()
-    }
-
-    throw new Error(`failed to get password update session: ${String(error)}`)
-  }
-
-  if (!compareSecretAgainstHash(passwordUpdateSession, passwordUpdateSessionSecret)) {
-    throw new InvalidPasswordUpdateSessionTokenError()
-  }
-
-  return passwordUpdateSession
+  return await validateFlowSessionToken(server, passwordUpdateSessionToken, {
+    getSession: getPasswordUpdateSession,
+    invalidTokenError: InvalidPasswordUpdateSessionTokenError,
+    label: "password update session"
+  })
 }
 
 export const passwordUpdateSessionTokenCookieName: string =

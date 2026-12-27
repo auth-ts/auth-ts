@@ -14,12 +14,7 @@ import type { EncryptedOAuthTokens } from "./oauth_token_encryption"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import {
-  compareSecretAgainstHash,
-  generateSessionSecret,
-  hashSessionSecret,
-  parseSessionToken
-} from "./session_token"
+import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createVerificationExpiration, deleteVerification } from "./verification"
@@ -142,33 +137,11 @@ export async function validateOAuthSigninSessionToken(
   server: Server,
   oauthSigninSessionToken: string
 ): Promise<OAuthSigninSession> {
-  let oauthSigninSessionId: string
-  let oauthSigninSessionSecret: Uint8Array
-
-  try {
-    ;({ sessionId: oauthSigninSessionId, sessionSecret: oauthSigninSessionSecret } =
-      parseSessionToken(oauthSigninSessionToken))
-  } catch {
-    throw new InvalidOAuthSigninSessionTokenError()
-  }
-
-  let oauthSigninSession: OAuthSigninSession
-
-  try {
-    oauthSigninSession = await getOAuthSigninSession(server, oauthSigninSessionId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidOAuthSigninSessionTokenError()
-    }
-
-    throw new Error(`failed to get oauth signin session: ${String(error)}`)
-  }
-
-  if (!compareSecretAgainstHash(oauthSigninSession, oauthSigninSessionSecret)) {
-    throw new InvalidOAuthSigninSessionTokenError()
-  }
-
-  return oauthSigninSession
+  return await validateFlowSessionToken(server, oauthSigninSessionToken, {
+    getSession: getOAuthSigninSession,
+    invalidTokenError: InvalidOAuthSigninSessionTokenError,
+    label: "oauth signin session"
+  })
 }
 
 export const oauthSigninSessionTokenCookieName: string =

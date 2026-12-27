@@ -10,12 +10,7 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import {
-  compareSecretAgainstHash,
-  generateSessionSecret,
-  hashSessionSecret,
-  parseSessionToken
-} from "./session_token"
+import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   createUserVerificationInsertStep,
@@ -125,33 +120,11 @@ export async function validatePasskeyOnlyUpdateSessionToken(
   server: Server,
   passkeyOnlyUpdateSessionToken: string
 ): Promise<PasskeyOnlyUpdateSession> {
-  let passkeyOnlyUpdateSessionId: string
-  let passkeyOnlyUpdateSessionSecret: Uint8Array
-
-  try {
-    ;({ sessionId: passkeyOnlyUpdateSessionId, sessionSecret: passkeyOnlyUpdateSessionSecret } =
-      parseSessionToken(passkeyOnlyUpdateSessionToken))
-  } catch {
-    throw new InvalidPasskeyOnlyUpdateSessionTokenError()
-  }
-
-  let passkeyOnlyUpdateSession: PasskeyOnlyUpdateSession
-
-  try {
-    passkeyOnlyUpdateSession = await getPasskeyOnlyUpdateSession(server, passkeyOnlyUpdateSessionId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidPasskeyOnlyUpdateSessionTokenError()
-    }
-
-    throw new Error(`failed to get passkey only update session: ${String(error)}`)
-  }
-
-  if (!compareSecretAgainstHash(passkeyOnlyUpdateSession, passkeyOnlyUpdateSessionSecret)) {
-    throw new InvalidPasskeyOnlyUpdateSessionTokenError()
-  }
-
-  return passkeyOnlyUpdateSession
+  return await validateFlowSessionToken(server, passkeyOnlyUpdateSessionToken, {
+    getSession: getPasskeyOnlyUpdateSession,
+    invalidTokenError: InvalidPasskeyOnlyUpdateSessionTokenError,
+    label: "passkey only update session"
+  })
 }
 
 export const passkeyOnlyUpdateSessionTokenCookieName: string =

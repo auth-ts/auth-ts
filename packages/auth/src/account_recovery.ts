@@ -10,12 +10,7 @@ import {
 } from "./recovery_code"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import {
-  compareSecretAgainstHash,
-  generateSessionSecret,
-  hashSessionSecret,
-  parseSessionToken
-} from "./session_token"
+import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createVerificationExpiration, deleteVerification } from "./verification"
@@ -143,33 +138,11 @@ export async function validateAccountRecoverySessionToken(
   server: Server,
   accountRecoverySessionToken: string
 ): Promise<AccountRecoverySession> {
-  let accountRecoverySessionId: string
-  let accountRecoverySessionSecret: Uint8Array
-
-  try {
-    ;({ sessionId: accountRecoverySessionId, sessionSecret: accountRecoverySessionSecret } =
-      parseSessionToken(accountRecoverySessionToken))
-  } catch {
-    throw new InvalidAccountRecoverySessionTokenError()
-  }
-
-  let accountRecoverySession: AccountRecoverySession
-
-  try {
-    accountRecoverySession = await getAccountRecoverySession(server, accountRecoverySessionId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidAccountRecoverySessionTokenError()
-    }
-
-    throw new Error(`failed to get account recovery session: ${String(error)}`)
-  }
-
-  if (!compareSecretAgainstHash(accountRecoverySession, accountRecoverySessionSecret)) {
-    throw new InvalidAccountRecoverySessionTokenError()
-  }
-
-  return accountRecoverySession
+  return await validateFlowSessionToken(server, accountRecoverySessionToken, {
+    getSession: getAccountRecoverySession,
+    invalidTokenError: InvalidAccountRecoverySessionTokenError,
+    label: "account recovery session"
+  })
 }
 
 export const accountRecoverySessionTokenCookieName: string =

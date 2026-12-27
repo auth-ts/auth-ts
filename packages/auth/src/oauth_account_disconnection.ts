@@ -10,12 +10,7 @@ import {
 import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import {
-  compareSecretAgainstHash,
-  generateSessionSecret,
-  hashSessionSecret,
-  parseSessionToken
-} from "./session_token"
+import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -126,43 +121,11 @@ export async function validateOAuthAccountDisconnectionSessionToken(
   server: Server,
   oauthAccountDisconnectionSessionToken: string
 ): Promise<OAuthAccountDisconnectionSession> {
-  let oauthAccountDisconnectionSessionId: string
-  let oauthAccountDisconnectionSessionSecret: Uint8Array
-
-  try {
-    ;({
-      sessionId: oauthAccountDisconnectionSessionId,
-      sessionSecret: oauthAccountDisconnectionSessionSecret
-    } = parseSessionToken(oauthAccountDisconnectionSessionToken))
-  } catch {
-    throw new InvalidOAuthAccountDisconnectionSessionTokenError()
-  }
-
-  let oauthAccountDisconnectionSession: OAuthAccountDisconnectionSession
-
-  try {
-    oauthAccountDisconnectionSession = await getOAuthAccountDisconnectionSession(
-      server,
-      oauthAccountDisconnectionSessionId
-    )
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidOAuthAccountDisconnectionSessionTokenError()
-    }
-
-    throw new Error(`failed to get oauth account disconnection session: ${String(error)}`)
-  }
-
-  if (
-    !compareSecretAgainstHash(
-      oauthAccountDisconnectionSession,
-      oauthAccountDisconnectionSessionSecret
-    )
-  ) {
-    throw new InvalidOAuthAccountDisconnectionSessionTokenError()
-  }
-
-  return oauthAccountDisconnectionSession
+  return await validateFlowSessionToken(server, oauthAccountDisconnectionSessionToken, {
+    getSession: getOAuthAccountDisconnectionSession,
+    invalidTokenError: InvalidOAuthAccountDisconnectionSessionTokenError,
+    label: "oauth account disconnection session"
+  })
 }
 
 export const oauthAccountDisconnectionSessionTokenCookieName: string =

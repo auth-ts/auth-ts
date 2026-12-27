@@ -16,11 +16,10 @@ import {
 } from "./request_events"
 import { getClientIPAddress, isTrustedRequest, type Server } from "./server"
 import {
-  compareSecretAgainstHash,
   createSessionToken,
   generateSessionSecret,
   hashSessionSecret,
-  parseSessionToken
+  validateFlowSessionToken
 } from "./session_token"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
@@ -181,33 +180,11 @@ export async function validateApplicationActionSessionToken(
   server: Server,
   applicationActionSessionToken: string
 ): Promise<ApplicationActionSession> {
-  let applicationActionSessionId: string
-  let applicationActionSessionSecret: Uint8Array
-
-  try {
-    ;({ sessionId: applicationActionSessionId, sessionSecret: applicationActionSessionSecret } =
-      parseSessionToken(applicationActionSessionToken))
-  } catch {
-    throw new InvalidApplicationActionSessionTokenError()
-  }
-
-  let applicationActionSession: ApplicationActionSession
-
-  try {
-    applicationActionSession = await getApplicationActionSession(server, applicationActionSessionId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidApplicationActionSessionTokenError()
-    }
-
-    throw new Error(`failed to get application action session: ${String(error)}`)
-  }
-
-  if (!compareSecretAgainstHash(applicationActionSession, applicationActionSessionSecret)) {
-    throw new InvalidApplicationActionSessionTokenError()
-  }
-
-  return applicationActionSession
+  return await validateFlowSessionToken(server, applicationActionSessionToken, {
+    getSession: getApplicationActionSession,
+    invalidTokenError: InvalidApplicationActionSessionTokenError,
+    label: "application action session"
+  })
 }
 
 export const applicationActionSessionTokenCookieName: string =

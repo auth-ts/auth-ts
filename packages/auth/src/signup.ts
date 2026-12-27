@@ -17,12 +17,7 @@ import { logActionInternalError } from "./logging"
 import { generateItemId } from "./random"
 import type { ActionServer, Server } from "./server"
 import { getServerCookie } from "./cookies"
-import {
-  compareSecretAgainstHash,
-  generateSessionSecret,
-  hashSessionSecret,
-  parseSessionToken
-} from "./session_token"
+import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import type { User } from "./user"
 import {
@@ -330,33 +325,11 @@ export async function validateSignupSessionToken(
   server: Server,
   signupSessionToken: string
 ): Promise<SignupSession> {
-  let signupSessionId: string
-  let signupSessionSecret: Uint8Array
-
-  try {
-    ;({ sessionId: signupSessionId, sessionSecret: signupSessionSecret } =
-      parseSessionToken(signupSessionToken))
-  } catch {
-    throw new InvalidSignupSessionTokenError()
-  }
-
-  let signupSession: SignupSession
-
-  try {
-    signupSession = await getSignupSession(server, signupSessionId)
-  } catch (error) {
-    if (error instanceof ItemNotFoundError) {
-      throw new InvalidSignupSessionTokenError()
-    }
-
-    throw new Error(`failed to get signup session: ${String(error)}`)
-  }
-
-  if (!compareSecretAgainstHash(signupSession, signupSessionSecret)) {
-    throw new InvalidSignupSessionTokenError()
-  }
-
-  return signupSession
+  return await validateFlowSessionToken(server, signupSessionToken, {
+    getSession: getSignupSession,
+    invalidTokenError: InvalidSignupSessionTokenError,
+    label: "signup session"
+  })
 }
 
 export async function validateActionSignupSession(
