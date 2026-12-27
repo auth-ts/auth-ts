@@ -7,7 +7,7 @@ app=$(mktemp -d)
 trap 'rm -rf "$app"' EXIT
 
 cd "$(dirname "$0")"
-cp auth.ts flow.mjs mongodb.mjs "$app"
+cp auth.ts flow.mjs mongodb.mjs adapters.mjs ../helpers/typed_adapter.ts "$app"
 cd "$app"
 echo '{ "type": "module" }' > package.json
 
@@ -17,6 +17,7 @@ npm install --engine-strict --ignore-scripts --no-audit --no-fund \
 npx --no @auth-ts/auth generate
 npx --no drizzle-kit generate --dialect postgresql --schema auth-schema.ts
 node flow.mjs
+node adapters.mjs
 
 # Everything else works without the driver.
 if [ -e node_modules/mongodb ]; then
