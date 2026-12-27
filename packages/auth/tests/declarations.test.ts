@@ -60,10 +60,11 @@ test("consumers can emit compact declarations from the published entry points", 
 
     const tsc = resolve(root, "../../node_modules/typescript/bin/tsc")
 
-    const [loose, exact, merging] = await Promise.all([
+    const [loose, exact, merging, looseNull] = await Promise.all([
       emitAndUseDeclarations(tsc, dir, { exact: false, outDir: "loose" }),
       emitAndUseDeclarations(tsc, dir, { exact: true, outDir: "exact" }),
-      runTypeScript(tsc, dir, ["--project", "tsconfig.merging.json"])
+      runTypeScript(tsc, dir, ["--project", "tsconfig.merging.json"]),
+      runTypeScript(tsc, dir, ["--project", "tsconfig.loose_null.json"])
     ])
 
     expect(loose.output).toBe("")
@@ -71,6 +72,7 @@ test("consumers can emit compact declarations from the published entry points", 
     expect(exact.output).toBe("")
     expect(exact.status).toBe(0)
     expect(merging).toEqual({ status: 0, output: "" })
+    expect(looseNull).toEqual({ status: 0, output: "" })
 
     // Other source files may have errors in this mode, so only the ones in the fixture count. The error
     // in canary.ts only exists in this mode, so it shows that TypeScript checked the listed files.

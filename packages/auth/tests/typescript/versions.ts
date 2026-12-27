@@ -149,9 +149,9 @@ describe.concurrent.each(versions)("TypeScript $name", ({ name }) => {
     expect(exact).toEqual({ status: 0, output: "" })
   })
 
-  test("supports the MongoDB adapter, bundlers, and adding to the interfaces of the client", async () => {
-    const [mongodb, bundler, merging] = await Promise.all(
-      ["mongodb", "bundler", "merging"].map((project) =>
+  test("supports the MongoDB adapter, bundlers, adding to the interfaces of the client, and apps without strictNullChecks", async () => {
+    const [mongodb, bundler, merging, looseNull] = await Promise.all(
+      ["mongodb", "bundler", "merging", "loose_null"].map((project) =>
         runTypeScript(tsc, dir, [
           "--project",
           `tsconfig.${project}.json`,
@@ -164,6 +164,7 @@ describe.concurrent.each(versions)("TypeScript $name", ({ name }) => {
     expect(mongodb).toEqual({ status: 0, output: "" })
     expect(bundler).toEqual({ status: 0, output: "" })
     expect(merging).toEqual({ status: 0, output: "" })
+    expect(looseNull).toEqual({ status: 0, output: "" })
   })
 
   // Version 7 has no language service in JavaScript.

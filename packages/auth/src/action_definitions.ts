@@ -2291,12 +2291,15 @@ export type CheckedActionRules<T> = ActionRules & OnlyKeysOf<T, ActionRules>
 
 export const actionRules: ActionRules = actionRulesByName satisfies CheckedActionRules<Rules>
 
-// Keep autocomplete in sync with the endpoint's two gates.
-type Matches<List, Available> = List extends readonly string[]
-  ? Extract<List[number], Available> extends never
-    ? false
+// Keep autocomplete in sync with the endpoint's two gates. In an app without strictNullChecks, null is also
+// a list, so it comes first.
+type Matches<List, Available> = List extends null
+  ? true
+  : List extends readonly string[]
+    ? Extract<List[number], Available> extends never
+      ? false
+      : true
     : true
-  : true
 
 export type AvailableActions<Available extends AuthMethod | ActionOption> = {
   [A in ActionName]: Matches<Rules[A]["methods"], Available> extends true
