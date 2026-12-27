@@ -34,6 +34,22 @@ If `pnpm dev` says a table already exists in the D1 example, someone replaced th
 rm -rf examples/tanstack-start-d1/.cloudflare/state/v3/d1
 ```
 
+## Changing the examples
+
+The D1, Neon and MongoDB examples show the same app, and each can be copied on its own. They share no code, so make every change under `src` in all three. `apps/docs/tests/examples.test.ts` fails if a file is different or missing in one of them:
+
+```bash
+pnpm --filter docs test examples
+```
+
+If a file has to be different because of the database, add it to `exceptions` in that test:
+
+- **List a single file,** never a directory, and give the reason.
+- **Set `text`** if only a few lines are different, with those lines for each app. The rest of the file still has to match.
+- **Set `apps`** if only some of the apps have the file.
+
+The test doesn't compare anything outside `src`, such as `package.json` and migrations, or files that Git ignores.
+
 ## Adding a database adapter
 
 The rules are in `packages/auth/src/database_adapter.ts` and in [Without SQL](apps/docs/content/docs/database.mdx#without-sql). `packages/auth/src/adapters/mongodb.ts` is a complete one. If yours imports a driver, give it its own path in `exports` and make the driver an optional peer dependency, so other apps don't need it. These tests run on every database, from `packages/auth/tests`:
