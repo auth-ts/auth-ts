@@ -1,10 +1,9 @@
 import type { ActionResult } from "./actions"
 import {
   type ActionName,
+  actionRules,
   type SessionTokenKey,
   sessionTokenCookieNames,
-  sessionsEndedByError,
-  sessionsEndedBySuccess,
   type VerifyingAction,
   verifyingActionSessionTokenKeys
 } from "./action_definitions"
@@ -385,7 +384,7 @@ function getEndedSessionTokenKeys(
 ): readonly SessionTokenKey[] {
   if ("values" in result) {
     // Signing out of another account keeps the active one, so it doesn't ask for its token.
-    const ended = sessionsEndedBySuccess[actionName].filter(
+    const ended = actionRules[actionName].ends.success.filter(
       (key) => key !== "sessionToken" || sentSessionTokenKeys.includes(key)
     )
 
@@ -410,7 +409,7 @@ function getEndedSessionTokenKeys(
   }
 
   const endedByError: Partial<Record<string, readonly SessionTokenKey[]>> =
-    sessionsEndedByError[actionName] ?? {}
+    actionRules[actionName].ends.error ?? {}
 
   return endedByError[result.errorCode] ?? []
 }

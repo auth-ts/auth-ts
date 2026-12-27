@@ -1597,131 +1597,6 @@ export const verifyingActionSessionTokenKeys: Record<VerifyingAction, SessionTok
 
 export type AuthMethod = "password" | "passkey" | "signinCode" | "oauth"
 
-const actionAuthMethodsByName = {
-  start_signup: ["password", "passkey", "signinCode"],
-  cancel_signup: ["password", "passkey", "signinCode"],
-  send_signup_email_address_verification_code: ["password", "passkey", "signinCode"],
-  send_signup_phone_number_verification_code: ["password", "passkey", "signinCode"],
-  verify_signup_email_address_verification_code: ["password", "passkey", "signinCode"],
-  verify_signup_phone_number_verification_code: ["password", "passkey", "signinCode"],
-  set_signup_password: ["password"],
-  complete_signup_without_passkey_registration: ["signinCode"],
-  set_signup_passkey_webauthn_credential: ["passkey"],
-  set_signup_passkey_name: ["passkey"],
-  sign_in: ["password"],
-  sign_out: null,
-  sign_out_all_devices: null,
-  switch_account: null,
-  sign_out_all_accounts: null,
-  check_username_availability: null,
-  set_username: null,
-  start_username_update: null,
-  cancel_username_update: null,
-  verify_username_update_user_password: ["password"],
-  set_username_update_new_username: null,
-  start_email_code_signin: ["signinCode"],
-  start_phone_code_signin: ["signinCode"],
-  cancel_email_code_signin: ["signinCode"],
-  cancel_phone_code_signin: ["signinCode"],
-  verify_email_code_signin_email_code: ["signinCode"],
-  verify_phone_code_signin_phone_code: ["signinCode"],
-  start_passkey_signin: ["passkey"],
-  cancel_passkey_signin: ["passkey"],
-  verify_passkey_signin_webauthn_signature: ["passkey"],
-  get_webauthn_credential_ids: ["passkey"],
-  cancel_identity_verification: null,
-  verify_identity_verification_passkey_webauthn_signature: ["passkey"],
-  issue_identity_verification_email_code: null,
-  issue_identity_verification_phone_code: null,
-  revoke_identity_verification_email_code: null,
-  revoke_identity_verification_phone_code: null,
-  verify_identity_verification_email_code: null,
-  verify_identity_verification_phone_code: null,
-  issue_identity_verification_oauth_authorization_url: ["oauth"],
-  start_email_address_update: null,
-  start_phone_number_update: null,
-  cancel_email_address_update: null,
-  cancel_phone_number_update: null,
-  verify_email_address_update_user_password: ["password"],
-  verify_phone_number_update_user_password: ["password"],
-  set_email_address_update_new_email_address: null,
-  set_phone_number_update_new_phone_number: null,
-  send_email_address_update_new_email_address_verification_code: null,
-  send_phone_number_update_new_phone_number_verification_code: null,
-  verify_email_address_update_new_email_address_verification_code: null,
-  verify_phone_number_update_new_phone_number_verification_code: null,
-  start_passkey_registration: ["passkey"],
-  cancel_passkey_registration: ["passkey"],
-  set_passkey_registration_passkey_webauthn_credential: ["passkey"],
-  set_passkey_registration_passkey_name: ["passkey"],
-  start_passkey_deletion: ["passkey"],
-  cancel_passkey_deletion: ["passkey"],
-  confirm_passkey_deletion: ["passkey"],
-  rename_passkey: ["passkey"],
-  start_passkey_only_update: ["passkey"],
-  cancel_passkey_only_update: ["passkey"],
-  confirm_passkey_only_update: ["passkey"],
-  start_recovery_code_generation: null,
-  cancel_recovery_code_generation: null,
-  confirm_recovery_code_generation: null,
-  start_account_recovery: ["passkey"],
-  cancel_account_recovery: ["passkey"],
-  set_account_recovery_passkey_webauthn_credential: ["passkey"],
-  verify_account_recovery_passkey_webauthn_signature: ["passkey"],
-  set_account_recovery_passkey_name: ["passkey"],
-  start_session_deletion: null,
-  cancel_session_deletion: null,
-  verify_session_deletion_user_password: ["password"],
-  confirm_session_deletion: null,
-  cancel_application_action: null,
-  verify_application_action_user_password: ["password"],
-  start_account_deletion: null,
-  cancel_account_deletion: null,
-  verify_account_deletion_user_password: ["password"],
-  confirm_account_deletion: null,
-  start_password_update: ["password"],
-  cancel_password_update: ["password"],
-  verify_password_update_user_password: ["password"],
-  set_password_update_new_password: ["password"],
-  start_password_reset: ["password"],
-  cancel_password_reset: ["password"],
-  verify_password_reset_email_code: ["password"],
-  verify_password_reset_phone_code: ["password"],
-  set_password_reset_new_password: ["password"],
-  start_oauth_signin: ["oauth"],
-  cancel_oauth_signin: ["oauth"],
-  start_oauth_account_connection: ["oauth"],
-  cancel_oauth_account_connection: ["oauth"],
-  issue_oauth_account_connection_authorization_url: ["oauth"],
-  start_oauth_account_disconnection: ["oauth"],
-  cancel_oauth_account_disconnection: ["oauth"],
-  confirm_oauth_account_disconnection: ["oauth"],
-  cancel_two_factor_verification: ["password"],
-  issue_two_factor_verification_email_code: ["password"],
-  issue_two_factor_verification_phone_code: ["password"],
-  verify_two_factor_verification_email_code: ["password"],
-  verify_two_factor_verification_phone_code: ["password"],
-  verify_two_factor_verification_totp: ["password"],
-  verify_two_factor_verification_recovery_code: ["password"],
-  verify_identity_verification_user_password: null,
-  verify_identity_verification_totp: null,
-  verify_identity_verification_recovery_code: null,
-  start_two_factor_registration: null,
-  cancel_two_factor_registration: null,
-  issue_two_factor_registration_totp_key: null,
-  issue_two_factor_registration_email_code: null,
-  issue_two_factor_registration_phone_code: null,
-  verify_two_factor_registration_totp: null,
-  verify_two_factor_registration_email_code: null,
-  verify_two_factor_registration_phone_code: null,
-  start_two_factor_deletion: null,
-  cancel_two_factor_deletion: null,
-  confirm_two_factor_deletion: null
-} as const
-
-export const actionAuthMethods: Record<ActionName, readonly AuthMethod[] | null> =
-  actionAuthMethodsByName
-
 export type ActionOption =
   | "emailAddress"
   | "phoneNumber"
@@ -1749,255 +1624,674 @@ export type ActionOption =
   | "applicationActions"
   | "accountSwitching"
 
-// An action needs one of these to be on.
-const actionOptionsByName = {
-  start_signup: ["signupEmailAddress", "signupPhoneNumber"],
-  cancel_signup: ["emailAddress", "phoneNumber"],
-  send_signup_email_address_verification_code: ["emailAddress"],
-  send_signup_phone_number_verification_code: ["phoneNumber"],
-  verify_signup_email_address_verification_code: ["emailAddress"],
-  verify_signup_phone_number_verification_code: ["phoneNumber"],
-  set_signup_password: ["emailAddress", "phoneNumber"],
-  complete_signup_without_passkey_registration: ["signinEmailCode", "signinPhoneCode"],
-  set_signup_passkey_webauthn_credential: ["emailAddress", "phoneNumber"],
-  set_signup_passkey_name: ["emailAddress", "phoneNumber"],
-  sign_in: ["emailAddress", "phoneNumber"],
-  switch_account: ["accountSwitching"],
-  sign_out_all_accounts: ["accountSwitching"],
-  check_username_availability: ["username"],
-  set_username: ["username"],
-  start_username_update: ["username"],
-  cancel_username_update: ["username"],
-  verify_username_update_user_password: ["username"],
-  set_username_update_new_username: ["username"],
-  start_email_code_signin: ["signinEmailCode"],
-  start_phone_code_signin: ["signinPhoneCode"],
-  cancel_email_code_signin: ["signinEmailCode"],
-  cancel_phone_code_signin: ["signinPhoneCode"],
-  verify_email_code_signin_email_code: ["signinEmailCode"],
-  verify_phone_code_signin_phone_code: ["signinPhoneCode"],
-  cancel_identity_verification: ["identityVerification"],
-  issue_identity_verification_email_code: ["identityVerificationEmailCode"],
-  issue_identity_verification_phone_code: ["identityVerificationPhoneCode"],
-  revoke_identity_verification_email_code: ["identityVerificationEmailCode"],
-  revoke_identity_verification_phone_code: ["identityVerificationPhoneCode"],
-  verify_identity_verification_email_code: ["identityVerificationEmailCode"],
-  verify_identity_verification_phone_code: ["identityVerificationPhoneCode"],
-  start_email_address_update: ["emailAddress"],
-  start_phone_number_update: ["phoneNumber"],
-  cancel_email_address_update: ["emailAddress"],
-  cancel_phone_number_update: ["phoneNumber"],
-  verify_email_address_update_user_password: ["emailAddress"],
-  verify_phone_number_update_user_password: ["phoneNumber"],
-  set_email_address_update_new_email_address: ["emailAddress"],
-  set_phone_number_update_new_phone_number: ["phoneNumber"],
-  send_email_address_update_new_email_address_verification_code: ["emailAddress"],
-  send_phone_number_update_new_phone_number_verification_code: ["phoneNumber"],
-  verify_email_address_update_new_email_address_verification_code: ["emailAddress"],
-  verify_phone_number_update_new_phone_number_verification_code: ["phoneNumber"],
-  start_passkey_only_update: ["passkeyOnly"],
-  cancel_passkey_only_update: ["passkeyOnly"],
-  confirm_passkey_only_update: ["passkeyOnly"],
-  start_recovery_code_generation: ["recoveryCodes"],
-  cancel_recovery_code_generation: ["recoveryCodes"],
-  confirm_recovery_code_generation: ["recoveryCodes"],
-  start_account_recovery: ["passkeyOnly"],
-  cancel_account_recovery: ["passkeyOnly"],
-  set_account_recovery_passkey_webauthn_credential: ["passkeyOnly"],
-  verify_account_recovery_passkey_webauthn_signature: ["passkeyOnly"],
-  set_account_recovery_passkey_name: ["passkeyOnly"],
-  cancel_application_action: ["applicationActions"],
-  verify_application_action_user_password: ["applicationActions"],
-  start_password_reset: ["passwordResetEmailCode", "passwordResetPhoneCode"],
-  cancel_password_reset: ["passwordResetEmailCode", "passwordResetPhoneCode"],
-  verify_password_reset_email_code: ["passwordResetEmailCode"],
-  verify_password_reset_phone_code: ["passwordResetPhoneCode"],
-  set_password_reset_new_password: ["passwordResetEmailCode", "passwordResetPhoneCode"],
-  cancel_two_factor_verification: ["twoFactor"],
-  issue_two_factor_verification_email_code: ["twoFactorEmailCode"],
-  issue_two_factor_verification_phone_code: ["twoFactorPhoneCode"],
-  verify_two_factor_verification_email_code: ["twoFactorEmailCode"],
-  verify_two_factor_verification_phone_code: ["twoFactorPhoneCode"],
-  verify_two_factor_verification_totp: ["twoFactorTOTP"],
-  verify_two_factor_verification_recovery_code: ["twoFactor"],
-  verify_identity_verification_user_password: ["twoFactor"],
-  verify_identity_verification_totp: ["twoFactorTOTP"],
-  verify_identity_verification_recovery_code: ["twoFactor"],
-  start_two_factor_registration: ["twoFactorRegistration"],
-  cancel_two_factor_registration: ["twoFactorRegistration"],
-  issue_two_factor_registration_totp_key: ["twoFactorRegistrationTOTP"],
-  issue_two_factor_registration_email_code: ["twoFactorRegistrationEmailCode"],
-  issue_two_factor_registration_phone_code: ["twoFactorRegistrationPhoneCode"],
-  verify_two_factor_registration_totp: ["twoFactorRegistrationTOTP"],
-  verify_two_factor_registration_email_code: ["twoFactorRegistrationEmailCode"],
-  verify_two_factor_registration_phone_code: ["twoFactorRegistrationPhoneCode"],
-  start_two_factor_deletion: ["twoFactor"],
-  cancel_two_factor_deletion: ["twoFactor"],
-  confirm_two_factor_deletion: ["twoFactor"]
-} as const
-
-export const actionOptions: Partial<Record<ActionName, readonly ActionOption[]>> =
-  actionOptionsByName
-
-export const sessionsEndedBySuccess: Record<ActionName, readonly SessionTokenKey[]> = {
-  start_signup: [],
-  cancel_signup: ["signupSessionToken"],
-  send_signup_email_address_verification_code: [],
-  send_signup_phone_number_verification_code: [],
-  verify_signup_email_address_verification_code: [],
-  verify_signup_phone_number_verification_code: [],
-  set_signup_password: ["signupSessionToken"],
-  complete_signup_without_passkey_registration: ["signupSessionToken"],
-  set_signup_passkey_webauthn_credential: [],
-  set_signup_passkey_name: ["signupSessionToken"],
-  sign_in: [],
-  sign_out: ["sessionToken"],
-  sign_out_all_devices: ["sessionToken"],
-  switch_account: [],
-  sign_out_all_accounts: [],
-  check_username_availability: [],
-  set_username: [],
-  start_username_update: [],
-  cancel_username_update: ["usernameUpdateSessionToken"],
-  verify_username_update_user_password: ["identityVerificationSessionToken"],
-  set_username_update_new_username: ["usernameUpdateSessionToken"],
-  start_email_code_signin: [],
-  start_phone_code_signin: [],
-  cancel_email_code_signin: ["emailCodeSigninSessionToken"],
-  cancel_phone_code_signin: ["phoneCodeSigninSessionToken"],
-  verify_email_code_signin_email_code: ["emailCodeSigninSessionToken"],
-  verify_phone_code_signin_phone_code: ["phoneCodeSigninSessionToken"],
-  start_passkey_signin: [],
-  cancel_passkey_signin: [],
-  verify_passkey_signin_webauthn_signature: [],
-  get_webauthn_credential_ids: [],
-  cancel_identity_verification: ["identityVerificationSessionToken"],
-  verify_identity_verification_passkey_webauthn_signature: ["identityVerificationSessionToken"],
-  issue_identity_verification_email_code: [],
-  issue_identity_verification_phone_code: [],
-  revoke_identity_verification_email_code: [],
-  revoke_identity_verification_phone_code: [],
-  verify_identity_verification_email_code: ["identityVerificationSessionToken"],
-  verify_identity_verification_phone_code: ["identityVerificationSessionToken"],
-  issue_identity_verification_oauth_authorization_url: [],
-  start_email_address_update: [],
-  start_phone_number_update: [],
-  cancel_email_address_update: ["emailAddressUpdateSessionToken"],
-  cancel_phone_number_update: ["phoneNumberUpdateSessionToken"],
-  verify_email_address_update_user_password: ["identityVerificationSessionToken"],
-  verify_phone_number_update_user_password: ["identityVerificationSessionToken"],
-  set_email_address_update_new_email_address: [],
-  set_phone_number_update_new_phone_number: [],
-  send_email_address_update_new_email_address_verification_code: [],
-  send_phone_number_update_new_phone_number_verification_code: [],
-  verify_email_address_update_new_email_address_verification_code: [
-    "emailAddressUpdateSessionToken"
-  ],
-  verify_phone_number_update_new_phone_number_verification_code: ["phoneNumberUpdateSessionToken"],
-  start_passkey_registration: [],
-  cancel_passkey_registration: ["passkeyRegistrationSessionToken"],
-  set_passkey_registration_passkey_webauthn_credential: [],
-  set_passkey_registration_passkey_name: ["passkeyRegistrationSessionToken"],
-  start_passkey_deletion: [],
-  cancel_passkey_deletion: ["passkeyDeletionSessionToken"],
-  confirm_passkey_deletion: ["passkeyDeletionSessionToken"],
-  rename_passkey: [],
-  start_passkey_only_update: [],
-  cancel_passkey_only_update: ["passkeyOnlyUpdateSessionToken"],
-  confirm_passkey_only_update: ["passkeyOnlyUpdateSessionToken"],
-  start_recovery_code_generation: [],
-  cancel_recovery_code_generation: ["recoveryCodeGenerationSessionToken"],
-  confirm_recovery_code_generation: ["recoveryCodeGenerationSessionToken"],
-  start_account_recovery: [],
-  cancel_account_recovery: ["accountRecoverySessionToken"],
-  set_account_recovery_passkey_webauthn_credential: [],
-  verify_account_recovery_passkey_webauthn_signature: [],
-  set_account_recovery_passkey_name: ["accountRecoverySessionToken"],
-  start_session_deletion: [],
-  cancel_session_deletion: ["sessionDeletionSessionToken"],
-  verify_session_deletion_user_password: ["identityVerificationSessionToken"],
-  confirm_session_deletion: ["sessionDeletionSessionToken"],
-  cancel_application_action: ["applicationActionSessionToken"],
-  verify_application_action_user_password: ["identityVerificationSessionToken"],
-  start_account_deletion: [],
-  cancel_account_deletion: ["accountDeletionSessionToken"],
-  verify_account_deletion_user_password: ["identityVerificationSessionToken"],
-  confirm_account_deletion: ["sessionToken", "accountDeletionSessionToken"],
-  start_password_update: [],
-  cancel_password_update: ["passwordUpdateSessionToken"],
-  verify_password_update_user_password: ["identityVerificationSessionToken"],
-  set_password_update_new_password: ["passwordUpdateSessionToken"],
-  start_password_reset: [],
-  cancel_password_reset: ["passwordResetSessionToken"],
-  verify_password_reset_email_code: [],
-  verify_password_reset_phone_code: [],
-  set_password_reset_new_password: ["passwordResetSessionToken"],
-  start_oauth_signin: [],
-  cancel_oauth_signin: ["oauthSigninSessionToken"],
-  start_oauth_account_connection: [],
-  cancel_oauth_account_connection: ["oauthAccountConnectionSessionToken"],
-  issue_oauth_account_connection_authorization_url: [],
-  start_oauth_account_disconnection: [],
-  cancel_oauth_account_disconnection: ["oauthAccountDisconnectionSessionToken"],
-  confirm_oauth_account_disconnection: ["oauthAccountDisconnectionSessionToken"],
-  cancel_two_factor_verification: ["twoFactorVerificationSessionToken"],
-  issue_two_factor_verification_email_code: [],
-  issue_two_factor_verification_phone_code: [],
-  verify_two_factor_verification_email_code: ["twoFactorVerificationSessionToken"],
-  verify_two_factor_verification_phone_code: ["twoFactorVerificationSessionToken"],
-  verify_two_factor_verification_totp: ["twoFactorVerificationSessionToken"],
-  verify_two_factor_verification_recovery_code: ["twoFactorVerificationSessionToken"],
-  verify_identity_verification_user_password: [],
-  verify_identity_verification_totp: ["identityVerificationSessionToken"],
-  verify_identity_verification_recovery_code: ["identityVerificationSessionToken"],
-  start_two_factor_registration: [],
-  cancel_two_factor_registration: ["twoFactorRegistrationSessionToken"],
-  issue_two_factor_registration_totp_key: [],
-  issue_two_factor_registration_email_code: [],
-  issue_two_factor_registration_phone_code: [],
-  verify_two_factor_registration_totp: ["twoFactorRegistrationSessionToken"],
-  verify_two_factor_registration_email_code: ["twoFactorRegistrationSessionToken"],
-  verify_two_factor_registration_phone_code: ["twoFactorRegistrationSessionToken"],
-  start_two_factor_deletion: [],
-  cancel_two_factor_deletion: ["twoFactorDeletionSessionToken"],
-  confirm_two_factor_deletion: ["twoFactorDeletionSessionToken"]
-}
-
-export const sessionsEndedByError: {
-  [A in ActionName]?: { [E in ActionErrorCode<A>]?: readonly SessionTokenKey[] }
-} = {
-  // The session was ended from elsewhere at the same time.
-  sign_out: { conflict: ["sessionToken"] },
-  complete_signup_without_passkey_registration: {
-    email_address_already_used: ["signupSessionToken"],
-    phone_number_already_used: ["signupSessionToken"]
-  },
-  set_signup_passkey_name: {
-    email_address_already_used: ["signupSessionToken"],
-    phone_number_already_used: ["signupSessionToken"]
-  },
-  set_passkey_registration_passkey_name: {
-    passkey_limit_reached: ["passkeyRegistrationSessionToken"]
-  },
-  confirm_passkey_deletion: { last_signin_method: ["passkeyDeletionSessionToken"] },
-  set_email_address_update_new_email_address: {
-    last_signin_method: ["emailAddressUpdateSessionToken"],
-    used_for_two_factor: ["emailAddressUpdateSessionToken"]
-  },
-  set_phone_number_update_new_phone_number: {
-    last_signin_method: ["phoneNumberUpdateSessionToken"],
-    used_for_two_factor: ["phoneNumberUpdateSessionToken"]
-  },
-  set_username_update_new_username: { last_signin_method: ["usernameUpdateSessionToken"] },
-  set_password_update_new_password: { last_signin_method: ["passwordUpdateSessionToken"] },
-  confirm_oauth_account_disconnection: {
-    last_signin_method: ["oauthAccountDisconnectionSessionToken"]
+export type ActionRules = {
+  readonly [A in ActionName]: {
+    /** It needs one of these to be on. With null, it doesn't need any. */
+    readonly methods: readonly AuthMethod[] | null
+    /** It also needs one of these to be on. With null, it doesn't need any. */
+    readonly options: readonly ActionOption[] | null
+    /** The sessions that are over afterwards, so their cookies are deleted. */
+    readonly ends: {
+      readonly success: readonly SessionTokenKey[]
+      readonly error?: { readonly [E in ActionErrorCode<A>]?: readonly SessionTokenKey[] }
+    }
   }
 }
 
+const actionRulesByName = {
+  start_signup: {
+    methods: ["password", "passkey", "signinCode"],
+    options: ["signupEmailAddress", "signupPhoneNumber"],
+    ends: { success: [] }
+  },
+  cancel_signup: {
+    methods: ["password", "passkey", "signinCode"],
+    options: ["emailAddress", "phoneNumber"],
+    ends: { success: ["signupSessionToken"] }
+  },
+  send_signup_email_address_verification_code: {
+    methods: ["password", "passkey", "signinCode"],
+    options: ["emailAddress"],
+    ends: { success: [] }
+  },
+  send_signup_phone_number_verification_code: {
+    methods: ["password", "passkey", "signinCode"],
+    options: ["phoneNumber"],
+    ends: { success: [] }
+  },
+  verify_signup_email_address_verification_code: {
+    methods: ["password", "passkey", "signinCode"],
+    options: ["emailAddress"],
+    ends: { success: [] }
+  },
+  verify_signup_phone_number_verification_code: {
+    methods: ["password", "passkey", "signinCode"],
+    options: ["phoneNumber"],
+    ends: { success: [] }
+  },
+  set_signup_password: {
+    methods: ["password"],
+    options: ["emailAddress", "phoneNumber"],
+    ends: { success: ["signupSessionToken"] }
+  },
+  complete_signup_without_passkey_registration: {
+    methods: ["signinCode"],
+    options: ["signinEmailCode", "signinPhoneCode"],
+    ends: {
+      success: ["signupSessionToken"],
+      error: {
+        email_address_already_used: ["signupSessionToken"],
+        phone_number_already_used: ["signupSessionToken"]
+      }
+    }
+  },
+  set_signup_passkey_webauthn_credential: {
+    methods: ["passkey"],
+    options: ["emailAddress", "phoneNumber"],
+    ends: { success: [] }
+  },
+  set_signup_passkey_name: {
+    methods: ["passkey"],
+    options: ["emailAddress", "phoneNumber"],
+    ends: {
+      success: ["signupSessionToken"],
+      error: {
+        email_address_already_used: ["signupSessionToken"],
+        phone_number_already_used: ["signupSessionToken"]
+      }
+    }
+  },
+  sign_in: {
+    methods: ["password"],
+    options: ["emailAddress", "phoneNumber"],
+    ends: { success: [] }
+  },
+  sign_out: {
+    methods: null,
+    options: null,
+    ends: {
+      success: ["sessionToken"],
+      // The session was ended from elsewhere at the same time.
+      error: { conflict: ["sessionToken"] }
+    }
+  },
+  sign_out_all_devices: {
+    methods: null,
+    options: null,
+    ends: { success: ["sessionToken"] }
+  },
+  switch_account: {
+    methods: null,
+    options: ["accountSwitching"],
+    ends: { success: [] }
+  },
+  sign_out_all_accounts: {
+    methods: null,
+    options: ["accountSwitching"],
+    ends: { success: [] }
+  },
+  check_username_availability: {
+    methods: null,
+    options: ["username"],
+    ends: { success: [] }
+  },
+  set_username: {
+    methods: null,
+    options: ["username"],
+    ends: { success: [] }
+  },
+  start_username_update: {
+    methods: null,
+    options: ["username"],
+    ends: { success: [] }
+  },
+  cancel_username_update: {
+    methods: null,
+    options: ["username"],
+    ends: { success: ["usernameUpdateSessionToken"] }
+  },
+  verify_username_update_user_password: {
+    methods: ["password"],
+    options: ["username"],
+    ends: { success: ["identityVerificationSessionToken"] }
+  },
+  set_username_update_new_username: {
+    methods: null,
+    options: ["username"],
+    ends: {
+      success: ["usernameUpdateSessionToken"],
+      error: { last_signin_method: ["usernameUpdateSessionToken"] }
+    }
+  },
+  start_email_code_signin: {
+    methods: ["signinCode"],
+    options: ["signinEmailCode"],
+    ends: { success: [] }
+  },
+  start_phone_code_signin: {
+    methods: ["signinCode"],
+    options: ["signinPhoneCode"],
+    ends: { success: [] }
+  },
+  cancel_email_code_signin: {
+    methods: ["signinCode"],
+    options: ["signinEmailCode"],
+    ends: { success: ["emailCodeSigninSessionToken"] }
+  },
+  cancel_phone_code_signin: {
+    methods: ["signinCode"],
+    options: ["signinPhoneCode"],
+    ends: { success: ["phoneCodeSigninSessionToken"] }
+  },
+  verify_email_code_signin_email_code: {
+    methods: ["signinCode"],
+    options: ["signinEmailCode"],
+    ends: { success: ["emailCodeSigninSessionToken"] }
+  },
+  verify_phone_code_signin_phone_code: {
+    methods: ["signinCode"],
+    options: ["signinPhoneCode"],
+    ends: { success: ["phoneCodeSigninSessionToken"] }
+  },
+  start_passkey_signin: {
+    methods: ["passkey"],
+    options: null,
+    ends: { success: [] }
+  },
+  cancel_passkey_signin: {
+    methods: ["passkey"],
+    options: null,
+    ends: { success: [] }
+  },
+  verify_passkey_signin_webauthn_signature: {
+    methods: ["passkey"],
+    options: null,
+    ends: { success: [] }
+  },
+  get_webauthn_credential_ids: {
+    methods: ["passkey"],
+    options: null,
+    ends: { success: [] }
+  },
+  cancel_identity_verification: {
+    methods: null,
+    options: ["identityVerification"],
+    ends: { success: ["identityVerificationSessionToken"] }
+  },
+  verify_identity_verification_passkey_webauthn_signature: {
+    methods: ["passkey"],
+    options: null,
+    ends: { success: ["identityVerificationSessionToken"] }
+  },
+  issue_identity_verification_email_code: {
+    methods: null,
+    options: ["identityVerificationEmailCode"],
+    ends: { success: [] }
+  },
+  issue_identity_verification_phone_code: {
+    methods: null,
+    options: ["identityVerificationPhoneCode"],
+    ends: { success: [] }
+  },
+  revoke_identity_verification_email_code: {
+    methods: null,
+    options: ["identityVerificationEmailCode"],
+    ends: { success: [] }
+  },
+  revoke_identity_verification_phone_code: {
+    methods: null,
+    options: ["identityVerificationPhoneCode"],
+    ends: { success: [] }
+  },
+  verify_identity_verification_email_code: {
+    methods: null,
+    options: ["identityVerificationEmailCode"],
+    ends: { success: ["identityVerificationSessionToken"] }
+  },
+  verify_identity_verification_phone_code: {
+    methods: null,
+    options: ["identityVerificationPhoneCode"],
+    ends: { success: ["identityVerificationSessionToken"] }
+  },
+  issue_identity_verification_oauth_authorization_url: {
+    methods: ["oauth"],
+    options: null,
+    ends: { success: [] }
+  },
+  start_email_address_update: {
+    methods: null,
+    options: ["emailAddress"],
+    ends: { success: [] }
+  },
+  start_phone_number_update: {
+    methods: null,
+    options: ["phoneNumber"],
+    ends: { success: [] }
+  },
+  cancel_email_address_update: {
+    methods: null,
+    options: ["emailAddress"],
+    ends: { success: ["emailAddressUpdateSessionToken"] }
+  },
+  cancel_phone_number_update: {
+    methods: null,
+    options: ["phoneNumber"],
+    ends: { success: ["phoneNumberUpdateSessionToken"] }
+  },
+  verify_email_address_update_user_password: {
+    methods: ["password"],
+    options: ["emailAddress"],
+    ends: { success: ["identityVerificationSessionToken"] }
+  },
+  verify_phone_number_update_user_password: {
+    methods: ["password"],
+    options: ["phoneNumber"],
+    ends: { success: ["identityVerificationSessionToken"] }
+  },
+  set_email_address_update_new_email_address: {
+    methods: null,
+    options: ["emailAddress"],
+    ends: {
+      success: [],
+      error: {
+        last_signin_method: ["emailAddressUpdateSessionToken"],
+        used_for_two_factor: ["emailAddressUpdateSessionToken"]
+      }
+    }
+  },
+  set_phone_number_update_new_phone_number: {
+    methods: null,
+    options: ["phoneNumber"],
+    ends: {
+      success: [],
+      error: {
+        last_signin_method: ["phoneNumberUpdateSessionToken"],
+        used_for_two_factor: ["phoneNumberUpdateSessionToken"]
+      }
+    }
+  },
+  send_email_address_update_new_email_address_verification_code: {
+    methods: null,
+    options: ["emailAddress"],
+    ends: { success: [] }
+  },
+  send_phone_number_update_new_phone_number_verification_code: {
+    methods: null,
+    options: ["phoneNumber"],
+    ends: { success: [] }
+  },
+  verify_email_address_update_new_email_address_verification_code: {
+    methods: null,
+    options: ["emailAddress"],
+    ends: { success: ["emailAddressUpdateSessionToken"] }
+  },
+  verify_phone_number_update_new_phone_number_verification_code: {
+    methods: null,
+    options: ["phoneNumber"],
+    ends: { success: ["phoneNumberUpdateSessionToken"] }
+  },
+  start_passkey_registration: {
+    methods: ["passkey"],
+    options: null,
+    ends: { success: [] }
+  },
+  cancel_passkey_registration: {
+    methods: ["passkey"],
+    options: null,
+    ends: { success: ["passkeyRegistrationSessionToken"] }
+  },
+  set_passkey_registration_passkey_webauthn_credential: {
+    methods: ["passkey"],
+    options: null,
+    ends: { success: [] }
+  },
+  set_passkey_registration_passkey_name: {
+    methods: ["passkey"],
+    options: null,
+    ends: {
+      success: ["passkeyRegistrationSessionToken"],
+      error: { passkey_limit_reached: ["passkeyRegistrationSessionToken"] }
+    }
+  },
+  start_passkey_deletion: {
+    methods: ["passkey"],
+    options: null,
+    ends: { success: [] }
+  },
+  cancel_passkey_deletion: {
+    methods: ["passkey"],
+    options: null,
+    ends: { success: ["passkeyDeletionSessionToken"] }
+  },
+  confirm_passkey_deletion: {
+    methods: ["passkey"],
+    options: null,
+    ends: {
+      success: ["passkeyDeletionSessionToken"],
+      error: { last_signin_method: ["passkeyDeletionSessionToken"] }
+    }
+  },
+  rename_passkey: {
+    methods: ["passkey"],
+    options: null,
+    ends: { success: [] }
+  },
+  start_passkey_only_update: {
+    methods: ["passkey"],
+    options: ["passkeyOnly"],
+    ends: { success: [] }
+  },
+  cancel_passkey_only_update: {
+    methods: ["passkey"],
+    options: ["passkeyOnly"],
+    ends: { success: ["passkeyOnlyUpdateSessionToken"] }
+  },
+  confirm_passkey_only_update: {
+    methods: ["passkey"],
+    options: ["passkeyOnly"],
+    ends: { success: ["passkeyOnlyUpdateSessionToken"] }
+  },
+  start_recovery_code_generation: {
+    methods: null,
+    options: ["recoveryCodes"],
+    ends: { success: [] }
+  },
+  cancel_recovery_code_generation: {
+    methods: null,
+    options: ["recoveryCodes"],
+    ends: { success: ["recoveryCodeGenerationSessionToken"] }
+  },
+  confirm_recovery_code_generation: {
+    methods: null,
+    options: ["recoveryCodes"],
+    ends: { success: ["recoveryCodeGenerationSessionToken"] }
+  },
+  start_account_recovery: {
+    methods: ["passkey"],
+    options: ["passkeyOnly"],
+    ends: { success: [] }
+  },
+  cancel_account_recovery: {
+    methods: ["passkey"],
+    options: ["passkeyOnly"],
+    ends: { success: ["accountRecoverySessionToken"] }
+  },
+  set_account_recovery_passkey_webauthn_credential: {
+    methods: ["passkey"],
+    options: ["passkeyOnly"],
+    ends: { success: [] }
+  },
+  verify_account_recovery_passkey_webauthn_signature: {
+    methods: ["passkey"],
+    options: ["passkeyOnly"],
+    ends: { success: [] }
+  },
+  set_account_recovery_passkey_name: {
+    methods: ["passkey"],
+    options: ["passkeyOnly"],
+    ends: { success: ["accountRecoverySessionToken"] }
+  },
+  start_session_deletion: {
+    methods: null,
+    options: null,
+    ends: { success: [] }
+  },
+  cancel_session_deletion: {
+    methods: null,
+    options: null,
+    ends: { success: ["sessionDeletionSessionToken"] }
+  },
+  verify_session_deletion_user_password: {
+    methods: ["password"],
+    options: null,
+    ends: { success: ["identityVerificationSessionToken"] }
+  },
+  confirm_session_deletion: {
+    methods: null,
+    options: null,
+    ends: { success: ["sessionDeletionSessionToken"] }
+  },
+  cancel_application_action: {
+    methods: null,
+    options: ["applicationActions"],
+    ends: { success: ["applicationActionSessionToken"] }
+  },
+  verify_application_action_user_password: {
+    methods: ["password"],
+    options: ["applicationActions"],
+    ends: { success: ["identityVerificationSessionToken"] }
+  },
+  start_account_deletion: {
+    methods: null,
+    options: null,
+    ends: { success: [] }
+  },
+  cancel_account_deletion: {
+    methods: null,
+    options: null,
+    ends: { success: ["accountDeletionSessionToken"] }
+  },
+  verify_account_deletion_user_password: {
+    methods: ["password"],
+    options: null,
+    ends: { success: ["identityVerificationSessionToken"] }
+  },
+  confirm_account_deletion: {
+    methods: null,
+    options: null,
+    ends: { success: ["sessionToken", "accountDeletionSessionToken"] }
+  },
+  start_password_update: {
+    methods: ["password"],
+    options: null,
+    ends: { success: [] }
+  },
+  cancel_password_update: {
+    methods: ["password"],
+    options: null,
+    ends: { success: ["passwordUpdateSessionToken"] }
+  },
+  verify_password_update_user_password: {
+    methods: ["password"],
+    options: null,
+    ends: { success: ["identityVerificationSessionToken"] }
+  },
+  set_password_update_new_password: {
+    methods: ["password"],
+    options: null,
+    ends: {
+      success: ["passwordUpdateSessionToken"],
+      error: { last_signin_method: ["passwordUpdateSessionToken"] }
+    }
+  },
+  start_password_reset: {
+    methods: ["password"],
+    options: ["passwordResetEmailCode", "passwordResetPhoneCode"],
+    ends: { success: [] }
+  },
+  cancel_password_reset: {
+    methods: ["password"],
+    options: ["passwordResetEmailCode", "passwordResetPhoneCode"],
+    ends: { success: ["passwordResetSessionToken"] }
+  },
+  verify_password_reset_email_code: {
+    methods: ["password"],
+    options: ["passwordResetEmailCode"],
+    ends: { success: [] }
+  },
+  verify_password_reset_phone_code: {
+    methods: ["password"],
+    options: ["passwordResetPhoneCode"],
+    ends: { success: [] }
+  },
+  set_password_reset_new_password: {
+    methods: ["password"],
+    options: ["passwordResetEmailCode", "passwordResetPhoneCode"],
+    ends: { success: ["passwordResetSessionToken"] }
+  },
+  start_oauth_signin: {
+    methods: ["oauth"],
+    options: null,
+    ends: { success: [] }
+  },
+  cancel_oauth_signin: {
+    methods: ["oauth"],
+    options: null,
+    ends: { success: ["oauthSigninSessionToken"] }
+  },
+  start_oauth_account_connection: {
+    methods: ["oauth"],
+    options: null,
+    ends: { success: [] }
+  },
+  cancel_oauth_account_connection: {
+    methods: ["oauth"],
+    options: null,
+    ends: { success: ["oauthAccountConnectionSessionToken"] }
+  },
+  issue_oauth_account_connection_authorization_url: {
+    methods: ["oauth"],
+    options: null,
+    ends: { success: [] }
+  },
+  start_oauth_account_disconnection: {
+    methods: ["oauth"],
+    options: null,
+    ends: { success: [] }
+  },
+  cancel_oauth_account_disconnection: {
+    methods: ["oauth"],
+    options: null,
+    ends: { success: ["oauthAccountDisconnectionSessionToken"] }
+  },
+  confirm_oauth_account_disconnection: {
+    methods: ["oauth"],
+    options: null,
+    ends: {
+      success: ["oauthAccountDisconnectionSessionToken"],
+      error: { last_signin_method: ["oauthAccountDisconnectionSessionToken"] }
+    }
+  },
+  cancel_two_factor_verification: {
+    methods: ["password"],
+    options: ["twoFactor"],
+    ends: { success: ["twoFactorVerificationSessionToken"] }
+  },
+  issue_two_factor_verification_email_code: {
+    methods: ["password"],
+    options: ["twoFactorEmailCode"],
+    ends: { success: [] }
+  },
+  issue_two_factor_verification_phone_code: {
+    methods: ["password"],
+    options: ["twoFactorPhoneCode"],
+    ends: { success: [] }
+  },
+  verify_two_factor_verification_email_code: {
+    methods: ["password"],
+    options: ["twoFactorEmailCode"],
+    ends: { success: ["twoFactorVerificationSessionToken"] }
+  },
+  verify_two_factor_verification_phone_code: {
+    methods: ["password"],
+    options: ["twoFactorPhoneCode"],
+    ends: { success: ["twoFactorVerificationSessionToken"] }
+  },
+  verify_two_factor_verification_totp: {
+    methods: ["password"],
+    options: ["twoFactorTOTP"],
+    ends: { success: ["twoFactorVerificationSessionToken"] }
+  },
+  verify_two_factor_verification_recovery_code: {
+    methods: ["password"],
+    options: ["twoFactor"],
+    ends: { success: ["twoFactorVerificationSessionToken"] }
+  },
+  verify_identity_verification_user_password: {
+    methods: null,
+    options: ["twoFactor"],
+    ends: { success: [] }
+  },
+  verify_identity_verification_totp: {
+    methods: null,
+    options: ["twoFactorTOTP"],
+    ends: { success: ["identityVerificationSessionToken"] }
+  },
+  verify_identity_verification_recovery_code: {
+    methods: null,
+    options: ["twoFactor"],
+    ends: { success: ["identityVerificationSessionToken"] }
+  },
+  start_two_factor_registration: {
+    methods: null,
+    options: ["twoFactorRegistration"],
+    ends: { success: [] }
+  },
+  cancel_two_factor_registration: {
+    methods: null,
+    options: ["twoFactorRegistration"],
+    ends: { success: ["twoFactorRegistrationSessionToken"] }
+  },
+  issue_two_factor_registration_totp_key: {
+    methods: null,
+    options: ["twoFactorRegistrationTOTP"],
+    ends: { success: [] }
+  },
+  issue_two_factor_registration_email_code: {
+    methods: null,
+    options: ["twoFactorRegistrationEmailCode"],
+    ends: { success: [] }
+  },
+  issue_two_factor_registration_phone_code: {
+    methods: null,
+    options: ["twoFactorRegistrationPhoneCode"],
+    ends: { success: [] }
+  },
+  verify_two_factor_registration_totp: {
+    methods: null,
+    options: ["twoFactorRegistrationTOTP"],
+    ends: { success: ["twoFactorRegistrationSessionToken"] }
+  },
+  verify_two_factor_registration_email_code: {
+    methods: null,
+    options: ["twoFactorRegistrationEmailCode"],
+    ends: { success: ["twoFactorRegistrationSessionToken"] }
+  },
+  verify_two_factor_registration_phone_code: {
+    methods: null,
+    options: ["twoFactorRegistrationPhoneCode"],
+    ends: { success: ["twoFactorRegistrationSessionToken"] }
+  },
+  start_two_factor_deletion: {
+    methods: null,
+    options: ["twoFactor"],
+    ends: { success: [] }
+  },
+  cancel_two_factor_deletion: {
+    methods: null,
+    options: ["twoFactor"],
+    ends: { success: ["twoFactorDeletionSessionToken"] }
+  },
+  confirm_two_factor_deletion: {
+    methods: null,
+    options: ["twoFactor"],
+    ends: { success: ["twoFactorDeletionSessionToken"] }
+  }
+} as const
+
+type Rules = typeof actionRulesByName
+
+// With isolatedDeclarations, the constant can't use satisfies itself. Assigning it to ActionRules finds
+// everything except keys that don't exist, such as an error that the action doesn't return.
+type OnlyKeysOf<T, Shape> = T extends readonly unknown[]
+  ? T
+  : { [K in keyof T]: K extends keyof Shape ? OnlyKeysOf<T[K], NonNullable<Shape[K]>> : never }
+
+export type CheckedActionRules<T> = ActionRules & OnlyKeysOf<T, ActionRules>
+
+export const actionRules: ActionRules = actionRulesByName satisfies CheckedActionRules<Rules>
+
 // Keep autocomplete in sync with the endpoint's two gates.
-type Methods = typeof actionAuthMethodsByName
-type Options = typeof actionOptionsByName
 type Matches<List, Available> = List extends readonly string[]
   ? Extract<List[number], Available> extends never
     ? false
@@ -2005,11 +2299,9 @@ type Matches<List, Available> = List extends readonly string[]
   : true
 
 export type AvailableActions<Available extends AuthMethod | ActionOption> = {
-  [A in ActionName]: Matches<Methods[A], Available> extends true
-    ? A extends keyof Options
-      ? Matches<Options[A], Available> extends true
-        ? A
-        : never
-      : A
+  [A in ActionName]: Matches<Rules[A]["methods"], Available> extends true
+    ? Matches<Rules[A]["options"], Available> extends true
+      ? A
+      : never
     : never
 }[ActionName]

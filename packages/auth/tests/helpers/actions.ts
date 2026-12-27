@@ -1,9 +1,8 @@
 import {
   type ActionInput,
   type ActionName,
-  actionAuthMethods,
   type ActionOption,
-  actionOptions,
+  actionRules,
   type AuthMethod,
   type SessionTokenKey
 } from "../../src/action_definitions"
@@ -341,8 +340,8 @@ export const actions: TestAction[] = Object.entries(cases).map(([key, { sessions
 
   return {
     name,
-    authMethods: actionAuthMethods[name],
-    options: actionOptions[name] ?? null,
+    authMethods: actionRules[name].methods,
+    options: actionRules[name].options,
     sessions,
     run: (browser) =>
       browser.run(name, {

@@ -4,7 +4,7 @@ import {
   type ActionName,
   type ActionValues as ActionValuesOf,
   type SessionTokenKey,
-  actionAuthMethods,
+  actionRules,
   sessionTokenCookieNames,
   type AccountIdentifier,
   type UserIdentifier
@@ -694,7 +694,7 @@ async function actionRoute(
     actionValues: new ActionValues(values as Record<string, unknown>, server, sessionId)
   } as ActionRequest
 
-  if (!Object.hasOwn(actionAuthMethods, actionName)) {
+  if (!Object.hasOwn(actionRules, actionName)) {
     logActionRejected(
       server,
       requestId,

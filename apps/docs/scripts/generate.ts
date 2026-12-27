@@ -15,8 +15,7 @@ import {
   isPropertySignatureDeclaration
 } from "typescript/ast"
 import {
-  actionAuthMethods,
-  actionOptions,
+  actionRules,
   sessionTokenCookieNames,
   type ActionOption,
   type ActionName
@@ -224,8 +223,7 @@ const actions = Object.fromEntries(
       )
     )
 
-    const methods = actionAuthMethods[name] ?? []
-    const options = actionOptions[name] ?? []
+    const { methods, options } = actionRules[name]
     const identifiers = Object.keys(identifierLabels).filter((key) => inputs.includes(key))
     const multiple = identifiers.length > 1
 
@@ -287,10 +285,8 @@ const actions = Object.fromEntries(
     const linked = guides.map(([slug, f]) => "[" + f.title + "](/docs/" + slug + ")")
 
     const prerequisites = [
-      methods.length ? "Method · " + list([...methods]) : "",
-      options.length
-        ? "Configuration · " + options.map((option) => optionNames[option]).join(" or ")
-        : "",
+      methods ? "Method · " + list([...methods]) : "",
+      options ? "Configuration · " + options.map((option) => optionNames[option]).join(" or ") : "",
       reads.length
         ? "The browser sends " +
           reads
