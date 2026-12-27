@@ -6,6 +6,17 @@ import { createAuthDatabase, type DatabaseStatement } from "../src/index"
 import { tables } from "../src/schema"
 import { getAuthDatabase } from "../src/server"
 
+const tableNames: TableName[] = [
+  "user",
+  "session",
+  "verification",
+  "passkey",
+  "oauthAccount",
+  "twoFactor",
+  "recoveryCode",
+  "rateLimit"
+]
+
 // Every name is written out, because the functions that make them are what this tests.
 const variants = [
   {
@@ -79,17 +90,18 @@ const cases = variants.flatMap((variant) =>
 )
 
 test("every table is tested", () => {
-  expect(Object.values(variants[0]!.names)).toEqual(tables.map(({ name }) => name))
+  const { names } = variants[0]!
+  expect(tableNames.map((table) => names[table])).toEqual(tables.map(({ name }) => name))
 })
 
 describe.each(cases)(
   "$dialect, plural: $plural, camelCase: $camelCase",
-  ({ dialect, plural, camelCase, names, ...columns }) => {
+  ({ dialect, plural, camelCase, names, createdAt, resetAt }) => {
     const isPostgres = dialect === "postgresql"
     const quote = (name: string) => (isPostgres ? `"${name}"` : name)
     const [first, second] = isPostgres ? ["$1", "$2"] : ["?", "?"]
 
-    test.each(Object.entries(names))("%s is %s", async (table, name) => {
+    test.each(tableNames)("%s", async (table) => {
       const statements: DatabaseStatement[] = []
 
       const database = getAuthDatabase({
@@ -106,24 +118,29 @@ describe.each(cases)(
       })
 
       // The only table without an ID.
-      const [key, time] =
-        table === "rateLimit" ? (["key", "resetAt"] as const) : (["id", "createdAt"] as const)
+      if (table === "rateLimit") {
+        const where = { key: "a", resetAt: { lt: 1 } }
+        const select = ["resetAt"] as const
+        await database.findOne(table, { where, select })
+        await database.findMany(table, { where, select, orderBy: [["resetAt", "desc"]] })
+        await database.count(table, { where })
+        await database.insert(table, { values: { key: "a", resetAt: 1 } })
+        await database.update(table, { where: { key: "a" }, set: { resetAt: 2 } })
+        await database.delete(table, { where })
+      } else {
+        const where = { id: "a", createdAt: { lt: 1 } }
+        const select = ["createdAt"] as const
+        await database.findOne(table, { where, select })
+        await database.findMany(table, { where, select, orderBy: [["createdAt", "desc"]] })
+        await database.count(table, { where })
+        await database.insert(table, { values: { id: "a", createdAt: 1 } })
+        await database.update(table, { where: { id: "a" }, set: { createdAt: 2 } })
+        await database.delete(table, { where })
+      }
 
-      // The types only allow fields when the table is known.
-      const as = <T>(value: object) => value as T
-      const tableName = table as TableName
-      const where = as<never>({ [key]: "a", [time]: { lt: 1 } })
-      const select = as<never[]>([time])
-      await database.findOne(tableName, { where, select })
-      await database.findMany(tableName, { where, select, orderBy: as([[time, "desc"]]) })
-      await database.count(tableName, { where })
-      await database.insert(tableName, { values: as({ [key]: "a", [time]: 1 }) })
-      await database.update(tableName, { where: as({ [key]: "a" }), set: as({ [time]: 2 }) })
-      await database.delete(tableName, { where })
-
-      const from = quote(name)
-      const keyColumn = quote(key)
-      const timeColumn = quote(columns[time])
+      const from = quote(names[table])
+      const keyColumn = quote(table === "rateLimit" ? "key" : "id")
+      const timeColumn = quote(table === "rateLimit" ? resetAt : createdAt)
       const condition = `${from}.${keyColumn} = ${first} AND ${from}.${timeColumn} < ${second}`
       const count = quote("count")
 
