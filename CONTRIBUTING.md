@@ -50,6 +50,147 @@ If a file has to be different because of the database, add it to `exceptions` in
 
 The test doesn't compare anything outside `src`, such as `package.json` and migrations, or files that Git ignores.
 
+## Adding an action
+
+`check_username_availability` is a small one: it takes one value, needs one option and reads no cookies. Search for its name to see every place it's in.
+
+1. **Declare it** in `Actions` in [action_definitions.ts](packages/auth/src/action_definitions.ts), with its `values`, `result` and errors. `sessionToken` and names that end in `SessionToken` are cookies, which the browser's code never sees.
+2. **Say when it's on** in `actionRules`, in the same file. This one has `options: ["username"]` and `methods: null`, which means it needs no method. The endpoint and the typed client both use this entry. `ends` is for [cookies](#cookies).
+3. **Write the handler,** here `checkUsernameAvailabilityAction` in [username_actions.ts](packages/auth/src/username_actions.ts). Return an error for everything you expect. For anything else, call `logActionInternalError` and return `unexpected_error`.
+4. **Add it to `actionHandlers`** in [routes.ts](packages/auth/src/routes.ts). Read each value with `actionValues`, which refuses a wrong type with a `400`.
+5. **Describe it** in [action_hints.ts](packages/auth/src/action_hints.ts), on one line. Editors and the reference show this text.
+6. **Add valid values** to `cases` in [helpers/actions.ts](packages/auth/tests/helpers/actions.ts), with the cookies it reads, in order. Shared tests then send it in many setups, with a failing database and four times at once.
+7. **Test when it's on and off.** Add a condition to `allowed` in [options.test.ts](packages/auth/tests/options.test.ts) if its name doesn't match one that's there, and calls with and without the option to [autocomplete.test.ts](packages/auth/tests/autocomplete.test.ts).
+8. **Test what it does,** as [username.test.ts](packages/auth/tests/username.test.ts) does.
+9. **Add it to a list** in [pilcrow_actions.test.ts](packages/auth/tests/pilcrow_actions.test.ts). The first two are only for the actions in Pilcrow's examples. Ours go in another one, such as `usernameActions`. Explain a new feature in [PILCROW_DIFFERENCES.md](PILCROW_DIFFERENCES.md).
+10. **[Update the docs and examples.](#updating-the-docs-and-examples)**
+
+**Logging:** results and internal errors are logged under the right name by themselves. If the action changes something, also log an event from [request_events.ts](packages/auth/src/request_events.ts), as `set_username` does. Checking a name changes nothing, so it has none.
+
+**What is checked:** after step 1, `typecheck` fails until steps 2, 4, 5 and 6 are done. It also finds unknown options and cookies, input keys that the action doesn't have, and values or errors that don't fit its result. [typed_action_rules.ts](packages/auth/tests/helpers/typed_action_rules.ts) and [typed_action_handlers.ts](packages/auth/tests/helpers/typed_action_handlers.ts) list these mistakes. Step 9 fails its test if you forget it. [sessions.test.ts](packages/auth/tests/sessions.test.ts) fails each database step in turn, and expects one error in the logs with the action's name.
+
+**Check yourself:**
+
+- **The rule in step 2.** `options: null` compiles too, and only the tests from step 7 can notice.
+- **The order of arguments.** TypeScript can't tell two strings apart.
+- **The right handler.** Another one with compatible types compiles too. If `issue_two_factor_verification_email_code` and `issue_two_factor_verification_phone_code` call each other's, only tests such as [two_factor.test.ts](packages/auth/tests/two_factor.test.ts) notice. So test what the action does, not only that it succeeds.
+- **[Errors that it never returns.](#changing-the-errors-of-an-action)**
+- **Whether it needs its own rate limit.** This one only has the limit for all requests from an IP address. The guide [lists them](apps/docs/content/docs/production/rate-limits.mdx).
+
+## Adding a flow
+
+A flow is a change that takes several actions. Signing out other devices is one, in [session_deletion.ts](packages/auth/src/session_deletion.ts) and [session_deletion_actions.ts](packages/auth/src/session_deletion_actions.ts). It has `start_session_deletion`, `verify_session_deletion_user_password`, `confirm_session_deletion` and `cancel_session_deletion`. Follow [the steps above](#adding-an-action) for each action, and these for the flow:
+
+1. **Name it.** Add `session_deletion` to `VerifyingAction`, and use `sessionDeletionSessionToken` in the values of its actions. TypeScript then asks for the cookie's name in `sessionTokenCookieNames`, its key in `verifyingActionSessionTokenKeys`, a `cancel_session_deletion` action, and the names it's saved under in `userActions` in [verification.ts](packages/auth/src/verification.ts). This flow has two of those: `session_deletion` for one device and `other_sessions_deletion` for all others.
+2. **Start it.** `createSessionDeletionSession` saves a `verification` that belongs to the user and their session. Its `targetId` is the session to end. If the app has identity checks, an `identity_verification` whose `targetId` is the first record is saved with it. `insertUserVerification` saves both or neither.
+3. **Check that it belongs to this session.** A valid token doesn't say who sent it. `validateActionSessionDeletionSession` checks both tokens, and returns `session_mismatch` if the `sessionId` of the flow isn't the current session. Verifying the password, confirming and cancelling all start with it.
+4. **Confirm it's them.** The shared identity check marks the flow as verified by itself. Only a password without a second step needs its own action, `verify_session_deletion_user_password`.
+5. **Finish it.** `completeSessionDeletion` is one transaction. Every change in it checks again that the verification exists and is verified, and the last one deletes it, so it works once. It also ends what the signed-out devices had started, and requests from other devices to sign out the same one.
+6. **Cancel it.** Before the identity check, `cancel_session_deletion` returns `identity_not_verified` if the app has those checks, and `cancel_identity_verification` ends both.
+7. **Let it expire.** It lasts an hour. `getSessionDeletionSession` ignores it after that, and `cleanDatabase` deletes it.
+8. **Expect a second tab.** Starting again replaces the cookie, but not the first record. So confirming and cancelling take the ID that the page showed, and return `conflict` if the cookie has another one. This doesn't replace the check in step 3.
+9. **Add the function for its pages,** `validateRequestSessionDeletionSessionToken`, to [index.ts](packages/auth/src/index.ts), and export its type and error. It only checks the token of the flow, so each page also has to compare `sessionDeletionSession.sessionId` with `session.id`, as [confirm.tsx](examples/tanstack-start-d1/src/routes/sign-out-devices/confirm.tsx) does.
+
+Something that belongs to a verification, such as a code, needs its `action` in `relatedVerificationActions` in [database_adapter.ts](packages/auth/src/database_adapter.ts). `createVerificationDeletionStep` then deletes it with its owner.
+
+**You usually don't need to change the tables.** `verification` has columns for a target, an identifier, a secret and whether it's verified, and `action` takes any name. Only add an optional column if what you save fits none of them, and follow [Changing the tables](#changing-the-tables). `target_id` has no foreign key, so also delete the verification wherever its target can be deleted. For sessions, `createSessionVerificationsCondition` finds them.
+
+### Cookies
+
+A token in the `result` is saved in its cookie. By default, these are deleted:
+
+| Result                                                   | Cookies that are deleted                                                                                                                                                                                                                                                   |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Success                                                  | The ones in `ends.success`, but `sessionToken` only if the handler read it. Signing out another account doesn't, so the active one stays. Confirming and cancelling have `sessionDeletionSessionToken`, and verifying the password has `identityVerificationSessionToken`. |
+| `invalid_session_token`                                  | Every one the handler read, without a rule.                                                                                                                                                                                                                                |
+| `session_mismatch`, or another `invalid_…_session_token` | The same, except `sessionToken`.                                                                                                                                                                                                                                           |
+| Any other error                                          | None, unless it's in `ends.error`. `confirm_passkey_deletion` has `last_signin_method` there, because its flow is over.                                                                                                                                                    |
+
+`cancel_identity_verification` also deletes the cookie of the flow it cancelled. `cancel_two_factor_verification` only deletes `twoFactorVerificationSessionToken` for a sign-in, and also `passwordResetSessionToken` for a password reset. `conflict` usually keeps the cookie, because it can belong to a newer request from another tab.
+
+`getActionSessionTokens` in [cookies.ts](packages/auth/src/cookies.ts) has two exceptions to the table:
+
+- **With account switching, no error deletes the active `sessionToken`,** neither `invalid_session_token` nor a rule in `ends.error`, such as `conflict` for `sign_out`. The user may have switched since the request was sent, and a late response can't undo that. Only the session in the request ends on this device. "a slow response doesn't change the account back" in [account_switching.test.ts](packages/auth/tests/account_switching.test.ts) tests this for `invalid_session_token`.
+- **Without identity checks, successfully cancelling a `VerifyingAction` also deletes `identityVerificationSessionToken`,** which isn't in `ends.success`. That's when passwords are the only sign-in method and `password.twoFactor` is left out. The cookie can be left from before the others were turned off. Cancelling a sign-up or a password reset keeps it. [identity_verification_cancellation.test.ts](packages/auth/tests/identity_verification_cancellation.test.ts) tests both.
+
+An empty list compiles, so test each rule. Check that the cookie is there first, that it's gone afterwards, and that the others and the session stay, apart from these exceptions. `cancel_oauth_account_disconnection` in [oauth_accounts.test.ts](packages/auth/tests/oauth_accounts.test.ts) does this for a success, and `confirm_passkey_deletion` in [oauth_only.test.ts](packages/auth/tests/oauth_only.test.ts) for an error.
+
+### Testing a flow
+
+[session_deletion.test.ts](packages/auth/tests/session_deletion.test.ts) has a test for each step above, on several databases. "only counts for the session that started, and the flow it was for" gives the cookie of one session to another session of the same user, and expects `session_mismatch`. Also add the flow to these:
+
+- **[sessions.test.ts](packages/auth/tests/sessions.test.ts):** `startEveryFlow` and `flows`, which fail without it, and `lastActions`, which doesn't.
+- **[identity_verification_cancellation.test.ts](packages/auth/tests/identity_verification_cancellation.test.ts):** `starts`, which TypeScript asks for, and `passwordFlows` if a password is enough.
+- **[helpers/databases.ts](packages/auth/tests/helpers/databases.ts):** `operations`, which TypeScript asks for, and `accountOperations`, so the cleanup is tested.
+- **[identity_verification.test.ts](packages/auth/tests/identity_verification.test.ts) and [user_password_verification.test.ts](packages/auth/tests/user_password_verification.test.ts):** their lists of flows. Nothing notices if it's missing.
+
+[requests.test.ts](packages/auth/tests/requests.test.ts) finds a wrong name in the logs of the new page function by itself.
+
+**Check yourself:** `setVerifyingActionTag` in [request_events.ts](packages/auth/src/request_events.ts) needs a branch for the flow, or the logs of identity checks don't have its ID. No test notices.
+
+## Adding an option
+
+`session.accountSwitching` turns on two actions and a value of a third.
+
+1. **Choose the default** in `resolveSessionOptions` in [session.ts](packages/auth/src/session.ts). It's `false`. Describe the option in `SessionOptions`, and throw here if a value can't work.
+2. **Turn on its actions.** Add it to `ActionOption` and to their entries in `actionRules`, and set it in `createSharedServer` in [server.ts](packages/auth/src/server.ts). The endpoint then refuses `switch_account` and `sign_out_all_accounts` without it.
+3. **Check it wherever else the server behaves differently.** `getSignOutSessionId` in [routes.ts](packages/auth/src/routes.ts) refuses a `sessionId` without it, and [cookies.ts](packages/auth/src/cookies.ts) decides if the previous account stays signed in.
+4. **Teach the client.** `AccountSwitching` in [client_types.ts](packages/auth/src/client_types.ts) is part of `Enabled`. It's off if the option is left out or `false`. If TypeScript can't know the value, it's on. `SignOutInput` does the same for `sessionId`.
+5. **Check the methods of `auth`.** If one is useless without the option, add it to `Requirements` in [method_types.ts](packages/auth/src/method_types.ts), and test it in [typed_methods.ts](packages/auth/tests/helpers/typed_methods.ts). Account switching needs nothing here: `getDeviceSessions` returns the current account without it. A function that returns a flow's token follows the actions of that flow.
+6. **Write the warning.** `optionRequirements` in [disabled_action.ts](packages/auth/src/disabled_action.ts) ends up in "it needs … in createAuth", so it says which value to set. If the option is also off while its method is, add it to `onlyNeedsMethod`.
+7. **Refuse typos.** An option with its own settings goes in `NestedOption` in [client_types.ts](packages/auth/src/client_types.ts). Each one has a typo in [typed_misspelled_options.ts](packages/auth/tests/helpers/typed_misspelled_options.ts). `session` is already there.
+
+If the option adds tables or columns, follow [Changing the tables](#changing-the-tables). This one doesn't.
+
+Test the types and the server in each case:
+
+| Option                       | Types, in [autocomplete.test.ts](packages/auth/tests/autocomplete.test.ts) | Server                                                                                                                                                                                         |
+| ---------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Left out                     | `byDefault`                                                                | "when it is off" in [account_switching.test.ts](packages/auth/tests/account_switching.test.ts), and the warnings in [action_rejections.test.ts](packages/auth/tests/action_rejections.test.ts) |
+| `false`                      | `off`                                                                      | The same tests                                                                                                                                                                                 |
+| `true`                       | `on`                                                                       | The rest of `account_switching.test.ts`, and [options.test.ts](packages/auth/tests/options.test.ts)                                                                                            |
+| Only known when the app runs | `withFlag` and `widened`                                                   | "turning it on or off for an app in use" in `account_switching.test.ts`                                                                                                                        |
+
+[declarations.test.ts](packages/auth/tests/declarations.test.ts) also checks that the types and the server agree. It sends every action to each setup in [typed_parity.ts](packages/auth/tests/helpers/typed_parity.ts), and compiles the same calls against the published types. `everything` has account switching on, and the others leave it out. Add your option to `everything`. `getCalls` in [client_parity.ts](packages/auth/tests/helpers/client_parity.ts) sends `start_signup`, `sign_in` and `start_password_reset` with an email address, a phone number and a username. If another action accepts any one of these, add it to `identifierActions` there, and add a new kind of identifier to `identifiers`. Every other action gets one call, from its `run` in [helpers/actions.ts](packages/auth/tests/helpers/actions.ts), so an optional value such as the `sessionId` of `sign_out` needs its own tests.
+
+**What is checked:** TypeScript asks for the value in `createSharedServer`, the text in `optionRequirements`, its name in the docs, and a typo for a new option with settings. The tests find a wrong default, a warning that doesn't help, and types that disagree with the server.
+
+**Check yourself:** step 3. TypeScript doesn't know where the option matters, and each place needs a test with the option on and off.
+
+## Updating the docs and examples
+
+**Never edit the generated files.** Git ignores them. [generate.ts](apps/docs/scripts/generate.ts) writes the pages about each action, the server functions, the errors and the tables in `apps/docs/content/docs/reference`, and everything in `src/generated` and `public/examples`. It reads the types, `actionRules`, the hints, the schema, the D1 example, and the flows and messages below. It stops if an action has no hint, no flow or no message for an error, or if a function of `auth` has no note.
+
+Everything else is written by hand:
+
+| What                                              | Where                                                                                                                                 | What notices if you forget it                                       |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Guides, and the tables of options and rate limits | [content/docs](apps/docs/content/docs)                                                                                                | Only broken links, when the docs are built                          |
+| Order and labels of the actions                   | `flows` and `stepLabels` in [flows.ts](apps/docs/src/lib/flows.ts)                                                                    | The generator, and [config.test.ts](apps/docs/tests/config.test.ts) |
+| Messages in the docs                              | [messages.ts](apps/docs/src/lib/messages.ts)                                                                                          | TypeScript and the generator                                        |
+| Name of an option in the reference                | `optionNames` in [generate.ts](apps/docs/scripts/generate.ts)                                                                         | TypeScript                                                          |
+| Configurator                                      | [config.ts](apps/docs/src/lib/config.ts) for the code, and [configurator.tsx](apps/docs/src/components/configurator.tsx) for the form | Nothing for a new option. Add it to the setups in `config.test.ts`. |
+| Sample values in the walkthroughs                 | `samples` in [walkthrough.tsx](apps/docs/src/components/walkthrough.tsx)                                                              | Nothing. It shows "example".                                        |
+| Demo pages                                        | `src/routes` in all three [examples](#changing-the-examples)                                                                          | Only a difference between the three                                 |
+| Messages in the demo                              | `src/lib/messages.ts` in all three                                                                                                    | Nothing. It shows a general error.                                  |
+| Pages after an identity check                     | `src/lib/identity.ts` in all three                                                                                                    | Nothing                                                             |
+
+`pilcrow_actions.test.ts` and `config.test.ts` also check how many actions there are. Change those numbers when you add one.
+
+To check a change, run the tests that are about it, and then the docs. The docs have to be built before `typecheck` works:
+
+```bash
+pnpm --filter @auth-ts/auth typecheck
+pnpm --filter @auth-ts/auth test username options action_rejections autocomplete declarations sessions pilcrow
+pnpm --filter docs build
+pnpm --filter docs typecheck
+pnpm --filter docs test
+```
+
+Replace `username` with your own test, such as `session_deletion` or `account_switching`. For a flow, add `identity_verification` and `requests`. If you only want to see the new reference pages, run `pnpm --filter docs generate`.
+
+Before you open a pull request, run `pnpm lint`, `pnpm typecheck` and `pnpm test`. Add a changeset with `pnpm changeset` if apps will notice the change.
+
 ## Adding a database adapter
 
 The rules are in `packages/auth/src/database_adapter.ts` and in [Without SQL](apps/docs/content/docs/database.mdx#without-sql). `packages/auth/src/adapters/mongodb.ts` is a complete one. If yours imports a driver, give it its own path in `exports` and make the driver an optional peer dependency, so other apps don't need it. These tests run on every database, from `packages/auth/tests`:

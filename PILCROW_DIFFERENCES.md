@@ -1,6 +1,6 @@
 # Differences from Pilcrow's code
 
-`@auth-ts/auth` is a port of [Pilcrow's](https://auth.pilcrowonpaper.com) basic and passwordless example apps. For everything those apps do, the actions, error codes, function names and order of checks are his, except that [`auth_session` is `session`](#auth_session-is-session). That's 48 of our 119 actions. The others are additions in his style. This file lists everything that is different on purpose, and where it comes from:
+`@auth-ts/auth` is a port of [Pilcrow's](https://auth.pilcrowonpaper.com) basic and passwordless example apps. For everything those apps do, the actions, error codes, function names and order of checks are his, except that [`auth_session` is `session`](#auth_session-is-session). All our other actions are additions in his style. [`pilcrow_actions.test.ts`](packages/auth/tests/pilcrow_actions.test.ts) lists which are his and which are ours, and fails if an action is in neither. This file lists everything that is different on purpose, and where it comes from:
 
 - **His apps** are the two current ones, written in Go: [basic](https://github.com/pilcrowonpaper/basic-example.auth.pilcrowonpaper.com) and [passwordless](https://github.com/pilcrowonpaper/passwordless-example.auth.pilcrowonpaper.com).
 - **His book** is [auth.pilcrowonpaper.com](https://auth.pilcrowonpaper.com).
@@ -120,7 +120,7 @@ These come from his [Arctic](https://arcticjs.dev) example code:
 
 These are ours, in the style of his apps:
 
-- **Nine actions.** `start_oauth_signin`, `cancel_oauth_signin`, `issue_identity_verification_oauth_authorization_url`, and three each to connect and disconnect an account. They have his kind of names, checks, error codes and log events.
+- **New actions:** `start_oauth_signin`, `cancel_oauth_signin`, `issue_identity_verification_oauth_authorization_url`, and the ones to connect and disconnect an account. They have his kind of names, checks, error codes and log events.
 - **Connecting and disconnecting need his identity check,** as adding and deleting a passkey do. The new verifying actions are `oauth_account_connection` and `oauth_account_disconnection`. Connecting can take up to an hour in all, like his other flows.
 - **`GET /api/auth/callback/:provider`** is the only endpoint that redirects, because the provider sends the browser there. The URLs it redirects to come from the start action, and have to be on your site or in `trustedOrigins`. `redirectURL` and `errorURL` can each be left out, and are then `/` on the site that started. The callback rejects duplicate `state`, `code` and `error` query parameters (HTTP parameter pollution protection).
 - **Token endpoint and `OAuthUser` hardening.** Token exchange and refresh requests set `redirect: "manual"`, enforce bounds on `expires_in` from provider token responses, and validate `OAuthUser` fields returned by `getUser` before saving.
@@ -148,7 +148,7 @@ An unfinished sign-in, a connection, a disconnection and an identity check with 
 
 His two apps only have email addresses, so everything here is an addition. Without the `phoneNumber` option, no phone actions, tables or columns exist.
 
-- **Fifteen actions,** each a copy of one of his for email addresses, such as `start_phone_code_signin` and `start_phone_number_update`. The error codes, log events, order of checks and page functions are copies too. The new verifying action is `phone_number_update`.
+- **Each action is a copy** of one of his for email addresses, such as `start_phone_code_signin` and `start_phone_number_update`. The error codes, log events, order of checks and page functions are copies too. The new verifying action is `phone_number_update`.
 - **`start_signup`, `sign_in` and `start_password_reset` take a `phoneNumber`** in place of the `emailAddress`. Each takes just one identifier. The last two also take a [username](#usernames).
 - **You can set `emailAddress`, `phoneNumber` or both.** An account can have either one or both. Neither can be shared between accounts, and accounts are never merged.
 - **`signinCode` and `password` work by email, text or both,** depending on which functions you pass in. An action without its function is refused. You can't sign up with a phone number or email address that you couldn't sign in with later.
@@ -202,7 +202,7 @@ His two apps don't have usernames, and his book has no rules for them. Without t
 - **Usernames have 3 to 31 letters, numbers, hyphens and underscores,** as in his Lucia v3 tutorial, which only allows lowercase letters. Anything else returns `invalid_username`.
 - **`user` gets two columns:** `username`, which is lowercase and unique, and `display_username`, which is what the user typed.
 - **No sign-in codes by username.** Those pages show the email address or phone number, so anyone could look it up.
-- **Changing or removing it** needs an identity check, because you can sign in with it. The four actions are copies of his for an email address, without the code: `start_username_update`, `cancel_username_update`, `verify_username_update_user_password` and `set_username_update_new_username`. Changing only the capitals, or choosing a first one, needs no check.
+- **Changing or removing it** needs an identity check, because you can sign in with it. The actions are copies of his for an email address, without the code: `start_username_update`, `cancel_username_update`, `verify_username_update_user_password` and `set_username_update_new_username`. Changing only the capitals, or choosing a first one, needs no check.
 - **Removing it only removes the one you had when you started.** If you saved another one since, on any device, you get `conflict` and keep the new one. The name is in `identifier` of the `verification` row. A change of username doesn't end your other unfinished ones, so an older removal could otherwise delete the new name.
 - **Saving a username** is limited to 5 times, until there were none for 5 minutes, like setting a password.
 
@@ -227,7 +227,7 @@ Ours:
 
 ## Passkey-only accounts and recovery codes
 
-His book suggests giving security-conscious users the option to require passkeys, but not how. His two apps don't have it. The book says nothing about recovery codes. It is an optional extension, off unless the app sets `passkey: { allowPasskeyOnly: true }`. Without that, its 11 actions, `recovery_code` and `user.passkey_only` don't exist, and ordinary passkeys work as in his app.
+His book suggests giving security-conscious users the option to require passkeys, but not how. His two apps don't have it. The book says nothing about recovery codes. It is an optional extension, off unless the app sets `passkey: { allowPasskeyOnly: true }`. Without that, its actions, `recovery_code` and `user.passkey_only` don't exist, and ordinary passkeys work as in his app.
 
 From him:
 
@@ -245,8 +245,6 @@ Ours, with [OWASP](https://cheatsheetseries.owasp.org) where it has advice:
 - **There's no waiting period after a recovery.** The app can send a notice.
 - **Losing every passkey and every code locks you out.** There is no way around it.
 
-Turning it on or off and generating codes take three actions each, and recovering takes five.
-
 | Added               | What it's for                             |
 | ------------------- | ----------------------------------------- |
 | `user.passkey_only` | Whether the account only allows passkeys. |
@@ -254,7 +252,7 @@ Turning it on or off and generating codes take three actions each, and recoverin
 
 ## Two-step verification
 
-His book recommends a second step for passwords, but doesn't show how to build one, and neither of his current apps has it. It is an optional extension, off unless the app sets `password: { twoFactor }`. Without that, its 21 actions, tables and columns don't exist.
+His book recommends a second step for passwords, but doesn't show how to build one, and neither of his current apps has it. It is an optional extension, off unless the app sets `password: { twoFactor }`. Without that, its actions, tables and columns don't exist.
 
 ### What his book recommends
 
@@ -293,7 +291,7 @@ His older Lucia examples have two-step verification with authenticator apps: [on
 
 - **It only protects the password.** Signing in with a passkey, a code or a provider never asks for a second step. Accounts that only allow passkeys aren't asked either.
 - **There are three new sessions,** for the second step, for adding a method and for removing one. He has none of them.
-- **A pending sign-in has its own session,** so an app can't take it for a finished one. `sign_in` and the reset code actions return `two_factor_required` as an error, and a cookie holds the pending session. Sign-in and reset share the same seven actions.
+- **A pending sign-in has its own session,** so an app can't take it for a finished one. `sign_in` and the reset code actions return `two_factor_required` as an error, and a cookie holds the pending session. Sign-in and reset use the same actions for it.
 - **`verifyingAction` stays on that session,** even though `passwordResetSessionId` is only empty for a sign-in. A reset never checked the password. If its ID were ever lost, the reset is refused instead of becoming a sign-in.
 - **An account can have an app, emails and texts at the same time,** and people choose one when they sign in. Each is set up on its own, after a code from it worked. Having an email address or phone number is never enough. Setting an app up again replaces only the app.
 - **`user.two_factor_enabled` repeats what `two_factor` says.** It's set and cleared in the same transaction as the rows. A password sign-in reads the user anyway, so it knows whether to ask for a second step without another query or a join. That also keeps it simple for databases that don't have joins. If the two ever disagree, the flag wins and a recovery code is needed.
@@ -386,7 +384,7 @@ His two apps can sign out this device or every device. Listing sessions and sign
 From his apps:
 
 - **`sign_out` and `sign_out_all_devices`** are unchanged, and need no identity check.
-- **The flow is a copy of deleting an account.** It has the same four actions, checks, error codes and log events: `start_session_deletion`, `cancel_session_deletion`, `verify_session_deletion_user_password` and `confirm_session_deletion`. The new verifying action is `session_deletion`.
+- **The flow is a copy of deleting an account.** It has the same actions, checks, error codes and log events: `start_session_deletion`, `cancel_session_deletion`, `verify_session_deletion_user_password` and `confirm_session_deletion`. The new verifying action is `session_deletion`.
 - **`getUserSessions`** is named after his `getUserPasskeys`.
 - **`deleteUserSessions`** is his `deleteUserAuthSessions`. Ours is also on `auth`, so your server can sign someone out everywhere, and it deletes the unfinished changes tied to those sessions.
 - **`deleteAllSessions`** is ours: `auth.deleteAllSessions()` signs every user out everywhere and deletes all session-bound verifications and remembered devices for incident response (the caller must authorize first).
@@ -420,7 +418,7 @@ From his apps:
 
 Ours:
 
-- **Two actions,** `switch_account` and `sign_out_all_accounts`. `sign_out` also takes a `sessionId`, for another account in this browser. It needs no identity check, because the browser has that session's token. His device flow is for the other devices.
+- **`switch_account` and `sign_out_all_accounts`** are new. `sign_out` also takes a `sessionId`, for another account in this browser. It needs no identity check, because the browser has that session's token. His device flow is for the other devices.
 - **`getDeviceSessions`** returns the accounts in this browser. It doesn't extend their sessions.
 - **Each account has its own cookie,** named `session_token_` and the session's ID. `session_token` is still the active one.
 - **An extended session is sent as `session_token_renewed`,** and only signing in, switching and signing out change `session_token`. Otherwise a slow response could undo a switch.
