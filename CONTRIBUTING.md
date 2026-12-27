@@ -82,12 +82,13 @@ A flow is a change that takes several actions. Signing out other devices is one,
 
 1. **Name it.** Add `session_deletion` to `VerifyingAction`, and use `sessionDeletionSessionToken` in the values of its actions. TypeScript then asks for the cookie's name in `sessionTokenCookieNames`, its key in `verifyingActionSessionTokenKeys`, a `cancel_session_deletion` action, and the names it's saved under in `userActions` in [verification.ts](packages/auth/src/verification.ts). This flow has two of those: `session_deletion` for one device and `other_sessions_deletion` for all others.
 2. **Start it.** `createSessionDeletionSession` saves a `verification` that belongs to the user and their session. Its `targetId` is the session to end. If the app has identity checks, an `identity_verification` whose `targetId` is the first record is saved with it. `insertUserVerification` saves both or neither.
-3. **Confirm it's them.** The shared identity check marks the flow as verified by itself. Only a password without a second step needs its own action, `verify_session_deletion_user_password`.
-4. **Finish it.** `completeSessionDeletion` is one transaction. Every change in it checks again that the verification exists and is verified, and the last one deletes it, so it works once. It also ends what the signed-out devices had started, and requests from other devices to sign out the same one.
-5. **Cancel it.** Before the identity check, `cancel_session_deletion` returns `identity_not_verified` if the app has those checks, and `cancel_identity_verification` ends both.
-6. **Let it expire.** It lasts an hour. `getSessionDeletionSession` ignores it after that, and `cleanDatabase` deletes it.
-7. **Expect a second tab.** Starting again replaces the cookie, but not the first record. So confirming and cancelling take the ID that the page showed, and return `conflict` if the cookie has another one.
-8. **Add the function for its pages,** `validateRequestSessionDeletionSessionToken`, to [index.ts](packages/auth/src/index.ts), and export its type and error.
+3. **Check that it belongs to this session.** A valid token doesn't say who sent it. `validateActionSessionDeletionSession` checks both tokens, and returns `session_mismatch` if the `sessionId` of the flow isn't the current session. Verifying the password, confirming and cancelling all start with it.
+4. **Confirm it's them.** The shared identity check marks the flow as verified by itself. Only a password without a second step needs its own action, `verify_session_deletion_user_password`.
+5. **Finish it.** `completeSessionDeletion` is one transaction. Every change in it checks again that the verification exists and is verified, and the last one deletes it, so it works once. It also ends what the signed-out devices had started, and requests from other devices to sign out the same one.
+6. **Cancel it.** Before the identity check, `cancel_session_deletion` returns `identity_not_verified` if the app has those checks, and `cancel_identity_verification` ends both.
+7. **Let it expire.** It lasts an hour. `getSessionDeletionSession` ignores it after that, and `cleanDatabase` deletes it.
+8. **Expect a second tab.** Starting again replaces the cookie, but not the first record. So confirming and cancelling take the ID that the page showed, and return `conflict` if the cookie has another one. This doesn't replace the check in step 3.
+9. **Add the function for its pages,** `validateRequestSessionDeletionSessionToken`, to [index.ts](packages/auth/src/index.ts), and export its type and error. It only checks the token of the flow, so each page also has to compare `sessionDeletionSession.sessionId` with `session.id`, as [confirm.tsx](examples/tanstack-start-d1/src/routes/sign-out-devices/confirm.tsx) does.
 
 Something that belongs to a verification, such as a code, needs its `action` in `relatedVerificationActions` in [database_adapter.ts](packages/auth/src/database_adapter.ts). `createVerificationDeletionStep` then deletes it with its owner.
 
@@ -106,11 +107,16 @@ A token in the `result` is saved in its cookie. Which ones are deleted depends o
 
 `cancel_identity_verification` also deletes the cookie of the flow it cancelled. `conflict` usually keeps the cookie, because it can belong to a newer request from another tab.
 
-An empty list compiles, so test each rule. Check that the cookie is there first, that it's gone afterwards, and that the others and the session stay. `cancel_oauth_account_disconnection` in [oauth_accounts.test.ts](packages/auth/tests/oauth_accounts.test.ts) does this for a success, and `confirm_passkey_deletion` in [oauth_only.test.ts](packages/auth/tests/oauth_only.test.ts) for an error.
+`getActionSessionTokens` in [cookies.ts](packages/auth/src/cookies.ts) has two exceptions:
+
+- **With account switching, `invalid_session_token` keeps the active `sessionToken`.** The user may have switched since the request was sent, and a late response can't undo that. Only the session in the request ends on this device. "a slow response doesn't change the account back" in [account_switching.test.ts](packages/auth/tests/account_switching.test.ts) tests this.
+- **Without identity checks, cancelling a flow also deletes `identityVerificationSessionToken`.** That's when passwords are the only method. The cookie can be left from before the others were turned off, and it isn't in `ends.success`. [identity_verification_cancellation.test.ts](packages/auth/tests/identity_verification_cancellation.test.ts) tests this for each flow in `passwordFlows`.
+
+An empty list compiles, so test each rule. Check that the cookie is there first, that it's gone afterwards, and that the others and the session stay, apart from these exceptions. `cancel_oauth_account_disconnection` in [oauth_accounts.test.ts](packages/auth/tests/oauth_accounts.test.ts) does this for a success, and `confirm_passkey_deletion` in [oauth_only.test.ts](packages/auth/tests/oauth_only.test.ts) for an error.
 
 ### Testing a flow
 
-[session_deletion.test.ts](packages/auth/tests/session_deletion.test.ts) has a test for each step above, on several databases. Also add the flow to these:
+[session_deletion.test.ts](packages/auth/tests/session_deletion.test.ts) has a test for each step above, on several databases. "only counts for the session that started, and the flow it was for" gives the cookie of one session to another session of the same user, and expects `session_mismatch`. Also add the flow to these:
 
 - **[sessions.test.ts](packages/auth/tests/sessions.test.ts):** `startEveryFlow` and `flows`, which fail without it, and `lastActions`, which doesn't.
 - **[identity_verification_cancellation.test.ts](packages/auth/tests/identity_verification_cancellation.test.ts):** `starts`, which TypeScript asks for, and `passwordFlows` if a password is enough.
@@ -144,7 +150,7 @@ Test the types and the server in each case:
 | `true`                       | `on`                                                                       | The rest of `account_switching.test.ts`, and [options.test.ts](packages/auth/tests/options.test.ts)                                                                                            |
 | Only known when the app runs | `withFlag` and `widened`                                                   | "turning it on or off for an app in use" in `account_switching.test.ts`                                                                                                                        |
 
-[declarations.test.ts](packages/auth/tests/declarations.test.ts) also checks that the types and the server agree. It sends every action to each setup in [typed_parity.ts](packages/auth/tests/helpers/typed_parity.ts), and compiles the same calls against the published types. `everything` has account switching on, and the others leave it out. Add your option to `everything`. It sends one set of values per action, so a value such as `sessionId` needs its own tests.
+[declarations.test.ts](packages/auth/tests/declarations.test.ts) also checks that the types and the server agree. It sends every action to each setup in [typed_parity.ts](packages/auth/tests/helpers/typed_parity.ts), and compiles the same calls against the published types. `everything` has account switching on, and the others leave it out. Add your option to `everything`. `getCalls` in [client_parity.ts](packages/auth/tests/helpers/client_parity.ts) sends `start_signup`, `sign_in` and `start_password_reset` with an email address, a phone number and a username. If another action accepts any one of these, add it to `identifierActions` there, and add a new kind of identifier to `identifiers`. Other actions get the values from `cases` only, so an optional value such as `sessionId` needs its own tests.
 
 **What is checked:** TypeScript asks for the value in `createSharedServer`, the text in `optionRequirements`, its name in the docs, and a typo for a new option with settings. The tests find a wrong default, a warning that doesn't help, and types that disagree with the server.
 
