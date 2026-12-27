@@ -838,8 +838,7 @@ function getErrorCode(context: CallbackContext, error: unknown): OAuthCallbackEr
 }
 
 function logCallbackError(context: CallbackContext, errorMessage: string): void {
-  const { server, requestId, clientIPAddress } = context
-  logActionInternalError(server, requestId, clientIPAddress, routeOAuthCallback, errorMessage)
+  logActionInternalError(context.server, errorMessage)
 }
 
 async function redirect(

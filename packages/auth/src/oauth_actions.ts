@@ -43,7 +43,7 @@ import {
   logOAuthAccountDisconnectionStartedRequestEvent,
   logOAuthSigninStartedRequestEvent
 } from "./request_events"
-import type { ActionServer, Server } from "./server"
+import type { ActionServer } from "./server"
 import { createSessionToken } from "./session_token"
 import { checkOtherSigninMethod } from "./signin_method"
 import { getUser } from "./user"
@@ -65,9 +65,6 @@ export const actionConfirmOAuthAccountDisconnection = "confirm_oauth_account_dis
 
 async function validateActionOAuthAccountConnectionSession(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
   sessionToken: string,
   oauthAccountConnectionSessionToken: string
 ): Promise<
@@ -103,9 +100,6 @@ async function validateActionOAuthAccountConnectionSession(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionName,
       `failed to validate oauth account connection session: ${String(error)}`
     )
 
@@ -125,9 +119,6 @@ async function validateActionOAuthAccountConnectionSession(
 
 async function validateActionOAuthAccountDisconnectionSession(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
   sessionToken: string,
   oauthAccountDisconnectionSessionToken: string
 ): Promise<
@@ -163,9 +154,6 @@ async function validateActionOAuthAccountDisconnectionSession(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionName,
       `failed to validate oauth account disconnection session: ${String(error)}`
     )
 
@@ -184,7 +172,7 @@ async function validateActionOAuthAccountDisconnectionSession(
 }
 
 export async function startOAuthSigninAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   providerName: string,
@@ -227,14 +215,7 @@ export async function startOAuthSigninAction(
     ;({ oauthSigninSession, oauthSigninSessionSecret, state, codeVerifier } =
       await createOAuthSigninSession(server, providerName, resolvedRedirectURL, resolvedErrorURL))
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartOAuthSignin,
-      `failed to create oauth signin session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to create oauth signin session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -257,9 +238,7 @@ export async function startOAuthSigninAction(
 }
 
 export async function cancelOAuthSigninAction(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
+  server: ActionServer,
   oauthSigninSessionToken: string
 ): Promise<ActionResult<"cancel_oauth_signin">> {
   let oauthSigninSession
@@ -273,9 +252,6 @@ export async function cancelOAuthSigninAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionCancelOAuthSignin,
       `failed to validate oauth signin session token: ${String(error)}`
     )
 
@@ -289,14 +265,7 @@ export async function cancelOAuthSigninAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelOAuthSignin,
-      `failed to delete oauth signin session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to delete oauth signin session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -305,8 +274,6 @@ export async function cancelOAuthSigninAction(
 
 export async function issueIdentityVerificationOAuthAuthorizationURLAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   identityVerificationSessionToken: string,
   providerName: string,
@@ -334,14 +301,7 @@ export async function issueIdentityVerificationOAuthAuthorizationURLAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionIssueIdentityVerificationOAuthAuthorizationURL,
-      `failed to get user: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get user: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -378,14 +338,7 @@ export async function issueIdentityVerificationOAuthAuthorizationURLAction(
   try {
     oauthAccounts = await getUserOAuthAccounts(server, session.userId)
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionIssueIdentityVerificationOAuthAuthorizationURL,
-      `failed to get user oauth accounts: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get user oauth accounts: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -411,9 +364,6 @@ export async function issueIdentityVerificationOAuthAuthorizationURLAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionIssueIdentityVerificationOAuthAuthorizationURL,
       `failed to issue identity verification session oauth state: ${String(error)}`
     )
 
@@ -489,9 +439,6 @@ export async function startOAuthAccountConnectionAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionStartOAuthAccountConnection,
       `failed to create oauth account connection session: ${String(error)}`
     )
 
@@ -523,16 +470,11 @@ export async function startOAuthAccountConnectionAction(
 
 export async function cancelOAuthAccountConnectionAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   oauthAccountConnectionSessionToken: string
 ): Promise<ActionResult<"cancel_oauth_account_connection">> {
   const validated = await validateActionOAuthAccountConnectionSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionCancelOAuthAccountConnection,
     sessionToken,
     oauthAccountConnectionSessionToken
   )
@@ -552,9 +494,6 @@ export async function cancelOAuthAccountConnectionAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionCancelOAuthAccountConnection,
       `failed to delete oauth account connection session: ${String(error)}`
     )
 
@@ -566,16 +505,11 @@ export async function cancelOAuthAccountConnectionAction(
 
 export async function issueOAuthAccountConnectionAuthorizationURLAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   oauthAccountConnectionSessionToken: string
 ): Promise<ActionResult<"issue_oauth_account_connection_authorization_url">> {
   const validated = await validateActionOAuthAccountConnectionSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionIssueOAuthAccountConnectionAuthorizationURL,
     sessionToken,
     oauthAccountConnectionSessionToken
   )
@@ -607,9 +541,6 @@ export async function issueOAuthAccountConnectionAuthorizationURLAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionIssueOAuthAccountConnectionAuthorizationURL,
       `failed to issue oauth account connection session state: ${String(error)}`
     )
 
@@ -651,14 +582,7 @@ export async function startOAuthAccountDisconnectionAction(
       return { errorCode: "oauth_account_not_found" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartOAuthAccountDisconnection,
-      `failed to get oauth account: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get oauth account: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -673,14 +597,7 @@ export async function startOAuthAccountDisconnectionAction(
       oauthAccountId: oauthAccount.id
     })
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartOAuthAccountDisconnection,
-      `failed to check other signin method: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to check other signin method: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -707,9 +624,6 @@ export async function startOAuthAccountDisconnectionAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionStartOAuthAccountDisconnection,
       `failed to create oauth account disconnection session: ${String(error)}`
     )
 
@@ -742,16 +656,11 @@ export async function startOAuthAccountDisconnectionAction(
 
 export async function cancelOAuthAccountDisconnectionAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   oauthAccountDisconnectionSessionToken: string
 ): Promise<ActionResult<"cancel_oauth_account_disconnection">> {
   const validated = await validateActionOAuthAccountDisconnectionSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionCancelOAuthAccountDisconnection,
     sessionToken,
     oauthAccountDisconnectionSessionToken
   )
@@ -771,9 +680,6 @@ export async function cancelOAuthAccountDisconnectionAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionCancelOAuthAccountDisconnection,
       `failed to delete oauth account disconnection session: ${String(error)}`
     )
 
@@ -792,9 +698,6 @@ export async function confirmOAuthAccountDisconnectionAction(
 ): Promise<ActionResult<"confirm_oauth_account_disconnection">> {
   const validated = await validateActionOAuthAccountDisconnectionSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionConfirmOAuthAccountDisconnection,
     sessionToken,
     oauthAccountDisconnectionSessionToken
   )
@@ -814,14 +717,7 @@ export async function confirmOAuthAccountDisconnectionAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionConfirmOAuthAccountDisconnection,
-      `failed to get user: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get user: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -846,9 +742,6 @@ export async function confirmOAuthAccountDisconnectionAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionConfirmOAuthAccountDisconnection,
       `failed to complete oauth account disconnection: ${String(error)}`
     )
 
@@ -886,9 +779,6 @@ export async function confirmOAuthAccountDisconnectionAction(
     } catch (error) {
       logActionInternalError(
         server,
-        requestId,
-        clientIPAddress,
-        actionConfirmOAuthAccountDisconnection,
         `failed to send oauth account disconnected notification email: ${String(error)}`
       )
     }

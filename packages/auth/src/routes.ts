@@ -1584,12 +1584,7 @@ async function actionRoute(
     } else if (actionName === actionCancelOAuthSignin) {
       const oauthSigninSessionToken = actionValues.getSessionToken("oauthSigninSessionToken")
 
-      result = await cancelOAuthSigninAction(
-        server,
-        requestId,
-        clientIPAddress,
-        oauthSigninSessionToken
-      )
+      result = await cancelOAuthSigninAction(server, oauthSigninSessionToken)
     } else if (actionName === actionIssueIdentityVerificationOAuthAuthorizationURL) {
       const sessionToken = actionValues.getSessionToken("sessionToken")
 
@@ -1603,8 +1598,6 @@ async function actionRoute(
 
       result = await issueIdentityVerificationOAuthAuthorizationURLAction(
         server,
-        requestId,
-        clientIPAddress,
         sessionToken,
         identityVerificationSessionToken,
         provider,
@@ -1635,8 +1628,6 @@ async function actionRoute(
 
       result = await cancelOAuthAccountConnectionAction(
         server,
-        requestId,
-        clientIPAddress,
         sessionToken,
         oauthAccountConnectionSessionToken
       )
@@ -1649,8 +1640,6 @@ async function actionRoute(
 
       result = await issueOAuthAccountConnectionAuthorizationURLAction(
         server,
-        requestId,
-        clientIPAddress,
         sessionToken,
         oauthAccountConnectionSessionToken
       )
@@ -1674,8 +1663,6 @@ async function actionRoute(
 
       result = await cancelOAuthAccountDisconnectionAction(
         server,
-        requestId,
-        clientIPAddress,
         sessionToken,
         oauthAccountDisconnectionSessionToken
       )
@@ -2188,7 +2175,7 @@ async function actionRoute(
     if (error instanceof InvalidSessionTokenError) {
       result = { errorCode: "invalid_session_token" }
     } else {
-      logActionInternalError(server, requestId, clientIPAddress, actionName, String(error))
+      logActionInternalError(server, String(error))
       result = { errorCode: "unexpected_error" }
     }
   }
