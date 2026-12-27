@@ -67,12 +67,13 @@ The test doesn't compare anything outside `src`, such as `package.json` and migr
 
 **Logging:** results and internal errors are logged under the right name by themselves. If the action changes something, also log an event from [request_events.ts](packages/auth/src/request_events.ts), as `set_username` does. Checking a name changes nothing, so it has none.
 
-**What is checked:** after step 1, `typecheck` fails until steps 2, 4, 5 and 6 are done. It also finds unknown errors, options and cookies, and the values or result of another action. [typed_action_rules.ts](packages/auth/tests/helpers/typed_action_rules.ts) and [typed_action_handlers.ts](packages/auth/tests/helpers/typed_action_handlers.ts) list these mistakes. Step 9 fails its test if you forget it. [sessions.test.ts](packages/auth/tests/sessions.test.ts) fails each database step in turn, and expects one error in the logs with the action's name.
+**What is checked:** after step 1, `typecheck` fails until steps 2, 4, 5 and 6 are done. It also finds unknown options and cookies, input keys that the action doesn't have, and values or errors that don't fit its result. [typed_action_rules.ts](packages/auth/tests/helpers/typed_action_rules.ts) and [typed_action_handlers.ts](packages/auth/tests/helpers/typed_action_handlers.ts) list these mistakes. Step 9 fails its test if you forget it. [sessions.test.ts](packages/auth/tests/sessions.test.ts) fails each database step in turn, and expects one error in the logs with the action's name.
 
 **Check yourself:**
 
 - **The rule in step 2.** `options: null` compiles too, and only the tests from step 7 can notice.
 - **The order of arguments.** TypeScript can't tell two strings apart.
+- **The right handler.** Another one with compatible types compiles too. If `issue_two_factor_verification_email_code` and `issue_two_factor_verification_phone_code` call each other's, only tests such as [two_factor.test.ts](packages/auth/tests/two_factor.test.ts) notice. So test what the action does, not only that it succeeds.
 - **[Errors that it never returns.](#changing-the-errors-of-an-action)**
 - **Whether it needs its own rate limit.** This one only has the limit for all requests from an IP address. The guide [lists them](apps/docs/content/docs/production/rate-limits.mdx).
 
@@ -96,20 +97,20 @@ Something that belongs to a verification, such as a code, needs its `action` in 
 
 ### Cookies
 
-A token in the `result` is saved in its cookie. Which ones are deleted depends on what the action returns:
+A token in the `result` is saved in its cookie. By default, these are deleted:
 
-| Result                                                   | Cookies that are deleted                                                                                                                                     |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Success                                                  | The ones in `ends.success`. Confirming and cancelling have `sessionDeletionSessionToken`, and verifying the password has `identityVerificationSessionToken`. |
-| `invalid_session_token`                                  | Every one the handler read, without a rule.                                                                                                                  |
-| `session_mismatch`, or another `invalid_…_session_token` | The same, except `sessionToken`.                                                                                                                             |
-| Any other error                                          | None, unless it's in `ends.error`. `confirm_passkey_deletion` has `last_signin_method` there, because its flow is over.                                      |
+| Result                                                   | Cookies that are deleted                                                                                                                                                                                                                                                   |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Success                                                  | The ones in `ends.success`, but `sessionToken` only if the handler read it. Signing out another account doesn't, so the active one stays. Confirming and cancelling have `sessionDeletionSessionToken`, and verifying the password has `identityVerificationSessionToken`. |
+| `invalid_session_token`                                  | Every one the handler read, without a rule.                                                                                                                                                                                                                                |
+| `session_mismatch`, or another `invalid_…_session_token` | The same, except `sessionToken`.                                                                                                                                                                                                                                           |
+| Any other error                                          | None, unless it's in `ends.error`. `confirm_passkey_deletion` has `last_signin_method` there, because its flow is over.                                                                                                                                                    |
 
-`cancel_identity_verification` also deletes the cookie of the flow it cancelled. `conflict` usually keeps the cookie, because it can belong to a newer request from another tab.
+`cancel_identity_verification` and `cancel_two_factor_verification` also delete the cookie of the flow in `cancelledAction`. `conflict` usually keeps the cookie, because it can belong to a newer request from another tab.
 
-`getActionSessionTokens` in [cookies.ts](packages/auth/src/cookies.ts) has two exceptions:
+`getActionSessionTokens` in [cookies.ts](packages/auth/src/cookies.ts) has two exceptions to the table:
 
-- **With account switching, `invalid_session_token` keeps the active `sessionToken`.** The user may have switched since the request was sent, and a late response can't undo that. Only the session in the request ends on this device. "a slow response doesn't change the account back" in [account_switching.test.ts](packages/auth/tests/account_switching.test.ts) tests this.
+- **With account switching, no error deletes the active `sessionToken`,** neither `invalid_session_token` nor a rule in `ends.error`, such as `conflict` for `sign_out`. The user may have switched since the request was sent, and a late response can't undo that. Only the session in the request ends on this device. "a slow response doesn't change the account back" in [account_switching.test.ts](packages/auth/tests/account_switching.test.ts) tests this for `invalid_session_token`.
 - **Without identity checks, successfully cancelling a `VerifyingAction` also deletes `identityVerificationSessionToken`,** which isn't in `ends.success`. That's when passwords are the only sign-in method and `password.twoFactor` is left out. The cookie can be left from before the others were turned off. Cancelling a sign-up or a password reset keeps it. [identity_verification_cancellation.test.ts](packages/auth/tests/identity_verification_cancellation.test.ts) tests both.
 
 An empty list compiles, so test each rule. Check that the cookie is there first, that it's gone afterwards, and that the others and the session stay, apart from these exceptions. `cancel_oauth_account_disconnection` in [oauth_accounts.test.ts](packages/auth/tests/oauth_accounts.test.ts) does this for a success, and `confirm_passkey_deletion` in [oauth_only.test.ts](packages/auth/tests/oauth_only.test.ts) for an error.
