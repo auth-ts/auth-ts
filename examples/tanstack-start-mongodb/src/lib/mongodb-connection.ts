@@ -1,4 +1,4 @@
-import { DatabaseConstraintError, type Step } from "@auth-ts/auth"
+import { DatabaseConstraintError, type Step } from "@auth-ts/auth/adapters"
 import { runSteps } from "@auth-ts/auth/adapters/mongodb"
 import { DurableObject } from "cloudflare:workers"
 import { MongoClient } from "mongodb"

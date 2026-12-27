@@ -16,7 +16,7 @@ import {
   parent,
   type Step,
   type Values
-} from "../src/index"
+} from "../src/adapters"
 import { DatabaseLimit } from "../src/ratelimit"
 import { tables } from "../src/schema"
 import { createTestApp, minute } from "./helpers/app"

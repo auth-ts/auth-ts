@@ -2,7 +2,7 @@ import { MongoClient } from "mongodb"
 import { MongoMemoryReplSet } from "mongodb-memory-server-core"
 import { createCollections, MongoDatabase } from "../../src/adapters/mongodb"
 import { toCamelCase } from "../../src/database_names"
-import type { DatabaseAdapter } from "../../src/index"
+import type { DatabaseAdapter } from "../../src/adapters"
 import { tables } from "../../src/schema"
 import { createDocumentTestDatabase, type TestDatabase } from "./databases"
 

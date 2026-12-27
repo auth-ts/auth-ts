@@ -1,4 +1,4 @@
-import { DatabaseConstraintError } from "@auth-ts/auth"
+import { DatabaseConstraintError } from "@auth-ts/auth/adapters"
 import { MongoDatabase } from "@auth-ts/auth/adapters/mongodb"
 import { exports } from "cloudflare:workers"
 

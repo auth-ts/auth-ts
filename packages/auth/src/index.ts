@@ -208,7 +208,6 @@ export {
   type AuthDatabaseOptions,
   createAuthDatabase
 } from "./database"
-export * from "./database_adapter"
 export type { DatabaseStatement } from "./database_statements"
 export type { DrizzleDatabaseOptions } from "./drizzle"
 export type {

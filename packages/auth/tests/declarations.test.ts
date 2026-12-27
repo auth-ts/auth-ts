@@ -171,7 +171,8 @@ test("consumers can emit compact declarations from the published entry points", 
       "`{ db }`",
       "`MongoDatabase`",
       "`createAuthDatabase`",
-      "`DatabaseAdapter`"
+      "`DatabaseAdapter`",
+      "`@auth-ts/auth/adapters`"
     ]) {
       expect(descriptions.options.get("database")).toContain(name)
     }
