@@ -106,7 +106,7 @@ A token in the `result` is saved in its cookie. By default, these are deleted:
 | `session_mismatch`, or another `invalid_…_session_token` | The same, except `sessionToken`.                                                                                                                                                                                                                                           |
 | Any other error                                          | None, unless it's in `ends.error`. `confirm_passkey_deletion` has `last_signin_method` there, because its flow is over.                                                                                                                                                    |
 
-`cancel_identity_verification` and `cancel_two_factor_verification` also delete the cookie of the flow in `cancelledAction`. `conflict` usually keeps the cookie, because it can belong to a newer request from another tab.
+`cancel_identity_verification` also deletes the cookie of the flow it cancelled. `cancel_two_factor_verification` only deletes `twoFactorVerificationSessionToken` for a sign-in, and also `passwordResetSessionToken` for a password reset. `conflict` usually keeps the cookie, because it can belong to a newer request from another tab.
 
 `getActionSessionTokens` in [cookies.ts](packages/auth/src/cookies.ts) has two exceptions to the table:
 
