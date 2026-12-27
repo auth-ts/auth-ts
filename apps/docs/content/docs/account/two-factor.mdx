@@ -76,8 +76,15 @@ It also returns the ones you no longer offer, so people can remove them. Only ca
 Removing the last one turns two-step verification off. Say so on the page before they confirm. Your server can read what the page needs from the pending removal:
 
 ```ts
+const { session } = await auth.validateRequestSessionToken(request)
+
 const { twoFactorDeletionSession } =
   await auth.validateRequestTwoFactorDeletionSessionToken(request)
+
+// Another session started this one, such as before switching accounts.
+if (twoFactorDeletionSession.sessionId !== session.id) {
+  throw new Error("two-factor deletion not found")
+}
 
 const {
   id: twoFactorDeletionSessionId,

@@ -730,6 +730,8 @@ test("signing out doesn't send the token of a session that was ended elsewhere",
   browser.setCookies.length = 0
   expect(await browser.run("sign_out")).toBe("conflict")
   expect(browser.setCookies.filter((text) => text.includes(`=${firstId}.`))).toEqual([])
+  // The user may have switched in the meantime, so the response can't end the active session.
+  expect(browser.setCookies.filter((text) => text.startsWith(`${mainCookie}=`))).toEqual([])
   expect(browser.cookies.has(`${mainCookie}_${firstId}`)).toBe(false)
   expect(browser.cookies.has(`${mainCookie}_${secondId}`)).toBe(true)
 })
