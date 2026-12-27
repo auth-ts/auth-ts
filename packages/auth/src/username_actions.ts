@@ -10,7 +10,7 @@ import { ItemConflictError, ItemNotFoundError, UsernameAlreadySetError } from ".
 import { logActionInternalError } from "./logging"
 import { startPhoneNumberPasswordResetAction } from "./phone_number_actions"
 import { logUsernameUpdatedRequestEvent } from "./request_events"
-import type { ActionServer, Server } from "./server"
+import type { ActionServer } from "./server"
 import {
   checkUserUsernameAvailability,
   getUserByUsername,
@@ -22,9 +22,7 @@ export const actionCheckUsernameAvailability = "check_username_availability"
 export const actionSetUsername = "set_username"
 
 export async function checkUsernameAvailabilityAction(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
+  server: ActionServer,
   username: string
 ): Promise<ActionResult<"check_username_availability">> {
   if (!verifyUsernamePattern(username)) {
@@ -34,14 +32,7 @@ export async function checkUsernameAvailabilityAction(
   try {
     return { values: { available: await checkUserUsernameAvailability(server, username) } }
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCheckUsernameAvailability,
-      `failed to check user username availability: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to check user username availability: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 }
@@ -84,14 +75,7 @@ export async function setUsernameAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSetUsername,
-      `failed to set user username: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to set user username: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -127,14 +111,7 @@ export async function signInWithUsernameAction(
       return { errorCode: "user_not_found" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSignIn,
-      `failed to get user by username: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get user by username: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -161,14 +138,7 @@ export async function startUsernamePasswordResetAction(
       return { errorCode: "user_not_found" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartPasswordReset,
-      `failed to get user by username: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get user by username: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 

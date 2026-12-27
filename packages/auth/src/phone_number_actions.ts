@@ -96,7 +96,7 @@ import {
   logSignupPhoneNumberVerificationFailedRequestEvent,
   logSignupPhoneNumberVerifiedRequestEvent
 } from "./request_events"
-import { resetRateLimit, type ActionServer, type Server } from "./server"
+import { resetRateLimit, type ActionServer } from "./server"
 import { createSessionToken } from "./session_token"
 import {
   createPhoneNumberSignupSession,
@@ -128,7 +128,7 @@ export const actionVerifyPhoneNumberUpdateNewPhoneNumberVerificationCode =
 export const actionVerifyPasswordResetPhoneCode = "verify_password_reset_phone_code"
 
 export async function startPhoneNumberSignupAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   phoneNumber: string
@@ -146,14 +146,7 @@ export async function startPhoneNumberSignupAction(
   try {
     signupAllowed = await isSignupAllowed(server, { phoneNumber })
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartSignup,
-      `failed to check if signup is allowed: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to check if signup is allowed: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -168,9 +161,6 @@ export async function startPhoneNumberSignupAction(
   } catch (error) {
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionStartSignup,
       `failed to check user phone number availability: ${String(error)}`
     )
 
@@ -201,14 +191,7 @@ export async function startPhoneNumberSignupAction(
     ;({ signupSession, signupSessionSecret, phoneNumberVerificationCode } =
       await createPhoneNumberSignupSession(server, phoneNumber))
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartSignup,
-      `failed to create signup session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to create signup session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -229,9 +212,6 @@ export async function startPhoneNumberSignupAction(
   } catch (error) {
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionStartSignup,
       `failed to send signup phone number verification code: ${String(error)}`
     )
 
@@ -278,14 +258,7 @@ export async function sendSignupPhoneNumberVerificationCodeAction(
   try {
     signupAllowed = await isSignupAllowed(server, signupSession)
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSendSignupPhoneNumberVerificationCode,
-      `failed to check if signup is allowed: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to check if signup is allowed: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -315,9 +288,6 @@ export async function sendSignupPhoneNumberVerificationCodeAction(
   } catch (error) {
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionSendSignupPhoneNumberVerificationCode,
       `failed to replace signup phone number verification code: ${String(error)}`
     )
 
@@ -333,9 +303,6 @@ export async function sendSignupPhoneNumberVerificationCodeAction(
   } catch (error) {
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionSendSignupPhoneNumberVerificationCode,
       `failed to send signup phone number verification code: ${String(error)}`
     )
 
@@ -417,9 +384,6 @@ export async function verifySignupPhoneNumberVerificationCodeAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionVerifySignupPhoneNumberVerificationCode,
       `failed to set signup session as phone number verified: ${String(error)}`
     )
 
@@ -459,14 +423,7 @@ export async function signInWithPhoneNumberAction(
       return { errorCode: "user_not_found" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSignIn,
-      `failed to get user by phone number: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get user by phone number: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -474,7 +431,7 @@ export async function signInWithPhoneNumberAction(
 }
 
 export async function startPhoneCodeSigninAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   phoneNumber: string
@@ -492,14 +449,7 @@ export async function startPhoneCodeSigninAction(
       return { errorCode: "user_not_found" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartPhoneCodeSignin,
-      `failed to get user by phone number: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get user by phone number: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -531,14 +481,7 @@ export async function startPhoneCodeSigninAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartPhoneCodeSignin,
-      `failed to create phone code signin session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to create phone code signin session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -554,14 +497,7 @@ export async function startPhoneCodeSigninAction(
   try {
     await sendSigninPhoneCode(server, user.phoneNumber, phoneCode)
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartPhoneCodeSignin,
-      `failed to send signin phone code: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to send signin phone code: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -582,9 +518,7 @@ export async function startPhoneCodeSigninAction(
 }
 
 export async function cancelPhoneCodeSigninAction(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
+  server: ActionServer,
   phoneCodeSigninSessionToken: string
 ): Promise<ActionResult<"cancel_phone_code_signin">> {
   let phoneCodeSigninSession
@@ -601,9 +535,6 @@ export async function cancelPhoneCodeSigninAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionCancelPhoneCodeSignin,
       `failed to validate phone code signin session token: ${String(error)}`
     )
 
@@ -617,14 +548,7 @@ export async function cancelPhoneCodeSigninAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelPhoneCodeSignin,
-      `failed to delete phone code signin session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to delete phone code signin session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -652,9 +576,6 @@ export async function verifyPhoneCodeSigninPhoneCodeAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionVerifyPhoneCodeSigninPhoneCode,
       `failed to validate phone code signin session token: ${String(error)}`
     )
 
@@ -670,14 +591,7 @@ export async function verifyPhoneCodeSigninPhoneCodeAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyPhoneCodeSigninPhoneCode,
-      `failed to get user: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get user: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -716,14 +630,7 @@ export async function verifyPhoneCodeSigninPhoneCodeAction(
   try {
     signinAllowed = await isSigninAllowed(server, phoneCodeSigninSession.userId)
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyPhoneCodeSigninPhoneCode,
-      `failed to check if signin is allowed: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to check if signin is allowed: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -749,14 +656,7 @@ export async function verifyPhoneCodeSigninPhoneCodeAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyPhoneCodeSigninPhoneCode,
-      `failed to complete phone code signin: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to complete phone code signin: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -811,14 +711,7 @@ export async function issueIdentityVerificationPhoneCodeAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionIssueIdentityVerificationPhoneCode,
-      `failed to get user: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get user: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -868,9 +761,6 @@ export async function issueIdentityVerificationPhoneCodeAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionIssueIdentityVerificationPhoneCode,
       `failed to issue identity verification session phone code: ${String(error)}`
     )
 
@@ -894,9 +784,6 @@ export async function issueIdentityVerificationPhoneCodeAction(
   } catch (error) {
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionIssueIdentityVerificationPhoneCode,
       `failed to send identity verification phone code: ${String(error)}`
     )
 
@@ -916,8 +803,6 @@ export async function issueIdentityVerificationPhoneCodeAction(
 
 export async function revokeIdentityVerificationPhoneCodeAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   identityVerificationSessionToken: string
 ): Promise<ActionResult<"revoke_identity_verification_phone_code">> {
@@ -946,9 +831,6 @@ export async function revokeIdentityVerificationPhoneCodeAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionRevokeIdentityVerificationPhoneCode,
       `failed to revoke identity verification session phone code: ${String(error)}`
     )
 
@@ -992,9 +874,6 @@ export async function verifyIdentityVerificationPhoneCodeAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionVerifyIdentityVerificationPhoneCode,
       `failed to get identity verification session user phone number: ${String(error)}`
     )
 
@@ -1010,14 +889,7 @@ export async function verifyIdentityVerificationPhoneCodeAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyIdentityVerificationPhoneCode,
-      `failed to get user: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get user: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -1088,14 +960,7 @@ export async function verifyIdentityVerificationPhoneCodeAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyIdentityVerificationPhoneCode,
-      `failed to complete identity verification: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to complete identity verification: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -1118,9 +983,6 @@ export async function verifyIdentityVerificationPhoneCodeAction(
 
 async function validateActionPhoneNumberUpdateSession(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
   sessionToken: string,
   phoneNumberUpdateSessionToken: string
 ): Promise<
@@ -1155,9 +1017,6 @@ async function validateActionPhoneNumberUpdateSession(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionName,
       `failed to validate phone number update session: ${String(error)}`
     )
 
@@ -1202,14 +1061,7 @@ export async function startPhoneNumberUpdateAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartPhoneNumberUpdate,
-      `failed to create phone number update session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to create phone number update session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -1241,16 +1093,11 @@ export async function startPhoneNumberUpdateAction(
 
 export async function cancelPhoneNumberUpdateAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   phoneNumberUpdateSessionToken: string
 ): Promise<ActionResult<"cancel_phone_number_update">> {
   const validated = await validateActionPhoneNumberUpdateSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionCancelPhoneNumberUpdate,
     sessionToken,
     phoneNumberUpdateSessionToken
   )
@@ -1272,14 +1119,7 @@ export async function cancelPhoneNumberUpdateAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelPhoneNumberUpdate,
-      `failed to delete phone number update session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to delete phone number update session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -1296,9 +1136,6 @@ export async function verifyPhoneNumberUpdateUserPasswordAction(
 ): Promise<ActionResult<"verify_phone_number_update_user_password">> {
   const validated = await validateActionPhoneNumberUpdateSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyPhoneNumberUpdateUserPassword,
     sessionToken,
     phoneNumberUpdateSessionToken
   )
@@ -1344,9 +1181,6 @@ export async function verifyPhoneNumberUpdateUserPasswordAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionVerifyPhoneNumberUpdateUserPassword,
       `failed to set phone number update session as user identity verified: ${String(error)}`
     )
 
@@ -1375,9 +1209,6 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
 ): Promise<ActionResult<"set_phone_number_update_new_phone_number">> {
   const validated = await validateActionPhoneNumberUpdateSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionSetPhoneNumberUpdateNewPhoneNumber,
     sessionToken,
     phoneNumberUpdateSessionToken
   )
@@ -1411,14 +1242,7 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
         return { errorCode: "conflict" }
       }
 
-      logActionInternalError(
-        server,
-        requestId,
-        clientIPAddress,
-        actionSetPhoneNumberUpdateNewPhoneNumber,
-        `failed to get user: ${String(error)}`
-      )
-
+      logActionInternalError(server, `failed to get user: ${String(error)}`)
       return { errorCode: "unexpected_error" }
     }
 
@@ -1447,14 +1271,7 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
         return { errorCode: "conflict" }
       }
 
-      logActionInternalError(
-        server,
-        requestId,
-        clientIPAddress,
-        actionSetPhoneNumberUpdateNewPhoneNumber,
-        `failed to complete phone number removal: ${String(error)}`
-      )
-
+      logActionInternalError(server, `failed to complete phone number removal: ${String(error)}`)
       return { errorCode: "unexpected_error" }
     }
 
@@ -1482,9 +1299,6 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
   } catch (error) {
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionSetPhoneNumberUpdateNewPhoneNumber,
       `failed to check user phone number availability: ${String(error)}`
     )
 
@@ -1522,9 +1336,6 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionSetPhoneNumberUpdateNewPhoneNumber,
       `failed to set phone number update session new phone number: ${String(error)}`
     )
 
@@ -1540,9 +1351,6 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
   } catch (error) {
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionSetPhoneNumberUpdateNewPhoneNumber,
       `failed to send phone number update new phone number verification code: ${String(error)}`
     )
 
@@ -1569,9 +1377,6 @@ export async function sendPhoneNumberUpdateNewPhoneNumberVerificationCodeAction(
 ): Promise<ActionResult<"send_phone_number_update_new_phone_number_verification_code">> {
   const validated = await validateActionPhoneNumberUpdateSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionSendPhoneNumberUpdateNewPhoneNumberVerificationCode,
     sessionToken,
     phoneNumberUpdateSessionToken
   )
@@ -1617,9 +1422,6 @@ export async function sendPhoneNumberUpdateNewPhoneNumberVerificationCodeAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionSendPhoneNumberUpdateNewPhoneNumberVerificationCode,
       `failed to replace new phone number verification code: ${String(error)}`
     )
 
@@ -1635,9 +1437,6 @@ export async function sendPhoneNumberUpdateNewPhoneNumberVerificationCodeAction(
   } catch (error) {
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionSendPhoneNumberUpdateNewPhoneNumberVerificationCode,
       `failed to send phone number update new phone number verification code: ${String(error)}`
     )
 
@@ -1665,9 +1464,6 @@ export async function verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeActio
 ): Promise<ActionResult<"verify_phone_number_update_new_phone_number_verification_code">> {
   const validated = await validateActionPhoneNumberUpdateSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyPhoneNumberUpdateNewPhoneNumberVerificationCode,
     sessionToken,
     phoneNumberUpdateSessionToken
   )
@@ -1691,14 +1487,7 @@ export async function verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeActio
     phoneNumberUpdateSession.newPhoneNumberVerificationCodeSalt === null ||
     phoneNumberUpdateSession.newPhoneNumberVerificationCodeCreatedAt === null
   ) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyPhoneNumberUpdateNewPhoneNumberVerificationCode,
-      "new phone number verification code not defined"
-    )
-
+    logActionInternalError(server, "new phone number verification code not defined")
     return { errorCode: "unexpected_error" }
   }
 
@@ -1744,9 +1533,6 @@ export async function verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeActio
   } catch (error) {
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionVerifyPhoneNumberUpdateNewPhoneNumberVerificationCode,
       `failed to check user phone number availability: ${String(error)}`
     )
 
@@ -1769,14 +1555,7 @@ export async function verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeActio
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyPhoneNumberUpdateNewPhoneNumberVerificationCode,
-      `failed to complete phone number update: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to complete phone number update: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -1800,7 +1579,7 @@ export async function verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeActio
 }
 
 export async function startPhoneNumberPasswordResetAction(
-  server: Server,
+  server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   phoneNumber: string,
@@ -1819,14 +1598,7 @@ export async function startPhoneNumberPasswordResetAction(
       return { errorCode: "user_not_found" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartPasswordReset,
-      `failed to get user by phone number: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get user by phone number: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -1863,14 +1635,7 @@ export async function startPhoneNumberPasswordResetAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartPasswordReset,
-      `failed to create password reset: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to create password reset: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -1886,14 +1651,7 @@ export async function startPhoneNumberPasswordResetAction(
   try {
     await sendPasswordResetPhoneCode(server, user.phoneNumber, phoneCode)
   } catch (error) {
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartPasswordReset,
-      `failed to send password reset phone code: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to send password reset phone code: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -1931,9 +1689,6 @@ export async function verifyPasswordResetPhoneCodeAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionVerifyPasswordResetPhoneCode,
       `failed to validate password reset session token: ${String(error)}`
     )
 
@@ -1959,9 +1714,6 @@ export async function verifyPasswordResetPhoneCodeAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionVerifyPasswordResetPhoneCode,
       `failed to get password reset session user phone number: ${String(error)}`
     )
 
@@ -2010,9 +1762,6 @@ export async function verifyPasswordResetPhoneCodeAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionVerifyPasswordResetPhoneCode,
       `failed to set password reset session as user identity verified: ${String(error)}`
     )
 
@@ -2043,14 +1792,7 @@ export async function verifyPasswordResetPhoneCodeAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionVerifyPasswordResetPhoneCode,
-      `failed to get user: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get user: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 

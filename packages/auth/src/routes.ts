@@ -858,7 +858,7 @@ async function actionRoute(
     } else if (actionName === actionCheckUsernameAvailability) {
       const username = actionValues.getString("username")
 
-      result = await checkUsernameAvailabilityAction(server, requestId, clientIPAddress, username)
+      result = await checkUsernameAvailabilityAction(server, username)
     } else if (actionName === actionSetUsername) {
       const sessionToken = actionValues.getSessionToken("sessionToken")
       const username = actionValues.getString("username")
@@ -919,12 +919,7 @@ async function actionRoute(
         "phoneCodeSigninSessionToken"
       )
 
-      result = await cancelPhoneCodeSigninAction(
-        server,
-        requestId,
-        clientIPAddress,
-        phoneCodeSigninSessionToken
-      )
+      result = await cancelPhoneCodeSigninAction(server, phoneCodeSigninSessionToken)
     } else if (actionName === actionVerifyPhoneCodeSigninPhoneCode) {
       const phoneCodeSigninSessionToken = actionValues.getSessionToken(
         "phoneCodeSigninSessionToken"
@@ -1066,8 +1061,6 @@ async function actionRoute(
 
       result = await revokeIdentityVerificationPhoneCodeAction(
         server,
-        requestId,
-        clientIPAddress,
         sessionToken,
         identityVerificationSessionToken
       )
@@ -1178,8 +1171,6 @@ async function actionRoute(
 
       result = await cancelPhoneNumberUpdateAction(
         server,
-        requestId,
-        clientIPAddress,
         sessionToken,
         phoneNumberUpdateSessionToken
       )
@@ -1718,13 +1709,7 @@ async function actionRoute(
       const sessionToken = actionValues.getSessionToken("sessionToken")
       const usernameUpdateSessionToken = actionValues.getSessionToken("usernameUpdateSessionToken")
 
-      result = await cancelUsernameUpdateAction(
-        server,
-        requestId,
-        clientIPAddress,
-        sessionToken,
-        usernameUpdateSessionToken
-      )
+      result = await cancelUsernameUpdateAction(server, sessionToken, usernameUpdateSessionToken)
     } else if (actionName === actionVerifyUsernameUpdateUserPassword) {
       const sessionToken = actionValues.getSessionToken("sessionToken")
       const usernameUpdateSessionToken = actionValues.getSessionToken("usernameUpdateSessionToken")

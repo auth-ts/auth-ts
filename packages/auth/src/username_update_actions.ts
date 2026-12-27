@@ -34,9 +34,6 @@ export const actionSetUsernameUpdateNewUsername = "set_username_update_new_usern
 
 async function validateActionUsernameUpdateSession(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
   sessionToken: string,
   usernameUpdateSessionToken: string
 ): Promise<
@@ -69,14 +66,7 @@ async function validateActionUsernameUpdateSession(
       return { errorCode: "invalid_username_update_session_token" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionName,
-      `failed to validate username update session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to validate username update session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -110,14 +100,7 @@ export async function startUsernameUpdateAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartUsernameUpdate,
-      `failed to get user: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to get user: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -147,14 +130,7 @@ export async function startUsernameUpdateAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionStartUsernameUpdate,
-      `failed to create username update session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to create username update session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -186,16 +162,11 @@ export async function startUsernameUpdateAction(
 
 export async function cancelUsernameUpdateAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   usernameUpdateSessionToken: string
 ): Promise<ActionResult<"cancel_username_update">> {
   const validated = await validateActionUsernameUpdateSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionCancelUsernameUpdate,
     sessionToken,
     usernameUpdateSessionToken
   )
@@ -213,14 +184,7 @@ export async function cancelUsernameUpdateAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionCancelUsernameUpdate,
-      `failed to delete username update session: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to delete username update session: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -237,9 +201,6 @@ export async function verifyUsernameUpdateUserPasswordAction(
 ): Promise<ActionResult<"verify_username_update_user_password">> {
   const validated = await validateActionUsernameUpdateSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionVerifyUsernameUpdateUserPassword,
     sessionToken,
     usernameUpdateSessionToken
   )
@@ -285,9 +246,6 @@ export async function verifyUsernameUpdateUserPasswordAction(
 
     logActionInternalError(
       server,
-      requestId,
-      clientIPAddress,
-      actionVerifyUsernameUpdateUserPassword,
       `failed to set username update session as user identity verified: ${String(error)}`
     )
 
@@ -316,9 +274,6 @@ export async function setUsernameUpdateNewUsernameAction(
 ): Promise<ActionResult<"set_username_update_new_username">> {
   const validated = await validateActionUsernameUpdateSession(
     server,
-    requestId,
-    clientIPAddress,
-    actionSetUsernameUpdateNewUsername,
     sessionToken,
     usernameUpdateSessionToken
   )
@@ -343,14 +298,7 @@ export async function setUsernameUpdateNewUsernameAction(
         return { errorCode: "conflict" }
       }
 
-      logActionInternalError(
-        server,
-        requestId,
-        clientIPAddress,
-        actionSetUsernameUpdateNewUsername,
-        `failed to get user: ${String(error)}`
-      )
-
+      logActionInternalError(server, `failed to get user: ${String(error)}`)
       return { errorCode: "unexpected_error" }
     }
 
@@ -369,14 +317,7 @@ export async function setUsernameUpdateNewUsernameAction(
         return { errorCode: "conflict" }
       }
 
-      logActionInternalError(
-        server,
-        requestId,
-        clientIPAddress,
-        actionSetUsernameUpdateNewUsername,
-        `failed to complete username removal: ${String(error)}`
-      )
-
+      logActionInternalError(server, `failed to complete username removal: ${String(error)}`)
       return { errorCode: "unexpected_error" }
     }
 
@@ -411,14 +352,7 @@ export async function setUsernameUpdateNewUsernameAction(
       return { errorCode: "conflict" }
     }
 
-    logActionInternalError(
-      server,
-      requestId,
-      clientIPAddress,
-      actionSetUsernameUpdateNewUsername,
-      `failed to complete username update: ${String(error)}`
-    )
-
+    logActionInternalError(server, `failed to complete username update: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
