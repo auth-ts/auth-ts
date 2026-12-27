@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite"
 import { describe, expect, test } from "vitest"
-import { type Dialect, renameColumn, renameTable, toDialectStatement } from "../src/database_names"
-import { compileStep } from "../src/database_statements"
+import { type Dialect, renameColumn, renameTable } from "../src/database_names"
+import { compileStep, toDialectStatement } from "../src/database_statements"
 import { generateSQL, type SchemaOptions } from "../src/schema"
 import {
   createSessionVerificationsCondition,
