@@ -133,6 +133,7 @@ import {
 import {
   completePasskeySignin,
   createPasskeySigninAttempt,
+  createPasskeySigninAttemptToken,
   deletePasskeySigninAttempt,
   getPasskeySigninAttempt
 } from "./passkey_signin"
@@ -1245,7 +1246,7 @@ export async function startPasskeySigninAction(
 
   return {
     values: {
-      passkeySigninAttemptId: passkeySigninAttempt.id,
+      passkeySigninAttemptId: createPasskeySigninAttemptToken(passkeySigninAttempt),
       webauthnChallenge: encodeBase64(passkeySigninAttempt.challenge)
     }
   }

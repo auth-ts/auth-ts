@@ -110,7 +110,11 @@ import {
   InvalidPasskeyRegistrationSessionTokenError,
   validateRequestPasskeyRegistrationSessionToken
 } from "./passkey_registration"
-import { createPasskeySigninAttempt, type PasskeySigninAttempt } from "./passkey_signin"
+import {
+  createPasskeySigninAttempt,
+  createPasskeySigninAttemptToken,
+  type PasskeySigninAttempt
+} from "./passkey_signin"
 import {
   getOAuthAccessToken,
   getOAuthAccount,
@@ -1090,7 +1094,8 @@ export function createAuth(options: AuthOptions): Auth {
         throw new Error("createPasskeySigninAttempt needs the passkey option")
       }
 
-      return await run("createPasskeySigninAttempt", createPasskeySigninAttempt(shared))
+      const attempt = await run("createPasskeySigninAttempt", createPasskeySigninAttempt(shared))
+      return { ...attempt, id: createPasskeySigninAttemptToken(attempt) }
     }
   }
 }
