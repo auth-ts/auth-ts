@@ -14,11 +14,13 @@ const slowFiles: Record<string, number> = {
   "option_migrations_sqlite_stable.test.ts": 47,
   "drizzle_push.test.ts": 42,
   "option_migrations_postgres_stable.test.ts": 42,
-  "declarations.test.ts": 17,
-  "id_migrations.test.ts": 30,
+  "declarations.test.ts": 40,
+  "id_migrations.test.ts": 40,
+  "databases.test.ts": 25,
   "generated_ids_accounts.test.ts": 20,
   "generated_ids_signin.test.ts": 20,
-  "databases.test.ts": 25
+  "generated_ids.test.ts": 12,
+  "oauth_signup_ids.test.ts": 12
 }
 
 function getSeconds({ moduleId }: TestSpecification): number {
