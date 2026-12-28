@@ -465,7 +465,7 @@ test.for([
     )
 
     expect(output).toContain(
-      "To keep it, add phoneNumber and username back. Also add an oauth provider and password back, with enabled: false to keep them turned off. To delete it, run this again with --allow-removal."
+      "To keep it, add phoneNumber and username back. Also add an oauth provider and password back, with enabled: false to keep them turned off. To delete it, run this again with --allow-removal. That writes a schema without it, and applying the next migration then permanently deletes the data."
     )
 
     expect(await read("auth-schema.ts")).toBe(schema)
@@ -630,6 +630,11 @@ test.for<[string, string]>([
     const { code, output } = await run("generate")
     expect(code).toBe(1)
     expect(output).toContain("change plural and camelCase in database back")
+
+    expect(output).toContain(
+      "If you want empty ones, run this again with --allow-removal. That writes a schema with the new names, and applying the next migration then permanently deletes the data in the old tables."
+    )
+
     expect(await read("auth-schema.ts")).toBe(schema)
 
     expect((await run("generate", "--allow-removal")).code).toBe(0)

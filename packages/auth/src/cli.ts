@@ -650,7 +650,7 @@ function getRemovalError(
 ): string | undefined {
   // drizzle-kit takes these for new tables, unless someone answers dozens of questions correctly.
   if (hasOtherNames(current, options)) {
-    return "Your config gives the tables or columns other names, and the next migration would replace them with empty ones. To keep everyone's accounts, change plural and camelCase in database back. If you want empty ones, run this again with --allow-removal."
+    return "Your config gives the tables or columns other names, and the next migration would replace them with empty ones. To keep everyone's accounts, change plural and camelCase in database back. If you want empty ones, run this again with --allow-removal. That writes a schema with the new names, and applying the next migration then permanently deletes the data in the old tables."
   }
 
   const idTypes = getIdTypes(schema, options)
@@ -662,13 +662,13 @@ function getRemovalError(
   if (changedIds.length > 0) {
     const list = changedIds.map(([table, type]) => `${table} (${type} to ${idTypes.get(table)})`)
 
-    return `Your config changes the type of the IDs of ${list.join(", ")}. The next migration would fail, or delete the records that refer to them. To keep everyone's accounts, change id in database back. If your database is empty, run this again with --allow-removal.`
+    return `Your config changes the type of the IDs of ${list.join(", ")}. The next migration would fail, or delete the records that refer to them. To keep everyone's accounts, change id in database back. If your database is empty, run this again with --allow-removal to write a schema with the new types.`
   }
 
   // Can happen together with the others, and --allow-removal skips both.
   const indexError =
     singletonIndex.test(current) && !singletonIndex.test(schema)
-      ? "Your config no longer chooses the IDs of verifications, and the next migration would delete an index that unfinished sign-ups and identity checks still need. Deploy your app first, and keep the tables as they are. An hour after the last server with the old config has stopped, run this again with --allow-removal."
+      ? "Your config no longer chooses the IDs of verifications, and the next migration would delete an index that unfinished sign-ups and identity checks still need. Deploy your app first, and keep the tables as they are. An hour after the last server with the old config has stopped, run this again with --allow-removal to write a schema without the index, and apply the next migration."
       : undefined
 
   const removed = Object.entries(userData)
@@ -749,7 +749,7 @@ function getRemovalError(
         : [])
     ]
 
-    return `Your config no longer needs ${removed.join(", ")}, and the next migration would delete that data. To keep it, ${instructions.join(". Also ")}. To delete it, run this again with --allow-removal${indexError === undefined ? "" : ", but not yet"}.${warnings.join("")}${indexError === undefined ? "" : ` ${indexError}`}`
+    return `Your config no longer needs ${removed.join(", ")}, and the next migration would delete that data. To keep it, ${instructions.join(". Also ")}. To delete it, run this again with --allow-removal${indexError === undefined ? "" : ", but not yet"}. That writes a schema without it, and applying the next migration then permanently deletes the data.${warnings.join("")}${indexError === undefined ? "" : ` ${indexError}`}`
   }
 
   return indexError
