@@ -46,56 +46,38 @@ test("needs nothing more for application actions", async ({ run, read, write }) 
   expect(schemas[2]).toBe(schemas[0])
 })
 
-test("true, false and an object all need the same tables", async ({ run, read, write }) => {
-  const getSchema = async (options: string) => {
-    await write(
+const getSwitches = (value: string) =>
+  ["password", "passkey", "username", "signinCode"].map((name) => `${name}: ${value},`).join(" ")
+
+// Each start of the CLI takes seconds on GitHub, so this sets every option at once.
+test.for([
+  getSwitches("{}"),
+  `${getSwitches("false")} jwt: false,`,
+  `${getSwitches("{ enabled: false }")} jwt: { enabled: false },`,
+  getSwitches("true").replace("password: true", "password: { reset: false }"),
+  getSwitches("env.FLAG"),
+  getSwitches("{ enabled: env.FLAG }"),
+  getSwitches('{ enabled: env.FLAG === "true" }')
+])("needs the same tables as true with %s", async (switches, { run, read, write }) => {
+  const writeConfig = (options: string) =>
+    write(
       "auth.ts",
-      config.replace("rateLimit:", `oauth: { acme: { getUser: send } }, ${options} rateLimit:`)
+      config
+        .replace(/ {2}password: .*\n/, "")
+        .replace("rateLimit:", `oauth: { acme: { getUser: send } }, ${options} rateLimit:`)
     )
 
-    expect(await run("generate", "--allow-removal")).toMatchObject({ code: 0 })
-    return await read("auth-schema.ts")
+  await writeConfig(getSwitches("true"))
+  expect(await run("generate")).toMatchObject({ code: 0 })
+  const schema = await read("auth-schema.ts")
+
+  for (const name of ["password_hash", "display_username", "passkey"]) {
+    expect(schema).toContain(`"${name}"`)
   }
 
-  const leftOut = await getSchema("")
-
-  for (const option of ["passkey", "username", "signinCode", "password", "jwt"]) {
-    const off = await getSchema(`${option}: false,`)
-    expect(await getSchema(`${option}: { enabled: false },`), option).toBe(off)
-
-    // Session JWTs have no tables, and their key can't be left out.
-    if (option !== "jwt") {
-      expect(await getSchema(`${option}: true,`), option).toBe(off)
-      expect(await getSchema(`${option}: {},`), option).toBe(off)
-    }
-
-    if (option === "passkey" || option === "username") {
-      expect(off, option).not.toBe(leftOut)
-    }
-  }
-})
-
-test("a switch from a binding keeps the tables", async ({ run, read, write }) => {
-  const getSchema = async (options: string) => {
-    await write("auth.ts", config.replace("rateLimit:", `${options} rateLimit:`))
-    expect(await run("generate")).toMatchObject({ code: 0 })
-    return await read("auth-schema.ts")
-  }
-
-  const oauth = "oauth: { acme: { getUser: send } },"
-
-  const schema = await getSchema(
-    `password: true, passkey: true, username: true, signinCode: true, ${oauth}`
-  )
-
-  for (const value of ["env.FLAG", "{ enabled: env.FLAG }", '{ enabled: env.FLAG === "true" }']) {
-    expect(
-      await getSchema(
-        `password: ${value}, passkey: ${value}, username: ${value}, signinCode: ${value}, ${oauth}`
-      ),
-      value
-    ).toBe(schema)
-  }
+  await writeConfig(switches)
+  expect(await run("generate")).toMatchObject({ code: 0 })
+  expect(await read("auth-schema.ts")).toBe(schema)
 })
 
 test("finds auth.ts and writes the tables it needs", async ({ run, read, write }) => {
@@ -384,30 +366,25 @@ const removals = [
   {
     removed: ["phone_number"],
     option: sendsTexts,
-    disabled: [],
+    disabled: null,
     instruction: "To keep it, add phoneNumber back. To delete it"
   },
   {
     removed: ["username", "display_username"],
     option: "username: {},",
-    disabled: ["username: false,", "username: { enabled: false },", "username: true,"],
+    disabled: "username: false,",
     instruction: "To keep it, add username back, with enabled: false to keep it turned off."
   },
   {
     removed: ["password_hash", "password_salt"],
     option: "password: { reset: { emailAddress: true } },",
-    disabled: [
-      "password: false,",
-      "password: { enabled: false, reset: { emailAddress: true } },",
-      "password: { reset: false },",
-      "password: true,"
-    ],
+    disabled: "password: { enabled: false, reset: { emailAddress: true } },",
     instruction: "To keep it, add password back, with enabled: false to keep it turned off."
   },
   {
     removed: ["oauth_account"],
     option: "oauth: { acme: { getUser: send } },",
-    disabled: ["oauth: { acme: { enabled: false } },"],
+    disabled: "oauth: { acme: { enabled: false } },",
     instruction:
       "To keep it, add an oauth provider back, with enabled: false to keep it turned off."
   }
@@ -430,10 +407,9 @@ test.for(removals)(
       expect(schema).toContain(`"${name}"`)
     }
 
-    // What an option is set to changes nothing. Only leaving it out does.
-    for (const other of disabled) {
-      await write("auth.ts", removableConfig.replace(option, other))
-      expect(await run("generate")).toMatchObject({ code: 0 })
+    if (disabled !== null) {
+      await write("auth.ts", removableConfig.replace(option, disabled))
+      expect((await run("generate")).code).toBe(0)
       expect(await read("auth-schema.ts")).toBe(schema)
     }
 
