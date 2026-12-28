@@ -112,11 +112,12 @@ describe.each(examples)("%s", (example) => {
     }
   )
 
-  // The test above can't see where the pages get the ID.
-  test("gets the session ID right before every change that updates passkeys", async () => {
+  // The test above can't see where the pages get the ID. The examples don't name passkeys after the
+  // username, so changing it must not update them.
+  test("updates passkeys only after email and phone changes, for the session before each", async () => {
     const routes = resolve(import.meta.dirname, "../../../examples", example, "src/routes")
     const files = await readdir(routes, { recursive: true, encoding: "utf8" })
-    let updates = 0
+    const updates: string[] = []
 
     for (const file of files.filter((name) => name.endsWith(".tsx"))) {
       const source = await readFile(resolve(routes, file), "utf8")
@@ -129,10 +130,15 @@ describe.each(examples)("%s", (example) => {
           /getShownSessionId\(\)\s+const result = await authClient\.send/
         )
 
-        updates++
+        updates.push(file)
       }
     }
 
-    expect(updates).toBe(6)
+    expect(updates.sort()).toEqual([
+      "update-email-address/set-new-email-address.tsx",
+      "update-email-address/verify-new-email-address.tsx",
+      "update-phone-number/set-new-phone-number.tsx",
+      "update-phone-number/verify-new-phone-number.tsx"
+    ])
   })
 })
