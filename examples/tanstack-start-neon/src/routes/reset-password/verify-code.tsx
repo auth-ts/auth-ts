@@ -5,7 +5,7 @@ import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { parsePasswordResetCode } from "../../lib/base"
-import { getErrorMessage } from "../../lib/messages"
+import { getResetCodeErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/reset_password_verify_code.css?url"
@@ -48,11 +48,7 @@ function ResetPasswordVerifyCodePage() {
       return
     }
 
-    if (errorCode === "email_code_not_issued" || errorCode === "phone_code_not_issued") {
-      return getErrorMessage("incorrect_verification_code")
-    }
-
-    return getErrorMessage(errorCode)
+    return getResetCodeErrorMessage(errorCode)
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -62,7 +58,7 @@ function ResetPasswordVerifyCodePage() {
 
     void run("submit", async () => {
       if (code === null) {
-        return getErrorMessage("incorrect_verification_code")
+        return getResetCodeErrorMessage("incorrect_verification_code")
       }
 
       const result =

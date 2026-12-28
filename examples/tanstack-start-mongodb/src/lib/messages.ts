@@ -61,3 +61,17 @@ export const tooManyRequestsMessage = "Too many requests. Wait a moment and try 
 export function getErrorMessage(errorCode: string): string {
   return messages[errorCode] ?? unexpectedErrorMessage
 }
+
+// A username reset must not reveal whether the account uses email or text.
+export function getResetCodeErrorMessage(errorCode: string): string {
+  switch (errorCode) {
+    case "email_code_not_issued":
+    case "phone_code_not_issued":
+    case "incorrect_email_code":
+    case "incorrect_phone_code":
+    case "incorrect_verification_code":
+      return "Incorrect or expired code."
+    default:
+      return getErrorMessage(errorCode)
+  }
+}

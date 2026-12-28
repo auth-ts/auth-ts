@@ -26,10 +26,10 @@ if (/^[A-Z0-9]{8}$/.test(code)) {
   return authClient.sendAction("verify_password_reset_email_code", { emailCode: code })
 }
 
-return "Check the code and try again."
+return "Incorrect or expired code."
 ```
 
-The server checks the code against the reset session. If the user enters a code for the wrong channel, show the same message as for an incorrect code. On refresh, read `passwordResetSession.identityVerified` with `validateRequestPasswordResetToken` before showing the new password form. If the user has two-step verification, also check `twoFactorVerified`.
+The server checks the code against the reset session. Show “Incorrect or expired code.” for `email_code_not_issued`, `phone_code_not_issued`, `incorrect_email_code` and `incorrect_phone_code` so the message gives no clue about the delivery channel. On refresh, read `passwordResetSession.identityVerified` with `validateRequestPasswordResetToken` before showing the new password form. If the user has two-step verification, also check `twoFactorVerified`.
 
 Keep the reset session separate from [sign-in](/docs/sign-in/password). If it expires, request a fresh code. See [reset channels](/docs/sign-in/password#limit-reset-channels) for choosing which destinations to offer.
 
