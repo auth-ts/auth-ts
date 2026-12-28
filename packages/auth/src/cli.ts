@@ -7,7 +7,6 @@ import { AuthDatabase } from "./database"
 import * as library from "./index"
 import { type AuthDatabaseNames, renameColumn, renameTable } from "./database_names"
 import { getAuthDatabase } from "./server"
-import { defaultIds } from "./ids"
 import {
   generateDrizzleSchema,
   generateSQL,

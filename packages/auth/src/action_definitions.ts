@@ -2322,7 +2322,7 @@ type Matches<List, Available> = List extends null
       : true
     : true
 
-export type AvailableActions<Available extends AuthMethod | ActionOption> = {
+export type AvailableActions<Available extends string> = {
   [A in ActionName]: Matches<Rules[A]["methods"], Available> extends true
     ? Matches<Rules[A]["options"], Available> extends true
       ? A

@@ -107,6 +107,7 @@ import {
   checkPasskeyWebauthnCredentialIdAvailability,
   getPasskey,
   getPasskeyByWebauthnCredentialId,
+  getPasskeyCountAndWebauthnUserHandle,
   getUserPasskeyCount,
   getUserPasskeys,
   verifyPasskeyNamePattern
@@ -2951,9 +2952,13 @@ export async function startPasskeyRegistrationAction(
   const { session } = validated
 
   let userPasskeyCount: number
+  let webauthnUserHandle: string
 
   try {
-    userPasskeyCount = await getUserPasskeyCount(server, session.userId)
+    ;({ count: userPasskeyCount, webauthnUserHandle } = await getPasskeyCountAndWebauthnUserHandle(
+      server,
+      session.userId
+    ))
   } catch (error) {
     logActionInternalError(server, `failed to get user passkey count: ${String(error)}`)
     return { errorCode: "unexpected_error" }
@@ -2974,7 +2979,7 @@ export async function startPasskeyRegistrationAction(
       passkeyRegistrationSessionSecret,
       identityVerificationSession,
       identityVerificationSessionSecret
-    } = await createPasskeyRegistrationSession(server, session.id, session.userId))
+    } = await createPasskeyRegistrationSession(server, session.id, webauthnUserHandle))
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }

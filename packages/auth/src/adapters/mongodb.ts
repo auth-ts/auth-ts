@@ -23,7 +23,7 @@ import {
   type TableName
 } from "../database_adapter"
 import { toCamelCase } from "../database_names"
-import { type IdOption, idTables, resolveIds } from "../ids"
+import { type IdOption, type IdStrategy, idTables, resolveIds } from "../ids"
 import { tables } from "../schema"
 
 type Where = { or?: readonly Where[] } & { [field: string]: unknown }
@@ -86,12 +86,14 @@ const cleanupBatchSize = 1000
 const writeConflict = 112
 const duplicateKey = 11000
 
+type MongoIdOption = IdOption<Exclude<IdStrategy, "integer">>
+
 export interface MongoDatabaseOptions {
   /**
    * Who makes the IDs: `"uuid"` or your own function, for every table or for each. Random strings by
    * default. MongoDB can't make integers. Pass the same option to `createCollections`.
    */
-  id?: IdOption
+  id?: MongoIdOption
 }
 
 /**
@@ -99,7 +101,7 @@ export interface MongoDatabaseOptions {
  * else, such as in a Durable Object, pass a function that calls `runSteps` there.
  */
 export class MongoDatabase implements DatabaseAdapter {
-  public readonly id: IdOption | undefined
+  public readonly id: MongoIdOption | undefined
   private runSteps: (steps: readonly Step[]) => Promise<unknown[]>
 
   constructor(

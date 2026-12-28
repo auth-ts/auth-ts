@@ -3,12 +3,11 @@ import { type Session, createSessionInsertInput, generateSession } from "./sessi
 import { type Check, DatabaseConstraintError, parent, type Where } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { createId, createIdResult, createIdValues } from "./ids"
-import { getUserWebauthnUserHandle } from "./passkey"
-import { generateItemId } from "./random"
 import {
   createRecoveryCodeDeletionStep,
   createRecoveryCodes,
-  hashRecoveryCode
+  hashRecoveryCode,
+  type RecoveryCodeUser
 } from "./recovery_code"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
@@ -35,7 +34,7 @@ export interface AccountRecoverySession {
 
 export async function createAccountRecoverySession(
   server: Server,
-  userId: string,
+  { userId, webauthnUserHandle }: RecoveryCodeUser,
   recoveryCode: string
 ): Promise<{
   accountRecoverySession: AccountRecoverySession
@@ -46,7 +45,7 @@ export async function createAccountRecoverySession(
 
   const accountRecoverySession = {
     // The new passkey replaces the others, and belongs to the same account.
-    webauthnUserHandle: (await getUserWebauthnUserHandle(server, userId)) ?? generateItemId(),
+    webauthnUserHandle,
     userId,
     secretHash: hashSessionSecret(accountRecoverySessionSecret),
     passkeyRegistrationChallenge,

@@ -100,6 +100,34 @@ type IdentityVerification<C> =
   | IdentityCode<C, "emailAddress", "sendIdentityVerificationEmailCode", "EmailCode">
   | IdentityCode<C, "phoneNumber", "sendIdentityVerificationPhoneCode", "PhoneCode">
 
+// Which strategies the option can have for users. With an optional "user", that's also the default.
+type UserIds<Id> = Id extends string
+  ? Id
+  : Id extends { user: {} }
+    ? Id["user"]
+    : Field<Id, "user" | "default">
+
+// The ones that leave the ID to the database. Only Postgres makes UUIDs itself, and it's the only one
+// whose Drizzle connection has execute.
+type DatabaseIds<D> =
+  | "integer"
+  | ("execute" extends KeyOfUnion<Field<D, "db">> ? "uuid" : never)
+  | ("postgresql" extends Field<D, "dialect"> ? "uuid" : never)
+
+/** Whether the database makes the IDs of users. Also `true` if the type doesn't say. */
+export type DatabaseMakesUserIds<D> = D extends { makesUserIds: infer B }
+  ? true extends B
+    ? true
+    : false
+  : [Extract<UserIds<Field<D, "id">>, DatabaseIds<D>>] extends [never]
+    ? false
+    : true
+
+// If the database makes them, a passkey sign-in has to send the user handle. Sending one is never wrong, so
+// that's also so if it's only possible.
+type OptionalUserHandle<C> =
+  true extends DatabaseMakesUserIds<Field<C, "database">> ? never : "optionalUserHandle"
+
 // A variable with [] has the type never[], and names that aren't known yet are strings.
 type ConfirmedOperation<
   C,
@@ -118,6 +146,7 @@ type Enabled<C> =
   | AccountSwitching<C>
   | TwoFactor<C>
   | AllowsRememberDevice<C>
+  | OptionalUserHandle<C>
   | IdentityVerification<C>
   | ([ConfirmedOperation<C>] extends [never] ? never : "applicationActions")
   | Sends<C, "emailAddress", "signinCode", "sendSigninEmailCode", "signinEmailCode">
@@ -294,7 +323,8 @@ type Signup<E> =
         : "signupPhoneNumber"
       : never)
 
-type Capability = AuthMethod | ActionOption
+// The last one adds no actions, and only lets one of them leave out a value.
+type Capability = AuthMethod | ActionOption | "optionalUserHandle"
 
 /** What one set of options turns on. A conditional configuration has several. */
 export interface Setup {
@@ -367,11 +397,15 @@ type InputWith<
   ? Extract<ActionInput<A>, ActionIdentifiers[A][Available & keyof ActionIdentifiers[A]]>
   : A extends "sign_out"
     ? SignOutInput<Available>
-    : "rememberDevice" extends ActionInputKey<A>
-      ? "allowRememberDevice" extends Available
+    : A extends "verify_passkey_signin_webauthn_signature"
+      ? "optionalUserHandle" extends Available
         ? ActionInput<A>
-        : Omit<ActionInput<A>, "rememberDevice">
-      : ActionInput<A>
+        : ActionInput<A> & { webauthnUserHandle: string }
+      : "rememberDevice" extends ActionInputKey<A>
+        ? "allowRememberDevice" extends Available
+          ? ActionInput<A>
+          : Omit<ActionInput<A>, "rememberDevice">
+        : ActionInput<A>
 
 export type ActionOf<S extends Setup> = S extends unknown ? AvailableActions<S["has"]> : never
 

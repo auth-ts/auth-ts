@@ -28,11 +28,11 @@ export type GenerateId = (table: IdTable) => string
 export type IdStrategy = "integer" | "uuid" | GenerateId | { type: "uuid"; generate: GenerateId }
 
 /** One strategy for every table, or one for each. Tables without any have random strings. */
-export type IdOption =
-  | IdStrategy
-  | ({ [K in IdTable]?: IdStrategy } & {
+export type IdOption<Strategy extends IdStrategy = IdStrategy> =
+  | Strategy
+  | ({ [K in IdTable]?: Strategy } & {
       /** For the tables that aren't listed. Random strings by default. */
-      default?: IdStrategy
+      default?: Strategy
       type?: never
       generate?: never
     })

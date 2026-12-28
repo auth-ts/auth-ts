@@ -1,7 +1,14 @@
 import { sha256 } from "./crypto"
-import type { Check, InsertStep, SilentWriteStep, Where } from "./database_adapter"
+import {
+  type Check,
+  type InsertStep,
+  parent,
+  type SilentWriteStep,
+  type Where
+} from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import { createId, createIdValues } from "./ids"
+import { getWebauthnUserHandle } from "./passkey"
 import { encodeBase32 } from "./random"
 import type { Server, SharedServer } from "./server"
 import { toUnixSeconds } from "./time"
@@ -122,17 +129,37 @@ export function createRecoveryCodeDeletionStep(
   return { delete: "recoveryCode", where: { userId, codeHash: hashRecoveryCode(recoveryCode) } }
 }
 
-export async function getRecoveryCodeUserId(server: Server, recoveryCode: string): Promise<string> {
+export interface RecoveryCodeUser {
+  userId: string
+  webauthnUserHandle: string
+}
+
+export async function getRecoveryCodeUser(
+  server: Server,
+  recoveryCode: string
+): Promise<RecoveryCodeUser> {
   const record = await server.database.findOne("recoveryCode", {
     where: { codeHash: hashRecoveryCode(recoveryCode) },
-    select: ["userId"]
+    select: ["userId"],
+    ...(server.webauthnUserHandles && {
+      include: {
+        passkey: {
+          table: "passkey",
+          where: { userId: parent("userId") },
+          select: ["webauthnUserHandle"]
+        }
+      }
+    })
   })
 
   if (record === null) {
     throw new ItemNotFoundError()
   }
 
-  return record.userId
+  return {
+    userId: record.userId,
+    webauthnUserHandle: getWebauthnUserHandle(server, record.userId, record.passkey)
+  }
 }
 
 export async function getUserRecoveryCodeCount(

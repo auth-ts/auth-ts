@@ -21,7 +21,9 @@ import {
   renameColumn,
   renameTable
 } from "./database_names"
+import type { DatabaseMakesUserIds } from "./client_types"
 import { type IdColumns, type IdOption, resolveIds } from "./ids"
+import { hasWebauthnUserHandles } from "./schema"
 import type { SharedServer } from "./server"
 import { toUnixSeconds } from "./time"
 import { createCleanupSteps } from "./verification"
@@ -50,11 +52,13 @@ export interface AuthDatabaseOptions extends AuthDatabaseDriver, AuthDatabaseNam
 }
 
 /** The adapter for Drizzle and `createAuthDatabase`. */
-export class AuthDatabase implements DatabaseAdapter {
+export class AuthDatabase<MakesUserIds extends boolean = boolean> implements DatabaseAdapter {
   public readonly dialect: Dialect
   public readonly names: AuthDatabaseNames
   public readonly id: IdOption | undefined
   public readonly ids: IdColumns
+  /** Also in the type, because it decides what the client has to send. */
+  public readonly makesUserIds: MakesUserIds
   private driver: AuthDatabaseDriver
 
   constructor(
@@ -68,6 +72,7 @@ export class AuthDatabase implements DatabaseAdapter {
     this.names = names
     this.id = id
     this.ids = resolveIds(id, dialect)
+    this.makesUserIds = hasWebauthnUserHandles(this.ids) as MakesUserIds
   }
 
   public async findOne<
@@ -175,7 +180,12 @@ export async function cleanRateLimits(database: DatabaseAdapter): Promise<void> 
 }
 
 /** Connects SQLite or Postgres without Drizzle, through two functions that run SQL. */
-export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
+export function createAuthDatabase<
+  const Id extends IdOption | undefined = undefined,
+  D extends Dialect = "sqlite"
+>(
+  options: AuthDatabaseOptions & { id?: Id; dialect?: D }
+): AuthDatabase<DatabaseMakesUserIds<{ id: Id; dialect: D }>> {
   const { dialect = "sqlite", plural = false, camelCase = false, id } = options
   return new AuthDatabase(options, dialect, { plural, camelCase }, id)
 }

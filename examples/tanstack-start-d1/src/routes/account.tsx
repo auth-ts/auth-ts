@@ -1,4 +1,4 @@
-import type { ActionInput } from "@auth-ts/auth/client"
+import type { ActionInputParameter } from "@auth-ts/auth/client"
 import { Display, Smartphone } from "@gravity-ui/icons"
 import { ItemNotFoundError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
@@ -123,9 +123,9 @@ function AccountPage() {
       | "start_oauth_account_disconnection"
       | "start_session_deletion"
       | "start_account_deletion"
-  >(name: string, action: A, values: ActionInput<A>, path = "/verify-identity") {
+  >(name: string, action: A, ...values: ActionInputParameter<A, typeof auth>) {
     void run(name, async () => {
-      const result = await authClient.sendAction(action, values)
+      const result = await authClient.sendAction(action, ...values)
 
       if (!result.ok) {
         if (result.errorCode === "invalid_session_token") {
@@ -135,7 +135,7 @@ function AccountPage() {
         return getErrorMessage(result.errorCode)
       }
 
-      await navigate({ to: path })
+      await navigate({ to: "/verify-identity" })
     })
   }
 

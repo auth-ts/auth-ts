@@ -17,7 +17,7 @@ import { callOnSignin, isSigninAllowed } from "./lifecycle"
 import { emailTypeAccountRecoveredNotification, logActionInternalError } from "./logging"
 import { checkPasskeyWebauthnCredentialIdAvailability, verifyPasskeyNamePattern } from "./passkey"
 import { getClientIPAddressRateLimitKey } from "./ratelimit"
-import { getRecoveryCodeUserId, verifyRecoveryCodePattern } from "./recovery_code"
+import { getRecoveryCodeUser, verifyRecoveryCodePattern } from "./recovery_code"
 import {
   logAccountRecoveryCompletedRequestEvent,
   logAccountRecoveryPasskeyWebauthnSignatureVerificationFailedRequestEvent,
@@ -86,10 +86,12 @@ export async function startAccountRecoveryAction(
     return { errorCode: "incorrect_recovery_code" }
   }
 
+  let recoveryCodeUser
   let user
 
   try {
-    user = await getUser(server, await getRecoveryCodeUserId(server, recoveryCode))
+    recoveryCodeUser = await getRecoveryCodeUser(server, recoveryCode)
+    user = await getUser(server, recoveryCodeUser.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       logAccountRecoveryCodeVerificationFailedRequestEvent(server, requestId, clientIPAddress)
@@ -129,7 +131,7 @@ export async function startAccountRecoveryAction(
   try {
     ;({ accountRecoverySession, accountRecoverySessionSecret } = await createAccountRecoverySession(
       server,
-      user.id,
+      recoveryCodeUser,
       recoveryCode
     ))
   } catch (error) {

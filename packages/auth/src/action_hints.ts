@@ -116,7 +116,7 @@ export interface ActionHints<S extends Setup> {
 
   /** Finish sign-in using the attempt ID and the authenticator’s assertion. webauthnUserHandle is its userHandle, and required if the database makes the user IDs. Pass rememberMe: false for cookies that usually end when the browser closes. */
   verify_passkey_signin_webauthn_signature(
-    ...args: ArgumentsFor<"verify_passkey_signin_webauthn_signature">
+    ...args: ArgumentsFor<"verify_passkey_signin_webauthn_signature", S>
   ): ResultFor<"verify_passkey_signin_webauthn_signature">
 
   /** List the signed-in user’s credential IDs for WebAuthn allowCredentials or excludeCredentials. */

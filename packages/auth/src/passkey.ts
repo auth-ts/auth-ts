@@ -1,5 +1,6 @@
 import type { SelectedFields } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
+import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { fromUnixSeconds } from "./time"
 
@@ -61,21 +62,35 @@ function createPasskey(
   }
 }
 
-// Every passkey of a user has the same one, or a password manager would show another account.
-export async function getUserWebauthnUserHandle(
+// Every passkey of a user has the same one, or a password manager would show another account. Only a
+// user without any passkey gets a new one.
+export function getWebauthnUserHandle(
+  server: SharedServer,
+  userId: string,
+  passkey: { webauthnUserHandle: string | null } | null | undefined
+): string {
+  return server.webauthnUserHandles && !passkey
+    ? generateItemId()
+    : (passkey?.webauthnUserHandle ?? userId)
+}
+
+export async function getPasskeyCountAndWebauthnUserHandle(
   server: SharedServer,
   userId: string
-): Promise<string | null> {
+): Promise<{ count: number; webauthnUserHandle: string }> {
   if (!server.webauthnUserHandles) {
-    return userId
+    return { count: await getUserPasskeyCount(server, userId), webauthnUserHandle: userId }
   }
 
-  const record = await server.database.findOne("passkey", {
+  const passkeys = await server.database.findMany("passkey", {
     where: { userId },
     select: ["webauthnUserHandle"]
   })
 
-  return record === null ? null : (record.webauthnUserHandle ?? userId)
+  return {
+    count: passkeys.length,
+    webauthnUserHandle: getWebauthnUserHandle(server, userId, passkeys[0])
+  }
 }
 
 export async function getPasskey(server: SharedServer, passkeyId: string): Promise<Passkey> {

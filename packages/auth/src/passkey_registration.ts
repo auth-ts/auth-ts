@@ -7,8 +7,7 @@ import {
   insertUserChange
 } from "./identity_verification"
 import { createId, createIdValues } from "./ids"
-import { getUserWebauthnUserHandle, type Passkey } from "./passkey"
-import { generateItemId } from "./random"
+import type { Passkey } from "./passkey"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
@@ -37,7 +36,7 @@ export interface PasskeyRegistrationSession {
 export async function createPasskeyRegistrationSession(
   server: Server,
   sessionId: string,
-  userId: string
+  webauthnUserHandle: string
 ): Promise<{
   passkeyRegistrationSession: PasskeyRegistrationSession
   passkeyRegistrationSessionSecret: Uint8Array
@@ -50,8 +49,6 @@ export async function createPasskeyRegistrationSession(
 
   const secretHash = hashSessionSecret(passkeyRegistrationSessionSecret)
   const passkeyRegistrationChallenge = generateChallenge()
-  // Only a user without any passkey gets a new one.
-  const webauthnUserHandle = (await getUserWebauthnUserHandle(server, userId)) ?? generateItemId()
 
   const insertStep = createUserVerificationInsertStep({
     action: "passkey_registration",
