@@ -3,7 +3,6 @@ import { type Dialect } from "../src/database_names"
 import { compileStep } from "../src/database_statements"
 import {
   type Check,
-  createAuthDatabase,
   type DatabaseAdapter,
   DatabaseConstraintError,
   type DeleteStep,
@@ -14,7 +13,8 @@ import {
   type Values,
   type Where,
   type WriteStep
-} from "../src/index"
+} from "../src/adapters"
+import { createAuthDatabase } from "../src/index"
 import { DatabaseLimit, DatabaseRefillLimit, Limit } from "../src/ratelimit"
 import { getAuthDatabase } from "../src/server"
 import {

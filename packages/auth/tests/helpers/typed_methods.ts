@@ -1,10 +1,10 @@
+import type { DatabaseRecords } from "@auth-ts/auth/adapters"
 import {
   type Auth,
   type AuthDatabase,
   type AuthOptions,
   type ConfiguredAuth,
   createAuth,
-  type DatabaseRecords,
   type OAuthProvider,
   type PasskeyOptions,
   type Session,
