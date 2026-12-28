@@ -517,6 +517,8 @@ type PrivateField =
   | `${string}Salt`
   | `${string}PublicKey`
   | "password"
+  | "hasPassword"
+  | "initialPassword"
   | "totpKey"
   | "codeVerifier"
   | "state"
@@ -544,7 +546,6 @@ export const publicResults = async (auth: Auth, request: Request): Promise<void>
   await auth.createSessionJWT(session)
   const user = await auth.getUser(session.userId)
   user satisfies User
-  user.hasPassword satisfies boolean
   const { signupSession } = await auth.validateRequestSignupSessionToken(request)
   signupSession satisfies SignupSession
   signupSession.passkeyRegistrationChallenge satisfies Uint8Array | null

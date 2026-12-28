@@ -779,7 +779,7 @@ describe("signing in on a remembered device", () => {
     expect(await getDevices()).toEqual([before])
   })
 
-  test("identity checks still need both steps", async () => {
+  test("remembering a device never replaces the second step of a password check", async () => {
     app = await createTestApp(options)
     const account = await createAccount()
     const browser = await rememberDevice(account)
@@ -802,10 +802,16 @@ describe("signing in on a remembered device", () => {
       )
 
       expect(await browser.run("issue_identity_verification_email_code")).toBe(
-        "two_factor_required"
+        action === "start_password_update" ? "ok" : "two_factor_required"
       )
 
       await expectOk(browser.run("verify_identity_verification_user_password", { password }))
+
+      if (action === "start_password_update") {
+        expect(await browser.run("set_password_update_new_password", { newPassword })).toBe(
+          "user_identity_not_verified"
+        )
+      }
 
       const { identityVerificationSession } =
         await app.auth.validateRequestIdentityVerificationSessionToken(browser.openPage())

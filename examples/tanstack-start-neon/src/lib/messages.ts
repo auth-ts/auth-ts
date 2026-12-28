@@ -32,7 +32,7 @@ const messages: Record<string, string> = {
   passkey_not_found: "This passkey is not registered.",
   passkey_required: "This account only allows passkeys. Please use one of your passkeys.",
   passkey_signin_attempt_not_found: "Please try again.",
-  password_not_set: "Your account has no password.",
+  password_not_set: "Update your password before setting up two-step verification.",
   phone_number_already_used: "This phone number is already linked to an existing account.",
   phone_number_not_set: "Your account has no phone number.",
   rate_limited: "Too many attempts. Please try again later.",

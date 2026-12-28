@@ -95,7 +95,6 @@ test("what an app doesn't have is empty", async () => {
     displayUsername: null,
     name: null,
     picture: null,
-    hasPassword: false,
     passkeyOnly: false,
     twoFactorEnabled: false,
     createdAt: expect.any(Date),

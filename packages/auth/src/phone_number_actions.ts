@@ -690,6 +690,7 @@ export async function issueIdentityVerificationPhoneCodeAction(
   }
 
   const methodErrorCode = getIdentityVerificationMethodErrorCode(
+    server,
     user,
     identityVerificationSession.verifyingAction,
     "phone_code",
@@ -868,6 +869,7 @@ export async function verifyIdentityVerificationPhoneCodeAction(
   }
 
   const methodErrorCode = getIdentityVerificationMethodErrorCode(
+    server,
     user,
     identityVerificationSession.verifyingAction,
     "phone_code",
@@ -927,7 +929,8 @@ export async function verifyIdentityVerificationPhoneCodeAction(
             codeHash: phoneCodeHash
           }
         }
-      ]
+      ],
+      identityVerificationSession.userPasswordVerified
     )
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {

@@ -46,7 +46,6 @@ const loadPage = createServerFn().handler(async () => {
     userEmailAddress: user.emailAddress,
     userPhoneNumber: user.phoneNumber,
     userDisplayUsername: user.displayUsername,
-    userPasswordSet: user.hasPassword,
     passkeyOnly: user.passkeyOnly,
     twoFactorEnabled: user.twoFactorEnabled,
     twoFactorMethods,
@@ -85,7 +84,6 @@ function AccountPage() {
     userEmailAddress,
     userPhoneNumber,
     userDisplayUsername,
-    userPasswordSet,
     passkeyOnly,
     twoFactorEnabled,
     twoFactorMethods,
@@ -231,27 +229,20 @@ function AccountPage() {
           </button>
         )}
       </section>
-      {userPasswordSet && !passkeyOnly ? (
+      {canSendCodes && !passkeyOnly ? (
         <section>
           <h2>Update password</h2>
           <button
             id="update-password-button"
             className="block-button"
             disabled={pending !== null}
-            onClick={() =>
-              startFlow(
-                "update-password",
-                "start_password_update",
-                {},
-                twoFactorEnabled ? "/verify-identity" : "/update-password/verify-password"
-              )
-            }
+            onClick={() => startFlow("update-password", "start_password_update", {})}
           >
             Update password
           </button>
         </section>
       ) : null}
-      {userPasswordSet && (!passkeyOnly || twoFactorEnabled) ? (
+      {canSendCodes && (!passkeyOnly || twoFactorEnabled) ? (
         <section>
           <h2>Two-step verification</h2>
           <p id="two-factor-description">
@@ -306,19 +297,6 @@ function AccountPage() {
               {twoFactorEnabled ? "Add or replace a method" : "Turn on two-step verification"}
             </button>
           )}
-        </section>
-      ) : null}
-      {!userPasswordSet && !passkeyOnly && canSendCodes ? (
-        <section>
-          <h2>Set password</h2>
-          <button
-            id="set-password-button"
-            className="block-button"
-            disabled={pending !== null}
-            onClick={() => startFlow("set-password", "start_password_update", {})}
-          >
-            Set password
-          </button>
         </section>
       ) : null}
       <section>

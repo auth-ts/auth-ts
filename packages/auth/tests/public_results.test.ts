@@ -61,14 +61,13 @@ test("a server gets the original token and a session it can use to create a JWT"
     "displayUsername",
     "name",
     "picture",
-    "hasPassword",
     "passkeyOnly",
     "twoFactorEnabled",
     "createdAt",
     "updatedAt"
   )
 
-  expect(user).toMatchObject({ emailAddress, hasPassword: true })
+  expect(user.emailAddress).toBe(emailAddress)
 
   const options = {
     key: "a session jwt secret with 32 characters",

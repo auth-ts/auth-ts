@@ -490,24 +490,14 @@ export const flows = {
     ],
     "verify_phone_number_update_user_password"
   ),
-  "account/password": {
-    title: "Set or change a password",
-    paths: {
-      Change: [
-        "start_password_update",
-        "verify_password_update_user_password",
-        "set_password_update_new_password"
-      ],
-      "Set a first one": [
-        "start_password_update",
-        ...emailCheck,
-        "set_password_update_new_password"
-      ],
-      ...twoStepPaths("start_password_update", ["set_password_update_new_password"], "Change · ")
-    },
-    related: ["cancel_password_update", "sign_out_all_devices"],
-    files: ["update-password/verify-password", "update-password/set-new-password"]
-  },
+  "account/password": change(
+    "Update a password",
+    "start_password_update",
+    ["set_password_update_new_password"],
+    ["cancel_password_update", "sign_out_all_devices"],
+    ["update-password/verify-password", "update-password/set-new-password"],
+    "verify_password_update_user_password"
+  ),
   "account/reset": {
     title: "Reset a password",
     paths: {

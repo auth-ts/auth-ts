@@ -810,14 +810,13 @@ test("signing in without a password needs no second step", async () => {
 
   expect(await signInWithOAuth(app, app.openBrowser(), { id: "1", emailAddress })).toBe("ok")
 
-  // A passkey verifies identity, except for changing the password.
+  // A passkey can also verify a password update on its own.
   await expectOk(browser.run("start_username_update"))
   await verifyIdentityWithPasskey(app, browser, passkey)
   await expectOk(browser.run("start_password_update"))
 
-  await expect(verifyIdentityWithPasskey(app, browser, passkey)).rejects.toThrow(
-    "two_factor_required"
-  )
+  await verifyIdentityWithPasskey(app, browser, passkey)
+  await expectOk(browser.run("set_password_update_new_password", { newPassword }))
 })
 
 describe("password reset", () => {
@@ -962,7 +961,7 @@ describe("password reset", () => {
 })
 
 describe("identity checks", () => {
-  test("every flow needs both steps", async () => {
+  test("choosing the password route needs both steps", async () => {
     app = await createTestApp(everything)
     const { browser, recoveryCodes } = await createAccount(app, "email_code")
 
@@ -987,11 +986,13 @@ describe("identity checks", () => {
           : browser.run(start)
       )
 
-      expect(await browser.run("issue_identity_verification_email_code")).toBe(
-        "two_factor_required"
-      )
+      if (start !== "start_password_update") {
+        expect(await browser.run("issue_identity_verification_email_code")).toBe(
+          "two_factor_required"
+        )
 
-      expect(await verifyIdentityWithOAuthError(browser)).toBe("two_factor_required")
+        expect(await verifyIdentityWithOAuthError(browser)).toBe("two_factor_required")
+      }
 
       expect(
         await browser.run("verify_identity_verification_recovery_code", {

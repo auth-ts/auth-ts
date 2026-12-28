@@ -176,6 +176,7 @@ export async function verifyIdentityVerificationTOTPAction(
   const { identityVerificationSession, user } = validated
 
   const methodErrorCode = getIdentityVerificationMethodErrorCode(
+    server,
     user,
     identityVerificationSession.verifyingAction,
     "totp",
@@ -269,6 +270,7 @@ export async function verifyIdentityVerificationRecoveryCodeAction(
   const { identityVerificationSession, user } = validated
 
   const methodErrorCode = getIdentityVerificationMethodErrorCode(
+    server,
     user,
     identityVerificationSession.verifyingAction,
     "recovery_code",

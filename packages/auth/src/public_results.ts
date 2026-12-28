@@ -102,7 +102,7 @@ export const fields = {
     "identityVerified",
     "twoFactorVerified"
   ],
-  passwordUpdateSession: ["id", "sessionId", "identityVerified", "createdAt", "initialPassword"],
+  passwordUpdateSession: ["id", "sessionId", "identityVerified", "createdAt"],
   phoneCodeSigninSession: ["id", "userId", "createdAt"],
   phoneNumberUpdateSession: ["id", "sessionId", "identityVerified", "createdAt", "newPhoneNumber"],
   recoveryCodeGenerationSession: ["id", "sessionId", "identityVerified", "createdAt"],
@@ -292,7 +292,7 @@ export type TwoFactorVerificationSession = Pick<
   FieldOf<"twoFactorVerificationSession">
 > &
   CodeStatus
-export type User = Pick<StoredUser, FieldOf<"user">> & { hasPassword: boolean }
+export type User = Pick<StoredUser, FieldOf<"user">>
 export type UsernameUpdateSession = Pick<
   StoredUsernameUpdateSession,
   FieldOf<"usernameUpdateSession">

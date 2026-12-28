@@ -135,7 +135,7 @@ describe.each([
   ): Promise<void> {
     await expectOk(browser.run(action))
 
-    // Changing a password always takes the current one.
+    // Use the current password so this also works for removal.
     if (action === "start_password_update") {
       await expectOk(browser.run("verify_password_update_user_password", { password }))
     } else {

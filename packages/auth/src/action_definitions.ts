@@ -1024,12 +1024,7 @@ export interface Actions {
   start_password_update: {
     values: { sessionToken: string }
     result: { passwordUpdateSessionToken: string; identityVerificationSessionToken?: string }
-    errorCode:
-      | "invalid_session_token"
-      | "unexpected_error"
-      | "passkey_required"
-      | "password_not_set"
-      | "conflict"
+    errorCode: "invalid_session_token" | "unexpected_error" | "passkey_required" | "conflict"
   }
   cancel_password_update: {
     values: { sessionToken: string; passwordUpdateSessionToken: string }
@@ -1068,7 +1063,6 @@ export interface Actions {
       | "invalid_password_update_session_token"
       | "session_mismatch"
       | "user_identity_not_verified"
-      | "password_not_set"
       | "last_signin_method"
       | "invalid_password"
       | "weak_password"

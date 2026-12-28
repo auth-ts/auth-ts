@@ -325,6 +325,18 @@ export async function deleteUserVerification(
   await deleteVerification(server, id, userActions[verifyingAction])
 }
 
+// A password update can use any identity check, but removal requires the current password.
+// Record the proof on the update itself before deleting its identity check.
+export function verifiedIdentityValues(
+  action: VerifyingAction,
+  passwordVerified: boolean
+): { identityVerified: true; identifier?: string } {
+  return {
+    identityVerified: true,
+    ...(action === "password_update" && passwordVerified && { identifier: "password" })
+  }
+}
+
 // For when the user verified their identity without the identity verification session.
 export async function setUserIdentityVerified(
   server: Server,
@@ -336,7 +348,7 @@ export async function setUserIdentityVerified(
     {
       update: "verification",
       where: { id, action: { in: userActions[verifyingAction] } },
-      set: { identityVerified: true },
+      set: verifiedIdentityValues(verifyingAction, true),
       result: "count"
     },
     ...(server.identityVerification

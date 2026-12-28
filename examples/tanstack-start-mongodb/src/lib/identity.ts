@@ -20,6 +20,7 @@ export const verifiedActionPaths: Record<string, string> = {
 }
 
 const passwordVerificationPaths: Record<string, string> = {
+  password_update: "/update-password/verify-password",
   email_address_update: "/update-email-address/verify-password",
   phone_number_update: "/update-phone-number/verify-password",
   username_update: "/update-username/verify-password",
@@ -52,9 +53,13 @@ export function getIdentityVerificationMethods(options: {
   const twoFactorMethods = options.twoFactorMethods ?? []
   const passkeyRequired = user.passkeyOnly || verifyingAction === "passkey_only_update"
 
-  if (user.twoFactorEnabled && !passkeyRequired) {
-    const secondStep = userPasswordVerified === true
+  const secondStep = userPasswordVerified === true
 
+  if (
+    user.twoFactorEnabled &&
+    !passkeyRequired &&
+    (verifyingAction !== "password_update" || secondStep)
+  ) {
     return {
       passkey: passkeyCount > 0 && verifyingAction !== "password_update",
       passwordVerificationPath: secondStep ? undefined : "/verify-identity/verify-password",
@@ -69,9 +74,11 @@ export function getIdentityVerificationMethods(options: {
   return {
     passkey: passkeyCount > 0,
     passwordVerificationPath:
-      passkeyRequired || !user.hasPassword || verifyingAction === undefined
+      passkeyRequired || !options.canSendCodes || verifyingAction === undefined
         ? undefined
-        : passwordVerificationPaths[verifyingAction],
+        : user.twoFactorEnabled
+          ? "/verify-identity/verify-password"
+          : passwordVerificationPaths[verifyingAction],
     totp: false,
     emailCode: !passkeyRequired && options.canSendCodes && user.emailAddress !== null,
     phoneCode: !passkeyRequired && options.canSendCodes && user.phoneNumber !== null,

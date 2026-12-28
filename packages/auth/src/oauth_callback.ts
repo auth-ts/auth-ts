@@ -604,6 +604,7 @@ async function completeOAuthIdentityVerification(
     }
 
     const methodErrorCode = getIdentityVerificationMethodErrorCode(
+      server,
       await getUser(server, session.userId),
       identityVerificationSession.verifyingAction,
       "oauth"

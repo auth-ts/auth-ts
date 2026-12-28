@@ -499,9 +499,9 @@ export interface Auth<
     request: Request
   ): Promise<{ passwordResetSession: PasswordResetSession; passwordResetSessionToken: string }>
   /**
-   * The change that `start_password_update` began, for the pages where a signed-in user enters
-   * their current password and a new one. `initialPassword` is true if they had none. Check that
-   * `sessionId` is the current session's. Ask for the new one once `identityVerified` is true.
+   * The change that `start_password_update` began. Check that `sessionId` is the current
+   * session's. Ask for the new password once `identityVerified` is true, whether or not
+   * the user already has a password.
    * Throws `InvalidPasswordUpdateSessionTokenError` if there is none.
    */
   validateRequestPasswordUpdateSessionToken(
@@ -599,7 +599,7 @@ export interface Auth<
 
   /**
    * Reads a user by ID, such as `session.userId` from `validateRequestSessionToken`. Only return
-   * the fields your page needs. `hasPassword` says whether they have a password. `emailAddress`,
+   * the fields your page needs. `emailAddress`,
    * `phoneNumber`, `username`, `name` and `picture` can be null. Throws `ItemNotFoundError` if
    * there's no such user.
    */
@@ -1034,10 +1034,7 @@ export function createAuth(options: AuthOptions): Auth {
     getUser: (userId) =>
       run(
         "getUser",
-        getUser(shared, userId).then((user) => ({
-          ...select(user, fields.user),
-          hasPassword: user.passwordHash !== null
-        }))
+        getUser(shared, userId).then((user) => select(user, fields.user))
       ),
     getUserSessions: (userId) => run("getUserSessions", getUserSessions(shared, userId)),
     getDeviceSessions: validateRequest("getDeviceSessions", getDeviceSessions),

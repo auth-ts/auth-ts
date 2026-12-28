@@ -20,7 +20,8 @@ import {
   createVerificationDeletionStep,
   createVerificationUserLockStep,
   getUserActions,
-  insertRelatedVerification
+  insertRelatedVerification,
+  verifiedIdentityValues
 } from "./verification"
 import { generateChallenge } from "./webauthn/parse"
 
@@ -77,6 +78,7 @@ export type IdentityVerificationMethod =
 
 // Returns null when the method can verify the user for the action.
 export function getIdentityVerificationMethodErrorCode(
+  server: Server,
   user: User,
   verifyingAction: VerifyingAction,
   method: IdentityVerificationMethod,
@@ -84,11 +86,7 @@ export function getIdentityVerificationMethodErrorCode(
   identityVerificationSession: IdentityVerificationSession | null = null
 ): "passkey_required" | "two_factor_required" | null {
   if (method === "passkey") {
-    // Changing a password always needs the current one.
-    return verifyingAction === identityVerificationSessionVerifyingActionPasswordUpdate &&
-      user.passwordHash !== null
-      ? "two_factor_required"
-      : null
+    return null
   }
 
   if (
@@ -96,6 +94,18 @@ export function getIdentityVerificationMethodErrorCode(
     verifyingAction === identityVerificationSessionVerifyingActionPasskeyOnlyUpdate
   ) {
     return "passkey_required"
+  }
+
+  // A new code or a linked provider can authorize an update independently. Never
+  // promote a second-step code in a password-only app to a standalone check.
+  if (
+    server.passwordlessIdentityVerification &&
+    verifyingAction === identityVerificationSessionVerifyingActionPasswordUpdate &&
+    (method === "oauth" ||
+      ((method === "email_code" || method === "phone_code") &&
+        !identityVerificationSession?.userPasswordVerified))
+  ) {
+    return null
   }
 
   if (!user.twoFactorEnabled) {
@@ -142,7 +152,12 @@ export async function verifyActionUserPassword(
     return "unexpected_error"
   }
 
-  const methodErrorCode = getIdentityVerificationMethodErrorCode(user, verifyingAction, "password")
+  const methodErrorCode = getIdentityVerificationMethodErrorCode(
+    server,
+    user,
+    verifyingAction,
+    "password"
+  )
 
   if (methodErrorCode !== null) {
     return methodErrorCode
@@ -511,7 +526,8 @@ export async function completeIdentityVerification(
   server: Server,
   identityVerificationSessionId: string,
   verifyingAction: VerifyingAction,
-  when: readonly Check[] = []
+  when: readonly Check[] = [],
+  passwordVerified = false
 ): Promise<void> {
   const where = {
     id: identityVerificationSessionId,
@@ -529,7 +545,7 @@ export async function completeIdentityVerification(
         from: { table: "verification", where },
         where: { id: parent("targetId"), action: { in: getUserActions(verifyingAction) } },
         when: [...when],
-        set: { identityVerified: true },
+        set: verifiedIdentityValues(verifyingAction, passwordVerified),
         result: "count"
       },
       createVerificationDeletionStep(where, [

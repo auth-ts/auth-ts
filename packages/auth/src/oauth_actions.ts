@@ -291,6 +291,7 @@ export async function issueIdentityVerificationOAuthAuthorizationURLAction(
   }
 
   const methodErrorCode = getIdentityVerificationMethodErrorCode(
+    server,
     user,
     identityVerificationSession.verifyingAction,
     "oauth"
