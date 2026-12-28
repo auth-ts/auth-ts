@@ -1,4 +1,5 @@
 import { createAuthClient } from "@auth-ts/auth/client"
+import type { auth } from "./auth"
 
 let shownSessionId: string | undefined
 
@@ -11,4 +12,4 @@ export function getShownSessionId(): string | undefined {
   return shownSessionId
 }
 
-export const authClient = createAuthClient({ getSessionId: getShownSessionId })
+export const authClient = createAuthClient<typeof auth>({ getSessionId: getShownSessionId })
