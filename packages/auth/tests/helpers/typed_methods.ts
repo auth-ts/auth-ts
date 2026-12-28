@@ -519,6 +519,8 @@ type PrivateField =
   | "password"
   | "hasPassword"
   | "initialPassword"
+  | "emailCodeSent"
+  | "phoneCodeSent"
   | "totpKey"
   | "codeVerifier"
   | "state"
@@ -551,8 +553,7 @@ export const publicResults = async (auth: Auth, request: Request): Promise<void>
   signupSession.passkeyRegistrationChallenge satisfies Uint8Array | null
   signupSession.passkeyWebauthnCredentialId satisfies Uint8Array | null
   const { passwordResetSession } = await auth.validateRequestPasswordResetToken(request)
-  passwordResetSession.emailCodeSent satisfies boolean
-  passwordResetSession.phoneCodeSent satisfies boolean
+  passwordResetSession.identityVerified satisfies boolean
   const account = await auth.getOAuthAccount("a")
   const token = await auth.getOAuthAccessToken(account.id)
   token satisfies string

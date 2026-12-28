@@ -25,15 +25,10 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/account", "identity_verification_session_token")
   }
 
-  if (!identityVerificationSession.phoneCodeSent) {
-    redirectTo("/verify-identity")
-  }
-
   const userPhoneNumber = await redirectOnError(
     auth.getIdentityVerificationSessionUserPhoneNumber(identityVerificationSession.id),
     ItemNotFoundError,
-    "/sign-in",
-    "identity_verification_session_token"
+    "/verify-identity"
   )
 
   return {
@@ -64,7 +59,7 @@ function VerifyIdentityVerifyPhoneCodePage() {
     }
 
     if (errorCode === "phone_code_not_issued") {
-      alert("Your session has expired.")
+      alert("Request a new code to continue.")
       await navigate({ to: "/verify-identity" })
       return
     }
@@ -113,7 +108,7 @@ function VerifyIdentityVerifyPhoneCodePage() {
   return (
     <>
       <h1>Verify identity with text message code</h1>
-      <p>We sent a one-time code to {userPhoneNumber}.</p>
+      <p>Enter the one-time code sent to {userPhoneNumber}.</p>
       <form id="verify-phone-code-form" onSubmit={handleSubmit}>
         <label htmlFor="verify-phone-code-form-phone-code-input">Code</label>
         <input

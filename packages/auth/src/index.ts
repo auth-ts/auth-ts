@@ -2,7 +2,6 @@ import {
   type FieldOf,
   fields,
   select,
-  codeStatus,
   type AccountDeletionSession,
   type AccountRecoverySession,
   type ApplicationActionSession,
@@ -840,23 +839,16 @@ export function createAuth(options: AuthOptions): Auth {
 
   function validateSessionRequest<
     K extends keyof typeof fields,
-    T extends SessionResult<K, Record<FieldOf<K>, unknown>>,
-    Extra extends object = {}
-  >(
-    name: string,
-    validate: (server: Server, request: Request) => Promise<T>,
-    key: K,
-    extra?: (record: T[K]) => Extra
-  ) {
+    T extends SessionResult<K, Record<FieldOf<K>, unknown>>
+  >(name: string, validate: (server: Server, request: Request) => Promise<T>, key: K) {
     return validateRequest(name, async (server, request) => {
       const result = await validate(server, request)
       const token = `${key}Token` as const
-      const record = result[key]
-      const session = select<T[K], FieldOf<K>>(record, fields[key])
+      const session = select<T[K], FieldOf<K>>(result[key], fields[key])
       return {
-        [key]: extra ? { ...session, ...extra(record) } : session,
+        [key]: session,
         [token]: result[token]
-      } as SessionResult<K, typeof session & Extra>
+      } as SessionResult<K, typeof session>
     })
   }
 
@@ -935,8 +927,7 @@ export function createAuth(options: AuthOptions): Auth {
     validateRequestIdentityVerificationSessionToken: validateSessionRequest(
       "validateRequestIdentityVerificationSessionToken",
       validateRequestIdentityVerificationSessionToken,
-      "identityVerificationSession",
-      codeStatus
+      "identityVerificationSession"
     ),
     validateRequestOAuthAccountConnectionSessionToken: validateSessionRequest(
       "validateRequestOAuthAccountConnectionSessionToken",
@@ -966,8 +957,7 @@ export function createAuth(options: AuthOptions): Auth {
     validateRequestPasswordResetToken: validateSessionRequest(
       "validateRequestPasswordResetToken",
       validateRequestPasswordResetToken,
-      "passwordResetSession",
-      codeStatus
+      "passwordResetSession"
     ),
     validateRequestPasswordUpdateSessionToken: validateSessionRequest(
       "validateRequestPasswordUpdateSessionToken",
@@ -1002,14 +992,12 @@ export function createAuth(options: AuthOptions): Auth {
     validateRequestTwoFactorVerificationSessionToken: validateSessionRequest(
       "validateRequestTwoFactorVerificationSessionToken",
       validateRequestTwoFactorVerificationSessionToken,
-      "twoFactorVerificationSession",
-      codeStatus
+      "twoFactorVerificationSession"
     ),
     validateRequestTwoFactorRegistrationSessionToken: validateSessionRequest(
       "validateRequestTwoFactorRegistrationSessionToken",
       validateRequestTwoFactorRegistrationSessionToken,
-      "twoFactorRegistrationSession",
-      codeStatus
+      "twoFactorRegistrationSession"
     ),
     validateRequestTwoFactorDeletionSessionToken: validateSessionRequest(
       "validateRequestTwoFactorDeletionSessionToken",

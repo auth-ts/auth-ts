@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest"
+import { parsePasswordResetCode } from "../../../examples/tanstack-start-d1/src/lib/base"
 import {
   advanceTime,
   type Browser,
@@ -276,6 +277,7 @@ describe.each([
 
     expect(app.emails.at(-1)!.type).toBe("sendPasswordResetEmailCodeEmail")
     const emailCode = app.lastCode("sendPasswordResetEmailCodeEmail")
+    expect(parsePasswordResetCode(emailCode)).toEqual({ emailCode })
     expect(app.texts).toHaveLength(textCount)
     expect(await startedWithUsername(app, resetBrowser)).toBe(true)
 
@@ -300,11 +302,9 @@ describe.each([
     await expectOk(browser.run("start_password_reset", { username }))
     expect(await startedWithUsername(app, browser)).toBe(true)
 
-    await expectOk(
-      browser.run("verify_password_reset_phone_code", {
-        phoneCode: app.lastCode("sendPasswordResetPhoneCode")
-      })
-    )
+    const phoneCode = app.lastCode("sendPasswordResetPhoneCode")
+    expect(parsePasswordResetCode(phoneCode)).toEqual({ phoneCode })
+    await expectOk(browser.run("verify_password_reset_phone_code", { phoneCode }))
 
     await expectOk(browser.run("set_password_reset_new_password", { newPassword }))
     await expectOk(app.openBrowser().run("sign_in", { username, password: newPassword }))

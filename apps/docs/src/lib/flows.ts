@@ -508,12 +508,7 @@ export const flows = {
     },
     identifiers: { "Username → email": "username", "Username → SMS": "username" },
     related: ["cancel_password_reset"],
-    files: [
-      "reset-password/index",
-      "reset-password/verify-email-code",
-      "reset-password/verify-phone-code",
-      "reset-password/set-new-password"
-    ]
+    files: ["reset-password/index", "reset-password/verify-code", "reset-password/set-new-password"]
   },
   "account/add-passkey": change(
     "Register a passkey",

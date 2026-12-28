@@ -7,7 +7,7 @@ Start the account change first, then verify identity with a method the user alre
 
 <Walkthrough id="account/verify" />
 
-When the page reloads, check `identityVerificationSession.emailCodeSent` and `identityVerificationSession.phoneCodeSent` to see which codes were issued. The same fields are available during two-step registration and verification. They don’t confirm delivery.
+After the request for a code succeeds, navigate to the email or text code page. The URL keeps the form open on refresh. The server checks the code when the user submits it. If it returns `email_code_not_issued` or `phone_code_not_issued`, let the user request a new code.
 
 For a code or passkey, use `verifiedAction` to resume the pending change. A provider returns the user to `redirectURL`, which is `/` if you leave it out. Set it to the page that continues the change.
 

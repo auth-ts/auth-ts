@@ -188,22 +188,6 @@ export function select<T, K extends keyof T>(record: T, keys: readonly K[]): Pic
   return result
 }
 
-// These indicate that a code was issued. The sender can still fail to deliver it.
-interface CodeStatus {
-  emailCodeSent: boolean
-  phoneCodeSent: boolean
-}
-
-export function codeStatus(record: {
-  emailCodeHash: Uint8Array | null
-  phoneCodeHash: Uint8Array | null
-}): CodeStatus {
-  return {
-    emailCodeSent: record.emailCodeHash !== null,
-    phoneCodeSent: record.phoneCodeHash !== null
-  }
-}
-
 export type AccountDeletionSession = Pick<
   StoredAccountDeletionSession,
   FieldOf<"accountDeletionSession">
@@ -227,8 +211,7 @@ export type EmailCodeSigninSession = Pick<
 export type IdentityVerificationSession = Pick<
   StoredIdentityVerificationSession,
   FieldOf<"identityVerificationSession">
-> &
-  CodeStatus
+>
 export type OAuthAccountConnectionSession = Pick<
   StoredOAuthAccountConnectionSession,
   FieldOf<"oauthAccountConnectionSession">
@@ -251,11 +234,7 @@ export type PasskeyRegistrationSession = Pick<
   StoredPasskeyRegistrationSession,
   FieldOf<"passkeyRegistrationSession">
 >
-export type PasswordResetSession = Pick<
-  StoredPasswordResetSession,
-  FieldOf<"passwordResetSession">
-> &
-  CodeStatus
+export type PasswordResetSession = Pick<StoredPasswordResetSession, FieldOf<"passwordResetSession">>
 export type PasswordUpdateSession = Pick<
   StoredPasswordUpdateSession,
   FieldOf<"passwordUpdateSession">
@@ -285,13 +264,11 @@ export type TwoFactorDeletionSession = Pick<
 export type TwoFactorRegistrationSession = Pick<
   StoredTwoFactorRegistrationSession,
   FieldOf<"twoFactorRegistrationSession">
-> &
-  CodeStatus
+>
 export type TwoFactorVerificationSession = Pick<
   StoredTwoFactorVerificationSession,
   FieldOf<"twoFactorVerificationSession">
-> &
-  CodeStatus
+>
 export type User = Pick<StoredUser, FieldOf<"user">>
 export type UsernameUpdateSession = Pick<
   StoredUsernameUpdateSession,

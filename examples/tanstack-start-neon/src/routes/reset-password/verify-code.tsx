@@ -1,14 +1,14 @@
-import { InvalidPasswordResetTokenError, ItemNotFoundError } from "@auth-ts/auth"
+import { InvalidPasswordResetTokenError } from "@auth-ts/auth"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
-import { normalizeVerificationCode } from "../../lib/base"
+import { parsePasswordResetCode } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError, redirectTo } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
-import stylesheet from "../../styles/reset_password_verify_phone_code.css?url"
+import stylesheet from "../../styles/reset_password_verify_code.css?url"
 
 const loadPage = createServerFn().handler(async () => {
   const { passwordResetSession } = await redirectOnError(
@@ -21,38 +21,18 @@ const loadPage = createServerFn().handler(async () => {
   if (passwordResetSession.identityVerified) {
     redirectTo("/reset-password/set-new-password")
   }
-
-  if (!passwordResetSession.phoneCodeSent) {
-    redirectTo("/reset-password/verify-email-code")
-  }
-
-  if (passwordResetSession.startedWithUsername) {
-    return { userPhoneNumber: null }
-  }
-
-  const userPhoneNumber = await redirectOnError(
-    auth.getPasswordResetUserPhoneNumber(passwordResetSession.id),
-    ItemNotFoundError,
-    "/reset-password",
-    "password_reset_session_token"
-  )
-
-  return {
-    userPhoneNumber
-  }
 })
 
-export const Route = createFileRoute("/reset-password/verify-phone-code")({
+export const Route = createFileRoute("/reset-password/verify-code")({
   head: () => ({
-    meta: [{ title: "Verify text message code | auth.ts demo" }],
+    meta: [{ title: "Verify password reset code | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
   loader: () => loadPage(),
-  component: ResetPasswordVerifyPhoneCodePage
+  component: ResetPasswordVerifyCodePage
 })
 
-function ResetPasswordVerifyPhoneCodePage() {
-  const { userPhoneNumber } = Route.useLoaderData()
+function ResetPasswordVerifyCodePage() {
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -68,20 +48,27 @@ function ResetPasswordVerifyPhoneCodePage() {
       return
     }
 
+    if (errorCode === "email_code_not_issued" || errorCode === "phone_code_not_issued") {
+      return getErrorMessage("incorrect_verification_code")
+    }
+
     return getErrorMessage(errorCode)
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    const phoneCode = normalizeVerificationCode(
-      new FormData(event.currentTarget).get("phone_code") as string
-    )
+    const code = parsePasswordResetCode(new FormData(event.currentTarget).get("code") as string)
 
     void run("submit", async () => {
-      const result = await authClient.sendAction("verify_password_reset_phone_code", {
-        phoneCode
-      })
+      if (code === null) {
+        return getErrorMessage("incorrect_verification_code")
+      }
+
+      const result =
+        "phoneCode" in code
+          ? await authClient.sendAction("verify_password_reset_phone_code", code)
+          : await authClient.sendAction("verify_password_reset_email_code", code)
 
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
@@ -105,21 +92,24 @@ function ResetPasswordVerifyPhoneCodePage() {
 
   return (
     <>
-      <h1>Verify text message code</h1>
+      <h1>Enter your reset code</h1>
       <p>
-        We sent a 6-digit code to {userPhoneNumber ?? "the phone number on your account"}. It may
-        take up to 30 seconds to arrive.
+        Check your email or text messages. Email codes have 8 characters and text codes have 6
+        digits.
       </p>
-      <form id="verify-phone-code-form" onSubmit={handleSubmit}>
-        <label htmlFor="verify-phone-code-form-code-input">Password reset code</label>
+      <form id="verify-code-form" onSubmit={handleSubmit}>
+        <label htmlFor="verify-code-form-code-input">
+          Password reset code (hyphens and spaces are optional)
+        </label>
         <input
-          id="verify-phone-code-form-code-input"
-          name="phone_code"
-          inputMode="numeric"
+          id="verify-code-form-code-input"
+          name="code"
+          autoCapitalize="characters"
+          spellCheck={false}
           autoComplete="one-time-code"
           required
         />
-        <button id="verify-phone-code-form-submit-button" disabled={pending !== null}>
+        <button id="verify-code-form-submit-button" disabled={pending !== null}>
           Continue
         </button>
       </form>

@@ -25,15 +25,10 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/account", "identity_verification_session_token")
   }
 
-  if (!identityVerificationSession.emailCodeSent) {
-    redirectTo("/verify-identity")
-  }
-
   const userEmailAddress = await redirectOnError(
     auth.getIdentityVerificationSessionUserEmailAddress(identityVerificationSession.id),
     ItemNotFoundError,
-    "/sign-in",
-    "identity_verification_session_token"
+    "/verify-identity"
   )
 
   return {
@@ -64,7 +59,7 @@ function VerifyIdentityVerifyEmailCodePage() {
     }
 
     if (errorCode === "email_code_not_issued") {
-      alert("Your session has expired.")
+      alert("Request a new code to continue.")
       await navigate({ to: "/verify-identity" })
       return
     }
@@ -113,7 +108,7 @@ function VerifyIdentityVerifyEmailCodePage() {
   return (
     <>
       <h1>Verify identity with email code</h1>
-      <p>We sent a one-time code to {userEmailAddress}.</p>
+      <p>Enter the one-time code sent to {userEmailAddress}.</p>
       <form id="verify-email-code-form" onSubmit={handleSubmit}>
         <label htmlFor="verify-email-code-form-email-code-input">Code</label>
         <input

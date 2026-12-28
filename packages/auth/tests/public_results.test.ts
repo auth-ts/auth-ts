@@ -159,7 +159,7 @@ test("WebAuthn registration can resume with its challenge and IDs, and saved pas
   })
 })
 
-test("the app can choose a verification page without reading a code hash", async () => {
+test("issuing codes keeps delivery state and credentials out of public sessions", async () => {
   const app = await createTestApp({
     applicationActions: ["export_data"],
     phoneNumber: true,
@@ -190,7 +190,7 @@ test("the app can choose a verification page without reading a code hash", async
     (await app.auth.validateRequestIdentityVerificationSessionToken(browser.openPage()))
       .identityVerificationSession
 
-  expect(await readIdentity()).toMatchObject({ emailCodeSent: false, phoneCodeSent: false })
+  const before = await readIdentity()
   await expectOk(browser.run("issue_identity_verification_phone_code"))
   const identity = await readIdentity()
 
@@ -203,12 +203,10 @@ test("the app can choose a verification page without reading a code hash", async
     "passkeyVerificationChallenge",
     "userPasswordVerified",
     "twoFactorMethods",
-    "emailCodeSent",
-    "phoneCodeSent",
     "createdAt"
   )
 
-  expect(identity).toMatchObject({ emailCodeSent: false, phoneCodeSent: true })
+  expect(identity).toStrictEqual(before)
 
   await expectOk(
     browser.run("verify_identity_verification_phone_code", {
@@ -234,12 +232,8 @@ test("the app can choose a verification page without reading a code hash", async
     "sessionId",
     "identityVerified",
     "createdAt",
-    "totpKeyIssued",
-    "emailCodeSent",
-    "phoneCodeSent"
+    "totpKeyIssued"
   )
-
-  expect(twoFactorRegistrationSession.emailCodeSent).toBe(true)
 
   await expectOk(
     browser.run("verify_two_factor_registration_email_code", {
@@ -262,12 +256,8 @@ test("the app can choose a verification page without reading a code hash", async
     "passwordResetSessionId",
     "twoFactorMethods",
     "recoveryCodeRequired",
-    "emailCodeSent",
-    "phoneCodeSent",
     "createdAt"
   )
-
-  expect(twoFactorVerificationSession).toMatchObject({ emailCodeSent: true, phoneCodeSent: false })
 
   for (const identifier of [{ emailAddress }, { phoneNumber }]) {
     const reset = app.openBrowser()
@@ -284,15 +274,10 @@ test("the app can choose a verification page without reading a code hash", async
       "startedWithUsername",
       "identityVerified",
       "twoFactorVerified",
-      "createdAt",
-      "emailCodeSent",
-      "phoneCodeSent"
+      "createdAt"
     )
 
-    expect(passwordResetSession).toMatchObject({
-      emailCodeSent: "emailAddress" in identifier,
-      phoneCodeSent: "phoneNumber" in identifier
-    })
+    expect(passwordResetSession.identityVerified).toBe(false)
   }
 })
 
