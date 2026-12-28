@@ -87,7 +87,7 @@ await writeFile(
   JSON.stringify({
     extends: "./tsconfig.json",
     compilerOptions: { module: "ESNext", moduleResolution: "Bundler" },
-    files: ["auth.ts", "client.ts", "send.ts", "wrapper.ts"]
+    files: ["auth.ts", "client.ts", "send.ts", "typed_adapter.ts", "wrapper.ts"]
   })
 )
 
