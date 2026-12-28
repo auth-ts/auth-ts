@@ -3,6 +3,7 @@ import {
   type DatabaseAdapter,
   DatabaseConstraintError,
   inserted,
+  type Step,
   singletonVerificationActions
 } from "../src/database_adapter"
 import type { IdOption, IdTable } from "../src/ids"
@@ -252,56 +253,60 @@ describe.each(cases)("$name, IDs: $ids", ({ open, ids, id }) => {
     expect(await database.findMany("user", { where: {}, select: ["id"] })).toEqual([{ id: kept }])
   })
 
-  test("a verification has one of each action that replaces the last", async () => {
-    const database = await openDatabase()
+  // With text, the ID already says which one it is.
+  test.runIf(ids !== "text")(
+    "a verification has one of each action that replaces the last",
+    async () => {
+      const database = await openDatabase()
 
-    const save = (action: string, identifier: string, targetId = "a") =>
-      database.insert("verification", {
-        values: {
-          ...newId("verification"),
-          action,
-          targetId,
-          identifier,
-          createdAt: 1,
-          expiresAt: 1
-        },
-        onConflict: [{ set: { identifier } }],
-        conflictFields: ["targetId", "action"]
-      })
-
-    const find = (action: string) =>
-      database.findMany("verification", {
-        where: { action },
-        select: ["id", "targetId", "identifier"]
-      })
-
-    for (const action of singletonVerificationActions) {
-      expect(await save(action, "first")).toBe(1)
-      const [first] = await find(action)
-      expect(await save(action, "second")).toBe(1)
-      // The same record, so anything that belongs to it stays.
-      expect(await find(action)).toEqual([{ ...first, identifier: "second" }])
-      await save(action, "other", "b")
-      expect(await find(action)).toHaveLength(2)
-
-      await expect(
+      const save = (action: string, identifier: string, targetId = "a") =>
         database.insert("verification", {
-          values: { ...newId("verification"), action, targetId: "a", createdAt: 1, expiresAt: 1 }
+          values: {
+            ...newId("verification"),
+            action,
+            targetId,
+            identifier,
+            createdAt: 1,
+            expiresAt: 1
+          },
+          onConflict: [{ set: { identifier } }],
+          conflictFields: ["targetId", "action"]
         })
-      ).rejects.toThrow(DatabaseConstraintError)
-    }
 
-    // Someone can have several of these for the same thing.
-    for (const action of ["identity_verification", "two_factor_verification"]) {
-      for (let index = 0; index < 2; index++) {
-        await database.insert("verification", {
-          values: { ...newId("verification"), action, targetId: "a", createdAt: 1, expiresAt: 1 }
+      const find = (action: string) =>
+        database.findMany("verification", {
+          where: { action },
+          select: ["id", "targetId", "identifier"]
         })
+
+      for (const action of singletonVerificationActions) {
+        expect(await save(action, "first")).toBe(1)
+        const [first] = await find(action)
+        expect(await save(action, "second")).toBe(1)
+        // The same record, so anything that belongs to it stays.
+        expect(await find(action)).toEqual([{ ...first, identifier: "second" }])
+        await save(action, "other", "b")
+        expect(await find(action)).toHaveLength(2)
+
+        await expect(
+          database.insert("verification", {
+            values: { ...newId("verification"), action, targetId: "a", createdAt: 1, expiresAt: 1 }
+          })
+        ).rejects.toThrow(DatabaseConstraintError)
       }
 
-      expect(await find(action)).toHaveLength(2)
+      // Someone can have several of these for the same thing.
+      for (const action of ["identity_verification", "two_factor_verification"]) {
+        for (let index = 0; index < 2; index++) {
+          await database.insert("verification", {
+            values: { ...newId("verification"), action, targetId: "a", createdAt: 1, expiresAt: 1 }
+          })
+        }
+
+        expect(await find(action)).toHaveLength(2)
+      }
     }
-  })
+  )
 
   test.runIf(ids !== "text")("a step uses only what the one before it inserted", async () => {
     const database = await openDatabase()
@@ -373,6 +378,46 @@ describe.each(cases)("$name, IDs: $ids", ({ open, ids, id }) => {
     expect(await database.count("user", { where: {} })).toBe(3)
     expect(await database.count("oauthAccount", { where: {} })).toBe(1)
     expect(await database.count("session", { where: {} })).toBe(1)
+
+    // The connection still knows the last ID, but it isn't from the step before.
+    for (const steps of [
+      [insertAccount("3")],
+      [insertUserFrom(second), { count: "user", where: {} }, insertAccount("3")],
+      [
+        insertUserFrom(second),
+        { update: "user", where: { id: second }, set: {} },
+        insertAccount("3")
+      ],
+      [insertUserFrom(second), insertAccount("3"), insertAccount("4")]
+    ] as const) {
+      await insertUser(database)
+      const count = await database.count("user", { where: {} })
+      await expect(database.transaction(steps as readonly Step[])).rejects.toThrow()
+      expect(await database.count("user", { where: {} })).toBe(count)
+      expect(await database.count("oauthAccount", { where: {} })).toBe(1)
+    }
+
+    // It doesn't have to ask for the ID, or for anything.
+    for (const [index, result] of [undefined, "count" as const].entries()) {
+      const { result: _, ...insertNewUser } = insertUserFrom(second)
+      const providerUserId = String(index + 5)
+      const before = await database.findMany("user", { where: {}, select: ["id"] })
+
+      const [counted] = await database.transaction([
+        result === undefined ? insertNewUser : { ...insertNewUser, result },
+        insertAccount(providerUserId)
+      ])
+
+      expect(counted).toBe(result === undefined ? undefined : 1)
+
+      const account = await database.findOne("oauthAccount", {
+        where: { provider: "acme", providerUserId },
+        select: ["userId"]
+      })
+
+      const isNew = !before.some(({ id }) => id === account!.userId)
+      expect(isNew).toBe(true)
+    }
   })
 
   test.runIf(ids === "integer")("never uses the ID of a deleted record again", async () => {

@@ -32,8 +32,7 @@ import {
   type DatabaseStatement,
   getColumnName,
   getTableName,
-  toDialectStatement,
-  usesInserted
+  toDialectStatement
 } from "./database_statements"
 import { stripErrorParams } from "./error_redaction"
 
@@ -115,7 +114,10 @@ export class AuthDatabase<MakesUserIds extends boolean = boolean> implements Dat
 
   public async transaction<const S extends readonly Step[]>(steps: S): Promise<StepResults<S>> {
     const compiled = steps.map((step, index) =>
-      compileStep(step, this.dialect, this.ids, usesInserted(steps[index + 1]))
+      compileStep(step, this.dialect, this.ids, {
+        previous: steps[index - 1],
+        next: steps[index + 1]
+      })
     )
 
     const statements = compiled.map(({ statement, params }) => ({

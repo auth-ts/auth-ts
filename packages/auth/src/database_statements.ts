@@ -100,9 +100,10 @@ export function compileStep(
   step: Step,
   dialect: Dialect,
   ids: IdColumns = defaultIds,
-  // Whether the next step uses the record that this one inserts.
-  isFollowed = false
+  // The steps right before and after it in the transaction. One can use what the other inserts.
+  { previous, next }: { previous?: Step | undefined; next?: Step | undefined } = {}
 ): CompiledStep {
+  const isFollowed = dialect === "postgresql" && usesInserted(next)
   const isCounted = "result" in step && step.result === "count"
   // SQLite reads a row again to return something for it.
   const returning = isCounted ? " RETURNING 1" : ""
@@ -167,6 +168,17 @@ export function compileStep(
 
   // No value if the step before this one inserted nothing. A required column then raises an error.
   function compileInserted({ inserted: { table, field, where } }: InsertedField): Reference {
+    // The connection remembers the last insert, also one from another table or transaction. On SQLite, one
+    // that updates a record instead isn't told apart.
+    if (
+      previous === undefined ||
+      !("insert" in previous) ||
+      previous.insert !== table ||
+      previous.onConflict !== undefined
+    ) {
+      throw new Error(`the step before one with inserted("${table}", ...) has to insert it`)
+    }
+
     const name = getTableName(table)
     const { sql, storage } = getReference(table, name, field)
     const key = getReference(table, name, "id")
@@ -436,14 +448,14 @@ export function compileStep(
 
     const insert = `INSERT INTO ${name} (${names.join(", ")}) ${rows}${conflict}`
 
-    if (step.result !== "id") {
+    if (step.result !== "id" && !isFollowed) {
       return insert + returning
     }
 
     const returningId = `RETURNING ${readAsText({ sql: "id", storage: getStorage(table, "id") })}`
 
     // Always one row, so that what an earlier step saved is never used for this one.
-    return dialect === "postgresql" && isFollowed
+    return isFollowed
       ? `WITH inserted AS (${insert} ${returningId} AS id) SELECT inserted.id, SET_CONFIG(${insertedIdSetting}, COALESCE(inserted.id, ''), TRUE) FROM (SELECT 1) AS one LEFT JOIN inserted ON TRUE`
       : `${insert} ${returningId}`
   }
@@ -597,7 +609,11 @@ export function compileStep(
     return {
       statement: compileInsert(step),
       params,
-      readResult: (rows) => (step.result === "id" ? (rows[0]?.[0] ?? null) : readCount(rows))
+      readResult: (rows) =>
+        step.result === "id"
+          ? (rows[0]?.[0] ?? null)
+          : // What the next step needs is there even if nothing was inserted.
+            readCount(isFollowed ? rows.filter(([id]) => id !== null) : rows)
     }
   }
 
@@ -645,8 +661,8 @@ function isInsertedField(value: unknown): value is InsertedField {
   return isOperator(value) && "inserted" in value
 }
 
-/** Whether the step reads the record that the step before it inserted. */
-export function usesInserted(value: unknown): boolean {
+// Whether the step reads the record that the step before it inserted.
+function usesInserted(value: unknown): boolean {
   return (
     isInsertedField(value) ||
     (Array.isArray(value) && value.some(usesInserted)) ||
