@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { DatabaseConstraintError } from "@auth-ts/auth"
+import { DatabaseConstraintError } from "@auth-ts/auth/adapters"
 import { MongoDatabase, runSteps } from "@auth-ts/auth/adapters/mongodb"
 import { MongoServerError } from "mongodb"
 import driver from "mongodb/package.json" with { type: "json" }

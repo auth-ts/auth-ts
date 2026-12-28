@@ -6,6 +6,7 @@ import { getAccountRecoveryErrorRedirect } from "../../lib/account-recovery"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
+import { getPasskeyUsername } from "../../lib/passkey-username"
 import { redirectOnError, redirectTo } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/register_passkey_create_passkey.css?url"
@@ -42,7 +43,7 @@ const loadPage = createServerFn().handler(async () => {
 
   return {
     userId: user.id,
-    username: user.emailAddress ?? user.phoneNumber ?? user.name ?? user.id,
+    username: getPasskeyUsername(user),
     passkeyRegistrationChallenge: encodeBase64(accountRecoverySession.passkeyRegistrationChallenge),
     passkeyVerificationChallenge: encodeBase64(accountRecoverySession.passkeyVerificationChallenge),
     webauthnCredentialId:
