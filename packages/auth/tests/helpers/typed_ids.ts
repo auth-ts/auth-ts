@@ -159,6 +159,34 @@ export const requiredUserHandle = async (): Promise<void> => {
   await createAuthClient<typeof withOwnPostgres>().sendAction(action, signin)
 }
 
+const send = async (): Promise<void> => {}
+
+// Everything that adds an action or a value to one.
+const everything = {
+  emailAddress,
+  phoneNumber: {
+    sendSignupPhoneNumberVerificationCode: send,
+    sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send,
+    sendIdentityVerificationPhoneCode: send
+  },
+  username: {},
+  password: {
+    sendPasswordResetEmailCodeEmail: send,
+    sendPasswordResetPhoneCode: send,
+    twoFactor: {
+      allowRememberDevice: true,
+      sendTwoFactorEmailCode: send,
+      sendTwoFactorPhoneCode: send,
+      totp: { issuer: "a", encryptionKey: "a" }
+    }
+  },
+  passkey: { allowPasskeyOnly: true },
+  signinCode: { sendSigninEmailCode: send, sendSigninPhoneCode: send },
+  session: { accountSwitching: true },
+  applicationActions: ["export_data"],
+  oauth
+} as const
+
 // Nobody knows what these have before the app runs, and sending it is always fine.
 export const unknownUserHandle = async (id: IdOption): Promise<void> => {
   const sometimes = createAuth({
@@ -168,6 +196,29 @@ export const unknownUserHandle = async (id: IdOption): Promise<void> => {
 
   // @ts-expect-error webauthnUserHandle
   await createAuthClient<typeof sometimes>().sendAction(action, signin)
+  const integers = { ...methods, database: { db: sqlite, id: "integer" } } as const
+  const uuids = { ...methods, database: { db: sqlite, id: "uuid" } } as const
+  const either = createAuth(flag ? integers : uuids)
+  // @ts-expect-error webauthnUserHandle
+  await createAuthClient<typeof either>().sendAction(action, signin)
+
+  await createAuthClient<typeof either>().sendAction(action, {
+    ...signin,
+    webauthnUserHandle: "YQ=="
+  })
+
+  const { passkey: _, ...withoutPasskeys } = integers
+  const onlyWithUUIDs = createAuth(flag ? withoutPasskeys : uuids)
+  await createAuthClient<typeof onlyWithUUIDs>().sendAction(action, signin)
+
+  const eitherWithEverything = createAuth(
+    flag
+      ? { ...everything, database: { db: sqlite, id: "integer" } }
+      : { ...everything, database: { db: sqlite } }
+  )
+
+  // @ts-expect-error webauthnUserHandle
+  await createAuthClient<typeof eitherWithEverything>().sendAction(action, signin)
   const widened = createAuth({ ...methods, database: { db: sqlite, id } })
   // @ts-expect-error webauthnUserHandle
   await createAuthClient<typeof widened>().sendAction(action, signin)
@@ -224,34 +275,6 @@ export const optionalUserHandle = async (): Promise<void> => {
   // It accepts what any server could.
   await createAuthClient().sendAction(action, signin)
 }
-
-const send = async (): Promise<void> => {}
-
-// Everything that adds an action or a value to one.
-const everything = {
-  emailAddress,
-  phoneNumber: {
-    sendSignupPhoneNumberVerificationCode: send,
-    sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send,
-    sendIdentityVerificationPhoneCode: send
-  },
-  username: {},
-  password: {
-    sendPasswordResetEmailCodeEmail: send,
-    sendPasswordResetPhoneCode: send,
-    twoFactor: {
-      allowRememberDevice: true,
-      sendTwoFactorEmailCode: send,
-      sendTwoFactorPhoneCode: send,
-      totp: { issuer: "a", encryptionKey: "a" }
-    }
-  },
-  passkey: { allowPasskeyOnly: true },
-  signinCode: { sendSigninEmailCode: send, sendSigninPhoneCode: send },
-  session: { accountSwitching: true },
-  applicationActions: ["export_data"],
-  oauth
-} as const
 
 type Start = "start_email_address_update" | "start_passkey_deletion" | "start_account_deletion"
 

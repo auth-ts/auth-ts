@@ -123,10 +123,15 @@ export type DatabaseMakesUserIds<D> = D extends { makesUserIds: infer B }
     ? false
     : true
 
+type NeedsUserHandle<C> = C extends unknown
+  ? [On<C, "passkey">] extends [never]
+    ? never
+    : DatabaseMakesUserIds<Field<C, "database">>
+  : never
+
 // If the database makes them, a passkey sign-in has to send the user handle. Sending one is never wrong, so
-// that's also so if it's only possible.
-type OptionalUserHandle<C> =
-  true extends DatabaseMakesUserIds<Field<C, "database">> ? never : "optionalUserHandle"
+// that's also so if it's only possible, such as in one of several configurations. It needs all of them.
+type OptionalUserHandle<C> = true extends NeedsUserHandle<C> ? never : "optionalUserHandle"
 
 // A variable with [] has the type never[], and names that aren't known yet are strings.
 type ConfirmedOperation<
@@ -146,7 +151,6 @@ type Enabled<C> =
   | AccountSwitching<C>
   | TwoFactor<C>
   | AllowsRememberDevice<C>
-  | OptionalUserHandle<C>
   | IdentityVerification<C>
   | ([ConfirmedOperation<C>] extends [never] ? never : "applicationActions")
   | Sends<C, "emailAddress", "signinCode", "sendSigninEmailCode", "signinEmailCode">
@@ -331,17 +335,19 @@ export interface Setup {
   has: Capability
 }
 
-type SetupOf<C> = C extends unknown ? { has: Enabled<C> | Signup<Enabled<C>> } : never
+type SetupOf<C, Shared> = C extends unknown
+  ? { has: Enabled<C> | Signup<Enabled<C>> | Shared }
+  : never
 
 // Two-step verification stays set up while passwords are off, but some of its actions need both.
 type WithPassword<C, Password> = Password extends unknown
   ? Omit<C, "password"> & { password: Password }
   : never
 
-export type Setups<C> = C extends unknown
+export type Setups<C, Shared = OptionalUserHandle<C>> = C extends unknown
   ? "password" extends keyof C
-    ? SetupOf<WithPassword<C, C["password"]>>
-    : SetupOf<C>
+    ? SetupOf<WithPassword<C, C["password"]>, Shared>
+    : SetupOf<C, Shared>
   : never
 
 declare const capabilities: unique symbol
