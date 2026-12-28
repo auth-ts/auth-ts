@@ -27,6 +27,7 @@ const loadPage = createServerFn().handler(async () => {
   const user = await auth.getUser(session.userId)
 
   return {
+    identityVerificationSessionId: identityVerificationSession.id,
     username: user.emailAddress ?? user.phoneNumber ?? user.username ?? "",
     totp: identityVerificationSession.twoFactorMethods.includes("totp")
   }
@@ -42,7 +43,7 @@ export const Route = createFileRoute("/verify-identity/verify-password")({
 })
 
 function VerifyIdentityVerifyPasswordPage() {
-  const { username, totp } = Route.useLoaderData()
+  const { identityVerificationSessionId, username, totp } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -52,6 +53,7 @@ function VerifyIdentityVerifyPasswordPage() {
 
     void run("verify", async () => {
       const result = await authClient.sendAction("verify_identity_verification_user_password", {
+        identityVerificationSessionId,
         password
       })
 

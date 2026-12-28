@@ -27,6 +27,7 @@ const loadPage = createServerFn().handler(async () => {
   }
 
   return {
+    signupSessionId: signupSession.id,
     signupEmailAddress: signupSession.emailAddress
   }
 })
@@ -41,7 +42,7 @@ export const Route = createFileRoute("/sign-up/verify-email-address")({
 })
 
 function SignUpVerifyEmailAddressPage() {
-  const { signupEmailAddress } = Route.useLoaderData()
+  const { signupSessionId, signupEmailAddress } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -59,6 +60,7 @@ function SignUpVerifyEmailAddressPage() {
 
     void run("verify", async () => {
       const result = await authClient.sendAction("verify_signup_email_address_verification_code", {
+        signupSessionId,
         verificationCode
       })
 
@@ -76,7 +78,9 @@ function SignUpVerifyEmailAddressPage() {
 
   function handleResend() {
     void run("resend", async () => {
-      const result = await authClient.sendAction("send_signup_email_address_verification_code")
+      const result = await authClient.sendAction("send_signup_email_address_verification_code", {
+        signupSessionId
+      })
 
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
@@ -92,7 +96,7 @@ function SignUpVerifyEmailAddressPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_signup")
+      const result = await authClient.sendAction("cancel_signup", { signupSessionId })
 
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {

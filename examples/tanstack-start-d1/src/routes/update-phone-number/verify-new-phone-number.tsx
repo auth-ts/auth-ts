@@ -35,6 +35,7 @@ const loadPage = createServerFn().handler(async () => {
   }
 
   return {
+    phoneNumberUpdateSessionId: phoneNumberUpdateSession.id,
     newPhoneNumber: phoneNumberUpdateSession.newPhoneNumber
   }
 })
@@ -49,7 +50,7 @@ export const Route = createFileRoute("/update-phone-number/verify-new-phone-numb
 })
 
 function UpdatePhoneNumberVerifyNewPhoneNumberPage() {
-  const { newPhoneNumber } = Route.useLoaderData()
+  const { phoneNumberUpdateSessionId, newPhoneNumber } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -80,7 +81,7 @@ function UpdatePhoneNumberVerifyNewPhoneNumberPage() {
 
       const result = await authClient.sendAction(
         "verify_phone_number_update_new_phone_number_verification_code",
-        { verificationCode }
+        { phoneNumberUpdateSessionId, verificationCode }
       )
 
       if (!result.ok) {
@@ -95,7 +96,8 @@ function UpdatePhoneNumberVerifyNewPhoneNumberPage() {
   function handleResend() {
     void run("resend", async () => {
       const result = await authClient.sendAction(
-        "send_phone_number_update_new_phone_number_verification_code"
+        "send_phone_number_update_new_phone_number_verification_code",
+        { phoneNumberUpdateSessionId }
       )
 
       if (!result.ok) {
@@ -108,7 +110,9 @@ function UpdatePhoneNumberVerifyNewPhoneNumberPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_phone_number_update")
+      const result = await authClient.sendAction("cancel_phone_number_update", {
+        phoneNumberUpdateSessionId
+      })
 
       if (!result.ok) {
         return await handleError(result.errorCode)

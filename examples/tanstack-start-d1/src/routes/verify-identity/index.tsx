@@ -70,6 +70,7 @@ const loadPage = createServerFn().handler(async () => {
   })
 
   return {
+    identityVerificationSessionId: identityVerificationSession.id,
     identityVerificationPasskeyVerificationChallenge:
       passkeyVerificationChallenge === null ? null : encodeBase64(passkeyVerificationChallenge),
     verifyingAction,
@@ -90,6 +91,7 @@ export const Route = createFileRoute("/verify-identity/")({
 
 function VerifyIdentityPage() {
   const {
+    identityVerificationSessionId,
     identityVerificationPasskeyVerificationChallenge,
     verifyingAction,
     operationId,
@@ -148,7 +150,7 @@ function VerifyIdentityPage() {
 
       const result = await authClient.sendAction(
         "verify_identity_verification_passkey_webauthn_signature",
-        getAssertionValues(credential)
+        { identityVerificationSessionId, ...getAssertionValues(credential) }
       )
 
       if (!result.ok) {
@@ -170,6 +172,7 @@ function VerifyIdentityPage() {
       const result = await authClient.sendAction(
         "issue_identity_verification_oauth_authorization_url",
         {
+          identityVerificationSessionId,
           provider,
           redirectURL: verifiedActionPaths[verifyingAction] ?? "/account",
           errorURL: "/verify-identity"
@@ -186,7 +189,9 @@ function VerifyIdentityPage() {
 
   function handleVerifyWithEmailCode() {
     void run("email-code", async () => {
-      const result = await authClient.sendAction("issue_identity_verification_email_code")
+      const result = await authClient.sendAction("issue_identity_verification_email_code", {
+        identityVerificationSessionId
+      })
 
       if (!result.ok) {
         return await handleError(result.errorCode)
@@ -198,7 +203,9 @@ function VerifyIdentityPage() {
 
   function handleVerifyWithPhoneCode() {
     void run("phone-code", async () => {
-      const result = await authClient.sendAction("issue_identity_verification_phone_code")
+      const result = await authClient.sendAction("issue_identity_verification_phone_code", {
+        identityVerificationSessionId
+      })
 
       if (!result.ok) {
         return await handleError(result.errorCode)
@@ -212,7 +219,9 @@ function VerifyIdentityPage() {
     void run("cancel", async () => {
       const result =
         operationId === null
-          ? await authClient.sendAction("cancel_identity_verification")
+          ? await authClient.sendAction("cancel_identity_verification", {
+              identityVerificationSessionId
+            })
           : await authClient.sendAction("cancel_application_action", { operationId })
 
       if (!result.ok) {

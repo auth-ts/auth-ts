@@ -20,7 +20,7 @@ Use the sign-in page from [your first sign-in](/docs/first-sign-in#add-a-sign-in
 const result = await authClient.sendAction("start_email_code_signin", { emailAddress })
 if (!result.ok) return result.errorCode
 
-setCodeSent(true)
+setEmailCodeSigninSessionId(result.values.emailCodeSigninSessionId)
 ```
 
 Above that field, tell people what to do next:
@@ -98,14 +98,13 @@ const loadPendingSignIn = createServerFn().handler(async () => {
       await auth.validateRequestEmailCodeSigninSessionToken(getRequest())
 
     const { id } = emailCodeSigninSession
-    const userEmailAddress = await auth.getEmailCodeSigninSessionUserEmailAddress(id)
-    return { id, userEmailAddress }
+    return { id, userEmailAddress: await auth.getEmailCodeSigninSessionUserEmailAddress(id) }
   } catch (error) {
     if (
       error instanceof InvalidEmailCodeSigninSessionTokenError ||
       error instanceof ItemNotFoundError
     ) {
-      return { id: null, userEmailAddress: null }
+      return null
     }
 
     throw error
@@ -118,7 +117,7 @@ export const Route = createFileRoute("/confirm-sign-in")({
 })
 
 function ConfirmSignInPage() {
-  const { id, userEmailAddress } = Route.useLoaderData()
+  const pendingSignIn = Route.useLoaderData()
   // Stays null until the browser has read the link, so nobody can submit the form before that.
   const [code, setCode] = useState<string | null>(null)
 
@@ -145,39 +144,40 @@ function ConfirmSignInPage() {
     return () => window.removeEventListener("hashchange", readNextLink)
   }, [])
 
-  // Another tab may have replaced or ended the sign-in that this page shows.
-  async function hasChanged() {
-    const pendingSignIn = await loadPendingSignIn()
-    if (pendingSignIn.id === id) return false
+  function handleError(errorCode: string) {
+    // Another tab has replaced or ended the sign-in that this page shows.
+    if (errorCode === "conflict" || errorCode === "invalid_email_code_signin_session_token") {
+      alert("Your pending sign-in has changed. Check the page before you continue.")
+      window.location.reload()
+      return
+    }
 
-    alert("Your pending sign-in has changed. Check the page before you continue.")
-    window.location.reload()
-    return true
+    return errorCode
   }
 
-  function confirmSignIn(event: FormEvent<HTMLFormElement>) {
+  function confirmSignIn(event: FormEvent<HTMLFormElement>, emailCodeSigninSessionId: string) {
     event.preventDefault()
     const emailCode = String(new FormData(event.currentTarget).get("code"))
 
     void runAction(async () => {
-      if (await hasChanged()) return
-
       const result = await authClient.sendAction("verify_email_code_signin_email_code", {
+        emailCodeSigninSessionId,
         emailCode: emailCode.replace("-", "").toUpperCase()
       })
 
-      if (!result.ok) return result.errorCode
+      if (!result.ok) return handleError(result.errorCode)
 
       window.location.href = "/account"
     }, "We couldn't confirm that this worked. Choose “Check my account” to see if you're signed in before you try again.")
   }
 
-  function cancelSignIn() {
+  function cancelSignIn(emailCodeSigninSessionId: string) {
     void runAction(async () => {
-      if (await hasChanged()) return
+      const result = await authClient.sendAction("cancel_email_code_signin", {
+        emailCodeSigninSessionId
+      })
 
-      const result = await authClient.sendAction("cancel_email_code_signin")
-      if (!result.ok) return result.errorCode
+      if (!result.ok) return handleError(result.errorCode)
 
       window.location.href = "/sign-in"
     })
@@ -186,7 +186,7 @@ function ConfirmSignInPage() {
   return (
     <>
       <h1>Confirm your sign-in</h1>
-      {userEmailAddress === null && (
+      {pendingSignIn === null && (
         <>
           <p>
             This browser has no pending sign-in, or it has ended. Enter the code in the browser
@@ -195,10 +195,10 @@ function ConfirmSignInPage() {
           <a href="/sign-in">Start again in this browser</a>
         </>
       )}
-      {userEmailAddress !== null && code !== null && (
+      {pendingSignIn !== null && code !== null && (
         <>
-          <p>You're signing in as {userEmailAddress}. If that isn't you, cancel.</p>
-          <form onSubmit={confirmSignIn}>
+          <p>You're signing in as {pendingSignIn.userEmailAddress}. If that isn't you, cancel.</p>
+          <form onSubmit={(event) => confirmSignIn(event, pendingSignIn.id)}>
             <input
               name="code"
               placeholder="Code"
@@ -209,7 +209,7 @@ function ConfirmSignInPage() {
             />
             <button>Sign in</button>
           </form>
-          <button onClick={cancelSignIn}>Cancel sign-in</button>
+          <button onClick={() => cancelSignIn(pendingSignIn.id)}>Cancel sign-in</button>
         </>
       )}
       <a href="/account">Check my account</a>
@@ -220,11 +220,9 @@ function ConfirmSignInPage() {
 
 Keep the email address on the page. It's how people notice that someone else started the sign-in on a shared computer.
 
-Tabs share the cookie, so a new sign-in in another tab replaces the one this page shows. That's why both buttons first compare `id`, which isn't secret. The check and the action are two requests, so a sign-in that starts right between them isn't noticed. The button then acts on the new one:
+Tabs share the cookie, so a new sign-in in another tab replaces the one this page shows. Both buttons send the ID that the page was loaded with, which isn't secret. If the cookie belongs to a newer sign-in by then, the server returns [`conflict`](/docs/sessions#several-tabs) before it checks the code. The newer sign-in goes on, and the page loads again to show it.
 
-- **Cancelling** ends it, and they have to ask for another email.
-- **Confirming with the old code** fails, and counts as one of the [attempts](/docs/production/rate-limits#limits) for the new account.
-- **Confirming with the new code,** if they typed it in, signs them in to the new account while the page still shows the old address.
+The page can't tell if the link itself is an older one. If someone opens the first of two emails after asking for the second, the page shows the newer sign-in with the older code. That code doesn't work, and trying it counts as one of the [attempts](/docs/production/rate-limits#limits).
 
 `runAction` is from [your first sign-in](/docs/first-sign-in#handle-failed-requests).
 
@@ -233,7 +231,7 @@ Tabs share the cookie, so a new sign-in in another tab replaces the one this pag
 | Result                                    | What happened                                                                | What to do                                                                                                      |
 | ----------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `invalid_email_code_signin_session_token` | This browser has no pending sign-in, or it expired or was completed          | Enter the code in the original browser, or start again in this one                                              |
-| “Your pending sign-in has changed”        | Another tab in this browser replaced or ended it                             | Check the account on the page, then use the newest email                                                        |
+| `conflict`                                | Another tab in this browser started a newer sign-in                          | Load the page again, check the account on it, then use the newest email                                         |
 | `incorrect_email_code`                    | The code is mistyped, or from an older email                                 | Use the newest email that this browser asked for                                                                |
 | `rate_limited`                            | There were [too many attempts](/docs/production/rate-limits#limits)          | Wait 5 minutes                                                                                                  |
 | Any other `errorCode`                     | See [the action](/docs/reference/action/verify_email_code_signin_email_code) | Show a message from the [dictionary](/docs/reference/errors#message-dictionary)                                 |

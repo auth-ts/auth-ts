@@ -33,11 +33,10 @@ test("never returns a session token in a result", async () => {
   const app = await createTestApp()
   const browser = app.openBrowser()
 
-  expect(await browser.sendAction("start_signup", { emailAddress: "user@example.com" })).toEqual({
-    ok: true,
-    requestId: expect.any(String),
-    values: {}
-  })
+  const result = await browser.sendAction("start_signup", { emailAddress: "user@example.com" })
+  const [signupSessionId, secret] = browser.cookies.get("__Host-signup_session_token")!.split(".")
+  expect(result).toEqual({ ok: true, requestId: expect.any(String), values: { signupSessionId } })
+  expect(JSON.stringify(result)).not.toContain(secret)
 })
 
 test("leaves out Secure without HTTPS, and adds the cookie domain", async () => {

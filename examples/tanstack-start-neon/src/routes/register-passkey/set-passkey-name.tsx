@@ -35,6 +35,7 @@ const loadPage = createServerFn().handler(async () => {
     ""
 
   return {
+    passkeyRegistrationSessionId: passkeyRegistrationSession.id,
     passkeyNameSuggestion
   }
 })
@@ -48,7 +49,7 @@ export const Route = createFileRoute("/register-passkey/set-passkey-name")({
 })
 
 function RegisterPasskeySetPasskeyNamePage() {
-  const { passkeyNameSuggestion } = Route.useLoaderData()
+  const { passkeyRegistrationSessionId, passkeyNameSuggestion } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -58,6 +59,7 @@ function RegisterPasskeySetPasskeyNamePage() {
 
     void run("submit", async () => {
       const result = await authClient.sendAction("set_passkey_registration_passkey_name", {
+        passkeyRegistrationSessionId,
         passkeyName
       })
 

@@ -15,7 +15,12 @@ Start with the selected account ID and send a code to the user’s email address
 const start = await authClient.sendAction("start_oauth_account_disconnection", { oauthAccountId })
 if (!start.ok) return getErrorMessage(start.errorCode)
 
-const sent = await authClient.sendAction("issue_identity_verification_email_code")
+// The change and its identity check have an ID each.
+const { oauthAccountDisconnectionSessionId, identityVerificationSessionId } = start.values
+
+const sent = await authClient.sendAction("issue_identity_verification_email_code", {
+  identityVerificationSessionId
+})
 if (!sent.ok) return getErrorMessage(sent.errorCode)
 ```
 
@@ -23,6 +28,7 @@ Verify the code before showing the confirmation button.
 
 ```ts
 const verified = await authClient.sendAction("verify_identity_verification_email_code", {
+  identityVerificationSessionId,
   emailCode
 })
 if (!verified.ok) return getErrorMessage(verified.errorCode)
@@ -31,9 +37,13 @@ if (!verified.ok) return getErrorMessage(verified.errorCode)
 When the user clicks **Disconnect**, remove the connection and refresh the list on success.
 
 ```ts
-const result = await authClient.sendAction("confirm_oauth_account_disconnection")
+const result = await authClient.sendAction("confirm_oauth_account_disconnection", {
+  oauthAccountDisconnectionSessionId
+})
 if (!result.ok) return getErrorMessage(result.errorCode)
 ```
+
+On separate pages, get the IDs [from your loaders](/docs/sessions#several-tabs) instead.
 
 Signing in again with the same verified email address can reconnect the provider, unless you set [`automaticLinking: false`](/docs/sign-in/oauth#dont-connect-accounts-automatically).
 

@@ -31,7 +31,11 @@ const loadPage = createServerFn().handler(async () => {
 
   const user = await redirectOnError(auth.getUser(session.userId), ItemNotFoundError, "/sign-in")
 
-  return { currentUsername: user.username, currentDisplayUsername: user.displayUsername }
+  return {
+    usernameUpdateSessionId: usernameUpdateSession.id,
+    currentUsername: user.username,
+    currentDisplayUsername: user.displayUsername
+  }
 })
 
 export const Route = createFileRoute("/update-username/set-new-username")({
@@ -44,7 +48,7 @@ export const Route = createFileRoute("/update-username/set-new-username")({
 })
 
 function UpdateUsernameSetNewUsernamePage() {
-  const { currentUsername, currentDisplayUsername } = Route.useLoaderData()
+  const { usernameUpdateSessionId, currentUsername, currentDisplayUsername } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
   const [username, setUsername] = useState(currentDisplayUsername ?? "")
@@ -72,6 +76,7 @@ function UpdateUsernameSetNewUsernamePage() {
 
     void run("submit", async () => {
       const result = await authClient.sendAction("set_username_update_new_username", {
+        usernameUpdateSessionId,
         newUsername: username
       })
 
@@ -98,6 +103,7 @@ function UpdateUsernameSetNewUsernamePage() {
 
     void run("remove", async () => {
       const result = await authClient.sendAction("set_username_update_new_username", {
+        usernameUpdateSessionId,
         newUsername: null
       })
 
@@ -117,7 +123,9 @@ function UpdateUsernameSetNewUsernamePage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_username_update")
+      const result = await authClient.sendAction("cancel_username_update", {
+        usernameUpdateSessionId
+      })
 
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)

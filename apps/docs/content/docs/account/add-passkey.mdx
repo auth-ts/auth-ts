@@ -19,7 +19,7 @@ The passkey code uses `toBase64` and `fromBase64`. If TypeScript doesn't recogni
   ../../../src/generated/create-passkey.txt
 </include>
 
-`getErrorMessage` comes from the [error messages](/docs/reference/errors#message-dictionary).
+Return `passkeyRegistrationSession.id` from your loader too, as `passkeyRegistrationSessionId`. It keeps an old tab from [changing a newer one](/docs/sessions#several-tabs). `getErrorMessage` comes from the [error messages](/docs/reference/errors#message-dictionary).
 
 ```ts
 const ids = await authClient.sendAction("get_webauthn_credential_ids")
@@ -33,6 +33,7 @@ const credential = await createPasskeyCredential(
 )
 const response = credential.response as AuthenticatorAttestationResponse
 const result = await authClient.sendAction("set_passkey_registration_passkey_webauthn_credential", {
+  passkeyRegistrationSessionId,
   webauthnAuthenticatorData: new Uint8Array(response.getAuthenticatorData()).toBase64(),
   webauthnClientDataJSON: new Uint8Array(response.clientDataJSON).toBase64()
 })

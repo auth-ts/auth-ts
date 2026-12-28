@@ -57,6 +57,7 @@ export interface Actions {
       | "email_address_already_verified"
       | "email_address_not_set"
       | "rate_limited"
+      | "conflict"
   }
   verify_signup_email_address_verification_code: {
     values: { signupSessionToken: string; verificationCode: string }
@@ -68,6 +69,7 @@ export interface Actions {
       | "email_address_not_set"
       | "rate_limited"
       | "incorrect_verification_code"
+      | "conflict"
   }
   send_signup_phone_number_verification_code: {
     values: { signupSessionToken: string }
@@ -79,6 +81,7 @@ export interface Actions {
       | "phone_number_already_verified"
       | "phone_number_not_set"
       | "rate_limited"
+      | "conflict"
   }
   verify_signup_phone_number_verification_code: {
     values: { signupSessionToken: string; verificationCode: string }
@@ -90,6 +93,7 @@ export interface Actions {
       | "phone_number_not_set"
       | "rate_limited"
       | "incorrect_verification_code"
+      | "conflict"
   }
   set_signup_password: {
     values: { signupSessionToken: string; password: string }
@@ -122,6 +126,7 @@ export interface Actions {
       | "email_address_already_used"
       | "phone_number_already_used"
       | "account_limit_reached"
+      | "conflict"
   }
   set_signup_passkey_webauthn_credential: {
     values: {
@@ -536,7 +541,7 @@ export interface Actions {
       emailAddressUpdateSessionToken: string
     }
     // Empty after a removal, which ends the update.
-    result: { emailAddressUpdateSessionToken?: string }
+    result: {}
     errorCode:
       | "invalid_session_token"
       | "unexpected_error"
@@ -621,7 +626,7 @@ export interface Actions {
       newPhoneNumber: string | null
       phoneNumberUpdateSessionToken: string
     }
-    result: { phoneNumberUpdateSessionToken?: string }
+    result: {}
     errorCode:
       | "invalid_session_token"
       | "unexpected_error"
@@ -904,7 +909,6 @@ export interface Actions {
     values: {
       sessionToken: string
       sessionDeletionSessionToken: string
-      sessionDeletionSessionId: string
     }
     result: {}
     errorCode:
@@ -934,7 +938,6 @@ export interface Actions {
     values: {
       sessionToken: string
       sessionDeletionSessionToken: string
-      sessionDeletionSessionId: string
     }
     result: {}
     errorCode:
@@ -1468,7 +1471,6 @@ export interface Actions {
     values: {
       sessionToken: string
       twoFactorDeletionSessionToken: string
-      twoFactorDeletionSessionId: string
     }
     result: {}
     errorCode:
@@ -1483,7 +1485,6 @@ export interface Actions {
     values: {
       sessionToken: string
       twoFactorDeletionSessionToken: string
-      twoFactorDeletionSessionId: string
     }
     result: {}
     errorCode:
@@ -1525,9 +1526,20 @@ export type SessionTokenKey = Extract<
   "sessionToken" | `${string}SessionToken`
 >
 
+// The ID in a pending session's cookie isn't secret, so the client gets it and sends it back. Whatever
+// started in another tab since then has another one. An application action has its operationId instead,
+// and the signed-in session is matched with getSessionId.
+type SessionIdKey<K extends SessionTokenKey> = K extends
+  | "sessionToken"
+  | "applicationActionSessionToken"
+  ? never
+  : K extends `${infer Name}Token`
+    ? `${Name}Id`
+    : never
+
 // Not Omit, because the declarations of an app would have to name SessionTokenKey.
-type OmitSessionTokens<T> = T extends unknown
-  ? { [K in keyof T as Exclude<K, SessionTokenKey>]: T[K] }
+type ReplaceSessionTokens<T> = T extends unknown
+  ? { [K in keyof T as K extends SessionTokenKey ? SessionIdKey<K> : K]: T[K] }
   : never
 
 // {} would accept numbers, strings and objects with any property.
@@ -1537,12 +1549,21 @@ export type EmptyValues<T> = T extends unknown
     : T
   : never
 
-export type ActionInputKey<A extends ActionName> = Exclude<
-  KeyOfUnion<ActionValues<A>>,
-  SessionTokenKey
->
-export type ActionInput<A extends ActionName> = EmptyValues<OmitSessionTokens<ActionValues<A>>>
-export type ActionOutput<A extends ActionName> = OmitSessionTokens<ActionResultValues<A>>
+export type ActionInputKey<A extends ActionName> = KeyOfUnion<ReplaceSessionTokens<ActionValues<A>>>
+export type ActionInput<A extends ActionName> = EmptyValues<ReplaceSessionTokens<ActionValues<A>>>
+export type ActionOutput<A extends ActionName> = ReplaceSessionTokens<ActionResultValues<A>>
+
+/** The actions that start a second step when they return two_factor_required. */
+export type TwoFactorStartingAction =
+  | "sign_in"
+  | "verify_password_reset_email_code"
+  | "verify_password_reset_phone_code"
+
+export function getSessionIdKey(key: SessionTokenKey): string | null {
+  return key === "sessionToken" || key === "applicationActionSessionToken"
+    ? null
+    : key.replace(/Token$/, "Id")
+}
 
 export const sessionTokenCookieNames: Record<SessionTokenKey, string> = {
   sessionToken: "session_token",
@@ -1571,7 +1592,10 @@ export const sessionTokenCookieNames: Record<SessionTokenKey, string> = {
   twoFactorDeletionSessionToken: "two_factor_deletion_session_token"
 }
 
-export const verifyingActionSessionTokenKeys: Record<VerifyingAction, SessionTokenKey> = {
+export const verifyingActionSessionTokenKeys: Record<
+  VerifyingAction,
+  Exclude<SessionTokenKey, "sessionToken">
+> = {
   email_address_update: "emailAddressUpdateSessionToken",
   phone_number_update: "phoneNumberUpdateSessionToken",
   passkey_registration: "passkeyRegistrationSessionToken",
@@ -1747,7 +1771,7 @@ const actionRulesByName = {
   verify_username_update_user_password: {
     methods: ["password"],
     options: ["username"],
-    ends: { success: ["identityVerificationSessionToken"] }
+    ends: { success: [] }
   },
   set_username_update_new_username: {
     methods: null,
@@ -1875,12 +1899,12 @@ const actionRulesByName = {
   verify_email_address_update_user_password: {
     methods: ["password"],
     options: ["emailAddress"],
-    ends: { success: ["identityVerificationSessionToken"] }
+    ends: { success: [] }
   },
   verify_phone_number_update_user_password: {
     methods: ["password"],
     options: ["phoneNumber"],
-    ends: { success: ["identityVerificationSessionToken"] }
+    ends: { success: [] }
   },
   set_email_address_update_new_email_address: {
     methods: null,
@@ -2038,7 +2062,7 @@ const actionRulesByName = {
   verify_session_deletion_user_password: {
     methods: ["password"],
     options: null,
-    ends: { success: ["identityVerificationSessionToken"] }
+    ends: { success: [] }
   },
   confirm_session_deletion: {
     methods: null,
@@ -2053,7 +2077,7 @@ const actionRulesByName = {
   verify_application_action_user_password: {
     methods: ["password"],
     options: ["applicationActions"],
-    ends: { success: ["identityVerificationSessionToken"] }
+    ends: { success: [] }
   },
   start_account_deletion: {
     methods: null,
@@ -2068,7 +2092,7 @@ const actionRulesByName = {
   verify_account_deletion_user_password: {
     methods: ["password"],
     options: null,
-    ends: { success: ["identityVerificationSessionToken"] }
+    ends: { success: [] }
   },
   confirm_account_deletion: {
     methods: null,
@@ -2088,7 +2112,7 @@ const actionRulesByName = {
   verify_password_update_user_password: {
     methods: ["password"],
     options: null,
-    ends: { success: ["identityVerificationSessionToken"] }
+    ends: { success: [] }
   },
   set_password_update_new_password: {
     methods: ["password"],

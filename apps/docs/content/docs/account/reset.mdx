@@ -19,15 +19,23 @@ Anyone can enter a public username. Keep the address and number out of the HTML,
 const code = value.replaceAll(" ", "").replaceAll("-", "").toUpperCase()
 
 if (/^\d{6}$/.test(code)) {
-  return authClient.sendAction("verify_password_reset_phone_code", { phoneCode: code })
+  return authClient.sendAction("verify_password_reset_phone_code", {
+    passwordResetSessionId,
+    phoneCode: code
+  })
 }
 
 if (/^[A-Z0-9]{8}$/.test(code)) {
-  return authClient.sendAction("verify_password_reset_email_code", { emailCode: code })
+  return authClient.sendAction("verify_password_reset_email_code", {
+    passwordResetSessionId,
+    emailCode: code
+  })
 }
 
 return "Incorrect or expired code."
 ```
+
+`start_password_reset` returns the `passwordResetSessionId`. On a page of its own, [get it from your loader](/docs/sessions#several-tabs).
 
 The server checks the code against the reset session. Show “Incorrect or expired code.” for `email_code_not_issued`, `phone_code_not_issued`, `incorrect_email_code` and `incorrect_phone_code` so the message gives no clue about the delivery channel. On refresh, read `passwordResetSession.identityVerified` with `validateRequestPasswordResetToken` before showing the new password form. If the user has two-step verification, also check `twoFactorVerified`.
 

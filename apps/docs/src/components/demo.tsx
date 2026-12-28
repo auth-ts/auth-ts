@@ -3,6 +3,8 @@ import { ArrowRight, Check, Envelope, ArrowRotateLeft, Smartphone } from "@gravi
 import { createAuthClient } from "@auth-ts/auth/client"
 import { Code } from "./code"
 
+const sessionId = "p6t2n8c5z4r7b3w9"
+
 export function Demo() {
   const [sms, channel] = useState(false)
   const [step, go] = useState(0)
@@ -18,6 +20,8 @@ export function Demo() {
   const input =
     step === 0 ? (sms ? "phoneNumber" : "emailAddress") : sms ? "phoneCode" : "emailCode"
 
+  const idKey = sms ? "phoneCodeSigninSessionId" : "emailCodeSigninSessionId"
+
   const call =
     "await authClient.sendAction(" +
     (step === 2
@@ -25,6 +29,7 @@ export function Demo() {
       : '\n  "' +
         action +
         '",\n  { ' +
+        (step === 1 ? idKey + ", " : "") +
         input +
         ': "' +
         (step === 0 ? target : value || pin) +
@@ -47,7 +52,7 @@ export function Demo() {
         const ok = step !== 1 || payload.values[input] === pin
 
         const response = ok
-          ? { ok, values: {} }
+          ? { ok, values: step === 0 ? { [idKey]: sessionId } : {} }
           : { ok, errorCode: sms ? "incorrect_phone_code" : "incorrect_email_code" }
 
         show(JSON.stringify({ request: payload, response }, null, 2))
@@ -62,8 +67,14 @@ export function Demo() {
           : await client.sendAction("start_email_code_signin", { emailAddress: target })
         : step === 1
           ? sms
-            ? await client.sendAction("verify_phone_code_signin_phone_code", { phoneCode: value })
-            : await client.sendAction("verify_email_code_signin_email_code", { emailCode: value })
+            ? await client.sendAction("verify_phone_code_signin_phone_code", {
+                phoneCodeSigninSessionId: sessionId,
+                phoneCode: value
+              })
+            : await client.sendAction("verify_email_code_signin_email_code", {
+                emailCodeSigninSessionId: sessionId,
+                emailCode: value
+              })
           : await client.sendAction("sign_out")
 
     if (!result.ok) {

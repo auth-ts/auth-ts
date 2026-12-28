@@ -28,6 +28,7 @@ const loadPage = createServerFn().handler(async () => {
   }
 
   return {
+    accountRecoverySessionId: accountRecoverySession.id,
     passkeyNameSuggestion:
       auth.getWebauthnAuthenticatorName(accountRecoverySession.passkeyWebauthnAuthenticatorId) ?? ""
   }
@@ -43,7 +44,7 @@ export const Route = createFileRoute("/recover-account/set-passkey-name")({
 })
 
 function RecoverAccountSetPasskeyNamePage() {
-  const { passkeyNameSuggestion } = Route.useLoaderData()
+  const { accountRecoverySessionId, passkeyNameSuggestion } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([])
@@ -54,6 +55,7 @@ function RecoverAccountSetPasskeyNamePage() {
 
     void run("submit", async () => {
       const result = await authClient.sendAction("set_account_recovery_passkey_name", {
+        accountRecoverySessionId,
         passkeyName
       })
 
@@ -74,7 +76,9 @@ function RecoverAccountSetPasskeyNamePage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_account_recovery")
+      const result = await authClient.sendAction("cancel_account_recovery", {
+        accountRecoverySessionId
+      })
 
       if (!result.ok) {
         const redirect = getAccountRecoveryErrorRedirect(result.errorCode)

@@ -35,6 +35,7 @@ const loadPage = createServerFn().handler(async () => {
   }
 
   return {
+    emailAddressUpdateSessionId: emailAddressUpdateSession.id,
     newEmailAddress: emailAddressUpdateSession.newEmailAddress
   }
 })
@@ -49,7 +50,7 @@ export const Route = createFileRoute("/update-email-address/verify-new-email-add
 })
 
 function UpdateEmailAddressVerifyNewEmailAddressPage() {
-  const { newEmailAddress } = Route.useLoaderData()
+  const { emailAddressUpdateSessionId, newEmailAddress } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -76,7 +77,7 @@ function UpdateEmailAddressVerifyNewEmailAddressPage() {
 
       const result = await authClient.sendAction(
         "verify_email_address_update_new_email_address_verification_code",
-        { verificationCode }
+        { emailAddressUpdateSessionId, verificationCode }
       )
 
       if (!result.ok) {
@@ -91,7 +92,8 @@ function UpdateEmailAddressVerifyNewEmailAddressPage() {
   function handleResend() {
     void run("resend", async () => {
       const result = await authClient.sendAction(
-        "send_email_address_update_new_email_address_verification_code"
+        "send_email_address_update_new_email_address_verification_code",
+        { emailAddressUpdateSessionId }
       )
 
       if (!result.ok) {
@@ -104,7 +106,9 @@ function UpdateEmailAddressVerifyNewEmailAddressPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_email_address_update")
+      const result = await authClient.sendAction("cancel_email_address_update", {
+        emailAddressUpdateSessionId
+      })
 
       if (!result.ok) {
         return await handleError(result.errorCode)

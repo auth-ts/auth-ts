@@ -7,7 +7,13 @@ import type {
   KnownClient,
   UnknownClient
 } from "./client_types"
-import type { ActionErrorCode, ActionInput, ActionName, ActionOutput } from "./action_definitions"
+import type {
+  ActionErrorCode,
+  ActionInput,
+  ActionName,
+  ActionOutput,
+  TwoFactorStartingAction
+} from "./action_definitions"
 
 export type { ActionErrorCode, ActionInput, ActionName, ActionOutput } from "./action_definitions"
 
@@ -17,7 +23,18 @@ export type { ActionErrorCode, ActionInput, ActionName, ActionOutput } from "./a
  */
 export type ActionResult<A extends ActionName> =
   | { ok: true; requestId: string; values: ActionOutput<A> }
-  | { ok: false; requestId: string; errorCode: ActionErrorCode<A> }
+  | { ok: false; requestId: string; errorCode: Exclude<ActionErrorCode<A>, StartedStep<A>> }
+  | {
+      ok: false
+      requestId: string
+      errorCode: StartedStep<A>
+      /** Pass it to the actions of the second step. */
+      twoFactorVerificationSessionId: string
+    }
+
+type StartedStep<A extends ActionName> = A extends TwoFactorStartingAction
+  ? "two_factor_required"
+  : never
 
 // Written inline, TypeScript 7.1.2 overflows its stack on Parameters<TypedAuthClient<T>["sendAction"]>.
 type ActionInputs<A extends ActionName, T> = {

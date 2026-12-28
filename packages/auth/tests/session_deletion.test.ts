@@ -307,9 +307,9 @@ describe("two tabs in one browser", () => {
     await expectOk(laptop.run("start_session_deletion", { allOtherDevices: true }))
 
     for (const action of ["confirm_session_deletion", "cancel_session_deletion"] as const) {
-      await expect(laptop.run(action, {} as any)).rejects.toThrow(
-        "Unexpected response status code 400"
-      )
+      await expect(
+        laptop.run(action, { sessionDeletionSessionId: undefined } as any)
+      ).rejects.toThrow("Unexpected response status code 400")
     }
   })
 })

@@ -92,11 +92,16 @@ const samples: Record<string, string | boolean> = {
   sessionId: "k3v9x2m7q4w8",
   allOtherDevices: true,
   forgetDevice: true,
-  sessionDeletionSessionId: "p6t2n8c5z1r7",
-  twoFactorDeletionSessionId: "h7d3w9f2x5k8",
   operationId: "0b1c9f5e-6d0a-4a53-9a0e-2f5d1c7b8e64",
   provider: "google",
   twoFactorMethod: "totp"
+}
+
+// A change and its identity check have an ID each, and so do a password reset and its second step.
+function getSample(key: string): string | boolean {
+  if (key === "identityVerificationSessionId") return "h7d3w9f2x5k8g4j6"
+  if (key === "twoFactorVerificationSessionId") return "c9r4t7m2q8v3y5n6"
+  return samples[key] ?? (key.endsWith("SessionId") ? "p6t2n8c5z4r7b3w9" : "example")
 }
 
 function Simulation({
@@ -105,7 +110,8 @@ function Simulation({
   pending,
   phone,
   remove,
-  expected
+  expected,
+  startsSecondStep
 }: {
   name: ActionName
   inputs: string[]
@@ -113,6 +119,7 @@ function Simulation({
   phone: boolean
   remove: boolean
   expected: string
+  startsSecondStep: boolean
 }) {
   const [outcome, select] = useState(expected)
   const checkingName = name === "check_username_availability"
@@ -127,7 +134,7 @@ function Simulation({
         ? null
         : k === "verificationCode" && !phone
           ? samples.emailCode
-          : (samples[k] ?? "example")
+          : getSample(k)
     ])
   )
 
@@ -145,14 +152,22 @@ function Simulation({
   const requestId = "yx6zrs3p49jefkfnd7ef6gx86hnc6ztc"
 
   const response = error
-    ? { ok: false, requestId, errorCode: error }
+    ? {
+        ok: false,
+        requestId,
+        errorCode: error,
+        ...(error === "two_factor_required" &&
+          startsSecondStep && {
+            twoFactorVerificationSessionId: getSample("twoFactorVerificationSessionId")
+          })
+      }
     : {
         ok: true,
         requestId,
         values: Object.fromEntries(
           outputs.map((output) => {
             const key = output.split(/\??:/)[0]
-            return [key, returned[key] ?? "example"]
+            return [key, returned[key] ?? getSample(key)]
           })
         )
       }
@@ -272,6 +287,7 @@ export function Walkthrough({ id }: { id: FlowKey }) {
               name={name}
               inputs={args}
               pending={pending}
+              startsSecondStep={data.startsSecondStep}
               expected={
                 path[step + 1]?.includes("two_factor_verification") &&
                 data.errors.includes("two_factor_required")

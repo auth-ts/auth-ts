@@ -55,6 +55,8 @@ test("a typed client suggests only configured actions", () => {
     await client.sendAction("confirm_session_deletion", { sessionDeletionSessionId: "a" })
     // @ts-expect-error say which one the user was shown
     await client.sendAction("confirm_session_deletion")
+    // @ts-expect-error say which one the user was shown
+    await client.sendAction("confirm_session_deletion", {})
 
     await client.sendAction("start_session_deletion", {
       sessionId: "a",
@@ -64,8 +66,13 @@ test("a typed client suggests only configured actions", () => {
 
     // @ts-expect-error choose what to sign out
     await client.sendAction("start_session_deletion", {})
+
     // @ts-expect-error no password method
-    await client.sendAction("verify_session_deletion_user_password", { password: "example" })
+    await client.sendAction("verify_session_deletion_user_password", {
+      sessionDeletionSessionId: "a",
+      password: "example"
+    })
+
     // @ts-expect-error no email channel
     await client.sendAction("start_email_code_signin", { emailAddress: "hi@example.com" })
     // @ts-expect-error no password method
@@ -81,13 +88,29 @@ test("a typed client suggests only configured actions", () => {
     // @ts-expect-error recovery codes need passkeys
     await client.sendAction("start_account_recovery", { recoveryCode: "A" })
     await client.sendAction("start_phone_number_update")
-    await client.sendAction("set_phone_number_update_new_phone_number", { newPhoneNumber: null })
+
+    await client.sendAction("set_phone_number_update_new_phone_number", {
+      phoneNumberUpdateSessionId: "a",
+      newPhoneNumber: null
+    })
+
     // @ts-expect-error choose a new phone number or null
-    await client.sendAction("set_phone_number_update_new_phone_number")
+    await client.sendAction("set_phone_number_update_new_phone_number", {
+      phoneNumberUpdateSessionId: "a"
+    })
+
     // @ts-expect-error no email address
-    await client.sendAction("set_email_address_update_new_email_address", { newEmailAddress: null })
+    await client.sendAction("set_email_address_update_new_email_address", {
+      emailAddressUpdateSessionId: "a",
+      newEmailAddress: null
+    })
+
     // @ts-expect-error no password method
-    await client.sendAction("set_password_update_new_password", { newPassword: null })
+    await client.sendAction("set_password_update_new_password", {
+      passwordUpdateSessionId: "a",
+      newPassword: null
+    })
+
     // @ts-expect-error usernames are off by default
     await client.sendAction("start_username_update")
 
@@ -138,11 +161,7 @@ test("a typed client suggests only configured actions", () => {
     const appClient = createAuthClient<typeof app>()
     await appClient.sendAction("cancel_application_action", { operationId: "a" })
 
-    for (const action of [
-      "start_oauth_signin",
-      "start_oauth_account_connection",
-      "issue_identity_verification_oauth_authorization_url"
-    ] as const) {
+    for (const action of ["start_oauth_signin", "start_oauth_account_connection"] as const) {
       await appClient.sendAction(action, { provider: "acme" })
       await appClient.sendAction(action, { provider: "acme", redirectURL: "/account" })
       await appClient.sendAction(action, { provider: "acme", errorURL: "/sign-in" })
@@ -154,6 +173,14 @@ test("a typed client suggests only configured actions", () => {
       // @ts-expect-error not a string
       await appClient.sendAction(action, { provider: "acme", errorURL: 1 })
     }
+
+    const linkAction = "issue_identity_verification_oauth_authorization_url"
+    const identityVerificationSessionId = "a"
+    await appClient.sendAction(linkAction, { identityVerificationSessionId, provider: "acme" })
+    // @ts-expect-error say which identity check the page shows
+    await appClient.sendAction(linkAction, { provider: "acme" })
+    // @ts-expect-error choose a provider
+    await appClient.sendAction(linkAction, { identityVerificationSessionId })
 
     // @ts-expect-error no password method
     await appClient.sendAction("verify_application_action_user_password", {
@@ -231,7 +258,9 @@ test("a typed client suggests only configured actions", () => {
     })
 
     // @ts-expect-error passkey-only accounts are off
-    await createAuthClient<typeof withoutPasskeyOnly>().sendAction("cancel_account_recovery")
+    await createAuthClient<typeof withoutPasskeyOnly>().sendAction("cancel_account_recovery", {
+      accountRecoverySessionId: "a"
+    })
 
     const turnedOff = createAuth({
       database,
@@ -241,7 +270,9 @@ test("a typed client suggests only configured actions", () => {
     })
 
     // @ts-expect-error passkeys are turned off
-    await createAuthClient<typeof turnedOff>().sendAction("confirm_passkey_only_update")
+    await createAuthClient<typeof turnedOff>().sendAction("confirm_passkey_only_update", {
+      passkeyOnlyUpdateSessionId: "a"
+    })
 
     const withFlag = createAuth({
       database,
@@ -250,7 +281,9 @@ test("a typed client suggests only configured actions", () => {
       passkey: { allowPasskeyOnly: Date.now() > 0 }
     })
 
-    await createAuthClient<typeof withFlag>().sendAction("confirm_passkey_only_update")
+    await createAuthClient<typeof withFlag>().sendAction("confirm_passkey_only_update", {
+      passkeyOnlyUpdateSessionId: "a"
+    })
 
     const withPasskeyOnly = createAuth({
       database,
@@ -264,16 +297,37 @@ test("a typed client suggests only configured actions", () => {
     await p.sendAction("start_passkey_only_update", { passkeyOnly: true })
     // @ts-expect-error choose whether to turn it on
     await p.sendAction("start_passkey_only_update")
-    const generated = await p.sendAction("confirm_recovery_code_generation")
+
+    const generated = await p.sendAction("confirm_recovery_code_generation", {
+      recoveryCodeGenerationSessionId: "a"
+    })
+
     if (generated.ok) generated.values.recoveryCodes.join("\n")
     await p.sendAction("start_account_recovery", { recoveryCode: "A" })
 
     const m = createAuthClient<typeof mixed>()
     await m.sendAction("start_username_update")
-    await m.sendAction("set_username_update_new_username", { newUsername: null })
-    await m.sendAction("set_username_update_new_username", { newUsername: "Ada" })
-    await m.sendAction("set_password_update_new_password", { newPassword: null })
-    await m.sendAction("set_email_address_update_new_email_address", { newEmailAddress: null })
+
+    await m.sendAction("set_username_update_new_username", {
+      usernameUpdateSessionId: "a",
+      newUsername: null
+    })
+
+    await m.sendAction("set_username_update_new_username", {
+      usernameUpdateSessionId: "a",
+      newUsername: "Ada"
+    })
+
+    await m.sendAction("set_password_update_new_password", {
+      passwordUpdateSessionId: "a",
+      newPassword: null
+    })
+
+    await m.sendAction("set_email_address_update_new_email_address", {
+      emailAddressUpdateSessionId: "a",
+      newEmailAddress: null
+    })
+
     const available = await m.sendAction("check_username_availability", { username: "Ada" })
     if (available.ok && available.values.available)
       await m.sendAction("set_username", { username: "Ada" })
@@ -285,9 +339,18 @@ test("a typed client suggests only configured actions", () => {
     await m.sendAction("start_password_reset", { username: "Ada", phoneNumber: "+14155550123" })
     await createAuthClient().sendAction("sign_in", { username: "Ada", password: "example" })
     await m.sendAction("start_email_code_signin", { emailAddress: "hi@example.com" })
-    await m.sendAction("verify_password_reset_phone_code", { phoneCode: "123456" })
+
+    await m.sendAction("verify_password_reset_phone_code", {
+      passwordResetSessionId: "a",
+      phoneCode: "123456"
+    })
+
     // @ts-expect-error reset by text only
-    await m.sendAction("verify_password_reset_email_code", { emailCode: "123456" })
+    await m.sendAction("verify_password_reset_email_code", {
+      passwordResetSessionId: "a",
+      emailCode: "123456"
+    })
+
     // @ts-expect-error sign-in by email only
     await m.sendAction("start_phone_code_signin", { phoneNumber: "+14155550123" })
   }
@@ -321,7 +384,7 @@ test("a typed client suggests only the configured second steps", () => {
     // @ts-expect-error two-step verification isn't configured
     await none.sendAction("start_two_factor_registration")
     // @ts-expect-error passwords only have identity checks with it
-    await none.sendAction("cancel_identity_verification")
+    await none.sendAction("cancel_identity_verification", { identityVerificationSessionId: "a" })
     // @ts-expect-error recovery codes come with it
     await none.sendAction("start_recovery_code_generation")
 
@@ -336,26 +399,51 @@ test("a typed client suggests only the configured second steps", () => {
 
     const e = createAuthClient<typeof withEmailCode>()
     await e.sendAction("start_two_factor_registration")
-    await e.sendAction("issue_two_factor_registration_email_code")
-    await e.sendAction("issue_two_factor_verification_email_code")
-    await e.sendAction("issue_identity_verification_email_code")
-    await e.sendAction("verify_identity_verification_user_password", { password: "a" })
-    await e.sendAction("cancel_identity_verification")
+
+    await e.sendAction("issue_two_factor_registration_email_code", {
+      twoFactorRegistrationSessionId: "a"
+    })
+
+    await e.sendAction("issue_two_factor_verification_email_code", {
+      twoFactorVerificationSessionId: "a"
+    })
+
+    await e.sendAction("issue_identity_verification_email_code", {
+      identityVerificationSessionId: "a"
+    })
+
+    await e.sendAction("verify_identity_verification_user_password", {
+      identityVerificationSessionId: "a",
+      password: "a"
+    })
+
+    await e.sendAction("cancel_identity_verification", { identityVerificationSessionId: "a" })
     await e.sendAction("start_recovery_code_generation")
 
     const verified = await e.sendAction("verify_two_factor_verification_email_code", {
+      twoFactorVerificationSessionId: "a",
       emailCode: "A"
     })
 
     if (verified.ok) verified.values.verifiedAction satisfies "signin" | "password_reset"
     // @ts-expect-error account recovery is for passkey-only accounts
     await e.sendAction("start_account_recovery", { recoveryCode: "A" })
+
     // @ts-expect-error no text codes
-    await e.sendAction("issue_two_factor_verification_phone_code")
+    await e.sendAction("issue_two_factor_verification_phone_code", {
+      twoFactorVerificationSessionId: "a"
+    })
+
     // @ts-expect-error no authenticator apps
-    await e.sendAction("issue_two_factor_registration_totp_key")
+    await e.sendAction("issue_two_factor_registration_totp_key", {
+      twoFactorRegistrationSessionId: "a"
+    })
+
     // @ts-expect-error no authenticator apps
-    await e.sendAction("verify_identity_verification_totp", { totp: "000000" })
+    await e.sendAction("verify_identity_verification_totp", {
+      identityVerificationSessionId: "a",
+      totp: "000000"
+    })
 
     const withTOTP = createAuth({
       database,
@@ -364,15 +452,36 @@ test("a typed client suggests only the configured second steps", () => {
     })
 
     const t = createAuthClient<typeof withTOTP>()
-    const issued = await t.sendAction("issue_two_factor_registration_totp_key")
+
+    const issued = await t.sendAction("issue_two_factor_registration_totp_key", {
+      twoFactorRegistrationSessionId: "a"
+    })
+
     if (issued.ok) issued.values.totpKeyURI.startsWith("otpauth://")
-    await t.sendAction("verify_two_factor_verification_totp", { totp: "000000" })
-    await t.sendAction("verify_identity_verification_totp", { totp: "000000" })
-    await t.sendAction("issue_identity_verification_phone_code")
+
+    await t.sendAction("verify_two_factor_verification_totp", {
+      twoFactorVerificationSessionId: "a",
+      totp: "000000"
+    })
+
+    await t.sendAction("verify_identity_verification_totp", {
+      identityVerificationSessionId: "a",
+      totp: "000000"
+    })
+
+    await t.sendAction("issue_identity_verification_phone_code", {
+      identityVerificationSessionId: "a"
+    })
+
     // @ts-expect-error no text codes as the second step
-    await t.sendAction("issue_two_factor_registration_phone_code")
+    await t.sendAction("issue_two_factor_registration_phone_code", {
+      twoFactorRegistrationSessionId: "a"
+    })
+
     // @ts-expect-error say which code
-    await t.sendAction("verify_two_factor_verification_totp")
+    await t.sendAction("verify_two_factor_verification_totp", {
+      twoFactorVerificationSessionId: "a"
+    })
 
     const withoutRegistration = createAuth({
       database,
@@ -385,8 +494,16 @@ test("a typed client suggests only the configured second steps", () => {
     })
 
     const w = createAuthClient<typeof withoutRegistration>()
-    await w.sendAction("verify_two_factor_verification_totp", { totp: "000000" })
-    await w.sendAction("issue_two_factor_verification_phone_code")
+
+    await w.sendAction("verify_two_factor_verification_totp", {
+      twoFactorVerificationSessionId: "a",
+      totp: "000000"
+    })
+
+    await w.sendAction("issue_two_factor_verification_phone_code", {
+      twoFactorVerificationSessionId: "a"
+    })
+
     await w.sendAction("start_two_factor_deletion", { twoFactorMethod: "email_code" })
     // @ts-expect-error say which method to remove
     await w.sendAction("start_two_factor_deletion")
@@ -394,8 +511,12 @@ test("a typed client suggests only the configured second steps", () => {
     await w.sendAction("start_two_factor_deletion", { twoFactorMethod: "sms" })
     // @ts-expect-error new registrations are turned off
     await w.sendAction("start_two_factor_registration")
+
     // @ts-expect-error new registrations are turned off
-    await w.sendAction("verify_two_factor_registration_totp", { totp: "000000" })
+    await w.sendAction("verify_two_factor_registration_totp", {
+      twoFactorRegistrationSessionId: "a",
+      totp: "000000"
+    })
 
     const withoutMethod = { sendPasswordResetEmailCodeEmail: send, twoFactor: {} }
     // @ts-expect-error choose at least one method
@@ -515,9 +636,14 @@ test("a typed client only remembers devices when that is configured", () => {
     })
 
     const d = createAuthClient<typeof byDefault>()
-    await d.sendAction("verify_two_factor_verification_email_code", { emailCode: "a" })
 
     await d.sendAction("verify_two_factor_verification_email_code", {
+      twoFactorVerificationSessionId: "a",
+      emailCode: "a"
+    })
+
+    await d.sendAction("verify_two_factor_verification_email_code", {
+      twoFactorVerificationSessionId: "a",
       emailCode: "a",
       // @ts-expect-error off by default
       rememberDevice: true
@@ -530,9 +656,14 @@ test("a typed client only remembers devices when that is configured", () => {
     await createAuthClient<typeof off>().sendAction("sign_out", { forgetDevice: true })
 
     const o = createAuthClient<typeof on>()
-    await o.sendAction("verify_two_factor_verification_email_code", { emailCode: "a" })
+
+    await o.sendAction("verify_two_factor_verification_email_code", {
+      twoFactorVerificationSessionId: "a",
+      emailCode: "a"
+    })
 
     const result = await o.sendAction("verify_two_factor_verification_email_code", {
+      twoFactorVerificationSessionId: "a",
       emailCode: "a",
       rememberDevice: true
     })
@@ -542,17 +673,27 @@ test("a typed client only remembers devices when that is configured", () => {
     }
 
     await o.sendAction("verify_two_factor_verification_email_code", {
+      twoFactorVerificationSessionId: "a",
       emailCode: "a",
       // @ts-expect-error a boolean
       rememberDevice: 30
     })
 
     // @ts-expect-error the code is required
-    await o.sendAction("verify_two_factor_verification_email_code", { rememberDevice: true })
+    await o.sendAction("verify_two_factor_verification_email_code", {
+      twoFactorVerificationSessionId: "a",
+      rememberDevice: true
+    })
+
     // @ts-expect-error no authenticator apps
-    await o.sendAction("verify_two_factor_verification_totp", { totp: "a", rememberDevice: true })
+    await o.sendAction("verify_two_factor_verification_totp", {
+      twoFactorVerificationSessionId: "a",
+      totp: "a",
+      rememberDevice: true
+    })
 
     await o.sendAction("verify_two_factor_verification_recovery_code", {
+      twoFactorVerificationSessionId: "a",
       recoveryCode: "a",
       // @ts-expect-error a recovery code never remembers a device
       rememberDevice: true

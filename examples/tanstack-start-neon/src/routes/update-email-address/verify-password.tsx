@@ -31,6 +31,7 @@ const loadPage = createServerFn().handler(async () => {
   const user = await redirectOnError(auth.getUser(session.userId), ItemNotFoundError, "/sign-in")
 
   return {
+    emailAddressUpdateSessionId: emailAddressUpdateSession.id,
     username: user.emailAddress ?? user.phoneNumber ?? ""
   }
 })
@@ -45,7 +46,7 @@ export const Route = createFileRoute("/update-email-address/verify-password")({
 })
 
 function UpdateEmailAddressVerifyPasswordPage() {
-  const { username } = Route.useLoaderData()
+  const { emailAddressUpdateSessionId, username } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -55,6 +56,7 @@ function UpdateEmailAddressVerifyPasswordPage() {
 
     void run("verify", async () => {
       const result = await authClient.sendAction("verify_email_address_update_user_password", {
+        emailAddressUpdateSessionId,
         password
       })
 

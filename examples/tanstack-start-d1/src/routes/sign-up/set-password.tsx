@@ -26,6 +26,7 @@ const loadPage = createServerFn().handler(async () => {
   }
 
   return {
+    signupSessionId: signupSession.id,
     username: signupSession.emailAddress ?? signupSession.phoneNumber ?? ""
   }
 })
@@ -40,7 +41,7 @@ export const Route = createFileRoute("/sign-up/set-password")({
 })
 
 function SignUpSetPasswordPage() {
-  const { username } = Route.useLoaderData()
+  const { signupSessionId, username } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -55,6 +56,7 @@ function SignUpSetPasswordPage() {
 
     void run("submit", async () => {
       const result = await authClient.sendAction("set_signup_password", {
+        signupSessionId,
         password
       })
 
@@ -72,7 +74,7 @@ function SignUpSetPasswordPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_signup")
+      const result = await authClient.sendAction("cancel_signup", { signupSessionId })
 
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {

@@ -31,7 +31,12 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/verify-two-factor/recovery-code")
   }
 
-  return { verifyingAction, firstMethod, twoFactorMethods }
+  return {
+    twoFactorVerificationSessionId: twoFactorVerificationSession.id,
+    verifyingAction,
+    firstMethod,
+    twoFactorMethods
+  }
 })
 
 export const Route = createFileRoute("/verify-two-factor/")({
@@ -45,7 +50,9 @@ export const Route = createFileRoute("/verify-two-factor/")({
 })
 
 function VerifyTwoFactorPage() {
-  const { verifyingAction, firstMethod, twoFactorMethods } = Route.useLoaderData()
+  const { twoFactorVerificationSessionId, verifyingAction, firstMethod, twoFactorMethods } =
+    Route.useLoaderData()
+
   const search = Route.useSearch()
   const { method } = search
 
@@ -84,7 +91,8 @@ function VerifyTwoFactorPage() {
       const result = await authClient.sendAction(
         twoFactorMethod === "email_code"
           ? "issue_two_factor_verification_email_code"
-          : "issue_two_factor_verification_phone_code"
+          : "issue_two_factor_verification_phone_code",
+        { twoFactorVerificationSessionId }
       )
 
       if (!result.ok) {
@@ -109,15 +117,18 @@ function VerifyTwoFactorPage() {
       const result =
         twoFactorMethod === "totp"
           ? await authClient.sendAction("verify_two_factor_verification_totp", {
+              twoFactorVerificationSessionId,
               totp: normalizeVerificationCode(code),
               rememberDevice
             })
           : twoFactorMethod === "email_code"
             ? await authClient.sendAction("verify_two_factor_verification_email_code", {
+                twoFactorVerificationSessionId,
                 emailCode: normalizeEmailCode(code),
                 rememberDevice
               })
             : await authClient.sendAction("verify_two_factor_verification_phone_code", {
+                twoFactorVerificationSessionId,
                 phoneCode: normalizeVerificationCode(code),
                 rememberDevice
               })
@@ -137,7 +148,9 @@ function VerifyTwoFactorPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_two_factor_verification")
+      const result = await authClient.sendAction("cancel_two_factor_verification", {
+        twoFactorVerificationSessionId
+      })
 
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)

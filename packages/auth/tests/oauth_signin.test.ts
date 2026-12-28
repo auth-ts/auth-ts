@@ -16,7 +16,8 @@ import {
   signUp,
   startOAuthSignin,
   type TestAppOptions,
-  verifySignupEmailAddress
+  verifySignupEmailAddress,
+  getPageSessionIds
 } from "./helpers/app"
 import { createProviderServer } from "./helpers/provider"
 
@@ -768,11 +769,12 @@ test("nothing sent to the browser has a token, the client secret or the verifier
 
   const result = await browser.sendAction("start_oauth_signin", { provider: "acme", ...oauthURLs })
   const authorizationURL = result.ok ? result.values.authorizationURL : ""
+  const { oauthSigninSessionId } = getPageSessionIds(browser)
 
   expect(result).toEqual({
     ok: true,
     requestId: expect.any(String),
-    values: { authorizationURL }
+    values: { authorizationURL, oauthSigninSessionId }
   })
 
   const { headers } = await browser.visit(app.provider.authorize(authorizationURL))

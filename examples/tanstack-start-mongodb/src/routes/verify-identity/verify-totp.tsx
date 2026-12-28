@@ -30,6 +30,8 @@ const loadPage = createServerFn().handler(async () => {
   if (!userPasswordVerified || !twoFactorMethods.includes("totp")) {
     redirectTo("/verify-identity")
   }
+
+  return { identityVerificationSessionId: identityVerificationSession.id }
 })
 
 export const Route = createFileRoute("/verify-identity/verify-totp")({
@@ -42,6 +44,7 @@ export const Route = createFileRoute("/verify-identity/verify-totp")({
 })
 
 function VerifyIdentityVerifyTOTPPage() {
+  const { identityVerificationSessionId } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -52,6 +55,7 @@ function VerifyIdentityVerifyTOTPPage() {
 
     void run("verify", async () => {
       const result = await authClient.sendAction("verify_identity_verification_totp", {
+        identityVerificationSessionId,
         totp
       })
 

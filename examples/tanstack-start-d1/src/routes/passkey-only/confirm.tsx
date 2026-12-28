@@ -34,6 +34,7 @@ const loadPage = createServerFn().handler(async () => {
   const providerNames = new Set(oauthAccounts.map(({ provider }) => oauthProviderNames[provider]))
 
   return {
+    passkeyOnlyUpdateSessionId: passkeyOnlyUpdateSession.id,
     passkeyOnly: passkeyOnlyUpdateSession.passkeyOnly,
     passkeyCount: await auth.getUserPasskeyCount(user.id),
     signinMethods: [
@@ -54,13 +55,15 @@ export const Route = createFileRoute("/passkey-only/confirm")({
 })
 
 function PasskeyOnlyConfirmPage() {
-  const { passkeyOnly, passkeyCount, signinMethods } = Route.useLoaderData()
+  const { passkeyOnlyUpdateSessionId, passkeyOnly, passkeyCount, signinMethods } =
+    Route.useLoaderData()
+
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
   function send(action: "confirm_passkey_only_update" | "cancel_passkey_only_update") {
     void run(action, async () => {
-      const result = await authClient.sendAction(action)
+      const result = await authClient.sendAction(action, { passkeyOnlyUpdateSessionId })
 
       if (!result.ok) {
         if (result.errorCode === "invalid_session_token") {

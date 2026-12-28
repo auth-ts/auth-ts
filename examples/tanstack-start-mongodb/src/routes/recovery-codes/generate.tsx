@@ -29,7 +29,10 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/verify-identity")
   }
 
-  return { recoveryCodeCount: await auth.getUserRecoveryCodeCount(session.userId) }
+  return {
+    recoveryCodeGenerationSessionId: recoveryCodeGenerationSession.id,
+    recoveryCodeCount: await auth.getUserRecoveryCodeCount(session.userId)
+  }
 })
 
 export const Route = createFileRoute("/recovery-codes/generate")({
@@ -42,7 +45,7 @@ export const Route = createFileRoute("/recovery-codes/generate")({
 })
 
 function RecoveryCodesGeneratePage() {
-  const { recoveryCodeCount } = Route.useLoaderData()
+  const { recoveryCodeGenerationSessionId, recoveryCodeCount } = Route.useLoaderData()
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([])
   const navigate = useNavigate()
   const { pending, run } = useAction()
@@ -68,7 +71,9 @@ function RecoveryCodesGeneratePage() {
 
   function handleConfirm() {
     void run("confirm", async () => {
-      const result = await authClient.sendAction("confirm_recovery_code_generation")
+      const result = await authClient.sendAction("confirm_recovery_code_generation", {
+        recoveryCodeGenerationSessionId
+      })
 
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
@@ -80,7 +85,9 @@ function RecoveryCodesGeneratePage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_recovery_code_generation")
+      const result = await authClient.sendAction("cancel_recovery_code_generation", {
+        recoveryCodeGenerationSessionId
+      })
 
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)

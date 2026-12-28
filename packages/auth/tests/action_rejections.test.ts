@@ -4,7 +4,13 @@ import { getDisabledReason } from "../src/disabled_action"
 import type { AuthOptions, LoggingOptions } from "../src/index"
 import { createSharedServer } from "../src/server"
 import { actions } from "./helpers/actions"
-import { createTestApp, type TestApp, type TestAppOptions, totpEncryptionKey } from "./helpers/app"
+import {
+  createTestApp,
+  getPageSessionIds,
+  type TestApp,
+  type TestAppOptions,
+  totpEncryptionKey
+} from "./helpers/app"
 import { DocumentDatabase } from "./helpers/document_database"
 
 async function createApp(
@@ -83,8 +89,9 @@ describe("during development", () => {
     }
 
     for (const [action, field] of Object.entries(fields)) {
-      await refuse(app, action, { [field]: 1 })
-      await refuse(app, action)
+      const sessionIds = getPageSessionIds(app.openBrowser())
+      await refuse(app, action, { ...sessionIds, [field]: 1 })
+      await refuse(app, action, sessionIds)
       const message = `[auth.ts] ${action} was refused because ${field} must be a string or null.`
       expect(messages.splice(0)).toEqual([message, message])
 

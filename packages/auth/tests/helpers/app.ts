@@ -2,14 +2,16 @@ import { createHash } from "node:crypto"
 import { afterEach, expect, onTestFinished, vi } from "vitest"
 import {
   type AuthMethod,
+  getSessionIdKey,
   type OAuthCallbackErrorCode,
+  type SessionTokenKey,
   sessionTokenCookieNames
 } from "../../src/action_definitions"
 import {
   type ActionErrorCode,
   type ActionInput,
   type ActionName,
-  type AuthClient,
+  type ActionResult,
   createAuthClient
 } from "../../src/client"
 import {
@@ -131,13 +133,52 @@ export interface BrowserOptions {
   headers?: Record<string, string>
 }
 
+type SessionIdKey = `${string}SessionId`
+
+// The IDs of pending sessions can be left out, because the browser sends the ones it has.
+export type TestInput<A extends ActionName> =
+  ActionInput<A> extends infer Input
+    ? Input extends unknown
+      ? { [K in keyof Input as K extends SessionIdKey ? never : K]: Input[K] } & {
+          [K in keyof Input as K extends SessionIdKey ? K : never]?: Input[K]
+        }
+      : never
+    : never
+
+type TestParameters<A extends ActionName> =
+  {} extends TestInput<A> ? [values?: TestInput<A>] : [values: TestInput<A>]
+
+// Such as { signupSessionId: "..." }, for every pending session this browser could have. It acts like a
+// page that was loaded right before the request. Pass an ID to act like an older page.
+export function getPageSessionIds(browser: Pick<Browser, "cookies">): Record<string, string> {
+  const ids: Record<string, string> = {}
+
+  for (const [key, cookieName] of Object.entries(sessionTokenCookieNames)) {
+    const idKey = getSessionIdKey(key as SessionTokenKey)
+
+    // The names end with session_token too, and can have any prefix.
+    const [, token] =
+      [...browser.cookies].find(([name]) => name.replace(/^(__\w+-)?(.*\.)?/, "") === cookieName) ??
+      []
+
+    if (idKey !== null) {
+      ids[idKey] = token?.split(".")[0] ?? ""
+    }
+  }
+
+  return ids
+}
+
 export interface Browser {
   cookies: Map<string, string>
   // The Set-Cookie headers of the last response.
   setCookies: string[]
-  sendAction: AuthClient["sendAction"]
+  sendAction<A extends ActionName>(
+    action: A,
+    ...parameters: TestParameters<A>
+  ): Promise<ActionResult<A>>
   // Sends an action and returns "ok" or its error code.
-  run<A extends ActionName>(action: A, values?: ActionInput<A>): Promise<"ok" | ActionErrorCode<A>>
+  run<A extends ActionName>(action: A, values?: TestInput<A>): Promise<"ok" | ActionErrorCode<A>>
   openPage(): Request
   // A POST request to the app's own server.
   submitPage(): Request
@@ -437,8 +478,11 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     const browser: Browser = {
       cookies: new Map(),
       setCookies: [],
-      async sendAction(action, ...values) {
-        const result = await client.sendAction(action, ...values)
+      async sendAction(action, ...[values]) {
+        const result = await client.sendAction(
+          action,
+          ...([{ ...getPageSessionIds(browser), ...values }] as any)
+        )
 
         // Whatever a test is about, an error has to be logged under the action that was sent.
         for (const { type, requestId, action: loggedAction } of logs) {
@@ -451,7 +495,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       },
       async run(action, values) {
         const result = await browser.sendAction(action, ...([values] as any))
-        return result.ok ? "ok" : result.errorCode
+        return result.ok ? "ok" : (result.errorCode as any)
       },
       openPage: () => new Request(baseURL, { headers: getHeaders() }),
       submitPage: () => new Request(baseURL, { method: "POST", headers: getHeaders() }),

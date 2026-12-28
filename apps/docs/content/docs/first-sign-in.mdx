@@ -44,7 +44,7 @@ import { runAction } from "../lib/run-action"
 export const Route = createFileRoute("/sign-up")({ component: SignUpPage })
 
 function SignUpPage() {
-  const [codeSent, setCodeSent] = useState(false)
+  const [signupSessionId, setSignupSessionId] = useState<string>()
 
   function sendCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -54,18 +54,18 @@ function SignUpPage() {
       const result = await authClient.sendAction("start_signup", { emailAddress })
       if (!result.ok) return result.errorCode
 
-      setCodeSent(true)
+      setSignupSessionId(result.values.signupSessionId)
     })
   }
 
-  function verifyCode(event: FormEvent<HTMLFormElement>) {
+  function verifyCode(event: FormEvent<HTMLFormElement>, signupSessionId: string) {
     event.preventDefault()
     const code = String(new FormData(event.currentTarget).get("code"))
 
     void runAction(async () => {
       const verifyResult = await authClient.sendAction(
         "verify_signup_email_address_verification_code",
-        { verificationCode: code.replace("-", "") }
+        { signupSessionId, verificationCode: code.replace("-", "") }
       )
 
       // If only the last step failed before, the address is already verified. Go on with that step.
@@ -73,14 +73,17 @@ function SignUpPage() {
         return verifyResult.errorCode
       }
 
-      const result = await authClient.sendAction("complete_signup_without_passkey_registration")
+      const result = await authClient.sendAction("complete_signup_without_passkey_registration", {
+        signupSessionId
+      })
+
       if (!result.ok) return result.errorCode
 
       window.location.href = "/account"
     })
   }
 
-  if (!codeSent) {
+  if (signupSessionId === undefined) {
     return (
       <form key="email" onSubmit={sendCode}>
         <h1>Create an account</h1>
@@ -91,7 +94,7 @@ function SignUpPage() {
   }
 
   return (
-    <form key="code" onSubmit={verifyCode}>
+    <form key="code" onSubmit={(event) => verifyCode(event, signupSessionId)}>
       <h1>Verify your email address</h1>
       <input name="code" placeholder="Code" autoComplete="one-time-code" required />
       <button>Create account</button>
@@ -99,6 +102,8 @@ function SignUpPage() {
   )
 }
 ```
+
+`signupSessionId` says which sign-up the form is for. If someone has started another one in a second tab since, the form gets `conflict` instead of finishing that one. [How this works](/docs/sessions#several-tabs)
 
 If the answer to the last step gets lost, the account may already exist. Opening `/account` shows it if they're signed in, and otherwise sends them to sign in.
 
@@ -113,7 +118,7 @@ import { runAction } from "../lib/run-action"
 export const Route = createFileRoute("/sign-in")({ component: SignInPage })
 
 function SignInPage() {
-  const [codeSent, setCodeSent] = useState(false)
+  const [emailCodeSigninSessionId, setEmailCodeSigninSessionId] = useState<string>()
 
   function sendCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -123,16 +128,17 @@ function SignInPage() {
       const result = await authClient.sendAction("start_email_code_signin", { emailAddress })
       if (!result.ok) return result.errorCode
 
-      setCodeSent(true)
+      setEmailCodeSigninSessionId(result.values.emailCodeSigninSessionId)
     })
   }
 
-  function verifyCode(event: FormEvent<HTMLFormElement>) {
+  function verifyCode(event: FormEvent<HTMLFormElement>, emailCodeSigninSessionId: string) {
     event.preventDefault()
     const code = String(new FormData(event.currentTarget).get("code"))
 
     void runAction(async () => {
       const result = await authClient.sendAction("verify_email_code_signin_email_code", {
+        emailCodeSigninSessionId,
         emailCode: code.replace("-", "").toUpperCase()
       })
 
@@ -142,7 +148,7 @@ function SignInPage() {
     })
   }
 
-  if (!codeSent) {
+  if (emailCodeSigninSessionId === undefined) {
     return (
       <form key="email" onSubmit={sendCode}>
         <h1>Sign in</h1>
@@ -153,7 +159,7 @@ function SignInPage() {
   }
 
   return (
-    <form key="code" onSubmit={verifyCode}>
+    <form key="code" onSubmit={(event) => verifyCode(event, emailCodeSigninSessionId)}>
       <h1>Enter your code</h1>
       <input name="code" placeholder="Code" autoComplete="one-time-code" required />
       <button>Sign in</button>

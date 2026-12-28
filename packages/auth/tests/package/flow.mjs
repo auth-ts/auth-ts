@@ -44,6 +44,13 @@ async function run(action, values) {
   return result.ok ? "ok" : result.errorCode
 }
 
+// The values it returns have the ID that the next steps need.
+async function start(action, values) {
+  const result = await client.sendAction(action, values)
+  assert(result.ok)
+  return result.values
+}
+
 // Passkeys are off, so the server refuses this.
 await assert.rejects(client.sendAction("start_passkey_signin"), (error) => {
   assert(error instanceof AuthRequestError && error instanceof Error)
@@ -60,14 +67,17 @@ async function getSignedInUser() {
 
 await migrate(db, { migrationsFolder: "drizzle" })
 
-assert.equal(await run("start_signup", { emailAddress }), "ok")
+const { signupSessionId } = await start("start_signup", { emailAddress })
 
 assert.equal(
-  await run("verify_signup_email_address_verification_code", { verificationCode: codes.at(-1) }),
+  await run("verify_signup_email_address_verification_code", {
+    signupSessionId,
+    verificationCode: codes.at(-1)
+  }),
   "ok"
 )
 
-assert.equal(await run("set_signup_password", { password }), "ok")
+assert.equal(await run("set_signup_password", { signupSessionId, password }), "ok")
 const user = await getSignedInUser()
 assert.equal(user.emailAddress, emailAddress)
 
@@ -85,9 +95,19 @@ assert.equal(await run("sign_in", { emailAddress, password }), "ok")
 assert.equal((await getSignedInUser()).id, user.id)
 assert.equal(await run("sign_out"), "ok")
 
-assert.equal(await run("start_email_code_signin", { emailAddress }), "ok")
+const replaced = await start("start_email_code_signin", { emailAddress })
+const { emailCodeSigninSessionId } = await start("start_email_code_signin", { emailAddress })
+const emailCode = codes.at(-1)
 
-assert.equal(await run("verify_email_code_signin_email_code", { emailCode: codes.at(-1) }), "ok")
+assert.equal(
+  await run("verify_email_code_signin_email_code", { ...replaced, emailCode }),
+  "conflict"
+)
+
+assert.equal(
+  await run("verify_email_code_signin_email_code", { emailCodeSigninSessionId, emailCode }),
+  "ok"
+)
 
 assert.equal((await getSignedInUser()).id, user.id)
 

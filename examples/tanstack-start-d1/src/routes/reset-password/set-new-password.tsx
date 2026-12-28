@@ -33,6 +33,7 @@ const loadPage = createServerFn().handler(async () => {
   }
 
   return {
+    passwordResetSessionId: passwordResetSession.id,
     username: user.emailAddress ?? user.phoneNumber ?? ""
   }
 })
@@ -47,7 +48,7 @@ export const Route = createFileRoute("/reset-password/set-new-password")({
 })
 
 function ResetPasswordSetNewPasswordPage() {
-  const { username } = Route.useLoaderData()
+  const { passwordResetSessionId, username } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -67,6 +68,7 @@ function ResetPasswordSetNewPasswordPage() {
 
     void run("submit", async () => {
       const result = await authClient.sendAction("set_password_reset_new_password", {
+        passwordResetSessionId,
         newPassword
       })
 
@@ -94,7 +96,9 @@ function ResetPasswordSetNewPasswordPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_password_reset")
+      const result = await authClient.sendAction("cancel_password_reset", {
+        passwordResetSessionId
+      })
 
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)

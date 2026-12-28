@@ -22,19 +22,22 @@ vi.mock("react", async (original) => ({
   useEffect: (effect: () => void) => effect()
 }))
 
-let userEmailAddress: string | null = "ada@example.com"
+const pendingSignIn = { id: "a", userEmailAddress: "ada@example.com" }
+let hasPendingSignIn = true
 
 vi.mock("@tanstack/react-router", () => ({
   redirect: (options: object) => options,
   createFileRoute: () => (options: object) => ({
     ...options,
-    useLoaderData: () => ({
-      id: "a",
-      userEmailAddress,
-      sessionDeletionSessionId: "a",
-      operationId: "a",
-      projectName: "Project"
-    })
+    useLoaderData: () =>
+      hasPendingSignIn
+        ? {
+            ...pendingSignIn,
+            sessionDeletionSessionId: "a",
+            operationId: "a",
+            projectName: "Project"
+          }
+        : null
   })
 }))
 
@@ -156,7 +159,7 @@ async function act(page: string, action: string | Record<string, string>): Promi
   await new Promise((done) => setTimeout(done))
 }
 
-const succeed = () => Response.json({ ok: true, requestId: "a", values: {} })
+const succeed = (values = {}) => Response.json({ ok: true, requestId: "a", values })
 const fail = (errorCode: string) => Response.json({ ok: false, requestId: "a", errorCode })
 const sentActions = () => fetch.mock.calls.map(([, { body }]) => JSON.parse(String(body)).action)
 
@@ -165,7 +168,7 @@ beforeEach(() => {
   vi.stubGlobal("window", { location, history, addEventListener })
   vi.spyOn(console, "error").mockImplementation(() => {})
   state = undefined
-  userEmailAddress = "ada@example.com"
+  hasPendingSignIn = true
 
   auth.validateRequestEmailCodeSigninSessionToken.mockResolvedValue({
     emailCodeSigninSession: { id: "a" }
@@ -183,10 +186,10 @@ afterEach(() => {
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 const steps: [name: string, page: string, state: unknown, action: Parameters<typeof act>[1]][] = [
-  ["starting sign-up", "sign-up", false, { email: "ada@example.com" }],
-  ["finishing sign-up", "sign-up", true, { code: "AAAA-AAAA" }],
-  ["starting sign-in", "sign-in", false, { email: "ada@example.com" }],
-  ["finishing sign-in", "sign-in", true, { code: "AAAA-AAAA" }],
+  ["starting sign-up", "sign-up", undefined, { email: "ada@example.com" }],
+  ["finishing sign-up", "sign-up", "a", { code: "AAAA-AAAA" }],
+  ["starting sign-in", "sign-in", undefined, { email: "ada@example.com" }],
+  ["finishing sign-in", "sign-in", "a", { code: "AAAA-AAAA" }],
   ["confirming a sign-in link", "confirm-sign-in", "AAAAAAAA", { code: "AAAAAAAA" }],
   ["cancelling a sign-in link", "confirm-sign-in", "AAAAAAAA", "Cancel sign-in"],
   ["signing out", "account", false, "Sign out"],
@@ -225,8 +228,22 @@ test.each(steps)(
   }
 )
 
+test.each([
+  ["sign-up", "signupSessionId", "complete_signup_without_passkey_registration"],
+  ["sign-in", "emailCodeSigninSessionId", "verify_email_code_signin_email_code"]
+])("%s sends back the ID that starting it returned", async (page, idKey, lastAction) => {
+  fetch.mockResolvedValueOnce(succeed({ [idKey]: "b" }))
+  await act(page, { email: "ada@example.com" })
+  expect(state).toBe("b")
+  fetch.mockImplementation(async () => succeed())
+  await act(page, { code: "AAAA-AAAA" })
+  const [, ...others] = fetch.mock.calls.map(([, { body }]) => JSON.parse(String(body)))
+  expect(others.at(-1).action).toBe(lastAction)
+  for (const { values } of others) expect(values[idKey]).toBe("b")
+})
+
 test("sign-up can finish after only the last step failed", async () => {
-  state = true
+  state = "a"
   fetch.mockResolvedValueOnce(succeed())
   fetch.mockResolvedValueOnce(new Response(null, { status: 429 }))
   await act("sign-up", { code: "AAAA-AAAA" })
@@ -267,7 +284,7 @@ test("a sign-in link only fills in the code, and leaves the address bar", async 
 
   expect(JSON.parse(fetch.mock.lastCall![1].body as string)).toMatchObject({
     action: "verify_email_code_signin_email_code",
-    values: { emailCode: "AAAAAAAA" }
+    values: { emailCodeSigninSessionId: "a", emailCode: "AAAAAAAA" }
   })
 })
 
@@ -277,18 +294,18 @@ test("the page for a sign-in link shows whose sign-in is pending in this browser
 
   const { Route } = await import(resolve(dir, "src/routes/confirm-sign-in.tsx"))
   const validate = auth.validateRequestEmailCodeSigninSessionToken
-  expect(await Route.loader()).toEqual({ id: "a", userEmailAddress: "ada@example.com" })
+  expect(await Route.loader()).toEqual(pendingSignIn)
   expect(auth.getEmailCodeSigninSessionUserEmailAddress).toHaveBeenCalledWith("a")
 
   auth.getEmailCodeSigninSessionUserEmailAddress.mockRejectedValueOnce(new ItemNotFoundError())
-  expect(await Route.loader()).toEqual({ id: null, userEmailAddress: null })
+  expect(await Route.loader()).toBeNull()
   validate.mockRejectedValueOnce(new InvalidEmailCodeSigninSessionTokenError())
-  expect(await Route.loader()).toEqual({ id: null, userEmailAddress: null })
+  expect(await Route.loader()).toBeNull()
   validate.mockRejectedValueOnce(new Error("the database is down"))
   await expect(Route.loader()).rejects.toThrow("the database is down")
 
   // Without one, there's no form, but the code still leaves the address bar.
-  userEmailAddress = null
+  hasPendingSignIn = false
   state = ""
   location.hash = "#code=AAAAAAAA"
   const elements = findElements(Route.component())
@@ -307,23 +324,23 @@ test("cancelling a sign-in link goes back to sign-in", async () => {
 })
 
 test.each(["Cancel sign-in", { code: "AAAAAAAA" }])(
-  "a sign-in link changes nothing if another tab replaced or ended the sign-in: %j",
+  "a sign-in link shows the page again if another tab replaced or ended the sign-in: %j",
   async (action) => {
-    const { InvalidEmailCodeSigninSessionTokenError } = await import("@auth-ts/auth")
-    const validate = auth.validateRequestEmailCodeSigninSessionToken
-
-    for (const change of [
-      () => validate.mockResolvedValueOnce({ emailCodeSigninSession: { id: "b" } }),
-      () => validate.mockRejectedValueOnce(new InvalidEmailCodeSigninSessionTokenError())
-    ]) {
+    for (const errorCode of ["conflict", "invalid_email_code_signin_session_token"]) {
       state = "AAAAAAAA"
       location.reload.mockClear()
-      change()
+      fetch.mockClear()
+      fetch.mockResolvedValueOnce(fail(errorCode))
       await act("confirm-sign-in", action)
       expect(alert.mock.calls).toEqual([[expect.stringContaining("has changed")]])
       expect(location.reload).toHaveBeenCalledOnce()
-      expect(fetch).not.toHaveBeenCalled()
       expect(location.href).toBe("")
+
+      // The server compares the ID, so nothing has to be loaded first.
+      expect(auth.validateRequestEmailCodeSigninSessionToken).not.toHaveBeenCalled()
+      const [[, init]] = fetch.mock.calls
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(JSON.parse(String(init.body)).values.emailCodeSigninSessionId).toBe("a")
     }
   }
 )

@@ -247,6 +247,33 @@ test("every action has a flow and matching signature help", () => {
 })
 
 // The formatter turns "enabled: false, send" into "enabled: (false, send)".
+test("every guide sends the ID of what the page shows", () => {
+  const guides = readdirSync("content/docs", { recursive: true, encoding: "utf8" }).filter(
+    (name) => name.endsWith(".mdx") && !name.startsWith("reference/")
+  )
+
+  const found = new Set<string>()
+
+  for (const name of guides) {
+    const source = readFileSync("content/docs/" + name, "utf8")
+
+    for (const [, action, values] of source.matchAll(
+      /sendAction\(\s*"(\w+)"(?:,\s*(\{[^}]*\}))?\s*\)/g
+    )) {
+      const id = actions[action as keyof typeof actions].calls[0].args.find((arg) =>
+        arg.endsWith("SessionId")
+      )
+
+      if (id !== undefined) {
+        found.add(name)
+        expect(values, `${action} in ${name}`).toContain(id)
+      }
+    }
+  }
+
+  expect(found.size).toBeGreaterThan(10)
+})
+
 test("the formatter hasn't changed what an example means", () => {
   const pages = readdirSync("content/docs", { recursive: true, encoding: "utf8" })
     .filter((page) => page.endsWith(".mdx"))
@@ -804,6 +831,20 @@ test("the reference only uses types that readers can write", () => {
     outputs.filter((output) => /VerifyingAction|[sS]essionToken|undefined/.test(output))
   ).toEqual([])
 
+  // The IDs are in place of the tokens.
+  expect(actions.start_signup.outputs).toEqual(["signupSessionId: string"])
+
+  expect(actions.start_account_deletion.outputs).toEqual([
+    "accountDeletionSessionId: string",
+    "identityVerificationSessionId?: string"
+  ])
+
+  expect(actions.cancel_application_action.calls[0].args).toEqual(["operationId"])
+
+  expect(actions.verify_two_factor_verification_totp.calls[0].args[0]).toBe(
+    "twoFactorVerificationSessionId"
+  )
+
   expect(actions.verify_two_factor_verification_totp.outputs).toEqual([
     'verifiedAction: "password_reset" | "signin"'
   ])
@@ -825,7 +866,7 @@ test("the reference only uses types that readers can write", () => {
   expect(Object.keys(actions)).toHaveLength(119)
   const withoutInput = Object.values(actions).filter(({ calls }) => calls[0].args.length === 0)
   // One of them is sign_out, which has optional values.
-  expect(withoutInput).toHaveLength(53)
+  expect(withoutInput).toHaveLength(13)
 })
 
 test("the client says which account the page shows when people can switch", () => {

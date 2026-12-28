@@ -28,6 +28,7 @@ const start = await authClient.sendAction("start_oauth_account_connection", {
 if (!start.ok) return getErrorMessage(start.errorCode)
 
 const result = await authClient.sendAction("issue_identity_verification_oauth_authorization_url", {
+  identityVerificationSessionId: start.values.identityVerificationSessionId,
   provider: "github",
   redirectURL: "/connect-account",
   errorURL: "/account"
@@ -37,10 +38,12 @@ if (!result.ok) return getErrorMessage(result.errorCode)
 window.location.assign(result.values.authorizationURL)
 ```
 
-On `/connect-account`, a button sends them to Google:
+On `/connect-account`, a button sends them to Google. Your loader gets the [ID](/docs/sessions#several-tabs) from `validateRequestOAuthAccountConnectionSessionToken`, as `oauthAccountConnectionSession.id`:
 
 ```ts
-const result = await authClient.sendAction("issue_oauth_account_connection_authorization_url")
+const result = await authClient.sendAction("issue_oauth_account_connection_authorization_url", {
+  oauthAccountConnectionSessionId
+})
 
 if (!result.ok) return getErrorMessage(result.errorCode)
 window.location.assign(result.values.authorizationURL)

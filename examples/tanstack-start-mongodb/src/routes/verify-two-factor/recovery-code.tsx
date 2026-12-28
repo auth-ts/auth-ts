@@ -23,7 +23,7 @@ const loadPage = createServerFn().handler(async () => {
   )
 
   const { recoveryCodeRequired } = twoFactorVerificationSession
-  return { recoveryCodeRequired }
+  return { twoFactorVerificationSessionId: twoFactorVerificationSession.id, recoveryCodeRequired }
 })
 
 export const Route = createFileRoute("/verify-two-factor/recovery-code")({
@@ -37,7 +37,7 @@ export const Route = createFileRoute("/verify-two-factor/recovery-code")({
 })
 
 function VerifyTwoFactorRecoveryCodePage() {
-  const { recoveryCodeRequired } = Route.useLoaderData()
+  const { twoFactorVerificationSessionId, recoveryCodeRequired } = Route.useLoaderData()
   const search = Route.useSearch()
   const navigate = useNavigate()
   const { pending, run } = useAction()
@@ -62,6 +62,7 @@ function VerifyTwoFactorRecoveryCodePage() {
 
     void run("submit", async () => {
       const result = await authClient.sendAction("verify_two_factor_verification_recovery_code", {
+        twoFactorVerificationSessionId,
         recoveryCode
       })
 
@@ -80,7 +81,9 @@ function VerifyTwoFactorRecoveryCodePage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_two_factor_verification")
+      const result = await authClient.sendAction("cancel_two_factor_verification", {
+        twoFactorVerificationSessionId
+      })
 
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)

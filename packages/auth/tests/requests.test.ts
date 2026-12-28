@@ -7,7 +7,8 @@ import {
   password,
   signUp,
   startOAuthSignin,
-  type TestApp
+  type TestApp,
+  getPageSessionIds
 } from "./helpers/app"
 
 const validBody = JSON.stringify({
@@ -59,7 +60,7 @@ test("answers with JSON and a new request ID", async () => {
   expect(first).toEqual({
     ok: true,
     requestId: expect.stringMatching(/^[a-z2-9]{32}$/),
-    values: {}
+    values: { signupSessionId: expect.any(String) }
   })
 
   expect(second.requestId).not.toBe(first.requestId)
@@ -332,7 +333,10 @@ test("sets Clear-Site-Data cache header only on successful sign-out and account 
     headers: {
       Cookie: Array.from(deleteBrowser.cookies, ([name, value]) => `${name}=${value}`).join("; ")
     },
-    body: JSON.stringify({ action: "confirm_account_deletion", values: {} })
+    body: JSON.stringify({
+      action: "confirm_account_deletion",
+      values: getPageSessionIds(deleteBrowser)
+    })
   })
 
   expect(deleteResponse.headers.get("Clear-Site-Data")).toBe('"cache"')

@@ -36,7 +36,10 @@ const loadPage = createServerFn().handler(async () => {
 
   const user = await redirectOnError(auth.getUser(session.userId), ItemNotFoundError, "/sign-in")
 
-  return { userPhoneNumber: user.phoneNumber }
+  return {
+    phoneNumberUpdateSessionId: phoneNumberUpdateSession.id,
+    userPhoneNumber: user.phoneNumber
+  }
 })
 
 export const Route = createFileRoute("/update-phone-number/set-new-phone-number")({
@@ -49,7 +52,7 @@ export const Route = createFileRoute("/update-phone-number/set-new-phone-number"
 })
 
 function UpdatePhoneNumberSetNewPhoneNumberPage() {
-  const { userPhoneNumber } = Route.useLoaderData()
+  const { phoneNumberUpdateSessionId, userPhoneNumber } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -76,6 +79,7 @@ function UpdatePhoneNumberSetNewPhoneNumberPage() {
 
     void run("submit", async () => {
       const result = await authClient.sendAction("set_phone_number_update_new_phone_number", {
+        phoneNumberUpdateSessionId,
         newPhoneNumber
       })
 
@@ -105,6 +109,7 @@ function UpdatePhoneNumberSetNewPhoneNumberPage() {
       const sessionId = getShownSessionId()
 
       const result = await authClient.sendAction("set_phone_number_update_new_phone_number", {
+        phoneNumberUpdateSessionId,
         newPhoneNumber: null
       })
 
@@ -128,7 +133,9 @@ function UpdatePhoneNumberSetNewPhoneNumberPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_phone_number_update")
+      const result = await authClient.sendAction("cancel_phone_number_update", {
+        phoneNumberUpdateSessionId
+      })
 
       if (!result.ok) {
         return await handleError(result.errorCode)

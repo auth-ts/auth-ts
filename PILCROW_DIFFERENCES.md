@@ -95,6 +95,10 @@ His apps store the code for a sign-up or a new email address as it is, and send 
 - **`setCookie`** lets `createAuth` do that during page loads.
 - **[`rememberMe: false`](#remember-me)** sends session cookies, without a lifetime.
 - **`cookies.domain`** shares one sign-in between subdomains.
+- **Every step after the first takes the ID of what the page shows,** such as `signupSessionId`. The tabs of a browser share the cookie, so a form can be older than the session in it. If the ID in the cookie is another one, the action returns `conflict` before it reads or changes anything, counts an attempt or clears the cookie. His flows act on whichever one is in the cookie. The ID is only compared. The token still has to be valid, and is checked as before.
+- **Starting something returns that ID.** A change also returns the one of its identity check, and `two_factor_required` the one of the second step. His actions return the tokens.
+- **`conflict` comes before `invalid_session_token`** and the other errors for sessions, because the ID is compared first. Only [another active account](#account-switching) is noticed before that. A request without a usable cookie gets his errors.
+- **Ending something only clears the cookies that belong to it.** Cancelling an identity check keeps the cookie of a newer change, cancelling the second step of a password reset keeps the one of a newer reset, and verifying a change with the password keeps the identity check of another change.
 - **Cookie names start with `__Host-` on HTTPS,** or with `__Secure-` when `cookies.domain` is set. His have no prefix. `cookies.prefix` adds your own after that, such as `__Host-myapp.session_token`, so several apps can share a host.
 
 ## Two apps in one library
@@ -403,7 +407,6 @@ Ours:
 - **The country comes from a header your host sets.** Values that aren't two letters are stored as empty, and so is Cloudflare's `XX`.
 - **Headers are cut or dropped if they're too long:** 512 characters for the user agent and 45 for the IP address.
 - **Signing out all other devices** uses the same flow, started with `allOtherDevices`. What to sign out is stored at the start and can't be changed when confirming. If one device was chosen and it's gone, nothing else is signed out.
-- **Confirming and cancelling take the ID of the choice the page shows.** If another tab has started a new one, they return `conflict`. His flows act on whichever one is in the cookie.
 - **`session_not_found`** is returned for an expired session, another user's and the current one.
 - **Signing out one device and all others are two operations.** Both are based on his account deletion.
 
@@ -444,9 +447,9 @@ Ours:
 - **Your server starts and finishes it,** with `startApplicationAction` and `completeApplicationAction`. They aren't actions, because the browser can't be trusted to say what is being confirmed. They only accept a `POST` request that would also be allowed at `/api/auth/action`.
 - **Starting makes the operation ID if you don't pass one,** for operations without details to save. Finishing always needs it from the page.
 - **`completeApplicationAction` needs the same `action` and `operationId` as the start.** It deletes the session in one statement that checks everything again, so it works once.
-- **Both client actions take the `operationId` the page shows.** If another tab has started a new one, they return `conflict`, as when signing out a device.
+- **Both client actions take the `operationId` the page shows,** in place of the ID that [other actions take](#cookies). If another tab has started a new one, they return `conflict`.
 - **Starting one ends the one before** in the same browser session, with its identity check. His other flows leave the old row until it expires.
-- **You can cancel at any time,** with any sign-in methods. `cancel_identity_verification` returns `conflict` for an application action, because it can't tell which one an old tab means.
+- **You can cancel at any time,** with any sign-in methods. `cancel_identity_verification` returns `conflict` for an application action, so that ending one always takes its `operationId`.
 - **Only the action's name is logged,** not the `operationId`.
 
 ## Go to TypeScript

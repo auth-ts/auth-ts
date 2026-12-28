@@ -28,6 +28,8 @@ const loadPage = createServerFn().handler(async () => {
   if (!identityVerificationSession.userPasswordVerified) {
     redirectTo("/verify-identity")
   }
+
+  return { identityVerificationSessionId: identityVerificationSession.id }
 })
 
 export const Route = createFileRoute("/verify-identity/verify-recovery-code")({
@@ -40,6 +42,7 @@ export const Route = createFileRoute("/verify-identity/verify-recovery-code")({
 })
 
 function VerifyIdentityVerifyRecoveryCodePage() {
+  const { identityVerificationSessionId } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -52,6 +55,7 @@ function VerifyIdentityVerifyRecoveryCodePage() {
 
     void run("verify", async () => {
       const result = await authClient.sendAction("verify_identity_verification_recovery_code", {
+        identityVerificationSessionId,
         recoveryCode
       })
 

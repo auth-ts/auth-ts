@@ -103,16 +103,19 @@ for (const send of [
   void send("sign_in", { ...password, rememberMe: false })
   void send("sign_out", { sessionId: "a", forgetDevice: true })
   void send("sign_out")
-  void send("verify_two_factor_verification_totp", { totp: "000000", rememberDevice: true })
+  void send("verify_two_factor_verification_totp", { twoFactorVerificationSessionId: "a", totp: "000000", rememberDevice: true })
   void send("start_session_deletion", { allOtherDevices: true })
   // @ts-expect-error no text codes
-  void send("issue_two_factor_verification_phone_code")
+  void send("issue_two_factor_verification_phone_code", { twoFactorVerificationSessionId: "a" })
   // @ts-expect-error no usernames
   void send("sign_in", { username: "a", password: "b" })
   // @ts-expect-error needs values
   void send("sign_in")
+  void send("cancel_signup", { signupSessionId: "a" })
+  // @ts-expect-error say which sign-up the page shows
+  void send("cancel_signup")
   // @ts-expect-error the server reads the cookie
-  void send("cancel_signup", { signupSessionToken: "a" })
+  void send("cancel_signup", { signupSessionId: "a", signupSessionToken: "a" })
 }
 
 for (const send of [
@@ -219,7 +222,7 @@ void sends.forwardFor(configured, "issue_two_factor_verification_phone_code")
 void sends.forwardFor(small, "sign_out", { sessionId: "a" })
 
 export const readResults = async (
-  action: "sign_out" | "cancel_signup",
+  action: "sign_out" | "start_account_deletion",
   parameters: Parameters<typeof configured.sendAction>
 ): Promise<void> => {
   const { send } = sends.configuredObject
@@ -482,9 +485,9 @@ import type {auth} from "./auth.js"
 export const authClient = createAuthClient()
 export const configuredClient = createAuthClient<typeof auth>()
 const compatible: AuthClient = authClient
-void configuredClient.sendAction("verify_two_factor_verification_totp", { totp: "000000", rememberDevice: true })
+void configuredClient.sendAction("verify_two_factor_verification_totp", { twoFactorVerificationSessionId: "a", totp: "000000", rememberDevice: true })
 // @ts-expect-error no text codes
-void configuredClient.sendAction("issue_two_factor_verification_phone_code")
+void configuredClient.sendAction("issue_two_factor_verification_phone_code", { twoFactorVerificationSessionId: "a" })
 void configuredClient.sendAction("sign_out", { sessionId: "a", forgetDevice: true })
 configuredClient.sendAction("cancel_application_action", { operationId: "a" })
 export const getStatus = (error: unknown): number | null =>

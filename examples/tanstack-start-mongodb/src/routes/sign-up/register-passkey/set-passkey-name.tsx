@@ -29,6 +29,7 @@ const loadPage = createServerFn().handler(async () => {
     auth.getWebauthnAuthenticatorName(signupSession.passkeyWebauthnAuthenticatorId) ?? ""
 
   return {
+    signupSessionId: signupSession.id,
     passkeyNameSuggestion
   }
 })
@@ -43,7 +44,7 @@ export const Route = createFileRoute("/sign-up/register-passkey/set-passkey-name
 })
 
 function SignUpSetPasskeyNamePage() {
-  const { passkeyNameSuggestion } = Route.useLoaderData()
+  const { signupSessionId, passkeyNameSuggestion } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -53,6 +54,7 @@ function SignUpSetPasskeyNamePage() {
 
     void run("submit", async () => {
       const result = await authClient.sendAction("set_signup_passkey_name", {
+        signupSessionId,
         passkeyName
       })
 
@@ -81,7 +83,7 @@ function SignUpSetPasskeyNamePage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_signup")
+      const result = await authClient.sendAction("cancel_signup", { signupSessionId })
 
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {

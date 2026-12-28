@@ -36,6 +36,7 @@ const loadPage = createServerFn().handler(async () => {
   )
 
   return {
+    oauthAccountDisconnectionSessionId: oauthAccountDisconnectionSession.id,
     providerName: oauthProviderNames[oauthAccount.provider],
     label: oauthAccount.label
   }
@@ -51,7 +52,7 @@ export const Route = createFileRoute("/disconnect-account/confirm")({
 })
 
 function DisconnectAccountConfirmPage() {
-  const { providerName, label } = Route.useLoaderData()
+  const { oauthAccountDisconnectionSessionId, providerName, label } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -59,7 +60,7 @@ function DisconnectAccountConfirmPage() {
     action: "confirm_oauth_account_disconnection" | "cancel_oauth_account_disconnection"
   ) {
     void run(action, async () => {
-      const result = await authClient.sendAction(action)
+      const result = await authClient.sendAction(action, { oauthAccountDisconnectionSessionId })
 
       if (!result.ok) {
         if (result.errorCode === "invalid_session_token") {

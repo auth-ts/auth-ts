@@ -35,6 +35,7 @@ const loadPage = createServerFn().handler(async () => {
   )
 
   return {
+    passkeyDeletionSessionId: passkeyDeletionSession.id,
     passkeyName: passkey.name
   }
 })
@@ -49,13 +50,13 @@ export const Route = createFileRoute("/delete-passkey/confirm")({
 })
 
 function DeletePasskeyConfirmPage() {
-  const { passkeyName } = Route.useLoaderData()
+  const { passkeyDeletionSessionId, passkeyName } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
   function send(action: "confirm_passkey_deletion" | "cancel_passkey_deletion") {
     void run(action, async () => {
-      const result = await authClient.sendAction(action)
+      const result = await authClient.sendAction(action, { passkeyDeletionSessionId })
 
       if (!result.ok) {
         if (result.errorCode === "invalid_session_token") {

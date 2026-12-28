@@ -38,7 +38,10 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/set-up-two-factor")
   }
 
-  return { userPhoneNumber: user.phoneNumber }
+  return {
+    twoFactorRegistrationSessionId: twoFactorRegistrationSession.id,
+    userPhoneNumber: user.phoneNumber
+  }
 })
 
 export const Route = createFileRoute("/set-up-two-factor/verify-phone-code")({
@@ -54,7 +57,7 @@ export const Route = createFileRoute("/set-up-two-factor/verify-phone-code")({
 })
 
 function SetUpTwoFactorVerifyPhoneCodePage() {
-  const { userPhoneNumber } = Route.useLoaderData()
+  const { twoFactorRegistrationSessionId, userPhoneNumber } = Route.useLoaderData()
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([])
   const navigate = useNavigate()
   const { pending, run } = useAction()
@@ -83,6 +86,7 @@ function SetUpTwoFactorVerifyPhoneCodePage() {
 
     void run("submit", async () => {
       const result = await authClient.sendAction("verify_two_factor_registration_phone_code", {
+        twoFactorRegistrationSessionId,
         phoneCode
       })
 
@@ -101,7 +105,9 @@ function SetUpTwoFactorVerifyPhoneCodePage() {
 
   function handleSendCode() {
     void run("send-code", async () => {
-      const result = await authClient.sendAction("issue_two_factor_registration_phone_code")
+      const result = await authClient.sendAction("issue_two_factor_registration_phone_code", {
+        twoFactorRegistrationSessionId
+      })
 
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)

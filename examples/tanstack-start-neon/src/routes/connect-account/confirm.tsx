@@ -29,6 +29,7 @@ const loadPage = createServerFn().handler(async () => {
   }
 
   return {
+    oauthAccountConnectionSessionId: oauthAccountConnectionSession.id,
     providerName: oauthProviderNames[oauthAccountConnectionSession.provider]
   }
 })
@@ -43,7 +44,7 @@ export const Route = createFileRoute("/connect-account/confirm")({
 })
 
 function ConnectAccountConfirmPage() {
-  const { providerName } = Route.useLoaderData()
+  const { oauthAccountConnectionSessionId, providerName } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -68,7 +69,10 @@ function ConnectAccountConfirmPage() {
 
   function handleContinue() {
     void run("continue", async () => {
-      const result = await authClient.sendAction("issue_oauth_account_connection_authorization_url")
+      const result = await authClient.sendAction(
+        "issue_oauth_account_connection_authorization_url",
+        { oauthAccountConnectionSessionId }
+      )
 
       if (!result.ok) {
         return await handleError(result.errorCode)
@@ -80,7 +84,9 @@ function ConnectAccountConfirmPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_oauth_account_connection")
+      const result = await authClient.sendAction("cancel_oauth_account_connection", {
+        oauthAccountConnectionSessionId
+      })
 
       if (!result.ok) {
         return await handleError(result.errorCode)

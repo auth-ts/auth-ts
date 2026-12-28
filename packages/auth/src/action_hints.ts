@@ -269,7 +269,7 @@ export interface ActionHints<S extends Setup> {
     ...args: ArgumentsFor<"start_session_deletion">
   ): ResultFor<"start_session_deletion">
 
-  /** Stop signing out the chosen sessions. Pass the ID from validateRequestSessionDeletionSessionToken. While still confirming identity, use cancel_identity_verification. */
+  /** Stop signing out the chosen sessions. While still confirming identity, use cancel_identity_verification. */
   cancel_session_deletion(
     ...args: ArgumentsFor<"cancel_session_deletion">
   ): ResultFor<"cancel_session_deletion">
@@ -279,7 +279,7 @@ export interface ActionHints<S extends Setup> {
     ...args: ArgumentsFor<"verify_session_deletion_user_password">
   ): ResultFor<"verify_session_deletion_user_password">
 
-  /** Sign out the sessions chosen at the start. Pass the ID from validateRequestSessionDeletionSessionToken, so it is what the user was shown. The current session stays signed in. */
+  /** Sign out the sessions chosen at the start. Pass the ID the page shows. The current session stays signed in. */
   confirm_session_deletion(
     ...args: ArgumentsFor<"confirm_session_deletion">
   ): ResultFor<"confirm_session_deletion">
@@ -570,12 +570,12 @@ export interface ActionHints<S extends Setup> {
     ...args: ArgumentsFor<"start_two_factor_deletion">
   ): ResultFor<"start_two_factor_deletion">
 
-  /** Keep the method. Pass the ID the page shows. While still confirming identity, use cancel_identity_verification. */
+  /** Keep the method. While still confirming identity, use cancel_identity_verification. */
   cancel_two_factor_deletion(
     ...args: ArgumentsFor<"cancel_two_factor_deletion">
   ): ResultFor<"cancel_two_factor_deletion">
 
-  /** Remove the method. Pass the ID from validateRequestTwoFactorDeletionSessionToken, so it is the method the user was shown. Two-step verification turns off when it was the last one. */
+  /** Remove the method. Pass the ID the page shows. Two-step verification turns off when it was the last one. */
   confirm_two_factor_deletion(
     ...args: ArgumentsFor<"confirm_two_factor_deletion">
   ): ResultFor<"confirm_two_factor_deletion">
