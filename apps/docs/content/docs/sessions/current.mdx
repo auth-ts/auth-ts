@@ -45,6 +45,8 @@ Then call `loadAccount()` from the route loader. See [the complete account page]
 
 `session.userId` is often enough, such as to load the user's own projects. Leave out `getUser` then, because it reads the database again. If you do need it, only return the fields that the page shows. The user it returns also has the password hash.
 
+Use the same ID to look up what belongs to them in your own tables, such as their [organizations](/docs/organizations). For requests from scripts and other servers, which have no session, see [API keys](/docs/api-keys).
+
 ## Without reading the database each time
 
 `requireSession` reads the session from the database on every call. With the [`jwt` option](/docs/sessions/jwt), `auth.validateRequestSessionJWT(getRequest())` mostly skips that, and throws the same error if nobody is signed in. But someone who was signed out from another device can still pass until their JWT ends, 5 minutes by default. Use it to read data, but not for payments, admin pages or changes to an account.

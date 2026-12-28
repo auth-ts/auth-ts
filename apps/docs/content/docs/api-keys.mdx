@@ -1,0 +1,455 @@
+---
+title: "API keys"
+description: "Let people create keys for your API, and check them on your server."
+---
+
+Use API keys so that scripts and other servers can call your app without a browser. They belong to your app: auth.ts tells you who is creating one, and you keep the keys in your own table and check them in your own routes. There is no option to turn on.
+
+`hashAPIKey`, `validateRequestAPIKey` and the other functions on this page are yours to write, except the ones that start with `auth.`.
+
+## Add a table
+
+The examples use Drizzle on SQLite or D1. Keep your tables in your own file, because [`auth-ts generate`](/docs/database#generate-your-schema) replaces `auth-schema.ts`, and add it to `schema` in your Drizzle config:
+
+```ts title="src/lib/schema.ts"
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { user } from "./auth-schema"
+
+export const apiKeyPermissions = ["projects:read", "projects:write"] as const
+export type APIKeyPermission = (typeof apiKeyPermissions)[number]
+
+export const apiKey = sqliteTable(
+  "api_key",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    keyHash: text("key_hash").notNull().unique(),
+    permissions: text("permissions", { mode: "json" }).$type<APIKeyPermission[]>().notNull(),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
+    revokedAt: integer("revoked_at", { mode: "timestamp" })
+  },
+  (table) => [index("api_key_user_id_index").on(table.userId)]
+)
+
+export const project = sqliteTable("project", {
+  id: text("id").primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  name: text("name").notNull()
+})
+```
+
+There is no column for the key itself, only for its hash. With `onDelete: "cascade"`, deleting an account also deletes its keys. `node:sqlite` and D1 do this by themselves, but some other SQLite drivers need `PRAGMA foreign_keys = ON` on every connection. Without foreign keys, such as on MongoDB, [delete them yourself](/docs/callbacks#clean-up-after-a-deleted-account).
+
+## Create and check keys
+
+```ts title="src/lib/api-keys.ts"
+import { createHash, randomBytes } from "node:crypto"
+import { and, eq, exists, gt, isNull } from "drizzle-orm"
+import { session, user } from "./auth-schema"
+import { db } from "./database"
+import { apiKey, type APIKeyPermission } from "./schema"
+
+function hashAPIKey(key: string) {
+  return createHash("sha256").update(key).digest("hex")
+}
+
+// A condition for the where of a query. An expired session stays in the table until the cleanup.
+function hasSession(sessionId: string, userId: string) {
+  return exists(
+    db
+      .select({ id: session.id })
+      .from(session)
+      .where(
+        and(
+          eq(session.id, sessionId),
+          eq(session.userId, userId),
+          gt(session.expiresAt, Math.floor(Date.now() / 1000))
+        )
+      )
+  )
+}
+
+export async function insertAPIKey({
+  sessionId,
+  userId,
+  name,
+  permissions
+}: {
+  sessionId: string
+  userId: string
+  name: string
+  permissions: APIKeyPermission[]
+}) {
+  if (permissions.length === 0) throw new Error("API key needs a permission")
+
+  const id = crypto.randomUUID()
+  const key = "myapp_" + randomBytes(32).toString("base64url")
+  const createdAt = new Date()
+  const expiresAt = new Date(createdAt.getTime() + 1000 * 60 * 60 * 24 * 90)
+
+  // It starts out revoked, so it doesn't work yet.
+  await db.insert(apiKey).values({
+    id,
+    userId,
+    name,
+    keyHash: hashAPIKey(key),
+    permissions,
+    createdAt,
+    expiresAt,
+    revokedAt: createdAt
+  })
+
+  // Turn it on, but only if nobody has signed out the session that asked for it in the meantime.
+  const created = await db
+    .update(apiKey)
+    .set({ revokedAt: null })
+    .where(and(eq(apiKey.id, id), hasSession(sessionId, userId)))
+    .returning({ id: apiKey.id })
+
+  if (created.length === 0) throw new Error("API key not created")
+
+  return { id, key }
+}
+
+export async function validateRequestAPIKey(request: Request) {
+  const key = request.headers.get("Authorization")?.match(/^Bearer (.+)$/i)?.[1]
+  if (key === undefined) return null
+
+  const [found] = await db
+    .select({ id: apiKey.id, userId: apiKey.userId, permissions: apiKey.permissions })
+    .from(apiKey)
+    // Refuses the keys of a deleted account, even if they're still there.
+    .innerJoin(user, eq(apiKey.userId, user.id))
+    .where(
+      and(
+        eq(apiKey.keyHash, hashAPIKey(key)),
+        isNull(apiKey.revokedAt),
+        gt(apiKey.expiresAt, new Date())
+      )
+    )
+
+  return found ?? null
+}
+```
+
+- **Make the key from 32 random bytes,** and never let people choose one. SHA-256 is then enough, because nobody can guess the key from its hash. Passwords need a slow hash such as Argon2id, since people choose those.
+- **Start it with the name of your app.** People recognize it, and so do tools that look for [leaked secrets](https://github.blog/engineering/platform-security/behind-githubs-new-authentication-token-formats/).
+- **Give every key an end.** These last 90 days. Choose a time that fits what they're for.
+- **Check the session again in the query that turns it on.** Otherwise a request that was already running could still create a key after you've ended their sessions.
+
+SQLite and D1 run one write at a time. On Postgres, do both steps in a transaction that first locks the row of the session with `.for("share")`.
+
+## Let people manage their keys
+
+These functions need a signed-in user. [`requireSession`](/docs/sessions/current) checks the session, and `session.userId` is the owner of the key:
+
+```ts title="src/lib/api-key-settings.ts"
+import { createServerFn } from "@tanstack/react-start"
+import { and, eq, isNull } from "drizzle-orm"
+import { insertAPIKey } from "./api-keys"
+import { db } from "./database"
+import { apiKey, apiKeyPermissions } from "./schema"
+import { requireSession } from "./session"
+
+export const createAPIKey = createServerFn({ method: "POST" })
+  .validator((input: { name: string; permissions: string[] }) => ({
+    name: String(input.name).trim().slice(0, 50),
+    // Leaves out anything that isn't a permission.
+    permissions: apiKeyPermissions.filter((permission) => input.permissions.includes(permission))
+  }))
+  .handler(async ({ data: { name, permissions } }) => {
+    const session = await requireSession()
+    return await insertAPIKey({
+      sessionId: session.id,
+      userId: session.userId,
+      name,
+      permissions
+    })
+  })
+
+export const loadAPIKeys = createServerFn().handler(async () => {
+  const session = await requireSession()
+
+  return await db
+    .select({
+      id: apiKey.id,
+      name: apiKey.name,
+      permissions: apiKey.permissions,
+      expiresAt: apiKey.expiresAt,
+      revokedAt: apiKey.revokedAt
+    })
+    .from(apiKey)
+    .where(eq(apiKey.userId, session.userId))
+})
+
+export const revokeAPIKey = createServerFn({ method: "POST" })
+  .validator((id: string) => id)
+  .handler(async ({ data: id }) => {
+    const session = await requireSession()
+
+    await db
+      .update(apiKey)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(apiKey.id, id), eq(apiKey.userId, session.userId), isNull(apiKey.revokedAt)))
+  })
+```
+
+`createAPIKey` is the only one that returns the key. Show it on the page right away, and tell people to copy it. `runAction` comes from [your first sign-in](/docs/first-sign-in#handle-failed-requests):
+
+```tsx title="src/lib/create-api-key-form.tsx"
+import { type FormEvent, useState } from "react"
+import { createAPIKey } from "./api-key-settings"
+import { runAction } from "./run-action"
+
+export function CreateAPIKeyForm() {
+  const [key, setKey] = useState<string | null>(null)
+
+  function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const name = String(new FormData(event.currentTarget).get("name"))
+
+    void runAction(async () => {
+      const created = await createAPIKey({ data: { name, permissions: ["projects:read"] } })
+      setKey(created.key)
+    })
+  }
+
+  if (key !== null) {
+    return (
+      <>
+        <p>Copy your key now. You can't see it again.</p>
+        <code>{key}</code>
+        <button onClick={() => setKey(null)}>Done</button>
+      </>
+    )
+  }
+
+  return (
+    <form onSubmit={create}>
+      <input name="name" placeholder="Name" maxLength={50} required />
+      <button>Create key</button>
+    </form>
+  )
+}
+```
+
+Only keep it in the state of the page, not in the URL, a cookie or `localStorage`. If they lose it, or the answer never arrives, they revoke that key and create another.
+
+## Answer requests with a key
+
+Give your API its own routes. This one lists the projects of whoever the key belongs to:
+
+```ts title="src/routes/api/projects.ts"
+import { createFileRoute } from "@tanstack/react-router"
+import { eq } from "drizzle-orm"
+import { validateRequestAPIKey } from "../../lib/api-keys"
+import { db } from "../../lib/database"
+import { project } from "../../lib/schema"
+
+export const Route = createFileRoute("/api/projects")({
+  server: {
+    handlers: {
+      GET: async ({ request }) => {
+        const key = await validateRequestAPIKey(request)
+
+        if (key === null) {
+          return new Response(null, { status: 401, headers: { "WWW-Authenticate": "Bearer" } })
+        }
+
+        if (!key.permissions.includes("projects:read")) {
+          return new Response(null, { status: 403 })
+        }
+
+        const projects = await db
+          .select({ id: project.id, name: project.name })
+          .from(project)
+          .where(eq(project.ownerId, key.userId))
+
+        return Response.json({ projects }, { headers: { "Cache-Control": "no-store" } })
+      }
+    }
+  }
+})
+```
+
+```bash
+curl https://example.com/api/projects -H "Authorization: Bearer $MYAPP_API_KEY"
+```
+
+A permission says what a key may do, and not with which data. So check both in every route: the permission, and that the project belongs to `key.userId`.
+
+[auth.ts's rate limits](/docs/production/rate-limits) don't cover your own routes. Limit yours by IP address before you check the key, and by `key.id` after it.
+
+## A key is not a session
+
+|                             | Signed-in user                                               | API key                                    |
+| --------------------------- | ------------------------------------------------------------ | ------------------------------------------ |
+| Sent as                     | A cookie, by the browser itself                              | The `Authorization` header, by your caller |
+| Checked with                | `auth.validateRequestSessionToken`                           | Your `validateRequestAPIKey`               |
+| May do                      | Whatever the user may do                                     | Only its `permissions`                     |
+| Can confirm it's the person | [Yes](/docs/account/application-actions)                     | No                                         |
+| Ends                        | When it expires, or they [sign out](/docs/sessions/sign-out) | When it expires, or you revoke it          |
+
+- **Don't create a session for a key.** It would get everything the user may do, without the limits of the key.
+- **Don't try the cookie when a key is wrong.** If one route takes both, use the key whenever there's an `Authorization` header, and answer `401` if it isn't valid.
+- **Keep some things for people.** Creating keys, changing roles and deleting an account should need a session. `startApplicationAction` and `completeApplicationAction` always do.
+- **Only take changes with a session from your own site.** Browsers send cookies by themselves, so another site may be able to start such a request. TanStack Start refuses those for server functions. If you have a `src/start.ts`, add its `createCsrfMiddleware` there, because that replaces the default. In your own routes, check it yourself. Browsers don't add your keys, so routes that only take a key don't need this.
+
+## When you suspend someone
+
+**Signing out doesn't revoke keys.** Neither does a new password, [`auth.deleteUserSessions`](/docs/sessions/everywhere#from-your-server) or [`allowSignin`](/docs/sign-in/restrict#suspend-an-account). If you suspend accounts, use the same `isSuspended` in two more places:
+
+- **In `requireSession`,** so someone who is still signed in can't create a key.
+- **At the end of `validateRequestAPIKey`,** so keys stop working right away:
+
+```ts
+if (found === undefined || (await isSuspended(found.userId))) return null
+
+return found
+```
+
+Save the suspension first, then end their sessions, and revoke their keys last:
+
+```ts
+await suspendUser(userId)
+await auth.deleteUserSessions(userId)
+await revokeAPIKeys(userId)
+```
+
+```ts title="src/lib/revoke-api-keys.ts"
+import { and, eq, isNull } from "drizzle-orm"
+import { db } from "./database"
+import { apiKey } from "./schema"
+
+export async function revokeAPIKeys(userId: string) {
+  await db
+    .update(apiKey)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(apiKey.userId, userId), isNull(apiKey.revokedAt)))
+}
+```
+
+Keep this order. Once their sessions are gone, `insertAPIKey` can't turn on a new key, not even for a request that started earlier. Then `revokeAPIKeys` finds every key that works. They stay revoked after `reinstateUser`, so people create new ones.
+
+If someone only reports a stolen account, do the last two steps.
+
+## Replace a key
+
+To rotate a key without downtime:
+
+1. Create a new one with the same permissions.
+2. Put it in the script or server that uses it, and check that it works.
+3. Revoke the old one.
+
+Remind people before a key expires, so they have time for this. If a key has leaked, revoke it first and replace it afterwards.
+
+## Keep keys secret
+
+- **Never take a key from a URL.** URLs end up in logs, browser history and the `Referer` header.
+- **Never log a key or the `Authorization` header.** Check your proxy and error reports too. Log `key.id` instead.
+- **Never put one in code that runs in the browser,** or in Git. Callers keep it in an environment variable or a secrets manager.
+
+## Ask for more than a session
+
+Someone with a stolen session could create a key that keeps working after the session has ended. To prevent that, ask people to confirm it's them first, with an [action of your own](/docs/account/application-actions):
+
+```ts
+applicationActions: ["create_api_key"]
+```
+
+Save the name and permissions they chose on your server, and pass the ID of that row as `operationId` to `startApplicationAction`. Then create the key from the row they confirmed. This replaces `createAPIKey` above, or people could skip the check:
+
+```ts
+export const createConfirmedAPIKey = createServerFn({ method: "POST" })
+  .validator((operationId: string) => operationId)
+  .handler(async ({ data: operationId }) => {
+    const request = getRequest()
+    const session = await requireSession()
+    const { name, permissions } = await getAPIKeyRequest(operationId, session.userId)
+
+    await auth.completeApplicationAction(request, { action: "create_api_key", operationId })
+
+    return await insertAPIKey({
+      sessionId: session.id,
+      userId: session.userId,
+      name,
+      permissions
+    })
+  })
+```
+
+`getAPIKeyRequest` is yours, and only finds the user's own rows. It works like `getProjectDeletion` in [Delete a project](/docs/account/application-actions#delete-a-project), which also has the pages. Give the rows a `createdAt` and [delete old ones](/docs/organizations#delete-an-organization) every night. Revoking a key should stay quick, so don't ask for this there.
+
+## Keys for an organization
+
+If your projects belong to [organizations](/docs/organizations), save which one a key is for. Refer to the membership of the person who creates it, in place of the user:
+
+```ts
+export const apiKey = sqliteTable(
+  "api_key",
+  {
+    organizationId: text("organization_id").notNull(),
+    userId: text("user_id").notNull()
+    // the other columns
+  },
+  (table) => [
+    index("api_key_user_id_index").on(table.userId),
+    foreignKey({
+      columns: [table.organizationId, table.userId],
+      foreignColumns: [membership.organizationId, membership.userId]
+    }).onDelete("cascade")
+  ]
+)
+```
+
+Removing someone, or deleting the organization, then deletes the keys. They don't come back if the person joins again, and nobody can create one after they've left. [Without foreign keys](/docs/organizations#members-who-come-and-go), delete the keys yourself in the transaction that removes the membership.
+
+Only let people create a key with permissions that they have in that organization. Give `insertAPIKey` the `organizationId` too, and check every permission in the query that turns the key on:
+
+```ts
+.where(
+  and(
+    eq(apiKey.id, id),
+    hasSession(sessionId, userId),
+    ...permissions.map((permission) => withPermission(apiKey.organizationId, userId, permission))
+  )
+)
+```
+
+If they lose their role just before that, the key never works. On Postgres, also lock the row of the membership. If you ask people to confirm first, save the `organizationId` with the rest of the request, and take it from there.
+
+Also select `organizationId` in `validateRequestAPIKey`. Then check the key's permission and the user's, in the organization of the key:
+
+```ts
+const allowed =
+  key.permissions.includes("projects:read") &&
+  (await hasPermission(key.organizationId, key.userId, "projects:read"))
+
+if (!allowed) return new Response(null, { status: 403 })
+
+const projects = await db
+  .select({ id: project.id, name: project.name })
+  .from(project)
+  .where(eq(project.organizationId, key.organizationId))
+```
+
+[`hasPermission`](/docs/organizations#decide-what-each-role-may-do) reads the membership again, so a key never allows more than the person who created it does now. With a lower role, it can do less, and it can do more again if they get their old role back. If you don't want that, revoke their keys right after you change the role. If the route takes the ID of a project, also check that the project is in `key.organizationId`.
+
+`revokeAPIKey` only finds the person's own keys. To let owners and admins revoke the keys of others, add a permission such as `api_keys:revoke` to those roles, and replace its `where`:
+
+```ts
+.where(
+  and(
+    eq(apiKey.id, id),
+    isNull(apiKey.revokedAt),
+    or(
+      eq(apiKey.userId, session.userId),
+      withPermission(apiKey.organizationId, session.userId, "api_keys:revoke")
+    )
+  )
+)
+```

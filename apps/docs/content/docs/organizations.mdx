@@ -1,0 +1,313 @@
+---
+title: "Organizations"
+description: "Keep organizations, members and roles in your own tables, and check them on every request."
+---
+
+auth.ts knows who is signed in. Which organizations they belong to, and what they may do there, is up to your app. There is no option to turn on: you add your own tables, and look up `session.userId` in them.
+
+`hasPermission`, `withPermission` and the other functions on this page are yours to write, except the ones that start with `auth.`.
+
+## Add your tables
+
+The examples use Drizzle on SQLite or D1. On Postgres, use `pgTable` in the same way. Keep these in your own file, because [`auth-ts generate`](/docs/database#generate-your-schema) replaces `auth-schema.ts`, and add it to `schema` in your Drizzle config:
+
+```ts title="src/lib/schema.ts"
+import { primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { user } from "./auth-schema"
+
+export const organization = sqliteTable("organization", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull()
+})
+
+export const membership = sqliteTable(
+  "membership",
+  {
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    role: text("role", { enum: ["owner", "admin", "member"] }).notNull()
+  },
+  (table) => [primaryKey({ columns: [table.organizationId, table.userId] })]
+)
+
+export const project = sqliteTable("project", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id")
+    .notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  name: text("name").notNull()
+})
+```
+
+Refer to users by their ID, which never changes. Email addresses and usernames can. With `plural: true`, the table of users is `users`.
+
+When someone creates an organization, save it and their `owner` membership in one transaction. Take the user ID from the session, never from the form.
+
+## Decide what each role may do
+
+Name what people do, and give each role a list. The rest of your code then asks for a permission and never for a role:
+
+```ts title="src/lib/permissions.ts"
+import { and, eq, exists, inArray, type Column } from "drizzle-orm"
+import { db } from "./database"
+import { membership, organization } from "./schema"
+
+export type Permission = "projects:read" | "projects:write" | "organization:delete"
+
+const roles = ["owner", "admin", "member"] as const
+
+const rolePermissions: Record<(typeof roles)[number], Permission[]> = {
+  owner: ["projects:read", "projects:write", "organization:delete"],
+  admin: ["projects:read", "projects:write"],
+  member: ["projects:read"]
+}
+
+// A condition for the where of a query, with the column that has the ID of the organization.
+export function withPermission(organizationId: Column, userId: string, permission: Permission) {
+  const allowedRoles = roles.filter((role) => rolePermissions[role].includes(permission))
+
+  return exists(
+    db
+      .select({ role: membership.role })
+      .from(membership)
+      .where(
+        and(
+          eq(membership.organizationId, organizationId),
+          eq(membership.userId, userId),
+          inArray(membership.role, allowedRoles)
+        )
+      )
+  )
+}
+
+export async function hasPermission(
+  organizationId: string,
+  userId: string,
+  permission: Permission
+): Promise<boolean> {
+  const found = await db
+    .select({ id: organization.id })
+    .from(organization)
+    .where(
+      and(eq(organization.id, organizationId), withPermission(organization.id, userId, permission))
+    )
+
+  return found.length > 0
+}
+```
+
+Someone who isn't a member has no permissions. Both read the membership each time, so removing someone or changing their role counts from their next request.
+
+## Check every request
+
+Check a permission in every server function, also in the ones that only read. [`requireSession`](/docs/sessions/current) returns the current session:
+
+```ts title="src/lib/projects.ts"
+import { createServerFn } from "@tanstack/react-start"
+import { and, eq } from "drizzle-orm"
+import { db } from "./database"
+import { hasPermission, withPermission } from "./permissions"
+import { project } from "./schema"
+import { requireSession } from "./session"
+
+export const loadProjects = createServerFn()
+  .validator((organizationId: string) => organizationId)
+  .handler(async ({ data: organizationId }) => {
+    const session = await requireSession()
+
+    if (!(await hasPermission(organizationId, session.userId, "projects:read"))) {
+      throw new Error("organization not found")
+    }
+
+    return await db
+      .select({ id: project.id, name: project.name })
+      .from(project)
+      .where(eq(project.organizationId, organizationId))
+  })
+
+export const renameProject = createServerFn({ method: "POST" })
+  .validator(({ projectId, name }: { projectId: string; name: string }) => ({ projectId, name }))
+  .handler(async ({ data: { projectId, name } }) => {
+    const session = await requireSession()
+
+    // The organization comes from the project, not from the browser.
+    const renamed = await db
+      .update(project)
+      .set({ name })
+      .where(
+        and(
+          eq(project.id, projectId),
+          withPermission(project.organizationId, session.userId, "projects:write")
+        )
+      )
+      .returning({ id: project.id })
+
+    if (renamed.length === 0) throw new Error("project not found")
+  })
+```
+
+- **Check and change in one query.** If you check first and change something afterwards, they can lose their role in between, or the project can move to another organization. `returning` tells you if anything changed.
+- **For something that exists, use the organization it belongs to.** If the browser sent both IDs and you only checked the organization, an admin of one could rename a project of another by sending its ID.
+- **For a list or something new, check the organization they chose,** and use the same ID in the query.
+- **Give the same error if it doesn't exist or isn't theirs.** Otherwise people can find out which IDs exist.
+
+Hiding a button is only for looks. Anyone can still call the server function.
+
+## The active organization
+
+Many apps let people pick an organization and remember it in the URL, a cookie or a column. That only says which one they want to see. It never proves that they may see it:
+
+- **They can change it.** The URL and cookies come from the browser.
+- **It can be out of date.** Someone may have removed them since they picked it.
+
+So pass it to `hasPermission` like any other ID, as `loadProjects` does. If you put it in the URL, two tabs can also show two organizations.
+
+A session doesn't have an active organization, and signing in doesn't choose one. This isn't [account switching](/docs/sessions/account-switching) either, which changes who is signed in.
+
+## Delete an organization
+
+This is worth asking for more than a session. Turn on an [action of your own](/docs/account/application-actions), so someone with a stolen session can't do it alone:
+
+```ts
+applicationActions: ["delete_organization"]
+```
+
+There are two questions, and each has its own check. `completeApplicationAction` answers "is this still the account's owner?", and `hasPermission` answers "may they delete this organization?".
+
+Save which organization it's about in a table, so what they confirm is what happens. This goes in `src/lib/schema.ts` too:
+
+```ts
+export const organizationDeletion = sqliteTable("organization_deletion", {
+  id: text("id").primaryKey(),
+  organizationId: text("organization_id")
+    .notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  createdAt: integer("created_at", { mode: "timestamp" }).notNull()
+})
+```
+
+Also import `integer` there. These are the functions on your server:
+
+```ts title="src/lib/organization-deletion.ts"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { and, eq } from "drizzle-orm"
+import { auth } from "./auth"
+import { db } from "./database"
+import { withPermission } from "./permissions"
+import { organization, organizationDeletion } from "./schema"
+import { requireSession } from "./session"
+
+async function getOrganization(organizationId: string, userId: string) {
+  const [found] = await db
+    .select()
+    .from(organization)
+    .where(
+      and(
+        eq(organization.id, organizationId),
+        withPermission(organization.id, userId, "organization:delete")
+      )
+    )
+
+  if (found === undefined) throw new Error("organization not found")
+
+  return found
+}
+
+async function getOrganizationDeletion(operationId: string, userId: string) {
+  const [deletion] = await db
+    .select()
+    .from(organizationDeletion)
+    .where(and(eq(organizationDeletion.id, operationId), eq(organizationDeletion.userId, userId)))
+
+  if (deletion === undefined) throw new Error("organization deletion not found")
+
+  return { organization: await getOrganization(deletion.organizationId, userId) }
+}
+
+export const startOrganizationDeletion = createServerFn({ method: "POST" })
+  .validator((organizationId: string) => organizationId)
+  .handler(async ({ data: organizationId }) => {
+    const request = getRequest()
+    const session = await requireSession()
+    await getOrganization(organizationId, session.userId)
+
+    const operationId = crypto.randomUUID()
+
+    await db
+      .insert(organizationDeletion)
+      .values({ id: operationId, organizationId, userId: session.userId, createdAt: new Date() })
+
+    await auth.startApplicationAction(request, { action: "delete_organization", operationId })
+  })
+
+export const loadOrganizationDeletion = createServerFn().handler(async () => {
+  const request = getRequest()
+  const session = await requireSession()
+
+  const { applicationActionSession } =
+    await auth.validateRequestApplicationActionSessionToken(request)
+
+  const { sessionId, action, operationId, identityVerified } = applicationActionSession
+
+  if (sessionId !== session.id || action !== "delete_organization") {
+    throw new Error("organization deletion not found")
+  }
+
+  const deletion = await getOrganizationDeletion(operationId, session.userId)
+
+  return { operationId, identityVerified, organizationName: deletion.organization.name }
+})
+
+export const deleteOrganization = createServerFn({ method: "POST" })
+  .validator((operationId: string) => operationId)
+  .handler(async ({ data: operationId }) => {
+    const request = getRequest()
+    const session = await requireSession()
+
+    const deletion = await getOrganizationDeletion(operationId, session.userId)
+
+    await auth.completeApplicationAction(request, { action: "delete_organization", operationId })
+
+    // Check again in the same query. They may not be an owner anymore.
+    const deleted = await db
+      .delete(organization)
+      .where(
+        and(
+          eq(organization.id, deletion.organization.id),
+          withPermission(organization.id, session.userId, "organization:delete")
+        )
+      )
+      .returning({ id: organization.id })
+
+    if (deleted.length === 0) throw new Error("organization not found")
+  })
+```
+
+The button, the identity page and the last page work like the ones for [deleting a project](/docs/account/application-actions#delete-a-project). Send back the `operationId` that the last page showed.
+
+A request that's cancelled, replaced or never finished leaves its row behind, and [`auth.cleanDatabase`](/docs/production/cleanup) doesn't know your tables. They can only be confirmed for an hour, so delete the ones from before yesterday in the same nightly job:
+
+```ts
+await db
+  .delete(organizationDeletion)
+  .where(lt(organizationDeletion.createdAt, new Date(Date.now() - 1000 * 60 * 60 * 24)))
+```
+
+Do the same for other changes that are hard to undo, such as making someone else the owner. Everyday ones, such as renaming a project, only need the permission.
+
+## Members who come and go
+
+- **Changing roles needs a permission too.** Don't let people give a role that can do more than their own, or change the role of someone above them.
+- **Keep at least one owner.** Refuse to remove the last one, or to let them leave.
+- **Check that foreign keys are on.** `node:sqlite` and D1 do this by themselves. Some other SQLite drivers need `PRAGMA foreign_keys = ON` on every connection, or `onDelete: "cascade"` does nothing. Without them, such as on MongoDB, delete what belongs to an organization or a [deleted account](/docs/callbacks#clean-up-after-a-deleted-account) yourself.
+- **Deleted accounts take their memberships with them,** because of `onDelete: "cascade"`. auth.ts doesn't ask your app first, so an organization can lose its last owner this way. Look for those in a job, and decide who takes over.
+
+To let scripts and other servers use an organization's data, give them [API keys](/docs/api-keys#keys-for-an-organization). They need the same checks.

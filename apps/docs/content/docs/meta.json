@@ -14,6 +14,8 @@
     "account",
     "sessions",
     "callbacks",
+    "organizations",
+    "api-keys",
     "production",
     "---API---",
     "reference"
