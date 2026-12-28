@@ -481,7 +481,7 @@ describe("the token", () => {
     expect(JSON.stringify([result, app.logs])).not.toContain(secret)
 
     // Any text can have a short number in it.
-    if (app.database.ids.verification.isDefault) {
+    if (app.database.ids.verification.storage === "text") {
       expect(token).not.toContain(getSessionId(browser))
       expect(JSON.stringify([result, app.logs])).not.toContain(id)
     }

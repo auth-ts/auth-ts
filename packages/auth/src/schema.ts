@@ -169,13 +169,13 @@ export const tables: Table[] = [
         columns: ["session_id"],
         whereNotNull: "session_id"
       },
-      // By default, their IDs already make sure of it.
+      // With text, their IDs already make sure of it.
       {
         name: "verification_target_id_action_index",
         columns: ["target_id", "action"],
         unique: true,
         whereIn: { column: "action", values: singletonVerificationActions },
-        isNeeded: ({ ids = defaultIds }) => !ids.verification.isDefault
+        isNeeded: ({ ids = defaultIds }) => ids.verification.storage !== "text"
       }
     ]
   },
@@ -425,7 +425,9 @@ export function generateSQL(options: SchemaOptions): string {
 const drizzleDialects: Record<
   Dialect,
   {
-    header: (names: string[]) => string
+    imports: string[]
+    module: string
+    helpers: string
     table: string
     primaryKey: "column" | "table"
     columns: Record<Column["type"], (name: string) => string>
@@ -433,8 +435,9 @@ const drizzleDialects: Record<
   }
 > = {
   sqlite: {
-    header: (names) =>
-      `import { ${["blob", "index", "integer", "primaryKey", "sqliteTable", "text", ...names].join(", ")} } from "drizzle-orm/sqlite-core"\n`,
+    imports: ["blob", "index", "integer", "primaryKey", "sqliteTable", "text", "uniqueIndex"],
+    module: "drizzle-orm/sqlite-core",
+    helpers: "",
     table: "sqliteTable",
     // drizzle-kit 1.0 leaves NOT NULL out for a primary key on the column, and SQLite then allows
     // any number of rows without one.
@@ -452,9 +455,19 @@ const drizzleDialects: Record<
     }
   },
   postgresql: {
-    header: (names) =>
-      `import { ${["bigint", "boolean", "customType", "index", "integer", "pgTable", "text", ...names].join(", ")} } from "drizzle-orm/pg-core"
-
+    imports: [
+      "bigint",
+      "boolean",
+      "customType",
+      "index",
+      "integer",
+      "pgTable",
+      "text",
+      "uniqueIndex",
+      "uuid"
+    ],
+    module: "drizzle-orm/pg-core",
+    helpers: `
 const bytea = customType<{ data: Uint8Array }>({
   dataType: () => "bytea"
 })
@@ -479,9 +492,6 @@ export function generateDrizzleSchema(options: SchemaOptions): string {
   const drizzle = drizzleDialects[options.dialect]
 
   const tables = getTables(options)
-  const hasUniqueIndex = tables.some(({ indexes }) => indexes?.some(({ unique }) => unique))
-  const hasList = tables.some(({ indexes }) => indexes?.some(({ whereIn }) => whereIn))
-  const hasUUID = tables.some(({ columns }) => columns.some(({ id }) => id?.storage === "uuid"))
 
   const compileType = ({ name, type, id }: NeededColumn): string =>
     id === null || id.storage === "text"
@@ -529,6 +539,13 @@ export function generateDrizzleSchema(options: SchemaOptions): string {
     return `export const ${toCamelCase(name)} = ${drizzle.table}("${name}", {\n${columnLines.join(",\n")}\n}${extra})\n`
   })
 
-  return `import { isNotNull${hasList ? ", sql" : ""} } from "drizzle-orm"
-${drizzle.header([...(hasUniqueIndex ? ["uniqueIndex"] : []), ...(hasUUID ? ["uuid"] : [])])}\n${statements.join("\n")}`
+  const body = `${drizzle.helpers}\n${statements.join("\n")}`
+
+  // An app's TypeScript or linter can refuse an unused import. Calls of a column's method don't count.
+  const compileImport = (names: string[], module: string) => {
+    const used = names.filter((name) => new RegExp(`(?<![.\\w])${name}[(<\`]`).test(body))
+    return `import { ${used.join(", ")} } from "${module}"\n`
+  }
+
+  return `${compileImport(["isNotNull", "sql"], "drizzle-orm")}${compileImport(drizzle.imports, drizzle.module)}${body}`
 }

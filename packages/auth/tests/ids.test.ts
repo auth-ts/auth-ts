@@ -5,8 +5,9 @@ import { drizzle as drizzleNodeSQLite } from "drizzle-orm/node-sqlite"
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
 import { MongoClient } from "mongodb"
 import { describe, expect, test, vi } from "vitest"
-import { createCollections, MongoDatabase } from "../src/adapters/mongodb"
+import { MongoDatabase } from "../src/adapters/mongodb"
 import { createAuth, createAuthDatabase } from "../src/index"
+import type { Dialect } from "../src/database_names"
 import { type IdOption, idTables, resolveIds } from "../src/ids"
 import { generateDrizzleSchema, generateSQL } from "../src/schema"
 import { decodeId, encodeId } from "../src/session_token"
@@ -31,7 +32,7 @@ describe("the option", () => {
   test("leaves out nothing without it", () => {
     for (const option of [undefined, {}, { default: undefined, user: undefined }]) {
       for (const column of Object.values(resolveIds(option as IdOption))) {
-        expect(column).toMatchObject({ storage: "text", isDefault: true })
+        expect(column.storage).toBe("text")
         expect(column.generate!()).toMatch(/^[a-z0-9]{16}$/)
       }
     }
@@ -44,11 +45,11 @@ describe("the option", () => {
     )
 
     expect(Object.keys(ids)).toEqual(idTables)
-    expect(ids.user).toEqual({ storage: "integer", generate: null, isDefault: false })
-    expect(ids.passkey).toEqual({ storage: "uuid", generate: null, isDefault: false })
+    expect(ids.user).toEqual({ storage: "integer", generate: null })
+    expect(ids.passkey).toEqual({ storage: "uuid", generate: null })
     expect(ids.session.storage).toBe("text")
     expect(ids.session.generate!()).toBe("session_1")
-    expect(resolveIds({ session: "integer" }).user.isDefault).toBe(true)
+    expect(resolveIds({ session: "integer" }).user).toBe(resolveIds(undefined).user)
   })
 
   test("makes UUIDs itself where the database can't", () => {
@@ -95,11 +96,35 @@ describe("the option", () => {
     for (const id of ["integer", { twoFactor: "integer" }] as const) {
       // @ts-expect-error TypeScript refuses it too
       expect(() => new MongoDatabase(client, { id })).toThrow(/integer/)
-      // @ts-expect-error TypeScript refuses it too
-      await expect(createCollections(client, { id })).rejects.toThrow(/integer/)
     }
 
     await client.close()
+  })
+
+  test.each<[Dialect, IdOption | undefined]>([
+    ["sqlite", undefined],
+    ["sqlite", "integer"],
+    ["sqlite", { default: "integer", session: "uuid" }],
+    ["postgresql", undefined],
+    ["postgresql", "integer"],
+    ["postgresql", "uuid"]
+  ])("the schema imports only what it uses, on %s with %j", (dialect, id) => {
+    const schema = generateDrizzleSchema({
+      ...createOptions(
+        { emailAddress: true, passkey: true, signinCode: true },
+        dialect,
+        {} as never
+      ),
+      rateLimitsInDatabase: false,
+      ids: resolveIds(id, dialect)
+    })
+
+    // Such as with noUnusedLocals.
+    for (const [, names] of schema.matchAll(/^import \{ (.*) \} from/gm)) {
+      for (const name of names!.split(", ")) {
+        expect(schema.split(new RegExp(`(?<![.\\w])${name}[(<\`]`)).length, name).toBeGreaterThan(1)
+      }
+    }
   })
 
   test("never makes an ID for a schema", () => {
@@ -122,12 +147,33 @@ describe("the option", () => {
 })
 
 describe("a function", () => {
+  test("can return any character that isn't a control character", () => {
+    const isAllowed = (char: string) => {
+      try {
+        return resolveIds(() => `a${char}b`).session.generate!() === `a${char}b`
+      } catch {
+        return false
+      }
+    }
+
+    const refused = Array.from({ length: 0x100 }, (_, code) => code).filter(
+      (code) => !isAllowed(String.fromCharCode(code))
+    )
+
+    const range = (first: number, last: number) =>
+      Array.from({ length: last - first + 1 }, (_, index) => first + index)
+
+    expect(refused).toEqual([...range(0, 0x1f), 0x7f, ...range(0x80, 0x9f)])
+  })
+
   test.each<[string, unknown]>([
     ["nothing", undefined],
     ["a number", 1],
     ["an empty string", ""],
     ["a promise", Promise.resolve("a")],
     ["a control character", "a\nb"],
+    // Not in ASCII, but some programs end a line at one of them.
+    ["a control character of Unicode", "a\u0085b"],
     ["half a character", "\ud800"],
     ["too much for a passkey", "é".repeat(33)]
   ])("can't return %s", async (_, id) => {

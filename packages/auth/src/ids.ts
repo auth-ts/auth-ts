@@ -43,13 +43,11 @@ export interface IdColumn {
   storage: IdStorage
   /** Null when the database makes the ID while it inserts the record. */
   generate: (() => string) | null
-  /** Whether these are the random strings that every table has without the option. */
-  isDefault: boolean
 }
 
 export type IdColumns = Readonly<Record<IdTable, IdColumn>>
 
-const randomStrings: IdColumn = { storage: "text", generate: generateItemId, isDefault: true }
+const randomStrings: IdColumn = { storage: "text", generate: generateItemId }
 
 export const defaultIds: IdColumns = resolveIds(undefined)
 
@@ -107,23 +105,22 @@ function resolveStrategy(
   }
 
   if (strategy === "integer") {
-    return { storage: "integer", generate: null, isDefault: false }
+    return { storage: "integer", generate: null }
   }
 
   if (strategy === "uuid") {
     return hasUUIDs
-      ? { storage: "uuid", generate: null, isDefault: false }
-      : { storage: "text", generate: () => crypto.randomUUID(), isDefault: false }
+      ? { storage: "uuid", generate: null }
+      : { storage: "text", generate: () => crypto.randomUUID() }
   }
 
   if (typeof strategy === "function") {
-    return { storage: "text", generate: () => checkText(table, strategy(table)), isDefault: false }
+    return { storage: "text", generate: () => checkText(table, strategy(table)) }
   }
 
   return {
     storage: hasUUIDs ? "uuid" : "text",
-    generate: () => checkUUID(table, strategy.generate(table)),
-    isDefault: false
+    generate: () => checkUUID(table, strategy.generate(table))
   }
 }
 
@@ -144,7 +141,7 @@ function checkText(table: IdTable, id: unknown): string {
   }
 
   // Half of a surrogate pair would come back as another character.
-  if (new TextDecoder().decode(bytes) !== id || [...id].some((char) => char < " ")) {
+  if (new TextDecoder().decode(bytes) !== id || /\p{Cc}/u.test(id)) {
     throw new Error(`database.id must return valid text without control characters for '${table}'`)
   }
 

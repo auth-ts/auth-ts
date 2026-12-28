@@ -3,6 +3,7 @@ import type { Dialect } from "../src/database_names"
 import { type IdOption, type IdStorage, resolveIds } from "../src/ids"
 import { generateDrizzleSchema, generateSQL } from "../src/schema"
 import {
+  advanceTime,
   createTestApp,
   expectOk,
   getUserId,
@@ -192,9 +193,7 @@ describe.each(switched)("an app with users on $name", ({ dialect, createDatabase
       [undefined, id].map((option) => createSchemas(dialect, option).drizzle)
     )
 
-    expect(migration!.trim()).toMatch(
-      /^CREATE UNIQUE INDEX [`"]verification_target_id_action_index[`"] ON [^;]*;$/
-    )
+    expect(migration!.trim()).toBe("")
 
     const before = await createTestApp({ createDatabase })
     const browser = before.openBrowser()
@@ -211,7 +210,6 @@ describe.each(switched)("an app with users on $name", ({ dialect, createDatabase
     )) as [{ count: unknown }]
 
     expect(Number(count)).toBeGreaterThan(2)
-    await before.database.query(migration!.replaceAll(/[`"]/g, ""))
 
     const after = await createTestApp({
       createDatabase: async () => ({
@@ -238,5 +236,64 @@ describe.each(switched)("an app with users on $name", ({ dialect, createDatabase
     const otherId = await signUp(after, after.openBrowser(), { emailAddress: "other@example.com" })
     expect(otherId).toMatch(/^user_/)
     await after.database.close()
+  })
+
+  // Also while servers with the old and the new option run at the same time.
+  test("replaces a code from before the switch, in both directions", async () => {
+    const strategies: IdOption[] = [
+      {},
+      (table) => `${table}_${crypto.randomUUID()}`,
+      ...(dialect === "sqlite" ? ["uuid" as const] : [])
+    ]
+
+    const first = await createTestApp({ createDatabase, phoneNumber: true })
+
+    for (const index of strategies.keys()) {
+      const apps = await Promise.all(
+        strategies.map((id) =>
+          createTestApp({
+            phoneNumber: true,
+            createDatabase: async () => ({
+              ...first.database,
+              database: { ...first.database.database, id } as never
+            })
+          })
+        )
+      )
+
+      const app = apps[index]!
+      const phoneNumber = `+1415555010${index}`
+      const browser = app.openBrowser()
+      await expectOk(browser.run("start_signup", { phoneNumber }))
+      const codes = [app.lastCode("sendSignupPhoneNumberVerificationCode")]
+
+      for (const other of apps.toSpliced(index, 1)) {
+        advanceTime(5 * 60 * 1000)
+        const sameBrowser = other.openBrowser()
+        browser.cookies.forEach((value, name) => sameBrowser.cookies.set(name, value))
+        await expectOk(sameBrowser.run("send_signup_phone_number_verification_code"))
+        codes.push(other.lastCode("sendSignupPhoneNumberVerificationCode"))
+
+        const [row] = (await first.database.query(
+          "SELECT COUNT(*) AS count FROM verification WHERE action = 'phone_number_verification_code'"
+        )) as [{ count: unknown }]
+
+        expect(Number(row.count)).toBe(index + 1)
+      }
+
+      const last = codes.pop()!
+
+      for (const verificationCode of codes.filter((code) => code !== last)) {
+        expect(
+          await browser.run("verify_signup_phone_number_verification_code", { verificationCode })
+        ).toBe("incorrect_verification_code")
+      }
+
+      await expectOk(
+        browser.run("verify_signup_phone_number_verification_code", { verificationCode: last })
+      )
+    }
+
+    await first.database.close()
   })
 })

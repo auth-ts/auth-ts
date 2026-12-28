@@ -75,7 +75,7 @@ export async function createMongoDatabase(
   await clear()
 
   if (id !== undefined) {
-    await createCollections(client, { id: id as MongoDatabaseOptions["id"] })
+    await createCollections(client)
   }
 
   return createDocumentTestDatabase(createMongoAdapter(client, id), async () => {})

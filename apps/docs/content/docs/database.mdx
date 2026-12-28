@@ -350,6 +350,7 @@ The tables are `user`, `session`, `verification`, `passkey`, `oauthAccount`, `tw
 - **[Generate the tables again](#generate-your-schema)** after you change this. Columns that refer to a user or session get the same type.
 - **An ID is always a string** in auth.ts, such as `session.userId`, your callbacks, JWTs and results in the browser. Integers are too, because JavaScript numbers can't hold all of them.
 - **Your function has to return a new ID each time.** It can have up to 64 bytes for a user and 128 for anything else, without control characters. It doesn't have to be hard to guess, because auth.ts never uses an ID as a secret.
+- **A code has the ID of what it's for,** such as a sign-up, with a suffix. If the IDs of `verification` are text, that's so with your function and UUIDs too, so a new code always replaces the last one.
 - **Integers tell people how many users you have,** and which ID comes next. Always check on the server that a record belongs to the signed-in user, as with any other ID.
 
 ### In your own tables
@@ -399,7 +400,7 @@ If you use triggers, one that stops auth.ts from saving a record has to fail wit
 
 ### Change IDs later
 
-A new function for text only changes new records, so you can switch from the random strings at any time. If the IDs of `verification` change, there's also a new index. Create and apply a migration as usual, and keep the old IDs as they are.
+A new function for text only changes new records, so you can switch between the random strings, your own text and UUIDs saved as text at any time. The tables stay the same, so there is no migration. Keep the old IDs as they are.
 
 Changing the type is different, for example from text to integers, or to UUIDs on Postgres. Every ID and everything that refers to it would have to change too, in your own tables as well, and a migration from drizzle-kit fails or deletes those records. `generate` refuses to change the type if it finds an older schema or migration with another one. Use `--allow-removal` only if the database is empty.
 
@@ -485,7 +486,7 @@ node --env-file=.env scripts/push.ts
 
 It creates the collections for every option. When you turn one on later, skip the steps that say to create the tables again.
 
-For [other IDs](#ids), pass the same `id` to both: `new MongoDatabase(client, { id: "uuid" })` and `createCollections(client, { id: "uuid" })`. They're always strings, and MongoDB can't make integers.
+For [other IDs](#ids), pass `id` to the adapter: `new MongoDatabase(client, { id: "uuid" })`. They're always strings, and MongoDB can't make integers.
 
 Without the indexes, nothing keeps email addresses and usernames unique, and there's no error that tells you.
 
@@ -558,11 +559,11 @@ The library never sends a function to run inside a transaction, so a database th
 - **`from`** is a record that has to exist. Otherwise nothing is saved.
 - **`parent("userId")`** is a value from another record: the one in `from`, or else the one that is found, updated or deleted.
 
-- **`inserted("user", "id")`** is a value from the record that the step right before inserted, if that also matches the conditions you pass. Otherwise there is none. You only need it if your database makes the IDs of users.
+- **`inserted("user", "id")`** is a value from the record that the step right before inserted, if that also matches the conditions you pass. Otherwise there is none, and you can throw an error. You only need it if your database makes the IDs of users.
 
 An adapter with other [IDs](#ids) has them in `id`, such as `readonly id = "uuid"`. auth.ts makes the UUIDs and calls your functions, so an `insert` has the `id` in `values`. Only with `"integer"` it's missing. Then your database makes one, never uses it again, and returns it as a string.
 
-If the IDs of `verification` aren't the default, also keep `targetId` with `action` unique for the actions in `singletonVerificationActions`. An `insert` that replaces one of them then has `conflictFields`, and compares those two instead of the ID.
+Save the `id` of a `verification` as text, also with `"uuid"`. A code that belongs to another verification has the ID of that one with its `action`, so that a new code replaces it. With `"integer"` it has its own. Then also keep `targetId` with `action` unique for the actions in `singletonVerificationActions`. An `insert` that replaces one of them has `conflictFields`, and compares those two instead of the ID.
 
 The types in your editor describe the rest. These rules keep accounts safe:
 

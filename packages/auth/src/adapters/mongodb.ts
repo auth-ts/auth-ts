@@ -91,7 +91,7 @@ type MongoIdOption = IdOption<Exclude<IdStrategy, "integer">>
 export interface MongoDatabaseOptions {
   /**
    * Who makes the IDs: `"uuid"` or your own function, for every table or for each. Random strings by
-   * default. MongoDB can't make integers. Pass the same option to `createCollections`.
+   * default. MongoDB can't make integers.
    */
   id?: MongoIdOption
 }
@@ -153,12 +153,7 @@ export class MongoDatabase implements DatabaseAdapter {
  * Creates the collections and indexes that are missing, in the database that `MongoDatabase` uses
  * with this client. It never changes or deletes any data.
  */
-export async function createCollections(
-  client: MongoClient,
-  { id }: MongoDatabaseOptions = {}
-): Promise<void> {
-  const ids = resolveMongoIds(id)
-
+export async function createCollections(client: MongoClient): Promise<void> {
   // Without this, a client with `w: 0` wouldn't notice that an index can't be created.
   const database = client.db(undefined, { writeConcern: { w: "majority" } })
 
@@ -166,18 +161,12 @@ export async function createCollections(
     const collection = await database.createCollection(toCamelCase(name))
 
     // Nothing is stored for a field without a value, so any number of records can have none.
-    const neededIndexes = indexes.filter(
-      ({ whereIn }) => whereIn === undefined || !ids.verification.isDefault
-    )
+    // The one for a part of the records is only for IDs that the database makes.
+    const neededIndexes = indexes.filter(({ whereIn }) => whereIn === undefined)
 
     const descriptions = neededIndexes.map((index) => ({
       key: Object.fromEntries(index.columns.map((column) => [toCamelCase(column), 1])),
       ...(index.unique === true && { unique: true }),
-      ...(index.whereIn !== undefined && {
-        partialFilterExpression: {
-          [toCamelCase(index.whereIn.column)]: { $in: [...index.whereIn.values] }
-        }
-      }),
       ...(index.columns.every((name) =>
         columns.some((column) => column.name === name && column.notNull !== true)
       ) && { sparse: true })
@@ -421,7 +410,7 @@ class StepRunner {
 
   // Returns the ID, or null if nothing was inserted or changed.
   private async insert(step: InsertStep): Promise<string | null> {
-    const { insert: table, from, values, when, onConflict, conflictFields } = step
+    const { insert: table, from, values, when, onConflict } = step
     const parent = await this.findParent(from, when)
 
     if (parent === null) {
@@ -464,10 +453,7 @@ class StepRunner {
       return _id
     }
 
-    const key: Document =
-      conflictFields === undefined
-        ? { _id }
-        : Object.fromEntries(conflictFields.map((field) => [field, document[field]]))
+    const key: Document = { _id }
 
     // Only the first one that matches changes the record, because it also changes the write ID.
     const { upsertedCount, modifiedCount } = await this.getCollection(table).bulkWrite(
@@ -475,9 +461,7 @@ class StepRunner {
         {
           updateOne: {
             filter: key,
-            update: {
-              $setOnInsert: { ...(conflictFields !== undefined && { _id }), ...fields, writeId }
-            },
+            update: { $setOnInsert: { ...fields, writeId } },
             upsert: true
           }
         },

@@ -71,10 +71,8 @@ describe.each(["sqlite", "postgresql"] as const)("on %s", (dialect) => {
     const before = await read("auth-schema.ts")
     await write("auth.ts", withId(throwing, dialect))
     expect((await run()).code).toBe(0)
-    const after = await read("auth-schema.ts")
-    expect(after).toContain("verification_target_id_action_index")
-    // Nothing else changes.
-    expect(after.match(/ {2}\w+: .*/g)).toEqual(before.match(/ {2}\w+: .*/g))
+    // Nothing to migrate.
+    expect(await read("auth-schema.ts")).toBe(before)
   })
 
   test("finds the type of the IDs in migrations", async () => {
