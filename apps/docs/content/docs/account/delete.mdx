@@ -15,8 +15,12 @@ For an account connected to Google, start the change and redirect for verificati
 const start = await authClient.sendAction("start_account_deletion")
 if (!start.ok) return getErrorMessage(start.errorCode)
 
+const { identityVerificationSessionId } = start.values
+// Only missing if passwords are the only way to verify.
+if (!identityVerificationSessionId) return "Verify with your password instead."
+
 const result = await authClient.sendAction("issue_identity_verification_oauth_authorization_url", {
-  identityVerificationSessionId: start.values.identityVerificationSessionId,
+  identityVerificationSessionId,
   provider: "google",
   redirectURL: "/delete-account",
   errorURL: "/account"

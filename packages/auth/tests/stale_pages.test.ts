@@ -488,6 +488,44 @@ describe("a change and its identity check", () => {
     expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
   })
 
+  test("the password for a change ends its own identity check behind another one's cookie", async () => {
+    const { app, browser, start } = await setup()
+    const email = await start("start_email_address_update")
+    const { identityVerificationSessionId } = email
+
+    await expectOk(
+      browser.run("issue_identity_verification_email_code", { identityVerificationSessionId })
+    )
+
+    const emailCode = app.lastCode("sendIdentityVerificationEmailCode")
+    const token = browser.cookies.get(identityCookie)!
+    await start("start_phone_number_update")
+    const newerToken = browser.cookies.get(identityCookie)!
+
+    await expectOk(
+      browser.run("verify_email_address_update_user_password", { ...email.change, password })
+    )
+
+    // Both changes and the phone number's identity check. The email code is gone too.
+    expect(await app.database.count("verification")).toBe(3)
+    expect(browser.cookies.get(identityCookie)).toBe(newerToken)
+
+    // A request that was still running when the other change started.
+    for (const [action, values] of [
+      ["issue_identity_verification_email_code", {}],
+      ["verify_identity_verification_email_code", { emailCode }],
+      ["cancel_identity_verification", {}]
+    ] as const) {
+      browser.cookies.set(identityCookie, token)
+
+      expect(await browser.run(action, { identityVerificationSessionId, ...values })).toBe(
+        "invalid_identity_verification_session_token"
+      )
+    }
+
+    expect(await app.database.count("verification")).toBe(3)
+  })
+
   test("the password for a change ends its own identity check", async () => {
     const { app, browser, start } = await setup()
     const { change } = await start("start_email_address_update")

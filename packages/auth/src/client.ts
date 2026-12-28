@@ -23,7 +23,14 @@ export type { ActionErrorCode, ActionInput, ActionName, ActionOutput } from "./a
  */
 export type ActionResult<A extends ActionName> =
   | { ok: true; requestId: string; values: ActionOutput<A> }
-  | { ok: false; requestId: string; errorCode: Exclude<ActionErrorCode<A>, StartedStep<A>> }
+  | {
+      ok: false
+      requestId: string
+      // Other actions return two_factor_required without starting a second step.
+      errorCode:
+        | Exclude<ActionErrorCode<A>, StartedStep<A>>
+        | ActionErrorCode<Exclude<A, TwoFactorStartingAction>>
+    }
   | {
       ok: false
       requestId: string

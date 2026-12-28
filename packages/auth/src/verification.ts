@@ -355,19 +355,22 @@ export async function setUserIdentityVerified(
       set: verifiedIdentityValues(verifyingAction, true),
       result: "count"
     },
-    ...(server.identityVerification
+    // The cookie can belong to another change's identity check.
+    ...(server.identityVerification && identityVerificationSessionId !== null
       ? [
           {
-            // With the ID, the count says whether the cookie belongs to this change. If it belongs to
-            // another one, no cookie has the identity check that's left, and it ends with this change.
-            ...createVerificationDeletionStep({
+            count: "verification" as const,
+            where: {
+              id: identityVerificationSessionId,
               targetId: id,
-              action: "identity_verification",
-              ...(identityVerificationSessionId !== null && { id: identityVerificationSessionId })
-            }),
-            result: "count" as const
+              action: "identity_verification" as const
+            }
           }
         ]
+      : []),
+    // Even then, a request that's still running could use this change's own check.
+    ...(server.identityVerification
+      ? [createVerificationDeletionStep({ targetId: id, action: "identity_verification" })]
       : [])
   ])
 
