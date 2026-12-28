@@ -24,14 +24,13 @@ export function resolveFeature<Options extends { enabled?: boolean }>(
   return option
 }
 
-// Only compares with null, because the object can come from another realm with its own Object.prototype.
 function isPlainObject(value: unknown): value is object {
   if (typeof value !== "object" || value === null) {
     return false
   }
 
   const prototype: unknown = Object.getPrototypeOf(value)
-  return prototype === null || Object.getPrototypeOf(prototype) === null
+  return prototype === null || prototype === Object.prototype
 }
 
 /** A value such as "false" from an environment variable would otherwise count as on. */

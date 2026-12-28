@@ -1015,7 +1015,13 @@ describe("createAuth without types", () => {
         }
       }
 
-      for (const value of [[], ["emailAddress"], "false", 1, new Choice()]) {
+      const inherited = [
+        Object.create({ toString: true }),
+        Object.create({ __proto__: null, toString: true }),
+        Object.create({ __proto__: null, email: true })
+      ]
+
+      for (const value of [[], ["emailAddress"], "false", 1, new Choice(), ...inherited]) {
         expect(() => create(configure(value))).toThrow(`${name} must be true, false or an object`)
       }
     })
