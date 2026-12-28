@@ -129,10 +129,10 @@ export function QRCode({ value }: { value: string }) {
 ## What needs both steps
 
 - [Signing in](/docs/sign-in/two-factor) with a password, and resetting it. If their only method gets its codes in the same place, the reset code is enough.
-- Changing or removing the password. A passkey doesn't replace this.
+- Removing a password, or choosing the current password to [update it](/docs/account/password).
 - Every other [identity check](/docs/account/verify), such as changing the email address, registering a passkey or deleting the account. A passkey also works for these.
 
-An email code, text or provider alone no longer confirms it's them.
+A passkey can also authorize a password update. An email code, text or connected provider alone cannot authorize a signed-in password update, even if the code goes to the only second-step method. The [single-method exception](/docs/sign-in/two-factor#after-a-password-reset-code) applies only to password resets.
 
 An email address or phone number that gets the codes can be changed but not removed. That returns `used_for_two_factor` until they remove its method. Removing the password also turns two-step verification off.
 

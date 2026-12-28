@@ -53,7 +53,7 @@ Show the first method, and a "Try another way" link for each of the others. Any 
 }
 ```
 
-Only send a code when they ask for it, not when the page opens. Codes for a method that isn't in the list return `two_factor_method_mismatch`.
+Only send a code when they ask for it. After the request succeeds, the examples remember which form to show in the URL so refreshing the page never sends another code. Keep the code itself out of the URL. Codes for a method that isn't in the list return `two_factor_method_mismatch`.
 
 The "new sign-in" email is sent once both steps are done.
 

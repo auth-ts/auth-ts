@@ -10,7 +10,7 @@ import {
 } from "./identity_verification"
 import { generateItemId } from "./random"
 import type { Server } from "./server"
-import { getServerCookie } from "./cookies"
+import { getServerCookie, getSessionId } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import {
   createNotPasskeyOnlyCondition,
@@ -37,8 +37,8 @@ export interface PasswordUpdateSession {
   sessionId: string
   secretHash: Uint8Array
   identityVerified: boolean
-  // Whether it was started without a password.
-  initialPassword: boolean
+  // Only a check that included the current password can authorize removal.
+  userPasswordVerified: boolean
   createdAt: Date
 }
 
@@ -65,7 +65,7 @@ export async function createPasswordUpdateSession(
     sessionId,
     secretHash,
     identityVerified: false,
-    initialPassword,
+    userPasswordVerified: false,
     createdAt: now
   }
 
@@ -78,8 +78,7 @@ export async function createPasswordUpdateSession(
       now
     )
 
-  const identityVerificationRequired =
-    twoFactor || (server.passwordlessIdentityVerification && initialPassword)
+  const checkIdentity = server.passwordlessIdentityVerification || twoFactor
 
   await insertUserVerification(server, sessionId, [
     createUserVerificationInsertStep({
@@ -89,7 +88,7 @@ export async function createPasswordUpdateSession(
       secretHash: passwordUpdateSession.secretHash,
       createdAt: now
     }),
-    ...(identityVerificationRequired
+    ...(checkIdentity
       ? [createIdentityVerificationSessionInsertStep(server, identityVerificationSession)]
       : [])
   ])
@@ -97,7 +96,7 @@ export async function createPasswordUpdateSession(
   return {
     passwordUpdateSession,
     passwordUpdateSessionSecret: secret,
-    identityVerificationSession: identityVerificationRequired ? identityVerificationSession : null,
+    identityVerificationSession: checkIdentity ? identityVerificationSession : null,
     identityVerificationSessionSecret
   }
 }
@@ -112,7 +111,7 @@ export async function getPasswordUpdateSession(
       action: { in: ["password_update", "initial_password_update"] },
       expiresAt: { gt: toUnixSeconds(new Date()) }
     },
-    select: ["sessionId", "secretHash", "identityVerified", "createdAt", "action"]
+    select: ["sessionId", "secretHash", "identityVerified", "createdAt", "identifier"]
   })
 
   if (record === null) {
@@ -124,7 +123,7 @@ export async function getPasswordUpdateSession(
     sessionId: record.sessionId!,
     secretHash: record.secretHash!,
     identityVerified: record.identityVerified,
-    initialPassword: record.action === "initial_password_update",
+    userPasswordVerified: record.identifier === "password",
     createdAt: fromUnixSeconds(record.createdAt)
   }
 
@@ -258,6 +257,7 @@ export async function completePasswordRemoval(
   const verified = {
     id: passwordUpdateSessionId,
     action: "password_update",
+    identifier: "password",
     userId,
     identityVerified: true
   }
@@ -303,5 +303,19 @@ export async function deletePasswordUpdateSession(
   server: Server,
   passwordUpdateSessionId: string
 ): Promise<void> {
+  // Another tab may already have started a different identity check.
+  const cookie = sessionTokenCookieNames.identityVerificationSessionToken
+  const id = getSessionId(getServerCookie(server, cookie))
+
+  const ownsCookie =
+    id !== null &&
+    (await server.database.count("verification", {
+      where: { id, action: "identity_verification", targetId: passwordUpdateSessionId }
+    })) > 0
+
   await deleteUserVerification(server, passwordUpdateSessionId, "password_update")
+
+  if (ownsCookie) {
+    server.sessionCookies.set(cookie, "")
+  }
 }

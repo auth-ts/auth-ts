@@ -179,7 +179,6 @@ const jwtOptions = {
 const session: Session = {
   id,
   userId,
-  secretHash: bytes,
   createdAt: new Date(),
   updatedAt: new Date(),
   expiresAt: new Date(Date.now() + 60 * 60 * 1000),

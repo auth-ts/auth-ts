@@ -657,14 +657,11 @@ export async function registerPasskey(
     )
   )
 
-  await expectOk(browser.run("set_passkey_registration_passkey_name", { passkeyName }))
   const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+  const existing = await app.auth.getUserPasskeys(session.userId)
+  await expectOk(browser.run("set_passkey_registration_passkey_name", { passkeyName }))
   const passkeys = await app.auth.getUserPasskeys(session.userId)
-
-  return passkeys.find(
-    ({ webauthnCredentialId }) =>
-      Buffer.from(webauthnCredentialId).toString("base64") === passkey.credentialId
-  )!.id
+  return passkeys.find(({ id }) => !existing.some((key) => key.id === id))!.id
 }
 
 export async function verifyIdentityWithPasskey(

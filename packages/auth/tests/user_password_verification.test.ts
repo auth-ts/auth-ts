@@ -190,7 +190,14 @@ describe.each(flows)("verifying the password for $name", (flow) => {
 
     expect(await flow.verify(browser, password)).toBe(flow.missingUser)
 
-    expect(browser.cookies).toEqual(flow.missingUser === "conflict" ? cookies : new Map())
+    // An invalid session clears the two cookies read by the password action.
+    // The identity cookie can belong to another flow and isn't read here.
+    expect(browser.cookies).toEqual(
+      flow.missingUser === "conflict"
+        ? cookies
+        : new Map([[identityCookie, cookies.get(identityCookie)!]])
+    )
+
     expect(app.logs).toMatchObject([errorResult(flow.missingUser)])
   })
 

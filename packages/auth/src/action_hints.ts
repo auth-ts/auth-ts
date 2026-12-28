@@ -314,7 +314,7 @@ export interface ActionHints<S extends Setup> {
     ...args: ArgumentsFor<"confirm_account_deletion">
   ): ResultFor<"confirm_account_deletion">
 
-  /** Begin changing or removing the password, or setting a first one. A first password needs identity verification. */
+  /** Begin a password update. Verify identity before saving the new password. Removal requires the current password. */
   start_password_update(
     ...args: ArgumentsFor<"start_password_update">
   ): ResultFor<"start_password_update">

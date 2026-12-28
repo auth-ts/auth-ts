@@ -32,11 +32,12 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/verify-identity")
   }
 
-  if (twoFactorRegistrationSession.emailCodeHash === null) {
+  const user = await auth.getUser(session.userId)
+
+  if (user.emailAddress === null) {
     redirectTo("/set-up-two-factor")
   }
 
-  const user = await auth.getUser(session.userId)
   return { userEmailAddress: user.emailAddress }
 })
 
@@ -64,6 +65,10 @@ function SetUpTwoFactorVerifyEmailCodePage() {
     if (redirect !== null) {
       await navigate({ to: redirect })
       return
+    }
+
+    if (errorCode === "email_code_not_issued") {
+      return "Request a new code to continue."
     }
 
     return getErrorMessage(errorCode)
@@ -121,7 +126,7 @@ function SetUpTwoFactorVerifyEmailCodePage() {
   return (
     <>
       <h1>Verify email code</h1>
-      <p>We sent a code to {userEmailAddress}. It may take up to 30 seconds to arrive.</p>
+      <p>Enter the code sent to {userEmailAddress}. It may take up to 30 seconds to arrive.</p>
       <form id="verify-email-code-form" onSubmit={handleSubmit}>
         <label htmlFor="verify-email-code-form-email-code-input">Code</label>
         <input

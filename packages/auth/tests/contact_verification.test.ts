@@ -247,9 +247,9 @@ describe.each(cases)("$text", ({ createDatabase, names, flow, both }) => {
     const session = await flow.validate(app, browser)
     const values = Object.values(session)
     expect(values).not.toContain(code)
-    expect(values).toContainEqual(hash)
-    expect(values).toContainEqual(salt)
-    expect(Object.keys(session).filter((key) => key.endsWith("Code"))).toEqual([])
+    expect(values).not.toContainEqual(hash)
+    expect(values).not.toContainEqual(salt)
+    expect(Object.keys(session).filter((key) => /(Code|Hash|Salt)$/.test(key))).toEqual([])
 
     expect(await verify("x")).toBe("incorrect_verification_code")
     await expectOk(verify(code))

@@ -43,7 +43,7 @@ Then call `loadAccount()` from the route loader. See [the complete account page]
 
 ## When you only need the user ID
 
-`session.userId` is often enough, such as to load the user's own projects. Leave out `getUser` then, because it reads the database again. If you do need it, only return the fields that the page shows. The user it returns also has the password hash.
+`session.userId` is often enough, such as to load the user's own projects. Leave out `getUser` then, because it reads the database again. If you do need it, only return the fields that the page shows. Keep the separate `sessionToken` on the server.
 
 Use the same ID to look up what belongs to them in your own tables, such as their [organizations](/docs/organizations). For requests from scripts and other servers, which have no session, see [API keys](/docs/api-keys).
 

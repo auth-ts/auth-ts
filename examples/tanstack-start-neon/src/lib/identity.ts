@@ -20,6 +20,7 @@ export const verifiedActionPaths: Record<string, string> = {
 }
 
 const passwordVerificationPaths: Record<string, string> = {
+  password_update: "/update-password/verify-password",
   email_address_update: "/update-email-address/verify-password",
   phone_number_update: "/update-phone-number/verify-password",
   username_update: "/update-username/verify-password",
@@ -56,7 +57,7 @@ export function getIdentityVerificationMethods(options: {
     const secondStep = userPasswordVerified === true
 
     return {
-      passkey: passkeyCount > 0 && verifyingAction !== "password_update",
+      passkey: passkeyCount > 0,
       passwordVerificationPath: secondStep ? undefined : "/verify-identity/verify-password",
       totp: secondStep && twoFactorMethods.includes("totp"),
       emailCode: secondStep && twoFactorMethods.includes("email_code"),
@@ -69,7 +70,7 @@ export function getIdentityVerificationMethods(options: {
   return {
     passkey: passkeyCount > 0,
     passwordVerificationPath:
-      passkeyRequired || user.passwordHash === null || verifyingAction === undefined
+      passkeyRequired || !options.canSendCodes || verifyingAction === undefined
         ? undefined
         : passwordVerificationPaths[verifyingAction],
     totp: false,

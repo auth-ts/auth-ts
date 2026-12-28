@@ -74,6 +74,7 @@ test.each([
     updatedAt: new Date(200_000)
   } satisfies User)
 
+  expect(user.passwordHash).toHaveLength(32)
   expect(user.passwordHash).not.toEqual(user.passwordSalt)
   expect(await getUserByEmailAddress(server, emailAddress)).toEqual(user)
   expect(await getUserByPhoneNumber(server, phoneNumber)).toEqual(user)
@@ -94,8 +95,6 @@ test("what an app doesn't have is empty", async () => {
     displayUsername: null,
     name: null,
     picture: null,
-    passwordHash: null,
-    passwordSalt: null,
     passkeyOnly: false,
     twoFactorEnabled: false,
     createdAt: expect.any(Date),

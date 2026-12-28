@@ -32,11 +32,12 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/verify-identity")
   }
 
-  if (twoFactorRegistrationSession.phoneCodeHash === null) {
+  const user = await auth.getUser(session.userId)
+
+  if (user.phoneNumber === null) {
     redirectTo("/set-up-two-factor")
   }
 
-  const user = await auth.getUser(session.userId)
   return { userPhoneNumber: user.phoneNumber }
 })
 
@@ -64,6 +65,10 @@ function SetUpTwoFactorVerifyPhoneCodePage() {
     if (redirect !== null) {
       await navigate({ to: redirect })
       return
+    }
+
+    if (errorCode === "phone_code_not_issued") {
+      return "Request a new code to continue."
     }
 
     return getErrorMessage(errorCode)
@@ -121,7 +126,7 @@ function SetUpTwoFactorVerifyPhoneCodePage() {
   return (
     <>
       <h1>Verify text message code</h1>
-      <p>We sent a code to {userPhoneNumber}. It may take up to 30 seconds to arrive.</p>
+      <p>Enter the code sent to {userPhoneNumber}. It may take up to 30 seconds to arrive.</p>
       <form id="verify-phone-code-form" onSubmit={handleSubmit}>
         <label htmlFor="verify-phone-code-form-phone-code-input">Code</label>
         <input

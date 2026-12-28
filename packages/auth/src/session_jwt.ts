@@ -18,8 +18,8 @@ import {
   SignJWT,
   UnsecuredJWT
 } from "jose"
+import type { Session } from "./public_results"
 import {
-  type Session,
   getRequestSessionToken,
   InvalidSessionTokenError,
   validateRequestSessionToken

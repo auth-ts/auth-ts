@@ -23,18 +23,14 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/account", "password_update_session_token")
   }
 
-  const user = await auth.getUser(session.userId)
-
   if (!passwordUpdateSession.identityVerified) {
-    redirectTo(
-      passwordUpdateSession.initialPassword || user.twoFactorEnabled
-        ? "/verify-identity"
-        : "/update-password/verify-password"
-    )
+    redirectTo("/verify-identity")
   }
 
+  const user = await auth.getUser(session.userId)
+
   return {
-    initialPassword: passwordUpdateSession.initialPassword,
+    userPasswordVerified: passwordUpdateSession.userPasswordVerified,
     username: user.emailAddress ?? user.phoneNumber ?? user.displayUsername ?? ""
   }
 })
@@ -49,7 +45,7 @@ export const Route = createFileRoute("/update-password/set-new-password")({
 })
 
 function UpdatePasswordSetNewPasswordPage() {
-  const { initialPassword, username } = Route.useLoaderData()
+  const { userPasswordVerified, username } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -62,6 +58,12 @@ function UpdatePasswordSetNewPasswordPage() {
 
     if (errorCode === "invalid_password_update_session_token") {
       alert("Your session has expired.")
+      await navigate({ to: "/account" })
+      return
+    }
+
+    if (errorCode === "user_identity_not_verified") {
+      alert("This password update has changed. Please start again.")
       await navigate({ to: "/account" })
       return
     }
@@ -147,16 +149,14 @@ function UpdatePasswordSetNewPasswordPage() {
 
   return (
     <>
-      <h1>{initialPassword ? "Set your password" : "Set your new password"}</h1>
+      <h1>Update password</h1>
       <p>
         Use a strong password between 10 and 100 characters long. It cannot begin or end with a
         space.
       </p>
       <form id="set-new-password-form" onSubmit={handleSubmit}>
         <input name="username" autoComplete="username" value={username} readOnly hidden />
-        <label htmlFor="set-new-password-form-password-input">
-          {initialPassword ? "Password" : "New password"}
-        </label>
+        <label htmlFor="set-new-password-form-password-input">New password</label>
         <input
           id="set-new-password-form-password-input"
           name="new_password"
@@ -166,11 +166,11 @@ function UpdatePasswordSetNewPasswordPage() {
           minLength={10}
         />
         <button id="set-new-password-form-submit-button" disabled={pending !== null}>
-          {initialPassword ? "Set password" : "Update password"}
+          Update password
         </button>
       </form>
       <div id="update-controls">
-        {initialPassword ? null : (
+        {userPasswordVerified ? (
           <button
             id="remove-button"
             className="link-button"
@@ -179,7 +179,7 @@ function UpdatePasswordSetNewPasswordPage() {
           >
             Remove password
           </button>
-        )}
+        ) : null}
         <button
           id="cancel-button"
           className="link-button"
