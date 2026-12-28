@@ -306,21 +306,22 @@ function checkOAuthProviders(oauth: unknown): void {
   }
 }
 
-function checkTwoFactorOptions(twoFactor: unknown): void {
+function checkTwoFactorOptions(
+  twoFactor: Partial<TwoFactorOptions> | boolean | null | undefined
+): void {
   if (typeof twoFactor === "boolean") {
     throw new Error(
       "password.twoFactor can't be true or false, because it needs to know its methods. To stop new setups, set enabled to false next to them"
     )
   }
 
-  if (typeof (twoFactor as Partial<TwoFactorOptions> | null | undefined)?.totp === "boolean") {
+  if (typeof twoFactor?.totp === "boolean") {
     throw new Error("password.twoFactor.totp needs an issuer and an encryptionKey")
   }
 
-  checkSwitch(
-    "password.twoFactor.enabled",
-    (twoFactor as Partial<TwoFactorOptions> | null | undefined)?.enabled
-  )
+  for (const name of ["enabled", ...codeChannels] as const) {
+    checkSwitch(`password.twoFactor.${name}`, twoFactor?.[name])
+  }
 }
 
 export function createSharedServer(options: AuthOptions): SharedServer {

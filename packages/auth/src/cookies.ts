@@ -90,21 +90,20 @@ export function getCookieNamesWithId(server: Server, namePrefix: string): string
 
 const cookieNames: ReadonlySet<string> = new Set([
   ...Object.values(sessionTokenCookieNames),
+  renewedSessionTokenCookieName,
+  temporarySessionTokenCookieName,
+  notRememberedSessionTokenCookieName,
   sessionJWTCookieName
 ])
 
-const cookieNamePrefixes = [
-  deviceSessionTokenCookiePrefix,
-  endedSessionCookiePrefix,
-  rememberedDeviceTokenCookiePrefix
-]
+const cookieNameWithIdPattern = new RegExp(
+  `^(?:${deviceSessionTokenCookiePrefix}|${endedSessionCookiePrefix}|${rememberedDeviceTokenCookiePrefix})[a-z0-9]+$`
+)
 
 /** Whether auth.ts sets a cookie with this name, also in another app with its own prefix. */
 export function isAuthCookieName(name: string): boolean {
   const baseName = name.replace(/^__(?:Host|Secure)-/i, "").replace(/^.*\./, "")
-  return (
-    cookieNames.has(baseName) || cookieNamePrefixes.some((prefix) => baseName.startsWith(prefix))
-  )
+  return cookieNames.has(baseName) || cookieNameWithIdPattern.test(baseName)
 }
 
 export function getServerCookie(

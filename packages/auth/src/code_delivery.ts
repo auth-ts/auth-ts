@@ -1,4 +1,4 @@
-import { checkSwitch, type Feature, resolveFeature } from "./feature_options"
+import { checkSwitch, type Feature, getFeatureOptions, getOptionNames } from "./feature_options"
 
 /** Why a code is sent by email, to choose its text. */
 export type EmailCodePurpose =
@@ -89,20 +89,29 @@ export function resolveCodeOptions(
   name: string,
   option: Feature<CodeOptions> | undefined
 ): CodeOptions | undefined {
-  const options: CodeOptions | undefined = resolveFeature(name, option)
+  const options: CodeOptions | undefined = getFeatureOptions(name, option)
 
-  // Also what it inherits, because reading an option does too.
-  for (const key in options) {
-    if (key !== "enabled" && !codeChannels.some((channel) => channel === key)) {
+  if (options === undefined) {
+    return undefined
+  }
+
+  // Everything after this uses these values.
+  const { enabled, emailAddress, phoneNumber } = options
+  const resolved = { enabled, emailAddress, phoneNumber }
+
+  for (const key of getOptionNames(options)) {
+    if (!Object.hasOwn(resolved, key)) {
       throw new Error(
         `${name}.${key} isn't an option. ${name} only takes enabled, emailAddress and phoneNumber`
       )
     }
-
-    checkSwitch(`${name}.${key}`, options[key as keyof CodeOptions])
   }
 
-  return options
+  for (const [key, value] of Object.entries(resolved)) {
+    checkSwitch(`${name}.${key}`, value)
+  }
+
+  return resolved
 }
 
 /** Only the ones that are true. Nothing is on by default. */
@@ -123,8 +132,6 @@ export function checkChosenCodeChannels(
   available: CodeChannels
 ): void {
   for (const channel of codeChannels) {
-    checkSwitch(`${name}.${channel}`, options[channel])
-
     if (options[channel] === true && !available[channel]) {
       throw new Error(`${name}.${channel} needs ${channel}`)
     }

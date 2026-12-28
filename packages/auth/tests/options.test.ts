@@ -249,7 +249,12 @@ test("an authenticator app alone needs a way to confirm it's you", async () => {
 
   for (const contact of contacts) {
     const options: TestAppOptions = { ...contact, methods: ["password"] }
-    await expect(createTestApp({ ...options, twoFactor: totp })).rejects.toThrow(message)
+
+    for (const identityVerification of [false, { enabled: false }]) {
+      const twoFactor = { ...totp, identityVerification }
+      await expect(createTestApp({ ...options, twoFactor })).rejects.toThrow(message)
+    }
+
     await createTestApp({ ...options, twoFactor: { methods: ["totp"] } })
     // Other methods can always send these codes, and nobody can set up an app while it is off.
     await createTestApp({ ...options, methods: ["password", "passkey"], twoFactor: totp })

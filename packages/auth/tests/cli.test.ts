@@ -107,6 +107,41 @@ test("a binding for passkey-only sign-in or rate limits adds its tables", async 
   expect(await getSchema("env.FLAG")).toBe(schema)
 })
 
+test.for([
+  [
+    "hidden properties",
+    `password: Object.defineProperty({}, "twoFactor", { value: { totp } }),
+    passkey: Object.defineProperty({}, "allowPasskeyOnly", { value: env.FLAG }),`
+  ],
+  [
+    "getters of a class",
+    `password: new (class { get twoFactor() { return { totp } } })(),
+    passkey: new (class { self = this; get allowPasskeyOnly() { return env.FLAG } })(),`
+  ]
+] as const)("options from %s get the same tables", async ([, options], { run, read, write }) => {
+  const getSchema = async (options: string) => {
+    await write(
+      "auth.ts",
+      config
+        .replace(/ {2}password: .*\n/, options)
+        .replace("const send", 'const totp = { issuer: "a", encryptionKey: env.KEY }\nconst send')
+    )
+
+    expect(await run("generate")).toMatchObject({ code: 0 })
+    return await read("auth-schema.ts")
+  }
+
+  const schema = await getSchema(
+    "password: { twoFactor: { totp } }, passkey: { allowPasskeyOnly: true },"
+  )
+
+  for (const name of ["two_factor", "totp_key", "recovery_code", "passkey_only"]) {
+    expect(schema).toContain(name)
+  }
+
+  expect(await getSchema(options)).toBe(schema)
+})
+
 test("finds auth.ts and writes the tables it needs", async ({ run, read, write }) => {
   await write("src/lib/auth.ts", config)
   await write("node_modules/other/auth.ts", config)

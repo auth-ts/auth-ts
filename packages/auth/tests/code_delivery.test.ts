@@ -11,6 +11,7 @@ import {
   type PhoneCodePurpose
 } from "../src/index"
 import { createSharedServer } from "../src/server"
+import { encodeId } from "../src/session_token"
 import {
   advanceTime,
   type Browser,
@@ -356,6 +357,7 @@ test.each([{}, { prefix: "myapp" }, { prefix: "myapp", domain: "example.com" }])
 
     browser.cookies.set("locale", "de")
     browser.cookies.set("theme", "a=b")
+    browser.cookies.set("session_token_ui_language", "fr")
     await signUp(app, browser)
     advanceTime(minute)
     await expectOk(browser.run("start_email_address_update"))
@@ -366,7 +368,7 @@ test.each([{}, { prefix: "myapp" }, { prefix: "myapp", domain: "example.com" }])
     expect(received).toHaveLength(2)
 
     for (const { headers } of received) {
-      expect(headers.get("Cookie")).toBe("locale=de; theme=a=b")
+      expect(headers.get("Cookie")).toBe("locale=de; theme=a=b; session_token_ui_language=fr")
       expect(headers.has("Authorization")).toBe(false)
       expect(headers.has("Proxy-Authorization")).toBe(false)
     }
@@ -382,7 +384,8 @@ test("knows the names of every cookie of auth.ts", () => {
     "session_token_renewed",
     "session_jwt",
     "session_ended_a1b2",
-    "remembered_device_token_a1b2"
+    "remembered_device_token_a1b2",
+    `session_token_${encodeId("User_1")}`
   ]
 
   for (const name of names) {
@@ -391,7 +394,17 @@ test("knows the names of every cookie of auth.ts", () => {
     }
   }
 
-  for (const name of ["locale", "session", "my_session_token", "__Host-theme", "session_token.x"]) {
+  for (const name of [
+    "locale",
+    "session",
+    "my_session_token",
+    "__Host-theme",
+    "session_token.x",
+    "session_token_",
+    "session_token_ui_language",
+    "session_ended_at_night",
+    "remembered_device_token_Name"
+  ]) {
     expect(isAuthCookieName(name)).toBe(false)
   }
 })
@@ -757,37 +770,12 @@ describe("password.twoFactor.identityVerification", () => {
     })
   })
 
-  test.each([both, { emailAddress: contact }, { phoneNumber: contact }])(
-    "can't be off when nobody could set up an authenticator app",
-    (contacts) => {
-      const message = "identityVerification can't be off when totp is the only method"
-
-      for (const identityVerification of [false, { enabled: false }]) {
-        const twoFactor = { totp, identityVerification }
-
-        const options = { ...contacts, password: { twoFactor } } as Omit<AuthOptions, "database">
-        expect(() => create(options)).toThrow(message)
-        // Other methods can still confirm it's the user.
-        create({ ...options, passkey: true } as Omit<AuthOptions, "database">)
-      }
-    }
-  )
-
-  // The password option goes to createAuth as it is here, without anything from the test app. The one
-  // before only says which tables there are.
   const createTOTPApp = (options: TestAppOptions = {}, enabled?: boolean) =>
     createDeliveryApp({
       methods: ["password"],
-      twoFactor: { methods: ["totp"] },
-      ...options,
-      changeOptions: (given) =>
-        ({
-          ...given,
-          password: {
-            reset: false,
-            twoFactor: { totp, ...(enabled !== undefined && { enabled }) }
-          }
-        }) as AuthOptions
+      passwordReset: false,
+      twoFactor: { methods: ["totp"], enabled },
+      ...options
     })
 
   test.each(channels)(
@@ -1057,7 +1045,13 @@ describe("createAuth without types", () => {
       { email: undefined },
       { enabled: false, email: true },
       { enable: false },
-      Object.create({ email: true }) as object
+      Object.create({ email: true }) as object,
+      Object.defineProperty({}, "email", { value: true }),
+      new (class Choice {
+        get email() {
+          return true
+        }
+      })()
     ])("refuses a misspelled choice in %o", (value) => {
       const [key] = ["email", "phone", "enable"].filter((other) => other in value)
 
@@ -1118,6 +1112,16 @@ describe("createAuth without types", () => {
     [false, false, false],
     [{ enabled: false }, false, false],
     [{ enabled: false, emailAddress: true }, false, false],
+    [Object.defineProperty({}, "emailAddress", { value: true }), true, false],
+    [
+      new (class Choice {
+        get phoneNumber() {
+          return true
+        }
+      })(),
+      false,
+      true
+    ],
     [undefined, false, false]
   ])("signinCode: %o still works", (signinCode, signinEmailCode, signinPhoneCode) => {
     const server = createSharedServer({

@@ -352,7 +352,6 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
   function expectActiveRequest(request: Request): void {
     expect(activeRequests.has(request)).toBe(false)
     expect(request.body).toBeNull()
-    expect(request.headers.get("Cookie") ?? "").not.toMatch(/session|token/)
 
     const getContent = ({ url, method, headers }: Request) => ({
       url,

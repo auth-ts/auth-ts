@@ -6,7 +6,7 @@ import { createJiti } from "jiti"
 import { AuthDatabase } from "./database"
 import * as library from "./index"
 import { type AuthDatabaseNames, renameColumn, renameTable } from "./database_names"
-import { isFeatureConfigured, resolveFeature } from "./feature_options"
+import { getOptionNames, isFeatureConfigured, resolveFeature } from "./feature_options"
 import { resolveRateLimit } from "./ratelimit"
 import { getAuthDatabase } from "./server"
 import {
@@ -182,23 +182,26 @@ function removeBindings<T>(value: T): T | undefined {
 }
 
 // A switch from a binding counts as on, because it could be. The tables only depend on what is there.
+// Like the server, this also finds what isn't enumerable or comes from a class.
 function resolveSwitches<T>(value: T, name?: string): T {
   if (value === placeholder) {
     return (name === undefined || switches.has(name) ? true : value) as T
   }
 
   if (
-    typeof value !== "object" ||
-    value === null ||
-    Object.getPrototypeOf(value) !== Object.prototype
+    Object.prototype.toString.call(value) !== "[object Object]" ||
+    (name !== undefined && !nestedOptions.has(name))
   ) {
     return value
   }
 
   return Object.fromEntries(
-    Object.entries(value).map(([key, option]) => [key, resolveSwitches(option, key)])
+    getOptionNames(value as object).map((key) => [key, resolveSwitches(value[key as keyof T], key)])
   ) as T
 }
+
+// Anything else could be an object of the app that contains itself.
+const nestedOptions = new Set(["reset", "twoFactor", "identityVerification", "totp"])
 
 const switches = new Set([
   "enabled",
