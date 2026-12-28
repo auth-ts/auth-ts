@@ -35,6 +35,7 @@ const loadPage = createServerFn().handler(async () => {
   )
 
   return {
+    accountDeletionSessionId: accountDeletionSession.id,
     username: user.emailAddress ?? user.phoneNumber ?? ""
   }
 })
@@ -49,7 +50,7 @@ export const Route = createFileRoute("/delete-account/verify-password")({
 })
 
 function DeleteAccountVerifyPasswordPage() {
-  const { username } = Route.useLoaderData()
+  const { accountDeletionSessionId, username } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -78,6 +79,7 @@ function DeleteAccountVerifyPasswordPage() {
 
     void run("submit", async () => {
       const result = await authClient.sendAction("verify_account_deletion_user_password", {
+        accountDeletionSessionId,
         password
       })
 

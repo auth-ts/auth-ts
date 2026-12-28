@@ -7,12 +7,14 @@ import {
   validateAccountDeletionSessionToken,
   type AccountDeletionSession
 } from "./account_deletion"
-import type {
-  ActionErrorCode,
-  ActionName,
-  ActionResultValues,
-  EmptyValues
+import {
+  type ActionErrorCode,
+  type ActionName,
+  type ActionResultValues,
+  type EmptyValues,
+  verifyingActionSessionTokenKeys
 } from "./action_definitions"
+import { endPendingSession } from "./cookies"
 import {
   createSession,
   deleteSession,
@@ -1748,7 +1750,7 @@ export async function cancelIdentityVerificationAction(
 
   const { verifyingAction, verifyingActionId } = identityVerificationSession
 
-  // Another tab may have started it, so this needs cancel_application_action with its operation ID.
+  // Ending one always takes its operation ID, with cancel_application_action.
   if (verifyingAction === identityVerificationSessionVerifyingActionApplicationAction) {
     return { errorCode: "conflict" }
   }
@@ -1776,6 +1778,8 @@ export async function cancelIdentityVerificationAction(
 
     return { errorCode: "unexpected_error" }
   }
+
+  endPendingSession(server, verifyingActionSessionTokenKeys[verifyingAction], verifyingActionId)
 
   return { values: { cancelledAction: verifyingAction } }
 }
@@ -2564,7 +2568,8 @@ export async function setEmailAddressUpdateNewEmailAddressAction(
       server.emails.sendEmailAddressRemovedNotificationEmail
     )
 
-    return { values: { emailAddressUpdateSessionToken: "" } }
+    endPendingSession(server, "emailAddressUpdateSessionToken", emailAddressUpdateSession.id)
+    return { values: {} }
   }
 
   if (!verifyAccountIdentifierEmailAddressPattern(newEmailAddress)) {

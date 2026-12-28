@@ -32,6 +32,7 @@ const loadPage = createServerFn().handler(async () => {
   )
 
   return {
+    identityVerificationSessionId: identityVerificationSession.id,
     userEmailAddress
   }
 })
@@ -46,7 +47,7 @@ export const Route = createFileRoute("/verify-identity/verify-email-code")({
 })
 
 function VerifyIdentityVerifyEmailCodePage() {
-  const { userEmailAddress } = Route.useLoaderData()
+  const { identityVerificationSessionId, userEmailAddress } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -76,6 +77,7 @@ function VerifyIdentityVerifyEmailCodePage() {
 
     void run("verify", async () => {
       const result = await authClient.sendAction("verify_identity_verification_email_code", {
+        identityVerificationSessionId,
         emailCode
       })
 
@@ -95,7 +97,9 @@ function VerifyIdentityVerifyEmailCodePage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("revoke_identity_verification_email_code")
+      const result = await authClient.sendAction("revoke_identity_verification_email_code", {
+        identityVerificationSessionId
+      })
 
       if (!result.ok) {
         return await handleError(result.errorCode)

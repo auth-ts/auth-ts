@@ -36,6 +36,7 @@ const loadPage = createServerFn().handler(async () => {
   const user = await auth.getUser(session.userId)
 
   return {
+    twoFactorRegistrationSessionId: twoFactorRegistrationSession.id,
     userEmailAddressSet: user.emailAddress !== null,
     userPhoneNumberSet: user.phoneNumber !== null,
     twoFactorMethods: await auth.getUserTwoFactorMethods(user.id)
@@ -55,7 +56,12 @@ export const Route = createFileRoute("/set-up-two-factor/")({
 })
 
 function SetUpTwoFactorPage() {
-  const { userEmailAddressSet, userPhoneNumberSet, twoFactorMethods } = Route.useLoaderData()
+  const {
+    twoFactorRegistrationSessionId,
+    userEmailAddressSet,
+    userPhoneNumberSet,
+    twoFactorMethods
+  } = Route.useLoaderData()
 
   const [totpKey, setTOTPKey] = useState<{ totpKey: string; totpKeyURI: string } | null>(null)
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([])
@@ -75,7 +81,9 @@ function SetUpTwoFactorPage() {
 
   function handleChooseTOTP() {
     void run("totp", async () => {
-      const result = await authClient.sendAction("issue_two_factor_registration_totp_key")
+      const result = await authClient.sendAction("issue_two_factor_registration_totp_key", {
+        twoFactorRegistrationSessionId
+      })
 
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
@@ -87,7 +95,9 @@ function SetUpTwoFactorPage() {
 
   function handleChooseEmailCode() {
     void run("email-code", async () => {
-      const result = await authClient.sendAction("issue_two_factor_registration_email_code")
+      const result = await authClient.sendAction("issue_two_factor_registration_email_code", {
+        twoFactorRegistrationSessionId
+      })
 
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
@@ -99,7 +109,9 @@ function SetUpTwoFactorPage() {
 
   function handleChoosePhoneCode() {
     void run("phone-code", async () => {
-      const result = await authClient.sendAction("issue_two_factor_registration_phone_code")
+      const result = await authClient.sendAction("issue_two_factor_registration_phone_code", {
+        twoFactorRegistrationSessionId
+      })
 
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
@@ -115,7 +127,10 @@ function SetUpTwoFactorPage() {
     const totp = normalizeVerificationCode(new FormData(event.currentTarget).get("totp") as string)
 
     void run("submit", async () => {
-      const result = await authClient.sendAction("verify_two_factor_registration_totp", { totp })
+      const result = await authClient.sendAction("verify_two_factor_registration_totp", {
+        twoFactorRegistrationSessionId,
+        totp
+      })
 
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
@@ -132,7 +147,9 @@ function SetUpTwoFactorPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_two_factor_registration")
+      const result = await authClient.sendAction("cancel_two_factor_registration", {
+        twoFactorRegistrationSessionId
+      })
 
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)

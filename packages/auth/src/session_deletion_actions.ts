@@ -158,8 +158,7 @@ export async function startSessionDeletionAction(
 export async function cancelSessionDeletionAction(
   server: ActionServer,
   sessionToken: string,
-  sessionDeletionSessionToken: string,
-  sessionDeletionSessionId: string
+  sessionDeletionSessionToken: string
 ): Promise<ActionResult<"cancel_session_deletion">> {
   const validated = await validateActionSessionDeletionSession(
     server,
@@ -172,11 +171,6 @@ export async function cancelSessionDeletionAction(
   }
 
   const { sessionDeletionSession } = validated
-
-  // Another tab started a new one, so this isn't what the user was asked about.
-  if (sessionDeletionSession.id !== sessionDeletionSessionId) {
-    return { errorCode: "conflict" }
-  }
 
   if (!sessionDeletionSession.identityVerified && server.identityVerification) {
     return { errorCode: "identity_not_verified" }
@@ -274,8 +268,7 @@ export async function confirmSessionDeletionAction(
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
-  sessionDeletionSessionToken: string,
-  sessionDeletionSessionId: string
+  sessionDeletionSessionToken: string
 ): Promise<ActionResult<"confirm_session_deletion">> {
   const validated = await validateActionSessionDeletionSession(
     server,
@@ -288,11 +281,6 @@ export async function confirmSessionDeletionAction(
   }
 
   const { session, sessionDeletionSession } = validated
-
-  // Another tab started a new one, so this isn't what the user was asked about.
-  if (sessionDeletionSession.id !== sessionDeletionSessionId) {
-    return { errorCode: "conflict" }
-  }
 
   if (!sessionDeletionSession.identityVerified) {
     return { errorCode: "identity_not_verified" }

@@ -273,7 +273,11 @@ describe.each([
 
     expect(
       await resetBrowser.sendAction("start_password_reset", { username: username.toUpperCase() })
-    ).toEqual({ ok: true, requestId: expect.any(String), values: {} })
+    ).toEqual({
+      ok: true,
+      requestId: expect.any(String),
+      values: { passwordResetSessionId: expect.any(String) }
+    })
 
     expect(app.emails.at(-1)!.type).toBe("sendPasswordResetEmailCodeEmail")
     const emailCode = app.lastCode("sendPasswordResetEmailCodeEmail")

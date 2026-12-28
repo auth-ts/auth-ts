@@ -1,0 +1,263 @@
+---
+title: "Magic link from an email code"
+description: "Add a sign-in link to the email code flow, for the browser that asked for it."
+---
+
+auth.ts has no magic links of its own. This optional recipe puts the [email code](/docs/sign-in/email) in a link, so people can click instead of typing it. The link only fills in the code. The same actions, expiry and limits still apply. It's for people who already have an account, not for [signing up](/docs/sign-up/email).
+
+**The link only works in the browser where they asked to sign in.** That browser profile has a cookie for the pending sign-in, and the code is useless without it. A new tab in the same profile works. Another browser, another device, a private window or the browser inside a mail app may not have the cookie. There, they can:
+
+- **Go back to the original browser** and enter the code from the email. Opening the link elsewhere doesn't use it up.
+- **Start again in the browser they want to use,** with a new email.
+
+So always keep the field for the code, and always put the code in the email too.
+
+## Start the sign-in
+
+Use the sign-in page from [your first sign-in](/docs/first-sign-in#add-a-sign-in-page). It already starts the attempt, which sets the cookie, and then shows a field for the code:
+
+```ts
+const result = await authClient.sendAction("start_email_code_signin", { emailAddress })
+if (!result.ok) return result.errorCode
+
+setEmailCodeSigninSessionId(result.values.emailCodeSigninSessionId)
+```
+
+Above that field, tell people what to do next:
+
+```tsx
+<p>Open the link we emailed you in this browser, or enter the code here.</p>
+```
+
+## Send the link
+
+Set `APP_ORIGIN` on your server to the exact origin where people sign in, such as `https://app.example.com`. The cookie is only for that host by default, so `www` or a preview URL won't do. Never take the origin from the request, because whoever sends it could point the link at their own site.
+
+With [`cookies.domain`](/docs/production/several-apps#subdomains), every subdomain can read the cookie of the pending sign-in or replace it with one for another account. Only use this recipe with it if you trust all of them.
+
+This uses `sendEmail` from [Deliver codes and notices](/docs/production/delivery):
+
+```ts title="src/lib/sign-in-email.ts"
+import { sendEmail } from "./email"
+
+const appOrigin = new URL(process.env.APP_ORIGIN!)
+
+// Only local development can go without HTTPS.
+if (appOrigin.protocol !== "https:" && appOrigin.hostname !== "localhost") {
+  throw new Error("APP_ORIGIN must use HTTPS")
+}
+
+export async function sendSigninEmailCode(emailAddress: string, emailCode: string): Promise<void> {
+  const link = new URL("/confirm-sign-in", appOrigin)
+  // Browsers never send the part after the # to a server.
+  link.hash = new URLSearchParams({ code: emailCode }).toString()
+
+  await sendEmail(
+    emailAddress,
+    "Sign in to your account",
+    `Open this link in the browser where you asked to sign in:
+
+${link.href}
+
+Or enter this code there: ${emailCode}
+
+If the link opens in another browser or on another device, go back and enter the code, or start again where you want to sign in.
+
+The link and the code expire after one hour and work once. Do not share or forward them. If you didn't request this, you can safely ignore this email.`
+  )
+}
+```
+
+Import it in `src/lib/auth.ts` and use it for sign-in codes:
+
+```ts
+signinCode: {
+  sendSigninEmailCode
+}
+```
+
+Only the code goes in the link. The token of the pending sign-in stays in the cookie. Never put it in the email, because then the email alone would be enough to sign in.
+
+## Add the page for the link
+
+The page shows which account they're about to sign in to, takes the code out of the address bar and fills in the field. Without a pending sign-in in this browser, it says so right away. Nothing is sent until someone presses a button, so a mail scanner or a preview that loads the page doesn't use up the code:
+
+```tsx title="src/routes/confirm-sign-in.tsx"
+import { InvalidEmailCodeSigninSessionTokenError, ItemNotFoundError } from "@auth-ts/auth"
+import { createFileRoute } from "@tanstack/react-router"
+import { createServerFn } from "@tanstack/react-start"
+import { getRequest } from "@tanstack/react-start/server"
+import { type FormEvent, useEffect, useState } from "react"
+import { auth } from "../lib/auth"
+import { authClient } from "../lib/auth-client"
+import { runAction } from "../lib/run-action"
+
+const loadPendingSignIn = createServerFn().handler(async () => {
+  try {
+    const { emailCodeSigninSession } =
+      await auth.validateRequestEmailCodeSigninSessionToken(getRequest())
+
+    const { id } = emailCodeSigninSession
+    return { id, userEmailAddress: await auth.getEmailCodeSigninSessionUserEmailAddress(id) }
+  } catch (error) {
+    if (
+      error instanceof InvalidEmailCodeSigninSessionTokenError ||
+      error instanceof ItemNotFoundError
+    ) {
+      return null
+    }
+
+    throw error
+  }
+})
+
+export const Route = createFileRoute("/confirm-sign-in")({
+  loader: () => loadPendingSignIn(),
+  component: ConfirmSignInPage
+})
+
+function ConfirmSignInPage() {
+  const pendingSignIn = Route.useLoaderData()
+  // Stays null until the browser has read the link, so nobody can submit the form before that.
+  const [code, setCode] = useState<string | null>(null)
+
+  useEffect(() => {
+    function getLinkCode() {
+      return new URLSearchParams(window.location.hash.slice(1)).get("code")
+    }
+
+    // Someone pasted another link into this tab. It may be for another account, so start over.
+    function readNextLink() {
+      if (getLinkCode() === null) return
+      setCode(null)
+      window.location.reload()
+    }
+
+    const linkCode = getLinkCode()
+
+    if (linkCode !== null) {
+      window.history.replaceState(window.history.state, "", window.location.pathname)
+    }
+
+    setCode((current) => linkCode ?? current ?? "")
+    window.addEventListener("hashchange", readNextLink)
+    return () => window.removeEventListener("hashchange", readNextLink)
+  }, [])
+
+  function handleError(errorCode: string) {
+    // Another tab has replaced or ended the sign-in that this page shows.
+    if (errorCode === "conflict" || errorCode === "invalid_email_code_signin_session_token") {
+      alert("Your pending sign-in has changed. Check the page before you continue.")
+      window.location.reload()
+      return
+    }
+
+    return errorCode
+  }
+
+  function confirmSignIn(event: FormEvent<HTMLFormElement>, emailCodeSigninSessionId: string) {
+    event.preventDefault()
+    const emailCode = String(new FormData(event.currentTarget).get("code"))
+
+    void runAction(async () => {
+      const result = await authClient.sendAction("verify_email_code_signin_email_code", {
+        emailCodeSigninSessionId,
+        emailCode: emailCode.replace("-", "").toUpperCase()
+      })
+
+      if (!result.ok) return handleError(result.errorCode)
+
+      window.location.href = "/account"
+    }, "We couldn't confirm that this worked. Choose “Check my account” to see if you're signed in before you try again.")
+  }
+
+  function cancelSignIn(emailCodeSigninSessionId: string) {
+    void runAction(async () => {
+      const result = await authClient.sendAction("cancel_email_code_signin", {
+        emailCodeSigninSessionId
+      })
+
+      if (!result.ok) return handleError(result.errorCode)
+
+      window.location.href = "/sign-in"
+    })
+  }
+
+  return (
+    <>
+      <h1>Confirm your sign-in</h1>
+      {pendingSignIn === null && (
+        <>
+          <p>
+            This browser has no pending sign-in, or it has ended. Enter the code in the browser
+            where you asked for it, or start again here.
+          </p>
+          <a href="/sign-in">Start again in this browser</a>
+        </>
+      )}
+      {pendingSignIn !== null && code !== null && (
+        <>
+          <p>You're signing in as {pendingSignIn.userEmailAddress}. If that isn't you, cancel.</p>
+          <form onSubmit={(event) => confirmSignIn(event, pendingSignIn.id)}>
+            <input
+              name="code"
+              placeholder="Code"
+              autoComplete="one-time-code"
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+              required
+            />
+            <button>Sign in</button>
+          </form>
+          <button onClick={() => cancelSignIn(pendingSignIn.id)}>Cancel sign-in</button>
+        </>
+      )}
+      <a href="/account">Check my account</a>
+    </>
+  )
+}
+```
+
+Keep the email address on the page. It's how people notice that someone else started the sign-in on a shared computer.
+
+Tabs share the cookie, so a new sign-in in another tab replaces the one this page shows. Both buttons send the ID that the page was loaded with, which isn't secret. If the cookie belongs to a newer sign-in by then, the server returns [`conflict`](/docs/sessions#several-tabs) before it checks the code. The newer sign-in goes on, and the page loads again to show it.
+
+The page can't tell if the link itself is an older one. If someone opens the first of two emails after asking for the second, the page shows the newer sign-in with the older code. That code doesn't work, and trying it counts as one of the [attempts](/docs/production/rate-limits#limits).
+
+`runAction` is from [your first sign-in](/docs/first-sign-in#handle-failed-requests).
+
+## When it doesn't work
+
+| Result                                    | What happened                                                                | What to do                                                                                                      |
+| ----------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `invalid_email_code_signin_session_token` | This browser has no pending sign-in, or it expired or was completed          | Enter the code in the original browser, or start again in this one                                              |
+| `conflict`                                | Another tab in this browser started a newer sign-in                          | Load the page again, check the account on it, then use the newest email                                         |
+| `incorrect_email_code`                    | The code is mistyped, or from an older email                                 | Use the newest email that this browser asked for                                                                |
+| `rate_limited`                            | There were [too many attempts](/docs/production/rate-limits#limits)          | Wait 5 minutes                                                                                                  |
+| Any other `errorCode`                     | See [the action](/docs/reference/action/verify_email_code_signin_email_code) | Show a message from the [dictionary](/docs/reference/errors#message-dictionary)                                 |
+| `sendAction` throws                       | The answer got lost, or the server refused the request                       | Check `/account` first. If they aren't signed in, open the link again. The page says if they have to start over |
+
+After the link signs them in, the first tab still shows the field for the code. The code is used up by then, but both tabs share the session, so they can open `/account` there.
+
+## Keep the code private
+
+Any script on this page can read the code and finish the sign-in, because the browser adds the cookie to its requests. The code stays in the address bar until the page's JavaScript has loaded. After that, it's still in the field and in `performance.getEntriesByType("navigation")`. So waiting to load other scripts doesn't help:
+
+- **Load no third-party scripts on this page,** including from your root layout. That covers analytics, tag managers, session replay, error reporting, chat, A/B tests and ads.
+- **Send strict [response headers](/docs/production/checklist#response-headers) with this page:** a `Content-Security-Policy` with a nonce and `frame-ancestors 'none'`, so no other site can show it in a frame and trick people into pressing the button, and `Cache-Control: no-store`. `auth.handleRequest` only sets them on its own responses.
+
+The email needs care too:
+
+- **Keep the code after the `#`.** In a query string such as `?code=`, or in the path, it would end up in the logs of your server, proxy and CDN, and in `Referer` headers.
+- **Turn off click tracking for this email.** It sends people through your email provider, which then has the whole link in its request logs.
+- **Check what your email provider keeps.** Many save the text of each email in their activity logs. Turn that off for this email, or limit who can see it and for how long.
+- **Expect some companies to rewrite links.** Security gateways such as Microsoft Defender Safe Links and Proofpoint can replace the link with their own, which can give them the whole address with the code. You can't turn that off for your users. The code alone still isn't enough without the cookie.
+- **Don't log the email or save the code,** such as in `localStorage`. Remove the development callback that prints it, and keep the body out of the errors that `sendEmail` throws. [auth.ts logs those](/docs/production/logging#timestamps-correlation-and-sanitization).
+
+**On a shared browser profile, an unfinished link is a risk.** The browser may keep the address with the code in its history or its recently closed tabs, next to the cookie. Until the sign-in is completed, cancelled or expires after an hour, whoever uses that profile next can open the link and sign in. Keep the cancel button, and tell people to use it if they don't finish.
+
+## Why it stays in one browser
+
+If someone else enters your user's email address, the cookie is in their browser and the email is in your user's inbox. Opening the link signs in neither of them. A link that works in any browser would need another design, which auth.ts doesn't have.
+
+Pilcrow [recommends a session for each attempt](https://auth.pilcrowonpaper.com/email-code-authentication), which ties the code to the device that asked for it. He also prefers codes to single-use links. The link is our optional addition, not his recommendation.

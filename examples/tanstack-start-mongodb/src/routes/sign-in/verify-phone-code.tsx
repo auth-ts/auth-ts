@@ -26,6 +26,7 @@ const loadPage = createServerFn().handler(async () => {
   )
 
   return {
+    phoneCodeSigninSessionId: phoneCodeSigninSession.id,
     userPhoneNumber
   }
 })
@@ -40,7 +41,7 @@ export const Route = createFileRoute("/sign-in/verify-phone-code")({
 })
 
 function SignInVerifyPhoneCodePage() {
-  const { userPhoneNumber } = Route.useLoaderData()
+  const { phoneCodeSigninSessionId, userPhoneNumber } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -58,6 +59,7 @@ function SignInVerifyPhoneCodePage() {
 
     void run("verify", async () => {
       const result = await authClient.sendAction("verify_phone_code_signin_phone_code", {
+        phoneCodeSigninSessionId,
         phoneCode
       })
 
@@ -75,7 +77,9 @@ function SignInVerifyPhoneCodePage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_phone_code_signin")
+      const result = await authClient.sendAction("cancel_phone_code_signin", {
+        phoneCodeSigninSessionId
+      })
 
       if (!result.ok) {
         if (result.errorCode === "invalid_phone_code_signin_session_token") {

@@ -26,6 +26,8 @@ const loadPage = createServerFn().handler(async () => {
   if (!accountDeletionSession.identityVerified) {
     redirectTo("/verify-identity")
   }
+
+  return { accountDeletionSessionId: accountDeletionSession.id }
 })
 
 export const Route = createFileRoute("/delete-account/confirm")({
@@ -38,12 +40,13 @@ export const Route = createFileRoute("/delete-account/confirm")({
 })
 
 function DeleteAccountConfirmPage() {
+  const { accountDeletionSessionId } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
   function send(action: "confirm_account_deletion" | "cancel_account_deletion") {
     void run(action, async () => {
-      const result = await authClient.sendAction(action)
+      const result = await authClient.sendAction(action, { accountDeletionSessionId })
 
       if (!result.ok) {
         if (result.errorCode === "invalid_session_token") {

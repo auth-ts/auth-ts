@@ -1,4 +1,5 @@
-import type { VerifyingAction } from "./action_definitions"
+import { sessionTokenCookieNames, type VerifyingAction } from "./action_definitions"
+import { endCookie, getServerCookie, getSessionId } from "./cookies"
 import {
   type Check,
   DatabaseConstraintError,
@@ -343,7 +344,10 @@ export async function setUserIdentityVerified(
   id: string,
   verifyingAction: VerifyingAction
 ): Promise<void> {
-  const [, count] = await server.database.transaction([
+  const cookieName = sessionTokenCookieNames.identityVerificationSessionToken
+  const identityVerificationSessionId = getSessionId(getServerCookie(server, cookieName))
+
+  const [, count, identityVerificationCount = 0] = await server.database.transaction([
     createVerificationUserLockStep(id),
     {
       update: "verification",
@@ -351,6 +355,20 @@ export async function setUserIdentityVerified(
       set: verifiedIdentityValues(verifyingAction, true),
       result: "count"
     },
+    // The cookie can belong to another change's identity check.
+    ...(server.identityVerification && identityVerificationSessionId !== null
+      ? [
+          {
+            count: "verification" as const,
+            where: {
+              id: identityVerificationSessionId,
+              targetId: id,
+              action: "identity_verification" as const
+            }
+          }
+        ]
+      : []),
+    // Even then, a request that's still running could use this change's own check.
     ...(server.identityVerification
       ? [createVerificationDeletionStep({ targetId: id, action: "identity_verification" })]
       : [])
@@ -358,6 +376,11 @@ export async function setUserIdentityVerified(
 
   if (count < 1) {
     throw new ItemNotFoundError()
+  }
+
+  // Nothing else can use this cookie while passwords are the only method.
+  if (!server.identityVerification || identityVerificationCount > 0) {
+    endCookie(server, cookieName)
   }
 }
 

@@ -27,6 +27,7 @@ const loadPage = createServerFn().handler(async () => {
   }
 
   return {
+    signupSessionId: signupSession.id,
     signupPhoneNumber: signupSession.phoneNumber
   }
 })
@@ -41,7 +42,7 @@ export const Route = createFileRoute("/sign-up/verify-phone-number")({
 })
 
 function SignUpVerifyPhoneNumberPage() {
-  const { signupPhoneNumber } = Route.useLoaderData()
+  const { signupSessionId, signupPhoneNumber } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -59,6 +60,7 @@ function SignUpVerifyPhoneNumberPage() {
 
     void run("verify", async () => {
       const result = await authClient.sendAction("verify_signup_phone_number_verification_code", {
+        signupSessionId,
         verificationCode
       })
 
@@ -80,7 +82,9 @@ function SignUpVerifyPhoneNumberPage() {
 
   function handleResend() {
     void run("resend", async () => {
-      const result = await authClient.sendAction("send_signup_phone_number_verification_code")
+      const result = await authClient.sendAction("send_signup_phone_number_verification_code", {
+        signupSessionId
+      })
 
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {
@@ -96,7 +100,7 @@ function SignUpVerifyPhoneNumberPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_signup")
+      const result = await authClient.sendAction("cancel_signup", { signupSessionId })
 
       if (!result.ok) {
         if (result.errorCode === "invalid_signup_session_token") {

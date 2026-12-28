@@ -30,6 +30,7 @@ const loadPage = createServerFn().handler(async () => {
   const user = await auth.getUser(session.userId)
 
   return {
+    passwordUpdateSessionId: passwordUpdateSession.id,
     userPasswordVerified: passwordUpdateSession.userPasswordVerified,
     username: user.emailAddress ?? user.phoneNumber ?? user.displayUsername ?? ""
   }
@@ -45,7 +46,7 @@ export const Route = createFileRoute("/update-password/set-new-password")({
 })
 
 function UpdatePasswordSetNewPasswordPage() {
-  const { userPasswordVerified, username } = Route.useLoaderData()
+  const { passwordUpdateSessionId, userPasswordVerified, username } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -96,6 +97,7 @@ function UpdatePasswordSetNewPasswordPage() {
 
     void run("submit", async () => {
       const result = await authClient.sendAction("set_password_update_new_password", {
+        passwordUpdateSessionId,
         newPassword
       })
 
@@ -118,6 +120,7 @@ function UpdatePasswordSetNewPasswordPage() {
 
     void run("remove", async () => {
       const result = await authClient.sendAction("set_password_update_new_password", {
+        passwordUpdateSessionId,
         newPassword: null
       })
 
@@ -137,7 +140,9 @@ function UpdatePasswordSetNewPasswordPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_password_update")
+      const result = await authClient.sendAction("cancel_password_update", {
+        passwordUpdateSessionId
+      })
 
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)

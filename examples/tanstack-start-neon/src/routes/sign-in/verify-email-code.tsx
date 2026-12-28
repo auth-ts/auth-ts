@@ -26,6 +26,7 @@ const loadPage = createServerFn().handler(async () => {
   )
 
   return {
+    emailCodeSigninSessionId: emailCodeSigninSession.id,
     userEmailAddress
   }
 })
@@ -40,7 +41,7 @@ export const Route = createFileRoute("/sign-in/verify-email-code")({
 })
 
 function SignInVerifyEmailCodePage() {
-  const { userEmailAddress } = Route.useLoaderData()
+  const { emailCodeSigninSessionId, userEmailAddress } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -58,6 +59,7 @@ function SignInVerifyEmailCodePage() {
 
     void run("verify", async () => {
       const result = await authClient.sendAction("verify_email_code_signin_email_code", {
+        emailCodeSigninSessionId,
         emailCode
       })
 
@@ -75,7 +77,9 @@ function SignInVerifyEmailCodePage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_email_code_signin")
+      const result = await authClient.sendAction("cancel_email_code_signin", {
+        emailCodeSigninSessionId
+      })
 
       if (!result.ok) {
         if (result.errorCode === "invalid_email_code_signin_session_token") {

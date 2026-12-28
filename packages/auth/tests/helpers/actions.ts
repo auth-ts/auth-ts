@@ -1,19 +1,19 @@
 import {
-  type ActionInput,
   type ActionName,
   type ActionOption,
   actionRules,
   type AuthMethod,
+  getSessionIdKey,
   type SessionTokenKey
 } from "../../src/action_definitions"
 import {
   type Browser,
-  getSessionDeletionValues,
-  getTwoFactorDeletionValues,
+  getPageSessionIds,
   getSessionId,
   newPassword,
   oauthURLs,
-  password
+  password,
+  type TestInput
 } from "./app"
 import { createPasskey } from "./passkey"
 
@@ -22,11 +22,12 @@ export interface TestAction {
   authMethods: readonly AuthMethod[] | null
   options: readonly ActionOption[] | null
   sessions: SessionTokenKey[]
-  run: (browser: Browser) => Promise<string>
+  // The IDs replace the ones of the browser's cookies.
+  run: (browser: Browser, sessionIds?: Record<string, unknown>) => Promise<string>
   runWithPhoneNumber: (browser: Browser) => Promise<string>
 }
 
-type Case = { [A in ActionName]: { sessions: SessionTokenKey[]; values: ActionInput<A> } }
+type Case = { [A in ActionName]: { sessions: SessionTokenKey[]; values: TestInput<A> } }
 
 const auth = "sessionToken"
 const signup = "signupSessionToken"
@@ -47,7 +48,8 @@ const twoFactorRegistration = "twoFactorRegistrationSessionToken"
 const twoFactorDeletion = "twoFactorDeletionSessionToken"
 const none = { sessions: [], values: {} }
 
-// Valid values for each action, and the sessions it checks, in order.
+// The other values of each action, and the sessions it checks, in order. Each needs the ID of its session
+// too, which is added below.
 const cases: Case = {
   start_signup: { sessions: [], values: { emailAddress } },
   cancel_signup: { sessions: [signup], values: {} },
@@ -138,7 +140,7 @@ const cases: Case = {
   start_session_deletion: { sessions: [auth], values: { sessionId: "a" } },
   cancel_session_deletion: {
     sessions: [auth, "sessionDeletionSessionToken"],
-    values: { sessionDeletionSessionId: "a" }
+    values: {}
   },
   verify_session_deletion_user_password: {
     sessions: [auth, "sessionDeletionSessionToken"],
@@ -146,7 +148,7 @@ const cases: Case = {
   },
   confirm_session_deletion: {
     sessions: [auth, "sessionDeletionSessionToken"],
-    values: { sessionDeletionSessionId: "a" }
+    values: {}
   },
   cancel_application_action: {
     sessions: [auth, "applicationActionSessionToken"],
@@ -327,12 +329,26 @@ const cases: Case = {
   start_two_factor_deletion: { sessions: [auth], values: { twoFactorMethod: "email_code" } },
   cancel_two_factor_deletion: {
     sessions: [auth, twoFactorDeletion],
-    values: { twoFactorDeletionSessionId: "a" }
+    values: {}
   },
   confirm_two_factor_deletion: {
     sessions: [auth, twoFactorDeletion],
-    values: { twoFactorDeletionSessionId: "a" }
+    values: {}
   }
+}
+
+function getActionSessionIds(
+  browser: Browser,
+  sessions: SessionTokenKey[]
+): Record<string, string> {
+  const pageSessionIds = getPageSessionIds(browser)
+
+  return Object.fromEntries(
+    sessions
+      .map((key) => getSessionIdKey(key))
+      .filter((key) => key !== null)
+      .map((key) => [key, pageSessionIds[key] || "a"])
+  )
 }
 
 export const actions: TestAction[] = Object.entries(cases).map(([key, { sessions, values }]) => {
@@ -343,11 +359,11 @@ export const actions: TestAction[] = Object.entries(cases).map(([key, { sessions
     authMethods: actionRules[name].methods,
     options: actionRules[name].options,
     sessions,
-    run: (browser) =>
+    run: (browser, sessionIds) =>
       browser.run(name, {
         ...values,
-        ...("sessionDeletionSessionId" in values && getSessionDeletionValues(browser)),
-        ...("twoFactorDeletionSessionId" in values && getTwoFactorDeletionValues(browser)),
+        ...getActionSessionIds(browser, sessions),
+        ...sessionIds,
         ...(name === "switch_account" && { sessionId: getSessionId(browser) })
       } as never),
     runWithPhoneNumber: (browser) => {

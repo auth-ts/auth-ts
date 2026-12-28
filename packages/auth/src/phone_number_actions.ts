@@ -1,5 +1,6 @@
 import { type ActionResult, signInUserAction } from "./actions"
 import { type Session, validateActionSession } from "./session"
+import { endPendingSession } from "./cookies"
 import { constantTimeCompare } from "./crypto"
 import { isAccountLimitReached } from "./device_session"
 import { notifySignedIn } from "./emails"
@@ -1261,7 +1262,8 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
       phoneNumber
     )
 
-    return { values: { phoneNumberUpdateSessionToken: "" } }
+    endPendingSession(server, "phoneNumberUpdateSessionToken", phoneNumberUpdateSession.id)
+    return { values: {} }
   }
 
   if (!verifyPhoneNumberPattern(newPhoneNumber)) {

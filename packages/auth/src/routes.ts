@@ -5,6 +5,7 @@ import {
   type ActionValues as ActionValuesOf,
   type SessionTokenKey,
   actionRules,
+  getSessionIdKey,
   sessionTokenCookieNames,
   type AccountIdentifier,
   type UserIdentifier
@@ -211,6 +212,13 @@ function describeIdentifiers(options: {
     : `it takes only one of ${identifiers.join(", ")}, as a string`
 }
 
+// Another tab started a new one, so this isn't what the page shows.
+class ReplacedSessionError extends Error {
+  constructor() {
+    super("the session in the cookie isn't the one the page shows")
+  }
+}
+
 class ActionValues<A extends ActionName> {
   readonly sessionTokenKeys: SessionTokenKey[] = []
   private object: Record<string, unknown>
@@ -229,8 +237,9 @@ class ActionValues<A extends ActionName> {
 
   getSessionToken(key: keyof ActionValuesOf<A> & SessionTokenKey): string {
     if (key !== "sessionToken") {
-      this.sessionTokenKeys.push(key)
       const sessionToken = getServerCookie(this.server, sessionTokenCookieNames[key]) ?? ""
+      this.checkSessionId(key, sessionToken)
+      this.sessionTokenKeys.push(key)
 
       // The next steps of a sign-in keep the choice made at the start.
       if (isTemporarySessionToken(sessionToken)) {
@@ -249,6 +258,29 @@ class ActionValues<A extends ActionName> {
 
     this.sessionTokenKeys.push(key)
     return sessionToken ?? ""
+  }
+
+  // Before anything reads or changes the session, counts an attempt or ends its cookie. The token still
+  // has to be valid afterwards, because the ID proves nothing.
+  private checkSessionId(key: SessionTokenKey, sessionToken: string): void {
+    const idKey = getSessionIdKey(key)
+
+    if (idKey === null) {
+      return
+    }
+
+    const pageSessionId = this.getOwn(idKey)
+
+    if (typeof pageSessionId !== "string") {
+      throw new InvalidActionValuesError(`${idKey} must be a string`)
+    }
+
+    const sessionId = getSessionId(sessionToken)
+
+    // Without a usable cookie, the action returns its own error.
+    if (sessionId !== null && sessionId !== pageSessionId) {
+      throw new ReplacedSessionError()
+    }
   }
 
   getSignOutSessionId(): string | null {
@@ -1048,14 +1080,7 @@ const actionHandlers: ActionHandlers = {
 
     const sessionDeletionSessionToken = actionValues.getSessionToken("sessionDeletionSessionToken")
 
-    const sessionDeletionSessionId = actionValues.getString("sessionDeletionSessionId")
-
-    return cancelSessionDeletionAction(
-      server,
-      sessionToken,
-      sessionDeletionSessionToken,
-      sessionDeletionSessionId
-    )
+    return cancelSessionDeletionAction(server, sessionToken, sessionDeletionSessionToken)
   },
   verify_session_deletion_user_password: (server, actionValues, requestId, clientIPAddress) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
@@ -1078,15 +1103,12 @@ const actionHandlers: ActionHandlers = {
 
     const sessionDeletionSessionToken = actionValues.getSessionToken("sessionDeletionSessionToken")
 
-    const sessionDeletionSessionId = actionValues.getString("sessionDeletionSessionId")
-
     return confirmSessionDeletionAction(
       server,
       requestId,
       clientIPAddress,
       sessionToken,
-      sessionDeletionSessionToken,
-      sessionDeletionSessionId
+      sessionDeletionSessionToken
     )
   },
   cancel_application_action: (server, actionValues) => {
@@ -1871,14 +1893,7 @@ const actionHandlers: ActionHandlers = {
       "twoFactorDeletionSessionToken"
     )
 
-    const twoFactorDeletionSessionId = actionValues.getString("twoFactorDeletionSessionId")
-
-    return cancelTwoFactorDeletionAction(
-      server,
-      sessionToken,
-      twoFactorDeletionSessionToken,
-      twoFactorDeletionSessionId
-    )
+    return cancelTwoFactorDeletionAction(server, sessionToken, twoFactorDeletionSessionToken)
   },
   confirm_two_factor_deletion: (server, actionValues, requestId, clientIPAddress) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
@@ -1887,17 +1902,30 @@ const actionHandlers: ActionHandlers = {
       "twoFactorDeletionSessionToken"
     )
 
-    const twoFactorDeletionSessionId = actionValues.getString("twoFactorDeletionSessionId")
-
     return confirmTwoFactorDeletionAction(
       server,
       requestId,
       clientIPAddress,
       sessionToken,
-      twoFactorDeletionSessionToken,
-      twoFactorDeletionSessionId
+      twoFactorDeletionSessionToken
     )
   }
+}
+
+// The tokens only go into cookies. The client gets the IDs of the ones that were set.
+function replaceSessionTokens(values: object): Record<string, unknown> {
+  const outputValues: Record<string, unknown> = {}
+
+  for (const [key, value] of Object.entries(values)) {
+    const outputKey = isSessionTokenKey(key) ? getSessionIdKey(key) : key
+    const outputValue = isSessionTokenKey(key) ? getSessionId(value as string) : value
+
+    if (outputKey !== null && (outputValue !== null || !isSessionTokenKey(key))) {
+      outputValues[outputKey] = outputValue
+    }
+  }
+
+  return outputValues
 }
 
 // The only place where a name from a request becomes an action.
@@ -2154,6 +2182,8 @@ async function actionRoute(
 
     if (error instanceof InvalidSessionTokenError) {
       result = { errorCode: "invalid_session_token" }
+    } else if (error instanceof ReplacedSessionError) {
+      result = { errorCode: "conflict" }
     } else {
       logActionInternalError(server, String(error))
       result = { errorCode: "unexpected_error" }
@@ -2172,11 +2202,18 @@ async function actionRoute(
   )
 
   if ("errorCode" in result) {
-    logActionErrorResult(server, requestId, clientIPAddress, actionName, result.errorCode)
-    return new Response(JSON.stringify({ ok: false, requestId, errorCode: result.errorCode }), {
-      status: 200,
-      headers
-    })
+    const { errorCode, twoFactorVerificationSessionToken } = result
+    logActionErrorResult(server, requestId, clientIPAddress, actionName, errorCode)
+
+    const body = {
+      ok: false,
+      requestId,
+      errorCode,
+      ...(twoFactorVerificationSessionToken !== undefined &&
+        replaceSessionTokens({ twoFactorVerificationSessionToken }))
+    }
+
+    return new Response(JSON.stringify(body), { status: 200, headers })
   }
 
   if (
@@ -2190,9 +2227,7 @@ async function actionRoute(
 
   logActionSuccessResult(server, requestId, clientIPAddress, actionName)
 
-  const outputValues = Object.fromEntries(
-    Object.entries(result.values).filter(([key]) => !isSessionTokenKey(key))
-  )
+  const outputValues = replaceSessionTokens(result.values)
 
   return new Response(JSON.stringify({ ok: true, requestId, values: outputValues }), {
     status: 200,

@@ -44,27 +44,40 @@ export const emptyInputs = async (action: EmptyAction): Promise<void> => {
   const configured = createAuthClient<typeof auth>()
   await client.sendAction(action)
   await client.sendAction(action, {})
-  await client.sendAction("cancel_signup")
-  await client.sendAction("cancel_signup", {})
-  await client.sendAction("cancel_signup", undefined)
-  await configured.sendAction("cancel_signup")
-  await configured.sendAction("cancel_signup", {})
+  await client.sendAction("start_email_address_update")
+  await client.sendAction("start_email_address_update", {})
+  await client.sendAction("start_email_address_update", undefined)
+  await configured.sendAction("start_email_address_update")
+  await configured.sendAction("start_email_address_update", {})
   // @ts-expect-error not an object
   await client.sendAction(action, 1)
   // @ts-expect-error it takes no values
   await client.sendAction(action, { whatever: true })
   // @ts-expect-error not an object
-  await client.sendAction("cancel_signup", 1)
+  await client.sendAction("start_email_address_update", 1)
   // @ts-expect-error not an object
-  await configured.sendAction("cancel_signup", 1)
+  await configured.sendAction("start_email_address_update", 1)
   // @ts-expect-error not an object
-  await client.sendAction("cancel_signup", "a")
+  await client.sendAction("start_email_address_update", "a")
   // @ts-expect-error not an object
-  await client.sendAction("cancel_signup", [1])
-  // @ts-expect-error the server reads the cookie
-  await client.sendAction("cancel_signup", { signupSessionToken: "ignored" })
-  // @ts-expect-error the server reads the cookie
-  await configured.sendAction("cancel_signup", { signupSessionToken: "ignored" })
+  await client.sendAction("start_email_address_update", [1])
+
+  await client.sendAction("cancel_signup", {
+    signupSessionId: "a",
+    // @ts-expect-error the server reads the cookie
+    signupSessionToken: "ignored"
+  })
+
+  await configured.sendAction("cancel_signup", {
+    signupSessionId: "a",
+    // @ts-expect-error the server reads the cookie
+    signupSessionToken: "ignored"
+  })
+
+  // @ts-expect-error say which sign-up the page shows
+  await client.sendAction("cancel_signup")
+  // @ts-expect-error say which sign-up the page shows
+  await configured.sendAction("cancel_signup", {})
   // @ts-expect-error it takes no values
   await client.sendAction("start_account_deletion", { whatever: true })
   // @ts-expect-error it takes no values
@@ -76,7 +89,7 @@ export const emptyInputs = async (action: EmptyAction): Promise<void> => {
   // @ts-expect-error a variable is no different
   await configured.sendAction("start_account_deletion", values)
   // @ts-expect-error not an object
-  accept<ActionInput<"cancel_signup">>(1)
+  accept<ActionInput<"start_email_address_update">>(1)
 }
 
 export const optionalInputs = async (): Promise<void> => {
@@ -117,13 +130,14 @@ export const rememberMe = async (): Promise<void> => {
   await client.sendAction("start_passkey_signin", { rememberMe: false })
 
   await client.sendAction("verify_email_code_signin_email_code", {
+    emailCodeSigninSessionId: "a",
     emailCode: "a",
     // @ts-expect-error passed to start_email_code_signin
     rememberMe: false
   })
 }
 
-export const unions = async (action: "sign_in" | "cancel_signup"): Promise<void> => {
+export const unions = async (action: "sign_in" | "start_email_address_update"): Promise<void> => {
   const client = createAuthClient()
   const configured = createAuthClient<typeof auth>()
   const values = { emailAddress: "a@example.com", password: "example" }
@@ -131,9 +145,9 @@ export const unions = async (action: "sign_in" | "cancel_signup"): Promise<void>
   await client.sendAction(action)
   // @ts-expect-error signing in needs values
   await configured.sendAction(action)
-  // @ts-expect-error cancelling takes none
+  // @ts-expect-error starting takes none
   await client.sendAction(action, values)
-  // @ts-expect-error cancelling takes none
+  // @ts-expect-error starting takes none
   await configured.sendAction(action, values)
 
   if (action === "sign_in") {
@@ -144,7 +158,7 @@ export const unions = async (action: "sign_in" | "cancel_signup"): Promise<void>
     await configured.sendAction(action)
   }
 
-  const optional = Date.now() > 0 ? "sign_out" : "cancel_signup"
+  const optional = Date.now() > 0 ? "sign_out" : "start_email_address_update"
   await client.sendAction(optional)
   await configured.sendAction(optional)
   // @ts-expect-error only one of them takes it
@@ -215,9 +229,64 @@ export const outputs = async (
   }
 
   const verified = await configured.sendAction("verify_two_factor_verification_email_code", {
+    twoFactorVerificationSessionId: "a",
     emailCode: "a"
   })
 
   // @ts-expect-error the server keeps it in a cookie
   if (verified.ok) accept(verified.values.sessionToken)
+
+  const started = await configured.sendAction("start_email_address_update")
+
+  if (started.ok) {
+    // The identity check has its own ID, unless passwords are the only method.
+    equal<
+      Equal<
+        typeof started.values,
+        { emailAddressUpdateSessionId: string; identityVerificationSessionId?: string }
+      >
+    >()
+  }
+
+  const signedIn = await configured.sendAction("sign_in", { emailAddress: "a", password: "b" })
+
+  if (!signedIn.ok) {
+    signedIn.errorCode satisfies ActionErrorCode<"sign_in">
+    // @ts-expect-error only when the second step started
+    accept(signedIn.twoFactorVerificationSessionId)
+
+    if (signedIn.errorCode === "two_factor_required") {
+      signedIn.twoFactorVerificationSessionId satisfies string
+    }
+  }
+
+  type Mixed = "sign_in" | "verify_password_update_user_password"
+
+  const mixed = await client.sendAction<Mixed>("sign_in", {
+    emailAddress: "a",
+    password: "b",
+    passwordUpdateSessionId: "a"
+  })
+
+  if (!mixed.ok) {
+    equal<Equal<typeof mixed.errorCode, ActionErrorCode<Mixed>>>()
+
+    if (mixed.errorCode === "two_factor_required") {
+      // @ts-expect-error only the sign-in has a second step
+      accept(mixed.twoFactorVerificationSessionId)
+
+      if ("twoFactorVerificationSessionId" in mixed) {
+        mixed.twoFactorVerificationSessionId satisfies string
+      }
+    }
+  }
+
+  const registered = await configured.sendAction("start_two_factor_deletion", {
+    twoFactorMethod: "totp"
+  })
+
+  if (!registered.ok) {
+    // @ts-expect-error it never starts the second step of a sign-in
+    accept(registered.twoFactorVerificationSessionId)
+  }
 }

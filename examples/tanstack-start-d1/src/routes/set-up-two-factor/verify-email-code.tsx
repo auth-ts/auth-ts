@@ -38,7 +38,10 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/set-up-two-factor")
   }
 
-  return { userEmailAddress: user.emailAddress }
+  return {
+    twoFactorRegistrationSessionId: twoFactorRegistrationSession.id,
+    userEmailAddress: user.emailAddress
+  }
 })
 
 export const Route = createFileRoute("/set-up-two-factor/verify-email-code")({
@@ -54,7 +57,7 @@ export const Route = createFileRoute("/set-up-two-factor/verify-email-code")({
 })
 
 function SetUpTwoFactorVerifyEmailCodePage() {
-  const { userEmailAddress } = Route.useLoaderData()
+  const { twoFactorRegistrationSessionId, userEmailAddress } = Route.useLoaderData()
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([])
   const navigate = useNavigate()
   const { pending, run } = useAction()
@@ -83,6 +86,7 @@ function SetUpTwoFactorVerifyEmailCodePage() {
 
     void run("submit", async () => {
       const result = await authClient.sendAction("verify_two_factor_registration_email_code", {
+        twoFactorRegistrationSessionId,
         emailCode
       })
 
@@ -101,7 +105,9 @@ function SetUpTwoFactorVerifyEmailCodePage() {
 
   function handleSendCode() {
     void run("send-code", async () => {
-      const result = await authClient.sendAction("issue_two_factor_registration_email_code")
+      const result = await authClient.sendAction("issue_two_factor_registration_email_code", {
+        twoFactorRegistrationSessionId
+      })
 
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)

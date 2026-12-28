@@ -31,6 +31,7 @@ const loadPage = createServerFn().handler(async () => {
   const user = await redirectOnError(auth.getUser(session.userId), ItemNotFoundError, "/sign-in")
 
   return {
+    phoneNumberUpdateSessionId: phoneNumberUpdateSession.id,
     username: user.emailAddress ?? user.phoneNumber ?? ""
   }
 })
@@ -45,7 +46,7 @@ export const Route = createFileRoute("/update-phone-number/verify-password")({
 })
 
 function UpdatePhoneNumberVerifyPasswordPage() {
-  const { username } = Route.useLoaderData()
+  const { phoneNumberUpdateSessionId, username } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -55,6 +56,7 @@ function UpdatePhoneNumberVerifyPasswordPage() {
 
     void run("verify", async () => {
       const result = await authClient.sendAction("verify_phone_number_update_user_password", {
+        phoneNumberUpdateSessionId,
         password
       })
 

@@ -19,6 +19,8 @@ The passkey code uses `toBase64` and `fromBase64`. If TypeScript doesn't recogni
   ../../../src/generated/create-passkey.txt
 </include>
 
+Return `signupSession.id` from your loader too, as `signupSessionId`. It keeps an old tab from [changing a newer sign-up](/docs/sessions#several-tabs).
+
 Call the helper from the registration button. If the user dismisses the prompt, let them try again.
 
 ```ts
@@ -30,6 +32,7 @@ const credential = await createPasskeyCredential(
 )
 const response = credential.response as AuthenticatorAttestationResponse
 const result = await authClient.sendAction("set_signup_passkey_webauthn_credential", {
+  signupSessionId,
   webauthnAuthenticatorData: new Uint8Array(response.getAuthenticatorData()).toBase64(),
   webauthnClientDataJSON: new Uint8Array(response.clientDataJSON).toBase64()
 })

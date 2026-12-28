@@ -24,9 +24,17 @@ The server set a cookie for the pending sign-in. Read it in a server loader to f
 const { twoFactorVerificationSession } =
   await auth.validateRequestTwoFactorVerificationSessionToken(request)
 
-const { verifyingAction, twoFactorMethods, recoveryCodeRequired } = twoFactorVerificationSession
-return { verifyingAction, twoFactorMethods, recoveryCodeRequired }
+const { id, verifyingAction, twoFactorMethods, recoveryCodeRequired } = twoFactorVerificationSession
+
+return {
+  twoFactorVerificationSessionId: id,
+  verifyingAction,
+  twoFactorMethods,
+  recoveryCodeRequired
+}
 ```
+
+Send `twoFactorVerificationSessionId` with every action on this page, so an old tab [can't finish or cancel a newer sign-in](/docs/sessions#several-tabs). If your app shows the second step without loading another page, take it from the `two_factor_required` result: `result.twoFactorVerificationSessionId`.
 
 `twoFactorMethods` lists what this person can use now, with an authenticator app first:
 
@@ -73,14 +81,18 @@ With [`allowRememberDevice`](/docs/account/two-factor#remember-a-device), people
 
 ```ts
 const rememberDevice = formData.has("remember-device")
-await authClient.sendAction("verify_two_factor_verification_totp", { totp, rememberDevice })
+await authClient.sendAction("verify_two_factor_verification_totp", {
+  twoFactorVerificationSessionId,
+  totp,
+  rememberDevice
+})
 ```
 
 The email and text actions take it too. The next `sign_in` with the right password then succeeds without `two_factor_required`, so your sign-in page needs no changes. Don't show the checkbox next to a recovery code, which never remembers a device.
 
 ## After a password reset code
 
-The reset code is the first step, so it returns `two_factor_required` as well. Send people to the same page. When they finish, `verifiedAction` is `"password_reset"` instead of `"signin"`, and they can choose a new password.
+The reset code is the first step, so it returns `two_factor_required` as well. Send people to the same page. When they finish, `verifiedAction` is `"password_reset"` instead of `"signin"`, and they can choose a new password. That step takes the `passwordResetSessionId` of the reset again.
 
 The email address or phone number that got the reset code can't also be the second step, so `twoFactorMethods` leaves it out. People use another of their methods or a recovery code.
 

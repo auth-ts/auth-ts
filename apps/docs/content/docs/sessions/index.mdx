@@ -18,6 +18,45 @@ For example, a user changing their email address can refresh the page without lo
 
 A [remembered device](/docs/account/two-factor#remember-a-device) isn't a session. It lets someone skip the second step after their password for 30 days, and nothing extends it.
 
+## Several tabs
+
+The tabs of a browser share its cookies. If someone starts a sign-in in one tab and another in a second tab, the cookie belongs to the second one. The page in the first tab still shows the old one, and its buttons must not do anything to the new one.
+
+So every action after the first takes the ID of what the page shows, such as `signupSessionId` or `emailCodeSigninSessionId`. **Pass the one from when the page was loaded.** Don't look it up again right before you send the action, because then it's always the newest. If the cookie belongs to something newer, the action returns `conflict`. It hasn't changed anything, and doesn't count as an [attempt](/docs/production/rate-limits). Load the page again to show the new one, or ask the user to start over.
+
+There are two places to get it:
+
+- **Without leaving the page,** from the result of the action that starts it:
+
+  ```ts
+  const started = await authClient.sendAction("start_signup", { emailAddress })
+  if (!started.ok) return started.errorCode
+
+  const { signupSessionId } = started.values
+  ```
+
+- **On a page of its own,** from your loader. Return the `id` next to what the page shows:
+
+  ```ts
+  const { signupSession } = await auth.validateRequestSignupSessionToken(request)
+  return { signupSessionId: signupSession.id, emailAddress: signupSession.emailAddress }
+  ```
+
+The name always says which kind it is:
+
+- **An account change and its [identity check](/docs/account/verify) have two IDs.** Starting a change returns both, such as `emailAddressUpdateSessionId` and `identityVerificationSessionId`. Actions with `identity_verification` in their name take the second one. If passwords are the only method, there's no separate check and no second ID.
+- **The [second step](/docs/sign-in/two-factor) of a sign-in or password reset has its own.** `sign_in` and the actions that check a reset code return `twoFactorVerificationSessionId` along with the `two_factor_required` error. A password reset continues with its `passwordResetSessionId` afterwards.
+- **[Your own actions](/docs/account/application-actions) have an `operationId` instead,** and a [passkey sign-in](/docs/sign-in/passkey) has its `passkeySigninAttemptId`.
+
+The IDs aren't secret, and nobody can sign in or confirm anything with one. The secret stays in the `HttpOnly` cookie, and the server checks it every time. Without an ID, the server refuses the request with a 400, because that's a mistake in your code.
+
+This is about pages that are out of date. It doesn't cover everything:
+
+- **If two tabs start something at the same moment,** the browser keeps the cookie from the last response, which may not be the last one that was started. The page of the other one gets `conflict`.
+- **Sending a code again doesn't change the ID,** because it's still the same sign-up or change. The older code gets the error for a wrong code.
+
+To keep a tab from using another signed-in account, see [account switching](/docs/sessions/account-switching#other-tabs).
+
 ## Change how long sessions last
 
 Set `session` in `createAuth`. This keeps people signed in for 30 days after they last used your app, extends a session at most once a day, and requires signing in again after 90 days even if kept active:

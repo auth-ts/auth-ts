@@ -35,6 +35,7 @@ const loadPage = createServerFn().handler(async () => {
   )
 
   return {
+    sessionDeletionSessionId: sessionDeletionSession.id,
     username: user.emailAddress ?? user.phoneNumber ?? ""
   }
 })
@@ -49,7 +50,7 @@ export const Route = createFileRoute("/sign-out-devices/verify-password")({
 })
 
 function SignOutDevicesVerifyPasswordPage() {
-  const { username } = Route.useLoaderData()
+  const { sessionDeletionSessionId, username } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -78,6 +79,7 @@ function SignOutDevicesVerifyPasswordPage() {
 
     void run("submit", async () => {
       const result = await authClient.sendAction("verify_session_deletion_user_password", {
+        sessionDeletionSessionId,
         password
       })
 

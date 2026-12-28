@@ -35,6 +35,7 @@ const loadPage = createServerFn().handler(async () => {
   )
 
   return {
+    usernameUpdateSessionId: usernameUpdateSession.id,
     username: user.emailAddress ?? user.phoneNumber ?? user.username ?? ""
   }
 })
@@ -49,7 +50,7 @@ export const Route = createFileRoute("/update-username/verify-password")({
 })
 
 function UpdateUsernameVerifyPasswordPage() {
-  const { username } = Route.useLoaderData()
+  const { usernameUpdateSessionId, username } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -75,6 +76,7 @@ function UpdateUsernameVerifyPasswordPage() {
 
     void run("submit", async () => {
       const result = await authClient.sendAction("verify_username_update_user_password", {
+        usernameUpdateSessionId,
         password
       })
 

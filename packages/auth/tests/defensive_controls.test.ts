@@ -26,7 +26,8 @@ import {
   type TestApp,
   totpEncryptionKey,
   verifyIdentityWithEmailCode,
-  verifySignupEmailAddress
+  verifySignupEmailAddress,
+  getPageSessionIds
 } from "./helpers/app"
 import {
   type CreateTestDatabase,
@@ -152,7 +153,11 @@ function createBrowserForAuth(auth: Pick<Auth, "handleRequest">) {
     cookies,
     sendAction: client.sendAction,
     async run<A extends ActionName>(action: A, values?: Record<string, unknown>) {
-      const result = await client.sendAction(action, ...([values] as any))
+      const result = await client.sendAction(
+        action,
+        ...([{ ...getPageSessionIds({ cookies }), ...values }] as any)
+      )
+
       return result.ok ? "ok" : result.errorCode
     }
   }

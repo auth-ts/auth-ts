@@ -169,7 +169,7 @@ try {
 
 If the request fails, the code may still have been sent. Check the terminal, or your inbox if you've connected email delivery, before requesting another code.
 
-Two more actions create the account and sign the person in: `verify_signup_email_address_verification_code`, then `complete_signup_without_passkey_registration`.
+Two more actions create the account and sign the person in: `verify_signup_email_address_verification_code`, then `complete_signup_without_passkey_registration`. Both take the `signupSessionId` from `result.values`. If another tab has started a newer sign-up since, they [return `conflict`](https://authts.dev/docs/sessions#several-tabs) and leave that one alone.
 
 ### 5. Add the pages
 

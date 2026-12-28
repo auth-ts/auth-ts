@@ -222,37 +222,65 @@ const username = { username: "ada" }
 export const emailOnly = async (): Promise<void> => {
   const client = createAuthClient<Auths["email"]>()
   await client.sendAction("start_password_reset", email)
-  await client.sendAction("verify_password_reset_email_code", { emailCode: "a" })
+
+  await client.sendAction("verify_password_reset_email_code", {
+    passwordResetSessionId: "a",
+    emailCode: "a"
+  })
+
   await client.sendAction("start_email_code_signin", email)
   // @ts-expect-error no phone numbers
   await client.sendAction("start_password_reset", phone)
   // @ts-expect-error no usernames
   await client.sendAction("start_password_reset", username)
+
   // @ts-expect-error no phone numbers
-  await client.sendAction("verify_password_reset_phone_code", { phoneCode: "a" })
+  await client.sendAction("verify_password_reset_phone_code", {
+    passwordResetSessionId: "a",
+    phoneCode: "a"
+  })
+
   // @ts-expect-error no phone numbers
   await client.sendAction("start_phone_code_signin", phone)
   // @ts-expect-error no phone numbers
-  await client.sendAction("cancel_phone_code_signin")
+  await client.sendAction("cancel_phone_code_signin", { phoneCodeSigninSessionId: "a" })
+
   // @ts-expect-error no phone numbers
-  await client.sendAction("verify_phone_code_signin_phone_code", { phoneCode: "a" })
+  await client.sendAction("verify_phone_code_signin_phone_code", {
+    phoneCodeSigninSessionId: "a",
+    phoneCode: "a"
+  })
 }
 
 export const phoneOnly = async (): Promise<void> => {
   const client = createAuthClient<Auths["phone"]>()
   await client.sendAction("start_password_reset", phone)
-  await client.sendAction("verify_password_reset_phone_code", { phoneCode: "a" })
+
+  await client.sendAction("verify_password_reset_phone_code", {
+    passwordResetSessionId: "a",
+    phoneCode: "a"
+  })
+
   await client.sendAction("start_phone_code_signin", phone)
   // @ts-expect-error no email addresses
   await client.sendAction("start_password_reset", email)
+
   // @ts-expect-error no email addresses
-  await client.sendAction("verify_password_reset_email_code", { emailCode: "a" })
+  await client.sendAction("verify_password_reset_email_code", {
+    passwordResetSessionId: "a",
+    emailCode: "a"
+  })
+
   // @ts-expect-error no email addresses
   await client.sendAction("start_email_code_signin", email)
   // @ts-expect-error no email addresses
-  await client.sendAction("cancel_email_code_signin")
+  await client.sendAction("cancel_email_code_signin", { emailCodeSigninSessionId: "a" })
+
   // @ts-expect-error no email addresses
-  await client.sendAction("verify_email_code_signin_email_code", { emailCode: "a" })
+  await client.sendAction("verify_email_code_signin_email_code", {
+    emailCodeSigninSessionId: "a",
+    emailCode: "a"
+  })
 }
 
 // What isn't known until the app runs stays available.
@@ -306,28 +334,54 @@ export const conditional = async (): Promise<void> => {
   await client.sendAction("start_signup", email)
   await client.sendAction("start_signup", phone)
   await client.sendAction("start_email_code_signin", email)
-  await client.sendAction("verify_email_code_signin_email_code", { emailCode: "a" })
-  await client.sendAction("issue_identity_verification_email_code")
+
+  await client.sendAction("verify_email_code_signin_email_code", {
+    emailCodeSigninSessionId: "a",
+    emailCode: "a"
+  })
+
+  await client.sendAction("issue_identity_verification_email_code", {
+    identityVerificationSessionId: "a"
+  })
+
   await client.sendAction("set_username", username)
   await client.sendAction("sign_in", { ...phone, password: "example" })
   await client.sendAction("start_password_reset", phone)
-  await client.sendAction("verify_password_reset_phone_code", { phoneCode: "a" })
+
+  await client.sendAction("verify_password_reset_phone_code", {
+    passwordResetSessionId: "a",
+    phoneCode: "a"
+  })
+
   // @ts-expect-error sign-in codes only go to email addresses
   await client.sendAction("start_phone_code_signin", phone)
+
   // @ts-expect-error sign-in codes only go to email addresses
-  await client.sendAction("verify_phone_code_signin_phone_code", { phoneCode: "a" })
+  await client.sendAction("verify_phone_code_signin_phone_code", {
+    phoneCodeSigninSessionId: "a",
+    phoneCode: "a"
+  })
+
   // @ts-expect-error passwords are only reset by text
   await client.sendAction("start_password_reset", email)
+
   // @ts-expect-error passwords are only reset by text
-  await client.sendAction("verify_password_reset_email_code", { emailCode: "a" })
+  await client.sendAction("verify_password_reset_email_code", {
+    passwordResetSessionId: "a",
+    emailCode: "a"
+  })
+
   // @ts-expect-error no passwords with email addresses
   await client.sendAction("sign_in", { ...email, password: "example" })
   // @ts-expect-error no passwords with usernames
   await client.sendAction("sign_in", { ...username, password: "example" })
   // @ts-expect-error no passwords with usernames
   await client.sendAction("start_password_reset", username)
+
   // @ts-expect-error no identity checks with phone numbers
-  await client.sendAction("issue_identity_verification_phone_code")
+  await client.sendAction("issue_identity_verification_phone_code", {
+    identityVerificationSessionId: "a"
+  })
 }
 
 // The same goes for a condition inside of an option.
@@ -342,18 +396,36 @@ export const conditionalMethods = async (): Promise<void> => {
   await reset.sendAction("start_two_factor_deletion", { twoFactorMethod: "email_code" })
   // @ts-expect-error only set while passwords are off
   await reset.sendAction("start_password_reset", phone)
+
   // @ts-expect-error only set while passwords are off
-  await reset.sendAction("verify_password_reset_phone_code", { phoneCode: "a" })
+  await reset.sendAction("verify_password_reset_phone_code", {
+    passwordResetSessionId: "a",
+    phoneCode: "a"
+  })
+
   // @ts-expect-error only set while passwords are off
   await reset.sendAction("start_two_factor_registration")
+
   // @ts-expect-error only set while passwords are off
-  await reset.sendAction("verify_two_factor_verification_email_code", { emailCode: "a" })
+  await reset.sendAction("verify_two_factor_verification_email_code", {
+    twoFactorVerificationSessionId: "a",
+    emailCode: "a"
+  })
 
   const twoFactor = createAuthClient<Auths["conditionalTwoFactor"]>()
-  await twoFactor.sendAction("issue_two_factor_registration_email_code")
-  await twoFactor.sendAction("issue_two_factor_verification_phone_code")
+
+  await twoFactor.sendAction("issue_two_factor_registration_email_code", {
+    twoFactorRegistrationSessionId: "a"
+  })
+
+  await twoFactor.sendAction("issue_two_factor_verification_phone_code", {
+    twoFactorVerificationSessionId: "a"
+  })
+
   // @ts-expect-error only set while registrations are off
-  await twoFactor.sendAction("issue_two_factor_registration_phone_code")
+  await twoFactor.sendAction("issue_two_factor_registration_phone_code", {
+    twoFactorRegistrationSessionId: "a"
+  })
 
   const passkey = createAuthClient<Auths["conditionalPasskey"]>()
   await passkey.sendAction("start_passkey_signin")

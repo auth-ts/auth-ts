@@ -1,5 +1,6 @@
 import type { ActionResultValues } from "./action_definitions"
 import type { ActionResult } from "./actions"
+import { endPendingSession } from "./cookies"
 import { constantTimeCompare } from "./crypto"
 import { isAccountLimitReached } from "./device_session"
 import { hashEmailCode } from "./email_code"
@@ -308,7 +309,13 @@ export async function cancelTwoFactorVerificationAction(
     return { errorCode: "unexpected_error" }
   }
 
-  return { values: { cancelledAction: twoFactorVerificationSession.verifyingAction } }
+  const { verifyingAction, passwordResetSessionId } = twoFactorVerificationSession
+
+  if (passwordResetSessionId !== null) {
+    endPendingSession(server, "passwordResetSessionToken", passwordResetSessionId)
+  }
+
+  return { values: { cancelledAction: verifyingAction } }
 }
 
 export async function issueTwoFactorVerificationEmailCodeAction(

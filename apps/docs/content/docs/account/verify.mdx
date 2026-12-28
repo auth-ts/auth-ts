@@ -13,6 +13,8 @@ For a code or passkey, use `verifiedAction` to resume the pending change. A prov
 
 See [account deletion](/docs/account/delete#verify-with-google) for a provider redirect. Each change has its own start and continuation actions.
 
+The start action returns an ID for the change, such as `accountDeletionSessionId`, and the `identityVerificationSessionId` of its check. Send the second one with the actions that verify identity, and the first one when they're back. On separate pages, [get each from your loader](/docs/sessions#several-tabs). If the user starts another change in a second tab, the first tab's identity check returns `conflict`, because a browser has one check at a time. If that's another kind of change, the first one isn't lost. Sending the password with the action of that change still works, where it's allowed.
+
 | Change                                  | Start with                          | When they're back                                          |
 | --------------------------------------- | ----------------------------------- | ---------------------------------------------------------- |
 | Delete the account                      | `start_account_deletion`            | `confirm_account_deletion`                                 |

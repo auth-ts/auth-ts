@@ -27,8 +27,7 @@ import { getUser, type User } from "./user"
 async function validateActionTwoFactorDeletionSession(
   server: ActionServer,
   sessionToken: string,
-  twoFactorDeletionSessionToken: string,
-  twoFactorDeletionSessionId: string
+  twoFactorDeletionSessionToken: string
 ): Promise<
   | {
       session: Session
@@ -81,11 +80,6 @@ async function validateActionTwoFactorDeletionSession(
 
   if (twoFactorDeletionSession.sessionId !== session.id) {
     return { errorCode: "session_mismatch" }
-  }
-
-  // Another tab started a new one, so this isn't what the user was asked about.
-  if (twoFactorDeletionSession.id !== twoFactorDeletionSessionId) {
-    return { errorCode: "conflict" }
   }
 
   if (!twoFactorDeletionSession.identityVerified) {
@@ -157,14 +151,12 @@ export async function startTwoFactorDeletionAction(
 export async function cancelTwoFactorDeletionAction(
   server: ActionServer,
   sessionToken: string,
-  twoFactorDeletionSessionToken: string,
-  twoFactorDeletionSessionId: string
+  twoFactorDeletionSessionToken: string
 ): Promise<ActionResult<"cancel_two_factor_deletion">> {
   const validated = await validateActionTwoFactorDeletionSession(
     server,
     sessionToken,
-    twoFactorDeletionSessionToken,
-    twoFactorDeletionSessionId
+    twoFactorDeletionSessionToken
   )
 
   if ("errorCode" in validated) {
@@ -190,14 +182,12 @@ export async function confirmTwoFactorDeletionAction(
   requestId: string,
   clientIPAddress: string,
   sessionToken: string,
-  twoFactorDeletionSessionToken: string,
-  twoFactorDeletionSessionId: string
+  twoFactorDeletionSessionToken: string
 ): Promise<ActionResult<"confirm_two_factor_deletion">> {
   const validated = await validateActionTwoFactorDeletionSession(
     server,
     sessionToken,
-    twoFactorDeletionSessionToken,
-    twoFactorDeletionSessionId
+    twoFactorDeletionSessionToken
   )
 
   if ("errorCode" in validated) {

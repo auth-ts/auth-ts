@@ -42,6 +42,7 @@ const loadPage = createServerFn().handler(async () => {
   )
 
   return {
+    accountRecoverySessionId: accountRecoverySession.id,
     userId: user.id,
     username: getPasskeyUsername(user),
     passkeyRegistrationChallenge: encodeBase64(accountRecoverySession.passkeyRegistrationChallenge),
@@ -64,6 +65,7 @@ export const Route = createFileRoute("/recover-account/register-passkey")({
 
 function RecoverAccountRegisterPasskeyPage() {
   const {
+    accountRecoverySessionId,
     userId,
     username,
     passkeyRegistrationChallenge,
@@ -106,6 +108,7 @@ function RecoverAccountRegisterPasskeyPage() {
       const result = await authClient.sendAction(
         "set_account_recovery_passkey_webauthn_credential",
         {
+          accountRecoverySessionId,
           webauthnAuthenticatorData: encodeBase64(response.getAuthenticatorData()),
           webauthnClientDataJSON: encodeBase64(response.clientDataJSON)
         }
@@ -138,7 +141,12 @@ function RecoverAccountRegisterPasskeyPage() {
 
       const result = await authClient.sendAction(
         "verify_account_recovery_passkey_webauthn_signature",
-        { webauthnAuthenticatorData, webauthnClientDataJSON, webauthnSignature }
+        {
+          accountRecoverySessionId,
+          webauthnAuthenticatorData,
+          webauthnClientDataJSON,
+          webauthnSignature
+        }
       )
 
       if (!result.ok) {
@@ -151,7 +159,9 @@ function RecoverAccountRegisterPasskeyPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_account_recovery")
+      const result = await authClient.sendAction("cancel_account_recovery", {
+        accountRecoverySessionId
+      })
 
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)

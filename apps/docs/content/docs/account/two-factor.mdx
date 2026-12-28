@@ -93,7 +93,7 @@ const {
 } = twoFactorDeletionSession
 ```
 
-Send the ID back when they confirm or cancel. If another tab has started removing something else, you get `conflict` instead of the wrong method being removed, so load the page again:
+Send the ID back when they confirm or cancel. If another tab has started removing something else, you get `conflict` instead of the wrong method being removed, so load the page again. [Every other step](/docs/sessions#several-tabs) works the same way:
 
 ```ts
 await authClient.sendAction("confirm_two_factor_deletion", { twoFactorDeletionSessionId })
@@ -150,7 +150,11 @@ twoFactor: {
 There are no tables or columns to add. Put an unchecked checkbox next to the code, and send it with any of the three methods. [The form](/docs/sign-in/two-factor#remember-this-device) shows how:
 
 ```ts
-await authClient.sendAction("verify_two_factor_verification_totp", { totp, rememberDevice: true })
+await authClient.sendAction("verify_two_factor_verification_totp", {
+  twoFactorVerificationSessionId,
+  totp,
+  rememberDevice: true
+})
 ```
 
 A remembered device isn't a signed-in session. A session signs someone in. A remembered device only replaces the second step after a correct password, and signs nobody in by itself. It belongs to one account in one browser, and its secret is in an `HttpOnly` cookie of its own, `remembered_device_token_` and the user's ID.

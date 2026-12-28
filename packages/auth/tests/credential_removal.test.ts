@@ -21,7 +21,8 @@ import {
   verifyIdentityWithOAuth,
   verifyIdentityWithPasskey,
   verifyIdentityWithPhoneCode,
-  verifySignupPhoneNumber
+  verifySignupPhoneNumber,
+  getPageSessionIds
 } from "./helpers/app"
 import {
   createDrizzleD1Database,
@@ -505,7 +506,7 @@ test.each(kinds)("only null removes the $name", async ({ name, key, action, valu
   const userId = await createFullAccount(app, browser)
   await startVerifiedUpdate(app, browser, name)
 
-  const send = (values: unknown): Promise<Response> =>
+  const send = (values: object): Promise<Response> =>
     app.auth.handleRequest({
       request: new Request(new URL("/api/auth/action", browser.openPage().url), {
         method: "POST",
@@ -513,7 +514,7 @@ test.each(kinds)("only null removes the $name", async ({ name, key, action, valu
           ...Object.fromEntries(browser.openPage().headers),
           "Content-Type": "application/json"
         },
-        body: JSON.stringify({ action, values })
+        body: JSON.stringify({ action, values: { ...getPageSessionIds(browser), ...values } })
       })
     })
 

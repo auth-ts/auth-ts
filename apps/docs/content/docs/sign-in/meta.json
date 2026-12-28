@@ -2,6 +2,7 @@
   "title": "Sign in",
   "pages": [
     "email",
+    "magic-link",
     "phone",
     "password",
     "two-factor",

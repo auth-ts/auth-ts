@@ -21,6 +21,8 @@ const loadPage = createServerFn().handler(async () => {
   if (passwordResetSession.identityVerified) {
     redirectTo("/reset-password/set-new-password")
   }
+
+  return { passwordResetSessionId: passwordResetSession.id }
 })
 
 export const Route = createFileRoute("/reset-password/verify-code")({
@@ -33,6 +35,7 @@ export const Route = createFileRoute("/reset-password/verify-code")({
 })
 
 function ResetPasswordVerifyCodePage() {
+  const { passwordResetSessionId } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -63,8 +66,14 @@ function ResetPasswordVerifyCodePage() {
 
       const result =
         "phoneCode" in code
-          ? await authClient.sendAction("verify_password_reset_phone_code", code)
-          : await authClient.sendAction("verify_password_reset_email_code", code)
+          ? await authClient.sendAction("verify_password_reset_phone_code", {
+              passwordResetSessionId,
+              ...code
+            })
+          : await authClient.sendAction("verify_password_reset_email_code", {
+              passwordResetSessionId,
+              ...code
+            })
 
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)
@@ -76,7 +85,9 @@ function ResetPasswordVerifyCodePage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_password_reset")
+      const result = await authClient.sendAction("cancel_password_reset", {
+        passwordResetSessionId
+      })
 
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)

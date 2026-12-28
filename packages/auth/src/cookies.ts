@@ -134,6 +134,20 @@ export function endCookie(server: Server, name: string): void {
   }
 }
 
+// For a session that ends along with another one. The cookie stays if it already holds what another tab
+// has started since.
+export function endPendingSession(
+  server: Server,
+  key: Exclude<SessionTokenKey, "sessionToken">,
+  sessionId: string
+): void {
+  const name = sessionTokenCookieNames[key]
+
+  if (getSessionId(getServerCookie(server, name)) === sessionId) {
+    server.sessionCookies.set(name, "")
+  }
+}
+
 // With accountSwitching on, extending a session never sets session_token, so a slow response
 // can't undo a switch. The renewed cookie takes over once the browser drops the first one.
 function getExtendedSessionCookies(server: Server): [name: string, value: string][] {
@@ -384,17 +398,9 @@ function getEndedSessionTokenKeys(
 ): readonly SessionTokenKey[] {
   if ("values" in result) {
     // Signing out of another account keeps the active one, so it doesn't ask for its token.
-    const ended = actionRules[actionName].ends.success.filter(
+    return actionRules[actionName].ends.success.filter(
       (key) => key !== "sessionToken" || sentSessionTokenKeys.includes(key)
     )
-
-    if (!("cancelledAction" in result.values) || result.values.cancelledAction === "signin") {
-      return ended
-    }
-
-    return result.values.cancelledAction === "password_reset"
-      ? [...ended, "passwordResetSessionToken"]
-      : [...ended, verifyingActionSessionTokenKeys[result.values.cancelledAction]]
   }
 
   if (result.errorCode === "invalid_session_token") {

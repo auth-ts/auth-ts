@@ -49,6 +49,7 @@ const loadPage = createServerFn().handler(async () => {
   )
 
   return {
+    passkeyRegistrationSessionId: passkeyRegistrationSession.id,
     passkeyRegistrationChallenge: encodeBase64(
       passkeyRegistrationSession.passkeyRegistrationChallenge
     ),
@@ -67,7 +68,9 @@ export const Route = createFileRoute("/register-passkey/create-passkey")({
 })
 
 function RegisterPasskeyCreatePasskeyPage() {
-  const { passkeyRegistrationChallenge, userId, username } = Route.useLoaderData()
+  const { passkeyRegistrationSessionId, passkeyRegistrationChallenge, userId, username } =
+    Route.useLoaderData()
+
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -120,6 +123,7 @@ function RegisterPasskeyCreatePasskeyPage() {
       const result = await authClient.sendAction(
         "set_passkey_registration_passkey_webauthn_credential",
         {
+          passkeyRegistrationSessionId,
           webauthnAuthenticatorData: encodeBase64(response.getAuthenticatorData()),
           webauthnClientDataJSON: encodeBase64(response.clientDataJSON)
         }
@@ -135,7 +139,9 @@ function RegisterPasskeyCreatePasskeyPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_passkey_registration")
+      const result = await authClient.sendAction("cancel_passkey_registration", {
+        passkeyRegistrationSessionId
+      })
 
       if (!result.ok) {
         return await handleErrorCode(result.errorCode)

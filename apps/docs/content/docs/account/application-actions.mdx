@@ -281,7 +281,7 @@ Delete old rows in `project_deletion` yourself, for example in your nightly clea
 Codes, passkeys and connected accounts work on your existing pages. Two things are different for `application_action`:
 
 - **Password:** send `verify_application_action_user_password` with the `operationId` and the password.
-- **Cancel:** send `cancel_application_action` with the `operationId` in place of `cancel_identity_verification`, which returns `conflict` here. An old tab then can't cancel a newer request. It works before and after they confirm it's them.
+- **Cancel:** send `cancel_application_action` with the `operationId` in place of `cancel_identity_verification`, which returns `conflict` here. The page of your own action already has the `operationId`, so an old tab can't cancel a newer request. It works before and after they confirm it's them.
 
 Get the `operationId` from `validateRequestApplicationActionSessionToken` when you load the page. If you have several actions, its `action` tells you which page comes next. See the example's [identity page](https://github.com/auth-ts/auth-ts/blob/main/examples/tanstack-start-d1/src/routes/verify-identity/index.tsx).
 

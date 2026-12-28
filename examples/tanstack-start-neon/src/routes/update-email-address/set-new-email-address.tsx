@@ -35,7 +35,10 @@ const loadPage = createServerFn().handler(async () => {
 
   const user = await redirectOnError(auth.getUser(session.userId), ItemNotFoundError, "/sign-in")
 
-  return { userEmailAddress: user.emailAddress }
+  return {
+    emailAddressUpdateSessionId: emailAddressUpdateSession.id,
+    userEmailAddress: user.emailAddress
+  }
 })
 
 export const Route = createFileRoute("/update-email-address/set-new-email-address")({
@@ -48,7 +51,7 @@ export const Route = createFileRoute("/update-email-address/set-new-email-addres
 })
 
 function UpdateEmailAddressSetNewEmailAddressPage() {
-  const { userEmailAddress } = Route.useLoaderData()
+  const { emailAddressUpdateSessionId, userEmailAddress } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -73,6 +76,7 @@ function UpdateEmailAddressSetNewEmailAddressPage() {
 
     void run("submit", async () => {
       const result = await authClient.sendAction("set_email_address_update_new_email_address", {
+        emailAddressUpdateSessionId,
         newEmailAddress
       })
 
@@ -102,6 +106,7 @@ function UpdateEmailAddressSetNewEmailAddressPage() {
       const sessionId = getShownSessionId()
 
       const result = await authClient.sendAction("set_email_address_update_new_email_address", {
+        emailAddressUpdateSessionId,
         newEmailAddress: null
       })
 
@@ -125,7 +130,9 @@ function UpdateEmailAddressSetNewEmailAddressPage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("cancel_email_address_update")
+      const result = await authClient.sendAction("cancel_email_address_update", {
+        emailAddressUpdateSessionId
+      })
 
       if (!result.ok) {
         return await handleError(result.errorCode)

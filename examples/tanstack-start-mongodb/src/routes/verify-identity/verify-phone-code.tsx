@@ -32,6 +32,7 @@ const loadPage = createServerFn().handler(async () => {
   )
 
   return {
+    identityVerificationSessionId: identityVerificationSession.id,
     userPhoneNumber
   }
 })
@@ -46,7 +47,7 @@ export const Route = createFileRoute("/verify-identity/verify-phone-code")({
 })
 
 function VerifyIdentityVerifyPhoneCodePage() {
-  const { userPhoneNumber } = Route.useLoaderData()
+  const { identityVerificationSessionId, userPhoneNumber } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -76,6 +77,7 @@ function VerifyIdentityVerifyPhoneCodePage() {
 
     void run("verify", async () => {
       const result = await authClient.sendAction("verify_identity_verification_phone_code", {
+        identityVerificationSessionId,
         phoneCode
       })
 
@@ -95,7 +97,9 @@ function VerifyIdentityVerifyPhoneCodePage() {
 
   function handleCancel() {
     void run("cancel", async () => {
-      const result = await authClient.sendAction("revoke_identity_verification_phone_code")
+      const result = await authClient.sendAction("revoke_identity_verification_phone_code", {
+        identityVerificationSessionId
+      })
 
       if (!result.ok) {
         return await handleError(result.errorCode)

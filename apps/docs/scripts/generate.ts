@@ -16,9 +16,12 @@ import {
 } from "typescript/ast"
 import {
   actionRules,
+  getSessionIdKey,
   sessionTokenCookieNames,
   type ActionOption,
-  type ActionName
+  type ActionName,
+  type SessionTokenKey,
+  type TwoFactorStartingAction
 } from "../../../packages/auth/src/action_definitions"
 import { generateSQL } from "../../../packages/auth/src/schema"
 import { flows, type Flow } from "../src/lib/flows"
@@ -167,6 +170,25 @@ const optionalInputs: Record<string, { title: string; note: string; value?: bool
   }
 }
 
+// The error has the ID of the second step.
+const twoFactorStartingActions: Record<TwoFactorStartingAction, true> = {
+  sign_in: true,
+  verify_password_reset_email_code: true,
+  verify_password_reset_phone_code: true
+}
+
+const validateFunctions = members("index", "Auth")
+  .map((member) => member.name!.getText())
+  .filter((name) => name.startsWith("validateRequest"))
+
+// Such as "validateRequestSignupSessionToken". The one for password resets has a shorter name.
+function getValidateFunction(token: string): string {
+  const name = "validateRequest" + token.replace("passwordResetSession", "passwordReset")
+  const found = validateFunctions.find((other) => other.toLowerCase() === name.toLowerCase())
+  if (!found) throw Error("Missing the function for " + token)
+  return found
+}
+
 const actions = Object.fromEntries(
   members("action_definitions", "Actions").map((member) => {
     const name = member.name!.getText() as ActionName
@@ -179,24 +201,33 @@ const actions = Object.fromEntries(
 
     const fields = (shape: Type) => checker.getPropertiesOfType(shape).map((p) => p.name)
     const tokens = new Set<string>(Object.keys(sessionTokenCookieNames))
-    const inputs = fields(prop("values")).filter((x) => !tokens.has(x))
+
+    // The client sends and gets the ID of a pending session in place of its token.
+    const getPublicName = (key: string) =>
+      tokens.has(key) ? getSessionIdKey(key as SessionTokenKey) : key
+
+    const inputs = fields(prop("values"))
+      .map(getPublicName)
+      .filter((key) => key !== null)
+      .sort((a, b) => Number(b.endsWith("SessionId")) - Number(a.endsWith("SessionId")))
+
     const output = prop("result")
 
-    const outputs = checker
-      .getPropertiesOfType(output)
-      .filter((p) => !tokens.has(p.name))
-      .map((p) => {
-        // Readers can't import the package's own names for unions, so this writes the values.
-        const type = checker.typeToString(
-          checker.getTypeOfSymbolAtLocation(p, member),
-          member,
-          TypeFormatFlags.InTypeAlias | TypeFormatFlags.NoTruncation
-        )
+    const outputs = checker.getPropertiesOfType(output).flatMap((p) => {
+      const name = getPublicName(p.name)
+      if (name === null) return []
 
-        return p.flags & SymbolFlags.Optional
-          ? p.name + "?: " + type.replace(/ \| undefined$/, "")
-          : p.name + ": " + type
-      })
+      // Readers can't import the package's own names for unions, so this writes the values.
+      const type = checker.typeToString(
+        checker.getTypeOfSymbolAtLocation(p, member),
+        member,
+        TypeFormatFlags.InTypeAlias | TypeFormatFlags.NoTruncation
+      )
+
+      return p.flags & SymbolFlags.Optional
+        ? name + "?: " + type.replace(/ \| undefined$/, "")
+        : name + ": " + type
+    })
 
     const error = prop("errorCode")
 
@@ -353,6 +384,30 @@ const actions = Object.fromEntries(
         (name === "start_password_reset"
           ? "For username resets, [choose the verification screen on the server](/docs/account/reset#reset-by-username) and hide the destination.\n\n"
           : "") +
+        reads
+          .flatMap((token) => {
+            const id = getPublicName(token)
+            if (id === null) return []
+            const validate = getValidateFunction(token)
+
+            return [
+              inline(id) +
+                " says which one the page shows. " +
+                (id === "twoFactorVerificationSessionId"
+                  ? "The " + inline("two_factor_required") + " result has the ID"
+                  : "The action that starts it returns the ID") +
+                ", and [" +
+                inline(validate) +
+                "](/docs/reference/server#" +
+                validate.toLowerCase() +
+                ") has it as " +
+                inline(token.replace(/Token$/, "") + ".id") +
+                ". If another tab has started a newer one since, you get " +
+                inline("conflict") +
+                " and nothing changes. [Several tabs](/docs/sessions#several-tabs)\n\n"
+            ]
+          })
+          .join("") +
         "## Success\n\n" +
         (outputs.length
           ? "Read " +
@@ -384,10 +439,18 @@ const actions = Object.fromEntries(
         inline("result.errorCode") +
         " | Suggested message |\n|---|---|\n" +
         errorList.join("\n") +
+        (name in twoFactorStartingActions
+          ? "\n\nWith " +
+            inline("two_factor_required") +
+            ", the result also has " +
+            inline("twoFactorVerificationSessionId") +
+            ". Send it with the actions of the [second step](/docs/sign-in/two-factor)."
+          : "") +
         "\n\n[Handling errors and HTTP failures](/docs/reference/errors)"
     )
 
-    return [name, { description, outputs, errors, calls }]
+    const startsSecondStep = name in twoFactorStartingActions
+    return [name, { description, outputs, errors, calls, startsSecondStep }]
   })
 )
 
