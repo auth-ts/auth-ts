@@ -52,7 +52,7 @@ describe.each(["sqlite", "postgresql"] as const)("on %s", (dialect) => {
     expect(code).toBe(1)
 
     expect(output).toBe(
-      `Your config changes the type of the IDs of session (text to ${type}). The next migration would fail, or delete the records that refer to them. To keep everyone's accounts, change id in database back. If your database is empty, run this again with --allow-removal.`
+      `Your config changes the type of the IDs of session (text to ${type}). The next migration would fail, or delete the records that refer to them. To keep everyone's accounts, change id in database back. If your database is empty, run this again with --allow-removal to write a schema with the new types.`
     )
 
     expect(await read("auth-schema.ts")).toBe(schema)
@@ -78,7 +78,7 @@ describe.each(["sqlite", "postgresql"] as const)("on %s", (dialect) => {
   })
 
   const error =
-    "Your config no longer chooses the IDs of verifications, and the next migration would delete an index that unfinished sign-ups and identity checks still need. Deploy your app first, and keep the tables as they are. An hour after the last server with the old config has stopped, run this again with --allow-removal."
+    "Your config no longer chooses the IDs of verifications, and the next migration would delete an index that unfinished sign-ups and identity checks still need. Deploy your app first, and keep the tables as they are. An hour after the last server with the old config has stopped, run this again with --allow-removal to write a schema without the index, and apply the next migration."
 
   test("says when the index is still needed if it removes something else too", async () => {
     const withUsername = (config: string) =>
@@ -91,7 +91,7 @@ describe.each(["sqlite", "postgresql"] as const)("on %s", (dialect) => {
     await runDrizzleKit(directory, dialect, "both")
     await write("auth.ts", withPasskeys("{}", dialect))
 
-    const both = `Your config no longer needs username, display_username, and the next migration would delete that data. To keep it, add username back. To delete it, run this again with --allow-removal, but not yet. ${error}`
+    const both = `Your config no longer needs username, display_username, and the next migration would delete that data. To keep it, add username back. To delete it, run this again with --allow-removal, but not yet. That writes a schema without it, and applying the next migration then permanently deletes the data. ${error}`
     expect(await run()).toMatchObject({ code: 1, output: both })
     expect(await read("auth-schema.ts")).toBe(schema)
 
@@ -104,7 +104,11 @@ describe.each(["sqlite", "postgresql"] as const)("on %s", (dialect) => {
     await write("auth.ts", withUsername(withPasskeys("{}", dialect)))
     expect(await run()).toMatchObject({ code: 1, output: error })
     await write("auth.ts", withId(throwing, dialect))
-    expect((await run()).output).toMatch(/run this again with --allow-removal\.$/)
+
+    expect((await run()).output).toMatch(
+      /with --allow-removal\. That writes .* permanently deletes the data\.$/
+    )
+
     expect((await run()).output).not.toContain("not yet")
 
     await write("auth.ts", withPasskeys("{}", dialect))
