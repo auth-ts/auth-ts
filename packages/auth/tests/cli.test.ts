@@ -632,7 +632,7 @@ test.for<[string, string]>([
     expect(output).toContain("change plural and camelCase in database back")
 
     expect(output).toContain(
-      "If you want empty ones, run this again with --allow-removal. That writes a schema with the new names, and applying the next migration then permanently deletes the data in the old tables."
+      "If you can lose that data, run this again with --allow-removal. That writes a schema with the new names, and applying the next migration can then permanently delete what the old tables and columns have."
     )
 
     expect(await read("auth-schema.ts")).toBe(schema)
@@ -745,6 +745,8 @@ test("explains what each step does in the help", async ({ directory, run, write 
   expect(sql).toContain("Never replaces a file, and skips the removal checks")
   expect(removal).toContain("WARNING: Applying the next migration can permanently delete user data")
   expect(removal).toContain("Skips all removal checks at once")
+  // Also when two-step verification stays, but without totp.
+  expect(removal).toContain("two-step verification, the keys of authenticator apps or")
   expect(removal).toContain("the type of the IDs")
   expect(removal).toContain("the index that verifications have")
 })

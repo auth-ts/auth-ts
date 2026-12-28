@@ -169,7 +169,7 @@ Check that everyone has another way to sign in first, and that nobody still gets
 
 `--allow-removal` skips every removal check at once, not only the one that stopped you. Besides the table above, they cover:
 
-- **[Names](#table-and-column-names):** changing `plural` or `camelCase`, which replaces your tables with empty ones.
+- **[Names](#table-and-column-names):** changing `plural` or `camelCase`. If the migration drops tables or columns and creates them with the new names, what they had is lost.
 - **[The type of the IDs](#change-ids-later),** which makes the migration fail or deletes the records that refer to them.
 - **[The index of `verification`](#change-ids-later),** which codes still need for a while after you stop choosing their IDs.
 - **The user handles of passkeys,** `passkey.webauthn_user_handle`, which are only there while the database makes the IDs of users.
@@ -258,7 +258,7 @@ To pause it, set `enabled: false` in `twoFactor`. That stops new setups, and peo
    SELECT id FROM "user" WHERE two_factor_enabled = true
    ```
 
-2. **Decide about anyone left.** After this, their password is enough to get in, so tell them first. Run both together:
+2. **Decide about anyone left.** After this, their password is enough to get in, so tell them first. This SQL also permanently deletes every method people set up, with the keys of their authenticator apps, right away and before any migration. Run both together:
 
    ```sql
    UPDATE "user" SET two_factor_enabled = false, updated_at = unixepoch() WHERE two_factor_enabled = true;
@@ -268,7 +268,7 @@ To pause it, set `enabled: false` in `twoFactor`. That stops new setups, and peo
    On Postgres, use `floor(extract(epoch FROM now()))` instead of `unixepoch()`.
 
 3. **Remove `twoFactor` from `createAuth` and deploy.**
-4. **Delete the columns and tables.** Generate the schema with `--allow-removal`, then create and apply the migration. Applying it deletes every authenticator app, and the recovery codes too unless you allow passkey-only accounts.
+4. **Delete the columns and tables.** Generate the schema with `--allow-removal`, then create and apply the migration. Applying it drops `two_factor`, which is empty after step 2, and `user.two_factor_enabled`. It also drops `recovery_code` with any codes that are left, unless you allow passkey-only accounts.
 
 If you skip a step, every action returns `unexpected_error` while someone still has two-step verification, and the log says why. Without `--allow-removal`, `generate` refuses to drop `two_factor_enabled` and `two_factor`. Neither can help if you write migrations by hand and drop the column first. Then nothing knows who had it, and their password is enough.
 
@@ -325,7 +325,9 @@ export const auth = createAuth({
 | `camelCase` | `recoveryCode`   | `emailAddress`  |
 | Both        | `recoveryCodes`  | `emailAddress`  |
 
-Choose these before you have users. drizzle-kit would replace tables with other names by new, empty ones, so `generate` refuses to change them later. Add `--allow-removal` if you want to start again. Applying the migration then deletes your data.
+Choose these before you have users. Unless you tell drizzle-kit that they were renamed, its migration drops the tables and columns with the old names and creates new, empty ones. Applying that permanently deletes what they had, so `generate` refuses to change the names later without `--allow-removal`.
+
+The flag isn't a way to start again with an empty database. `camelCase` alone doesn't change names such as `user` and `session`, so these tables can keep their rows, and so does anything drizzle-kit renames.
 
 ## IDs
 
