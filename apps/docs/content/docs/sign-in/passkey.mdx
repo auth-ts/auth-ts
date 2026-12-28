@@ -32,8 +32,11 @@ const result = await authClient.sendAction("verify_passkey_signin_webauthn_signa
   webauthnCredentialId: new Uint8Array(credential.rawId).toBase64(),
   webauthnAuthenticatorData: new Uint8Array(response.authenticatorData).toBase64(),
   webauthnClientDataJSON: new Uint8Array(response.clientDataJSON).toBase64(),
-  webauthnSignature: new Uint8Array(response.signature).toBase64()
+  webauthnSignature: new Uint8Array(response.signature).toBase64(),
+  webauthnUserHandle: new Uint8Array(response.userHandle!).toBase64()
 })
 ```
+
+`userHandle` says which account the passkey was made for, and the server checks that it still belongs to it. It's always there when you don't pass `allowCredentials`. When you do, as in an [identity check](/docs/account/verify), a security key can leave it out. Then leave out `webauthnUserHandle` too.
 
 If the prompt rejects with `NotAllowedError`, keep the other methods available. Prefer calling `start_passkey_signin` lazily on the client rather than calling [`auth.createPasskeySigninAttempt`](/docs/reference/server#createpasskeysigninattempt) in an unauthenticated `GET` loader, because `createPasskeySigninAttempt` writes a database row on every call without per-IP rate limiting.

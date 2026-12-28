@@ -45,14 +45,14 @@ Use the [error messages](/docs/reference/errors#message-dictionary) for invalid 
 A password manager keeps showing the name a passkey was created with. If that's the username, tell it the new one after every change. The same goes for an [email address](/docs/account/email) or [phone number](/docs/account/phone), which is what the example app uses.
 
 ```ts
-async function updatePasskeyLabel(userId: string, label: string): Promise<void> {
+async function updatePasskeyLabel(webauthnUserHandle: string, label: string): Promise<void> {
   try {
     if (!window.PublicKeyCredential?.signalCurrentUserDetails) return
 
     await PublicKeyCredential.signalCurrentUserDetails({
       rpId: window.location.hostname,
       userId: new TextEncoder()
-        .encode(userId)
+        .encode(webauthnUserHandle)
         .toBase64({ alphabet: "base64url", omitPadding: true }),
       name: label,
       displayName: label
@@ -63,7 +63,7 @@ async function updatePasskeyLabel(userId: string, label: string): Promise<void> 
 }
 ```
 
-`rpId` and `userId` must be the ones you [created the passkey](/docs/account/add-passkey) with. Choose the label the same way too.
+Return `webauthnUserHandle` from any passkey in `auth.getUserPasskeys(userId)`, because they all have the same one. Without a passkey, there is nothing to update. It and `rpId` must be the ones you [created the passkey](/docs/account/add-passkey) with. Choose the label the same way too.
 
 Call it as soon as the change succeeds, before you leave the page. Don't let the change depend on it: Firefox and older browsers don't have this method, and a password manager can ignore it.
 

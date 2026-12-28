@@ -26,6 +26,8 @@ The `option_migrations` tests turn every option on and off in tables with data, 
 
 `drizzle_push.test.ts` reads what `drizzle-kit push` would do. On SQLite and D1, version 0.31 takes a default of `false` or `0` for a missing one, and proposes to delete every row before it adds the column. The docs warn about this for users. Don't add a column with such a default to another table without adding it to the warning.
 
+`id` in `database` changes the type of the IDs, and of every column that refers to them. Add a column that holds the ID of a user or session with `references`, so it gets the right type. `id_migrations.test.ts` compares the SQL and Drizzle tables of each kind.
+
 Don't add more migrations to the examples. Nothing has been released yet, so there's no old data to migrate. That changes [after the first release](#testing-upgrades-between-releases).
 
 If `pnpm dev` says a table already exists in the D1 example, someone replaced the migration. Delete your local database and run it again:
@@ -211,6 +213,8 @@ Then run them with its name:
 pnpm --filter @auth-ts/auth exec vitest run database_adapter databases -t "MongoDB"
 ```
 
+If your database can make IDs, or has another type for them, also add it to `generated_ids.test.ts`. See [Generating IDs](#generating-ids).
+
 They don't prove what happens between several connections. Write your own tests for that on a real server, such as those in `mongo_database.test.ts`:
 
 - Two requests write the same record, or use the last attempt of a limit.
@@ -218,6 +222,51 @@ They don't prove what happens between several connections. Write your own tests 
 - A cleanup finds a record that another transaction is writing, or stops halfway.
 - The primary changes while requests are saved, with more than one member.
 - Queries use an index.
+
+## Generating IDs
+
+Most IDs are known before a record is saved. With `"integer"`, and `"uuid"` on Postgres, the database makes them, so `createId` in [ids.ts](packages/auth/src/ids.ts) returns `null`. Code that saves a record with an ID has to work both ways:
+
+- **Pass `createIdValues(id)` in `values`,** and ask for the ID with `createIdResult(id)` or `result: "id"`. If the ID was known, that costs nothing more.
+- **Don't look for the record by its ID in the same transaction.** Use something else that is unique, such as the hash of its secret, together with every condition that the insert had.
+- **Use `inserted` only right after the insert,** when nothing else can find the record. A sign-up with a provider that sends no email address needs it, because the user has nothing unique yet. It returns nothing if that insert saved nothing, even if an earlier one did.
+- **Send IDs to the browser as strings,** and put them in tokens with `encodeId`.
+
+To run any test with other IDs, set `AUTH_TEST_ID`:
+
+```bash
+AUTH_TEST_ID=integer pnpm --filter @auth-ts/auth test sign_in
+```
+
+Tests that write a made-up ID into the tables themselves fail with it. `generated_ids_signin.test.ts` and `generated_ids_accounts.test.ts` list the files that always run with integers too. Add yours if it covers a new flow.
+
+### Testing generated IDs on a hosted D1
+
+`oauth_signup_ids.test.ts` runs the library's own statements for that sign-up on a local Cloudflare D1. The four statements are in its snapshot. If you change one, also run them on a hosted database, because Cloudflare may use another version of SQLite there. It needs an empty D1 that you only made for this, and never the one of the demo:
+
+1. **Create a database** and a `wrangler.jsonc` outside this repository, with its ID and `remote: true`:
+
+   ```json
+   {
+     "name": "auth-ts-ids",
+     "compatibility_date": "2026-12-01",
+     "d1_databases": [
+       { "binding": "DB", "database_name": "auth-ts-ids", "database_id": "...", "remote": true }
+     ]
+   }
+   ```
+
+2. **Install `wrangler` next to it** and sign in.
+3. **Run the test** with the paths of both:
+
+   ```bash
+   AUTH_D1_CONFIG=/path/to/wrangler.jsonc AUTH_D1_WRANGLER=/path/to/node_modules/wrangler \
+     pnpm --filter @auth-ts/auth exec vitest run oauth_signup_ids -t "hosted" --testTimeout 60000
+   ```
+
+4. **Delete the database.** The test only starts if it's empty, and drops the tables it made.
+
+It prints what each statement read and wrote, and which server ran it.
 
 ## Testing upgrades between releases
 
@@ -297,7 +346,7 @@ After you change how something is saved, compare this with `main`:
 pnpm --filter @auth-ts/auth benchmark
 ```
 
-It runs the common steps on a local Cloudflare D1, and shows the round trips, statements, and rows read and written of each. It doesn't measure time.
+It runs the common steps on a local Cloudflare D1, and shows the round trips, statements, and rows read and written of each. There is a table for the default IDs, integers and UUIDs. With integers, every insert also reads the table in which SQLite keeps the last ones. It doesn't measure time.
 
 ## Supported TypeScript versions
 
