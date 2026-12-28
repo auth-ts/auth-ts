@@ -244,7 +244,7 @@ Tests that write a made-up ID into the tables themselves fail with it. `generate
 
 `oauth_signup_ids.test.ts` runs the library's own statements for that sign-up on a local Cloudflare D1. The four statements are in its snapshot. If you change one, also run them on a hosted database, because Cloudflare may use another version of SQLite there. It needs an empty D1 that you only made for this, and never the one of the demo:
 
-1. **Create a database** and a `wrangler.jsonc` outside this repository, with its ID and `remote: true`:
+1. **Create a database** and a `wrangler.jsonc` outside this repository, with its ID and `remote: true`. If you have several Cloudflare accounts, also add its `account_id`:
 
    ```json
    {
@@ -266,7 +266,7 @@ Tests that write a made-up ID into the tables themselves fail with it. `generate
 
 4. **Delete the database.** The test only starts if it's empty, and drops the tables it made.
 
-It prints what each statement read and wrote, and which server ran it.
+It prints what each of the four statements read and wrote, and which server ran it.
 
 ## Testing upgrades between releases
 

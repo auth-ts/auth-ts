@@ -27,7 +27,7 @@ interface Engine {
   run(statements: DatabaseStatement[]): Promise<unknown[][][]>
   query(statement: string): Promise<Record<string, unknown>[]>
   close(): Promise<void>
-  // Which server ran the last statements, and what they cost. Only Cloudflare D1 says that.
+  // Which server ran the last transaction, and what each statement cost. Only Cloudflare D1 says that.
   getMeta?: () => unknown[]
 }
 
@@ -44,7 +44,11 @@ function createD1Engine(d1: D1Database, close: () => Promise<void>): Engine {
       )
 
       expect(results).toHaveLength(statements.length)
-      meta = results.map((result) => result.meta)
+
+      if (statements.length > 1) {
+        meta = results.map((result) => result.meta)
+      }
+
       return results.map((result) => result.results.map((row) => Object.values(row)))
     },
     query: async (statement) =>
@@ -277,17 +281,22 @@ describe.each(Object.entries(engines))("on %s", (_, open) => {
     const app = await createApp()
     const signup = await signUp(app, "1")
     expect(signup.result).toBe("ok")
+    const meta = engine.getMeta?.()
     await expectOwners(app, [signup], ["1"])
     const [user] = (await readState()).users
     expect(user!.id).toBe("9007199254740993")
     expect(await app.database.count("verification")).toBe(0)
     expect(transactions).toHaveLength(1)
 
+    if (meta !== undefined) {
+      expect(meta).toHaveLength(4)
+    }
+
     // Changing one of them means that the hosted database has to be tested again.
     if (hostedConfig === undefined) {
       expect(transactions[0]!.map(({ statement }) => statement)).toMatchSnapshot()
     } else {
-      console.info(JSON.stringify(engine.getMeta?.(), null, 2))
+      console.info(JSON.stringify(meta, null, 2))
     }
 
     await app.database.close()
