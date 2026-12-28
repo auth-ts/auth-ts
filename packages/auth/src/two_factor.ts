@@ -1,6 +1,5 @@
 import type { VerifyingAction } from "./action_definitions"
 import { type Check, type InsertStep, parent, type SilentWriteStep } from "./database_adapter"
-import { createDeliveryRequest } from "./delivery_request"
 import { ItemNotFoundError } from "./errors"
 import {
   emailTypeTwoFactorEmailCode,
@@ -125,7 +124,7 @@ export async function sendTwoFactorEmailCode(
     to: emailAddress,
     code: emailCode,
     purpose: "two_factor",
-    request: createDeliveryRequest(server.request)
+    request: server.request
   })
 
   logRequestEmail(server, requestId, clientIPAddress, emailAddress, emailTypeTwoFactorEmailCode)
@@ -142,7 +141,7 @@ export async function sendTwoFactorPhoneCode(
     to: phoneNumber,
     code: phoneCode,
     purpose: "two_factor",
-    request: createDeliveryRequest(server.request)
+    request: server.request
   })
 
   logRequestPhoneMessage(

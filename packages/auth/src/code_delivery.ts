@@ -22,8 +22,12 @@ interface CodeDelivery {
   /** The code to show. */
   code: string
   /**
-   * A copy of the request that asked for this code, such as to read the user's language. It has no body,
-   * no `Authorization` headers and none of the cookies of auth.ts. Your own cookies are still there.
+   * The original request that asked for this code, such as to read the user's language. Its body has
+   * already been read. It can also have what your platform adds, such as `cf` on Cloudflare.
+   *
+   * Treat it as read-only, and only take what you need from it. Its cookies and other headers can hold
+   * credentials, which together with `code` can be enough to act as the user. So never log it, put it in
+   * a queue or send it to another service.
    *
    * The browser chooses its headers, so don't build a link from them or show them in a message.
    */

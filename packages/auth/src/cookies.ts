@@ -88,27 +88,6 @@ export function getCookieNamesWithId(server: Server, namePrefix: string): string
     .filter((name) => /^[a-z0-9]+$/.test(name.slice(namePrefix.length)))
 }
 
-const cookieNames: readonly string[] = [
-  ...Object.values(sessionTokenCookieNames),
-  sessionJWTCookieName
-]
-
-const cookieNamePrefixes = [
-  deviceSessionTokenCookiePrefix,
-  endedSessionCookiePrefix,
-  rememberedDeviceTokenCookiePrefix
-]
-
-/** Whether auth.ts can set a cookie with this name, also in another app with its own prefix. */
-export function isAuthCookieName(name: string): boolean {
-  const baseName = name.replace(/^__(?:Host|Secure)-/i, "").replace(/^.*\./, "")
-
-  return (
-    cookieNames.includes(baseName) ||
-    cookieNamePrefixes.some((prefix) => baseName.startsWith(prefix))
-  )
-}
-
 export function getServerCookie(
   server: Server,
   name: string,

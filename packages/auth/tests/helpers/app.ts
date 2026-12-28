@@ -233,8 +233,6 @@ export interface TestApp {
   lastCode(type: EmailType | TextType): string
 }
 
-const privateHeaders = new Set(["cookie", "authorization", "proxy-authorization"])
-
 const allMethods: AuthMethod[] = ["password", "passkey", "signinCode"]
 
 afterEach(() => {
@@ -353,20 +351,12 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     }
   }
 
-  // Every code has to come with a copy of the request that asked for it, without the cookies of auth.ts.
+  // Every code has to come with the request that asked for it, not a copy or another one.
   const activeRequests = new Set<Request>()
 
   function expectActiveRequest(request: Request): void {
-    expect(activeRequests.has(request)).toBe(false)
-    expect(request.body).toBeNull()
-
-    const getContent = ({ url, method, headers }: Request) => ({
-      url,
-      method,
-      headers: Object.fromEntries([...headers].filter(([name]) => !privateHeaders.has(name)))
-    })
-
-    expect(Array.from(activeRequests, getContent)).toContainEqual(getContent(request))
+    expect(activeRequests.has(request)).toBe(true)
+    expect(request.bodyUsed).toBe(true)
   }
 
   function getMethod<T extends object>(method: Exclude<AuthMethod, "oauth">, emailFunctions: T) {

@@ -66,9 +66,11 @@ It gets an object with these:
 - **`to`** is the email address or phone number.
 - **`code`** is the code to show.
 - **`purpose`** is what the code is for.
-- **`request`** is a copy of the browser's request that asked for this code, with its URL, headers and your own cookies. It has no body. auth.ts also leaves out its own cookies, any whose name starts like them, such as `session_token_`, and the `Authorization` and `Proxy-Authorization` headers, because with the code they could be enough to act as the user.
+- **`request`** is the original request that asked for this code, the same as in [your other functions](/docs/callbacks#the-request). Its body has already been read, so you can't read it again. It can also have what your platform adds, such as `request.cf` on Cloudflare.
 
-**Don't trust the headers of `request`.** Someone else can ask for a code to a user's address, and they choose what is in them. So don't put `Host`, `Origin` or an `X-Forwarded` header in a link, and don't show a header in the message. Your own cookies may be secret too, so only pass on what you need, such as the language, and don't log `code`.
+**Never log `request`, put it in a queue or send it to another service.** Its cookies and headers such as `Authorization` can hold credentials, and together with `code` they can be enough to act as the user. Treat it as read-only, because auth.ts still uses it. Read what you need, such as the language, and only pass that on. Don't log `code` either.
+
+**Don't trust its headers.** Someone else can ask for a code to a user's address, and they choose what is in them. So don't put `Host`, `Origin` or an `X-Forwarded` header in a link, and don't show a header in the message.
 
 | `purpose`               | When it's sent                                                                                                        | What turns it on                                                                                             |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |

@@ -1,7 +1,5 @@
 import { describe, expect, test, vi } from "vitest"
-import { sessionTokenCookieNames } from "../src/action_definitions"
 import type { ActionName } from "../src/client"
-import { isAuthCookieName } from "../src/cookies"
 import {
   type AuthOptions,
   createAuth,
@@ -46,8 +44,8 @@ interface DeliveryApp {
   deliveries: Delivery[]
 }
 
-// Keeps what each sendCode received. The test app also checks that the request is a copy of the one
-// that is being handled.
+// Keeps what each sendCode received. The test app also checks that the request is the exact one that is
+// being handled.
 async function createDeliveryApp(options: TestAppOptions = {}): Promise<DeliveryApp> {
   const deliveries: Delivery[] = []
 
@@ -84,6 +82,19 @@ async function createDeliveryApp(options: TestAppOptions = {}): Promise<Delivery
   })
 
   return { app, deliveries }
+}
+
+// The requests that the app handles from now on.
+function recordRequests({ auth }: TestApp): Request[] {
+  const requests: Request[] = []
+  const { handleRequest } = auth
+
+  auth.handleRequest = async (input) => {
+    requests.push(input.request)
+    return await handleRequest(input)
+  }
+
+  return requests
 }
 
 async function signUpWithBoth(app: TestApp, options?: Parameters<typeof signUp>[2]) {
@@ -233,6 +244,7 @@ test.each(cases)(
 
     const { browser, actions, values, to = contacts[channel] } = await flow({ app, channel })
     deliveries.length = 0
+    const requests = recordRequests(app)
 
     for (const [i, action] of actions.entries()) {
       // Sending it again takes no values, unless it is the same action.
@@ -252,7 +264,9 @@ test.each(cases)(
     )
 
     const [first, second] = deliveries
-    expect(first!.request).not.toBe(second!.request)
+    expect(requests).toHaveLength(2)
+    expect(first!.request).toBe(requests[0])
+    expect(second!.request).toBe(requests[1])
     expect(first!.code).not.toBe(second!.code)
   }
 )
@@ -287,7 +301,7 @@ test("a second step also confirms it's the user with its own purpose", async () 
 
 test("calls at the same time each get their own request", async () => {
   const languages = ["en", "de", "fr", "ja"]
-  const sent: string[] = []
+  const sent = new Map<string, Request>()
   const waiting: (() => void)[] = []
 
   const app = await createTestApp({
@@ -296,20 +310,19 @@ test("calls at the same time each get their own request", async () => {
       ...options,
       emailAddress: {
         async sendCode({ to, request }) {
-          const before = request.headers.get("Accept-Language")
-
           // None of them continues before all of them are here.
           await new Promise<void>((resolve) => {
             waiting.push(resolve)
             if (waiting.length === languages.length) waiting.forEach((next) => next())
           })
 
-          expect(request.headers.get("Accept-Language")).toBe(before)
-          sent.push(`${to} ${before}`)
+          sent.set(to, request)
         }
       }
     })
   })
+
+  const requests = recordRequests(app)
 
   await Promise.all(
     languages.map((language) =>
@@ -321,78 +334,11 @@ test("calls at the same time each get their own request", async () => {
     )
   )
 
-  expect(sent.toSorted()).toEqual(
-    languages.map((language) => `${language}@example.com ${language}`).toSorted()
-  )
-})
+  expect(requests).toHaveLength(languages.length)
 
-test.each([{}, { prefix: "myapp" }, { prefix: "myapp", domain: "example.com" }])(
-  "the request has no credentials, and changing it changes nothing with cookies %o",
-  async (cookies) => {
-    const received: Request[] = []
-
-    const app = await createTestApp({
-      methods: ["password", "signinCode"],
-      cookies,
-      changeOptions: (options) => ({
-        ...options,
-        emailAddress: {
-          async sendCode(delivery) {
-            await options.emailAddress!.sendCode(delivery)
-            received.push(new Request(delivery.request))
-
-            for (const name of ["Cookie", "Origin", "Host", "Accept-Language"]) {
-              delivery.request.headers.set(name, "changed")
-            }
-          }
-        }
-      })
-    })
-
-    const browser = app.openBrowser({
-      headers: { Authorization: "Bearer secret", "Proxy-Authorization": "Basic secret" }
-    })
-
-    browser.cookies.set("locale", "de")
-    browser.cookies.set("theme", "a=b")
-    // It isn't one of auth.ts, but its name starts like one.
-    browser.cookies.set("session_token_ui_language", "de")
-    await signUp(app, browser)
-    advanceTime(minute)
-    await expectOk(browser.run("start_email_address_update"))
-    await expectOk(browser.run("issue_identity_verification_email_code"))
-    const code = app.lastCode("sendIdentityVerificationEmailCode")
-    await expectOk(browser.run("verify_identity_verification_email_code", { emailCode: code }))
-    expect(received).toHaveLength(2)
-
-    for (const { headers } of received) {
-      expect(headers.get("Cookie")).toBe("locale=de; theme=a=b")
-      expect(headers.has("Authorization")).toBe(false)
-      expect(headers.has("Proxy-Authorization")).toBe(false)
-    }
-  }
-)
-
-test("knows the names of every cookie of auth.ts", () => {
-  const names = [
-    ...Object.values(sessionTokenCookieNames),
-    "session_token_a1b2",
-    "session_token_temporary",
-    "session_token_not_remembered",
-    "session_token_renewed",
-    "session_jwt",
-    "session_ended_a1b2",
-    "remembered_device_token_a1b2"
-  ]
-
-  for (const name of names) {
-    for (const prefix of ["", "__Host-", "__Secure-", "myapp.", "__Host-myapp."]) {
-      expect(isAuthCookieName(prefix + name)).toBe(true)
-    }
-  }
-
-  for (const name of ["locale", "session", "my_session_token", "__Host-theme"]) {
-    expect(isAuthCookieName(name)).toBe(false)
+  for (const request of requests) {
+    const language = request.headers.get("Accept-Language")
+    expect(sent.get(`${language}@example.com`)).toBe(request)
   }
 })
 
