@@ -136,7 +136,7 @@ export async function startUsernameUpdateAction(
     session.id,
     session.userId,
     usernameUpdateSession.id,
-    server.identityVerification ? identityVerificationSession.id : null
+    identityVerificationSession?.id ?? null
   )
 
   return {
@@ -145,7 +145,7 @@ export async function startUsernameUpdateAction(
         usernameUpdateSession.id,
         usernameUpdateSessionSecret
       ),
-      ...(server.identityVerification && {
+      ...(identityVerificationSession !== null && {
         identityVerificationSessionToken: createSessionToken(
           identityVerificationSession.id,
           identityVerificationSessionSecret

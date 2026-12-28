@@ -3,7 +3,6 @@ import {
   getServerCookie,
   getSessionId,
   notRememberedSessionTokenCookieName,
-  rememberedDeviceTokenCookiePrefix,
   renewSessionTokenCookie,
   renewedSessionTokenCookieName,
   temporarySessionTokenCookieName
@@ -12,11 +11,18 @@ import {
   type Check,
   DatabaseConstraintError,
   type InsertInput,
-  type SelectedFields
+  parent,
+  type SelectedFields,
+  type UpdateInput,
+  type Where
 } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError, PasskeyRequiredError } from "./errors"
+import { createId, createIdValues } from "./ids"
 import { logActionInternalError } from "./logging"
-import { createRememberedDeviceDeletionStep } from "./remembered_device"
+import {
+  createRememberedDeviceDeletionStep,
+  getRememberedDeviceCookieName
+} from "./remembered_device"
 import type { ActionServer, Server, SharedServer } from "./server"
 import {
   compareSecretAgainstHash,
@@ -24,7 +30,6 @@ import {
   hashSessionSecret,
   parseSessionToken
 } from "./session_token"
-import { generateItemId } from "./random"
 import {
   createNotPasskeyOnlyCondition,
   createPasskeyOnlyLockSteps,
@@ -137,16 +142,22 @@ export function createSessionExpiration(server: Server, now: Date, createdAt: Da
 
 export const sessionTokenCookieName: string = sessionTokenCookieNames.sessionToken
 
+// The IDs are null until the database has made them.
+export interface NewSession extends Omit<Session, "id" | "userId"> {
+  id: string | null
+  userId: string | null
+}
+
 // Each sign-in inserts it together with what it uses up.
 export function generateSession(
   server: Server,
-  userId: string,
+  userId: string | null,
   now: Date
-): { session: Session; sessionSecret: Uint8Array } {
+): { session: NewSession; sessionSecret: Uint8Array } {
   const sessionSecret = generateSessionSecret()
 
-  const session: Session = {
-    id: generateItemId(),
+  const session: NewSession = {
+    id: createId(server, "session"),
     userId,
     secretHash: hashSessionSecret(sessionSecret),
     createdAt: now,
@@ -160,16 +171,27 @@ export function generateSession(
   return { session, sessionSecret }
 }
 
+// Finds a session that was inserted earlier in the same transaction. No other one has its secret.
+export function createNewSessionCondition({
+  id,
+  userId,
+  secretHash
+}: NewSession): Where<"session", never> {
+  return id === null ? { ...(userId !== null && { userId }), secretHash } : { id }
+}
+
 export function createSessionInsertInput(
   server: Server,
-  session: Session,
-  when: Check[]
+  session: NewSession,
+  when: Check[],
+  // Has to match only the user who is signing in.
+  user: Where<"user", never> = { id: session.userId! }
 ): InsertInput<"session"> {
   return {
-    from: { table: "user", where: { id: session.userId } },
+    from: { table: "user", where: user },
     values: {
-      id: session.id,
-      userId: session.userId,
+      ...createIdValues(session.id),
+      userId: session.userId ?? parent("id"),
       secretHash: session.secretHash,
       createdAt: toUnixSeconds(session.createdAt),
       updatedAt: toUnixSeconds(session.updatedAt),
@@ -193,45 +215,42 @@ export async function createSession(
 
   const { session, sessionSecret } = generateSession(server, userId, now)
 
-  const insertInput: InsertInput<"session"> = {
-    ...createSessionInsertInput(
-      server,
-      session,
-      rememberedDeviceId === null
-        ? []
-        : [
-            {
-              exists: "verification",
-              where: {
-                id: rememberedDeviceId,
-                action: "remembered_device",
-                userId,
-                expiresAt: { gt: toUnixSeconds(now) }
-              }
+  const insertInput = createSessionInsertInput(
+    server,
+    session,
+    rememberedDeviceId === null
+      ? []
+      : [
+          {
+            exists: "verification",
+            where: {
+              id: rememberedDeviceId,
+              action: "remembered_device",
+              userId,
+              expiresAt: { gt: toUnixSeconds(now) }
             }
-          ]
-    ),
-    from: { table: "user", where: { id: userId, ...createNotPasskeyOnlyCondition(server) } }
-  }
+          }
+        ],
+    { id: userId, ...createNotPasskeyOnlyCondition(server) }
+  )
 
-  let count: number | undefined
-  let passkeyOnlyCount: number | undefined
+  let id: string | null = null
+  let passkeyOnlyCount = 0
 
   try {
-    if (server.passkeyOnlyTables || rememberedDeviceId !== null) {
+    if (server.passkeyOnlyTables || rememberedDeviceId !== null || session.id === null) {
       const lockSteps = createPasskeyOnlyLockSteps(server, userId)
 
       const results = await server.database.transaction([
         ...lockSteps,
-        { insert: "session", ...insertInput, result: "count" },
+        { insert: "session", ...insertInput, result: "id" },
         ...(rememberedDeviceId === null
           ? []
           : [
               {
                 update: "verification",
                 where: { id: rememberedDeviceId, action: "remembered_device" },
-                when: [{ exists: "session", where: { id: session.id } }],
-                set: { targetId: session.id }
+                ...createRememberedDeviceTarget(session)
               } as const
             ]),
         ...(server.passkeyOnlyTables
@@ -239,10 +258,10 @@ export async function createSession(
           : [])
       ])
 
-      count = results[lockSteps.length]
-      passkeyOnlyCount = server.passkeyOnlyTables ? results.at(-1) : undefined
-    } else {
-      count = await server.database.insert("session", insertInput)
+      id = results[lockSteps.length] as string | null
+      passkeyOnlyCount = server.passkeyOnlyTables ? (results.at(-1) as number) : 0
+    } else if ((await server.database.insert("session", insertInput)) > 0) {
+      id = session.id
     }
   } catch (error) {
     if (error instanceof DatabaseConstraintError) {
@@ -252,15 +271,26 @@ export async function createSession(
     throw new Error(`failed to insert into session table: ${String(error)}`)
   }
 
-  if (count === undefined || count < 1) {
-    if (passkeyOnlyCount !== undefined && passkeyOnlyCount > 0) {
+  if (id === null) {
+    if (passkeyOnlyCount > 0) {
       throw new PasskeyRequiredError()
     }
 
     throw new ItemNotFoundError()
   }
 
-  return { session, sessionSecret }
+  return { session: { ...session, id, userId }, sessionSecret }
+}
+
+// The remembered device belongs to the session that it signed in to last.
+function createRememberedDeviceTarget(
+  session: NewSession
+): Pick<UpdateInput<"verification">, "from" | "when" | "set"> {
+  const where = createNewSessionCondition(session)
+
+  return session.id === null
+    ? { from: { table: "session", where }, set: { targetId: parent("id") } }
+    : { when: [{ exists: "session", where }], set: { targetId: session.id } }
 }
 
 function getSessionInfoFields(server: SharedServer) {
@@ -512,7 +542,7 @@ export async function deleteSessions(
   ])
 
   if (forgottenUserId !== null) {
-    server.sessionCookies.set(rememberedDeviceTokenCookiePrefix + forgottenUserId, "")
+    server.sessionCookies.set(getRememberedDeviceCookieName(forgottenUserId), "")
   }
 
   return results.at(-1) ?? 0

@@ -478,9 +478,13 @@ describe("the token", () => {
 
     const digest = await crypto.subtle.digest("SHA-256", Buffer.from(secret!, "base64"))
     expect(Buffer.from(secretHash as Uint8Array)).toEqual(Buffer.from(digest))
-    expect(token).not.toContain(getSessionId(browser))
     expect(JSON.stringify([result, app.logs])).not.toContain(secret)
-    expect(JSON.stringify([result, app.logs])).not.toContain(id)
+
+    // Any text can have a short number in it.
+    if (app.database.ids.verification.storage === "text") {
+      expect(token).not.toContain(getSessionId(browser))
+      expect(JSON.stringify([result, app.logs])).not.toContain(id)
+    }
   })
 
   test("never signs anyone in by itself", async () => {
@@ -1029,7 +1033,7 @@ describe("changes to the account", () => {
 
     const insertDevice = () =>
       app.database.query(
-        `INSERT INTO verification (id, action, target_id, user_id, secret_hash, created_at, expires_at) VALUES ('a', 'remembered_device', 'b', '${userId}', x'00', 0, 9999999999)`
+        `INSERT INTO verification (id, action, target_id, user_id, secret_hash, created_at, expires_at) VALUES ('1001', 'remembered_device', 'b', '${userId}', x'00', 0, 9999999999)`
       )
 
     await insertDevice()

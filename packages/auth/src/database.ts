@@ -21,6 +21,9 @@ import {
   renameColumn,
   renameTable
 } from "./database_names"
+import type { DatabaseMakesUserIds } from "./client_types"
+import { type IdColumns, type IdOption, resolveIds } from "./ids"
+import { hasWebauthnUserHandles } from "./schema"
 import type { SharedServer } from "./server"
 import { toUnixSeconds } from "./time"
 import { createCleanupSteps } from "./verification"
@@ -43,18 +46,32 @@ export interface AuthDatabaseDriver {
 export interface AuthDatabaseOptions extends AuthDatabaseDriver, AuthDatabaseNames {
   /** `"sqlite"` unless you set it. */
   dialect?: Dialect
+  /** Who makes the IDs, for every table or for each. Random strings by default. */
+  id?: IdOption
 }
 
 /** The adapter for Drizzle and `createAuthDatabase`. */
-export class AuthDatabase implements DatabaseAdapter {
+export class AuthDatabase<MakesUserIds extends boolean = boolean> implements DatabaseAdapter {
   public readonly dialect: Dialect
   public readonly names: AuthDatabaseNames
+  public readonly id: IdOption | undefined
+  public readonly ids: IdColumns
+  /** Also in the type, because it decides what the client has to send. */
+  public readonly makesUserIds: MakesUserIds
   private driver: AuthDatabaseDriver
 
-  constructor(driver: AuthDatabaseDriver, dialect: Dialect, names: AuthDatabaseNames) {
+  constructor(
+    driver: AuthDatabaseDriver,
+    dialect: Dialect,
+    names: AuthDatabaseNames,
+    id?: IdOption
+  ) {
     this.driver = driver
     this.dialect = dialect
     this.names = names
+    this.id = id
+    this.ids = resolveIds(id, dialect)
+    this.makesUserIds = hasWebauthnUserHandles(this.ids) as MakesUserIds
   }
 
   public async findOne<
@@ -96,7 +113,12 @@ export class AuthDatabase implements DatabaseAdapter {
   }
 
   public async transaction<const S extends readonly Step[]>(steps: S): Promise<StepResults<S>> {
-    const compiled = steps.map((step) => compileStep(step, this.dialect))
+    const compiled = steps.map((step, index) =>
+      compileStep(step, this.dialect, this.ids, {
+        previous: steps[index - 1],
+        next: steps[index + 1]
+      })
+    )
 
     const statements = compiled.map(({ statement, params }) => ({
       statement: toDialectStatement(statement, this.dialect, this.names),
@@ -111,7 +133,7 @@ export class AuthDatabase implements DatabaseAdapter {
   }
 
   private async run(step: Step): Promise<unknown> {
-    const { statement, params, readResult } = compileStep(step, this.dialect)
+    const { statement, params, readResult } = compileStep(step, this.dialect, this.ids)
 
     const rows = await withConstraintError(() =>
       this.driver.query(toDialectStatement(statement, this.dialect, this.names), params)
@@ -160,9 +182,14 @@ export async function cleanRateLimits(database: DatabaseAdapter): Promise<void> 
 }
 
 /** Connects SQLite or Postgres without Drizzle, through two functions that run SQL. */
-export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
-  const { dialect = "sqlite", plural = false, camelCase = false } = options
-  return new AuthDatabase(options, dialect, { plural, camelCase })
+export function createAuthDatabase<
+  const Id extends IdOption | undefined = undefined,
+  D extends Dialect = "sqlite"
+>(
+  options: AuthDatabaseOptions & { id?: Id; dialect?: D }
+): AuthDatabase<DatabaseMakesUserIds<{ id: Id; dialect: D }>> {
+  const { dialect = "sqlite", plural = false, camelCase = false, id } = options
+  return new AuthDatabase(options, dialect, { plural, camelCase }, id)
 }
 
 // Postgres undoes a transaction that changes the same row as another one, or that waits for one
@@ -187,11 +214,13 @@ async function withConstraintError<T>(run: () => Promise<T>): Promise<T> {
   } catch (error) {
     const sanitized = stripErrorParams(error)
 
+    // Postgres can have its messages in another language, but the codes stay the same. SQLite only has messages.
     if (
       sanitized instanceof Error &&
-      /UNIQUE constraint failed|FOREIGN KEY constraint failed|violates unique constraint|violates foreign key constraint/.test(
-        sanitized.message
-      )
+      (["23505", "23503"].includes((sanitized as { code?: unknown }).code as string) ||
+        /UNIQUE constraint failed|FOREIGN KEY constraint failed|violates unique constraint|violates foreign key constraint/.test(
+          sanitized.message
+        ))
     ) {
       throw new DatabaseConstraintError(sanitized.message, { cause: sanitized })
     }

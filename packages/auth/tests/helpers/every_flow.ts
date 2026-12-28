@@ -1,5 +1,6 @@
 import { expect } from "vitest"
 import { sessionTokenCookieNames } from "../../src/action_definitions"
+import { encodeId } from "../../src/session_token"
 import {
   type Browser,
   expectOk,
@@ -58,7 +59,7 @@ export async function startEveryFlow(
   await expectOk(browser.run("start_email_code_signin", { emailAddress }))
   await expectOk(browser.run("start_phone_code_signin", { phoneNumber }))
   await expectOk(browser.run("start_signup", { emailAddress: `new-${emailAddress}` }))
-  browser.cookies.delete(`__Host-session_token_${getSessionId(browser)}`)
+  browser.cookies.delete(`__Host-session_token_${encodeId(getSessionId(browser))}`)
 
   expect([...browser.cookies.keys()].sort()).toEqual(
     Object.values(sessionTokenCookieNames)

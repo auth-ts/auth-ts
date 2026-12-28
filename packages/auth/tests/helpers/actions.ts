@@ -33,7 +33,7 @@ const auth = "sessionToken"
 const signup = "signupSessionToken"
 const identity = "identityVerificationSessionToken"
 const passkey = createPasskey()
-const signature = passkey.sign(new Uint8Array(32))
+const signature = { ...passkey.sign(new Uint8Array(32)), webauthnUserHandle: "YQ==" }
 const { webauthnCredentialId: _, ...accountRecoverySignature } = signature
 const emailAddress = "user@example.com"
 const passkeyName = "Laptop"
@@ -79,10 +79,10 @@ const cases: Case = {
     values: { emailCode }
   },
   start_passkey_signin: none,
-  cancel_passkey_signin: { sessions: [], values: { passkeySigninAttemptId: "a" } },
+  cancel_passkey_signin: { sessions: [], values: { passkeySigninAttemptId: "a.YQ==" } },
   verify_passkey_signin_webauthn_signature: {
     sessions: [],
-    values: { passkeySigninAttemptId: "a", ...signature }
+    values: { passkeySigninAttemptId: "a.YQ==", ...signature }
   },
   get_webauthn_credential_ids: { sessions: [auth], values: {} },
   cancel_identity_verification: { sessions: [auth, identity], values: {} },

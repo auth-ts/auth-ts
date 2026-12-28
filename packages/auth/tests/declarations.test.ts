@@ -19,7 +19,8 @@ import {
 
 const root = resolve(import.meta.dirname, "..")
 
-// Builds the package and runs TypeScript several times, which took over 30 seconds on GitHub.
+// Builds the package and runs TypeScript several times. On GitHub that takes 30 to 45 seconds, and over a
+// minute while other tests in the same job run drizzle-kit.
 // tests/typescript/versions.ts compiles the same app with the other versions that we support.
 test("consumers can emit compact declarations from the published entry points", async () => {
   const dir = await mkdtemp(join(root, ".declarations-"))
@@ -183,7 +184,7 @@ test("consumers can emit compact declarations from the published entry points", 
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
-}, 60_000)
+}, 150_000)
 
 function getEditorDescriptions(
   file: string

@@ -33,10 +33,15 @@ export async function getTOTPKey(browser: Browser): Promise<string> {
 // Skips setting them up, for every user. An authenticator app has no key, so its codes don't work.
 export async function setTwoFactorMethods(app: TestApp, methods: TwoFactorMethod[]): Promise<void> {
   await app.database.query("DELETE FROM two_factor")
+  const { storage } = app.database.ids.twoFactor
 
   for (const method of methods) {
+    const id = storage === "uuid" ? "GEN_RANDOM_UUID()" : `CAST(id AS TEXT) || '_${method}'`
+
     await app.database.query(
-      `INSERT INTO two_factor (id, user_id, method, created_at) SELECT id || '_${method}', id, '${method}', 0 FROM user`
+      storage === "integer"
+        ? `INSERT INTO two_factor (user_id, method, created_at) SELECT id, '${method}', 0 FROM user`
+        : `INSERT INTO two_factor (id, user_id, method, created_at) SELECT ${id}, id, '${method}', 0 FROM user`
     )
   }
 

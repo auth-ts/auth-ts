@@ -1,11 +1,16 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { type Session, createSessionInsertInput, generateSession } from "./session"
+import {
+  createNewSessionCondition,
+  type Session,
+  createSessionInsertInput,
+  generateSession
+} from "./session"
 import { type Check, DatabaseConstraintError, parent } from "./database_adapter"
 import { generateEmailCode } from "./email_code"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
+import { createIdResult } from "./ids"
 import { argon2idKey, generateHashingSalt } from "./hashing"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
-import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { getServerCookie } from "./cookies"
 import {
@@ -28,7 +33,8 @@ import {
   getPasswordResetMethod,
   insertUserCodeVerification,
   type PasswordResetAction,
-  passwordResetActions
+  passwordResetActions,
+  replaceSingletonVerifications
 } from "./verification"
 
 export interface PasswordResetSession {
@@ -78,7 +84,6 @@ export async function createPasswordResetFromUserEmailAddress(
 }> {
   const now = getCurrentTimeSecondPrecision()
 
-  const id = generateItemId()
   const secret = generateSessionSecret()
   const secretHash = hashSessionSecret(secret)
 
@@ -90,12 +95,11 @@ export async function createPasswordResetFromUserEmailAddress(
   const emailCodeSalt = generateHashingSalt()
   const emailCodeHash = await hashPasswordResetEmailCode(server, emailCode, emailCodeSalt)
 
-  await insertUserCodeVerification(
+  const id = await insertUserCodeVerification(
     server,
     userId,
     { emailAddress: userEmailAddress },
     {
-      id,
       action,
       secretHash,
       codeHash: emailCodeHash,
@@ -134,7 +138,6 @@ export async function createPasswordResetFromUserPhoneNumber(
 }> {
   const now = getCurrentTimeSecondPrecision()
 
-  const id = generateItemId()
   const secret = generateSessionSecret()
   const secretHash = hashSessionSecret(secret)
 
@@ -146,12 +149,11 @@ export async function createPasswordResetFromUserPhoneNumber(
   const phoneCodeSalt = generateHashingSalt()
   const phoneCodeHash = await hashPhoneCode(server, phoneCode, phoneCodeSalt)
 
-  await insertUserCodeVerification(
+  const id = await insertUserCodeVerification(
     server,
     userId,
     { phoneNumber: userPhoneNumber },
     {
-      id,
       action,
       secretHash,
       codeHash: phoneCodeHash,
@@ -374,12 +376,13 @@ export async function setPasswordResetSessionAsUserIdentityVerified(
     return { twoFactorVerified: false }
   }
 
-  const [, , count, twoFactorCount] = await server.database.transaction([
+  const [, , count, twoFactorCount] = await replaceSingletonVerifications(server, [
     // A change of the methods ends resets that got this far, so it has to see this one.
     createSigninMethodLockStep(userId),
     // For someone with only this method, another code to the same address or number would prove
     // nothing new. Anyone with another method has something better to show.
     createPasswordResetTwoFactorInsertStep(
+      server,
       passwordResetSessionId,
       { userId, identityVerified: false },
       [
@@ -447,13 +450,14 @@ export async function completePasswordReset(
   ]
 
   const user = { id: userId, ...createNotPasskeyOnlyCondition(server) }
-  const when: Check[] = [{ exists: "session", where: { id: session.id } }]
+  const when: Check[] = [{ exists: "session", where: createNewSessionCondition(session) }]
 
   let count
   let updatedUser
+  let insertedId
 
   try {
-    ;[count, updatedUser] = await server.database.transaction([
+    ;[count, updatedUser, insertedId] = await server.database.transaction([
       {
         update: "user",
         where: user,
@@ -472,8 +476,8 @@ export async function completePasswordReset(
       },
       {
         insert: "session",
-        ...createSessionInsertInput(server, session, verified),
-        from: { table: "user", where: user }
+        ...createSessionInsertInput(server, session, verified, user),
+        ...createIdResult(session.id)
       },
       ...createTwoFactorVerificationSessionsDeletionSteps(server, userId, when),
       createUserActionsDeletionStep(userId, null, when),
@@ -487,11 +491,17 @@ export async function completePasswordReset(
     throw new Error(`failed to complete password reset: ${String(error)}`)
   }
 
-  if (count < 1) {
+  const id = session.id ?? insertedId ?? null
+
+  if (count < 1 || id === null) {
     throw new ItemNotFoundError()
   }
 
-  return { session, sessionSecret, userEmailAddress: updatedUser?.emailAddress ?? null }
+  return {
+    session: { ...session, id, userId },
+    sessionSecret,
+    userEmailAddress: updatedUser?.emailAddress ?? null
+  }
 }
 
 export async function deletePasswordResetSession(

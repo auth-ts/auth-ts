@@ -15,6 +15,8 @@ interface AuthenticatorDataOptions {
 
 export interface CredentialOptions extends AuthenticatorDataOptions {
   clientData?: Record<string, unknown>
+  /** What the page gives the browser as the ID of the user. It's returned with every signature. */
+  userHandle?: string
 }
 
 interface SignatureOptions extends AuthenticatorDataOptions {
@@ -31,6 +33,7 @@ export interface PasskeySignature {
   webauthnAuthenticatorData: string
   webauthnClientDataJSON: string
   webauthnSignature: string
+  webauthnUserHandle?: string
 }
 
 export interface TestPasskey {
@@ -93,6 +96,7 @@ export function createPasskey({
 }: PasskeyOptions = {}): TestPasskey {
   const { privateKey, cosePublicKey } = createKey(algorithm)
   const credentialId = randomBytes(16)
+  let userHandle: string | undefined
 
   function createAuthenticatorData(
     defaultFlags: number,
@@ -113,6 +117,8 @@ export function createPasskey({
   return {
     credentialId: encodeBase64(credentialId),
     createCredential(challenge = new Uint8Array(32), options = {}) {
+      ;({ userHandle } = options)
+
       const challengeBytes =
         typeof challenge === "string" ? Buffer.from(challenge, "base64") : Buffer.from(challenge)
 
@@ -175,7 +181,10 @@ export function createPasskey({
         webauthnCredentialId: encodeBase64(credentialId),
         webauthnAuthenticatorData: encodeBase64(authenticatorData),
         webauthnClientDataJSON: encodeBase64(clientDataJSON),
-        webauthnSignature: encodeBase64(signature)
+        webauthnSignature: encodeBase64(signature),
+        ...(userHandle !== undefined && {
+          webauthnUserHandle: encodeBase64(Buffer.from(userHandle))
+        })
       }
     }
   }

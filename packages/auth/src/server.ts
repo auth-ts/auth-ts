@@ -6,7 +6,7 @@ import {
   resolveSessionJWTOptions,
   type SessionJWTOptions
 } from "./session_jwt"
-import { cleanDatabase, cleanRateLimits } from "./database"
+import { AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
 import type { DatabaseAdapter } from "./database_adapter"
 import type { DeviceSession } from "./device_session"
 import { createDrizzleAuthDatabase, type DrizzleDatabaseOptions } from "./drizzle"
@@ -34,6 +34,7 @@ import type {
   TwoFactorPhoneOptions,
   TwoFactorSenders
 } from "./two_factor_options"
+import { type IdColumns, resolveIds } from "./ids"
 import type { AllowSignin, LifecycleOptions } from "./lifecycle"
 import type { ActionContext, ActionLogger, LoggingOptions } from "./logging"
 import {
@@ -56,6 +57,7 @@ import {
   unlimited
 } from "./ratelimit"
 import type { CookiesOptions, SetCookie } from "./cookies"
+import { hasWebauthnUserHandles } from "./schema"
 import { Semaphore } from "./semaphore"
 import type { AllowSignup } from "./signup"
 import type { ValidatePassword } from "./user"
@@ -169,6 +171,10 @@ export type AuthOptions = BaseAuthOptions &
 
 export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOptions {
   database: DatabaseAdapter
+  // Who makes the IDs of each table, and how the database stores them.
+  ids: IdColumns
+  // Passkeys are made with a handle of their own, because the user ID isn't known before.
+  webauthnUserHandles: boolean
   authMethods: Record<AuthMethod, boolean>
   enabledAuthMethods: Record<AuthMethod, boolean>
   identityVerification: boolean
@@ -405,6 +411,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   const database = getAuthDatabase(options)
 
+  const ids = database instanceof AuthDatabase ? database.ids : resolveIds(database.id)
+
   const memoryRateLimits: (Limit | MemoryLimit)[] = []
 
   function createLimit(
@@ -441,6 +449,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   return {
     database,
+    ids,
+    webauthnUserHandles: hasWebauthnUserHandles(ids),
     authMethods: { password, passkey, signinCode, oauth },
     enabledAuthMethods,
     emailAddress,

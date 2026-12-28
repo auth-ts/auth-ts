@@ -168,12 +168,13 @@ test("refuses a passkey signature that isn't valid", async () => {
     })
 
   const otherPasskey = createPasskey()
+  otherPasskey.createCredential(challenge, { userHandle: "other" })
   expect(await verify(otherPasskey.sign(challenge))).toBe("passkey_not_found")
 
   expect(
     await verify({
-      ...otherPasskey.sign(challenge),
-      webauthnCredentialId: passkey.credentialId
+      ...passkey.sign(challenge),
+      webauthnSignature: otherPasskey.sign(challenge).webauthnSignature
     })
   ).toBe("invalid_webauthn_signature")
 
@@ -204,6 +205,50 @@ test("refuses a passkey signature that isn't valid", async () => {
   )
 
   expect(await verify(passkey.sign(challenge))).toBe("ok")
+})
+
+test("an ID that someone can guess isn't enough to use another passkey sign-in", async () => {
+  let count = 0
+  const app = await createTestApp({ id: { verification: () => String((count += 1)) } })
+  const passkey = createPasskey()
+  await signUp(app, app.openBrowser(), { passkey })
+  const attempt = await app.auth.createPasskeySigninAttempt()
+  const own = await app.auth.createPasskeySigninAttempt()
+  const [id, secret] = attempt.id.split(".")
+  expect(id).toBe(String(count - 1))
+  const visitor = app.openBrowser()
+
+  for (const passkeySigninAttemptId of [
+    id!,
+    `${id}.`,
+    `${id}.${own.id.split(".")[1]}`,
+    `${count}.${secret}`,
+    `${count + 1}.${secret}`
+  ]) {
+    expect(await visitor.run("cancel_passkey_signin", { passkeySigninAttemptId })).toBe(
+      "passkey_signin_attempt_not_found"
+    )
+
+    expect(
+      await visitor.run("verify_passkey_signin_webauthn_signature", {
+        passkeySigninAttemptId,
+        ...passkey.sign(attempt.challenge)
+      })
+    ).toBe("passkey_signin_attempt_not_found")
+  }
+
+  // The secret is never in the logs.
+  await expectOk(visitor.run("start_passkey_signin"))
+  expect(JSON.stringify(app.logs)).not.toContain(secret)
+
+  expect(
+    await app.openBrowser().run("verify_passkey_signin_webauthn_signature", {
+      passkeySigninAttemptId: attempt.id,
+      ...passkey.sign(attempt.challenge)
+    })
+  ).toBe("ok")
+
+  expect(JSON.stringify(app.logs)).not.toContain(secret)
 })
 
 test("a passkey sign-in can be cancelled and ends after an hour", async () => {

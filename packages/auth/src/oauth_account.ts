@@ -1,4 +1,11 @@
-import type { Check, DatabaseRecords, InsertStep, WriteStep } from "./database_adapter"
+import {
+  type Check,
+  type DatabaseRecords,
+  type InsertStep,
+  parent,
+  type SilentWriteStep,
+  type Where
+} from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
   getConfiguredOAuthProvider,
@@ -14,6 +21,7 @@ import {
   type EncryptedOAuthTokens,
   encryptOAuthTokens
 } from "./oauth_token_encryption"
+import { createIdValues } from "./ids"
 import type { Server, SharedServer } from "./server"
 import { createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, toUnixSeconds } from "./time"
@@ -112,18 +120,46 @@ function createOAuthTokenValues({
   }
 }
 
+// The IDs are null until the database has made them.
+export interface NewOAuthAccount extends Omit<OAuthAccount, "id" | "userId"> {
+  id: string | null
+  userId: string | null
+}
+
+// Finds an account that was inserted earlier in the same transaction. Without an ID, this also finds
+// one that was there before, so everything that uses it needs the checks of that insert too.
+export function createNewOAuthAccountCondition({
+  id,
+  userId,
+  provider,
+  providerUserId
+}: NewOAuthAccount): Where<"oauthAccount", never> {
+  return {
+    ...(id === null ? { provider, providerUserId } : { id }),
+    ...(userId !== null && { userId })
+  }
+}
+
 export function createOAuthAccountInsertStep(
-  oauthAccount: OAuthAccount,
+  oauthAccount: NewOAuthAccount,
   tokens: EncryptedOAuthTokens,
-  when: Check[]
-): InsertStep<"oauthAccount"> {
+  when: Check[],
+  // Has to match only the user who gets the account.
+  user: Where<"user", never> = { id: oauthAccount.userId! }
+): Omit<InsertStep<"oauthAccount">, "result"> {
+  const { id, userId, provider, providerUserId, label, createdAt } = oauthAccount
+
   return {
     insert: "oauthAccount",
-    from: { table: "user", where: { id: oauthAccount.userId } },
+    from: { table: "user", where: user },
     values: {
-      ...oauthAccount,
+      ...createIdValues(id),
+      userId: userId ?? parent("id"),
+      provider,
+      providerUserId,
+      label,
       ...createOAuthTokenValues(tokens),
-      createdAt: toUnixSeconds(oauthAccount.createdAt)
+      createdAt: toUnixSeconds(createdAt)
     },
     when
   }
@@ -140,7 +176,7 @@ export function createOAuthAccountUpdateSteps(
   tokens: EncryptedOAuthTokens,
   when: Check[] = [],
   retainedRefreshToken: ReencryptedRefreshToken | null = null
-): WriteStep[] {
+): SilentWriteStep[] {
   return [
     {
       update: "oauthAccount",
@@ -158,7 +194,7 @@ export function createOAuthAccountUpdateSteps(
           } as const
         ]
       : []),
-    ...createUserNameAndPictureSteps(id, userId, oauthUser, when)
+    ...createUserNameAndPictureSteps({ id, userId }, userId, oauthUser, when)
   ]
 }
 
@@ -178,17 +214,14 @@ export async function updateOAuthAccount(
 
 // Only fills in what the user doesn't have yet.
 export function createUserNameAndPictureSteps(
-  oauthAccountId: string,
+  oauthAccount: Where<"oauthAccount">,
   userId: string,
   { name, picture }: OAuthUser,
   when: Check[] = []
-): WriteStep[] {
+): SilentWriteStep[] {
   const updatedAt = { max: toUnixSeconds(new Date()) }
 
-  const checks: Check[] = [
-    { exists: "oauthAccount", where: { id: oauthAccountId, userId } },
-    ...when
-  ]
+  const checks: Check[] = [{ exists: "oauthAccount", where: oauthAccount }, ...when]
 
   return [
     ...(name
@@ -411,7 +444,7 @@ export async function getOAuthUser(
       where: { id: oauthAccountId, label },
       set: { label: oauthUser.label }
     },
-    ...createUserNameAndPictureSteps(oauthAccountId, userId, oauthUser)
+    ...createUserNameAndPictureSteps({ id: oauthAccountId, userId }, userId, oauthUser)
   ])
 
   return oauthUser

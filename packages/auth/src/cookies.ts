@@ -14,6 +14,8 @@ import type { ActionServer, Server } from "./server"
 import { toUnixSeconds } from "./time"
 import {
   createTemporarySessionToken,
+  decodeId,
+  encodeId,
   getCookie,
   getCookieNames,
   isTemporarySessionToken
@@ -75,8 +77,8 @@ export function getCookieName(server: Server, name: string): string {
   return getCookiePrefix(server) + name
 }
 
-// The names that end with an ID. An ID has no underscore, so the names of another app with a longer
-// prefix never match.
+// The names that end with an ID. An encoded ID has no underscore, so the names of another app with a
+// longer prefix never match.
 export function getCookieNamesWithId(server: Server, namePrefix: string): string[] {
   const prefix = getCookiePrefix(server)
 
@@ -94,11 +96,12 @@ export function getServerCookie(
   return getCookie(request, getCookieName(server, name))
 }
 
-// An ID and a secret of 32 bytes in base64. The last character before the "=" only has 4 bits.
+// An encoded ID and a secret of 32 bytes in base64. The last character before the "=" only has 4 bits.
 const sessionTokenPattern = /^([a-z0-9]+)\.[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=(?:\.temporary)?$/
 
 export function getSessionId(sessionToken: string | null): string | null {
-  return sessionToken?.match(sessionTokenPattern)?.[1] ?? null
+  const encodedId = sessionToken?.match(sessionTokenPattern)?.[1]
+  return encodedId === undefined ? null : decodeId(encodedId)
 }
 
 export function setActiveSessionCookies(server: Server, sessionToken: string): void {
@@ -161,7 +164,7 @@ function getExtendedSessionCookies(server: Server): [name: string, value: string
   return server.accountSwitching
     ? [
         [
-          `${deviceSessionTokenCookiePrefix}${getSessionId(extendedSessionToken)}`,
+          deviceSessionTokenCookiePrefix + encodeId(getSessionId(extendedSessionToken)!),
           extendedSessionToken
         ],
         [renewedSessionTokenCookieName, extendedSessionToken]
@@ -176,7 +179,7 @@ export function setEndedSessions(server: Server, sessionIds: string[]): void {
   }
 
   const cookies = server.sessionCookies
-  const endedNames = sessionIds.map((id) => endedSessionCookiePrefix + id)
+  const endedNames = sessionIds.map((id) => endedSessionCookiePrefix + encodeId(id))
 
   for (const name of endedNames) {
     cookies.set(name, String(toUnixSeconds(new Date())))
@@ -215,7 +218,7 @@ export function endSessionJWT(server: Server): void {
 }
 
 export function isEndedSession(server: Server, sessionId: string): boolean {
-  return getServerCookie(server, endedSessionCookiePrefix + sessionId) !== null
+  return getServerCookie(server, endedSessionCookiePrefix + encodeId(sessionId)) !== null
 }
 
 export function endDeviceSessions(server: Server, sessionIds: string[]): void {
@@ -227,7 +230,7 @@ export function endDeviceSessions(server: Server, sessionIds: string[]): void {
   }
 
   for (const sessionId of sessionIds) {
-    server.sessionCookies.set(deviceSessionTokenCookiePrefix + sessionId, "")
+    server.sessionCookies.set(deviceSessionTokenCookiePrefix + encodeId(sessionId), "")
   }
 
   setEndedSessions(server, sessionIds)

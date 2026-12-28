@@ -135,7 +135,7 @@ export async function startSessionDeletionAction(
     session.userId,
     sessionDeletionSession.id,
     targetSessionId,
-    server.identityVerification ? identityVerificationSession.id : null
+    identityVerificationSession?.id ?? null
   )
 
   const sessionDeletionSessionToken = createSessionToken(
@@ -143,7 +143,7 @@ export async function startSessionDeletionAction(
     sessionDeletionSessionSecret
   )
 
-  if (!server.identityVerification) {
+  if (identityVerificationSession === null) {
     return { values: { sessionDeletionSessionToken } }
   }
 

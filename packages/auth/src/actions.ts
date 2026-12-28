@@ -107,6 +107,7 @@ import {
   checkPasskeyWebauthnCredentialIdAvailability,
   getPasskey,
   getPasskeyByWebauthnCredentialId,
+  getPasskeyCountAndWebauthnUserHandle,
   getUserPasskeyCount,
   getUserPasskeys,
   verifyPasskeyNamePattern
@@ -132,6 +133,7 @@ import {
 import {
   completePasskeySignin,
   createPasskeySigninAttempt,
+  createPasskeySigninAttemptToken,
   deletePasskeySigninAttempt,
   getPasskeySigninAttempt
 } from "./passkey_signin"
@@ -227,6 +229,7 @@ import {
   verifyUserPasswordStrength
 } from "./user"
 import {
+  isPasskeyOwner,
   validatePasskeyRegistrationWebauthnAuthenticator,
   validatePasskeyRegistrationWebauthnClient,
   validatePasskeyVerificationWebauthnAuthenticator,
@@ -614,7 +617,7 @@ export async function setSignupPasswordAction(
     return { errorCode: "weak_password" }
   }
 
-  if (!(await server.userSetPasswordRateLimit.consume(signupSession.targetUserId))) {
+  if (!(await server.userSetPasswordRateLimit.consume(signupSession.webauthnUserHandle))) {
     return { errorCode: "rate_limited" }
   }
 
@@ -1243,7 +1246,7 @@ export async function startPasskeySigninAction(
 
   return {
     values: {
-      passkeySigninAttemptId: passkeySigninAttempt.id,
+      passkeySigninAttemptId: createPasskeySigninAttemptToken(passkeySigninAttempt),
       webauthnChallenge: encodeBase64(passkeySigninAttempt.challenge)
     }
   }
@@ -1288,7 +1291,8 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
   webauthnCredentialId: Uint8Array,
   webauthnAuthenticatorData: Uint8Array,
   webauthnClientDataJSON: Uint8Array,
-  webauthnSignature: Uint8Array
+  webauthnSignature: Uint8Array,
+  webauthnUserHandle: Uint8Array | null
 ): Promise<ActionResult<"verify_passkey_signin_webauthn_signature">> {
   let passkeySigninAttempt
 
@@ -1318,6 +1322,10 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
     )
 
     return { errorCode: "unexpected_error" }
+  }
+
+  if (!isPasskeyOwner(passkey, webauthnUserHandle)) {
+    return { errorCode: "passkey_not_found" }
   }
 
   let webauthnAuthenticator
@@ -1793,7 +1801,8 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
   webauthnCredentialId: Uint8Array,
   webauthnAuthenticatorData: Uint8Array,
   webauthnClientDataJSON: Uint8Array,
-  webauthnSignature: Uint8Array
+  webauthnSignature: Uint8Array,
+  webauthnUserHandle: Uint8Array | null
 ): Promise<ActionResult<"verify_identity_verification_passkey_webauthn_signature">> {
   const validated = await validateActionIdentityVerificationSession(
     server,
@@ -1854,7 +1863,7 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
     return { errorCode: "unexpected_error" }
   }
 
-  if (passkey.userId !== session.userId) {
+  if (passkey.userId !== session.userId || !isPasskeyOwner(passkey, webauthnUserHandle)) {
     return { errorCode: "user_mismatch" }
   }
 
@@ -2342,7 +2351,7 @@ export async function startEmailAddressUpdateAction(
     session.id,
     session.userId,
     emailAddressUpdateSession.id,
-    server.identityVerification ? identityVerificationSession.id : null
+    identityVerificationSession?.id ?? null
   )
 
   return {
@@ -2351,7 +2360,7 @@ export async function startEmailAddressUpdateAction(
         emailAddressUpdateSession.id,
         emailAddressUpdateSessionSecret
       ),
-      ...(server.identityVerification && {
+      ...(identityVerificationSession !== null && {
         identityVerificationSessionToken: createSessionToken(
           identityVerificationSession.id,
           identityVerificationSessionSecret
@@ -2944,9 +2953,13 @@ export async function startPasskeyRegistrationAction(
   const { session } = validated
 
   let userPasskeyCount: number
+  let webauthnUserHandle: string
 
   try {
-    userPasskeyCount = await getUserPasskeyCount(server, session.userId)
+    ;({ count: userPasskeyCount, webauthnUserHandle } = await getPasskeyCountAndWebauthnUserHandle(
+      server,
+      session.userId
+    ))
   } catch (error) {
     logActionInternalError(server, `failed to get user passkey count: ${String(error)}`)
     return { errorCode: "unexpected_error" }
@@ -2967,7 +2980,7 @@ export async function startPasskeyRegistrationAction(
       passkeyRegistrationSessionSecret,
       identityVerificationSession,
       identityVerificationSessionSecret
-    } = await createPasskeyRegistrationSession(server, session.id))
+    } = await createPasskeyRegistrationSession(server, session.id, webauthnUserHandle))
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -3640,7 +3653,7 @@ export async function startAccountDeletionAction(
     session.id,
     session.userId,
     accountDeletionSession.id,
-    server.identityVerification ? identityVerificationSession.id : null
+    identityVerificationSession?.id ?? null
   )
 
   const accountDeletionSessionToken = createSessionToken(
@@ -3648,7 +3661,7 @@ export async function startAccountDeletionAction(
     accountDeletionSessionSecret
   )
 
-  if (!server.identityVerification) {
+  if (identityVerificationSession === null) {
     return { values: { accountDeletionSessionToken } }
   }
 

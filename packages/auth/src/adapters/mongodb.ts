@@ -23,6 +23,7 @@ import {
   type TableName
 } from "../database_adapter"
 import { toCamelCase } from "../database_names"
+import { hasDerivedCodeIds, type IdOption, type IdStrategy, idTables, resolveIds } from "../ids"
 import { tables } from "../schema"
 
 type Where = { or?: readonly Where[] } & { [field: string]: unknown }
@@ -85,14 +86,30 @@ const cleanupBatchSize = 1000
 const writeConflict = 112
 const duplicateKey = 11000
 
+type MongoIdOption = IdOption<Exclude<IdStrategy, "integer">>
+
+export interface MongoDatabaseOptions {
+  /**
+   * Who makes the IDs: `"uuid"` or your own function, for every table or for each. Random strings by
+   * default. MongoDB can't make integers. Pass the same option to `createCollections`.
+   */
+  id?: MongoIdOption
+}
+
 /**
  * Pass a client that is connected to a replica set, and close it yourself. If the client is somewhere
  * else, such as in a Durable Object, pass a function that calls `runSteps` there.
  */
 export class MongoDatabase implements DatabaseAdapter {
+  public readonly id: MongoIdOption | undefined
   private runSteps: (steps: readonly Step[]) => Promise<unknown[]>
 
-  constructor(client: MongoClient | ((steps: readonly Step[]) => Promise<unknown[]>)) {
+  constructor(
+    client: MongoClient | ((steps: readonly Step[]) => Promise<unknown[]>),
+    { id }: MongoDatabaseOptions = {}
+  ) {
+    resolveMongoIds(id)
+    this.id = id
     this.runSteps = typeof client === "function" ? client : (steps) => runSteps(client, steps)
   }
 
@@ -136,7 +153,12 @@ export class MongoDatabase implements DatabaseAdapter {
  * Creates the collections and indexes that are missing, in the database that `MongoDatabase` uses
  * with this client. It never changes or deletes any data.
  */
-export async function createCollections(client: MongoClient): Promise<void> {
+export async function createCollections(
+  client: MongoClient,
+  { id }: MongoDatabaseOptions = {}
+): Promise<void> {
+  const ids = resolveMongoIds(id)
+
   // Without this, a client with `w: 0` wouldn't notice that an index can't be created.
   const database = client.db(undefined, { writeConcern: { w: "majority" } })
 
@@ -144,9 +166,18 @@ export async function createCollections(client: MongoClient): Promise<void> {
     const collection = await database.createCollection(toCamelCase(name))
 
     // Nothing is stored for a field without a value, so any number of records can have none.
-    const descriptions = indexes.map((index) => ({
+    const neededIndexes = indexes.filter(
+      ({ whereIn }) => whereIn === undefined || !hasDerivedCodeIds(ids)
+    )
+
+    const descriptions = neededIndexes.map((index) => ({
       key: Object.fromEntries(index.columns.map((column) => [toCamelCase(column), 1])),
       ...(index.unique === true && { unique: true }),
+      ...(index.whereIn !== undefined && {
+        partialFilterExpression: {
+          [toCamelCase(index.whereIn.column)]: { $in: [...index.whereIn.values] }
+        }
+      }),
       ...(index.columns.every((name) =>
         columns.some((column) => column.name === name && column.notNull !== true)
       ) && { sparse: true })
@@ -156,6 +187,17 @@ export async function createCollections(client: MongoClient): Promise<void> {
       await collection.createIndexes(descriptions)
     }
   }
+}
+
+function resolveMongoIds(id: IdOption | undefined): ReturnType<typeof resolveIds> {
+  const ids = resolveIds(id)
+  const table = idTables.find((name) => ids[name].generate === null)
+
+  if (table !== undefined) {
+    throw new Error(`MongoDB can't make integers, so database.id can't be "integer" for '${table}'`)
+  }
+
+  return ids
 }
 
 /** Runs the steps in one transaction. The client has to be connected to a replica set. */
@@ -280,12 +322,12 @@ class StepRunner {
       return await this.getCollection(step.count).countDocuments(filter, this.readOptions)
     }
 
-    const count =
-      "insert" in step
-        ? await this.insert(step)
-        : "update" in step
-          ? await this.update(step)
-          : await this.delete(step)
+    if ("insert" in step) {
+      const id = await this.insert(step)
+      return step.result === "id" ? id : getWriteResult(step, id === null ? 0 : 1)
+    }
+
+    const count = "update" in step ? await this.update(step) : await this.delete(step)
 
     return getWriteResult(step, count)
   }
@@ -377,12 +419,13 @@ class StepRunner {
     return document ?? null
   }
 
-  private async insert(step: InsertStep): Promise<number> {
-    const { insert: table, from, values, when, onConflict } = step
+  // Returns the ID, or null if nothing was inserted or changed.
+  private async insert(step: InsertStep): Promise<string | null> {
+    const { insert: table, from, values, when, onConflict, conflictFields } = step
     const parent = await this.findParent(from, when)
 
     if (parent === null) {
-      return 0
+      return null
     }
 
     // A verification ends with the one it belongs to, so that one can't be deleted at the same time.
@@ -393,9 +436,7 @@ class StepRunner {
     const document: Document = { ...defaultValues[table] }
 
     for (const [field, value] of Object.entries(values)) {
-      const stored = isParentField(value)
-        ? parent[getName(from!.table, value.parent)]
-        : getValue(value)
+      const stored = readValue(value, from, parent)
 
       if ((stored ?? null) !== null) {
         document[getName(table, field)] = stored
@@ -420,22 +461,29 @@ class StepRunner {
       )
 
       await this.lockReferences(table, document)
-      return 1
+      return _id
     }
+
+    const key: Document =
+      conflictFields === undefined
+        ? { _id }
+        : Object.fromEntries(conflictFields.map((field) => [field, document[field]]))
 
     // Only the first one that matches changes the record, because it also changes the write ID.
     const { upsertedCount, modifiedCount } = await this.getCollection(table).bulkWrite(
       [
         {
           updateOne: {
-            filter: { _id },
-            update: { $setOnInsert: { ...fields, writeId } },
+            filter: key,
+            update: {
+              $setOnInsert: { ...(conflictFields !== undefined && { _id }), ...fields, writeId }
+            },
             upsert: true
           }
         },
         ...onConflict.map(({ where = {}, set }) => ({
           updateOne: {
-            filter: { $and: [{ _id, writeId: { $ne: writeId } }, compileWhere(table, where)] },
+            filter: { $and: [{ ...key, writeId: { $ne: writeId } }, compileWhere(table, where)] },
             update: compileSet(table, set, writeId)
           }
         }))
@@ -449,15 +497,16 @@ class StepRunner {
       modifiedCount > 0 &&
       onConflict.some(({ set }) => getReferences(table).some(({ field }) => field in set))
     ) {
-      const saved = await this.getCollection(table).findOne({ _id }, { session: this.session })
+      const saved = await this.getCollection(table).findOne(key, { session: this.session })
       await this.lockReferences(table, saved!)
     }
 
-    return upsertedCount + modifiedCount
+    return upsertedCount + modifiedCount > 0 ? _id : null
   }
 
   private async update(step: UpdateStep): Promise<number> {
-    const { update: table, from, where, when, set } = step
+    const { update: table, from, where, when } = step
+    let { set }: { set: Document } = step
     let filter: Document
 
     if (from !== undefined) {
@@ -468,6 +517,10 @@ class StepRunner {
       }
 
       filter = compileWhere(table, where, { table: from.table, record })
+
+      set = Object.fromEntries(
+        Object.entries(set).map(([field, value]) => [field, readValue(value, from, record) ?? null])
+      )
     } else if (when !== undefined) {
       filter = { _id: { $in: await this.findIds(table, where, when) } }
     } else {
@@ -611,6 +664,18 @@ function getValue(value: unknown): unknown {
   }
 
   return value
+}
+
+function readValue(value: unknown, from: Source | undefined, parent: Document): unknown {
+  if (!isParentField(value)) {
+    return getValue(value)
+  }
+
+  if (from === undefined) {
+    throw new Error("there is no parent record")
+  }
+
+  return parent[getName(from.table, value.parent)]
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -800,6 +865,8 @@ function compileSet(table: TableName, set: Document, writeId: ObjectId): Documen
       $set[name] = getValue(value)
     } else if ("max" in value) {
       $max[name] = value.max
+    } else if (!("increment" in value)) {
+      throw new Error(`${field} has an unknown value`)
     } else {
       $inc[name] = value.increment
     }

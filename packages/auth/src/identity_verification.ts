@@ -1,11 +1,17 @@
 import { type Session, validateActionSession } from "./session"
 import { logActionInternalError } from "./logging"
 import { sessionTokenCookieNames, type VerifyingAction } from "./action_definitions"
-import { type Check, type InsertStep, parent } from "./database_adapter"
+import {
+  type Check,
+  DatabaseConstraintError,
+  type InsertStep,
+  parent,
+  type SilentWriteStep
+} from "./database_adapter"
 import { generateEmailCode, hashEmailCode } from "./email_code"
 import { EmailAddressNotSetError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
-import { generateItemId } from "./random"
+import { createId, createIdResult, createIdValues } from "./ids"
 import type { ActionServer, Server, SharedServer } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
@@ -17,10 +23,14 @@ import {
   createCodeIncludes,
   createCodeInsertStep,
   createRelatedVerificationValues,
+  createSessionUserLockStep,
+  createSingletonVerificationInput,
   createVerificationDeletionStep,
   createVerificationUserLockStep,
   getUserActions,
   insertRelatedVerification,
+  type NewVerification,
+  replaceSingletonVerifications,
   verifiedIdentityValues
 } from "./verification"
 import { generateChallenge } from "./webauthn/parse"
@@ -152,24 +162,50 @@ export async function verifyActionUserPassword(
   return (await verifyUserPassword(server, user, password)) ? null : "incorrect_password"
 }
 
-export function createIdentityVerificationSession(
+interface NewUserChange {
+  verifyingAction: VerifyingAction
+  // Has the hash of a new secret, but no ID.
+  insertStep: InsertStep<"verification">
+  // These run before the change is inserted.
+  steps?: SilentWriteStep[]
+  createdAt: Date
+}
+
+interface InsertedUserChange<T> {
+  id: string
+  identityVerificationSession: T
+  identityVerificationSessionSecret: Uint8Array
+}
+
+// Inserts a change to the account of a signed-in user, together with its identity check. A change that
+// ends the unfinished ones locks the user too. On Postgres it could otherwise miss one that is being
+// started.
+export async function insertUserChange<const T extends boolean>(
   server: Server,
   sessionId: string,
-  verifyingAction: VerifyingAction,
-  verifyingActionId: string,
-  createdAt: Date
-): {
-  identityVerificationSession: IdentityVerificationSession
-  identityVerificationSessionSecret: Uint8Array
-} {
+  { verifyingAction, insertStep, steps = [], createdAt }: NewUserChange,
+  // Without the check, there is no session for it.
+  checkIdentity: T
+): Promise<
+  InsertedUserChange<
+    T extends true ? IdentityVerificationSession : IdentityVerificationSession | null
+  >
+> {
+  const changeId = createId(server, "verification")
+  const secretHash = insertStep.values.secretHash as Uint8Array
+
+  const change: NewVerification = {
+    id: changeId,
+    where: changeId === null ? { sessionId, secretHash } : { id: changeId }
+  }
+
+  const identityVerificationSessionId = checkIdentity ? createId(server, "verification") : null
   const identityVerificationSessionSecret = generateSessionSecret()
 
-  const identityVerificationSession: IdentityVerificationSession = {
-    id: generateItemId(),
+  const identityVerificationSession = {
     sessionId,
     secretHash: hashSessionSecret(identityVerificationSessionSecret),
     verifyingAction,
-    verifyingActionId,
     passkeyVerificationChallenge: server.enabledAuthMethods.passkey ? generateChallenge() : null,
     userPasswordVerified: false,
     twoFactorMethods: [],
@@ -181,30 +217,77 @@ export function createIdentityVerificationSession(
     createdAt
   }
 
-  return { identityVerificationSession, identityVerificationSessionSecret }
+  let results
+
+  try {
+    results = await server.database.transaction([
+      createSessionUserLockStep(sessionId),
+      ...steps,
+      {
+        ...insertStep,
+        values: { ...createIdValues(change.id), ...insertStep.values },
+        result: "id"
+      },
+      ...(checkIdentity
+        ? [
+            {
+              ...createIdentityVerificationSessionInsertStep(
+                server,
+                change,
+                identityVerificationSession,
+                identityVerificationSessionId
+              ),
+              ...createIdResult(identityVerificationSessionId)
+            }
+          ]
+        : [])
+    ])
+  } catch (error) {
+    if (error instanceof DatabaseConstraintError) {
+      throw new ItemNotFoundError()
+    }
+
+    throw new Error(`failed to insert into verification table: ${String(error)}`)
+  }
+
+  const [id = null, insertedId] = results.slice(steps.length + 1) as (string | null | undefined)[]
+
+  if (id === null) {
+    throw new ItemNotFoundError()
+  }
+
+  const session: IdentityVerificationSession | null = checkIdentity
+    ? {
+        ...identityVerificationSession,
+        id: identityVerificationSessionId ?? insertedId!,
+        verifyingActionId: id
+      }
+    : null
+
+  return {
+    id,
+    identityVerificationSession: session as IdentityVerificationSession,
+    identityVerificationSessionSecret
+  }
 }
 
 // Belongs to the change that was inserted before it, and ends with it.
-export function createIdentityVerificationSessionInsertStep(
+function createIdentityVerificationSessionInsertStep(
   server: Server,
-  identityVerificationSession: IdentityVerificationSession
+  change: NewVerification,
+  session: Omit<IdentityVerificationSession, "id" | "verifyingActionId">,
+  id: string | null
 ): InsertStep<"verification"> {
   return {
     insert: "verification",
-    from: {
-      table: "verification",
-      where: { id: identityVerificationSession.verifyingActionId }
-    },
+    from: { table: "verification", where: change.where },
     values: {
-      ...createRelatedVerificationValues(
-        identityVerificationSession.verifyingActionId,
-        "identity_verification"
-      ),
-      id: identityVerificationSession.id,
-      secretHash: identityVerificationSession.secretHash,
-      identifier: identityVerificationSession.verifyingAction,
+      ...createIdValues(id),
+      ...createRelatedVerificationValues("identity_verification"),
+      secretHash: session.secretHash,
+      identifier: session.verifyingAction,
       ...(server.authMethods.passkey && {
-        passkeyVerificationChallenge: identityVerificationSession.passkeyVerificationChallenge
+        passkeyVerificationChallenge: session.passkeyVerificationChallenge
       }),
       createdAt: parent("createdAt")
     }
@@ -417,7 +500,7 @@ export async function issueIdentityVerificationSessionEmailCode(
   let record
 
   try {
-    ;[, record] = await server.database.transaction([
+    ;[, record] = await replaceSingletonVerifications(server, [
       createVerificationUserLockStep(identityVerificationSessionId),
       {
         findOne: "verification",
@@ -428,6 +511,7 @@ export async function issueIdentityVerificationSessionEmailCode(
         }
       },
       createCodeInsertStep(
+        server,
         identityVerificationSessionId,
         "identity_verification",
         "email_code",
@@ -491,15 +575,13 @@ export async function setIdentityVerificationSessionUserPasswordAsVerified(
       table: "verification",
       where: { id: identityVerificationSessionId, action: "identity_verification" }
     },
-    values: {
-      ...createRelatedVerificationValues(
-        identityVerificationSessionId,
-        "identity_verification_user_password"
-      ),
-      identityVerified: true,
-      createdAt: toUnixSeconds(new Date())
-    },
-    onConflict: [{ set: { identityVerified: true } }]
+    ...createSingletonVerificationInput(
+      server,
+      identityVerificationSessionId,
+      "identity_verification_user_password",
+      { identityVerified: true, createdAt: toUnixSeconds(new Date()) },
+      { identityVerified: true }
+    )
   })
 }
 

@@ -43,7 +43,7 @@ const loadPage = createServerFn().handler(async () => {
 
   return {
     accountRecoverySessionId: accountRecoverySession.id,
-    userId: user.id,
+    webauthnUserHandle: accountRecoverySession.webauthnUserHandle,
     username: getPasskeyUsername(user),
     passkeyRegistrationChallenge: encodeBase64(accountRecoverySession.passkeyRegistrationChallenge),
     passkeyVerificationChallenge: encodeBase64(accountRecoverySession.passkeyVerificationChallenge),
@@ -66,7 +66,7 @@ export const Route = createFileRoute("/recover-account/register-passkey")({
 function RecoverAccountRegisterPasskeyPage() {
   const {
     accountRecoverySessionId,
-    userId,
+    webauthnUserHandle,
     username,
     passkeyRegistrationChallenge,
     passkeyVerificationChallenge,
@@ -95,7 +95,7 @@ function RecoverAccountRegisterPasskeyPage() {
       try {
         credential = await createPasskeyCredential(
           passkeyRegistrationChallenge,
-          userId,
+          webauthnUserHandle,
           username,
           []
         )
@@ -136,17 +136,11 @@ function RecoverAccountRegisterPasskeyPage() {
         return
       }
 
-      const { webauthnAuthenticatorData, webauthnClientDataJSON, webauthnSignature } =
-        getAssertionValues(credential)
+      const { webauthnCredentialId: _, ...values } = getAssertionValues(credential)
 
       const result = await authClient.sendAction(
         "verify_account_recovery_passkey_webauthn_signature",
-        {
-          accountRecoverySessionId,
-          webauthnAuthenticatorData,
-          webauthnClientDataJSON,
-          webauthnSignature
-        }
+        { accountRecoverySessionId, ...values }
       )
 
       if (!result.ok) {

@@ -2,6 +2,7 @@ import { type AuthDatabase, type AuthDatabaseDriver, createAuthDatabase } from "
 import type { AuthDatabaseNames } from "./database_names"
 import type { DatabaseStatement } from "./database_statements"
 import { stripErrorParams } from "./error_redaction"
+import type { IdOption } from "./ids"
 
 interface PostgresDatabase {
   execute(query: any): any
@@ -26,14 +27,22 @@ interface D1 extends Batch {
 export interface DrizzleDatabaseOptions extends AuthDatabaseNames {
   /** Your Drizzle connection, on SQLite or Postgres. */
   db: PostgresDatabase | SQLiteDatabase
+  /**
+   * Who makes the IDs: `"integer"`, `"uuid"` or your own function, for every table or for each.
+   * Random strings by default. Generate the tables again before you use another one.
+   */
+  id?: IdOption
 }
 
-export function createDrizzleAuthDatabase({ db, ...names }: DrizzleDatabaseOptions): AuthDatabase {
+export function createDrizzleAuthDatabase({
+  db,
+  ...options
+}: DrizzleDatabaseOptions): AuthDatabase {
   const isPostgres = "execute" in db
   const driver = isPostgres ? createPostgresDriver(db) : createSQLiteDriver(db)
 
   return createAuthDatabase({
-    ...names,
+    ...options,
     dialect: isPostgres ? "postgresql" : "sqlite",
     query: (statement, params) => withDriverError(driver.query(statement, params)),
     transaction: (statements) => withDriverError(driver.transaction(statements))

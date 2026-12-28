@@ -9,6 +9,8 @@ Use the ID from `auth.getUserPasskeys(user.id)` and show the passkey name on the
 
 Ask people to remove the passkey from their password manager too, but only once the server has deleted it. It stays there and can still be offered at sign-in.
 
+Someone who deleted their last passkey can add a new one at any time. When [the database makes the IDs of users](/docs/database#ids), it gets another user handle, so a password manager can show the old one next to it if they never removed it.
+
 Don't automate that with `signalUnknownCredential` or `signalAllAcceptedCredentials`: on iOS and macOS 26, they can also delete the passkey of [another account on the same site](https://bugs.webkit.org/show_bug.cgi?id=322267).
 
 If the server returns `last_signin_method`, help the user [add another way to sign in](/docs/account/remove#last-sign-in-method) before retrying.

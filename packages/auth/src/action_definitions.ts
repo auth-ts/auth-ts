@@ -340,6 +340,7 @@ export interface Actions {
       webauthnAuthenticatorData: string
       webauthnClientDataJSON: string
       webauthnSignature: string
+      webauthnUserHandle?: string
       rememberMe?: boolean
     }
     result: { sessionToken: string }
@@ -376,6 +377,7 @@ export interface Actions {
       webauthnAuthenticatorData: string
       webauthnClientDataJSON: string
       webauthnSignature: string
+      webauthnUserHandle?: string
       identityVerificationSessionToken: string
     }
     result: { verifiedAction: VerifyingAction }
@@ -872,6 +874,7 @@ export interface Actions {
       webauthnAuthenticatorData: string
       webauthnClientDataJSON: string
       webauthnSignature: string
+      webauthnUserHandle?: string
     }
     result: {}
     errorCode:
@@ -2319,7 +2322,7 @@ type Matches<List, Available> = List extends null
       : true
     : true
 
-export type AvailableActions<Available extends AuthMethod | ActionOption> = {
+export type AvailableActions<Available extends string> = {
   [A in ActionName]: Matches<Rules[A]["methods"], Available> extends true
     ? Matches<Rules[A]["options"], Available> extends true
       ? A

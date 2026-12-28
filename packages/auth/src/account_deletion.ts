@@ -2,12 +2,10 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import type { Check } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
-  createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
-  identityVerificationSessionVerifyingActionAccountDeletion
+  identityVerificationSessionVerifyingActionAccountDeletion,
+  insertUserChange
 } from "./identity_verification"
-import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
@@ -16,8 +14,7 @@ import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from ".
 import {
   setUserIdentityVerified,
   createUserVerificationInsertStep,
-  deleteUserVerification,
-  insertUserVerification
+  deleteUserVerification
 } from "./verification"
 
 export interface AccountDeletionSession {
@@ -34,45 +31,38 @@ export async function createAccountDeletionSession(
 ): Promise<{
   accountDeletionSession: AccountDeletionSession
   accountDeletionSessionSecret: Uint8Array
-  identityVerificationSession: IdentityVerificationSession
+  identityVerificationSession: IdentityVerificationSession | null
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
-
   const accountDeletionSessionSecret = generateSessionSecret()
+  const secretHash = hashSessionSecret(accountDeletionSessionSecret)
 
-  const accountDeletionSession: AccountDeletionSession = {
-    id: generateItemId(),
-    sessionId,
-    secretHash: hashSessionSecret(accountDeletionSessionSecret),
-    identityVerified: false,
-    createdAt: now
-  }
-
-  const { identityVerificationSession, identityVerificationSessionSecret } =
-    createIdentityVerificationSession(
+  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+    await insertUserChange(
       server,
       sessionId,
-      identityVerificationSessionVerifyingActionAccountDeletion,
-      accountDeletionSession.id,
-      now
+      {
+        verifyingAction: identityVerificationSessionVerifyingActionAccountDeletion,
+        insertStep: createUserVerificationInsertStep({
+          action: "account_deletion",
+          sessionId,
+          secretHash,
+          createdAt: now
+        }),
+        createdAt: now
+      },
+      server.identityVerification
     )
 
-  await insertUserVerification(server, sessionId, [
-    createUserVerificationInsertStep({
-      id: accountDeletionSession.id,
-      action: "account_deletion",
-      sessionId,
-      secretHash: accountDeletionSession.secretHash,
-      createdAt: now
-    }),
-    ...(server.identityVerification
-      ? [createIdentityVerificationSessionInsertStep(server, identityVerificationSession)]
-      : [])
-  ])
-
   return {
-    accountDeletionSession,
+    accountDeletionSession: {
+      id,
+      sessionId,
+      secretHash,
+      identityVerified: false,
+      createdAt: now
+    },
     accountDeletionSessionSecret,
     identityVerificationSession,
     identityVerificationSessionSecret

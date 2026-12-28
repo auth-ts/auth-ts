@@ -75,7 +75,13 @@ export function testReferences(open: () => Promise<TestDatabase>): void {
         const table = toCamelCase(name) as TableName
         const key = table === "rateLimit" ? "key" : "id"
         await database.transaction([createRecord(name, "x", "a")])
-        const optional = columns.filter((column) => !column.notNull || column.default !== undefined)
+
+        // The default tables don't have the handle.
+        const optional = columns.filter(
+          (column) =>
+            (!column.notNull || column.default !== undefined) &&
+            column.name !== "webauthn_user_handle"
+        )
 
         const record = await database.findOne(table, {
           where: { [key]: "x" },

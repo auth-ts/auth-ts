@@ -3,7 +3,15 @@ import { dirname, resolve } from "node:path"
 import { runInNewContext } from "node:vm"
 import { expect, test, vi } from "vitest"
 import { API, ModuleKind, ModuleResolutionKind, ScriptTarget } from "typescript/sync"
-import { configure, initial, methods, databases, type Config } from "../src/lib/config"
+import {
+  configure,
+  getIdChoices,
+  ids,
+  initial,
+  methods,
+  databases,
+  type Config
+} from "../src/lib/config"
 import { flows, stepLabels } from "../src/lib/flows"
 import actions from "../src/generated/actions.json"
 
@@ -59,6 +67,36 @@ test("usernames can be added to any setup but cannot create accounts on their ow
       expect.arrayContaining(["account/username", "sign-in/password", "account/reset"])
     )
   }
+})
+
+test("the IDs are set wherever the database is, and only when they aren't the default", () => {
+  for (const database of databases) {
+    const base = { ...initial, database }
+    const { files } = configure(base)
+    expect(Object.values(files).join("\n")).not.toMatch(/\bid: ["(]/)
+
+    for (const choice of getIdChoices(database)) {
+      const id = ids[choice]
+      const output = configure({ ...base, ids: choice })
+      const changed = Object.keys(files).filter((file) => output.files[file] !== files[file])
+
+      expect(changed).toEqual(
+        id === null
+          ? []
+          : database === "MongoDB"
+            ? ["src/lib/database.ts", "scripts/push.ts"]
+            : database === "Your own SQL functions"
+              ? ["src/lib/database.ts"]
+              : ["src/lib/auth.ts"]
+      )
+
+      for (const file of changed) expect(output.files[file]).toContain(`id: ${id}`)
+    }
+  }
+
+  const mongo = { ...initial, database: "MongoDB" as const }
+  expect(getIdChoices("MongoDB")).not.toContain("Integers")
+  expect(configure({ ...mongo, ids: "Integers" })).toEqual(configure(mongo))
 })
 
 test("sign-up is open unless it is turned off", () => {
@@ -412,7 +450,13 @@ test("the generated MongoDB files compile with the driver", () => {
   const dir = mkdtempSync(resolve("tests/fixture-"))
 
   try {
-    const { files } = configure({ ...initial, database: "MongoDB", password: true, passkey: true })
+    const { files } = configure({
+      ...initial,
+      database: "MongoDB",
+      ids: "Your own function",
+      password: true,
+      passkey: true
+    })
 
     const paths = Object.keys(files)
       .filter((name) => name.endsWith(".ts") && !name.startsWith("src/routes/"))
@@ -451,7 +495,8 @@ test("the instructions for your own SQL functions match what createAuthDatabase 
   try {
     const { files, databaseNote, install, migrate } = configure({
       ...initial,
-      database: "Your own SQL functions"
+      database: "Your own SQL functions",
+      ids: "Integers"
     })
 
     const [, imported] = /import \{ (.+) \} from "\.\/adapter"/.exec(files["src/lib/database.ts"])!
@@ -632,6 +677,9 @@ test("generated server and client compile and filter editor suggestions", () => 
       { session: "1 hour", google: true, automaticLinking: false },
       { password: true, applicationActions: true },
       { accountSwitching: true, session: "1 day" },
+      { ids: "Integers", passkey: true },
+      { ids: "UUIDs" },
+      { ids: "Your own function" },
       { password: true, twoFactor: true },
       {
         password: true,

@@ -2,12 +2,10 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import type { Check } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
-  createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
-  identityVerificationSessionVerifyingActionSessionDeletion
+  identityVerificationSessionVerifyingActionSessionDeletion,
+  insertUserChange
 } from "./identity_verification"
-import { generateItemId } from "./random"
 import { getRequestRememberedDeviceId } from "./remembered_device"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
@@ -19,7 +17,6 @@ import {
   createVerificationDeletionStep,
   deleteUserVerification,
   getUserActions,
-  insertUserVerification,
   setUserIdentityVerified
 } from "./verification"
 
@@ -41,48 +38,41 @@ export async function createSessionDeletionSession(
 ): Promise<{
   sessionDeletionSession: SessionDeletionSession
   sessionDeletionSessionSecret: Uint8Array
-  identityVerificationSession: IdentityVerificationSession
+  identityVerificationSession: IdentityVerificationSession | null
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
-
   const sessionDeletionSessionSecret = generateSessionSecret()
+  const secretHash = hashSessionSecret(sessionDeletionSessionSecret)
 
-  const sessionDeletionSession: SessionDeletionSession = {
-    id: generateItemId(),
-    sessionId,
-    secretHash: hashSessionSecret(sessionDeletionSessionSecret),
-    targetSessionId,
-    allOtherDevices: targetSessionId === null,
-    identityVerified: false,
-    createdAt: now
-  }
-
-  const { identityVerificationSession, identityVerificationSessionSecret } =
-    createIdentityVerificationSession(
+  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+    await insertUserChange(
       server,
       sessionId,
-      identityVerificationSessionVerifyingActionSessionDeletion,
-      sessionDeletionSession.id,
-      now
+      {
+        verifyingAction: identityVerificationSessionVerifyingActionSessionDeletion,
+        insertStep: createUserVerificationInsertStep({
+          action: targetSessionId === null ? "other_sessions_deletion" : "session_deletion",
+          sessionId,
+          secretHash,
+          target: targetSessionId === null ? null : { table: "session", id: targetSessionId },
+          createdAt: now
+        }),
+        createdAt: now
+      },
+      server.identityVerification
     )
 
-  await insertUserVerification(server, sessionId, [
-    createUserVerificationInsertStep({
-      id: sessionDeletionSession.id,
-      action: targetSessionId === null ? "other_sessions_deletion" : "session_deletion",
-      sessionId,
-      secretHash: sessionDeletionSession.secretHash,
-      target: targetSessionId === null ? null : { table: "session", id: targetSessionId },
-      createdAt: now
-    }),
-    ...(server.identityVerification
-      ? [createIdentityVerificationSessionInsertStep(server, identityVerificationSession)]
-      : [])
-  ])
-
   return {
-    sessionDeletionSession,
+    sessionDeletionSession: {
+      id,
+      sessionId,
+      secretHash,
+      targetSessionId,
+      allOtherDevices: targetSessionId === null,
+      identityVerified: false,
+      createdAt: now
+    },
     sessionDeletionSessionSecret,
     identityVerificationSession,
     identityVerificationSessionSecret

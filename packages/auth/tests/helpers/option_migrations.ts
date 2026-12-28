@@ -205,7 +205,14 @@ async function createPostgres(): Promise<MigratedDatabase> {
   }
 }
 
-const databases = {
+interface DatabaseQueries {
+  create: () => Promise<MigratedDatabase>
+  columns: string
+  indexes: string
+  foreignKeys: string
+}
+
+export const databases: Record<Dialect, DatabaseQueries> = {
   sqlite: {
     create: async () => createSQLite(),
     columns: `SELECT tables.name AS "table", columns.name AS "column", upper(columns.type) AS type, columns."notnull" AS required, columns.dflt_value AS "default"
@@ -296,7 +303,10 @@ export async function fillTables(
   }
 }
 
-async function describeTables(database: MigratedDatabase, dialect: Dialect) {
+export async function describeTables(
+  database: MigratedDatabase,
+  dialect: Dialect
+): Promise<Record<"columns" | "indexes" | "foreignKeys", Record<string, unknown>[]>> {
   const { columns, indexes, foreignKeys } = databases[dialect]
 
   return {

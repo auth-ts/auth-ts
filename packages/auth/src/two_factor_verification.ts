@@ -1,16 +1,26 @@
 import type { TwoFactorVerifyingAction } from "./action_definitions"
 import { sessionTokenCookieNames } from "./action_definitions"
-import { type Session, createSessionInsertInput, generateSession } from "./session"
+import {
+  createNewSessionCondition,
+  type Session,
+  createSessionInsertInput,
+  generateSession
+} from "./session"
 import { type Check, type InsertStep, parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import { generateEmailCode, hashEmailCode } from "./email_code"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
-import { generateItemId } from "./random"
+import { createId, createIdValues } from "./ids"
 import { createRememberedDevice } from "./remembered_device"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
-import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
+import {
+  createSessionToken,
+  generateSessionSecret,
+  hashSessionSecret,
+  validateFlowSessionToken
+} from "./session_token"
 import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { getUserAvailableTwoFactorMethods, type TwoFactorProof } from "./two_factor"
@@ -25,7 +35,8 @@ import {
   getPasswordResetMethod,
   insertRelatedVerification,
   type PasswordResetAction,
-  passwordResetActions
+  passwordResetActions,
+  replaceSingletonVerifications
 } from "./verification"
 
 export interface TwoFactorVerificationSession {
@@ -59,13 +70,12 @@ export async function createTwoFactorVerificationSession(
   twoFactorVerificationSessionId: string
   twoFactorVerificationSessionSecret: Uint8Array
 }> {
-  const twoFactorVerificationSessionId = generateItemId()
   const twoFactorVerificationSessionSecret = generateSessionSecret()
 
   const now = new Date()
 
   const values = {
-    id: twoFactorVerificationSessionId,
+    ...createIdValues(createId(server, "verification")),
     action: "two_factor_verification",
     userId,
     secretHash: hashSessionSecret(twoFactorVerificationSessionSecret),
@@ -104,13 +114,13 @@ export async function createTwoFactorVerificationSession(
           ]
         }
 
-  const [, count] = await server.database.transaction([
+  const [, twoFactorVerificationSessionId] = await server.database.transaction([
     // A change that ends pending second steps has to see this one.
     createSigninMethodLockStep(userId),
-    { ...insertStep, result: "count" }
+    { ...insertStep, result: "id" }
   ])
 
-  if (count < 1) {
+  if (twoFactorVerificationSessionId === null) {
     throw new ItemNotFoundError()
   }
 
@@ -233,6 +243,7 @@ export async function issueTwoFactorVerificationSessionEmailCode(
     server,
     twoFactorVerificationSessionId,
     createCodeInsertStep(
+      server,
       twoFactorVerificationSessionId,
       "two_factor_verification",
       "email_code",
@@ -258,6 +269,7 @@ export async function issueTwoFactorVerificationSessionPhoneCode(
     server,
     twoFactorVerificationSessionId,
     createCodeInsertStep(
+      server,
       twoFactorVerificationSessionId,
       "two_factor_verification",
       "phone_code",
@@ -283,7 +295,7 @@ export async function completeTwoFactorVerificationForSignin(
 }> {
   const now = getCurrentTimeSecondPrecision()
   const { session, sessionSecret } = generateSession(server, userId, now)
-  const rememberedDevice = rememberDevice ? createRememberedDevice(server, session) : null
+  const rememberedDevice = rememberDevice ? createRememberedDevice(server, session, userId) : null
 
   const signinSession = {
     id: twoFactorVerificationSessionId,
@@ -294,29 +306,40 @@ export async function completeTwoFactorVerificationForSignin(
 
   const sessionExists: Check = { exists: "verification", where: signinSession }
 
-  const [, count] = await server.database.transaction([
+  const results = await server.database.transaction([
     createSigninMethodLockStep(userId),
     {
       insert: "session",
-      ...createSessionInsertInput(server, session, [sessionExists, ...proof.when]),
-      from: { table: "user", where: { id: userId, ...createNotPasskeyOnlyCondition(server) } },
-      result: "count"
+      ...createSessionInsertInput(server, session, [sessionExists, ...proof.when], {
+        id: userId,
+        ...createNotPasskeyOnlyCondition(server)
+      }),
+      result: "id"
     },
     ...proof.createUseSteps([sessionExists]),
     ...(rememberedDevice?.steps ?? []),
     createVerificationDeletionStep(signinSession, [
-      { exists: "session", where: { id: session.id } }
+      { exists: "session", where: createNewSessionCondition(session) }
     ])
   ])
 
-  if (count < 1) {
+  const id = results[1]
+
+  if (id === null) {
     throw new ItemNotFoundError()
   }
 
   return {
-    session,
+    session: { ...session, id, userId },
     sessionSecret,
-    rememberedDeviceToken: rememberedDevice?.rememberedDeviceToken ?? null
+    rememberedDeviceToken:
+      rememberedDevice === null
+        ? null
+        : createSessionToken(
+            // The device is the last thing that is inserted.
+            rememberedDevice.id ?? (results.at(-2) as string),
+            rememberedDevice.secret
+          )
   }
 }
 
@@ -332,10 +355,11 @@ export async function completeTwoFactorVerificationForPasswordReset(
     where: { id: twoFactorVerificationSessionId, action: "two_factor_verification" }
   }
 
-  const [, count] = await server.database.transaction([
+  const [, count] = await replaceSingletonVerifications(server, [
     createSigninMethodLockStep(userId),
     {
       ...createPasswordResetTwoFactorInsertStep(
+        server,
         passwordResetSessionId,
         { userId, identityVerified: true },
         [sessionExists, ...proof.when]

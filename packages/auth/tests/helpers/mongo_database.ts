@@ -1,8 +1,13 @@
 import { MongoClient } from "mongodb"
 import { MongoMemoryReplSet } from "mongodb-memory-server-core"
-import { createCollections, MongoDatabase } from "../../src/adapters/mongodb"
+import {
+  createCollections,
+  MongoDatabase,
+  type MongoDatabaseOptions
+} from "../../src/adapters/mongodb"
 import { toCamelCase } from "../../src/database_names"
 import type { DatabaseAdapter } from "../../src/adapters"
+import type { IdOption } from "../../src/ids"
 import { tables } from "../../src/schema"
 import { createDocumentTestDatabase, type TestDatabase } from "./databases"
 
@@ -58,12 +63,20 @@ export async function startMongo(members = 1): Promise<MongoServer> {
   }
 }
 
-export function createMongoAdapter(client: MongoClient): DatabaseAdapter {
-  return new MongoDatabase(client)
+export function createMongoAdapter(client: MongoClient, id?: IdOption): DatabaseAdapter {
+  return new MongoDatabase(client, { id: id as MongoDatabaseOptions["id"] })
 }
 
 // Every test uses the same database, because creating the indexes takes longer than most tests.
-export async function createMongoDatabase({ client, clear }: MongoServer): Promise<TestDatabase> {
+export async function createMongoDatabase(
+  { client, clear }: MongoServer,
+  id?: IdOption
+): Promise<TestDatabase> {
   await clear()
-  return createDocumentTestDatabase(createMongoAdapter(client), async () => {})
+
+  if (id !== undefined) {
+    await createCollections(client, { id: id as MongoDatabaseOptions["id"] })
+  }
+
+  return createDocumentTestDatabase(createMongoAdapter(client, id), async () => {})
 }

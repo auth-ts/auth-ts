@@ -1049,7 +1049,7 @@ export async function startPhoneNumberUpdateAction(
     session.id,
     session.userId,
     phoneNumberUpdateSession.id,
-    server.identityVerification ? identityVerificationSession.id : null
+    identityVerificationSession?.id ?? null
   )
 
   return {
@@ -1058,7 +1058,7 @@ export async function startPhoneNumberUpdateAction(
         phoneNumberUpdateSession.id,
         phoneNumberUpdateSessionSecret
       ),
-      ...(server.identityVerification && {
+      ...(identityVerificationSession !== null && {
         identityVerificationSessionToken: createSessionToken(
           identityVerificationSession.id,
           identityVerificationSessionSecret

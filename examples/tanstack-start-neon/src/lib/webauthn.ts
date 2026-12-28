@@ -21,7 +21,7 @@ export function getCredentialErrorMessage(error: unknown): string {
 
 export async function createPasskeyCredential(
   challenge: string,
-  userId: string,
+  webauthnUserHandle: string,
   username: string,
   excludeCredentialIds: string[]
 ): Promise<PublicKeyCredential> {
@@ -29,7 +29,11 @@ export async function createPasskeyCredential(
     publicKey: {
       challenge: decodeBase64(challenge),
       rp: { name: "auth.ts", id: window.location.hostname },
-      user: { id: new TextEncoder().encode(userId), name: username, displayName: username },
+      user: {
+        id: new TextEncoder().encode(webauthnUserHandle),
+        name: username,
+        displayName: username
+      },
       pubKeyCredParams: [
         { type: "public-key", alg: -8 },
         { type: "public-key", alg: -7 },
@@ -80,6 +84,8 @@ export function getAssertionValues(credential: PublicKeyCredential) {
     webauthnCredentialId: encodeBase64(credential.rawId),
     webauthnAuthenticatorData: encodeBase64(response.authenticatorData),
     webauthnClientDataJSON: encodeBase64(response.clientDataJSON),
-    webauthnSignature: encodeBase64(response.signature)
+    webauthnSignature: encodeBase64(response.signature),
+    // Security keys can leave it out when the page asked for certain passkeys.
+    ...(response.userHandle !== null && { webauthnUserHandle: encodeBase64(response.userHandle) })
   }
 }

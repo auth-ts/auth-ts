@@ -5,6 +5,7 @@ import { Check, ArrowRotateLeft } from "@gravity-ui/icons"
 import {
   configure,
   databases,
+  getIdChoices,
   methods,
   initial,
   sessionLengths,
@@ -204,10 +205,25 @@ export function Configurator() {
           Database
           <select
             value={config.database}
-            onChange={(e) => set({ ...config, database: e.target.value as Config["database"] })}
+            onChange={(e) => {
+              const database = e.target.value as Config["database"]
+              const ids = getIdChoices(database).includes(config.ids) ? config.ids : initial.ids
+              set({ ...config, database, ids })
+            }}
           >
             {databases.map((db) => (
               <option key={db}>{db}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          IDs
+          <select
+            value={config.ids}
+            onChange={(e) => set({ ...config, ids: e.target.value as Config["ids"] })}
+          >
+            {getIdChoices(config.database).map((ids) => (
+              <option key={ids}>{ids}</option>
             ))}
           </select>
         </label>
@@ -328,6 +344,16 @@ export function Configurator() {
                     before you remove it later.
                   </>
                 )}
+              </p>
+            )}
+            {config.ids !== initial.ids && (
+              <p>
+                Choose the{" "}
+                <Link {...docsLink("database")} hash="ids">
+                  IDs
+                </Link>{" "}
+                before you have users, because their type can’t change later. Each table can also
+                have its own.
               </p>
             )}
             {!config.allowSignup && (

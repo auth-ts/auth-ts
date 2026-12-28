@@ -2,7 +2,7 @@ import { ItemNotFoundError } from "./errors"
 import { generateOAuthSecret } from "./oauth"
 import type { Server } from "./server"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
-import { createRelatedVerificationValues, insertRelatedVerification } from "./verification"
+import { createSingletonVerificationInput, insertRelatedVerification } from "./verification"
 
 export interface IdentityVerificationOAuthAttempt {
   provider: string
@@ -39,14 +39,13 @@ export async function issueIdentityVerificationSessionOAuthState(
       table: "verification",
       where: { id: identityVerificationSessionId, action: "identity_verification" }
     },
-    values: {
-      ...createRelatedVerificationValues(
-        identityVerificationSessionId,
-        "identity_verification_oauth"
-      ),
-      ...attempt
-    },
-    onConflict: [{ set: attempt }]
+    ...createSingletonVerificationInput(
+      server,
+      identityVerificationSessionId,
+      "identity_verification_oauth",
+      attempt,
+      attempt
+    )
   })
 
   return { state, codeVerifier }

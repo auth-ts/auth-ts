@@ -4,12 +4,10 @@ import { generateEmailCode, hashEmailCode } from "./email_code"
 import { ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import {
-  createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
-  identityVerificationSessionVerifyingActionTwoFactorRegistration
+  identityVerificationSessionVerifyingActionTwoFactorRegistration,
+  insertUserChange
 } from "./identity_verification"
-import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
@@ -26,8 +24,7 @@ import {
   createCodeInsertStep,
   createUserVerificationInsertStep,
   deleteUserVerification,
-  insertRelatedVerification,
-  insertUserVerification
+  insertRelatedVerification
 } from "./verification"
 
 export interface TwoFactorRegistrationSession {
@@ -54,31 +51,27 @@ export async function createTwoFactorRegistrationSession(
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
-  const twoFactorRegistrationSessionId = generateItemId()
   const twoFactorRegistrationSessionSecret = generateSessionSecret()
 
-  const { identityVerificationSession, identityVerificationSessionSecret } =
-    createIdentityVerificationSession(
+  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+    await insertUserChange(
       server,
       sessionId,
-      identityVerificationSessionVerifyingActionTwoFactorRegistration,
-      twoFactorRegistrationSessionId,
-      now
+      {
+        verifyingAction: identityVerificationSessionVerifyingActionTwoFactorRegistration,
+        insertStep: createUserVerificationInsertStep({
+          action: "two_factor_registration",
+          sessionId,
+          secretHash: hashSessionSecret(twoFactorRegistrationSessionSecret),
+          createdAt: now
+        }),
+        createdAt: now
+      },
+      true
     )
 
-  await insertUserVerification(server, sessionId, [
-    createUserVerificationInsertStep({
-      id: twoFactorRegistrationSessionId,
-      action: "two_factor_registration",
-      sessionId,
-      secretHash: hashSessionSecret(twoFactorRegistrationSessionSecret),
-      createdAt: now
-    }),
-    createIdentityVerificationSessionInsertStep(server, identityVerificationSession)
-  ])
-
   return {
-    twoFactorRegistrationSessionId,
+    twoFactorRegistrationSessionId: id,
     twoFactorRegistrationSessionSecret,
     identityVerificationSession,
     identityVerificationSessionSecret
@@ -236,6 +229,7 @@ export async function issueTwoFactorRegistrationSessionEmailCode(
     server,
     twoFactorRegistrationSessionId,
     createCodeInsertStep(
+      server,
       twoFactorRegistrationSessionId,
       "two_factor_registration",
       "email_code",
@@ -262,6 +256,7 @@ export async function issueTwoFactorRegistrationSessionPhoneCode(
     server,
     twoFactorRegistrationSessionId,
     createCodeInsertStep(
+      server,
       twoFactorRegistrationSessionId,
       "two_factor_registration",
       "phone_code",
@@ -325,7 +320,7 @@ export async function completeTwoFactorRegistration(
     }
   ]
 
-  const { recoveryCodes, steps } = createFirstRecoveryCodes(userId, when, now)
+  const { recoveryCodes, steps } = createFirstRecoveryCodes(server, userId, when, now)
 
   const encryptedTOTPKey =
     totpCredential === null ? null : await encryptTOTPKey(server, userId, totpCredential.totpKey)
@@ -333,6 +328,7 @@ export async function completeTwoFactorRegistration(
   const results = await server.database.transaction([
     createSigninMethodLockStep(userId),
     ...createTwoFactorInsertSteps(
+      server,
       userId,
       twoFactorMethod,
       totpCredential === null || encryptedTOTPKey === null
@@ -352,7 +348,7 @@ export async function completeTwoFactorRegistration(
     ...createTwoFactorChangeDeletionSteps(userId, null, when)
   ])
 
-  const [, , insertedCount = 0, recoveryCodeCount = 0] = results
+  const [, , insertedCount, recoveryCodeCount] = results
 
   if (insertedCount < 1) {
     throw new ItemNotFoundError()

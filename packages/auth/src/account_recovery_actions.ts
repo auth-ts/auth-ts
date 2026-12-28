@@ -17,7 +17,7 @@ import { callOnSignin, isSigninAllowed } from "./lifecycle"
 import { emailTypeAccountRecoveredNotification, logActionInternalError } from "./logging"
 import { checkPasskeyWebauthnCredentialIdAvailability, verifyPasskeyNamePattern } from "./passkey"
 import { getClientIPAddressRateLimitKey } from "./ratelimit"
-import { getRecoveryCodeUserId, verifyRecoveryCodePattern } from "./recovery_code"
+import { getRecoveryCodeUser, verifyRecoveryCodePattern } from "./recovery_code"
 import {
   logAccountRecoveryCompletedRequestEvent,
   logAccountRecoveryPasskeyWebauthnSignatureVerificationFailedRequestEvent,
@@ -28,6 +28,7 @@ import type { ActionServer } from "./server"
 import { createSessionToken } from "./session_token"
 import { getUser } from "./user"
 import {
+  isPasskeyOwner,
   validatePasskeyRegistrationWebauthnAuthenticator,
   validatePasskeyRegistrationWebauthnClient,
   validatePasskeyVerificationWebauthnAuthenticator,
@@ -85,10 +86,12 @@ export async function startAccountRecoveryAction(
     return { errorCode: "incorrect_recovery_code" }
   }
 
+  let recoveryCodeUser
   let user
 
   try {
-    user = await getUser(server, await getRecoveryCodeUserId(server, recoveryCode))
+    recoveryCodeUser = await getRecoveryCodeUser(server, recoveryCode)
+    user = await getUser(server, recoveryCodeUser.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       logAccountRecoveryCodeVerificationFailedRequestEvent(server, requestId, clientIPAddress)
@@ -128,7 +131,7 @@ export async function startAccountRecoveryAction(
   try {
     ;({ accountRecoverySession, accountRecoverySessionSecret } = await createAccountRecoverySession(
       server,
-      user.id,
+      recoveryCodeUser,
       recoveryCode
     ))
   } catch (error) {
@@ -296,7 +299,8 @@ export async function verifyAccountRecoveryPasskeyWebauthnSignatureAction(
   accountRecoverySessionToken: string,
   webauthnAuthenticatorData: Uint8Array,
   webauthnClientDataJSON: Uint8Array,
-  webauthnSignature: Uint8Array
+  webauthnSignature: Uint8Array,
+  webauthnUserHandle: Uint8Array | null
 ): Promise<ActionResult<"verify_account_recovery_passkey_webauthn_signature">> {
   const validated = await validateActionAccountRecoverySession(server, accountRecoverySessionToken)
 
@@ -315,6 +319,10 @@ export async function verifyAccountRecoveryPasskeyWebauthnSignatureAction(
     accountRecoverySession.passkeyCOSEPublicKey === null
   ) {
     return { errorCode: "webauthn_credential_not_set" }
+  }
+
+  if (!isPasskeyOwner(accountRecoverySession, webauthnUserHandle)) {
+    return { errorCode: "invalid_webauthn_authenticator_data" }
   }
 
   try {
@@ -457,8 +465,7 @@ export async function setAccountRecoveryPasskeyNameAction(
   try {
     ;({ passkeyId, recoveryCodes, session, sessionSecret } = await completeAccountRecovery(
       server,
-      accountRecoverySession.id,
-      accountRecoverySession.userId,
+      accountRecoverySession,
       passkeyName
     ))
   } catch (error) {

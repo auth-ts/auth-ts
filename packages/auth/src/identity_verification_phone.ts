@@ -4,7 +4,11 @@ import { generateHashingSalt } from "./hashing"
 import { revokeIdentityVerificationSessionCode } from "./identity_verification"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import type { Server, SharedServer } from "./server"
-import { createCodeInsertStep, createVerificationUserLockStep } from "./verification"
+import {
+  createCodeInsertStep,
+  createVerificationUserLockStep,
+  replaceSingletonVerifications
+} from "./verification"
 
 export async function getIdentityVerificationSessionUserPhoneNumber(
   server: SharedServer,
@@ -42,7 +46,7 @@ export async function issueIdentityVerificationSessionPhoneCode(
   let record
 
   try {
-    ;[, record] = await server.database.transaction([
+    ;[, record] = await replaceSingletonVerifications(server, [
       createVerificationUserLockStep(identityVerificationSessionId),
       {
         findOne: "verification",
@@ -53,6 +57,7 @@ export async function issueIdentityVerificationSessionPhoneCode(
         }
       },
       createCodeInsertStep(
+        server,
         identityVerificationSessionId,
         "identity_verification",
         "phone_code",

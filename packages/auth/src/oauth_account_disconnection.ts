@@ -2,12 +2,10 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import type { Check } from "./database_adapter"
 import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
-  createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
-  identityVerificationSessionVerifyingActionOAuthAccountDisconnection
+  identityVerificationSessionVerifyingActionOAuthAccountDisconnection,
+  insertUserChange
 } from "./identity_verification"
-import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
@@ -17,8 +15,7 @@ import {
   createUserActionsDeletionStep,
   createUserVerificationInsertStep,
   createVerificationDeletionStep,
-  deleteUserVerification,
-  insertUserVerification
+  deleteUserVerification
 } from "./verification"
 
 export interface OAuthAccountDisconnectionSession {
@@ -41,41 +38,36 @@ export async function createOAuthAccountDisconnectionSession(
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
-
   const oauthAccountDisconnectionSessionSecret = generateSessionSecret()
+  const secretHash = hashSessionSecret(oauthAccountDisconnectionSessionSecret)
 
-  const oauthAccountDisconnectionSession: OAuthAccountDisconnectionSession = {
-    id: generateItemId(),
-    sessionId,
-    secretHash: hashSessionSecret(oauthAccountDisconnectionSessionSecret),
-    oauthAccountId,
-    identityVerified: false,
-    createdAt: now
-  }
-
-  const { identityVerificationSession, identityVerificationSessionSecret } =
-    createIdentityVerificationSession(
+  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+    await insertUserChange(
       server,
       sessionId,
-      identityVerificationSessionVerifyingActionOAuthAccountDisconnection,
-      oauthAccountDisconnectionSession.id,
-      now
+      {
+        verifyingAction: identityVerificationSessionVerifyingActionOAuthAccountDisconnection,
+        insertStep: createUserVerificationInsertStep({
+          action: "oauth_account_disconnection",
+          sessionId,
+          secretHash,
+          target: { table: "oauthAccount", id: oauthAccountId },
+          createdAt: now
+        }),
+        createdAt: now
+      },
+      true
     )
 
-  await insertUserVerification(server, sessionId, [
-    createUserVerificationInsertStep({
-      id: oauthAccountDisconnectionSession.id,
-      action: "oauth_account_disconnection",
-      sessionId,
-      secretHash: oauthAccountDisconnectionSession.secretHash,
-      target: { table: "oauthAccount", id: oauthAccountId },
-      createdAt: now
-    }),
-    createIdentityVerificationSessionInsertStep(server, identityVerificationSession)
-  ])
-
   return {
-    oauthAccountDisconnectionSession,
+    oauthAccountDisconnectionSession: {
+      id,
+      sessionId,
+      secretHash,
+      oauthAccountId,
+      identityVerified: false,
+      createdAt: now
+    },
     oauthAccountDisconnectionSessionSecret,
     identityVerificationSession,
     identityVerificationSessionSecret

@@ -4,16 +4,21 @@ import {
   type Check,
   DatabaseConstraintError,
   type DeleteStep,
+  type InsertInput,
   type InsertStep,
   parent,
   type relatedVerificationActions,
+  type SilentWriteStep,
+  type singletonVerificationActions,
+  type Step,
+  type StepResults,
   type UpdateStep,
   type Values,
-  type Where,
-  type WriteStep
+  type Where
 } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
-import type { Server } from "./server"
+import { createId, createIdValues, hasDerivedCodeIds } from "./ids"
+import type { Server, SharedServer } from "./server"
 import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
 import { toUnixSeconds } from "./time"
 
@@ -64,6 +69,7 @@ const userActions: Record<VerifyingAction, readonly UserAction[]> = {
 }
 
 type RelatedAction = (typeof relatedVerificationActions)[number]
+type SingletonAction = (typeof singletonVerificationActions)[number]
 
 type CodeOwnerAction =
   | "identity_verification"
@@ -95,6 +101,13 @@ export function isVerifyingAction(action: string): action is VerifyingAction {
 
 export const anyUserActions: readonly UserAction[] = Object.values(userActions).flat()
 
+type CascadingDeletionStep = Omit<DeleteStep<"verification">, "result" | "cleanup"> & {
+  delete: "verification"
+  cascade: true
+  cleanup?: never
+  result?: never
+}
+
 // Runs when something the user can verify their identity with changes or is removed. Whoever had the
 // old one could have used it for these. Unverified ones end too, because a check of the old one can
 // finish at the same moment.
@@ -103,7 +116,7 @@ export function createUserActionsDeletionStep(
   // Stays when a later step still has to read it.
   currentId: string | null,
   when: Check[]
-): WriteStep {
+): CascadingDeletionStep {
   return createVerificationDeletionStep(
     {
       userId,
@@ -125,7 +138,6 @@ export function createSessionVerificationsCondition(sessionIds: string[]): Where
 }
 
 export interface UserVerification {
-  id: string
   action: UserAction
   sessionId: string
   secretHash: Uint8Array
@@ -140,7 +152,6 @@ export interface UserVerification {
 
 // Inserts nothing if the session is gone or the check doesn't pass.
 export function createUserVerificationInsertStep({
-  id,
   action,
   sessionId,
   secretHash,
@@ -153,7 +164,6 @@ export function createUserVerificationInsertStep({
     insert: "verification",
     from: { table: "session", where: { id: sessionId } },
     values: {
-      id,
       action,
       targetId: target?.id ?? null,
       userId: parent("userId"),
@@ -188,11 +198,11 @@ export async function insertUserCodeVerification(
   userId: string,
   contact: Pick<Where<"user", never>, "emailAddress" | "phoneNumber">,
   values: Values<"verification">
-): Promise<void> {
-  let count
+): Promise<string> {
+  let id
 
   try {
-    ;[, count] = await server.database.transaction([
+    ;[, id] = await server.database.transaction([
       createSigninMethodLockStep(userId),
       {
         insert: "verification",
@@ -200,8 +210,8 @@ export async function insertUserCodeVerification(
           table: "user",
           where: { id: userId, ...contact, ...createNotPasskeyOnlyCondition(server) }
         },
-        values: { ...values, userId },
-        result: "count"
+        values: { ...values, ...createIdValues(createId(server, "verification")), userId },
+        result: "id"
       }
     ])
   } catch (error) {
@@ -212,44 +222,18 @@ export async function insertUserCodeVerification(
     throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
-  if (count < 1) {
+  if (id === null) {
     throw new ItemNotFoundError()
   }
-}
 
-// The first step has to insert the verification. A change that ends the unfinished ones locks the
-// user too. On Postgres it could otherwise miss one that is being started.
-export async function insertUserVerification(
-  server: Server,
-  sessionId: string,
-  [insertStep, ...steps]: [InsertStep<"verification"> | UpdateStep<"session">, ...WriteStep[]]
-): Promise<void> {
-  let count
-
-  try {
-    ;[, count] = await server.database.transaction([
-      createSessionUserLockStep(sessionId),
-      { ...insertStep, result: "count" },
-      ...steps
-    ])
-  } catch (error) {
-    if (error instanceof DatabaseConstraintError) {
-      throw new ItemNotFoundError()
-    }
-
-    throw new Error(`failed to insert into verification table: ${String(error)}`)
-  }
-
-  if (count < 1) {
-    throw new ItemNotFoundError()
-  }
+  return id
 }
 
 // Also deletes everything that belongs to them.
 export function createVerificationDeletionStep(
   where: Where<"verification">,
   when: Check[] = []
-): DeleteStep<"verification"> & { cascade: true } {
+): CascadingDeletionStep {
   return { delete: "verification", where, when, cascade: true }
 }
 
@@ -263,7 +247,7 @@ export function createCleanupSteps(
   allowRememberDevice: boolean,
   now: number,
   sessionMaxAge: number | null = null
-): WriteStep[] {
+): SilentWriteStep[] {
   return [
     {
       delete: "verification",
@@ -390,7 +374,7 @@ export async function insertRelatedVerification(
   ownerId: string,
   step: InsertStep<"verification">
 ): Promise<void> {
-  const [, count] = await server.database.transaction([
+  const [, count] = await replaceSingletonVerifications(server, [
     createVerificationUserLockStep(ownerId),
     { ...step, result: "count" }
   ])
@@ -400,23 +384,78 @@ export async function insertRelatedVerification(
   }
 }
 
-// What everything that belongs to a verification has in common with it.
-export function createRelatedVerificationValues(
-  ownerId: string,
-  action: RelatedAction
-): Values<"verification"> {
+// Runs steps that can replace a code. By default, a new one has the same ID as the last. One from while the
+// app chose the IDs has another, and the index that came with the option refuses a second code. Then this
+// replaces that one. It costs nothing without such a code.
+export async function replaceSingletonVerifications<const S extends readonly Step[]>(
+  server: SharedServer,
+  steps: S
+): Promise<StepResults<S>> {
+  try {
+    return await server.database.transaction(steps)
+  } catch (error) {
+    if (!(error instanceof DatabaseConstraintError) || !hasDerivedCodeIds(server.ids)) {
+      throw error
+    }
+
+    const replacing = steps.map((step) =>
+      "insert" in step && step.insert === "verification" && step.onConflict !== undefined
+        ? { ...step, conflictFields: singletonConflictFields }
+        : step
+    )
+
+    try {
+      return await server.database.transaction(replacing as unknown as S)
+    } catch {
+      // It was something else, and there may be no such index.
+      throw error
+    }
+  }
+}
+
+const singletonConflictFields = ["targetId", "action"] as const
+
+// What everything that belongs to a verification has in common with it. The step that inserts it is
+// `from` that verification.
+export function createRelatedVerificationValues(action: RelatedAction): Values<"verification"> {
   return {
-    id: `${ownerId}_${action}`,
     action,
-    targetId: ownerId,
+    targetId: parent("id"),
     userId: parent("userId"),
     sessionId: parent("sessionId"),
     expiresAt: parent("expiresAt")
   }
 }
 
+// Only one can belong to a verification, so a new one replaces it.
+export function createSingletonVerificationInput(
+  server: SharedServer,
+  // Null when it's inserted in the same transaction and has no ID yet.
+  ownerId: string | null,
+  action: SingletonAction,
+  values: Values<"verification">,
+  set: NonNullable<InsertInput<"verification">["onConflict"]>[number]["set"]
+): Pick<InsertInput<"verification">, "values" | "onConflict" | "conflictFields"> {
+  // No other ID ends like that, and the condition keeps every other record safe if one ever does.
+  const isDerived = hasDerivedCodeIds(server.ids)
+  const id = isDerived ? `${ownerId!}_${action}` : createId(server, "verification")
+
+  return {
+    values: { ...createIdValues(id), ...createRelatedVerificationValues(action), ...values },
+    onConflict: [{ ...(isDerived && { where: { targetId: ownerId!, action } }), set }],
+    ...(!isDerived && { conflictFields: singletonConflictFields })
+  }
+}
+
+export interface NewVerification {
+  id: string | null
+  // Finds it when it has no ID yet. Never matches another one.
+  where: Where<"verification", never>
+}
+
 // Emailed and texted codes are independent, so each has its own record. A new one replaces it.
 export function createCodeInsertStep(
+  server: SharedServer,
   ownerId: string,
   owner: CodeOwnerAction,
   type: "email_code" | "phone_code",
@@ -432,9 +471,8 @@ export function createCodeInsertStep(
   return {
     insert: "verification",
     from: { table: "verification", where: { ...ownerCondition, id: ownerId, action: owner } },
-    values: { ...createRelatedVerificationValues(ownerId, `${owner}_${type}`), ...code },
-    when: [{ exists: "user", where: { id: parent("userId"), ...contact } }],
-    onConflict: [{ set: code }]
+    ...createSingletonVerificationInput(server, ownerId, `${owner}_${type}`, code, code),
+    when: [{ exists: "user", where: { id: parent("userId"), ...contact } }]
   }
 }
 
@@ -463,7 +501,8 @@ export function createCodeIncludes(
 }
 
 export function createPhoneNumberVerificationCodeInsertStep(
-  ownerId: string,
+  server: SharedServer,
+  { id: ownerId, where }: NewVerification,
   owner: "phone_number_signup" | "phone_number_update",
   codeHash: Uint8Array,
   codeSalt: Uint8Array,
@@ -475,13 +514,15 @@ export function createPhoneNumberVerificationCodeInsertStep(
 
   return {
     insert: "verification",
-    from: { table: "verification", where: { ...ownerCondition, id: ownerId, action: owner } },
-    values: {
-      ...createRelatedVerificationValues(ownerId, "phone_number_verification_code"),
-      ...code
-    },
-    when,
-    onConflict: [{ set: code }]
+    from: { table: "verification", where: { ...ownerCondition, ...where, action: owner } },
+    ...createSingletonVerificationInput(
+      server,
+      ownerId,
+      "phone_number_verification_code",
+      code,
+      code
+    ),
+    when
   }
 }
 
@@ -498,6 +539,7 @@ export function createPhoneNumberVerificationCodeCheck(
 
 // The second step of a password reset is verified separately from the first.
 export function createPasswordResetTwoFactorInsertStep(
+  server: SharedServer,
   passwordResetSessionId: string,
   condition: Where<"verification", never>,
   when: Check[]
@@ -508,13 +550,14 @@ export function createPasswordResetTwoFactorInsertStep(
       table: "verification",
       where: { ...condition, id: passwordResetSessionId, action: { in: passwordResetActions } }
     },
-    values: {
-      ...createRelatedVerificationValues(passwordResetSessionId, "password_reset_two_factor"),
-      identityVerified: true,
-      createdAt: toUnixSeconds(new Date())
-    },
-    when,
-    onConflict: [{ set: { identityVerified: true } }]
+    ...createSingletonVerificationInput(
+      server,
+      passwordResetSessionId,
+      "password_reset_two_factor",
+      { identityVerified: true, createdAt: toUnixSeconds(new Date()) },
+      { identityVerified: true }
+    ),
+    when
   }
 }
 

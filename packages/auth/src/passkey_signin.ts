@@ -1,13 +1,16 @@
 import { type Session, createSessionInsertInput, generateSession } from "./session"
+import { constantTimeCompare } from "./crypto"
 import { DatabaseConstraintError } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
-import { generateItemId } from "./random"
+import { insertRecord } from "./ids"
 import type { Server, SharedServer } from "./server"
+import { createSessionToken, parseSessionToken } from "./session_token"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createVerificationExpiration, deleteVerification } from "./verification"
 import { generateChallenge } from "./webauthn/parse"
 
 export interface PasskeySigninAttempt {
+  /** The `passkeySigninAttemptId` of the actions. It also has a secret, unlike other IDs. */
   id: string
   challenge: Uint8Array
   createdAt: Date
@@ -18,20 +21,16 @@ export async function createPasskeySigninAttempt(
 ): Promise<PasskeySigninAttempt> {
   const now = getCurrentTimeSecondPrecision()
 
-  const passkeySigninAttempt: PasskeySigninAttempt = {
-    id: generateItemId(),
-    challenge: generateChallenge(),
-    createdAt: now
-  }
+  const challenge = generateChallenge()
+  let id
 
   try {
-    await server.database.insert("verification", {
+    id = await insertRecord(server, "verification", {
       values: {
-        id: passkeySigninAttempt.id,
         action: "passkey_signin",
-        passkeyVerificationChallenge: passkeySigninAttempt.challenge,
-        createdAt: toUnixSeconds(passkeySigninAttempt.createdAt),
-        expiresAt: toUnixSeconds(createVerificationExpiration(passkeySigninAttempt.createdAt))
+        passkeyVerificationChallenge: challenge,
+        createdAt: toUnixSeconds(now),
+        expiresAt: toUnixSeconds(createVerificationExpiration(now))
       }
     })
   } catch (error) {
@@ -42,16 +41,31 @@ export async function createPasskeySigninAttempt(
     throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
-  return passkeySigninAttempt
+  return { id: id!, challenge, createdAt: now }
+}
+
+// Someone could guess the ID of another visitor's attempt, such as the next integer, so the browser gets
+// one that also has the challenge.
+export function createPasskeySigninAttemptToken({ id, challenge }: PasskeySigninAttempt): string {
+  return createSessionToken(id, challenge)
 }
 
 export async function getPasskeySigninAttempt(
   server: Server,
-  passkeySigninAttemptId: string
+  token: string
 ): Promise<PasskeySigninAttempt> {
+  let id
+  let secret
+
+  try {
+    ;({ sessionId: id, sessionSecret: secret } = parseSessionToken(token))
+  } catch {
+    throw new ItemNotFoundError()
+  }
+
   const record = await server.database.findOne("verification", {
     where: {
-      id: passkeySigninAttemptId,
+      id,
       action: "passkey_signin",
       expiresAt: { gt: toUnixSeconds(new Date()) }
     },
@@ -62,13 +76,13 @@ export async function getPasskeySigninAttempt(
     throw new ItemNotFoundError()
   }
 
-  const passkeySigninAttempt: PasskeySigninAttempt = {
-    id: passkeySigninAttemptId,
-    challenge: record.passkeyVerificationChallenge!,
-    createdAt: fromUnixSeconds(record.createdAt)
+  const challenge = record.passkeyVerificationChallenge!
+
+  if (!constantTimeCompare(challenge, secret)) {
+    throw new ItemNotFoundError()
   }
 
-  return passkeySigninAttempt
+  return { id, challenge, createdAt: fromUnixSeconds(record.createdAt) }
 }
 
 export async function deletePasskeySigninAttempt(
@@ -90,17 +104,17 @@ export async function completePasskeySignin(
 
   const attempt = { id: passkeySigninAttemptId, action: "passkey_signin" }
 
-  let count
+  let id
 
   try {
-    ;[count] = await server.database.transaction([
+    ;[id] = await server.database.transaction([
       {
         insert: "session",
         ...createSessionInsertInput(server, session, [
           { exists: "verification", where: attempt },
           { exists: "passkey", where: { id: passkeyId, userId } }
         ]),
-        result: "count"
+        result: "id"
       },
       { delete: "verification", where: attempt }
     ])
@@ -112,9 +126,9 @@ export async function completePasskeySignin(
     throw new Error(`failed to complete passkey signin: ${String(error)}`)
   }
 
-  if (count < 1) {
+  if (id === null) {
     throw new ItemNotFoundError()
   }
 
-  return { session, sessionSecret }
+  return { session: { ...session, id, userId }, sessionSecret }
 }

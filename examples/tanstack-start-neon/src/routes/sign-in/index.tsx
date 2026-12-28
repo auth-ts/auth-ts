@@ -58,9 +58,13 @@ function SignInPage() {
     passkeySigninAttemptId: string,
     credential: PublicKeyCredential
   ): Promise<string | void> {
+    const values = getAssertionValues(credential)
+
     const result = await authClient.sendAction("verify_passkey_signin_webauthn_signature", {
       passkeySigninAttemptId,
-      ...getAssertionValues(credential),
+      ...values,
+      // Always there, because the page didn't ask for certain passkeys.
+      webauthnUserHandle: values.webauthnUserHandle!,
       rememberMe: isRememberMeChecked()
     })
 

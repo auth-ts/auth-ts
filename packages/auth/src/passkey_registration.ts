@@ -1,14 +1,13 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { DatabaseConstraintError } from "./database_adapter"
+import { type Check, DatabaseConstraintError, type Where } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import {
-  createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
-  identityVerificationSessionVerifyingActionPasskeyRegistration
+  identityVerificationSessionVerifyingActionPasskeyRegistration,
+  insertUserChange
 } from "./identity_verification"
+import { createId, createIdValues } from "./ids"
 import type { Passkey } from "./passkey"
-import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
@@ -17,8 +16,7 @@ import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from ".
 import {
   createUserVerificationInsertStep,
   createVerificationDeletionStep,
-  deleteUserVerification,
-  insertUserVerification
+  deleteUserVerification
 } from "./verification"
 import { generateChallenge } from "./webauthn/parse"
 
@@ -27,6 +25,7 @@ export interface PasskeyRegistrationSession {
   sessionId: string
   secretHash: Uint8Array
   identityVerified: boolean
+  webauthnUserHandle: string
   passkeyRegistrationChallenge: Uint8Array | null
   passkeyCOSEPublicKey: Uint8Array | null
   passkeyWebauthnCredentialId: Uint8Array | null
@@ -36,7 +35,8 @@ export interface PasskeyRegistrationSession {
 
 export async function createPasskeyRegistrationSession(
   server: Server,
-  sessionId: string
+  sessionId: string,
+  webauthnUserHandle: string
 ): Promise<{
   passkeyRegistrationSession: PasskeyRegistrationSession
   passkeyRegistrationSessionSecret: Uint8Array
@@ -47,48 +47,48 @@ export async function createPasskeyRegistrationSession(
 
   const passkeyRegistrationSessionSecret = generateSessionSecret()
 
-  const passkeyRegistrationSession: PasskeyRegistrationSession = {
-    id: generateItemId(),
-    sessionId,
-    secretHash: hashSessionSecret(passkeyRegistrationSessionSecret),
-    identityVerified: false,
-    passkeyRegistrationChallenge: generateChallenge(),
-    passkeyCOSEPublicKey: null,
-    passkeyWebauthnCredentialId: null,
-    passkeyWebauthnAuthenticatorId: null,
-    createdAt: now
-  }
-
-  const { identityVerificationSession, identityVerificationSessionSecret } =
-    createIdentityVerificationSession(
-      server,
-      sessionId,
-      identityVerificationSessionVerifyingActionPasskeyRegistration,
-      passkeyRegistrationSession.id,
-      now
-    )
+  const secretHash = hashSessionSecret(passkeyRegistrationSessionSecret)
+  const passkeyRegistrationChallenge = generateChallenge()
 
   const insertStep = createUserVerificationInsertStep({
-    id: passkeyRegistrationSession.id,
     action: "passkey_registration",
     sessionId,
-    secretHash: passkeyRegistrationSession.secretHash,
+    secretHash,
     createdAt: now
   })
 
-  await insertUserVerification(server, sessionId, [
-    {
-      ...insertStep,
-      values: {
-        ...insertStep.values,
-        passkeyVerificationChallenge: passkeyRegistrationSession.passkeyRegistrationChallenge
-      }
-    },
-    createIdentityVerificationSessionInsertStep(server, identityVerificationSession)
-  ])
+  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+    await insertUserChange(
+      server,
+      sessionId,
+      {
+        verifyingAction: identityVerificationSessionVerifyingActionPasskeyRegistration,
+        insertStep: {
+          ...insertStep,
+          values: {
+            ...insertStep.values,
+            ...(server.webauthnUserHandles && { targetId: webauthnUserHandle }),
+            passkeyVerificationChallenge: passkeyRegistrationChallenge
+          }
+        },
+        createdAt: now
+      },
+      true
+    )
 
   return {
-    passkeyRegistrationSession,
+    passkeyRegistrationSession: {
+      id,
+      sessionId,
+      secretHash,
+      identityVerified: false,
+      webauthnUserHandle,
+      passkeyRegistrationChallenge,
+      passkeyCOSEPublicKey: null,
+      passkeyWebauthnCredentialId: null,
+      passkeyWebauthnAuthenticatorId: null,
+      createdAt: now
+    },
     passkeyRegistrationSessionSecret,
     identityVerificationSession,
     identityVerificationSessionSecret
@@ -106,7 +106,9 @@ export async function getPasskeyRegistrationSession(
       expiresAt: { gt: toUnixSeconds(new Date()) }
     },
     select: [
+      "userId",
       "sessionId",
+      "targetId",
       "secretHash",
       "identityVerified",
       "passkeyVerificationChallenge",
@@ -126,6 +128,7 @@ export async function getPasskeyRegistrationSession(
     sessionId: record.sessionId!,
     secretHash: record.secretHash!,
     identityVerified: record.identityVerified,
+    webauthnUserHandle: record.targetId ?? record.userId!,
     passkeyRegistrationChallenge: record.passkeyVerificationChallenge,
     passkeyCOSEPublicKey: record.cosePublicKey,
     passkeyWebauthnCredentialId: record.webauthnCredentialId,
@@ -215,6 +218,7 @@ export async function completePasskeyRegistration(
 ): Promise<Passkey> {
   const {
     id,
+    webauthnUserHandle,
     passkeyWebauthnCredentialId: webauthnCredentialId,
     passkeyCOSEPublicKey: cosePublicKey,
     passkeyWebauthnAuthenticatorId: webauthnAuthenticatorId
@@ -226,21 +230,40 @@ export async function completePasskeyRegistration(
 
   const now = getCurrentTimeSecondPrecision()
 
-  const passkey: Passkey = {
-    id: generateItemId(),
+  const passkeyId = createId(server, "passkey")
+
+  const passkey = {
     userId,
     webauthnCredentialId,
     cosePublicKey,
     webauthnAuthenticatorId,
-    name: passkeyName,
-    createdAt: now
+    name: passkeyName
   }
 
+  const verified = {
+    id,
+    action: "passkey_registration",
+    userId,
+    webauthnCredentialId,
+    identityVerified: true
+  }
+
+  // Two sessions can both have started before the user had a passkey. Passkeys from before the database
+  // made the IDs have no handle, which stands for the user ID.
+  const otherHandles: Where<"passkey", never>[] = [
+    { webauthnUserHandle: { not: webauthnUserHandle } },
+    ...(webauthnUserHandle === userId ? [] : [{ webauthnUserHandle: null }])
+  ]
+
+  const sameHandle: Check[] = server.webauthnUserHandles
+    ? [{ missing: "passkey", where: { userId, or: otherHandles } }]
+    : []
+
   let passkeyCount
-  let count
+  let insertedId
 
   try {
-    ;[, passkeyCount, count] = await server.database.transaction([
+    ;[, passkeyCount, insertedId] = await server.database.transaction([
       // On Postgres, two at the same moment could otherwise both count the same passkeys.
       createSigninMethodLockStep(userId),
       { count: "passkey", where: { userId } },
@@ -248,21 +271,24 @@ export async function completePasskeyRegistration(
         insert: "passkey",
         from: {
           table: "verification",
-          where: {
-            id,
-            action: "passkey_registration",
-            userId,
-            webauthnCredentialId,
-            identityVerified: true
-          }
+          where: verified
         },
-        values: { ...passkey, createdAt: toUnixSeconds(now) },
-        when: [{ count: "passkey", where: { userId }, lt: maxPasskeyCountLimit }],
-        result: "count"
+        values: {
+          ...createIdValues(passkeyId),
+          ...passkey,
+          ...(server.webauthnUserHandles && { webauthnUserHandle }),
+          createdAt: toUnixSeconds(now)
+        },
+        when: [{ count: "passkey", where: { userId }, lt: maxPasskeyCountLimit }, ...sameHandle],
+        result: "id"
       },
-      createVerificationDeletionStep({ id, action: "passkey_registration" }, [
-        { exists: "passkey", where: { id: passkey.id } }
-      ])
+      passkeyId === null
+        ? createVerificationDeletionStep(verified, [
+            { exists: "passkey", where: { webauthnCredentialId, userId } }
+          ])
+        : createVerificationDeletionStep({ id, action: "passkey_registration" }, [
+            { exists: "passkey", where: { id: passkeyId } }
+          ])
     ])
   } catch (error) {
     if (error instanceof DatabaseConstraintError) {
@@ -272,7 +298,7 @@ export async function completePasskeyRegistration(
     throw new Error(`failed to complete passkey registration: ${String(error)}`)
   }
 
-  if (count < 1) {
+  if (insertedId === null) {
     if (passkeyCount >= maxPasskeyCountLimit) {
       throw new ItemConflictError()
     }
@@ -280,7 +306,7 @@ export async function completePasskeyRegistration(
     throw new ItemNotFoundError()
   }
 
-  return passkey
+  return { ...passkey, id: insertedId, webauthnUserHandle, createdAt: now }
 }
 
 export async function deletePasskeyRegistrationSession(

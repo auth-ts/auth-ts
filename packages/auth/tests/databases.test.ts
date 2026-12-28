@@ -43,6 +43,7 @@ import {
   startMongoTimeout
 } from "./helpers/mongo_database"
 import { createPasskey } from "./helpers/passkey"
+import type { IdOption } from "../src/ids"
 import {
   createSurrealDatabase,
   hasSurreal,
@@ -91,35 +92,81 @@ afterAll(async () => {
 // These name their records themselves.
 const documentDatabases: Record<string, CreateTestDatabase> = {
   "documents in memory": createDocumentDatabase,
-  MongoDB: () => createMongoDatabase(mongo!),
-  ...(hasSurreal && { SurrealDB: () => createSurrealDatabase(surreal!) })
+  MongoDB: ({ id }) => createMongoDatabase(mongo!, id),
+  ...(hasSurreal && { SurrealDB: ({ id }) => createSurrealDatabase(surreal!, id) })
 }
 
-const cases = [
-  ...Object.entries(databases).flatMap(([name, createDatabase]) =>
-    names.map(({ sessions, ...options }) => ({
+let idCount = 0
+
+// The names of the cookies have the IDs of sessions in them, whatever an app puts there.
+const createCustomId: IdOption = (table) => `${table}_=; é${(idCount += 1)}`
+
+const mixedIds: IdOption = {
+  default: createCustomId,
+  user: "integer",
+  passkey: "uuid",
+  oauthAccount: "integer",
+  twoFactor: "integer"
+}
+
+const ids: Record<string, IdOption | undefined> = {
+  random: undefined,
+  integer: "integer",
+  uuid: "uuid",
+  custom: createCustomId,
+  "custom UUIDs": { type: "uuid", generate: () => crypto.randomUUID().toUpperCase() },
+  mixed: mixedIds,
+  // The other way around.
+  "integers in everything but users": { default: "integer", user: createCustomId }
+}
+
+const cases: {
+  name: string
+  sessions: string
+  createDatabase: CreateTestDatabase
+  options: { plural: boolean; camelCase: boolean }
+  ids: string
+}[] = [
+  ...Object.entries(databases).flatMap(([name, createDatabase]) => [
+    ...names.map(({ sessions, ...options }) => ({
       name,
       sessions,
       createDatabase: createDatabase as CreateTestDatabase,
-      options
-    }))
-  ),
-  ...Object.entries(documentDatabases).map(([name, createDatabase]) => ({
-    name,
-    sessions: "session",
-    createDatabase,
-    options: { plural: false, camelCase: false }
-  }))
+      options,
+      ids: "random"
+    })),
+    ...Object.keys(ids)
+      .slice(1)
+      .map((ids, index) => {
+        const { sessions, ...options } = names[index % names.length]!
+        return { name, sessions, createDatabase, options, ids }
+      })
+  ]),
+  ...Object.entries(documentDatabases).flatMap(([name, createDatabase]) =>
+    Object.keys(ids)
+      // MongoDB and SurrealDB have nothing here that counts up.
+      .filter((ids) => name === "documents in memory" || !/integer|mixed/.test(ids))
+      .map((ids) => ({
+        name,
+        sessions: "session",
+        createDatabase,
+        options: { plural: false, camelCase: false },
+        ids
+      }))
+  )
 ]
 
 describe.each(cases)(
-  "$name, plural: $options.plural, camelCase: $options.camelCase",
-  ({ createDatabase, options, sessions }) => {
+  "$name, plural: $options.plural, camelCase: $options.camelCase, IDs: $ids",
+  ({ createDatabase, options, sessions, ids: idsName }) => {
+    const id = ids[idsName]
+
     test("runs every flow", async () => {
       app = await createTestApp({
         methods: allMethodsWithOAuth,
         createDatabase,
         names: options,
+        id,
         applicationActions: ["export_data"],
         clientIPCountryHeader: "CF-IPCountry"
       })
@@ -342,8 +389,8 @@ describe.each(cases)(
 )
 
 describe.each(cases)(
-  "$name, plural: $options.plural, camelCase: $options.camelCase",
-  ({ createDatabase, options }) => {
+  "$name, plural: $options.plural, camelCase: $options.camelCase, IDs: $ids",
+  ({ createDatabase, options, ids: idsName }) => {
     test("manages every credential", async () => {
       app = await createTestApp({
         methods: allMethodsWithOAuth,
@@ -352,7 +399,8 @@ describe.each(cases)(
         phoneNumber: true,
         rateLimit: false,
         createDatabase,
-        names: options
+        names: options,
+        id: ids[idsName]
       })
 
       const emailAddress = "user@example.com"

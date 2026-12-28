@@ -16,11 +16,23 @@ import {
 import { type Dialect, toCamelCase } from "../../src/database_names"
 import { toDialectStatement } from "../../src/database_statements"
 import { generateSQL, type SchemaOptions } from "../../src/schema"
+import { type IdColumns, type IdOption, resolveIds } from "../../src/ids"
 import { openPostgres } from "./postgres"
 
-export type SchemaConfig = Omit<SchemaOptions, "dialect">
+export type SchemaConfig = Omit<SchemaOptions, "dialect" | "ids"> & { id?: IdOption | undefined }
+
+// Runs a test that doesn't choose the IDs with these instead, such as AUTH_TEST_ID=integer.
+const { AUTH_TEST_ID: defaultId } = process.env as { AUTH_TEST_ID?: "integer" | "uuid" }
+
+export function createSchemaSQL(
+  { id = defaultId, ...config }: SchemaConfig,
+  dialect: Dialect
+): string {
+  return generateSQL({ ...config, dialect, ids: resolveIds(id, dialect) })
+}
 
 export interface TestDatabase {
+  ids: IdColumns
   database: AuthOptions["database"]
   query(statement: string): Promise<Record<string, unknown>[]>
   count(table: string): Promise<number>
@@ -116,9 +128,20 @@ export function createTestDatabase(
   run: (statement: string) => Promise<Record<string, unknown>[]>,
   close: () => Promise<void>
 ): TestDatabase {
-  const query = (statement: string) => run(toDialectStatement(statement, dialect, config))
+  // The library always has IDs as text.
+  const toTextIds = (row: Record<string, unknown>) =>
+    Object.fromEntries(
+      Object.entries(row).map(([name, value]) => [
+        name,
+        /^id$|(_i|I)d$/.test(name) && typeof value === "number" ? String(value) : value
+      ])
+    )
+
+  const query = async (statement: string) =>
+    (await run(toDialectStatement(statement, dialect, config))).map(toTextIds)
 
   return {
+    ids: resolveIds(config.id ?? defaultId, dialect),
     database,
     query,
     async count(table) {
@@ -134,7 +157,7 @@ export function createTestDatabase(
     },
     async countOrphans() {
       const [row] = await query(
-        `SELECT count(*) AS count FROM verification WHERE ${relatedRows} AND NOT EXISTS (SELECT 1 FROM verification AS parent WHERE parent.id = verification.target_id)`
+        `SELECT count(*) AS count FROM verification WHERE ${relatedRows} AND NOT EXISTS (SELECT 1 FROM verification AS parent WHERE CAST(parent.id AS TEXT) = verification.target_id)`
       )
 
       return Number(row!.count)
@@ -142,7 +165,7 @@ export function createTestDatabase(
     async tables() {
       const rows = await run(
         dialect === "sqlite"
-          ? "SELECT name FROM sqlite_master WHERE type = 'table'"
+          ? "SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'sqlite_sequence'"
           : "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public'"
       )
 
@@ -158,6 +181,7 @@ export function createDocumentTestDatabase(
   close: () => Promise<void>
 ): TestDatabase {
   return {
+    ids: resolveIds(database.id),
     database,
     async query() {
       throw new Error("not an SQL database")
@@ -205,7 +229,7 @@ function createSQLite(
   foreignKeys = true
 ): Promise<TestDatabase> {
   const client = new DatabaseSync(":memory:", { enableForeignKeyConstraints: foreignKeys })
-  client.exec(generateSQL({ ...config, dialect: "sqlite" }))
+  client.exec(createSchemaSQL(config, "sqlite"))
 
   const sqlite: SQLite = {
     client,
@@ -244,8 +268,12 @@ function createSQLite(
   )
 }
 
-function getNames({ plural, camelCase }: SchemaConfig) {
-  return { plural, camelCase }
+export function getDatabaseOptions({
+  plural,
+  camelCase,
+  id = defaultId
+}: SchemaConfig): Pick<SchemaConfig, "plural" | "camelCase" | "id"> {
+  return { plural, camelCase, id }
 }
 
 export function createSQLiteDatabase(
@@ -256,7 +284,7 @@ export function createSQLiteDatabase(
     config,
     ({ all, transaction }) =>
       createAuthDatabase({
-        ...getNames(config),
+        ...getDatabaseOptions(config),
         query: async (statement, params) => all(statement, params),
         transaction: async (statements) =>
           transaction(() => statements.map(({ statement, params }) => all(statement, params)))
@@ -271,7 +299,7 @@ export const createSQLiteDatabaseWithoutForeignKeys: CreateTestDatabase = (confi
 export const createDrizzleNodeSQLiteDatabase: CreateTestDatabase = (config) =>
   createSQLite(config, ({ client }) => ({
     db: drizzleNodeSQLite({ client }),
-    ...getNames(config)
+    ...getDatabaseOptions(config)
   }))
 
 export const createDrizzleSQLiteProxyDatabase: CreateTestDatabase = (config) =>
@@ -289,7 +317,7 @@ export const createDrizzleSQLiteProxyDatabase: CreateTestDatabase = (config) =>
         batch: async (queries) =>
           transaction(() => queries.map(({ sql, params, rowMode }) => read(sql, params, rowMode)))
       }),
-      ...getNames(config)
+      ...getDatabaseOptions(config)
     }
   })
 
@@ -300,7 +328,7 @@ export const createDrizzleStableSQLiteProxyDatabase: CreateTestDatabase = (confi
       async (queries) =>
         transaction(() => queries.map(({ sql, params }) => ({ rows: all(sql, params) })))
     ),
-    ...getNames(config)
+    ...getDatabaseOptions(config)
   }))
 
 // Has the methods of a Cloudflare D1 binding that Drizzle and the library use.
@@ -324,7 +352,7 @@ export const createDrizzleD1Database: CreateTestDatabase = (config) =>
       rows: all(statement, params)
     }))
 
-    return { db: Object.assign(db, { $client }), ...getNames(config) }
+    return { db: Object.assign(db, { $client }), ...getDatabaseOptions(config) }
   })
 
 async function createPostgres(
@@ -332,7 +360,7 @@ async function createPostgres(
   createDatabase: (client: PGlite) => AuthOptions["database"]
 ): Promise<TestDatabase> {
   const { client, close } = await openPostgres()
-  await client.exec(generateSQL({ ...config, dialect: "postgresql" }))
+  await client.exec(createSchemaSQL(config, "postgresql"))
 
   return createTestDatabase(
     "postgresql",
@@ -344,7 +372,13 @@ async function createPostgres(
 }
 
 export const createDrizzlePostgresDatabase: CreateTestDatabase = (config) =>
-  createPostgres(config, (client) => ({ db: drizzlePGlite({ client }), ...getNames(config) }))
+  createPostgres(config, (client) => ({
+    db: drizzlePGlite({ client }),
+    ...getDatabaseOptions(config)
+  }))
 
 export const createDrizzleStablePostgresDatabase: CreateTestDatabase = (config) =>
-  createPostgres(config, (client) => ({ db: drizzleStablePGlite({ client }), ...getNames(config) }))
+  createPostgres(config, (client) => ({
+    db: drizzleStablePGlite({ client }),
+    ...getDatabaseOptions(config)
+  }))

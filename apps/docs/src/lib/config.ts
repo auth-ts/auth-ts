@@ -21,6 +21,17 @@ export const databases = [
   "MongoDB",
   "Your own SQL functions"
 ] as const
+export const ids = {
+  "Random text": null,
+  Integers: '"integer"',
+  UUIDs: '"uuid"',
+  "Your own function": "(table) => `${table}_${crypto.randomUUID()}`"
+}
+// MongoDB can't count up by itself.
+export const getIdChoices = (database: Config["database"]) =>
+  (Object.keys(ids) as (keyof typeof ids)[]).filter(
+    (choice) => choice !== "Integers" || database !== "MongoDB"
+  )
 export const sessionLengths = {
   "1 hour": "60 * 60",
   "1 day": "60 * 60 * 24",
@@ -38,6 +49,7 @@ export type Config = Record<keyof typeof methods, boolean> & {
   accountSwitching: boolean
   applicationActions: boolean
   database: (typeof databases)[number]
+  ids: keyof typeof ids
   login: "email" | "phone" | "both"
 }
 export const initial: Config = {
@@ -57,6 +69,7 @@ export const initial: Config = {
   google: false,
   github: false,
   database: "SQLite",
+  ids: "Random text",
   login: "email"
 }
 
@@ -89,6 +102,8 @@ export function configure(c: Config) {
   const d1 = c.database === "Cloudflare D1"
   const mongo = c.database === "MongoDB"
   const custom = c.database === "Your own SQL functions"
+  const id = getIdChoices(c.database).includes(c.ids) ? ids[c.ids] : null
+  const mongoOptions = id === null ? "" : `, { id: ${id} }`
   const oauth = c.google || c.github
   const email = c.email || (c.password && c.login !== "phone")
   const phone = c.phone || (c.password && c.login !== "email")
@@ -106,7 +121,14 @@ export function configure(c: Config) {
   // With only a password, that confirms every change, so nothing would send these codes.
   const identityCodes = c.email || c.phone || c.passkey || oauth || (c.password && c.twoFactor)
 
-  const parts = [mongo ? "database" : custom ? "database: authDatabase" : "database: { db }"]
+  const parts = [
+    mongo
+      ? "database"
+      : custom
+        ? "database: authDatabase"
+        : `database: { db${id === null ? "" : `, id: ${id}`} }`
+  ]
+
   const guides: FlowKey[] = []
 
   if (email) {
@@ -247,12 +269,17 @@ export const db = drizzle(env.DB)`
 import { MongoClient } from "mongodb"
 
 const client = new MongoClient(process.env.MONGODB_URI!)
-export const database = new MongoDatabase(client)`
+export const database = new MongoDatabase(client${mongoOptions})`
           : `import { createAuthDatabase } from "@auth-ts/auth"
 import { query, transaction } from "./adapter"
 
 export const authDatabase = createAuthDatabase({
-  dialect: "sqlite",
+  dialect: "sqlite",${
+    id === null
+      ? ""
+      : `
+  id: ${id},`
+  }
   query,
   transaction
 })`
@@ -334,7 +361,7 @@ import { MongoClient } from "mongodb"
 const client = new MongoClient(process.env.MONGODB_URI!)
 
 try {
-  await createCollections(client)
+  await createCollections(client${mongoOptions})
 } finally {
   await client.close()
 }`

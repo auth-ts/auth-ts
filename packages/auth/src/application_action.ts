@@ -4,12 +4,11 @@ import { getServerCookie, sendSessionTokenCookies, serializeCookie } from "./coo
 import { parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
-  createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
-  identityVerificationSessionVerifyingActionApplicationAction
+  identityVerificationSessionVerifyingActionApplicationAction,
+  insertUserChange
 } from "./identity_verification"
-import { generateItemId, generateLongItemId } from "./random"
+import { generateLongItemId } from "./random"
 import {
   logApplicationActionCompletedRequestEvent,
   logApplicationActionStartedRequestEvent
@@ -26,8 +25,7 @@ import {
   setUserIdentityVerified,
   createVerificationDeletionStep,
   createVerificationExpiration,
-  deleteUserVerification,
-  insertUserVerification
+  deleteUserVerification
 } from "./verification"
 
 export interface ApplicationActionSession<TApplicationAction extends string = string> {
@@ -71,59 +69,57 @@ export async function createApplicationActionSession(
 ): Promise<{
   applicationActionSession: ApplicationActionSession
   applicationActionSessionSecret: Uint8Array
-  identityVerificationSession: IdentityVerificationSession
+  // Null when only the current password is needed.
+  identityVerificationSession: IdentityVerificationSession | null
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
 
   const applicationActionSessionSecret = generateSessionSecret()
 
-  const applicationActionSession: ApplicationActionSession = {
-    id: generateItemId(),
-    sessionId,
-    secretHash: hashSessionSecret(applicationActionSessionSecret),
-    action,
-    operationId,
-    identityVerified: false,
-    createdAt: now
-  }
+  const secretHash = hashSessionSecret(applicationActionSessionSecret)
 
-  const { identityVerificationSession, identityVerificationSessionSecret } =
-    createIdentityVerificationSession(
+  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+    await insertUserChange(
       server,
       sessionId,
-      identityVerificationSessionVerifyingActionApplicationAction,
-      applicationActionSession.id,
-      now
+      {
+        verifyingAction: identityVerificationSessionVerifyingActionApplicationAction,
+        steps: [
+          // Changes nothing, but another start or a sign-out has to wait until this one is finished.
+          { update: "session", where: { id: sessionId }, set: {} },
+          // The cookies only hold one operation, so the newest one ends the others.
+          createVerificationDeletionStep({ sessionId, action: "application" })
+        ],
+        insertStep: {
+          insert: "verification",
+          from: { table: "session", where: { id: sessionId } },
+          values: {
+            action: "application",
+            targetId: operationId,
+            userId: parent("userId"),
+            sessionId,
+            secretHash,
+            identifier: action,
+            createdAt: toUnixSeconds(now),
+            expiresAt: toUnixSeconds(createVerificationExpiration(now))
+          }
+        },
+        createdAt: now
+      },
+      server.identityVerification
     )
 
-  await insertUserVerification(server, sessionId, [
-    // Changes nothing, but another start or a sign-out has to wait until this one is finished.
-    { update: "session", where: { id: sessionId }, set: {} },
-    // The cookies only hold one operation, so the newest one ends the others.
-    createVerificationDeletionStep({ sessionId: sessionId, action: "application" }),
-    {
-      insert: "verification",
-      from: { table: "session", where: { id: sessionId } },
-      values: {
-        id: applicationActionSession.id,
-        action: "application",
-        targetId: applicationActionSession.operationId,
-        userId: parent("userId"),
-        sessionId: sessionId,
-        secretHash: applicationActionSession.secretHash,
-        identifier: applicationActionSession.action,
-        createdAt: toUnixSeconds(applicationActionSession.createdAt),
-        expiresAt: toUnixSeconds(createVerificationExpiration(applicationActionSession.createdAt))
-      }
-    },
-    ...(server.identityVerification
-      ? [createIdentityVerificationSessionInsertStep(server, identityVerificationSession)]
-      : [])
-  ])
-
   return {
-    applicationActionSession,
+    applicationActionSession: {
+      id,
+      sessionId,
+      secretHash,
+      action,
+      operationId,
+      identityVerified: false,
+      createdAt: now
+    },
     applicationActionSessionSecret,
     identityVerificationSession,
     identityVerificationSessionSecret
@@ -282,7 +278,7 @@ export async function startApplicationAction(
 
   let applicationActionSession: ApplicationActionSession
   let applicationActionSessionSecret: Uint8Array
-  let identityVerificationSession: IdentityVerificationSession
+  let identityVerificationSession: IdentityVerificationSession | null
   let identityVerificationSessionSecret: Uint8Array
 
   try {
@@ -308,7 +304,7 @@ export async function startApplicationAction(
     session.userId,
     applicationActionSession.id,
     applicationActionSession.action,
-    server.identityVerification ? identityVerificationSession.id : null
+    identityVerificationSession?.id ?? null
   )
 
   const headers = await sendSessionTokenCookies(server, {
@@ -316,7 +312,7 @@ export async function startApplicationAction(
       applicationActionSession.id,
       applicationActionSessionSecret
     ),
-    ...(server.identityVerification && {
+    ...(identityVerificationSession !== null && {
       identityVerificationSessionToken: createSessionToken(
         identityVerificationSession.id,
         identityVerificationSessionSecret

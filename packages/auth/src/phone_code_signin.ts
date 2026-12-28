@@ -4,7 +4,6 @@ import { DatabaseConstraintError, parent } from "./database_adapter"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
-import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
@@ -36,7 +35,6 @@ export async function createPhoneCodeSigninSessionFromUserPhoneNumber(
 }> {
   const now = getCurrentTimeSecondPrecision()
 
-  const id = generateItemId()
   const secret = generateSessionSecret()
   const secretHash = hashSessionSecret(secret)
 
@@ -44,12 +42,11 @@ export async function createPhoneCodeSigninSessionFromUserPhoneNumber(
   const phoneCodeSalt = generateHashingSalt()
   const phoneCodeHash = await hashPhoneCode(server, phoneCode, phoneCodeSalt)
 
-  await insertUserCodeVerification(
+  const id = await insertUserCodeVerification(
     server,
     userId,
     { phoneNumber: userPhoneNumber },
     {
-      id,
       action: "phone_code_signin",
       secretHash,
       codeHash: phoneCodeHash,
@@ -183,23 +180,25 @@ export async function completePhoneCodeSigninSession(
   const lockSteps = createPasskeyOnlyLockSteps(server, userId)
   const signinSession = { id: phoneCodeSigninSessionId, action: "phone_code_signin" }
 
-  let count: number | undefined
+  let id: string | null
 
   try {
     const results = await server.database.transaction([
       ...lockSteps,
       {
         insert: "session",
-        ...createSessionInsertInput(server, session, [
-          { exists: "verification", where: { ...signinSession, userId } }
-        ]),
-        from: { table: "user", where: { id: userId, ...createNotPasskeyOnlyCondition(server) } },
-        result: "count"
+        ...createSessionInsertInput(
+          server,
+          session,
+          [{ exists: "verification", where: { ...signinSession, userId } }],
+          { id: userId, ...createNotPasskeyOnlyCondition(server) }
+        ),
+        result: "id"
       },
       { delete: "verification", where: signinSession }
     ])
 
-    count = results[lockSteps.length]
+    id = results[lockSteps.length] as string | null
   } catch (error) {
     if (error instanceof DatabaseConstraintError) {
       throw new ItemConflictError()
@@ -208,11 +207,11 @@ export async function completePhoneCodeSigninSession(
     throw new Error(`failed to complete phone code signin session: ${String(error)}`)
   }
 
-  if (count === undefined || count < 1) {
+  if (id === null) {
     throw new ItemNotFoundError()
   }
 
-  return { session, sessionSecret }
+  return { session: { ...session, id, userId }, sessionSecret }
 }
 
 export async function deletePhoneCodeSigninSession(

@@ -133,6 +133,7 @@ test("WebAuthn registration can resume with its challenge and IDs, and saved pas
     signupSession,
     "id",
     "targetUserId",
+    "webauthnUserHandle",
     "createdAt",
     "emailAddress",
     "emailAddressVerified",
@@ -149,8 +150,9 @@ test("WebAuthn registration can resume with its challenge and IDs, and saved pas
 
   expect(signupSession.passkeyWebauthnAuthenticatorId).toBeInstanceOf(Uint8Array)
   await expectOk(browser.run("set_signup_passkey_name", { passkeyName: "Home" }))
-  const [passkey] = await app.auth.getUserPasskeys(signupSession.targetUserId)
-  expectFields(passkey!, "id", "userId", "name", "createdAt")
+  const [passkey] = await app.auth.getUserPasskeys(signupSession.targetUserId!)
+  expectFields(passkey!, "id", "userId", "webauthnUserHandle", "name", "createdAt")
+  expect(passkey!.webauthnUserHandle).toBe(passkey!.userId)
   expect(await app.auth.getPasskey(passkey!.id)).toStrictEqual(passkey)
 
   expect(await browser.sendAction("get_webauthn_credential_ids")).toMatchObject({
