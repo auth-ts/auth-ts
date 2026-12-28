@@ -80,6 +80,33 @@ test.for([
   expect(await read("auth-schema.ts")).toBe(schema)
 })
 
+test("a binding for passkey-only sign-in or rate limits adds its tables", async ({
+  run,
+  read,
+  write
+}) => {
+  const getSchema = async (value: string) => {
+    await write(
+      "auth.ts",
+      config.replace(
+        'rateLimit: "memory"',
+        `passkey: { allowPasskeyOnly: ${value} }, rateLimit: ${value}`
+      )
+    )
+
+    expect(await run("generate")).toMatchObject({ code: 0 })
+    return await read("auth-schema.ts")
+  }
+
+  const schema = await getSchema("true")
+
+  for (const name of ["passkey_only", "recovery_code", "rate_limit"]) {
+    expect(schema).toContain(`"${name}"`)
+  }
+
+  expect(await getSchema("env.FLAG")).toBe(schema)
+})
+
 test("finds auth.ts and writes the tables it needs", async ({ run, read, write }) => {
   await write("src/lib/auth.ts", config)
   await write("node_modules/other/auth.ts", config)

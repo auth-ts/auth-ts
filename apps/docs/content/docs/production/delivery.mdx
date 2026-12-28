@@ -34,11 +34,16 @@ const subjects: Record<EmailCodePurpose, string> = {
   two_factor: "Your two-step verification code"
 }
 
+// These are only sent after a password or another first step, or to someone who is signed in.
+const warnings: Partial<Record<EmailCodePurpose, string>> = {
+  identity_verification:
+    "If you didn't request this, someone may be signed in to your account. Please sign out your other devices and change your password.",
+  two_factor: "If you didn't request this, someone may know your password. Please update it."
+}
+
 export async function sendEmailCode({ to, code, purpose }: EmailCodeDelivery): Promise<void> {
   const warning =
-    purpose === "two_factor"
-      ? "If you didn't request this, someone may know your password. Please update it."
-      : "If you didn't request this, you can safely ignore this email."
+    warnings[purpose] ?? "If you didn't request this, you can safely ignore this email."
 
   await sendEmail(
     to,
@@ -47,6 +52,8 @@ export async function sendEmailCode({ to, code, purpose }: EmailCodeDelivery): P
   )
 }
 ```
+
+Keep a warning for `identity_verification` and `two_factor`. Someone gets that far with a stolen session or password, so an unexpected code is never safe to ignore.
 
 ```ts
 emailAddress: {
@@ -60,6 +67,8 @@ It gets an object with these:
 - **`code`** is the code to show.
 - **`purpose`** is what the code is for.
 - **`request`** is the browser's request that asked for this code. Its headers and cookies are there, but its body has already been read.
+
+**Never log `request`, put it in a queue or send it to another service.** Its cookies can sign in as the user, and together with `code` they pass the check that the code is for. Read what you need, such as the language, and only pass that on. Someone else can ask for a code to a user's address, and they choose the headers. So don't put a header such as `Host` or `Origin` in a link, or show one in the message.
 
 | `purpose`               | When it's sent                                                                                                        | What turns it on                                                                                             |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |

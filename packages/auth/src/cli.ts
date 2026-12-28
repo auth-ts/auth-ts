@@ -224,21 +224,34 @@ async function readConfig(file: string): Promise<SchemaOptions> {
       "@auth-ts/auth": {
         ...library,
         createAuth(options: library.AuthOptions) {
-          const auth = library.createAuth({
+          // The checks and the tables both use this, so they agree on what a binding turns on.
+          const resolved = {
             ...options,
+            // Spreading leaves out what a class inherits, such as a getter.
+            database: options.database,
+            emailAddress: options.emailAddress,
+            phoneNumber: options.phoneNumber,
+            clientIPCountryHeader: options.clientIPCountryHeader,
+            oauth: options.oauth,
+            username: resolveSwitches(options.username),
+            password: resolveSwitches(options.password),
+            passkey: resolveSwitches(options.passkey),
+            signinCode: resolveSwitches(options.signinCode),
+            rateLimit: resolveSwitches(options.rateLimit)
+          } as library.AuthOptions
+
+          const auth = library.createAuth({
+            ...resolved,
             origin: removeBindings(options.origin),
             trustedOrigins: removeBindings(options.trustedOrigins),
             cookies: removeBindings(options.cookies),
             session: removeBindings(options.session),
             jwt: removeBindings(options.jwt),
-            username: resolveSwitches(options.username),
-            password: removeBindings(resolveSwitches(options.password)),
-            passkey: resolveSwitches(options.passkey),
-            signinCode: resolveSwitches(options.signinCode),
+            password: removeBindings(resolved.password),
             oauth: removeBindings(options.oauth)
           } as library.AuthOptions)
 
-          configs.push(options)
+          configs.push(resolved)
           return auth
         }
       },
@@ -279,15 +292,9 @@ async function readConfig(file: string): Promise<SchemaOptions> {
 
   const { dialect, names, ids } = database
 
-  const password: library.PasswordOptions | undefined = resolveFeature(
-    "password",
-    resolveSwitches(config.password)
-  )
+  const password: library.PasswordOptions | undefined = resolveFeature("password", config.password)
 
-  const passkey: library.PasskeyOptions | undefined = resolveFeature(
-    "passkey",
-    resolveSwitches(config.passkey)
-  )
+  const passkey: library.PasskeyOptions | undefined = resolveFeature("passkey", config.passkey)
 
   return {
     // Also for false, so turning something off never removes its tables.

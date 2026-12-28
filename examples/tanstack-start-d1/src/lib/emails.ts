@@ -14,7 +14,12 @@ const codeEmails: Record<EmailCodePurpose, { subject: string; label: string; war
     subject: "Verify your new account email address",
     label: "email address verification code"
   },
-  identity_verification: { subject: "Sign in to your account", label: "sign-in code" },
+  identity_verification: {
+    subject: "Confirm it's you",
+    label: "code to confirm it's you",
+    warning:
+      "If you didn't request this, someone may be signed in to your account. Please sign out your other devices and change your password."
+  },
   password_reset: { subject: "Reset your account password", label: "password reset code" },
   two_factor: {
     subject: "Your two-step verification code",

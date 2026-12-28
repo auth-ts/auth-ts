@@ -6,7 +6,7 @@ const codeLabels: Record<PhoneCodePurpose, string> = {
   signup: "phone number verification code",
   signin: "sign-in code",
   phone_number_update: "phone number verification code",
-  identity_verification: "sign-in code",
+  identity_verification: "code to confirm it's you",
   password_reset: "password reset code",
   two_factor: "two-step verification code"
 }

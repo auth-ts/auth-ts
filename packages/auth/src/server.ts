@@ -375,7 +375,11 @@ export function createSharedServer(options: AuthOptions): SharedServer {
   }
 
   const emails = emailAddress
-    ? getEmails({ ...options, password: passwordOptions, passkey: passkeyOptions })
+    ? getEmails({
+        emailAddress: options.emailAddress,
+        password: passwordOptions,
+        passkey: passkeyOptions
+      })
     : ({} as Emails)
 
   const phoneMessages = (

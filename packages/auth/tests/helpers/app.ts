@@ -29,6 +29,7 @@ import {
   type ValidatePassword
 } from "../../src/index"
 import type { IdOption } from "../../src/ids"
+import { resolveRateLimit } from "../../src/ratelimit"
 import { decodeId } from "../../src/session_token"
 import { type CreateTestDatabase, createSQLiteDatabase, type TestDatabase } from "./databases"
 import {
@@ -305,7 +306,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     phoneNumber,
     username,
     ipCountry: options.clientIPCountryHeader !== undefined,
-    rateLimitsInDatabase: (options.rateLimit ?? "database") === "database",
+    rateLimitsInDatabase: resolveRateLimit(options.rateLimit) === "database",
     id,
     ...names
   })

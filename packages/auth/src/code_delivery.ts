@@ -21,7 +21,13 @@ export type PhoneCodePurpose =
 interface CodeDelivery {
   /** The code to show. */
   code: string
-  /** The request that asked for this code, such as to read the user's language. Its body is already read. */
+  /**
+   * The request that asked for this code, such as to read the user's language. Its body is already read.
+   *
+   * Its cookies can sign in as the user, and together with `code` they pass the check it's for. Don't log
+   * it, put it in a queue or send it to another service. The browser chooses its headers, so don't build
+   * a link from them.
+   */
   request: Request
 }
 
@@ -33,7 +39,8 @@ export interface EmailCodeDelivery extends CodeDelivery {
    * - `signup`: proves a new user owns their email address, before there's an account.
    * - `signin`: signs in with `signinCode.emailAddress`.
    * - `email_address_update`: proves a signed-in user owns the address they want to change to, or add.
-   * - `identity_verification`: confirms it's the user before a sensitive change.
+   * - `identity_verification`: confirms it's the user before a sensitive change. If they didn't ask for
+   *   it, someone else may be signed in to their account.
    * - `password_reset`: resets a password with `password.reset.emailAddress`.
    * - `two_factor`: the second step of a password sign-in or reset, or setting it up.
    */
@@ -48,7 +55,8 @@ export interface PhoneCodeDelivery extends CodeDelivery {
    * - `signup`: proves a new user owns their phone number, before there's an account.
    * - `signin`: signs in with `signinCode.phoneNumber`.
    * - `phone_number_update`: proves a signed-in user owns the number they want to change to, or add.
-   * - `identity_verification`: confirms it's the user before a sensitive change.
+   * - `identity_verification`: confirms it's the user before a sensitive change. If they didn't ask for
+   *   it, someone else may be signed in to their account.
    * - `password_reset`: resets a password with `password.reset.phoneNumber`.
    * - `two_factor`: the second step of a password sign-in or reset, or setting it up.
    */

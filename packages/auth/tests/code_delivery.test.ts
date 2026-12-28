@@ -454,6 +454,32 @@ test("sendCode can use the other fields of its option", async () => {
   expect(sent).toEqual([`Example ${emailAddress} 1`, `Example ${phoneNumber} 2`])
 })
 
+test("the options can be a class with getters", async () => {
+  const sent: string[] = []
+
+  class Config {
+    database = new DocumentDatabase()
+
+    get emailAddress() {
+      return { sendCode: async ({ code }: EmailCodeDelivery) => void sent.push(`email ${code}`) }
+    }
+
+    get phoneNumber() {
+      return { sendCode: async ({ code }: PhoneCodeDelivery) => void sent.push(`text ${code}`) }
+    }
+
+    get signinCode() {
+      return true
+    }
+  }
+
+  const { emails, phoneMessages } = createSharedServer(new Config())
+  const request = new Request("https://example.com")
+  await emails.sendCode({ to: emailAddress, code: "1", purpose: "signin", request })
+  await phoneMessages.sendCode({ to: phoneNumber, code: "2", purpose: "signin", request })
+  expect(sent).toEqual(["email 1", "text 2"])
+})
+
 describe("which codes are on", () => {
   // Whether each action that sends a code to this contact exists.
   async function getActions(options: TestAppOptions) {
