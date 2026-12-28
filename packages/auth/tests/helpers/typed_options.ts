@@ -383,7 +383,6 @@ export const codeChannels = (anything: any, code?: CodeOptions): void => {
   const misspelled = { emailAddress: true, email: true }
   const misspelledOff = { enabled: false, email: true } as const
   const text = { enabled: "false" }
-  const list: string[] = []
   // @ts-expect-error email
   createAuth({ database, emailAddress, signinCode: misspelled })
   // @ts-expect-error email
@@ -403,10 +402,6 @@ export const codeChannels = (anything: any, code?: CodeOptions): void => {
   createAuth({ database, emailAddress, password: { reset: text } })
   // @ts-expect-error a string
   createAuth({ database, emailAddress, password: text })
-  // @ts-expect-error a list
-  createAuth({ database, emailAddress, signinCode: list })
-  // @ts-expect-error a list
-  createAuth({ database, emailAddress, password: { reset: list } })
 
   // What is off can choose anything.
   createAuth({

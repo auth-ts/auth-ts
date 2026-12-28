@@ -342,8 +342,15 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
   }
 
   function send(type: EmailType) {
-    return async (emailAddress: string, ...values: (string | number | boolean)[]) =>
+    return async function (
+      this: unknown,
+      emailAddress: string,
+      ...values: (string | number | boolean)[]
+    ) {
+      // Every one is called on its option, so that it can use the other fields.
+      expect(this).toHaveProperty(type)
       deliverEmail(type, emailAddress, values)
+    }
   }
 
   // Every code has to come with a copy of the request that asked for it, without the cookies of auth.ts.

@@ -2,8 +2,7 @@
 // from leaving it out, because the tables of an option that is off stay.
 export type Feature<Options extends { enabled?: boolean }> = boolean | Options
 
-/** The same as `resolveFeature`, without looking at what is in it. */
-export function getFeatureOptions<Options extends { enabled?: boolean }>(
+export function resolveFeature<Options extends { enabled?: boolean }>(
   name: string,
   option: Feature<Options> | undefined
 ): Options | { enabled?: boolean } | undefined {
@@ -16,44 +15,23 @@ export function getFeatureOptions<Options extends { enabled?: boolean }>(
     return option ? {} : { enabled: false }
   }
 
-  // Others, such as an array or a Map, would look like an object that leaves everything at its default.
-  if (Object.prototype.toString.call(option) !== "[object Object]") {
+  // Others, such as a list or a class with getters, would look like they leave everything at its default.
+  if (!isPlainObject(option)) {
     throw new Error(`${name} must be true, false or an object`)
   }
 
+  checkSwitch(`${name}.enabled`, (option as Options).enabled)
   return option
 }
 
-export function resolveFeature<Options extends { enabled?: boolean }>(
-  name: string,
-  option: Feature<Options> | undefined
-): Options | { enabled?: boolean } | undefined {
-  const options = getFeatureOptions(name, option)
-  checkSwitch(`${name}.enabled`, options?.enabled)
-  return options
-}
-
-/**
- * The names of everything that reading an option can find, so also what isn't enumerable and what it
- * inherits, such as a getter of a class. It doesn't read them.
- */
-export function getOptionNames(options: object): string[] {
-  const names = new Set<string>()
-
-  for (
-    let object: object | null = options;
-    object !== null;
-    object = Object.getPrototypeOf(object)
-  ) {
-    for (const name of Object.getOwnPropertyNames(object)) {
-      // Every object inherits these, such as constructor. As one of its own, it's a mistake.
-      if (object === options || !(name in Object.prototype)) {
-        names.add(name)
-      }
-    }
+// Only compares with null, because the object can come from another realm with its own Object.prototype.
+function isPlainObject(value: unknown): value is object {
+  if (typeof value !== "object" || value === null) {
+    return false
   }
 
-  return [...names]
+  const prototype: unknown = Object.getPrototypeOf(value)
+  return prototype === null || Object.getPrototypeOf(prototype) === null
 }
 
 /** A value such as "false" from an environment variable would otherwise count as on. */

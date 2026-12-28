@@ -1,4 +1,4 @@
-import { checkSwitch, type Feature, getFeatureOptions, getOptionNames } from "./feature_options"
+import { checkSwitch, type Feature, resolveFeature } from "./feature_options"
 
 /** Why a code is sent by email, to choose its text. */
 export type EmailCodePurpose =
@@ -81,20 +81,6 @@ export type CodeChannels = Record<CodeChannel, boolean>
 
 export const codeChannels: readonly CodeChannel[] = ["emailAddress", "phoneNumber"]
 
-/** Reads and checks each switch once. Everything after this has to use what it returns. */
-export function readCodeSwitches(
-  name: string,
-  { enabled, emailAddress, phoneNumber }: CodeOptions
-): CodeOptions {
-  const switches = { enabled, emailAddress, phoneNumber }
-
-  for (const [key, value] of Object.entries(switches)) {
-    checkSwitch(`${name}.${key}`, value)
-  }
-
-  return switches
-}
-
 /**
  * Without a choice, codes can go everywhere, so a misspelled one must not count as none. This also checks
  * an option that is off, because it may be on the next time the app starts.
@@ -103,13 +89,9 @@ export function resolveCodeOptions(
   name: string,
   option: Feature<CodeOptions> | undefined
 ): CodeOptions | undefined {
-  const options: CodeOptions | undefined = getFeatureOptions(name, option)
+  const options: CodeOptions | undefined = resolveFeature(name, option)
 
-  if (options === undefined) {
-    return undefined
-  }
-
-  for (const key of getOptionNames(options)) {
+  for (const key of Object.keys(options ?? {})) {
     if (key !== "enabled" && !codeChannels.some((channel) => channel === key)) {
       throw new Error(
         `${name}.${key} isn't an option. ${name} only takes enabled, emailAddress and phoneNumber`
@@ -117,7 +99,11 @@ export function resolveCodeOptions(
     }
   }
 
-  return readCodeSwitches(name, options)
+  for (const channel of codeChannels) {
+    checkSwitch(`${name}.${channel}`, options?.[channel])
+  }
+
+  return options
 }
 
 /** Only the ones that are true. Nothing is on by default. */

@@ -262,7 +262,7 @@ async function completeRegistration(
     verificationMethod: twoFactorMethod
   })
 
-  const { sendTwoFactorRegisteredNotificationEmail } = server.twoFactorNotifications
+  const notifications = server.twoFactorNotifications
 
   await sendNotificationEmail(
     server,
@@ -270,8 +270,12 @@ async function completeRegistration(
     clientIPAddress,
     user.emailAddress,
     emailTypeTwoFactorRegisteredNotification,
-    sendTwoFactorRegisteredNotificationEmail &&
-      ((emailAddress) => sendTwoFactorRegisteredNotificationEmail(emailAddress, twoFactorMethod))
+    notifications.sendTwoFactorRegisteredNotificationEmail &&
+      (async (emailAddress) =>
+        await notifications.sendTwoFactorRegisteredNotificationEmail?.(
+          emailAddress,
+          twoFactorMethod
+        ))
   )
 
   return { values: recoveryCodes === null ? {} : { recoveryCodes } }

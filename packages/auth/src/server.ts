@@ -14,7 +14,6 @@ import {
   codeChannels,
   getChosenCodeChannels,
   getCodeChannels,
-  readCodeSwitches,
   resolveCodeOptions
 } from "./code_delivery"
 import { AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
@@ -35,7 +34,7 @@ import type {
   TwoFactorOptions,
   TwoFactorPhoneOptions
 } from "./two_factor_options"
-import { type Feature, isFeatureConfigured, resolveFeature } from "./feature_options"
+import { checkSwitch, type Feature, isFeatureConfigured, resolveFeature } from "./feature_options"
 import { type IdColumns, resolveIds } from "./ids"
 import type { AllowSignin, LifecycleOptions } from "./lifecycle"
 import type { ActionContext, ActionLogger, LoggingOptions } from "./logging"
@@ -307,15 +306,21 @@ function checkOAuthProviders(oauth: unknown): void {
   }
 }
 
-function checkTwoFactorOptions(twoFactor: unknown, totp: unknown): void {
+function checkTwoFactorOptions(
+  twoFactor: Partial<TwoFactorOptions> | boolean | null | undefined
+): void {
   if (typeof twoFactor === "boolean") {
     throw new Error(
       "password.twoFactor can't be true or false, because it needs to know its methods. To stop new setups, set enabled to false next to them"
     )
   }
 
-  if (typeof totp === "boolean") {
+  if (typeof twoFactor?.totp === "boolean") {
     throw new Error("password.twoFactor.totp needs an issuer and an encryptionKey")
+  }
+
+  for (const name of ["enabled", ...codeChannels] as const) {
+    checkSwitch(`password.twoFactor.${name}`, twoFactor?.[name])
   }
 }
 
@@ -371,11 +376,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
   }
 
   const emails = emailAddress
-    ? getEmails({
-        emailAddress: options.emailAddress,
-        password: passwordOptions,
-        passkey: passkeyOptions
-      })
+    ? getEmails({ ...options, password: passwordOptions, passkey: passkeyOptions })
     : ({} as Emails)
 
   const phoneMessages = (
@@ -397,17 +398,16 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     checkCodeChannels("password.reset", passwordResetOptions ?? {}, availableChannels)
   }
 
+  checkTwoFactorOptions(passwordOptions?.twoFactor)
   const twoFactorOptions: Partial<TwoFactorOptions> | undefined = passwordOptions?.twoFactor
-  const totp = twoFactorOptions?.totp
-  checkTwoFactorOptions(twoFactorOptions, totp)
-  const twoFactorSwitches = readCodeSwitches("password.twoFactor", twoFactorOptions ?? {})
   const twoFactor = twoFactorOptions !== undefined
-  const twoFactorTOTP = Boolean(totp)
+
+  const twoFactorTOTP = Boolean(twoFactorOptions?.totp)
 
   const { emailAddress: twoFactorEmailCode, phoneNumber: twoFactorPhoneCode } =
-    getChosenCodeChannels(twoFactorSwitches)
+    getChosenCodeChannels(twoFactorOptions ?? {})
 
-  checkChosenCodeChannels("password.twoFactor", twoFactorSwitches, availableChannels)
+  checkChosenCodeChannels("password.twoFactor", twoFactorOptions ?? {}, availableChannels)
 
   if (twoFactor && !twoFactorEmailCode && !twoFactorPhoneCode && !twoFactorTOTP) {
     throw new Error("password.twoFactor needs emailAddress or phoneNumber set to true, or totp")
@@ -435,13 +435,13 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     )
   }
 
-  checkTOTPEncryptionKey(totp)
+  checkTOTPEncryptionKey(twoFactorOptions?.totp)
   checkOAuthTokenEncryptionKeys(oauthProviders)
   checkCookieDomain(options.cookies?.domain)
   checkCookiePrefix(options.cookies?.prefix)
 
   const twoFactorRegistration =
-    enabledAuthMethods.password && twoFactor && twoFactorSwitches.enabled !== false
+    enabledAuthMethods.password && twoFactor && twoFactorOptions.enabled !== false
 
   const passwordlessIdentityVerification =
     enabledAuthMethods.passkey || enabledAuthMethods.signinCode || enabledAuthMethods.oauth
@@ -542,7 +542,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     twoFactorRegistrationEmailCode: twoFactorRegistration && twoFactorEmailCode,
     twoFactorRegistrationPhoneCode: twoFactorRegistration && twoFactorPhoneCode,
     twoFactorRegistrationTOTP: twoFactorRegistration && twoFactorTOTP,
-    totp: totp ?? null,
+    totp: twoFactorOptions?.totp ?? null,
     twoFactorNotifications: twoFactorOptions ?? {},
     passwordlessIdentityVerification,
     identityVerification: passwordlessIdentityVerification || twoFactor,
