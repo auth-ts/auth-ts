@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest"
 import type { IdOption } from "../src/ids"
+import { getAuthDatabase } from "../src/server"
 import {
   type Browser,
   createPasskeyRegistrationCredential,
@@ -185,6 +186,36 @@ describe.each(generated)("when the database makes the user IDs, with $name", ({ 
     const third = createPasskey()
     await registerPasskey(app, browsers[1 - winner]!, third)
     expect(readHandle(third)).toBe(saved!.webauthnUserHandle)
+    await app.database.close()
+  })
+
+  // Such as after a switch from { type: "uuid", generate } to "uuid" on Postgres.
+  test("a passkey without a value stands for the user ID, and none with another is saved", async () => {
+    const app = await createTestApp(options)
+    const browser = app.openBrowser()
+    const userId = await signUp(app, browser)
+    await registerPasskey(app, browser, createPasskey())
+    const passkeys = await app.auth.getUserPasskeys(userId)
+    await expectOk(browser.run("start_passkey_registration"))
+    await verifyIdentityWithEmailCode(app, browser)
+    const credential = await createPasskeyRegistrationCredential(app, browser, createPasskey())
+    await expectOk(browser.run("set_passkey_registration_passkey_webauthn_credential", credential))
+
+    // The other passkey was saved while this registration was open.
+    await getAuthDatabase({ database: app.database.database } as never).update("passkey", {
+      where: { userId },
+      set: { webauthnUserHandle: null }
+    })
+
+    expect(
+      await browser.run("set_passkey_registration_passkey_name", { passkeyName: "Laptop" })
+    ).not.toBe("ok")
+
+    expect(await app.auth.getUserPasskeys(userId)).toHaveLength(passkeys.length)
+    // Starting again uses the user ID, like the one that is there.
+    const next = createPasskey()
+    await registerPasskey(app, browser, next)
+    expect(readHandle(next)).toBe(userId)
     await app.database.close()
   })
 

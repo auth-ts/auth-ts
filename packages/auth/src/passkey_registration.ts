@@ -1,5 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { type Check, DatabaseConstraintError } from "./database_adapter"
+import { type Check, DatabaseConstraintError, type Where } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import {
   type IdentityVerificationSession,
@@ -248,9 +248,15 @@ export async function completePasskeyRegistration(
     identityVerified: true
   }
 
-  // Two sessions can both have started before the user had a passkey.
+  // Two sessions can both have started before the user had a passkey. Passkeys from before the database
+  // made the IDs have no handle, which stands for the user ID.
+  const otherHandles: Where<"passkey", never>[] = [
+    { webauthnUserHandle: { not: webauthnUserHandle } },
+    ...(webauthnUserHandle === userId ? [] : [{ webauthnUserHandle: null }])
+  ]
+
   const sameHandle: Check[] = server.webauthnUserHandles
-    ? [{ missing: "passkey", where: { userId, webauthnUserHandle: { not: webauthnUserHandle } } }]
+    ? [{ missing: "passkey", where: { userId, or: otherHandles } }]
     : []
 
   let passkeyCount
