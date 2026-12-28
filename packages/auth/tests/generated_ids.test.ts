@@ -6,8 +6,10 @@ import {
   type Step,
   singletonVerificationActions
 } from "../src/database_adapter"
-import type { IdOption, IdTable } from "../src/ids"
-import { getAuthDatabase } from "../src/server"
+import { ItemNotFoundError } from "../src/errors"
+import { type IdOption, type IdTable, resolveIds } from "../src/ids"
+import { setIdentityVerificationSessionUserPasswordAsVerified } from "../src/identity_verification"
+import { getAuthDatabase, type Server } from "../src/server"
 import { createD1Database } from "./helpers/d1"
 import {
   createDrizzleD1Database,
@@ -307,6 +309,57 @@ describe.each(cases)("$name, IDs: $ids", ({ open, ids, id }) => {
       }
     }
   )
+
+  // auth.ts refuses such an ID, but a record could have one from somewhere else.
+  test.runIf(ids === "text")("a code never changes another record with its ID", async () => {
+    const database = await openDatabase()
+    const server = { database, ids: resolveIds(id) } as Server
+    const userId = await insertUser(database)
+
+    const [sessionId] = await database.transaction([
+      {
+        insert: "session",
+        values: {
+          ...newId("session"),
+          userId,
+          secretHash: new Uint8Array(1),
+          ...times,
+          expiresAt: 1
+        },
+        result: "id"
+      }
+    ])
+
+    const insertVerification = (id: string, action: string, targetId: string | null) =>
+      database.insert("verification", {
+        values: { id, action, targetId, userId, sessionId, createdAt: 1, expiresAt: 1 }
+      })
+
+    const action = "identity_verification_user_password"
+    await insertVerification(`a_${action}`, "account_deletion", null)
+    await insertVerification("a", "identity_verification", `a_${action}`)
+    await insertVerification("b", "identity_verification", null)
+
+    await expect(setIdentityVerificationSessionUserPasswordAsVerified(server, "a")).rejects.toThrow(
+      ItemNotFoundError
+    )
+
+    await setIdentityVerificationSessionUserPasswordAsVerified(server, "b")
+    await setIdentityVerificationSessionUserPasswordAsVerified(server, "b")
+
+    const records = await database.findMany("verification", {
+      where: {},
+      select: ["id", "action", "identityVerified"],
+      orderBy: [["id", "asc"]]
+    })
+
+    expect(records).toEqual([
+      { id: "a", action: "identity_verification", identityVerified: false },
+      { id: `a_${action}`, action: "account_deletion", identityVerified: false },
+      { id: "b", action: "identity_verification", identityVerified: false },
+      { id: `b_${action}`, action, identityVerified: true }
+    ])
+  })
 
   test.runIf(ids !== "text")("a step uses only what the one before it inserted", async () => {
     const database = await openDatabase()

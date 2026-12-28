@@ -1,4 +1,9 @@
-import type { InsertInput, InsertStep, TableName } from "./database_adapter"
+import {
+  type InsertInput,
+  type InsertStep,
+  singletonVerificationActions,
+  type TableName
+} from "./database_adapter"
 import type { Dialect } from "./database_names"
 import { generateItemId } from "./random"
 import type { SharedServer } from "./server"
@@ -143,6 +148,14 @@ function checkText(table: IdTable, id: unknown): string {
   // Half of a surrogate pair would come back as another character.
   if (new TextDecoder().decode(bytes) !== id || /\p{Cc}/u.test(id)) {
     throw new Error(`database.id must return valid text without control characters for '${table}'`)
+  }
+
+  // The IDs of codes, from createSingletonVerificationInput.
+  if (
+    table === "verification" &&
+    singletonVerificationActions.some((action) => id.endsWith(`_${action}`))
+  ) {
+    throw new Error("database.id must not return the ID of a code for 'verification'")
   }
 
   return id

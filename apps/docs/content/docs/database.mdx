@@ -350,7 +350,7 @@ The tables are `user`, `session`, `verification`, `passkey`, `oauthAccount`, `tw
 - **[Generate the tables again](#generate-your-schema)** after you change this. Columns that refer to a user or session get the same type.
 - **An ID is always a string** in auth.ts, such as `session.userId`, your callbacks, JWTs and results in the browser. Integers are too, because JavaScript numbers can't hold all of them.
 - **Your function has to return a new ID each time.** It can have up to 64 bytes for a user and 128 for anything else, without control characters. It doesn't have to be hard to guess, because auth.ts never uses an ID as a secret.
-- **A code has the ID of what it's for,** such as a sign-up, with a suffix. If the IDs of `verification` are text, that's so with your function and UUIDs too, so a new code always replaces the last one.
+- **A code has the ID of what it's for,** such as a sign-up, with a suffix. If the IDs of `verification` are text, that's so with your function and UUIDs too, so a new code always replaces the last one. Your function can't return an ID that ends like one of these, such as `_phone_number_verification_code`.
 - **Integers tell people how many users you have,** and which ID comes next. Always check on the server that a record belongs to the signed-in user, as with any other ID.
 
 ### In your own tables

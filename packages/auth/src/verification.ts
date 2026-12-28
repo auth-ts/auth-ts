@@ -404,12 +404,13 @@ export function createSingletonVerificationInput(
   set: NonNullable<InsertInput<"verification">["onConflict"]>[number]["set"]
 ): Pick<InsertInput<"verification">, "values" | "onConflict" | "conflictFields"> {
   // As text it's always the same one, so the app can change how it makes IDs while people have codes.
+  // No other ID ends like that, and the condition keeps every other record safe if one ever does.
   const isText = server.ids.verification.storage === "text"
   const id = isText ? `${ownerId!}_${action}` : createId(server, "verification")
 
   return {
     values: { ...createIdValues(id), ...createRelatedVerificationValues(action), ...values },
-    onConflict: [{ set }],
+    onConflict: [{ ...(isText && { where: { targetId: ownerId!, action } }), set }],
     ...(!isText && { conflictFields: ["targetId", "action"] })
   }
 }

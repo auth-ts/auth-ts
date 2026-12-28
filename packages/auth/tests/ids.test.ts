@@ -6,6 +6,7 @@ import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
 import { MongoClient } from "mongodb"
 import { describe, expect, test, vi } from "vitest"
 import { MongoDatabase } from "../src/adapters/mongodb"
+import { singletonVerificationActions } from "../src/database_adapter"
 import { createAuth, createAuthDatabase } from "../src/index"
 import type { Dialect } from "../src/database_names"
 import { type IdOption, idTables, resolveIds } from "../src/ids"
@@ -165,6 +166,56 @@ describe("a function", () => {
 
     expect(refused).toEqual([...range(0, 0x1f), 0x7f, ...range(0x80, 0x9f)])
   })
+
+  test("can't return an ID for a verification that a code could have", () => {
+    for (const action of singletonVerificationActions) {
+      const ids = resolveIds(() => `abc_${action}`)
+      expect(() => ids.verification.generate!()).toThrow("must not return the ID of a code")
+      expect(ids.session.generate!()).toBe(`abc_${action}`)
+      expect(resolveIds(() => `${action}_abc`).verification.generate!()).toBe(`${action}_abc`)
+    }
+  })
+
+  const colliding = ["abc", "abc_phone_number_verification_code"]
+
+  test.each([[colliding], [colliding.toReversed()]])(
+    "keeps the code of one sign-up when the IDs are %j",
+    async (returned) => {
+      const emailAddress = "user@example.com"
+      const phoneNumber = "+14155550100"
+      const left = [...returned]
+      const verification = () => left.shift() ?? crypto.randomUUID()
+      const app = await createTestApp({ phoneNumber: true, id: { verification } })
+      const phone = app.openBrowser()
+      const email = app.openBrowser()
+
+      // The email sign-up always gets the ID that ends like a code.
+      for (const id of returned) {
+        if (id === "abc") {
+          await expectOk(phone.run("start_signup", { phoneNumber }))
+        } else {
+          expect(await email.run("start_signup", { emailAddress })).toBe("unexpected_error")
+        }
+      }
+
+      await expectOk(email.run("start_signup", { emailAddress }))
+
+      for (const [browser, sender, action] of [
+        [
+          phone,
+          "sendSignupPhoneNumberVerificationCode",
+          "verify_signup_phone_number_verification_code"
+        ],
+        [
+          email,
+          "sendSignupEmailAddressVerificationCodeEmail",
+          "verify_signup_email_address_verification_code"
+        ]
+      ] as const) {
+        await expectOk(browser.run(action, { verificationCode: app.lastCode(sender) }))
+      }
+    }
+  )
 
   test.each<[string, unknown]>([
     ["nothing", undefined],
