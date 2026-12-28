@@ -3,9 +3,10 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
-import { authClient } from "../../lib/auth-client"
+import { authClient, getShownSessionId } from "../../lib/auth-client"
 import { getPhoneNumberUpdateErrorRedirect } from "../../lib/phone-number-update"
 import { getErrorMessage } from "../../lib/messages"
+import { updatePasskeyUsername } from "../../lib/passkey-username"
 import { normalizePhoneNumber } from "../../lib/phone-number"
 import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
@@ -101,6 +102,8 @@ function UpdatePhoneNumberSetNewPhoneNumberPage() {
     }
 
     void run("remove", async () => {
+      const sessionId = getShownSessionId()
+
       const result = await authClient.sendAction("set_phone_number_update_new_phone_number", {
         newPhoneNumber: null
       })
@@ -118,6 +121,7 @@ function UpdatePhoneNumberSetNewPhoneNumberPage() {
         return await handleError(result.errorCode)
       }
 
+      void updatePasskeyUsername(sessionId)
       await navigate({ to: "/account" })
     })
   }
