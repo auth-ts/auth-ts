@@ -77,10 +77,41 @@ describe.each(["sqlite", "postgresql"] as const)("on %s", (dialect) => {
     expect(after.match(/ {2}\w+: .*/g)).toEqual(before.match(/ {2}\w+: .*/g))
   })
 
-  test("keeps the index for codes until asked", async () => {
-    const error =
-      "Your config no longer chooses the IDs of verifications, and the next migration would delete an index that unfinished sign-ups and identity checks still need. Deploy your app first, and keep the tables as they are. An hour after the last server with the old config has stopped, run this again with --allow-removal."
+  const error =
+    "Your config no longer chooses the IDs of verifications, and the next migration would delete an index that unfinished sign-ups and identity checks still need. Deploy your app first, and keep the tables as they are. An hour after the last server with the old config has stopped, run this again with --allow-removal."
 
+  test("says when the index is still needed if it removes something else too", async () => {
+    const withUsername = (config: string) =>
+      config.replace("  rateLimit:", "  username: {},\n  rateLimit:")
+
+    await write("auth.ts", withUsername(withId(throwing, dialect)))
+    expect((await run()).code).toBe(0)
+    const schema = await read("auth-schema.ts")
+    expect(schema).toContain('"username"')
+    await runDrizzleKit(directory, dialect, "both")
+    await write("auth.ts", withPasskeys("{}", dialect))
+
+    const both = `Your config no longer needs username, display_username, and the next migration would delete that data. To keep it, add username back. To delete it, run this again with --allow-removal, but not yet. ${error}`
+    expect(await run()).toMatchObject({ code: 1, output: both })
+    expect(await read("auth-schema.ts")).toBe(schema)
+
+    // Also from the migrations.
+    await rm(join(directory, "auth-schema.ts"))
+    expect((await run()).output).toContain(both)
+
+    // Each on its own says only what it's about.
+    await write("auth-schema.ts", schema)
+    await write("auth.ts", withUsername(withPasskeys("{}", dialect)))
+    expect(await run()).toMatchObject({ code: 1, output: error })
+    await write("auth.ts", withId(throwing, dialect))
+    expect((await run()).output).toMatch(/run this again with --allow-removal\.$/)
+    expect((await run()).output).not.toContain("not yet")
+
+    await write("auth.ts", withPasskeys("{}", dialect))
+    expect((await run("--allow-removal")).code).toBe(0)
+  })
+
+  test("keeps the index for codes until asked", async () => {
     await write("auth.ts", withPasskeys("{}", dialect))
     expect((await run()).code).toBe(0)
     const before = await read("auth-schema.ts")

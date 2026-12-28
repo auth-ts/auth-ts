@@ -660,6 +660,12 @@ function getRemovalError(
     return `Your config changes the type of the IDs of ${list.join(", ")}. The next migration would fail, or delete the records that refer to them. To keep everyone's accounts, change id in database back. If your database is empty, run this again with --allow-removal.`
   }
 
+  // Can happen together with the others, and --allow-removal skips both.
+  const indexError =
+    singletonIndex.test(current) && !singletonIndex.test(schema)
+      ? "Your config no longer chooses the IDs of verifications, and the next migration would delete an index that unfinished sign-ups and identity checks still need. Deploy your app first, and keep the tables as they are. An hour after the last server with the old config has stopped, run this again with --allow-removal."
+      : undefined
+
   const removed = Object.entries(userData)
     .filter(([, pattern]) => pattern.test(current) && !pattern.test(schema))
     .map(([name]) => name)
@@ -738,14 +744,10 @@ function getRemovalError(
         : [])
     ]
 
-    return `Your config no longer needs ${removed.join(", ")}, and the next migration would delete that data. To keep it, ${instructions.join(". Also ")}. To delete it, run this again with --allow-removal.${warnings.join("")}`
+    return `Your config no longer needs ${removed.join(", ")}, and the next migration would delete that data. To keep it, ${instructions.join(". Also ")}. To delete it, run this again with --allow-removal${indexError === undefined ? "" : ", but not yet"}.${warnings.join("")}${indexError === undefined ? "" : ` ${indexError}`}`
   }
 
-  if (singletonIndex.test(current) && !singletonIndex.test(schema)) {
-    return "Your config no longer chooses the IDs of verifications, and the next migration would delete an index that unfinished sign-ups and identity checks still need. Deploy your app first, and keep the tables as they are. An hour after the last server with the old config has stopped, run this again with --allow-removal."
-  }
-
-  return undefined
+  return indexError
 }
 
 async function generate(options: {
