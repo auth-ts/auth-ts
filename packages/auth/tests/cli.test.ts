@@ -629,10 +629,9 @@ test.for<[string, string]>([
     await setNames(after)
     const { code, output } = await run("generate")
     expect(code).toBe(1)
-    expect(output).toContain("change plural and camelCase in database back")
 
-    expect(output).toContain(
-      "If you can lose that data, run this again with --allow-removal. That writes a schema with the new names, and applying the next migration can then permanently delete what the old tables and columns have."
+    expect(output).toBe(
+      "Your config gives the tables or columns other names. Unless you tell drizzle-kit that they were renamed, the next migration would drop the old ones with their data and create new, empty ones. To keep everyone's accounts, change plural and camelCase in database back. If you can lose that data, run this again with --allow-removal. That writes a schema with the new names, and applying the next migration can then permanently delete what the old tables and columns have."
     )
 
     expect(await read("auth-schema.ts")).toBe(schema)

@@ -651,7 +651,7 @@ function getRemovalError(
 ): string | undefined {
   // drizzle-kit takes these for new tables, unless someone answers dozens of questions correctly.
   if (hasOtherNames(current, options)) {
-    return "Your config gives the tables or columns other names, and the next migration would replace them with empty ones. To keep everyone's accounts, change plural and camelCase in database back. If you can lose that data, run this again with --allow-removal. That writes a schema with the new names, and applying the next migration can then permanently delete what the old tables and columns have."
+    return "Your config gives the tables or columns other names. Unless you tell drizzle-kit that they were renamed, the next migration would drop the old ones with their data and create new, empty ones. To keep everyone's accounts, change plural and camelCase in database back. If you can lose that data, run this again with --allow-removal. That writes a schema with the new names, and applying the next migration can then permanently delete what the old tables and columns have."
   }
 
   const idTypes = getIdTypes(schema, options)
