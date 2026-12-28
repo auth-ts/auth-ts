@@ -124,6 +124,51 @@ export const ownProperties = (passkey: PasskeyOptions): void => {
   })
 }
 
+// The installation guide explains what each of these keeps.
+export const optionsInVariables = async (): Promise<void> => {
+  const inferred = { database, emailAddress, signinCode, passkey: { enabled: false } }
+
+  const checked = {
+    database,
+    emailAddress,
+    signinCode,
+    passkey: { enabled: false },
+    applicationActions: ["export_data"] as const
+  } satisfies AuthOptions
+
+  const annotated: AuthOptions = checked
+
+  const inferredAuth = createAuth(inferred)
+  const checkedAuth = createAuth(checked)
+  const annotatedAuth = createAuth(annotated)
+  const inferredClient = createAuthClient<typeof inferredAuth>()
+  const checkedClient = createAuthClient<typeof checkedAuth>()
+  const annotatedClient = createAuthClient<typeof annotatedAuth>()
+
+  await inferredClient.sendAction("start_email_code_signin", { emailAddress: "a" })
+  await checkedClient.sendAction("start_email_code_signin", { emailAddress: "a" })
+  await annotatedClient.sendAction("start_email_code_signin", { emailAddress: "a" })
+
+  // @ts-expect-error no phone numbers
+  await inferredClient.sendAction("start_phone_code_signin", { phoneNumber: "a" })
+  // @ts-expect-error no phone numbers
+  await checkedClient.sendAction("start_phone_code_signin", { phoneNumber: "a" })
+  await annotatedClient.sendAction("start_phone_code_signin", { phoneNumber: "a" })
+
+  // Its false is a boolean by now.
+  await inferredClient.sendAction("start_passkey_signin")
+  // @ts-expect-error passkeys are off
+  await checkedClient.sendAction("start_passkey_signin")
+  await annotatedClient.sendAction("start_passkey_signin")
+
+  const request = new Request("a")
+  await checkedAuth.startApplicationAction(request, { action: "export_data" })
+  // @ts-expect-error not in applicationActions
+  await checkedAuth.startApplicationAction(request, { action: "export" })
+  const widened = { ...inferred, applicationActions: ["export_data"] } satisfies AuthOptions
+  await createAuth(widened).startApplicationAction(request, { action: "export" })
+}
+
 export const dynamicSettings = (options: AuthOptions, code?: SigninCodeOptions): void => {
   createAuth(options)
   createAuth({ ...options, basePath: "/auth" })

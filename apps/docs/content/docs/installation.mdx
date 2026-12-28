@@ -128,6 +128,31 @@ On the server, `auth` only has [the functions](/docs/reference/server) for what 
 
 Use `createAuthClient()` for the full action list, when the client can't import the type of your server. That can be an app in another repository, or code that several apps with different methods share. Both call the same endpoint, and the server still refuses the actions of a method that is off.
 
+### Options in a variable
+
+The client knows your methods from the type of what you pass to `createAuth`. If you move the options to a variable, use `satisfies AuthOptions` to check them and keep that type:
+
+```diff title="src/lib/auth.ts"
+-import { createAuth } from "@auth-ts/auth"
++import { type AuthOptions, createAuth } from "@auth-ts/auth"
+ import { setCookie } from "@tanstack/react-start/server"
+ import { db } from "./database"
+
+-export const auth = createAuth({
++const options = {
+   database: { db },
+   // Keep emailAddress and signinCode as they are.
+   setCookie
+-})
++} satisfies AuthOptions
++
++export const auth = createAuth(options)
+```
+
+- **`const options: AuthOptions = …`** forgets which methods you set up, so the client suggests every action.
+- **`const options = …`** remembers them, but you have to write the types of your functions' parameters yourself. A method with `enabled: false` also keeps its actions in the client, because `false` becomes a `boolean`.
+- **Names in `applicationActions`** become any `string` in a variable, even with `satisfies`. Write `["export_data"] as const` to keep them.
+
 Next, [create the database tables](/docs/database), or [the collections](/docs/database#mongodb) on MongoDB. To start from a different set of methods, use the [configurator](/docs/configurator).
 
 ## Can I use another framework?
