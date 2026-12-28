@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest"
+import type { AuthOptions } from "../src/index"
 import { parsePasswordResetCode } from "../../../examples/tanstack-start-d1/src/lib/base"
 import {
   advanceTime,
@@ -319,7 +320,7 @@ describe.each([
       createDatabase,
       username: true,
       phoneNumber: true,
-      leftOut: ["sendPasswordResetPhoneCode"]
+      passwordReset: { emailAddress: true }
     })
 
     await createPhoneUser(app)
@@ -359,4 +360,34 @@ test("logs a change", async () => {
   )
 
   expect(JSON.stringify(app.logs.at(-1))).toContain(userId)
+})
+
+test("turning usernames off keeps them, and refuses every action that takes one", async () => {
+  const app = await createTestApp({ username: true })
+  const browser = app.openBrowser()
+  const userId = await signUp(app, browser)
+  await expectOk(browser.run("set_username", { username: "Davey" }))
+
+  const createLaterApp = async (username: AuthOptions["username"]) =>
+    await createTestApp({
+      username: true,
+      createDatabase: async () => app.database,
+      changeOptions: (options) => ({ ...options, username })
+    })
+
+  for (const off of [false, { enabled: false }]) {
+    const laterApp = await createLaterApp(off)
+    const visitor = laterApp.openBrowser()
+    await expectOk(visitor.run("sign_in", { emailAddress: "user@example.com", password }))
+    await expect(visitor.run("sign_in", { username: "Davey", password })).rejects.toThrow("400")
+    await expect(visitor.run("set_username", { username: "Ada" })).rejects.toThrow("400")
+    await expect(visitor.run("start_username_update")).rejects.toThrow("400")
+
+    // New accounts still work with the columns.
+    await signUp(laterApp, laterApp.openBrowser(), { emailAddress: `${typeof off}@example.com` })
+  }
+
+  const { auth, openBrowser } = await createLaterApp(true)
+  expect(await auth.getUser(userId)).toMatchObject({ displayUsername: "Davey" })
+  await expectOk(openBrowser().run("sign_in", { username: "Davey", password }))
 })

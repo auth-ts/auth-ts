@@ -262,7 +262,7 @@ async function completeRegistration(
     verificationMethod: twoFactorMethod
   })
 
-  const { sendTwoFactorRegisteredNotificationEmail } = server.twoFactorSenders
+  const { sendTwoFactorRegisteredNotificationEmail } = server.twoFactorNotifications
 
   await sendNotificationEmail(
     server,

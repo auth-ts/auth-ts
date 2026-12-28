@@ -49,15 +49,12 @@ export const auth = createAuth({
   database: { db },
   origin: "https://example.com",
   emailAddress: {
-    sendSignupEmailAddressVerificationCodeEmail,
-    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail,
-    sendIdentityVerificationEmailCode,
+    sendCode,
     sendSignedInNotificationEmail,
     sendEmailAddressUpdatedNotificationEmail,
     sendRecoveryCodesGeneratedNotificationEmail
   },
   password: {
-    sendPasswordResetEmailCodeEmail,
     sendPasswordUpdatedEmail,
     validate: ({ password, emailAddress, username }) => {
       const lower = password.toLowerCase()

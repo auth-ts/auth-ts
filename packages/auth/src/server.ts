@@ -6,6 +6,15 @@ import {
   resolveSessionJWTOptions,
   type SessionJWTOptions
 } from "./session_jwt"
+import {
+  type CodeChannels,
+  type CodeOptions,
+  checkChosenCodeChannels,
+  checkCodeChannels,
+  codeChannels,
+  getChosenCodeChannels,
+  getCodeChannels
+} from "./code_delivery"
 import { AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
 import type { DatabaseAdapter } from "./database_adapter"
 import type { DeviceSession } from "./device_session"
@@ -14,26 +23,17 @@ import {
   type EmailAddressOptions,
   emailOptionNames,
   type Emails,
-  type IdentityVerificationEmailOptions,
   type PasskeyOptions,
-  type PasswordEmailSenders,
-  type SigninCodeOptions
+  type PasswordNotifications
 } from "./emails"
-import {
-  type IdentityVerificationPhoneOptions,
-  type PasswordPhoneSenders,
-  type PhoneMessages,
-  phoneMessageOptionNames,
-  type PhoneNumberOptions,
-  type SigninPhoneCodeOptions
-} from "./phone_messages"
+import type { PhoneNumberOptions } from "./phone_messages"
 import type {
   TOTPOptions,
-  TwoFactorEmailAndPhoneOptions,
-  TwoFactorEmailOptions,
-  TwoFactorPhoneOptions,
-  TwoFactorSenders
+  TwoFactorNotifications,
+  TwoFactorOptions,
+  TwoFactorPhoneOptions
 } from "./two_factor_options"
+import { type Feature, isFeatureConfigured, resolveFeature } from "./feature_options"
 import { type IdColumns, resolveIds } from "./ids"
 import type { AllowSignin, LifecycleOptions } from "./lifecycle"
 import type { ActionContext, ActionLogger, LoggingOptions } from "./logging"
@@ -54,6 +54,7 @@ import {
   MemoryLimit,
   type RateLimitConfig,
   type RateLimiter,
+  resolveRateLimit,
   unlimited
 } from "./ratelimit"
 import type { CookiesOptions, SetCookie } from "./cookies"
@@ -75,8 +76,11 @@ interface BaseAuthOptions extends LifecycleOptions {
   cookies?: CookiesOptions
   setCookie?: SetCookie
   session?: SessionOptions
-  /** Lets your server check who the user is without reading the database. Off by default. */
-  jwt?: SessionJWTOptions
+  /**
+   * Lets your server check who the user is without reading the database. Off by default. `false` is
+   * the same as `{ enabled: false }`. It needs a `key`, so there's no `true`.
+   */
+  jwt?: SessionJWTOptions | false
   basePath?: string
   rateLimit?: RateLimitConfig
   allowSignup?: AllowSignup
@@ -84,86 +88,82 @@ interface BaseAuthOptions extends LifecycleOptions {
   logs?: Partial<LoggingOptions>
   clientIPAddressHeader?: string
   clientIPCountryHeader?: string
-  username?: Record<string, never>
+  /**
+   * Lets signed-in users choose a username. With passwords, they can also sign in with it. `false` is
+   * the same as `{ enabled: false }`, which keeps the names that people chose.
+   */
+  username?: Feature<UsernameOptions>
   /** Names of your own sensitive operations, for startApplicationAction. */
   applicationActions?: readonly string[]
 }
 
-type AtLeastOne<A, B> = (A & Partial<B>) | (Partial<A> & B)
+export interface UsernameOptions {
+  /** Set to false to turn usernames off for a while. */
+  enabled?: boolean
+}
 
-export interface PasswordOptions extends PasswordEmailSenders {
-  twoFactor?: TwoFactorEmailOptions
+interface PasswordSettings {
+  /** Set to false to turn off passwords and resets for a while. */
+  enabled?: boolean
+  /**
+   * How people reset a forgotten password: with a code to each of `emailAddress` and `phoneNumber` that
+   * your app has. Choose some of them with `{ emailAddress: true }`, or turn it off with `false`.
+   */
+  reset?: Feature<CodeOptions>
   validate?: ValidatePassword
 }
 
-export interface PasswordPhoneOptions extends PasswordPhoneSenders {
+export interface PasswordOptions extends PasswordSettings, PasswordNotifications {
+  twoFactor?: TwoFactorOptions
+}
+
+// There's nowhere to send the notifications without emailAddress.
+export interface PasswordPhoneOptions extends PasswordSettings {
   twoFactor?: TwoFactorPhoneOptions
-  validate?: ValidatePassword
 }
 
-export type PasswordEmailAndPhoneOptions = AtLeastOne<
-  PasswordEmailSenders,
-  PasswordPhoneSenders
-> & {
-  twoFactor?: TwoFactorEmailAndPhoneOptions
-  validate?: ValidatePassword
+type PasskeyWithoutEmailOptions = Pick<PasskeyOptions, "enabled" | "allowPasskeyOnly">
+
+interface SigninMethods {
+  /**
+   * Lets people sign in with a code, sent to each of `emailAddress` and `phoneNumber` that your app has.
+   * Choose some of them with `{ emailAddress: true }`. `false` is the same as `{ enabled: false }`.
+   */
+  signinCode?: Feature<CodeOptions>
+  oauth?: Record<string, OAuthProvider>
 }
+
+/**
+ * Lets people sign in with a password, and reset it. `true` turns on both. `false` is the same as
+ * `{ enabled: false }`, which keeps everyone's password.
+ */
+type Password<Options extends PasswordSettings> = Feature<Options>
+
+/**
+ * Lets people sign in with a passkey. `false` is the same as `{ enabled: false }`, which keeps
+ * everyone's passkeys.
+ */
+type Passkey<Options extends PasskeyWithoutEmailOptions> = Feature<Options>
 
 export type AuthOptions = BaseAuthOptions &
   (
-    | {
-        emailAddress: EmailAddressOptions & IdentityVerificationEmailOptions
-        password?: PasswordOptions
-        passkey?: PasskeyOptions
-        signinCode?: SigninCodeOptions
-        oauth?: Record<string, OAuthProvider>
-        phoneNumber?: undefined
-      }
-    | {
-        emailAddress: EmailAddressOptions & Partial<IdentityVerificationEmailOptions>
-        password: PasswordOptions
-        passkey?: undefined
-        signinCode?: undefined
-        oauth?: undefined
-        phoneNumber?: undefined
-      }
-    | {
-        phoneNumber: PhoneNumberOptions & IdentityVerificationPhoneOptions
-        password?: PasswordPhoneOptions
-        passkey?: Pick<PasskeyOptions, "enabled" | "allowPasskeyOnly">
-        signinCode?: SigninPhoneCodeOptions
-        oauth?: Record<string, OAuthProvider>
+    | (SigninMethods & {
+        emailAddress: EmailAddressOptions
+        phoneNumber?: PhoneNumberOptions | undefined
+        password?: Password<PasswordOptions>
+        passkey?: Passkey<PasskeyOptions>
+      })
+    | (SigninMethods & {
+        phoneNumber: PhoneNumberOptions
         emailAddress?: undefined
-      }
-    | {
-        phoneNumber: PhoneNumberOptions & Partial<IdentityVerificationPhoneOptions>
-        password: PasswordPhoneOptions
-        passkey?: undefined
-        signinCode?: undefined
-        oauth?: undefined
-        emailAddress?: undefined
-      }
-    | {
-        emailAddress: EmailAddressOptions & IdentityVerificationEmailOptions
-        phoneNumber: PhoneNumberOptions & IdentityVerificationPhoneOptions
-        password?: PasswordEmailAndPhoneOptions
-        passkey?: PasskeyOptions
-        signinCode?: AtLeastOne<SigninCodeOptions, SigninPhoneCodeOptions>
-        oauth?: Record<string, OAuthProvider>
-      }
-    | {
-        emailAddress: EmailAddressOptions & Partial<IdentityVerificationEmailOptions>
-        phoneNumber: PhoneNumberOptions & Partial<IdentityVerificationPhoneOptions>
-        password: PasswordEmailAndPhoneOptions
-        passkey?: undefined
-        signinCode?: undefined
-        oauth?: undefined
-      }
+        password?: Password<PasswordPhoneOptions>
+        passkey?: Passkey<PasskeyWithoutEmailOptions>
+      })
     | {
         emailAddress?: undefined
         phoneNumber?: undefined
         password?: undefined
-        passkey?: Pick<PasskeyOptions, "enabled" | "allowPasskeyOnly">
+        passkey?: Passkey<PasskeyWithoutEmailOptions>
         signinCode?: undefined
         oauth: Record<string, OAuthProvider>
       }
@@ -180,6 +180,7 @@ export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOp
   identityVerification: boolean
   // What the database has, even while a method is turned off.
   emailAddressColumn: boolean
+  usernameColumns: boolean
   passkeyOnlyTables: boolean
   recoveryCodeTables: boolean
   // Whether people without a password can verify their identity.
@@ -199,8 +200,11 @@ export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOp
   jwt: ResolvedSessionJWTOptions | null
   basePath: string
   emails: Emails
-  phoneMessages: PhoneMessages
-  twoFactorSenders: TwoFactorSenders
+  phoneMessages: PhoneNumberOptions
+  twoFactorNotifications: TwoFactorNotifications
+  // Where codes go while the method is on.
+  signinCodeChannels: CodeChannels
+  passwordResetChannels: CodeChannels
   logging: LoggingOptions
   // Whether to print why an action was refused, for whoever is building the app.
   explainRejections: boolean
@@ -268,40 +272,75 @@ export function getAuthDatabase({ database }: Pick<AuthOptions, "database">): Da
 }
 
 // A variable can also have functions of another option, which TypeScript only refuses in a literal. Those
-// must not turn anything on, or replace the ones in the right place.
-function getSenders<T>(
-  options: AuthOptions,
-  optionNames: Record<keyof T & string, keyof AuthOptions>
-): T {
-  const senders: Record<string, unknown> = {}
+// must not replace the ones in the right place.
+function getEmails(options: Record<string, unknown>): Emails {
+  const emails: Record<string, unknown> = {}
 
-  for (const [name, optionName] of Object.entries<keyof AuthOptions>(optionNames)) {
+  for (const [name, optionName] of Object.entries(emailOptionNames)) {
     const option = options[optionName] as Record<string, unknown> | undefined
     const send = option?.[name]
 
     if (typeof send === "function") {
       // It can use the other fields of its option.
-      senders[name] = send.bind(option)
+      emails[name] = send.bind(option)
     }
   }
 
-  return senders as T
+  return emails as unknown as Emails
+}
+
+function checkOAuthProviders(oauth: unknown): void {
+  if (oauth !== undefined && oauth !== null && typeof oauth !== "object") {
+    throw new Error("oauth must be an object with a provider for each name")
+  }
+
+  for (const [name, provider] of Object.entries(oauth ?? {})) {
+    if (typeof provider !== "object" || provider === null) {
+      throw new Error(
+        `oauth.${name} must be a provider. To turn it off, set enabled to false in its options`
+      )
+    }
+  }
+}
+
+function checkTwoFactorOptions(twoFactor: unknown): void {
+  if (typeof twoFactor === "boolean") {
+    throw new Error(
+      "password.twoFactor can't be true or false, because it needs to know its methods. To stop new setups, set enabled to false next to them"
+    )
+  }
+
+  if (typeof (twoFactor as Partial<TwoFactorOptions> | null | undefined)?.totp === "boolean") {
+    throw new Error("password.twoFactor.totp needs an issuer and an encryptionKey")
+  }
 }
 
 export function createSharedServer(options: AuthOptions): SharedServer {
   const session = resolveSessionOptions(options.session)
-  const password = Boolean(options.password)
-  const passkey = Boolean(options.passkey)
-  const passkeyOnly = options.passkey?.allowPasskeyOnly === true
-  const signinCode = Boolean(options.signinCode)
+
+  const passwordOptions: PasswordOptions | undefined = resolveFeature("password", options.password)
+  const passkeyOptions: PasskeyOptions | undefined = resolveFeature("passkey", options.passkey)
+
+  const signinCodeOptions: CodeOptions | undefined = resolveFeature(
+    "signinCode",
+    options.signinCode
+  )
+
+  const usernameOptions = resolveFeature("username", options.username)
+  const passwordResetOptions = resolveFeature("password.reset", passwordOptions?.reset)
+  const password = passwordOptions !== undefined
+  const passkey = passkeyOptions !== undefined
+  const passkeyOnly = passkeyOptions?.allowPasskeyOnly === true
+  const signinCode = signinCodeOptions !== undefined
+  checkOAuthProviders(options.oauth)
   const oauthProviders = options.oauth ?? {}
   const oauth = Object.keys(oauthProviders).length > 0
 
   // Connected accounts can still be managed while every provider is off.
   const enabledAuthMethods = {
-    password: password && options.password?.enabled !== false,
-    passkey: passkey && options.passkey?.enabled !== false,
-    signinCode: signinCode && options.signinCode?.enabled !== false,
+    password: password && passwordOptions.enabled !== false,
+    passkey: passkey && passkeyOptions.enabled !== false,
+    signinCode: signinCode && signinCodeOptions.enabled !== false,
     oauth
   }
 
@@ -313,41 +352,79 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     throw new Error("password, signinCode or an oauth provider must be turned on")
   }
 
-  if ((password || signinCode) && !options.emailAddress && !options.phoneNumber) {
-    throw new Error("password and signinCode need the emailAddress or phoneNumber functions")
+  // Also for false, because leaving one out deletes its column.
+  for (const channel of codeChannels) {
+    const channelOptions: { sendCode?: unknown } | undefined = options[channel]
+
+    if (isFeatureConfigured(channelOptions) && typeof channelOptions?.sendCode !== "function") {
+      throw new Error(`${channel} needs a sendCode function`)
+    }
   }
 
-  const emails = options.emailAddress
-    ? getSenders<Emails>(options, emailOptionNames)
+  const emailAddress = isFeatureConfigured(options.emailAddress)
+  const phoneNumber = isFeatureConfigured(options.phoneNumber)
+  const availableChannels = { emailAddress, phoneNumber }
+
+  if ((password || signinCode) && !emailAddress && !phoneNumber) {
+    throw new Error("password and signinCode need emailAddress or phoneNumber")
+  }
+
+  const emails = emailAddress
+    ? getEmails({ ...options, password: passwordOptions, passkey: passkeyOptions })
     : ({} as Emails)
 
-  const phoneMessages = options.phoneNumber
-    ? getSenders<PhoneMessages>(options, phoneMessageOptionNames)
-    : ({} as PhoneMessages)
+  const phoneMessages = (
+    phoneNumber ? { sendCode: options.phoneNumber!.sendCode.bind(options.phoneNumber) } : {}
+  ) as PhoneNumberOptions
 
-  const emailAddress = Boolean(options.emailAddress)
-  const phoneNumber = Boolean(options.phoneNumber)
-  const signinEmailCode = enabledAuthMethods.signinCode && Boolean(emails.sendSigninEmailCode)
+  const signinCodeChannels = getCodeChannels(signinCodeOptions ?? {}, availableChannels)
 
-  const signinPhoneCode =
-    enabledAuthMethods.signinCode && Boolean(phoneMessages.sendSigninPhoneCode)
-
-  const twoFactorOptions:
-    | (TwoFactorSenders & { enabled?: boolean; allowRememberDevice?: boolean; totp?: TOTPOptions })
-    | undefined = options.password?.twoFactor
-
-  const twoFactor = twoFactorOptions !== undefined
-  const twoFactorEmailCode = typeof twoFactorOptions?.sendTwoFactorEmailCode === "function"
-  const twoFactorPhoneCode = typeof twoFactorOptions?.sendTwoFactorPhoneCode === "function"
-  const twoFactorTOTP = Boolean(twoFactorOptions?.totp)
-
-  if (twoFactor && !twoFactorEmailCode && !twoFactorPhoneCode && !twoFactorTOTP) {
-    throw new Error("password.twoFactor needs an email, phone or totp method")
+  if (enabledAuthMethods.signinCode) {
+    checkCodeChannels("signinCode", signinCodeOptions ?? {}, availableChannels)
   }
 
-  if ((twoFactorEmailCode && !emailAddress) || (twoFactorPhoneCode && !phoneNumber)) {
-    throw new Error(
-      "password.twoFactor can only send codes with the emailAddress or phoneNumber functions"
+  const passwordResetChannels =
+    passwordResetOptions?.enabled === false
+      ? { emailAddress: false, phoneNumber: false }
+      : getCodeChannels(passwordResetOptions ?? {}, availableChannels)
+
+  if (enabledAuthMethods.password && passwordResetOptions?.enabled !== false) {
+    checkCodeChannels("password.reset", passwordResetOptions ?? {}, availableChannels)
+  }
+
+  checkTwoFactorOptions(passwordOptions?.twoFactor)
+  const twoFactorOptions: Partial<TwoFactorOptions> | undefined = passwordOptions?.twoFactor
+  const twoFactor = twoFactorOptions !== undefined
+
+  const twoFactorTOTP = Boolean(twoFactorOptions?.totp)
+
+  const { emailAddress: twoFactorEmailCode, phoneNumber: twoFactorPhoneCode } =
+    getChosenCodeChannels(twoFactorOptions ?? {})
+
+  checkChosenCodeChannels("password.twoFactor", twoFactorOptions ?? {}, availableChannels)
+
+  if (twoFactor && !twoFactorEmailCode && !twoFactorPhoneCode && !twoFactorTOTP) {
+    throw new Error("password.twoFactor needs emailAddress or phoneNumber set to true, or totp")
+  }
+
+  // The codes of a second step can always confirm it's the user. These are added to them.
+  const twoFactorIdentityOptions = resolveFeature(
+    "password.twoFactor.identityVerification",
+    twoFactorOptions?.identityVerification
+  )
+
+  const twoFactorIdentityVerification =
+    twoFactorIdentityOptions !== undefined && twoFactorIdentityOptions.enabled !== false
+
+  const twoFactorIdentityChannels = twoFactorIdentityVerification
+    ? getCodeChannels(twoFactorIdentityOptions, availableChannels)
+    : { emailAddress: false, phoneNumber: false }
+
+  if (twoFactorIdentityVerification) {
+    checkCodeChannels(
+      "password.twoFactor.identityVerification",
+      twoFactorIdentityOptions,
+      availableChannels
     )
   }
 
@@ -365,34 +442,14 @@ export function createSharedServer(options: AuthOptions): SharedServer {
   const identityVerificationEmailCode =
     emailAddress &&
     (passwordlessIdentityVerification ||
-      (twoFactor && (twoFactorEmailCode || Boolean(emails.sendIdentityVerificationEmailCode))))
+      twoFactorEmailCode ||
+      twoFactorIdentityChannels.emailAddress)
 
   const identityVerificationPhoneCode =
     phoneNumber &&
     (passwordlessIdentityVerification ||
-      (twoFactor &&
-        (twoFactorPhoneCode || Boolean(phoneMessages.sendIdentityVerificationPhoneCode))))
-
-  // Without these, the identity check would only fail once a user asks for a code.
-  if (
-    identityVerificationEmailCode &&
-    !twoFactorEmailCode &&
-    !emails.sendIdentityVerificationEmailCode
-  ) {
-    throw new Error(
-      "emailAddress needs sendIdentityVerificationEmailCode when passkey, signinCode or oauth is turned on"
-    )
-  }
-
-  if (
-    identityVerificationPhoneCode &&
-    !twoFactorPhoneCode &&
-    !phoneMessages.sendIdentityVerificationPhoneCode
-  ) {
-    throw new Error(
-      "phoneNumber needs sendIdentityVerificationPhoneCode when passkey, signinCode or oauth is turned on"
-    )
-  }
+      twoFactorPhoneCode ||
+      twoFactorIdentityChannels.phoneNumber)
 
   // Otherwise a stolen password would be enough to register an authenticator app and lock out the user.
   if (
@@ -401,10 +458,11 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     !identityVerificationEmailCode &&
     !identityVerificationPhoneCode
   ) {
-    throw new Error(
-      "password.twoFactor needs sendIdentityVerificationEmailCode or sendIdentityVerificationPhoneCode when totp is the only method"
-    )
+    throw new Error("password.twoFactor needs identityVerification when totp is the only method")
   }
+
+  const signinEmailCode = enabledAuthMethods.signinCode && signinCodeChannels.emailAddress
+  const signinPhoneCode = enabledAuthMethods.signinCode && signinCodeChannels.phoneNumber
 
   // Nobody can sign up with something they can't sign in with later.
   const passwordOrPasskey = enabledAuthMethods.password || enabledAuthMethods.passkey
@@ -413,6 +471,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   const ids = database instanceof AuthDatabase ? database.ids : resolveIds(database.id)
 
+  const rateLimit = resolveRateLimit(options.rateLimit)
   const memoryRateLimits: (Limit | MemoryLimit)[] = []
 
   function createLimit(
@@ -421,8 +480,6 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     milliseconds: number,
     refills = false
   ): RateLimiter {
-    const { rateLimit = "database" } = options
-
     if (rateLimit === false) {
       return unlimited
     }
@@ -456,7 +513,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     emailAddress,
     emailAddressColumn: emailAddress || oauth,
     phoneNumber,
-    username: Boolean(options.username),
+    username: usernameOptions !== undefined && usernameOptions.enabled !== false,
+    usernameColumns: usernameOptions !== undefined,
     applicationActions: (options.applicationActions ?? []).length > 0,
     applicationActionNames: options.applicationActions ?? [],
     accountSwitching: session.accountSwitching,
@@ -464,10 +522,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     signupPhoneNumber: phoneNumber && (passwordOrPasskey || signinPhoneCode),
     signinEmailCode,
     signinPhoneCode,
-    passwordResetEmailCode:
-      enabledAuthMethods.password && Boolean(emails.sendPasswordResetEmailCodeEmail),
-    passwordResetPhoneCode:
-      enabledAuthMethods.password && Boolean(phoneMessages.sendPasswordResetPhoneCode),
+    passwordResetEmailCode: enabledAuthMethods.password && passwordResetChannels.emailAddress,
+    passwordResetPhoneCode: enabledAuthMethods.password && passwordResetChannels.phoneNumber,
     twoFactor,
     twoFactorEmailCode,
     twoFactorPhoneCode,
@@ -478,7 +534,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     twoFactorRegistrationPhoneCode: twoFactorRegistration && twoFactorPhoneCode,
     twoFactorRegistrationTOTP: twoFactorRegistration && twoFactorTOTP,
     totp: twoFactorOptions?.totp ?? null,
-    twoFactorSenders: twoFactorOptions ?? {},
+    twoFactorNotifications: twoFactorOptions ?? {},
     passwordlessIdentityVerification,
     identityVerification: passwordlessIdentityVerification || twoFactor,
     identityVerificationEmailCode,
@@ -493,7 +549,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     cookieDomain: options.cookies?.domain ?? null,
     cookiePrefix: options.cookies?.prefix ?? null,
     setCookie: options.setCookie ?? null,
-    validatePassword: options.password?.validate ?? null,
+    validatePassword: passwordOptions?.validate ?? null,
     allowSignup: options.allowSignup ?? true,
     allowSignin: options.allowSignin ?? true,
     onSignup: options.onSignup,
@@ -504,6 +560,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     basePath: options.basePath ?? "/api/auth",
     emails,
     phoneMessages,
+    signinCodeChannels,
+    passwordResetChannels,
     logging: {
       internalError: true,
       backgroundJob: true,
@@ -640,9 +698,9 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       20,
       5 * 60 * 1000
     ),
-    requestRateLimit: options.rateLimit === false ? unlimited : new Limit(10_000, 100, 1000),
+    requestRateLimit: rateLimit === false ? unlimited : new Limit(10_000, 100, 1000),
     memoryRateLimits,
-    rateLimitsInDatabase: (options.rateLimit ?? "database") === "database"
+    rateLimitsInDatabase: rateLimit === "database"
   }
 }
 

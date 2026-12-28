@@ -201,12 +201,8 @@ test("the examples run without credentials", async () => {
 
 const options = {
   database: new DocumentDatabase(),
-  emailAddress: {
-    async sendSignupEmailAddressVerificationCodeEmail() {},
-    async sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail() {},
-    async sendIdentityVerificationEmailCode() {}
-  },
-  signinCode: { async sendSigninEmailCode() {} }
+  emailAddress: { async sendCode() {} },
+  signinCode: true
 }
 
 test("getUser needs no type annotations", () => {

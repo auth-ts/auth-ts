@@ -361,13 +361,12 @@ describe("TOTP encryption key startup check", () => {
     return {
       database,
       emailAddress: {
-        sendSignupEmailAddressVerificationCodeEmail: send,
-        sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-        sendIdentityVerificationEmailCode: send
+        sendCode: send
       },
       password: {
-        sendPasswordResetEmailCodeEmail: send,
+        reset: { emailAddress: true },
         twoFactor: {
+          identityVerification: true,
           totp: {
             issuer: "Example",
             encryptionKey: encryptionKey as string
@@ -451,17 +450,14 @@ describe("TOTP encryption key startup check", () => {
       database: database.database,
       rateLimit: false,
       emailAddress: {
-        sendSignupEmailAddressVerificationCodeEmail: async (_, code) => {
-          codes.set("signup", code)
-        },
-        sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-        sendIdentityVerificationEmailCode: async (_, code) => {
-          codes.set("identity", code)
+        sendCode: async ({ code, purpose }) => {
+          codes.set(purpose, code)
         }
       },
       password: {
-        sendPasswordResetEmailCodeEmail: send,
+        reset: { emailAddress: true },
         twoFactor: {
+          identityVerification: true,
           totp: {
             issuer: "Example",
             encryptionKey: undefined as unknown as string
@@ -487,7 +483,7 @@ describe("TOTP encryption key startup check", () => {
 
     await expectOk(
       browser.run("verify_identity_verification_email_code", {
-        emailCode: codes.get("identity")!
+        emailCode: codes.get("identity_verification")!
       })
     )
 
@@ -523,13 +519,12 @@ describe("TOTP encryption key startup check", () => {
       database: setupApp.database.database,
       rateLimit: false,
       emailAddress: {
-        sendSignupEmailAddressVerificationCodeEmail: send,
-        sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-        sendIdentityVerificationEmailCode: send
+        sendCode: send
       },
       password: {
-        sendPasswordResetEmailCodeEmail: send,
+        reset: { emailAddress: true },
         twoFactor: {
+          identityVerification: true,
           totp: {
             issuer: "Example",
             encryptionKey: undefined as unknown as string
@@ -879,10 +874,9 @@ describe("Core hardening controls", () => {
   const minimalOptions = () => ({
     database: new DocumentDatabase(),
     emailAddress: {
-      sendSignupEmailAddressVerificationCodeEmail: send,
-      sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send
+      sendCode: send
     },
-    password: { sendPasswordResetEmailCodeEmail: send }
+    password: { reset: { emailAddress: true } }
   })
 
   test("the leaked password check refuses redirects", async () => {

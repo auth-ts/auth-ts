@@ -239,10 +239,9 @@ test("only the server of one request has its context, and only once", async () =
   const shared = createSharedServer({
     database: new DocumentDatabase(),
     emailAddress: {
-      sendSignupEmailAddressVerificationCodeEmail: async () => {},
-      sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: async () => {}
+      sendCode: async () => {}
     },
-    password: { sendPasswordResetEmailCodeEmail: async () => {} }
+    password: { reset: { emailAddress: true } }
   })
 
   const server = await createServer(shared, new Request(origin))

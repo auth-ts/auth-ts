@@ -58,39 +58,26 @@ import { db } from "./database"
 export const auth = createAuth({
   database: { db },
   emailAddress: {
-    sendSignupEmailAddressVerificationCodeEmail: async (emailAddress, verificationCode) => {
-      console.log(emailAddress, `Your email address verification code is: ${verificationCode}`)
-    },
-    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: async (
-      emailAddress,
-      verificationCode
-    ) => {
-      console.log(emailAddress, `Your email address verification code is: ${verificationCode}`)
-    },
-    sendIdentityVerificationEmailCode: async (emailAddress, emailCode) => {
-      console.log(emailAddress, `Your sign-in code is: ${emailCode}`)
+    sendCode: async ({ to, code, purpose }) => {
+      console.log(to, `Your ${purpose} code is: ${code}`)
     }
   },
-  signinCode: {
-    sendSigninEmailCode: async (emailAddress, emailCode) => {
-      console.log(emailAddress, `Your sign-in code is: ${emailCode}`)
-    }
-  },
+  signinCode: true,
   setCookie
 })
 ```
 
 This prints the codes in the terminal. [Send emails](/docs/production/delivery) shows how to send them.
 
-[Your first sign-up and sign-in pages](/docs/first-sign-in) use two of these four functions:
+`sendCode` sends every code that goes to an email address, and `purpose` says what it's for. [Your first sign-up and sign-in pages](/docs/first-sign-in) use two of them:
 
-- **`sendSignupEmailAddressVerificationCodeEmail`** sends the code for a new account.
-- **`sendSigninEmailCode`** sends the code each time someone signs in.
+- **`signup`** is the code for a new account.
+- **`signin`** is the code each time someone signs in. `signinCode: true` turns this on.
 
-The other two are for later, when a signed-in user changes their account. Their actions already work without a page for them, so `createAuth` asks for both now:
+The others are for later, when a signed-in user changes their account. Their actions already work without a page for them:
 
-- **`sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail`** sends a code to the new address when someone [changes their email address](/docs/account/email).
-- **`sendIdentityVerificationEmailCode`** sends a code to [confirm it's them](/docs/account/verify) before a sensitive change, such as deleting their account.
+- **`email_address_update`** goes to the new address when someone [changes their email address](/docs/account/email).
+- **`identity_verification`** [confirms it's them](/docs/account/verify) before a sensitive change, such as deleting their account.
 
 `db` is your Drizzle database, on SQLite or Postgres. Drizzle 0.45 and 1.0 both work. `setCookie` lets auth.ts renew the session cookie, so people who keep using your app stay signed in. Drizzle's SQLite proxy needs its `batch` function, and its Postgres proxy doesn't work.
 
@@ -150,13 +137,13 @@ The client knows your methods from the type of what you pass to `createAuth`. If
 ```
 
 - **`const options: AuthOptions = …`** forgets which methods you set up, so the client suggests every action.
-- **`const options = …`** remembers them, but you have to write the types of your functions' parameters yourself. A method with `enabled: false` also keeps its actions in the client, because `false` becomes a `boolean`.
+- **`const options = …`** remembers them, but you have to write the types of your functions' parameters yourself. A method that is `false`, or has `enabled: false`, also keeps its actions in the client, because `false` becomes a `boolean`.
 - **Names in `applicationActions`** become any `string` in a variable, even with `satisfies`. Write `["export_data"] as const` to keep them.
 
 Next, [create the database tables](/docs/database), or [the collections](/docs/database#mongodb) on MongoDB. To start from a different set of methods, use the [configurator](/docs/configurator).
 
 ## Can I use another framework?
 
-Your server needs to pass a Web `Request` to `auth.handleRequest({ request })` and return its `Response` with all `Set-Cookie` headers intact. Mount the route under `/api/auth` for actions and provider callbacks. Supply a `setCookie` callback to renew cookies from server loaders.
+Your server needs to pass a Web `Request` to `auth.handleRequest({ request })` and return its `Response` with all `Set-Cookie` headers intact. Mount the route under `/api/auth` for actions and provider callbacks. Supply a `setCookie` function to renew cookies from server loaders.
 
 The file routes, `createServerFn` and `setCookie` import in these guides are specific to TanStack Start. The browser client uses `fetch`.

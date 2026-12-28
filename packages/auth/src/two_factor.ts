@@ -120,7 +120,13 @@ export async function sendTwoFactorEmailCode(
   emailAddress: string,
   emailCode: string
 ): Promise<void> {
-  await server.twoFactorSenders.sendTwoFactorEmailCode?.(emailAddress, emailCode)
+  await server.emails.sendCode({
+    to: emailAddress,
+    code: emailCode,
+    purpose: "two_factor",
+    request: server.request
+  })
+
   logRequestEmail(server, requestId, clientIPAddress, emailAddress, emailTypeTwoFactorEmailCode)
 }
 
@@ -131,7 +137,12 @@ export async function sendTwoFactorPhoneCode(
   phoneNumber: string,
   phoneCode: string
 ): Promise<void> {
-  await server.twoFactorSenders.sendTwoFactorPhoneCode?.(phoneNumber, phoneCode)
+  await server.phoneMessages.sendCode({
+    to: phoneNumber,
+    code: phoneCode,
+    purpose: "two_factor",
+    request: server.request
+  })
 
   logRequestPhoneMessage(
     server,

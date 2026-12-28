@@ -80,7 +80,7 @@ test("a pending phone signup keeps its code while new phone signups are off", as
     phoneNumber: true,
     methods: ["signinCode"],
     disabledMethods: ["password", "passkey"],
-    leftOut: ["sendSigninPhoneCode"]
+    signinCode: { emailAddress: true }
   })
 
   const pending = await disabled.auth.validateRequestSignupSessionToken(browser.openPage())

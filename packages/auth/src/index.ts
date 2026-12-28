@@ -92,7 +92,6 @@ import {
   validateRequestEmailCodeSigninSessionToken,
   getEmailCodeSigninSessionUserEmailAddress
 } from "./email_code_signin"
-import type { EmailAddressOptions, IdentityVerificationEmailOptions } from "./emails"
 import { ItemNotFoundError } from "./errors"
 import {
   InvalidIdentityVerificationSessionTokenError,
@@ -155,7 +154,6 @@ import {
   InvalidPhoneNumberUpdateSessionTokenError,
   validateRequestPhoneNumberUpdateSessionToken
 } from "./phone_number_update"
-import type { IdentityVerificationPhoneOptions, PhoneNumberOptions } from "./phone_messages"
 import {
   InvalidAccountRecoverySessionTokenError,
   validateRequestAccountRecoverySessionToken
@@ -203,12 +201,14 @@ import { getUser } from "./user"
 
 export type { OAuthCallbackErrorCode } from "./action_definitions"
 export type { ClientCapabilities } from "./client_types"
+export type { AuthOptions, PasswordOptions, PasswordPhoneOptions, UsernameOptions } from "./server"
 export type {
-  AuthOptions,
-  PasswordEmailAndPhoneOptions,
-  PasswordOptions,
-  PasswordPhoneOptions
-} from "./server"
+  CodeOptions,
+  EmailCodeDelivery,
+  EmailCodePurpose,
+  PhoneCodeDelivery,
+  PhoneCodePurpose
+} from "./code_delivery"
 export type { CookieOptions, CookiesOptions, SetCookie } from "./cookies"
 export {
   type AuthDatabase,
@@ -218,17 +218,8 @@ export {
 } from "./database"
 export type { DatabaseStatement } from "./database_statements"
 export type { DrizzleDatabaseOptions } from "./drizzle"
-export type {
-  EmailAddressOptions,
-  IdentityVerificationEmailOptions,
-  PasskeyOptions,
-  SigninCodeOptions
-} from "./emails"
-export type {
-  IdentityVerificationPhoneOptions,
-  PhoneNumberOptions,
-  SigninPhoneCodeOptions
-} from "./phone_messages"
+export type { EmailAddressOptions, PasskeyOptions } from "./emails"
+export type { PhoneNumberOptions } from "./phone_messages"
 export type {
   AccountDeletedInfo,
   SigninCompletedInfo,
@@ -752,21 +743,11 @@ const expectedErrors = [
   InvalidSignupSessionTokenError
 ]
 
-// Without this, TypeScript can't infer the options when sendIdentityVerificationEmailCode or
-// sendIdentityVerificationPhoneCode is missing, so ConfigurationProblem couldn't say so.
-type InferredSenders<Senders> = Senders extends IdentityVerificationEmailOptions
-  ? EmailAddressOptions & Partial<IdentityVerificationEmailOptions>
-  : Senders extends IdentityVerificationPhoneOptions
-    ? PhoneNumberOptions & Partial<IdentityVerificationPhoneOptions>
-    : Senders
-
 // TypeScript adds the keys of the other side to flag ? { google } : { github }, as undefined.
 type InferredProviders = Record<string, OAuthProvider | undefined>
 type InferredOptions<Options = AuthOptions> = Options extends unknown
   ? {
-      [K in keyof Options]: K extends "oauth"
-        ? InferredProviders | undefined
-        : InferredSenders<Options[K]>
+      [K in keyof Options]: K extends "oauth" ? InferredProviders | undefined : Options[K]
     }
   : never
 

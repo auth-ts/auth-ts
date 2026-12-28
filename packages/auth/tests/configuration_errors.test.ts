@@ -10,45 +10,60 @@ const setup = `
 declare const database: AuthDatabase
 declare const provider: OAuthProvider
 const send = async () => {}
-const email = {
-  sendSignupEmailAddressVerificationCodeEmail: send,
-  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send
-}
-const phone = {
-  sendSignupPhoneNumberVerificationCode: send,
-  sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send
-}
-const emailWithIdentity = { ...email, sendIdentityVerificationEmailCode: send }
-const phoneWithIdentity = { ...phone, sendIdentityVerificationPhoneCode: send }
-const password = { sendPasswordResetEmailCodeEmail: send }
-const phonePassword = { sendPasswordResetPhoneCode: send }
-const signinCode = { sendSigninEmailCode: send }
-const variable = { database, emailAddress: email, signinCode }
+const email = { sendCode: send }
+const phone = { sendCode: send }
+const totp = { issuer: "Example", encryptionKey: "key" }
+const variable = { database, emailAddress: email, signinCode: { phoneNumber: true } } as const
 `
 
-const addEmail = '"add sendIdentityVerificationEmailCode to emailAddress"'
-const addPhone = '"add sendIdentityVerificationPhoneCode to phoneNumber"'
+const addIdentityVerification =
+  '"add identityVerification to password.twoFactor when totp is the only second step"'
+
+const chooseSignin = '"set emailAddress or phoneNumber to true in signinCode, or turn it off"'
+const chooseReset = '"set emailAddress or phoneNumber to true in password.reset, or turn it off"'
 
 // The options of each call, and what its error says. Without any, it has to compile.
 const cases: [options: string, ...messages: string[]][] = [
-  ["{ database, emailAddress: email, signinCode }", addEmail],
-  ["{ database, emailAddress: email, password, signinCode }", addEmail],
-  ["{ database, emailAddress: email, password, passkey: {} }", addEmail],
-  ["{ database, emailAddress: email, password, oauth: { acme: provider } }", addEmail],
-  ["{ database, emailAddress: email, oauth: { acme: provider } }", addEmail],
-  ["variable", addEmail],
-  ["{ database, phoneNumber: phone, signinCode: { sendSigninPhoneCode: send } }", addPhone],
-  ["{ database, phoneNumber: phone, password: phonePassword, passkey: {} }", addPhone],
-  ["{ database, emailAddress: email, phoneNumber: phone, signinCode }", addEmail, addPhone],
-  ["{ database, emailAddress: emailWithIdentity, phoneNumber: phone, signinCode }", addPhone],
-  ["{ database, emailAddress: email, phoneNumber: phoneWithIdentity, signinCode }", addEmail],
   [
-    "{ database, emailAddress: { ...email, sendIdentityVerificationEmail: send }, signinCode }",
-    "Did you mean to write 'sendIdentityVerificationEmailCode'?"
+    "{ database, emailAddress: email, signinCode: { phoneNumber: true } }",
+    '"signinCode.phoneNumber needs phoneNumber"'
   ],
-  ["{ database, emailAddress: email, passkey: {} }", "turn on password, signinCode or an oauth"],
-  ["{ database, emailAddress: email, password }"],
-  ["{ database, emailAddress: emailWithIdentity, signinCode }"]
+  ["variable", '"signinCode.phoneNumber needs phoneNumber"'],
+  [
+    "{ database, phoneNumber: phone, signinCode: { emailAddress: true } }",
+    '"signinCode.emailAddress needs emailAddress"'
+  ],
+  ["{ database, emailAddress: email, signinCode: { emailAddress: false } }", chooseSignin],
+  ["{ database, emailAddress: email, password: { reset: { emailAddress: false } } }", chooseReset],
+  [
+    "{ database, emailAddress: email, password: { reset: { phoneNumber: true } } }",
+    '"password.reset.phoneNumber needs phoneNumber"'
+  ],
+  [
+    "{ database, emailAddress: email, password: { twoFactor: { phoneNumber: true } } }",
+    '"password.twoFactor.phoneNumber needs phoneNumber"'
+  ],
+  [
+    "{ database, emailAddress: email, password: { twoFactor: { emailAddress: false } } }",
+    '"set emailAddress or phoneNumber to true in password.twoFactor, or add totp"'
+  ],
+  ["{ database, emailAddress: email, password: { twoFactor: { totp } } }", addIdentityVerification],
+  [
+    "{ database, emailAddress: { sendCodes: send }, signinCode: true }",
+    "Did you mean to write 'sendCode'?"
+  ],
+  ["{ database, emailAddress: email, passkey: true }", "turn on password, signinCode or an oauth"],
+  [
+    "{ database, emailAddress: email, password: false }",
+    "turn on password, signinCode or an oauth"
+  ],
+  ["{ database, emailAddress: email, password: true }"],
+  ["{ database, emailAddress: email, password: true, signinCode: true, passkey: true }"],
+  [
+    "{ database, emailAddress: email, password: { twoFactor: { totp, identityVerification: true } } }"
+  ],
+  ["{ database, emailAddress: email, password: { twoFactor: { totp } }, passkey: true }"],
+  ["{ database, phoneNumber: phone, signinCode: true, oauth: { acme: provider } }"]
 ]
 
 async function compile(
@@ -92,7 +107,7 @@ async function compile(
   )
 }
 
-test("the type error names the identity check function that is missing", async () => {
+test("the type error names what is missing", async () => {
   const dir = await mkdtemp(join(root, ".configuration-errors-"))
 
   try {
@@ -114,9 +129,6 @@ test("the type error names the identity check function that is missing", async (
         for (const message of messages) {
           expect(error, options).toContain(message)
         }
-
-        // What it said before, about a setup with only passwords.
-        expect(error ?? "", options).not.toContain("to type 'undefined'")
       }
     }
   } finally {

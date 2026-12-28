@@ -11,11 +11,8 @@ After their password, people also enter a code from an authenticator app, an ema
 
 ```ts
 password: {
-  sendPasswordResetEmailCodeEmail,
   twoFactor: {
-    sendTwoFactorEmailCode: async (emailAddress, emailCode) => {
-      // Send the code.
-    },
+    emailAddress: true,
     totp: {
       issuer: "My app",
       encryptionKey: process.env.TOTP_ENCRYPTION_KEY!
@@ -24,7 +21,9 @@ password: {
 }
 ```
 
-Leave out the methods you don't want. `sendTwoFactorPhoneCode` adds texts and needs [`phoneNumber`](/docs/sign-up/phone). Then [update your tables](/docs/database#add-a-method-later) and [write the emails](/docs/production/delivery#two-step-verification).
+Only what you list here is on. `emailAddress` and `phoneNumber` send their codes with the [`sendCode`](/docs/production/delivery#codes) you already have, with `two_factor` as the `purpose`. `phoneNumber: true` adds texts and needs [`phoneNumber`](/docs/sign-up/phone). Then [update your tables](/docs/database#add-a-method-later) and [write the notices](/docs/production/delivery#two-step-verification).
+
+`twoFactor: true` doesn't work, because adding a method changes who can get into an account. A contact you add later isn't a second step until you list it here either.
 
 `totp` is for authenticator apps. Create its key once, and keep it with your other secrets:
 
@@ -32,7 +31,20 @@ Leave out the methods you don't want. `sendTwoFactorPhoneCode` adds texts and ne
 openssl rand -base64 32
 ```
 
-If `totp` is your only method, also set `sendIdentityVerificationEmailCode` or `sendIdentityVerificationPhoneCode`. Without one, someone with a stolen password could add their own app and lock out the owner.
+### Confirm it's them first
+
+People [confirm it's them](/docs/account/verify) before they add a method. Without that, someone with a stolen password could add their own app and lock out the owner. `signinCode`, `passkey` and `oauth` already send codes for this, and so does a second step by email or text.
+
+In an app with only passwords, that leaves out people the second step can't reach, such as everyone if `totp` is your only method. Then add `identityVerification`. It sends these codes to every contact you've set up, or to the ones you choose:
+
+```ts
+twoFactor: {
+  totp,
+  identityVerification: true // or { emailAddress: true }
+}
+```
+
+These codes have `identity_verification` as their `purpose`. They only confirm that it's them, and are never a second step.
 
 ## Choose methods
 
@@ -220,14 +232,12 @@ Passwords don't work for accounts that [only allow passkeys](/docs/account/passk
 
 ## Pause it
 
-`enabled: false` stops new setups. **People who already use it still need their second step,** and can still turn it off:
+`enabled: false` stops new setups. **People who already use it still need their second step,** and can still turn it off. `twoFactor: false` doesn't work, because auth.ts still has to know their methods:
 
 ```ts
 twoFactor: {
   enabled: false,
-  sendTwoFactorEmailCode: async (emailAddress, emailCode) => {
-    // unchanged
-  }
+  emailAddress: true // your methods stay the same
 }
 ```
 

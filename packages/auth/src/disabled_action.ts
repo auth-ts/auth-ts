@@ -3,33 +3,38 @@ import type { SharedServer } from "./server"
 
 // What each one needs in createAuth. A setting can be there but false or empty, so naming it isn't
 // enough.
-const optionRequirements: Record<ActionOption, string> = {
+const optionRequirements: Record<ActionOption, string | ((server: SharedServer) => string)> = {
   emailAddress: "emailAddress",
   phoneNumber: "phoneNumber",
-  username: "username",
+  username: "username turned on",
   passkeyOnly: "passkey.allowPasskeyOnly set to true",
   recoveryCodes: "password.twoFactor, or passkey turned on with allowPasskeyOnly set to true,",
   signupEmailAddress: "emailAddress",
   signupPhoneNumber: "phoneNumber",
-  signinEmailCode: "signinCode.sendSigninEmailCode with emailAddress",
-  signinPhoneCode: "signinCode.sendSigninPhoneCode with phoneNumber",
-  passwordResetEmailCode: "password.sendPasswordResetEmailCodeEmail with emailAddress",
-  passwordResetPhoneCode: "password.sendPasswordResetPhoneCode with phoneNumber",
+  // These are on for everything the app has, until it chooses some of them.
+  signinEmailCode: (server) =>
+    server.emailAddress ? "signinCode.emailAddress set to true" : "emailAddress",
+  signinPhoneCode: (server) =>
+    server.phoneNumber ? "signinCode.phoneNumber set to true" : "phoneNumber",
+  passwordResetEmailCode: (server) =>
+    server.emailAddress ? "password.reset turned on with emailAddress" : "emailAddress",
+  passwordResetPhoneCode: (server) =>
+    server.phoneNumber ? "password.reset turned on with phoneNumber" : "phoneNumber",
   identityVerification: "password.twoFactor, or passkey, signinCode or oauth turned on,",
   identityVerificationEmailCode:
-    "emailAddress.sendIdentityVerificationEmailCode, and password.twoFactor or passkey, signinCode or oauth turned on,",
+    "emailAddress, and password.twoFactor with emailAddress or identityVerification.emailAddress set to true, or passkey, signinCode or oauth turned on,",
   identityVerificationPhoneCode:
-    "phoneNumber.sendIdentityVerificationPhoneCode, and password.twoFactor or passkey, signinCode or oauth turned on,",
+    "phoneNumber, and password.twoFactor with phoneNumber or identityVerification.phoneNumber set to true, or passkey, signinCode or oauth turned on,",
   twoFactor: "password.twoFactor",
-  twoFactorEmailCode: "password.twoFactor.sendTwoFactorEmailCode",
-  twoFactorPhoneCode: "password.twoFactor.sendTwoFactorPhoneCode",
+  twoFactorEmailCode: "password.twoFactor.emailAddress set to true",
+  twoFactorPhoneCode: "password.twoFactor.phoneNumber set to true",
   twoFactorTOTP: "password.twoFactor.totp",
   allowRememberDevice: "password.twoFactor.allowRememberDevice set to true",
   twoFactorRegistration: "password and password.twoFactor turned on",
   twoFactorRegistrationEmailCode:
-    "password and password.twoFactor turned on with sendTwoFactorEmailCode",
+    "password and password.twoFactor turned on with emailAddress set to true",
   twoFactorRegistrationPhoneCode:
-    "password and password.twoFactor turned on with sendTwoFactorPhoneCode",
+    "password and password.twoFactor turned on with phoneNumber set to true",
   twoFactorRegistrationTOTP: "password and password.twoFactor turned on with totp",
   applicationActions: "at least one action name added to applicationActions",
   accountSwitching: "session.accountSwitching set to true"
@@ -40,26 +45,26 @@ const onlyNeedsMethod: Partial<Record<ActionOption, (server: SharedServer) => bo
   passkeyOnly: (server) => server.passkeyOnlyTables,
   signupEmailAddress: (server) => server.emailAddress,
   signupPhoneNumber: (server) => server.phoneNumber,
-  signinEmailCode: (server) => Boolean(server.emails.sendSigninEmailCode),
-  signinPhoneCode: (server) => Boolean(server.phoneMessages.sendSigninPhoneCode),
-  passwordResetEmailCode: (server) => Boolean(server.emails.sendPasswordResetEmailCodeEmail),
-  passwordResetPhoneCode: (server) => Boolean(server.phoneMessages.sendPasswordResetPhoneCode)
+  signinEmailCode: (server) => server.signinCodeChannels.emailAddress,
+  signinPhoneCode: (server) => server.signinCodeChannels.phoneNumber,
+  passwordResetEmailCode: (server) => server.passwordResetChannels.emailAddress,
+  passwordResetPhoneCode: (server) => server.passwordResetChannels.phoneNumber
 }
 
-// With only sign-in codes, signing up also needs the function that sends them. An app that has the
-// identifier but not the function shouldn't be told to add the identifier.
-function getMissingSignupSenders(server: SharedServer, options: readonly ActionOption[]): string[] {
-  const senders: string[] = []
+// With only sign-in codes, signing up also needs them for that identifier. An app that has the
+// identifier but didn't choose it shouldn't be told to add it.
+function getMissingSigninCodes(server: SharedServer, options: readonly ActionOption[]): string[] {
+  const signinCodes: string[] = []
 
   if (options.includes("signupEmailAddress") && server.emailAddress) {
-    senders.push("signinCode.sendSigninEmailCode")
+    signinCodes.push("signinCode.emailAddress set to true")
   }
 
   if (options.includes("signupPhoneNumber") && server.phoneNumber) {
-    senders.push("signinCode.sendSigninPhoneCode")
+    signinCodes.push("signinCode.phoneNumber set to true")
   }
 
-  return senders
+  return signinCodes
 }
 
 /** Why the app's setup doesn't have an action, or null if it does. */
@@ -84,10 +89,15 @@ export function getDisabledReason(server: SharedServer, actionName: ActionName):
     return methodReason
   }
 
-  const missingSenders = getMissingSignupSenders(server, options)
+  const missingSigninCodes = getMissingSigninCodes(server, options)
 
   const requirements = (
-    missingSenders.length > 0 ? missingSenders : options.map((option) => optionRequirements[option])
+    missingSigninCodes.length > 0
+      ? missingSigninCodes
+      : options.map((option) => {
+          const requirement = optionRequirements[option]
+          return typeof requirement === "string" ? requirement : requirement(server)
+        })
   ).join(" or ")
 
   return methodReason === null

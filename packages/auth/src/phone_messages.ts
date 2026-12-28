@@ -1,46 +1,18 @@
+import type { PhoneCodeDelivery } from "./code_delivery"
 import { getClientIPAddressRateLimitKey, type RateLimiter } from "./ratelimit"
 import type { Server } from "./server"
 
 export interface PhoneNumberOptions {
-  sendSignupPhoneNumberVerificationCode: (
-    phoneNumber: string,
-    phoneNumberVerificationCode: string
-  ) => Promise<void>
-  sendPhoneNumberUpdateNewPhoneNumberVerificationCode: (
-    phoneNumber: string,
-    phoneNumberVerificationCode: string
-  ) => Promise<void>
-}
-
-export interface IdentityVerificationPhoneOptions {
-  sendIdentityVerificationPhoneCode: (phoneNumber: string, phoneCode: string) => Promise<void>
-}
-
-export interface SigninPhoneCodeOptions {
-  enabled?: boolean
-  sendSigninPhoneCode: (phoneNumber: string, phoneCode: string) => Promise<void>
-}
-
-// Not an interface, because the package doesn't export it, so the declarations of an app can't name it.
-export type PasswordPhoneSenders = {
-  enabled?: boolean
-  sendPasswordResetPhoneCode: (phoneNumber: string, phoneCode: string) => Promise<void>
-}
-
-export type PhoneMessages = PhoneNumberOptions &
-  IdentityVerificationPhoneOptions &
-  Omit<SigninPhoneCodeOptions & PasswordPhoneSenders, "enabled">
-
-// The option that each function belongs to.
-export const phoneMessageOptionNames: Record<
-  keyof PhoneMessages,
-  "phoneNumber" | "password" | "signinCode"
-> = {
-  sendSignupPhoneNumberVerificationCode: "phoneNumber",
-  sendPhoneNumberUpdateNewPhoneNumberVerificationCode: "phoneNumber",
-  sendIdentityVerificationPhoneCode: "phoneNumber",
-  sendPasswordResetPhoneCode: "password",
-  sendSigninPhoneCode: "signinCode"
+  /**
+   * Sends every code that goes to a phone number. `purpose` says what it's for, so each one can have
+   * its own words.
+   *
+   * It also sends the codes of `signinCode` and `password.reset`, unless you only choose
+   * `emailAddress` there. It doesn't turn on either of them, or a second step.
+   *
+   * auth.ts waits for it. If it throws, the action returns `unexpected_error` and the error is logged.
+   */
+  sendCode: (delivery: PhoneCodeDelivery) => Promise<void>
 }
 
 export async function sendSignupPhoneNumberVerificationCode(
@@ -48,10 +20,12 @@ export async function sendSignupPhoneNumberVerificationCode(
   phoneNumber: string,
   phoneNumberVerificationCode: string
 ): Promise<void> {
-  await server.phoneMessages.sendSignupPhoneNumberVerificationCode(
-    phoneNumber,
-    phoneNumberVerificationCode
-  )
+  await server.phoneMessages.sendCode({
+    to: phoneNumber,
+    code: phoneNumberVerificationCode,
+    purpose: "signup",
+    request: server.request
+  })
 }
 
 export async function sendPhoneNumberUpdateNewPhoneNumberVerificationCode(
@@ -59,10 +33,12 @@ export async function sendPhoneNumberUpdateNewPhoneNumberVerificationCode(
   phoneNumber: string,
   phoneNumberVerificationCode: string
 ): Promise<void> {
-  await server.phoneMessages.sendPhoneNumberUpdateNewPhoneNumberVerificationCode(
-    phoneNumber,
-    phoneNumberVerificationCode
-  )
+  await server.phoneMessages.sendCode({
+    to: phoneNumber,
+    code: phoneNumberVerificationCode,
+    purpose: "phone_number_update",
+    request: server.request
+  })
 }
 
 export async function sendIdentityVerificationPhoneCode(
@@ -70,12 +46,12 @@ export async function sendIdentityVerificationPhoneCode(
   phoneNumber: string,
   phoneCode: string
 ): Promise<void> {
-  // Apps that only use passwords can leave the first one out.
-  const send =
-    server.phoneMessages.sendIdentityVerificationPhoneCode ??
-    server.twoFactorSenders.sendTwoFactorPhoneCode
-
-  await send(phoneNumber, phoneCode)
+  await server.phoneMessages.sendCode({
+    to: phoneNumber,
+    code: phoneCode,
+    purpose: "identity_verification",
+    request: server.request
+  })
 }
 
 export async function sendSigninPhoneCode(
@@ -83,7 +59,12 @@ export async function sendSigninPhoneCode(
   phoneNumber: string,
   phoneCode: string
 ): Promise<void> {
-  await server.phoneMessages.sendSigninPhoneCode(phoneNumber, phoneCode)
+  await server.phoneMessages.sendCode({
+    to: phoneNumber,
+    code: phoneCode,
+    purpose: "signin",
+    request: server.request
+  })
 }
 
 export async function sendPasswordResetPhoneCode(
@@ -91,7 +72,12 @@ export async function sendPasswordResetPhoneCode(
   phoneNumber: string,
   phoneCode: string
 ): Promise<void> {
-  await server.phoneMessages.sendPasswordResetPhoneCode(phoneNumber, phoneCode)
+  await server.phoneMessages.sendCode({
+    to: phoneNumber,
+    code: phoneCode,
+    purpose: "password_reset",
+    request: server.request
+  })
 }
 
 // People pay for texts, so there are limits for the number, the user and the IP address.

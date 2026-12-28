@@ -262,7 +262,7 @@ export async function notifyRecoveryCodeUsed(
   clientIPAddress: string,
   user: User
 ): Promise<void> {
-  const { sendRecoveryCodeUsedNotificationEmail } = server.twoFactorSenders
+  const { sendRecoveryCodeUsedNotificationEmail } = server.twoFactorNotifications
 
   await sendNotificationEmail(
     server,

@@ -19,13 +19,11 @@ declare const providers: Record<string, OAuthProvider>
 const send = async (): Promise<void> => {}
 
 const emailAddress = {
-  sendSignupEmailAddressVerificationCodeEmail: send,
-  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-  sendIdentityVerificationEmailCode: send
+  sendCode: send
 }
 
-const password = { sendPasswordResetEmailCodeEmail: send }
-const signinCode = { sendSigninEmailCode: send }
+const password = { reset: { emailAddress: true } }
+const signinCode = { emailAddress: true }
 const off = { google: { ...google, enabled: false } } as const
 
 export const turnedOff = (): void => {

@@ -1,6 +1,6 @@
 ---
 title: "Deliver codes and notices"
-description: "Connect delivery callbacks to an email or SMS provider."
+description: "Connect codes and notices to an email or SMS provider."
 ---
 
 auth.ts tells you when to send an email, and you write it. These examples call a `sendEmail` function that you write with your email provider:
@@ -15,33 +15,129 @@ export async function sendEmail(
 }
 ```
 
-Import it in `src/lib/auth.ts`, then add the emails below to `createAuth`. The ones with a code are required. The others are optional, and aren't sent if you leave them out. Put each one in the option shown here. In another option it does nothing.
+Import it in `src/lib/auth.ts`, then add the functions below to `createAuth`.
 
-## Email addresses
+## Codes
 
-You need these with `password` or `signinCode`, unless you only use [phone numbers](/docs/sign-up/phone). People who have no email address get no emails.
+One `sendCode` sends every code for email addresses, and another one sends every code for phone numbers. You need the one for each contact you set up:
+
+```ts title="src/lib/codes.ts"
+import type { EmailCodeDelivery, EmailCodePurpose } from "@auth-ts/auth"
+import { sendEmail } from "./email"
+
+const subjects: Record<EmailCodePurpose, string> = {
+  signup: "Verify your account email address",
+  signin: "Sign in to your account",
+  email_address_update: "Verify your new account email address",
+  identity_verification: "Confirm it's you",
+  password_reset: "Reset your account password",
+  two_factor: "Your two-step verification code"
+}
+
+export async function sendEmailCode({ to, code, purpose }: EmailCodeDelivery): Promise<void> {
+  const warning =
+    purpose === "two_factor"
+      ? "If you didn't request this, someone may know your password. Please update it."
+      : "If you didn't request this, you can safely ignore this email."
+
+  await sendEmail(
+    to,
+    subjects[purpose],
+    `Your code is: ${code}\n\nDo not share this code with anyone. ${warning}`
+  )
+}
+```
 
 ```ts
 emailAddress: {
-  sendSignupEmailAddressVerificationCodeEmail: async (emailAddress, emailAddressVerificationCode) => {
-    await sendEmail(
-      emailAddress,
-      "Verify your account email address",
-      `Your email address verification code is: ${emailAddressVerificationCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
-    )
-  },
+  sendCode: sendEmailCode
+}
+```
+
+It gets an object with these:
+
+- **`to`** is the email address or phone number.
+- **`code`** is the code to show.
+- **`purpose`** is what the code is for.
+- **`request`** is the browser's request that asked for this code. Its headers and cookies are there, but its body has already been read.
+
+| `purpose`               | When it's sent                                                                                                        | What turns it on                                                                                             |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `signup`                | Someone creates an account                                                                                            | A way to sign in with that contact later                                                                     |
+| `signin`                | Someone [signs in with a code](/docs/sign-in/email)                                                                   | [`signinCode`](/docs/options#choose-where-codes-go)                                                          |
+| `email_address_update`  | A signed-in user [changes their email address](/docs/account/email). It goes to the new one                           | `emailAddress`                                                                                               |
+| `phone_number_update`   | The same for a [phone number](/docs/account/phone)                                                                    | `phoneNumber`                                                                                                |
+| `identity_verification` | A signed-in user [confirms it's them](/docs/account/verify) before a sensitive change, such as deleting their account | `signinCode`, `passkey`, `oauth` or [two-step verification](/docs/account/two-factor#confirm-its-them-first) |
+| `password_reset`        | Someone [forgot their password](/docs/account/reset)                                                                  | `password`, unless [`reset`](/docs/options#choose-where-codes-go) says otherwise                             |
+| `two_factor`            | The [second step](/docs/sign-in/two-factor) after a password, and setting it up                                       | [`password.twoFactor`](/docs/account/two-factor#add-it)                                                      |
+
+A `sendCode` turns on nothing by itself. It only delivers the codes of what you've turned on.
+
+Wait for your provider, as in `await sendEmail(…)`. If `sendCode` throws, the action returns `unexpected_error`, the error is [logged](/docs/production/logging), and the user can ask for another code.
+
+### In the user's language
+
+Read it from `request`:
+
+```ts
+const subjects = {
+  en: "Your code",
+  de: "Dein Code"
+}
+
+export async function sendEmailCode({ to, code, request }: EmailCodeDelivery): Promise<void> {
+  const accepted = request.headers.get("Accept-Language") ?? ""
+  const language = accepted.toLowerCase().startsWith("de") ? "de" : "en"
+  await sendEmail(to, subjects[language], code)
+}
+```
+
+Always use the `request` that comes with the code, and never one you saved. Two people can ask for a code at the same time.
+
+### Text messages
+
+`phoneNumber` has its own, with `phone_number_update` in place of `email_address_update`. Keep texts short, and call your SMS provider in `sendTextMessage`:
+
+```ts title="src/lib/codes.ts"
+import type { PhoneCodeDelivery, PhoneCodePurpose } from "@auth-ts/auth"
+import { sendTextMessage } from "./text-message"
+
+const labels: Record<PhoneCodePurpose, string> = {
+  signup: "verification code",
+  signin: "sign-in code",
+  phone_number_update: "verification code",
+  identity_verification: "code to confirm it's you",
+  password_reset: "password reset code",
+  two_factor: "two-step verification code"
+}
+
+export async function sendTextCode({ to, code, purpose }: PhoneCodeDelivery): Promise<void> {
+  await sendTextMessage(to, `Your ${labels[purpose]} is: ${code}. Do not share it with anyone.`)
+}
+```
+
+```ts
+phoneNumber: {
+  sendCode: sendTextCode
+}
+```
+
+The [phone setup](/docs/sign-up/phone) has a complete example.
+
+## Notices
+
+The rest of this page is optional. auth.ts only sends the notices you add, always by email, so someone without an email address gets none. Put each one in the option shown here. In another option it does nothing. If one fails, it's logged and the action still succeeds.
+
+### Accounts
+
+```ts
+emailAddress: {
+  sendCode: sendEmailCode,
   sendSignedInNotificationEmail: async (emailAddress) => {
     await sendEmail(
       emailAddress,
       "New sign-in to your account",
       `We detected a recent login to your account. If this wasn't you, please secure your account by resetting your password immediately.`
-    )
-  },
-  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: async (emailAddress, emailAddressVerificationCode) => {
-    await sendEmail(
-      emailAddress,
-      "Verify your new account email address",
-      `Your email address verification code is: ${emailAddressVerificationCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
     )
   },
   sendEmailAddressUpdatedNotificationEmail: async (emailAddress) => {
@@ -68,45 +164,10 @@ emailAddress: {
 }
 ```
 
-## Email codes
-
-```ts
-signinCode: {
-  sendSigninEmailCode: async (emailAddress, emailCode) => {
-    await sendEmail(
-      emailAddress,
-      "Sign in to your account",
-      `Your sign-in code is: ${emailCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
-    )
-  }
-}
-```
-
-Also add this to `emailAddress`:
-
-```ts
-sendIdentityVerificationEmailCode: async (emailAddress, emailCode) => {
-  await sendEmail(
-    emailAddress,
-    "Sign in to your account",
-    `Your sign-in code is: ${emailCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
-  )
-}
-```
-
-`sendIdentityVerificationEmailCode` confirms it's them before a sensitive change, such as deleting their account.
-
-## Passwords
+### Passwords
 
 ```ts
 password: {
-  sendPasswordResetEmailCodeEmail: async (emailAddress, emailCode) => {
-    await sendEmail(
-      emailAddress,
-      "Reset your account password",
-      `Your password reset code is: ${emailCode}\n\nDo not share this code with anyone. If you didn't request this, you can safely ignore this email.`
-    )
-  },
   sendPasswordUpdatedEmail: async (emailAddress) => {
     await sendEmail(
       emailAddress,
@@ -132,9 +193,9 @@ if (confirm("Do you want to sign out of all devices?")) {
 }
 ```
 
-## Two-step verification
+### Two-step verification
 
-[Two-step verification](/docs/account/two-factor) sends codes with these. Leave out the ones for methods you don't offer. The notices are optional:
+The [methods](/docs/account/two-factor#add-it) go next to these:
 
 ```ts
 const methodNames = {
@@ -147,19 +208,7 @@ const methodNames = {
 password: {
   // your other settings
   twoFactor: {
-    sendTwoFactorEmailCode: async (emailAddress, emailCode) => {
-      await sendEmail(
-        emailAddress,
-        "Your two-step verification code",
-        `Your two-step verification code is: ${emailCode}\n\nDo not share this code with anyone. If you didn't request this, someone may know your password. Please update it.`
-      )
-    },
-    sendTwoFactorPhoneCode: async (phoneNumber, phoneCode) => {
-      await sendTextMessage(
-        phoneNumber,
-        `Your two-step verification code is: ${phoneCode}. Do not share this code with anyone.`
-      )
-    },
+    emailAddress: true,
     sendTwoFactorRegisteredNotificationEmail: async (emailAddress, twoFactorMethod) => {
       await sendEmail(
         emailAddress,
@@ -189,11 +238,7 @@ password: {
 }
 ```
 
-In an app with only passwords, these codes also confirm it's them before sensitive changes, unless you set `sendIdentityVerificationEmailCode` or `sendIdentityVerificationPhoneCode`.
-
-## Passkeys
-
-If you've set `emailAddress`, passkeys also need `sendIdentityVerificationEmailCode` in it, from [Email codes](/docs/production/delivery#email-codes).
+### Passkeys
 
 ```ts
 passkey: {
@@ -236,9 +281,9 @@ passkey: {
 }
 ```
 
-## Connected accounts
+### Connected accounts
 
-If you've set `emailAddress`, `oauth` also needs `sendIdentityVerificationEmailCode` in it, from [Email codes](/docs/production/delivery#email-codes). These two are optional, and go there too:
+These two go in `emailAddress`:
 
 ```ts
 sendOAuthAccountConnectedNotificationEmail: async (emailAddress, provider, label) => {
@@ -257,10 +302,6 @@ sendOAuthAccountDisconnectedNotificationEmail: async (emailAddress, provider, la
 }
 ```
 
-## Text messages
-
-Send the code your callback receives to the supplied phone number. The [phone setup](/docs/sign-up/phone) shows the required callbacks. Replace all development logs before deployment.
-
 ## Codes and limits
 
 Texted codes are six digits and last 10 minutes. Codes that verify an email address are eight digits and last as long as the operation, up to an hour.
@@ -272,5 +313,6 @@ Sending a code again makes a new one, and the last one stops working right away.
 ## Before you go live
 
 - **Set a spending limit** at your text message provider, and only allow the countries your users are in. Scammers make apps text expensive numbers and take a share of the cost.
-- **A text is weaker than a passkey.** Someone can take over a phone number by tricking the phone company into moving it to their SIM card. Phone companies also give old numbers to new people. Whoever has the number can sign in to the account and reset its password. Suggest a passkey, and leave out `sendPasswordResetPhoneCode` if that's too risky for your app.
+- **A text is weaker than a passkey.** Someone can take over a phone number by tricking the phone company into moving it to their SIM card. Phone companies also give old numbers to new people. Whoever has the number can sign in to the account and reset its password. Suggest a passkey, and [only allow resets by email](/docs/options#choose-where-codes-go) if that's too risky for your app.
+- **Replace the logs.** No `sendCode` may still print codes.
 - **Notices are only sent by email,** such as "new sign-in". Someone without an email address doesn't get them.

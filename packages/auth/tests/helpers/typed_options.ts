@@ -1,12 +1,14 @@
 import {
   type AuthDatabase,
   type AuthOptions,
+  type CodeOptions,
   type CookiesOptions,
   createAuth,
+  type EmailCodeDelivery,
   type OAuthProvider,
   type PasskeyOptions,
   type PasswordOptions,
-  type SigninCodeOptions
+  type PhoneCodeDelivery
 } from "../../src/index"
 import { createAuthClient } from "../../src/client"
 
@@ -15,22 +17,13 @@ declare const database: AuthDatabase
 declare const provider: OAuthProvider
 declare const flag: boolean
 
+const oauth = { acme: provider }
 const send = async (): Promise<void> => {}
 
-const withoutIdentity = {
-  sendSignupEmailAddressVerificationCodeEmail: send,
-  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send
-}
-
-const phoneWithoutIdentity = {
-  sendSignupPhoneNumberVerificationCode: send,
-  sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send
-}
-
-const emailAddress = { ...withoutIdentity, sendIdentityVerificationEmailCode: send }
-const phoneNumber = { ...phoneWithoutIdentity, sendIdentityVerificationPhoneCode: send }
-const password = { sendPasswordResetEmailCodeEmail: send }
-const signinCode = { sendSigninEmailCode: send }
+const emailAddress = { sendCode: send }
+const phoneNumber = { sendCode: send }
+const password = { reset: { emailAddress: true } }
+const signinCode = { emailAddress: true }
 const totp = { issuer: "Example", encryptionKey: "a" }
 
 export const signinMethods = (providers: Record<string, OAuthProvider>): void => {
@@ -169,7 +162,7 @@ export const optionsInVariables = async (): Promise<void> => {
   await createAuth(widened).startApplicationAction(request, { action: "export" })
 }
 
-export const dynamicSettings = (options: AuthOptions, code?: SigninCodeOptions): void => {
+export const dynamicSettings = (options: AuthOptions, code?: CodeOptions): void => {
   createAuth(options)
   createAuth({ ...options, basePath: "/auth" })
   // @ts-expect-error misspelled
@@ -216,9 +209,7 @@ export const passwordWrapper = <Password extends PasswordOptions>(password: Pass
   createAuth({ database, emailAddress, password: { ...password, enabled: flag } })
 }
 
-export const signinCodeWrapper = <SigninCode extends SigninCodeOptions>(
-  signinCode: SigninCode
-): void => {
+export const signinCodeWrapper = <SigninCode extends CodeOptions>(signinCode: SigninCode): void => {
   createAuth({ database, emailAddress, signinCode })
   createAuth({ database, emailAddress, signinCode, passkey: {} })
 }
@@ -238,145 +229,201 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
 
 export const secondSteps = (): void => {
   // @ts-expect-error a stolen password could add an authenticator app
-  createAuth({
-    database,
-    emailAddress: withoutIdentity,
-    password: { ...password, twoFactor: { totp } }
-  })
+  createAuth({ database, emailAddress, password: { twoFactor: { totp } } })
+  // @ts-expect-error a stolen password could add an authenticator app
+  createAuth({ database, phoneNumber, password: { twoFactor: { totp } } })
 
   // @ts-expect-error a stolen password could add an authenticator app
   createAuth({
     database,
-    phoneNumber: phoneWithoutIdentity,
-    password: { sendPasswordResetPhoneCode: send, twoFactor: { totp } }
-  })
-
-  // @ts-expect-error a stolen password could add an authenticator app
-  createAuth({
-    database,
-    emailAddress: withoutIdentity,
-    phoneNumber: phoneWithoutIdentity,
+    emailAddress,
+    phoneNumber,
     password: { ...password, twoFactor: { enabled: true, totp } }
   })
 
-  const variable = {
+  // @ts-expect-error a stolen password could add an authenticator app
+  createAuth({
     database,
-    emailAddress: withoutIdentity,
-    password: { ...password, twoFactor: { totp } }
-  }
+    emailAddress,
+    password: { twoFactor: { totp, identityVerification: false } }
+  })
 
+  const variable = { database, emailAddress, password: { ...password, twoFactor: { totp } } }
   // @ts-expect-error a variable is no different
   createAuth(variable)
 
   // It might be off, so only createSharedServer can tell.
-  createAuth({
-    database,
-    emailAddress: withoutIdentity,
-    password: { ...password, twoFactor: { enabled: flag, totp } }
-  })
+  createAuth({ database, emailAddress, password: { twoFactor: { enabled: flag, totp } } })
+  createAuth({ database, emailAddress, password: { twoFactor: flag ? { totp } : undefined } })
+  createAuth({ database, emailAddress, password: { enabled: flag, twoFactor: { totp } } })
 
   createAuth({
     database,
-    emailAddress: withoutIdentity,
-    password: { ...password, twoFactor: flag ? { totp } : undefined }
-  })
-
-  createAuth({
-    database,
-    emailAddress: withoutIdentity,
-    password: { ...password, enabled: flag, twoFactor: { totp } }
+    emailAddress,
+    password: { twoFactor: { totp, identityVerification: flag } }
   })
 
   const widened = {
     database,
-    emailAddress: withoutIdentity,
+    emailAddress,
     password: { ...password, twoFactor: { enabled: false, totp } }
   }
 
   createAuth(widened)
 
-  createAuth({ database, emailAddress, password: { ...password, twoFactor: { totp } } })
+  createAuth({
+    database,
+    emailAddress,
+    password: { twoFactor: { totp, identityVerification: true } }
+  })
 
   createAuth({
     database,
-    emailAddress: withoutIdentity,
+    emailAddress,
     phoneNumber,
-    password: { ...password, twoFactor: { totp } }
+    password: { twoFactor: { totp, identityVerification: { phoneNumber: true } } }
   })
+
+  createAuth({ database, emailAddress, password: { twoFactor: { totp }, enabled: false }, oauth })
+  createAuth({ database, emailAddress, password: { twoFactor: { totp, emailAddress: true } } })
+  createAuth({ database, emailAddress, password: { twoFactor: { totp, enabled: false } } })
 
   createAuth({
     database,
-    emailAddress: withoutIdentity,
-    password: { ...password, twoFactor: { totp, sendTwoFactorEmailCode: send } }
+    emailAddress,
+    password: { twoFactor: { totp, ...(flag && { emailAddress: true }) } }
   })
 
-  createAuth({
-    database,
-    emailAddress: withoutIdentity,
-    password: { ...password, twoFactor: { totp, enabled: false } }
-  })
-
-  createAuth({
-    database,
-    emailAddress: withoutIdentity,
-    password: {
-      ...password,
-      twoFactor: { totp, ...(flag && { sendTwoFactorEmailCode: send }) }
-    }
-  })
-
-  createAuth({
-    database,
-    emailAddress: { ...withoutIdentity, ...(flag && { sendIdentityVerificationEmailCode: send }) },
-    password: { ...password, twoFactor: flag ? { totp } : undefined }
-  })
+  // @ts-expect-error it needs to know the methods
+  createAuth({ database, emailAddress, password: { twoFactor: true } })
+  // @ts-expect-error it needs to know the methods, or whoever has one couldn't use it
+  createAuth({ database, emailAddress, password: { twoFactor: false } })
+  // @ts-expect-error there is no method
+  createAuth({ database, emailAddress, password: { twoFactor: { emailAddress: false } } })
+  // @ts-expect-error it needs an issuer and an encryption key
+  createAuth({ database, emailAddress, password: { twoFactor: { totp: true } } })
+  // @ts-expect-error there are no phone numbers
+  createAuth({ database, emailAddress, password: { twoFactor: { phoneNumber: true } } })
 }
 
-// configuration_errors.test.ts checks what the errors say.
-export const identityChecks = (anything: any, code?: SigninCodeOptions): void => {
-  // @ts-expect-error sendIdentityVerificationEmailCode
-  createAuth({ database, emailAddress: withoutIdentity, signinCode })
-  // @ts-expect-error sendIdentityVerificationEmailCode
-  createAuth({ database, emailAddress: withoutIdentity, password, passkey: {} })
-  // @ts-expect-error sendIdentityVerificationEmailCode
-  createAuth({ database, emailAddress: withoutIdentity, password, passkey: { enabled: false } })
-  // @ts-expect-error sendIdentityVerificationEmailCode
-  createAuth({ database, emailAddress: withoutIdentity, password, signinCode: code })
-  // @ts-expect-error sendIdentityVerificationPhoneCode
-  createAuth({ database, emailAddress, phoneNumber: phoneWithoutIdentity, password, passkey: {} })
+// Each has true and false for its defaults and { enabled: false }, and takes a flag.
+export const switches = (): void => {
+  createAuth({ database, emailAddress, password: true })
+  createAuth({ database, phoneNumber, password: true, passkey: true, username: true })
+  createAuth({ database, emailAddress, signinCode: true, password: false, passkey: false })
+  createAuth({ database, emailAddress, signinCode: true, username: false, jwt: false })
+  createAuth({ database, emailAddress, password: flag, signinCode: flag, passkey: flag })
+  createAuth({ database, emailAddress, password: { reset: true }, username: flag })
+  createAuth({ database, emailAddress, password: { reset: false }, rateLimit: true })
+  createAuth({ database, emailAddress, password: { reset: flag }, rateLimit: flag })
+  createAuth({ database, oauth, passkey: true, username: { enabled: false } })
+  createAuth({ database, emailAddress, password: true, jwt: flag && { key: "a" } })
 
-  createAuth({ database, emailAddress: withoutIdentity, password })
-  createAuth({ database, emailAddress: withoutIdentity, password, passkey: undefined })
-  createAuth({ database, emailAddress: withoutIdentity, password, signinCode: anything })
+  // @ts-expect-error nobody can sign in
+  createAuth({ database, emailAddress, password: false })
+  // @ts-expect-error nobody can sign in
+  createAuth({ database, emailAddress, password: false, signinCode: false, passkey: true })
+  // @ts-expect-error it needs a key
+  createAuth({ database, emailAddress, password: true, jwt: true })
+  // @ts-expect-error it needs a sender
+  createAuth({ database, emailAddress: true, password: true })
+  // @ts-expect-error leaving it out deletes its column, so this could mean either
+  createAuth({ database, emailAddress, phoneNumber: false, password: true })
+  // @ts-expect-error each provider is turned off on its own
+  createAuth({ database, emailAddress, password: true, oauth: false })
+  // @ts-expect-error a provider that is off still needs its settings
+  createAuth({ database, emailAddress, password: true, oauth: { acme: false } })
+  // @ts-expect-error it isn't one switch
+  createAuth({ database, emailAddress, password: true, logs: false })
+  // @ts-expect-error passwords need emails or texts
+  createAuth({ database, oauth, password: true })
+}
+
+// Without a choice, codes go everywhere the app can send them. configuration_errors.test.ts checks what
+// the errors say.
+export const codeChannels = (anything: any, code?: CodeOptions): void => {
+  createAuth({ database, emailAddress, signinCode: {} })
+  createAuth({ database, emailAddress, password: {} })
+  createAuth({ database, emailAddress, signinCode: { emailAddress: true, phoneNumber: false } })
+  createAuth({ database, emailAddress, signinCode: { emailAddress: true, phoneNumber: flag } })
+  createAuth({ database, emailAddress, password, signinCode: code })
+  createAuth({ database, emailAddress, password, signinCode: anything })
   createAuth({ database, emailAddress: anything, passkey: {}, signinCode })
-  createAuth({ database, emailAddress: withoutIdentity, phoneNumber, password })
 
   createAuth({
     database,
-    phoneNumber: phoneWithoutIdentity,
-    password: { sendPasswordResetPhoneCode: send }
+    emailAddress,
+    phoneNumber: flag ? phoneNumber : undefined,
+    signinCode: { phoneNumber: flag, emailAddress: true }
   })
 
-  const passwordOnly = { database, emailAddress: withoutIdentity, password }
-  createAuth(flag ? passwordOnly : { database, emailAddress, signinCode })
-  // @ts-expect-error one of them has no sendIdentityVerificationEmailCode
-  createAuth(flag ? passwordOnly : { ...passwordOnly, signinCode })
-}
+  // @ts-expect-error there are no phone numbers
+  createAuth({ database, emailAddress, signinCode: { phoneNumber: true } })
+  // @ts-expect-error there are no email addresses
+  createAuth({ database, phoneNumber, password: { reset: { emailAddress: true } } })
+  // @ts-expect-error false doesn't turn on the other one
+  createAuth({ database, emailAddress, phoneNumber, signinCode: { emailAddress: false } })
+  // @ts-expect-error false doesn't turn on the other one
+  createAuth({ database, emailAddress, phoneNumber, password: { reset: { phoneNumber: false } } })
 
-export const passwordOnlyWrapper = <Password extends PasswordOptions>(password: Password): void => {
-  createAuth({ database, emailAddress: withoutIdentity, password })
+  // What is off can choose anything.
+  createAuth({
+    database,
+    emailAddress,
+    password: { reset: { enabled: false, emailAddress: false } },
+    signinCode: { enabled: false, phoneNumber: true }
+  })
+
+  const passwordOnly = { database, emailAddress, password }
+  createAuth(flag ? passwordOnly : { database, emailAddress, signinCode })
 }
 
 export const callbacks = (): void => {
   const auth = createAuth({
     database,
-    emailAddress,
-    signinCode: {
-      sendSigninEmailCode: async (address, code) => {
-        address satisfies string
+    emailAddress: {
+      sendCode: async ({ to, code, purpose, request }) => {
+        to satisfies string
         code satisfies string
+        request satisfies Request
+        // @ts-expect-error for phone numbers
+        void (purpose === "phone_number_update")
+
+        switch (purpose) {
+          case "signup":
+          case "signin":
+          case "email_address_update":
+          case "identity_verification":
+          case "password_reset":
+          case "two_factor":
+            return
+          default:
+            purpose satisfies never
+        }
       }
     },
+    phoneNumber: {
+      sendCode: async ({ to, code, purpose, request }) => {
+        to satisfies string
+        code satisfies string
+        request satisfies Request
+        // @ts-expect-error for email addresses
+        void (purpose === "email_address_update")
+
+        switch (purpose) {
+          case "signup":
+          case "signin":
+          case "phone_number_update":
+          case "identity_verification":
+          case "password_reset":
+          case "two_factor":
+            return
+          default:
+            purpose satisfies never
+        }
+      }
+    },
+    signinCode: true,
     oauth: {
       acme: {
         ...provider,
@@ -393,4 +440,26 @@ export const callbacks = (): void => {
   void auth.startApplicationAction(new Request("a"), { action: "export" })
   void auth.getOAuthUser("a").then(({ a }) => a satisfies number)
   void createAuthClient<typeof auth>().sendAction("start_oauth_signin", { provider: "acme" })
+}
+
+export const senders = (
+  sendEmail: (delivery: EmailCodeDelivery) => Promise<void>,
+  sendText: (delivery: PhoneCodeDelivery) => Promise<void>,
+  sendNothing: (delivery: { purpose: "signin" }) => Promise<void>
+): void => {
+  createAuth({
+    database,
+    emailAddress: { sendCode: sendEmail },
+    phoneNumber: { sendCode: sendText },
+    password: true
+  })
+
+  // @ts-expect-error texts have other purposes
+  createAuth({ database, phoneNumber: { sendCode: sendEmail }, password: true })
+  // @ts-expect-error it doesn't take every purpose
+  createAuth({ database, emailAddress: { sendCode: sendNothing }, password: true })
+  // @ts-expect-error there is no way to send codes
+  createAuth({ database, emailAddress: {}, password: true })
+  // @ts-expect-error one function sends every code
+  createAuth({ database, emailAddress: { ...emailAddress, sendSigninEmailCode: send }, password })
 }

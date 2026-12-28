@@ -7,28 +7,16 @@ import { createAuthClient, type TypedAuthClient } from "../../src/client"
 const send = async (): Promise<void> => {}
 
 const emailAddress = {
-  sendSignupEmailAddressVerificationCodeEmail: send,
-  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-  sendIdentityVerificationEmailCode: send
+  sendCode: send
 }
 
 const phoneNumber = {
-  sendSignupPhoneNumberVerificationCode: send,
-  sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send,
-  sendIdentityVerificationPhoneCode: send
+  sendCode: send
 }
 
-// A variable can have functions that the app has no use for. TypeScript only refuses them in a literal.
-const password = { sendPasswordResetEmailCodeEmail: send, sendPasswordResetPhoneCode: send }
-const signinCode = { sendSigninEmailCode: send, sendSigninPhoneCode: send }
-
-// Functions in the wrong option do nothing.
-const emailFunctions = { sendPasswordResetEmailCodeEmail: send, sendSigninEmailCode: send }
-const textFunctions = { sendPasswordResetPhoneCode: send, sendSigninPhoneCode: send }
-const allFunctions = { ...emailFunctions, ...textFunctions }
-// The type can also leave them out.
-const resetByEmail: Pick<typeof password, "sendPasswordResetEmailCodeEmail"> = emailFunctions
-const signinByText: Pick<typeof signinCode, "sendSigninPhoneCode"> = textFunctions
+// Without a choice, codes can be sent to every contact that has a sendCode.
+const password = {}
+const signinCode = true
 
 const off = { enabled: false } as const
 const totp = { issuer: "Example", encryptionKey: "a test key with at least 32 characters" }
@@ -44,7 +32,7 @@ const createAuths = (
 ) => {
   const shared = { database, rateLimit: false } as const
   const emailOptions = { ...shared, emailAddress, password, signinCode }
-  const passwordWithNote = { ...password, note: "for the app" }
+  const passwordWithNote = { reset: true, note: "for the app" }
   const optionsWithNote = { ...shared, phoneNumber, password, note: "for the app" }
 
   return {
@@ -63,49 +51,61 @@ const createAuths = (
       username: {},
       emailAddress,
       phoneNumber,
-      password: { sendPasswordResetEmailCodeEmail: send },
-      signinCode: { sendSigninPhoneCode: send }
+      password: { reset: { emailAddress: true } },
+      signinCode: { phoneNumber: true }
     }),
     resetByTextAndSigninByEmail: createAuth({
       ...shared,
       emailAddress,
       phoneNumber,
-      password: { sendPasswordResetPhoneCode: send },
-      signinCode: { sendSigninEmailCode: send }
+      password: { reset: { phoneNumber: true } },
+      signinCode: { emailAddress: true }
     }),
     signinByEmailOnly: createAuth({
       ...shared,
       emailAddress,
       phoneNumber,
-      signinCode: { sendSigninEmailCode: send }
+      signinCode: { emailAddress: true }
     }),
-    misplacedEmailSignin: createAuth({
+    mixed: createAuth({
       ...shared,
       emailAddress,
       phoneNumber,
-      password: emailFunctions,
-      signinCode: textFunctions
+      password: { reset: { emailAddress: true }, twoFactor: { phoneNumber: true } }
     }),
-    misplacedWithoutType: createAuth({
+    choicesTurnedOff: createAuth({
       ...shared,
       emailAddress,
       phoneNumber,
-      password: resetByEmail,
-      signinCode: signinByText
+      password: { reset: { emailAddress: true, phoneNumber: false } },
+      signinCode: { emailAddress: false, phoneNumber: true }
     }),
-    misplacedTextSignin: createAuth({
+    resetOff: createAuth({
       ...shared,
       emailAddress,
       phoneNumber,
-      password: textFunctions,
-      signinCode: emailFunctions
+      username: true,
+      password: { reset: false }
     }),
-    rightAndMisplaced: createAuth({
+    everythingTrue: createAuth({
       ...shared,
       emailAddress,
       phoneNumber,
-      password: allFunctions,
-      signinCode: allFunctions
+      username: true,
+      password: true,
+      signinCode: true,
+      passkey: true
+    }),
+    everythingFalse: createAuth({
+      ...shared,
+      emailAddress,
+      phoneNumber,
+      username: false,
+      password: false,
+      signinCode: false,
+      passkey: false,
+      jwt: false,
+      oauth: { acme }
     }),
     ownPropertyInPassword: createAuth({
       ...shared,
@@ -124,7 +124,7 @@ const createAuths = (
       emailAddress,
       phoneNumber,
       password,
-      signinCode: flag ? { ...off, sendSigninEmailCode: send } : { sendSigninPhoneCode: send }
+      signinCode: flag ? { ...off, emailAddress: true } : { phoneNumber: true }
     }),
     conditionalPassword: createAuth({
       ...shared,
@@ -132,8 +132,8 @@ const createAuths = (
       phoneNumber,
       signinCode,
       password: flag
-        ? { ...off, sendPasswordResetPhoneCode: send, twoFactor: { sendTwoFactorEmailCode: send } }
-        : { sendPasswordResetEmailCodeEmail: send }
+        ? { ...off, reset: { phoneNumber: true }, twoFactor: { emailAddress: true } }
+        : { reset: { emailAddress: true } }
     }),
     conditionalTwoFactor: createAuth({
       ...shared,
@@ -141,9 +141,7 @@ const createAuths = (
       phoneNumber,
       password: {
         ...password,
-        twoFactor: flag
-          ? { ...off, sendTwoFactorPhoneCode: send }
-          : { sendTwoFactorEmailCode: send }
+        twoFactor: flag ? { ...off, phoneNumber: true } : { emailAddress: true }
       }
     }),
     conditionalPasskey: createAuth({
@@ -155,24 +153,24 @@ const createAuths = (
     }),
     passwordOff: createAuth({
       ...emailOptions,
-      password: { ...password, enabled: false, twoFactor: { sendTwoFactorEmailCode: send, totp } }
+      password: { ...password, enabled: false, twoFactor: { emailAddress: true, totp } }
     }),
     signinCodeOff: createAuth({
       ...shared,
       phoneNumber,
       password,
-      signinCode: { ...signinCode, enabled: false },
+      signinCode: { enabled: false },
       passkey: { enabled: false, allowPasskeyOnly: true }
     }),
     twoFactor: createAuth({
       ...shared,
       emailAddress,
-      password: { ...password, twoFactor: { totp } }
+      password: { ...password, twoFactor: { totp, identityVerification: true } }
     }),
     twoFactorOff: createAuth({
       ...shared,
       phoneNumber,
-      password: { ...password, twoFactor: { enabled: false, sendTwoFactorPhoneCode: send } }
+      password: { ...password, twoFactor: { enabled: false, phoneNumber: true } }
     }),
     sessionJWT: createAuth({ ...emailOptions, setCookie, jwt: { key: secret } }),
     sessionJWTWithoutCookie: createAuth({ ...emailOptions, jwt: { key: secret } }),
@@ -194,8 +192,8 @@ const createAuths = (
         ...password,
         twoFactor: {
           allowRememberDevice: true,
-          sendTwoFactorEmailCode: send,
-          sendTwoFactorPhoneCode: send,
+          emailAddress: true,
+          phoneNumber: true,
           totp
         }
       },
@@ -304,7 +302,7 @@ export const widened = async (
     emailAddress,
     phoneNumber,
     password: { ...password, enabled: flag },
-    signinCode: { ...signinCode, enabled: flag }
+    signinCode: flag
   })
 
   const widest = createAuthClient<typeof anything>()
@@ -433,7 +431,7 @@ export const conditionalMethods = async (): Promise<void> => {
   await passkey.sendAction("start_passkey_only_update", { passkeyOnly: true })
 }
 
-// The app's own properties and misplaced functions leave the configured actions as they are.
+// The app's own properties leave the configured actions as they are.
 export const ownProperties = async (): Promise<void> => {
   const nested = createAuthClient<Auths["ownPropertyInPassword"]>()
   await nested.sendAction("start_password_reset", email)
@@ -450,14 +448,67 @@ export const ownProperties = async (): Promise<void> => {
   await topLevel.sendAction("start_password_reset", phone)
   // @ts-expect-error no passkeys
   await topLevel.sendAction("start_passkey_signin")
+}
 
-  const misplaced = createAuthClient<Auths["misplacedEmailSignin"]>()
-  await misplaced.sendAction("start_password_reset", email)
-  await misplaced.sendAction("start_phone_code_signin", phone)
-  // @ts-expect-error its function is in password
-  await misplaced.sendAction("start_email_code_signin", email)
-  // @ts-expect-error its function is in signinCode
-  await misplaced.sendAction("start_password_reset", phone)
+// Senders alone turn nothing on, and an explicit choice is the only thing that's on.
+export const choices = async (): Promise<void> => {
+  const mixed = createAuthClient<Auths["mixed"]>()
+  await mixed.sendAction("start_password_reset", email)
+
+  await mixed.sendAction("issue_two_factor_registration_phone_code", {
+    twoFactorRegistrationSessionId: "a"
+  })
+
+  // @ts-expect-error passwords are only reset by email
+  await mixed.sendAction("start_password_reset", phone)
+  // @ts-expect-error no sign-in codes
+  await mixed.sendAction("start_email_code_signin", email)
+  // @ts-expect-error no sign-in codes
+  await mixed.sendAction("start_phone_code_signin", phone)
+
+  // @ts-expect-error the second step only uses texts
+  await mixed.sendAction("issue_two_factor_registration_email_code", {
+    twoFactorRegistrationSessionId: "a"
+  })
+
+  // @ts-expect-error the second step only uses texts
+  await mixed.sendAction("issue_identity_verification_email_code", {
+    identityVerificationSessionId: "a"
+  })
+
+  const turnedOff = createAuthClient<Auths["choicesTurnedOff"]>()
+  await turnedOff.sendAction("start_password_reset", email)
+  await turnedOff.sendAction("start_phone_code_signin", phone)
+  // @ts-expect-error false
+  await turnedOff.sendAction("start_password_reset", phone)
+  // @ts-expect-error false
+  await turnedOff.sendAction("start_email_code_signin", email)
+
+  const resetOff = createAuthClient<Auths["resetOff"]>()
+  await resetOff.sendAction("sign_in", { ...username, password: "example" })
+  // @ts-expect-error resets are off
+  await resetOff.sendAction("start_password_reset", email)
+  // @ts-expect-error resets are off
+  await resetOff.sendAction("start_password_reset", username)
+
+  const on = createAuthClient<Auths["everythingTrue"]>()
+  await on.sendAction("start_password_reset", username)
+  await on.sendAction("start_password_reset", phone)
+  await on.sendAction("start_email_code_signin", email)
+  await on.sendAction("start_phone_code_signin", phone)
+  await on.sendAction("start_passkey_signin")
+
+  const allOff = createAuthClient<Auths["everythingFalse"]>()
+  // @ts-expect-error passwords are off
+  await allOff.sendAction("sign_in", { ...email, password: "example" })
+  // @ts-expect-error passwords are off
+  await allOff.sendAction("start_password_reset", email)
+  // @ts-expect-error sign-in codes are off
+  await allOff.sendAction("start_email_code_signin", email)
+  // @ts-expect-error passkeys are off
+  await allOff.sendAction("start_passkey_signin")
+  // @ts-expect-error usernames are off
+  await allOff.sendAction("set_username", username)
 }
 
 // TypeScript 7.1.2 overflowed its stack on these three, where the configuration is a type parameter.

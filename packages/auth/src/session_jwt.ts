@@ -286,11 +286,17 @@ function checkKeys(path: string, algorithm: SessionJWTAlgorithm, key: string | s
 
 // A key that isn't there yet, such as during a build, fails when it is first used instead.
 export function resolveSessionJWTOptions(
-  options: SessionJWTOptions | undefined
+  option: SessionJWTOptions | false | undefined
 ): ResolvedSessionJWTOptions | null {
-  if (options === undefined) {
+  if (option === undefined) {
     return null
   }
+
+  if ((option as unknown) === true) {
+    throw new Error("jwt needs a key, so it can't be true")
+  }
+
+  const options: SessionJWTOptions = option === false ? { enabled: false } : option
 
   const {
     enabled = true,
@@ -299,7 +305,7 @@ export function resolveSessionJWTOptions(
     expirationTime = defaultExpirationTime,
     issuer,
     audience
-  } = options
+  }: JWTSettings & { key?: string | string[] } = options
 
   checkAlgorithm("jwt.algorithm", algorithm)
 

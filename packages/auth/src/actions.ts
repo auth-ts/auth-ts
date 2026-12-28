@@ -717,8 +717,8 @@ export async function completeSignupWithoutPasskeyRegistrationAction(
   if (!(signupSession.phoneNumber === null ? server.signinEmailCode : server.signinPhoneCode)) {
     throw new InvalidActionValuesError(
       signupSession.phoneNumber === null
-        ? "this sign-up needs signinCode.sendSigninEmailCode"
-        : "this sign-up needs signinCode.sendSigninPhoneCode"
+        ? "this sign-up needs signinCode with emailAddress"
+        : "this sign-up needs signinCode with phoneNumber"
     )
   }
 

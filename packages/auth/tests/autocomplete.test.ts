@@ -17,15 +17,13 @@ test("a typed client suggests only configured actions", () => {
     const send = async () => {}
 
     const phoneNumber = {
-      sendSignupPhoneNumberVerificationCode: send,
-      sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send,
-      sendIdentityVerificationPhoneCode: send
+      sendCode: send
     }
 
     // @ts-expect-error unknown configuration options remain errors
-    createAuth({ database, phoneNumber, signinCode: { sendSigninPhoneCode: send }, passkeys: {} })
+    createAuth({ database, phoneNumber, signinCode: { phoneNumber: true }, passkeys: {} })
 
-    const signinCode = { sendSigninPhoneCode: send }
+    const signinCode = { phoneNumber: true }
     // @ts-expect-error seconds, not a string
     createAuth({ database, phoneNumber, signinCode, session: { expiresIn: "1h" } })
     // @ts-expect-error unknown session options remain errors
@@ -34,7 +32,7 @@ test("a typed client suggests only configured actions", () => {
     const appOptions = {
       database,
       phoneNumber,
-      signinCode: { sendSigninPhoneCode: send },
+      signinCode: { phoneNumber: true },
       appName: "Test"
     }
 
@@ -43,7 +41,7 @@ test("a typed client suggests only configured actions", () => {
     const auth = createAuth({
       database,
       phoneNumber,
-      signinCode: { sendSigninPhoneCode: send },
+      signinCode: { phoneNumber: true },
       passkey: { enabled: false }
     })
 
@@ -131,7 +129,7 @@ test("a typed client suggests only configured actions", () => {
     const app = createAuth({
       database,
       phoneNumber,
-      signinCode: { sendSigninPhoneCode: send },
+      signinCode: { phoneNumber: true },
       oauth: { acme: { ...oauthProvider, getUser: async () => ({ ...oauthUser, plan: "pro" }) } },
       applicationActions: ["export_data", "delete_project"]
     })
@@ -196,7 +194,7 @@ test("a typed client suggests only configured actions", () => {
     const widened = createAuth({
       database,
       phoneNumber,
-      signinCode: { sendSigninPhoneCode: send },
+      signinCode: { phoneNumber: true },
       applicationActions: names
     })
 
@@ -210,7 +208,7 @@ test("a typed client suggests only configured actions", () => {
     const passwordOnly = createAuth({
       database,
       phoneNumber,
-      password: { sendPasswordResetPhoneCode: send }
+      password: { reset: { phoneNumber: true } }
     })
 
     const withoutNames = createAuthClient<typeof passwordOnly>()
@@ -225,18 +223,16 @@ test("a typed client suggests only configured actions", () => {
       database,
       phoneNumber,
       emailAddress: {
-        sendSignupEmailAddressVerificationCodeEmail: send,
-        sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-        sendIdentityVerificationEmailCode: send
+        sendCode: send
       },
-      signinCode: { sendSigninEmailCode: send },
-      password: { sendPasswordResetPhoneCode: send }
+      signinCode: { emailAddress: true },
+      password: { reset: { phoneNumber: true } }
     })
 
     const withPasskeys = createAuth({
       database,
       phoneNumber,
-      signinCode: { sendSigninPhoneCode: send },
+      signinCode: { phoneNumber: true },
       passkey: {}
     })
 
@@ -253,7 +249,7 @@ test("a typed client suggests only configured actions", () => {
     const withoutPasskeyOnly = createAuth({
       database,
       phoneNumber,
-      signinCode: { sendSigninPhoneCode: send },
+      signinCode: { phoneNumber: true },
       passkey: { allowPasskeyOnly: false }
     })
 
@@ -265,7 +261,7 @@ test("a typed client suggests only configured actions", () => {
     const turnedOff = createAuth({
       database,
       phoneNumber,
-      signinCode: { sendSigninPhoneCode: send },
+      signinCode: { phoneNumber: true },
       passkey: { enabled: false, allowPasskeyOnly: true }
     })
 
@@ -277,7 +273,7 @@ test("a typed client suggests only configured actions", () => {
     const withFlag = createAuth({
       database,
       phoneNumber,
-      signinCode: { sendSigninPhoneCode: send },
+      signinCode: { phoneNumber: true },
       passkey: { allowPasskeyOnly: Date.now() > 0 }
     })
 
@@ -288,7 +284,7 @@ test("a typed client suggests only configured actions", () => {
     const withPasskeyOnly = createAuth({
       database,
       phoneNumber,
-      signinCode: { sendSigninPhoneCode: send },
+      signinCode: { phoneNumber: true },
       passkey: { allowPasskeyOnly: true }
     })
 
@@ -363,13 +359,11 @@ test("a typed client suggests only the configured second steps", () => {
     const send = async () => {}
 
     const emailAddress = {
-      sendSignupEmailAddressVerificationCodeEmail: send,
-      sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send
+      sendCode: send
     }
 
     const phoneNumber = {
-      sendSignupPhoneNumberVerificationCode: send,
-      sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send
+      sendCode: send
     }
 
     const totp = { issuer: "Example", encryptionKey: "a" }
@@ -377,7 +371,7 @@ test("a typed client suggests only the configured second steps", () => {
     const withoutTwoFactor = createAuth({
       database,
       emailAddress,
-      password: { sendPasswordResetEmailCodeEmail: send }
+      password: { reset: { emailAddress: true } }
     })
 
     const none = createAuthClient<typeof withoutTwoFactor>()
@@ -392,8 +386,8 @@ test("a typed client suggests only the configured second steps", () => {
       database,
       emailAddress,
       password: {
-        sendPasswordResetEmailCodeEmail: send,
-        twoFactor: { sendTwoFactorEmailCode: send }
+        reset: { emailAddress: true },
+        twoFactor: { emailAddress: true }
       }
     })
 
@@ -447,8 +441,8 @@ test("a typed client suggests only the configured second steps", () => {
 
     const withTOTP = createAuth({
       database,
-      phoneNumber: { ...phoneNumber, sendIdentityVerificationPhoneCode: send },
-      password: { sendPasswordResetPhoneCode: send, twoFactor: { totp } }
+      phoneNumber,
+      password: { twoFactor: { totp, identityVerification: true } }
     })
 
     const t = createAuthClient<typeof withTOTP>()
@@ -488,8 +482,8 @@ test("a typed client suggests only the configured second steps", () => {
       emailAddress,
       phoneNumber,
       password: {
-        sendPasswordResetEmailCodeEmail: send,
-        twoFactor: { enabled: false, sendTwoFactorPhoneCode: send, totp }
+        reset: { emailAddress: true },
+        twoFactor: { enabled: false, phoneNumber: true, totp }
       }
     })
 
@@ -518,17 +512,12 @@ test("a typed client suggests only the configured second steps", () => {
       totp: "000000"
     })
 
-    const withoutMethod = { sendPasswordResetEmailCodeEmail: send, twoFactor: {} }
+    const withoutMethod = { reset: { emailAddress: true }, twoFactor: {} }
     // @ts-expect-error choose at least one method
     createAuth({ database, emailAddress, password: withoutMethod })
 
-    const withTexts = {
-      sendPasswordResetEmailCodeEmail: send,
-      twoFactor: { sendTwoFactorPhoneCode: send }
-    }
-
-    // @ts-expect-error texts need the phoneNumber functions
-    createAuth({ database, emailAddress, password: withTexts })
+    // @ts-expect-error texts need phoneNumber
+    createAuth({ database, emailAddress, password: { twoFactor: { phoneNumber: true } } })
   }
 
   expect(check).toBeTypeOf("function")
@@ -541,10 +530,9 @@ test("a typed client only switches accounts when that is configured", () => {
     const options = {
       database,
       emailAddress: {
-        sendSignupEmailAddressVerificationCodeEmail: send,
-        sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send
+        sendCode: send
       },
-      password: { sendPasswordResetEmailCodeEmail: send }
+      password: { reset: { emailAddress: true } }
     }
 
     const byDefault = createAuth({ ...options, session: { expiresIn: 60 } })
@@ -604,13 +592,12 @@ test("a typed client only remembers devices when that is configured", () => {
     const options = {
       database,
       emailAddress: {
-        sendSignupEmailAddressVerificationCodeEmail: send,
-        sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send
+        sendCode: send
       }
     }
 
-    const password = { sendPasswordResetEmailCodeEmail: send }
-    const twoFactor = { sendTwoFactorEmailCode: send }
+    const password = { reset: { emailAddress: true } }
+    const twoFactor = { emailAddress: true }
 
     const byDefault = createAuth({ ...options, password: { ...password, twoFactor } })
 

@@ -83,24 +83,11 @@ import { db } from "./database"
 export const auth = createAuth({
   database: { db },
   emailAddress: {
-    sendSignupEmailAddressVerificationCodeEmail: async (emailAddress, verificationCode) => {
-      console.log(emailAddress, `Your email address verification code is: ${verificationCode}`)
-    },
-    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: async (
-      emailAddress,
-      verificationCode
-    ) => {
-      console.log(emailAddress, `Your email address verification code is: ${verificationCode}`)
-    },
-    sendIdentityVerificationEmailCode: async (emailAddress, emailCode) => {
-      console.log(emailAddress, `Your sign-in code is: ${emailCode}`)
+    sendCode: async ({ to, code, purpose }) => {
+      console.log(to, `Your ${purpose} code is: ${code}`)
     }
   },
-  signinCode: {
-    sendSigninEmailCode: async (emailAddress, emailCode) => {
-      console.log(emailAddress, `Your sign-in code is: ${emailCode}`)
-    }
-  },
+  signinCode: true,
   setCookie
 })
 ```

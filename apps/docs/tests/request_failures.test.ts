@@ -371,8 +371,8 @@ test("another link in the same tab hides the form and loads the page again", asy
 
 test("the sign-in email has a link with the code, and the code itself", async () => {
   vi.stubEnv("APP_ORIGIN", "https://app.example.com")
-  const { sendSigninEmailCode } = await import(resolve(dir, "src/lib/sign-in-email.ts"))
-  await sendSigninEmailCode("ada@example.com", "AAAAAAAA")
+  const { sendSignInEmail } = await import(resolve(dir, "src/lib/sign-in-email.ts"))
+  await sendSignInEmail("ada@example.com", "AAAAAAAA")
   const body = sendEmail.mock.lastCall![2]
   expect(body).toContain("\nhttps://app.example.com/confirm-sign-in#code=AAAAAAAA\n")
   expect(body).toContain("enter this code there: AAAAAAAA\n")

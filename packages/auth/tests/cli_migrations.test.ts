@@ -328,7 +328,7 @@ test.each(["sqlite", "postgresql"] as const)(
       "auth.ts",
       withoutPasskeys(dialect).replace(
         /  password: .*\n/,
-        "  signinCode: { sendSigninEmailCode: send },\n"
+        "  signinCode: { emailAddress: true },\n"
       )
     )
 

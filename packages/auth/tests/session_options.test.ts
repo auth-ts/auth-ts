@@ -153,10 +153,9 @@ describe("after changing the settings", () => {
     const options: AuthOptions = {
       database: app.database.database,
       session,
-      password: { sendPasswordResetEmailCodeEmail: send },
+      password: { reset: { emailAddress: true } },
       emailAddress: {
-        sendSignupEmailAddressVerificationCodeEmail: send,
-        sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send
+        sendCode: send
       }
     }
 
@@ -330,10 +329,9 @@ describe("session.maxAge", () => {
     const stricterAuth = createAuth({
       database: app.database.database,
       session: { expiresIn: hourSeconds, maxAge: 2 * hourSeconds, accountSwitching: true },
-      password: { sendPasswordResetEmailCodeEmail: send },
+      password: { reset: { emailAddress: true } },
       emailAddress: {
-        sendSignupEmailAddressVerificationCodeEmail: send,
-        sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send
+        sendCode: send
       }
     })
 

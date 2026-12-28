@@ -5,6 +5,7 @@ import { Check, ArrowRotateLeft } from "@gravity-ui/icons"
 import {
   configure,
   databases,
+  getContacts,
   getIdChoices,
   methods,
   initial,
@@ -33,6 +34,7 @@ export function Configurator() {
     totp
   } = configure(config)
 
+  const contacts = getContacts(config)
   const mongo = config.database === "MongoDB"
 
   const file = Object.hasOwn(files, active) ? active : "src/lib/auth.ts"
@@ -74,6 +76,7 @@ export function Configurator() {
               <option value="email">Email address</option>
               <option value="phone">Phone number</option>
               <option value="both">Both</option>
+              <option value="none">Turned off</option>
             </select>
           </label>
         )}
@@ -167,9 +170,7 @@ export function Configurator() {
           <fieldset>
             <legend>Second step</legend>
             {(Object.keys(twoFactorMethods) as (keyof typeof twoFactorMethods)[])
-              .filter(
-                (k) => k === "totp" || config[k] || config.login === "both" || config.login === k
-              )
+              .filter((k) => k === "totp" || contacts[k])
               .map((k) => (
                 <label key={k}>
                   <input
@@ -287,13 +288,17 @@ export function Configurator() {
                 People can <Link {...docsLink("account/username")}>choose a username</Link> after
                 sign-up.{" "}
                 {config.password ? (
-                  <>
-                    They can also use it for password sign-in and{" "}
-                    <Link {...docsLink("account/reset")} hash="reset-by-username">
-                      password reset
-                    </Link>
-                    .
-                  </>
+                  config.login === "none" ? (
+                    "They can also use it for password sign-in."
+                  ) : (
+                    <>
+                      They can also use it for password sign-in and{" "}
+                      <Link {...docsLink("account/reset")} hash="reset-by-username">
+                        password reset
+                      </Link>
+                      .
+                    </>
+                  )
                 ) : (
                   "Enable Password to accept a username at sign-in."
                 )}
@@ -394,15 +399,17 @@ export function Configurator() {
             {delivery && (
               <p>
                 Development only. Replace the terminal logs with{" "}
-                <Link {...docsLink("production/delivery")}>delivery callbacks</Link> before
-                deploying.
+                <Link {...docsLink("production/delivery")}>your email and SMS providers</Link>{" "}
+                before deploying.
               </p>
             )}
             {config.password && (config.email || config.phone) && (
               <p>
-                Password sign-in works with all selected identifiers. Reset codes go only to the
-                channels you chose.{" "}
-                <Link {...docsLink("sign-in/password")}>Limit reset channels</Link>.
+                Password sign-in works with all selected identifiers.{" "}
+                {config.login === "none"
+                  ? "Nobody can reset a forgotten password."
+                  : "Reset codes go only to the channels you chose."}{" "}
+                <Link {...docsLink("sign-in/password")}>Choose who gets reset codes</Link>.
               </p>
             )}
             {(config.google || config.github) && (

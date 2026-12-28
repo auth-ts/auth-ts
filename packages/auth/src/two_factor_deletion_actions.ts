@@ -221,7 +221,7 @@ export async function confirmTwoFactorDeletionAction(
     twoFactorDeletionSessionId: twoFactorDeletionSession.id
   })
 
-  const { sendTwoFactorDeletedNotificationEmail } = server.twoFactorSenders
+  const { sendTwoFactorDeletedNotificationEmail } = server.twoFactorNotifications
 
   await sendNotificationEmail(
     server,

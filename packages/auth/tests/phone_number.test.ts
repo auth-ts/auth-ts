@@ -803,11 +803,12 @@ test("your own rateLimit function gets the IP address first, once", async () => 
   expect(keys).toEqual([clientIPAddressKey])
 })
 
-describe("a function that is left out turns off what needs it", () => {
+describe("codes only go where the options send them", () => {
   test("codes by email only", async () => {
     const app = await createTestApp({
       phoneNumber: true,
-      leftOut: ["sendSigninPhoneCode", "sendPasswordResetPhoneCode"]
+      signinCode: { emailAddress: true },
+      passwordReset: { emailAddress: true }
     })
 
     const browser = app.openBrowser()
@@ -828,7 +829,7 @@ describe("a function that is left out turns off what needs it", () => {
     const app = await createTestApp({
       phoneNumber: true,
       methods: ["signinCode"],
-      leftOut: ["sendSigninEmailCode"]
+      signinCode: { phoneNumber: true }
     })
 
     const browser = app.openBrowser()
@@ -848,12 +849,16 @@ describe("a phone number counts as a way to sign in", () => {
     ["not with only a passkey", { methods: ["passkey", "oauth"] }, "last_signin_method"],
     [
       "not with a password that can't be set",
-      { methods: ["password", "oauth"], leftOut: ["sendPasswordResetPhoneCode"] },
+      { methods: ["password", "oauth"], passwordReset: false },
       "last_signin_method"
     ],
     [
       "not when codes only go to email addresses",
-      { methods: ["signinCode", "oauth"], emailAddress: true, leftOut: ["sendSigninPhoneCode"] },
+      {
+        methods: ["signinCode", "oauth"],
+        emailAddress: true,
+        signinCode: { emailAddress: true }
+      },
       "last_signin_method"
     ]
   ])("%s", async (_, options, result) => {
@@ -872,7 +877,7 @@ describe("a phone number counts as a way to sign in", () => {
   })
 
   test("with a password someone already has, even if it can't be reset", async () => {
-    const app = await createPhoneApp({ leftOut: ["sendPasswordResetPhoneCode"] })
+    const app = await createPhoneApp({ passwordReset: false })
     const browser = app.openBrowser()
     await signUpWithPhoneNumber(app, browser)
     await expectOk(browser.run("start_passkey_registration"))
@@ -891,7 +896,7 @@ describe("a phone number counts as a way to sign in", () => {
     const laterApp = await createPhoneApp({
       methods: ["password", "passkey"],
       disabledMethods: ["signinCode"],
-      leftOut: ["sendPasswordResetPhoneCode"],
+      passwordReset: false,
       createDatabase: async () => app.database
     })
 

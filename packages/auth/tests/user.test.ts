@@ -40,19 +40,15 @@ test.each([
     database: app.database.database,
     username: {},
     emailAddress: {
-      sendSignupEmailAddressVerificationCodeEmail: send,
-      sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-      sendIdentityVerificationEmailCode: send
+      sendCode: send
     },
     phoneNumber: {
-      sendSignupPhoneNumberVerificationCode: send,
-      sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send,
-      sendIdentityVerificationPhoneCode: send
+      sendCode: send
     },
     passkey: { allowPasskeyOnly: true },
     password: {
-      sendPasswordResetEmailCodeEmail: send,
-      twoFactor: { sendTwoFactorEmailCode: send }
+      reset: { emailAddress: true },
+      twoFactor: { emailAddress: true }
     }
   }) as Server
 

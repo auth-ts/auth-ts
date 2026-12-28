@@ -13,22 +13,18 @@ declare const oauth: Record<"acme", OAuthProvider>
 const send = async (): Promise<void> => {}
 
 const emailAddress = {
-  sendSignupEmailAddressVerificationCodeEmail: send,
-  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-  sendIdentityVerificationEmailCode: send
+  sendCode: send
 }
 
 const phoneNumber = {
-  sendSignupPhoneNumberVerificationCode: send,
-  sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send,
-  sendIdentityVerificationPhoneCode: send
+  sendCode: send
 }
 
-const password = { sendPasswordResetEmailCodeEmail: send }
-const signinCode = { sendSigninEmailCode: send }
+const password = { reset: { emailAddress: true } }
+const signinCode = { emailAddress: true }
 const totp = { issuer: "Example", encryptionKey: "a" }
 
-type NotSettings = string | number | boolean | readonly unknown[] | ((...values: never) => unknown)
+type NotSettings = string | number | readonly unknown[] | ((...values: never) => unknown)
 
 // The options that have settings of their own. The names in oauth are up to the app, and
 // typed_oauth_options.ts checks the settings of a provider.
@@ -44,18 +40,16 @@ type OptionWithSettings = Exclude<
 export const misspelled: Record<OptionWithSettings, () => void> = {
   emailAddress: () => {
     // oxfmt-ignore
-    // @ts-expect-error sendIdentityVerificationEmailCode
-    createAuth({ database, emailAddress: { ...emailAddress, sendIdentityVerificationEmail: send }, password })
+    // @ts-expect-error sendSignedInNotificationEmail
+    createAuth({ database, emailAddress: { ...emailAddress, sendSignedInNotification: send }, password })
   },
   phoneNumber: () => {
-    // oxfmt-ignore
-    // @ts-expect-error sendIdentityVerificationPhoneCode
-    createAuth({ database, oauth, phoneNumber: { ...phoneNumber, sendIdentityVerificationPhone: send } })
+    // @ts-expect-error sendCode
+    createAuth({ database, oauth, phoneNumber: { ...phoneNumber, sendCodes: send } })
   },
-  // It has no settings yet, so any are refused.
   username: () => {
-    // @ts-expect-error nothing
-    createAuth({ database, emailAddress, password, username: { enabled: true } })
+    // @ts-expect-error enabled
+    createAuth({ database, emailAddress, password, username: { enabled: true, enable: false } })
   },
   password: () => {
     // @ts-expect-error enabled
@@ -63,7 +57,14 @@ export const misspelled: Record<OptionWithSettings, () => void> = {
 
     // oxfmt-ignore
     // @ts-expect-error enabled
-    createAuth({ database, emailAddress, password: { ...password, twoFactor: { sendTwoFactorEmailCode: send, enable: false } } })
+    createAuth({ database, emailAddress, password: { ...password, twoFactor: { emailAddress: true, enable: false } } })
+
+    // @ts-expect-error phoneNumber
+    createAuth({ database, emailAddress, password: { reset: { emailAddress: true, phone: true } } })
+
+    // oxfmt-ignore
+    // @ts-expect-error phoneNumber
+    createAuth({ database, emailAddress, password: { twoFactor: { totp, identityVerification: { emailAddress: true, phone: true } } } })
 
     // oxfmt-ignore
     // @ts-expect-error issuer
@@ -77,6 +78,8 @@ export const misspelled: Record<OptionWithSettings, () => void> = {
   signinCode: () => {
     // @ts-expect-error enabled
     createAuth({ database, emailAddress, signinCode: { ...signinCode, enable: false } })
+    // @ts-expect-error emailAddress
+    createAuth({ database, emailAddress, signinCode: { email: true } })
   },
   session: () => {
     // oxfmt-ignore

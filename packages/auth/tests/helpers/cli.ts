@@ -40,11 +40,9 @@ export const auth = createAuth({
     transaction: env.DB.transaction
   }),
   emailAddress: {
-    sendSignupEmailAddressVerificationCodeEmail: send,
-    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-    sendIdentityVerificationEmailCode: send
+    sendCode: send
   },
-  password: { sendPasswordResetEmailCodeEmail: send },
+  password: { reset: { emailAddress: true } },
   rateLimit: "memory"
 })
 `

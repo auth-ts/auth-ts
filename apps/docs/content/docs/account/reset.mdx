@@ -39,7 +39,7 @@ return "Incorrect or expired code."
 
 The server checks the code against the reset session. Show “Incorrect or expired code.” for `email_code_not_issued`, `phone_code_not_issued`, `incorrect_email_code` and `incorrect_phone_code` so the message gives no clue about the delivery channel. On refresh, read `passwordResetSession.identityVerified` with `validateRequestPasswordResetToken` before showing the new password form. If the user has two-step verification, also check `twoFactorVerified`.
 
-Keep the reset session separate from [sign-in](/docs/sign-in/password). If it expires, request a fresh code. See [reset channels](/docs/sign-in/password#limit-reset-channels) for choosing which destinations to offer.
+Keep the reset session separate from [sign-in](/docs/sign-in/password). If it expires, request a fresh code. See [reset channels](/docs/sign-in/password#choose-who-gets-reset-codes) for choosing which destinations to offer.
 
 ## Password rules and active sessions
 

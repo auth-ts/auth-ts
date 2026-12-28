@@ -62,14 +62,12 @@ export const mistakes = (): void => {
 export const shared: IdOption = { default: "uuid" }
 
 const emailAddress = {
-  sendSignupEmailAddressVerificationCodeEmail: async (): Promise<void> => {},
-  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: async (): Promise<void> => {},
-  sendIdentityVerificationEmailCode: async (): Promise<void> => {}
+  sendCode: async (): Promise<void> => {}
 }
 
 const methods = {
   emailAddress,
-  signinCode: { sendSigninEmailCode: async (): Promise<void> => {} },
+  signinCode: { emailAddress: true },
   passkey: { allowPasskeyOnly: true }
 }
 
@@ -165,23 +163,20 @@ const send = async (): Promise<void> => {}
 const everything = {
   emailAddress,
   phoneNumber: {
-    sendSignupPhoneNumberVerificationCode: send,
-    sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send,
-    sendIdentityVerificationPhoneCode: send
+    sendCode: send
   },
   username: {},
   password: {
-    sendPasswordResetEmailCodeEmail: send,
-    sendPasswordResetPhoneCode: send,
+    reset: { emailAddress: true, phoneNumber: true },
     twoFactor: {
       allowRememberDevice: true,
-      sendTwoFactorEmailCode: send,
-      sendTwoFactorPhoneCode: send,
+      emailAddress: true,
+      phoneNumber: true,
       totp: { issuer: "a", encryptionKey: "a" }
     }
   },
   passkey: { allowPasskeyOnly: true },
-  signinCode: { sendSigninEmailCode: send, sendSigninPhoneCode: send },
+  signinCode: { emailAddress: true, phoneNumber: true },
   session: { accountSwitching: true },
   applicationActions: ["export_data"],
   oauth

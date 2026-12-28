@@ -578,11 +578,9 @@ test("has types", () => {
     const options = {
       database,
       emailAddress: {
-        sendSignupEmailAddressVerificationCodeEmail: send,
-        sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-        sendIdentityVerificationEmailCode: send
+        sendCode: send
       },
-      signinCode: { sendSigninEmailCode: send }
+      signinCode: { emailAddress: true }
     }
 
     createAuth({ ...options, allowSignup })

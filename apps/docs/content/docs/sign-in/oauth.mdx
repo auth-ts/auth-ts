@@ -272,7 +272,7 @@ Add more providers next to `google`. For GitHub or both, you can also turn off *
 
 To let people [add an email address](/docs/account/email) later, set `emailAddress`. Signing up by email stays off until you also add `password`, `signinCode` or `passkey`.
 
-Add `passkey: {}` to let signed-in users [register a passkey](/docs/account/add-passkey). To offer passwords or codes alongside a provider, select those methods as well. The configurator adds the required delivery callbacks.
+Add `passkey: true` to let signed-in users [register a passkey](/docs/account/add-passkey). To offer passwords or codes alongside a provider, select those methods as well. The configurator adds the `sendCode` they need.
 
 ## Get up-to-date info
 

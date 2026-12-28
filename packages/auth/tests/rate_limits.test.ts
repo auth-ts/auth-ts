@@ -459,11 +459,9 @@ test("has these limits", () => {
     database: new DocumentDatabase(),
     rateLimit: "memory",
     emailAddress: {
-      sendSignupEmailAddressVerificationCodeEmail: send,
-      sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-      sendIdentityVerificationEmailCode: send
+      sendCode: send
     },
-    signinCode: { sendSigninEmailCode: send }
+    signinCode: { emailAddress: true }
   })
 
   const limits = Object.entries(server).filter(([, value]) => value instanceof MemoryLimit)

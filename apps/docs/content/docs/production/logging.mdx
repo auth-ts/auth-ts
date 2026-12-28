@@ -63,8 +63,8 @@ Every record is a single JSON object with a `type` discriminator and a UTC Unix 
 | `background_job_run`            | `backgroundJob`       | `type`, `timestamp`, `runId`, `backgroundJob`                                          | A cleanup job (`clear_data`) started.                                                                                            |
 | `background_job_error`          | `backgroundJob`       | `type`, `timestamp`, `runId`, `backgroundJob`, `message`                               | A cleanup job failed before throwing to the caller.                                                                              |
 | `background_job_run_completion` | `backgroundJob`       | `type`, `timestamp`, `runId`, `backgroundJob`                                          | A cleanup job finished without error.                                                                                            |
-| `request_email`                 | `requestEmail`        | `type`, `timestamp`, `requestId`, `clientIPAddress`, `emailAddress`, `emailType`       | An email delivery callback was invoked.                                                                                          |
-| `request_phone_message`         | `requestPhoneMessage` | `type`, `timestamp`, `requestId`, `clientIPAddress`, `phoneNumber`, `phoneMessageType` | An SMS delivery callback was invoked.                                                                                            |
+| `request_email`                 | `requestEmail`        | `type`, `timestamp`, `requestId`, `clientIPAddress`, `emailAddress`, `emailType`       | An email was passed to your app, such as to `sendCode`.                                                                          |
+| `request_phone_message`         | `requestPhoneMessage` | `type`, `timestamp`, `requestId`, `clientIPAddress`, `phoneNumber`, `phoneMessageType` | A text was passed to `sendCode`.                                                                                                 |
 
 ### `request_rejected` reasons
 

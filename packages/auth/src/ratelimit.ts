@@ -11,8 +11,15 @@ export interface RateLimiter {
 export type RateLimitConfig =
   | "memory"
   | "database"
-  | false
+  | boolean
   | ((key: string) => boolean | Promise<boolean>)
+
+/** `true` is the default, and `false` turns the limits off. */
+export function resolveRateLimit(
+  rateLimit: RateLimitConfig | undefined
+): Exclude<RateLimitConfig, true> {
+  return rateLimit === undefined || rateLimit === true ? "database" : rateLimit
+}
 
 export const unlimited: RateLimiter = { check: () => true, consume: () => true }
 

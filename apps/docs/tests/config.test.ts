@@ -45,20 +45,47 @@ test("every method combination offers valid guides and a way to start", () => {
 
 test("a password can use both identifiers while reset goes only to the selected channel", () => {
   const { files } = configure({ ...initial, password: true, phone: true, login: "email" })
-  expect(files["src/lib/auth.ts"]).toContain("sendSigninPhoneCode")
-  expect(files["src/lib/auth.ts"]).toContain("sendPasswordResetEmailCodeEmail")
-  expect(files["src/lib/auth.ts"]).not.toContain("sendPasswordResetPhoneCode")
+  expect(files["src/lib/auth.ts"]).toContain("signinCode: true")
+  expect(files["src/lib/auth.ts"]).toContain("reset: { emailAddress: true }")
+})
+
+test("choices are only listed when they leave out a contact", () => {
+  const getSource = (config: Partial<Config>) =>
+    configure({ ...initial, ...config }).files["src/lib/auth.ts"]
+
+  expect(getSource({})).toContain("signinCode: true")
+  expect(getSource({ password: true, phone: true, login: "both" })).toContain("password: true")
+
+  // The phone number is only there for passwords, so nobody asked for sign-in codes by text.
+  const mixed = getSource({ password: true, login: "phone" })
+  expect(mixed).toContain("signinCode: { emailAddress: true }")
+  expect(mixed).toContain("reset: { phoneNumber: true }")
+})
+
+test("password resets can be turned off", () => {
+  const passwords = { ...initial, email: false, password: true, login: "none" as const }
+  const { files, guides, valid } = configure(passwords)
+  expect(valid).toBe(true)
+  expect(files["src/lib/auth.ts"]).toContain("reset: false")
+  expect(files["src/lib/auth.ts"]).toContain("emailAddress: {")
+  expect(files["src/lib/auth.ts"]).not.toContain("phoneNumber")
+  expect(guides).toContain("sign-in/password")
+  expect(guides).not.toContain("account/reset")
+
+  const withTexts = configure({ ...passwords, phone: true }).files["src/lib/auth.ts"]
+  expect(withTexts).toContain("phoneNumber: {")
+  expect(withTexts).not.toContain("emailAddress")
 })
 
 test("usernames can be added to any setup but cannot create accounts on their own", () => {
   const names = { ...initial, email: false, username: true }
   expect(configure(names).valid).toBe(false)
-  expect(configure(initial).files["src/lib/auth.ts"]).not.toContain("username: {}")
+  expect(configure(initial).files["src/lib/auth.ts"]).not.toContain("username: true")
 
   for (const database of databases) {
     const oauth = configure({ ...names, database, google: true })
     expect(oauth.valid).toBe(true)
-    expect(oauth.files["src/lib/auth.ts"]).toContain("username: {}")
+    expect(oauth.files["src/lib/auth.ts"]).toContain("username: true")
     expect(oauth.guides).toContain("account/username")
     expect(oauth.guides).not.toContain("sign-in/password")
     const password = configure({ ...names, database, password: true })
@@ -110,7 +137,7 @@ test("sign-up is open unless it is turned off", () => {
 test("passkeys are ordinary unless passkey-only accounts are allowed", () => {
   const guides = ["account/recovery-codes", "account/passkey-only", "account/recover"]
   const ordinary = configure({ ...initial, passkey: true })
-  expect(ordinary.files["src/lib/auth.ts"]).toContain("passkey: {}")
+  expect(ordinary.files["src/lib/auth.ts"]).toContain("passkey: true")
   for (const guide of guides) expect(ordinary.guides).not.toContain(guide)
 
   const passkeyOnly = configure({ ...initial, passkey: true, allowPasskeyOnly: true })
@@ -126,9 +153,9 @@ test("two-step verification needs a password and offers only methods that can re
 
   const byEmail = configure({ ...base, password: true })
   const source = byEmail.files["src/lib/auth.ts"]
-  expect(source).toContain("sendTwoFactorEmailCode")
+  expect(source).toMatch(/twoFactor: \{\s+emailAddress: true/)
   expect(source).toContain("encryptionKey: process.env.TOTP_ENCRYPTION_KEY!")
-  expect(source).not.toContain("sendTwoFactorPhoneCode")
+  expect(source).not.toContain("phoneNumber")
 
   expect(byEmail.guides).toEqual(
     expect.arrayContaining(["account/two-factor", "sign-in/two-factor", "account/recovery-codes"])
@@ -322,74 +349,46 @@ test("the formatter hasn't changed what an example means", () => {
   }
 })
 
-test("identity codes are only set up when something can send them", () => {
-  const keys = Object.keys(methods) as (keyof typeof methods)[]
-  const twoFactorMethods = { totp: true, email: true, phone: true }
+test("everyone can confirm it's them before they set up a second step", () => {
+  const getSource = (config: Partial<Config>) =>
+    configure({ ...initial, email: false, password: true, twoFactor: true, ...config }).files[
+      "src/lib/auth.ts"
+    ]
 
-  for (const login of ["email", "phone", "both"] as const)
-    for (const twoFactor of [false, true])
-      for (let mask = 0; mask < 1 << keys.length; mask++) {
-        const config = { ...initial, login, twoFactor, twoFactorMethods }
+  const all = { totp: true, email: true, phone: true }
+  const totp = { totp: true, email: false, phone: false }
+  const email = { totp: false, email: true, phone: false }
 
-        keys.forEach((k, i) => {
-          config[k] = Boolean(mask & (1 << i))
-        })
+  // Its own codes can't reach everyone.
+  expect(getSource({ twoFactorMethods: totp })).toContain("identityVerification: true")
 
-        const { valid, files } = configure(config)
-        if (!valid) continue
-        const source = files["src/lib/auth.ts"]
-        const others = keys.some((k) => k !== "password" && config[k])
-        const used = others || twoFactor
-
-        expect(source.includes("sendIdentityVerificationEmailCode")).toBe(
-          used && source.includes("emailAddress: {")
-        )
-
-        expect(source.includes("sendIdentityVerificationPhoneCode")).toBe(
-          used && source.includes("phoneNumber: {")
-        )
-      }
-
-  const passwordOnly = { ...initial, email: false, password: true }
-
-  expect(configure(passwordOnly).files["src/lib/auth.ts"].match(/send\w+/g)).toEqual([
-    "sendSignupEmailAddressVerificationCodeEmail",
-    "sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail",
-    "sendPasswordResetEmailCodeEmail"
-  ])
-
-  expect(
-    configure({ ...passwordOnly, login: "phone" }).files["src/lib/auth.ts"].match(/send\w+/g)
-  ).toEqual([
-    "sendSignupPhoneNumberVerificationCode",
-    "sendPhoneNumberUpdateNewPhoneNumberVerificationCode",
-    "sendPasswordResetPhoneCode"
-  ])
-})
-
-test("the terminal shows which code each function sends", () => {
-  const source = configure({
-    ...initial,
-    phone: true,
-    password: true,
-    login: "both",
-    twoFactor: true,
-    twoFactorMethods: { totp: true, email: true, phone: true }
-  }).files["src/lib/auth.ts"]
-
-  const labels = Array.from(
-    source.matchAll(
-      /(send\w+): async \(to, code\) => \{\s+console\.log\(to, `([^`]+): \$\{code\}`\)/g
-    ),
-    ([, name, label]) => [name, label]
+  expect(getSource({ twoFactorMethods: email, login: "both" })).toContain(
+    "identityVerification: true"
   )
 
-  expect(labels).toHaveLength(source.match(/send\w+/g)!.length)
-  expect(labels).toHaveLength(12)
+  for (const config of [
+    { twoFactorMethods: all, login: "both" as const },
+    { twoFactorMethods: email },
+    // Another method already sends these codes.
+    { twoFactorMethods: totp, email: true },
+    { twoFactorMethods: totp, passkey: true },
+    { twoFactorMethods: totp, google: true },
+    { twoFactor: false }
+  ]) {
+    expect(getSource(config), JSON.stringify(config)).not.toContain("identityVerification")
+  }
+})
 
-  for (const channel of ["Email", "Phone"]) {
-    const channelLabels = labels.filter(([name]) => name.includes(channel)).map(([, l]) => l)
-    expect(new Set(channelLabels).size).toBe(6)
+test("the terminal shows what each code is for", () => {
+  const source = configure({ ...initial, phone: true }).files["src/lib/auth.ts"]
+  const functions = source.match(/sendCode: async \([^]+?\n    \}/g)!
+  expect(functions).toHaveLength(2)
+
+  for (const code of functions) {
+    const log = vi.fn()
+    const { sendCode } = runInNewContext(`({ ${code} })`, { console: { log } })
+    void sendCode({ to: "ada@example.com", code: "123456", purpose: "signin" })
+    expect(log).toHaveBeenCalledWith("ada@example.com", "signin: 123456")
   }
 })
 
@@ -681,6 +680,7 @@ test("generated server and client compile and filter editor suggestions", () => 
       { ids: "UUIDs" },
       { ids: "Your own function" },
       { password: true, twoFactor: true },
+      { email: false, password: true, twoFactor: true, login: "none" },
       {
         password: true,
         login: "both",
@@ -710,12 +710,8 @@ import { db } from "./database"
 
 createAuth({
   database: { db },
-  emailAddress: {
-    sendSignupEmailAddressVerificationCodeEmail: async () => {},
-    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: async () => {}
-  },
+  emailAddress: { sendCode: async () => {} },
   password: {
-    sendPasswordResetEmailCodeEmail: async () => {},
     ${pause}
   }
 })`
@@ -759,7 +755,11 @@ createAuth({
       expect(items?.includes("start_email_code_signin")).toBe(config.email)
       expect(items?.includes("start_phone_code_signin")).toBe(config.phone)
       expect(items?.includes("sign_in")).toBe(config.password)
-      expect(items?.includes("start_password_reset")).toBe(config.password)
+
+      expect(items?.includes("start_password_reset")).toBe(
+        config.password && config.login !== "none"
+      )
+
       expect(items?.includes("set_username")).toBe(config.username)
       expect(items?.includes("check_username_availability")).toBe(config.username)
       expect(items?.includes("start_username_update")).toBe(config.username)
@@ -804,7 +804,8 @@ test("every generated setup and every Google sample compiles with exact optional
       applicationActions: true,
       database: "Cloudflare D1"
     },
-    { login: "phone", database: "MongoDB" }
+    { login: "phone", database: "MongoDB" },
+    { login: "none", twoFactor: true }
   ]
 
   const setups = extras.flatMap((extra) =>
@@ -817,7 +818,7 @@ test("every generated setup and every Google sample compiles with exact optional
       .filter(({ valid }) => valid)
   )
 
-  expect(setups).toHaveLength(186)
+  expect(setups).toHaveLength(248)
 
   const guides = readSamples("content/docs/sign-in/oauth.mdx").filter((sample) =>
     sample.includes("    google: {\n      clientId")

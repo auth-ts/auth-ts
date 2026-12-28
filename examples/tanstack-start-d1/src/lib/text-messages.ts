@@ -1,58 +1,19 @@
+import type { PhoneCodeDelivery, PhoneCodePurpose } from "@auth-ts/auth"
 import { sendTextMessage } from "./text-message"
 
-export async function sendSignupPhoneNumberVerificationCode(
-  phoneNumber: string,
-  phoneNumberVerificationCode: string
-): Promise<void> {
-  await sendTextMessage(
-    phoneNumber,
-    `Your auth.ts demo phone number verification code is: ${phoneNumberVerificationCode}. Do not share this code with anyone.`
-  )
+// What each code is for. TypeScript refuses this if a purpose is missing.
+const codeLabels: Record<PhoneCodePurpose, string> = {
+  signup: "phone number verification code",
+  signin: "sign-in code",
+  phone_number_update: "phone number verification code",
+  identity_verification: "sign-in code",
+  password_reset: "password reset code",
+  two_factor: "two-step verification code"
 }
 
-export async function sendPhoneNumberUpdateNewPhoneNumberVerificationCode(
-  phoneNumber: string,
-  phoneNumberVerificationCode: string
-): Promise<void> {
+export async function sendPhoneCode({ to, code, purpose }: PhoneCodeDelivery): Promise<void> {
   await sendTextMessage(
-    phoneNumber,
-    `Your auth.ts demo phone number verification code is: ${phoneNumberVerificationCode}. Do not share this code with anyone.`
-  )
-}
-
-export async function sendIdentityVerificationPhoneCode(
-  phoneNumber: string,
-  phoneCode: string
-): Promise<void> {
-  await sendTextMessage(
-    phoneNumber,
-    `Your auth.ts demo sign-in code is: ${phoneCode}. Do not share this code with anyone.`
-  )
-}
-
-export async function sendSigninPhoneCode(phoneNumber: string, phoneCode: string): Promise<void> {
-  await sendTextMessage(
-    phoneNumber,
-    `Your auth.ts demo sign-in code is: ${phoneCode}. Do not share this code with anyone.`
-  )
-}
-
-export async function sendPasswordResetPhoneCode(
-  phoneNumber: string,
-  phoneCode: string
-): Promise<void> {
-  await sendTextMessage(
-    phoneNumber,
-    `Your auth.ts demo password reset code is: ${phoneCode}. Do not share this code with anyone.`
-  )
-}
-
-export async function sendTwoFactorPhoneCode(
-  phoneNumber: string,
-  phoneCode: string
-): Promise<void> {
-  await sendTextMessage(
-    phoneNumber,
-    `Your auth.ts demo two-step verification code is: ${phoneCode}. Do not share this code with anyone.`
+    to,
+    `Your auth.ts demo ${codeLabels[purpose]} is: ${code}. Do not share this code with anyone.`
   )
 }
