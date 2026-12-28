@@ -1900,12 +1900,19 @@ describe("9. Drizzle withDriverError strips .params while preserving constraint 
       .findOne("user", { where: { emailAddress: sentinel }, select: ["id"] })
       .catch((error: unknown) => error)
 
-    expect(caughtWrapped).toBeInstanceOf(Error)
+    // The code says that it's a constraint, whatever the message is.
+    expect(caughtWrapped).toBeInstanceOf(DatabaseConstraintError)
     expect((caughtWrapped as Error).message).toBe("inner driver error")
-    expect("params" in (caughtWrapped as object)).toBe(false)
-    expect(Object.getOwnPropertyNames(caughtWrapped as object)).not.toContain("params")
-    expect(JSON.stringify(caughtWrapped)).not.toContain(sentinel)
-    expect((caughtWrapped as { code?: string }).code).toBe("23505")
+    const { cause } = caughtWrapped as Error
+    expect(cause).toBeInstanceOf(Error)
+
+    for (const error of [caughtWrapped, cause]) {
+      expect("params" in (error as object)).toBe(false)
+      expect(Object.getOwnPropertyNames(error as object)).not.toContain("params")
+      expect(JSON.stringify(error)).not.toContain(sentinel)
+    }
+
+    expect((cause as { code?: string }).code).toBe("23505")
   })
 
   test("preserves DatabaseConstraintError detection on PGlite unique violation without leaking params", async () => {

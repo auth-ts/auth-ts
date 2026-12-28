@@ -214,11 +214,13 @@ async function withConstraintError<T>(run: () => Promise<T>): Promise<T> {
   } catch (error) {
     const sanitized = stripErrorParams(error)
 
+    // Postgres can have its messages in another language, but the codes stay the same. SQLite only has messages.
     if (
       sanitized instanceof Error &&
-      /UNIQUE constraint failed|FOREIGN KEY constraint failed|violates unique constraint|violates foreign key constraint/.test(
-        sanitized.message
-      )
+      (["23505", "23503"].includes((sanitized as { code?: unknown }).code as string) ||
+        /UNIQUE constraint failed|FOREIGN KEY constraint failed|violates unique constraint|violates foreign key constraint/.test(
+          sanitized.message
+        ))
     ) {
       throw new DatabaseConstraintError(sanitized.message, { cause: sanitized })
     }

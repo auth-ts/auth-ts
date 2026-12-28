@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
 import type { Dialect } from "../src/database_names"
+import type { DrizzleDatabaseOptions } from "../src/drizzle"
 import { type IdOption, type IdStorage, resolveIds } from "../src/ids"
 import { generateDrizzleSchema, generateSQL } from "../src/schema"
 import {
@@ -256,7 +257,45 @@ describe.each(switched)("an app with users on $name", ({ dialect, createDatabase
     expect(otherId).toMatch(/^user_/)
     await after.database.close()
   })
+})
 
+// A server can have its messages in another language. Only the code stays the same.
+const createGermanPostgresDatabase: CreateTestDatabase = async (config) => {
+  const created = await createDrizzlePostgresDatabase(config)
+  const { db, ...options } = created.database as DrizzleDatabaseOptions
+  const client = db as Extract<typeof db, { execute: unknown }>
+
+  const translate = async <T>(run: () => Promise<T>): Promise<T> => {
+    try {
+      return await run()
+    } catch (error) {
+      const { code } = ((error as Error).cause ?? error) as { code?: string }
+      throw Object.assign(new Error("doppelter Schlüsselwert verletzt Unique-Constraint"), { code })
+    }
+  }
+
+  return {
+    ...created,
+    database: {
+      ...options,
+      db: {
+        execute: (query: unknown) => translate(async () => await client.execute(query)),
+        transaction: (run: (tx: unknown) => Promise<unknown>, config: unknown) =>
+          translate(() => client.transaction(run, config)),
+        refreshMaterializedView: undefined
+      }
+    }
+  }
+}
+
+describe.each([
+  ...switched,
+  {
+    name: "Postgres with errors in German",
+    dialect: "postgresql" as const,
+    createDatabase: createGermanPostgresDatabase
+  }
+])("codes on $name", ({ dialect, createDatabase }) => {
   // Also while servers with the old and the new option run at the same time.
   test("replaces a code from before the switch, in every direction", async () => {
     const createText = (table: string) => `${table}_${crypto.randomUUID()}`
