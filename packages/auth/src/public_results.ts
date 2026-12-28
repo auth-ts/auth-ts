@@ -102,7 +102,13 @@ export const fields = {
     "identityVerified",
     "twoFactorVerified"
   ],
-  passwordUpdateSession: ["id", "sessionId", "identityVerified", "createdAt"],
+  passwordUpdateSession: [
+    "id",
+    "sessionId",
+    "identityVerified",
+    "userPasswordVerified",
+    "createdAt"
+  ],
   phoneCodeSigninSession: ["id", "userId", "createdAt"],
   phoneNumberUpdateSession: ["id", "sessionId", "identityVerified", "createdAt", "newPhoneNumber"],
   recoveryCodeGenerationSession: ["id", "sessionId", "identityVerified", "createdAt"],

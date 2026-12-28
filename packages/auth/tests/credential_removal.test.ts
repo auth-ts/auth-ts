@@ -413,6 +413,22 @@ test("changing a password can use the current one", async () => {
   await expectOk(browser.run("set_password_update_new_password", { newPassword }))
 })
 
+async function readPasswordUpdate(app: TestApp, browser: Browser) {
+  const { passwordUpdateSession } = await app.auth.validateRequestPasswordUpdateSessionToken(
+    browser.openPage()
+  )
+
+  expect(Object.keys(passwordUpdateSession).sort()).toEqual([
+    "createdAt",
+    "id",
+    "identityVerified",
+    "sessionId",
+    "userPasswordVerified"
+  ])
+
+  return passwordUpdateSession
+}
+
 test("removing a password needs the current one", async () => {
   const app = await createTestApp()
   const browser = app.openBrowser()
@@ -427,11 +443,40 @@ test("removing a password needs the current one", async () => {
 
   expect(await remove(browser, "password")).toBe("user_identity_not_verified")
   await expectOk(browser.run("verify_password_update_user_password", { password }))
+  const verified = await readPasswordUpdate(app, browser)
+  expect(verified).toMatchObject({ identityVerified: true, userPasswordVerified: true })
+  expect(await readPasswordUpdate(app, browser)).toEqual(verified)
   await expectOk(remove(browser, "password"))
 
   expect(await app.openBrowser().run("sign_in", { emailAddress, password })).toBe(
     "incorrect_password"
   )
+})
+
+test("removal checks the password proof again in the transaction", async () => {
+  const app = await createTestApp()
+  const browser = app.openBrowser()
+  await signUp(app, browser)
+  await startVerifiedUpdate(app, browser, "password")
+  const { id } = await readPasswordUpdate(app, browser)
+
+  const interleaving = runBefore(
+    (step) => "update" in step && step.update === "user" && step.set.passwordHash === null,
+    () =>
+      getAuthDatabase(app.database).update("verification", {
+        where: { id },
+        set: { identifier: null }
+      })
+  )
+
+  try {
+    expect(await remove(browser, "password")).toBe("conflict")
+    expect(interleaving.hasRun()).toBe(true)
+  } finally {
+    interleaving.restore()
+  }
+
+  await expectOk(app.openBrowser().run("sign_in", { emailAddress, password }))
 })
 
 test("a removed password can be set again with a reset", async () => {
@@ -1030,22 +1075,10 @@ describe.each(["first password", "replacement"])(
 
       await expectOk(browser.run("start_password_update"))
 
-      const readUpdate = async () => {
-        const { passwordUpdateSession } = await app.auth.validateRequestPasswordUpdateSessionToken(
-          browser.openPage()
-        )
-
-        expect(Object.keys(passwordUpdateSession).sort()).toEqual([
-          "createdAt",
-          "id",
-          "identityVerified",
-          "sessionId"
-        ])
-
-        return passwordUpdateSession
-      }
-
-      expect((await readUpdate()).identityVerified).toBe(false)
+      expect(await readPasswordUpdate(app, browser)).toMatchObject({
+        identityVerified: false,
+        userPasswordVerified: false
+      })
 
       expect(await browser.run("set_password_update_new_password", { newPassword })).toBe(
         "user_identity_not_verified"
@@ -1061,7 +1094,11 @@ describe.each(["first password", "replacement"])(
         await verifyIdentityWithPhoneCode(app, browser)
       }
 
-      expect((await readUpdate()).identityVerified).toBe(true)
+      expect(await readPasswordUpdate(app, browser)).toMatchObject({
+        identityVerified: true,
+        userPasswordVerified: false
+      })
+
       expect(await remove(browser, "password")).toBe("user_identity_not_verified")
       await expectOk(browser.run("set_password_update_new_password", { newPassword }))
       expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
@@ -1138,6 +1175,12 @@ test.each([
     }
 
     await verifyIdentityWithPasskey(app, browser, passkey)
+
+    expect(await readPasswordUpdate(app, browser)).toMatchObject({
+      identityVerified: true,
+      userPasswordVerified: false
+    })
+
     expect(await remove(browser, "password")).toBe("user_identity_not_verified")
     await expectOk(browser.run("set_password_update_new_password", { newPassword }))
 
@@ -1160,6 +1203,11 @@ test("a password alone cannot authorize an update when a second step is required
 
   await expectOk(browser.run("verify_identity_verification_user_password", { password }))
 
+  expect(await readPasswordUpdate(app, browser)).toMatchObject({
+    identityVerified: false,
+    userPasswordVerified: false
+  })
+
   expect(await browser.run("set_password_update_new_password", { newPassword })).toBe(
     "user_identity_not_verified"
   )
@@ -1167,6 +1215,12 @@ test("a password alone cannot authorize an update when a second step is required
   expect(await remove(browser, "password")).toBe("user_identity_not_verified")
   expect(await browser.run("issue_identity_verification_phone_code")).toBe("two_factor_required")
   await verifyIdentityWithEmailCode(app, browser)
+
+  expect(await readPasswordUpdate(app, browser)).toMatchObject({
+    identityVerified: true,
+    userPasswordVerified: true
+  })
+
   await expectOk(remove(browser, "password"))
 })
 

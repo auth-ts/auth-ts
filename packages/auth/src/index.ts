@@ -499,7 +499,8 @@ export interface Auth<
   /**
    * The change that `start_password_update` began. Check that `sessionId` is the current
    * session's. Ask for the new password once `identityVerified` is true, whether or not
-   * the user already has a password.
+   * the user already has a password. Only offer removal when `userPasswordVerified` is also
+   * true, meaning this update was verified with the current password.
    * Throws `InvalidPasswordUpdateSessionTokenError` if there is none.
    */
   validateRequestPasswordUpdateSessionToken(

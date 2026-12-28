@@ -7,6 +7,7 @@ import {
   createAuth,
   type OAuthProvider,
   type PasskeyOptions,
+  type PasswordUpdateSession,
   type Session,
   type SessionJWTOptions,
   type SessionOptions,
@@ -554,6 +555,10 @@ export const publicResults = async (auth: Auth, request: Request): Promise<void>
   signupSession.passkeyWebauthnCredentialId satisfies Uint8Array | null
   const { passwordResetSession } = await auth.validateRequestPasswordResetToken(request)
   passwordResetSession.identityVerified satisfies boolean
+  const { passwordUpdateSession } = await auth.validateRequestPasswordUpdateSessionToken(request)
+  passwordUpdateSession satisfies PasswordUpdateSession
+  passwordUpdateSession.identityVerified satisfies boolean
+  passwordUpdateSession.userPasswordVerified satisfies boolean
   const account = await auth.getOAuthAccount("a")
   const token = await auth.getOAuthAccessToken(account.id)
   token satisfies string

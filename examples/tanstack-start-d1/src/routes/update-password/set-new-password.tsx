@@ -30,7 +30,7 @@ const loadPage = createServerFn().handler(async () => {
   const user = await auth.getUser(session.userId)
 
   return {
-    twoFactorEnabled: user.twoFactorEnabled,
+    userPasswordVerified: passwordUpdateSession.userPasswordVerified,
     username: user.emailAddress ?? user.phoneNumber ?? user.displayUsername ?? ""
   }
 })
@@ -45,7 +45,7 @@ export const Route = createFileRoute("/update-password/set-new-password")({
 })
 
 function UpdatePasswordSetNewPasswordPage() {
-  const { twoFactorEnabled, username } = Route.useLoaderData()
+  const { userPasswordVerified, username } = Route.useLoaderData()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -58,6 +58,12 @@ function UpdatePasswordSetNewPasswordPage() {
 
     if (errorCode === "invalid_password_update_session_token") {
       alert("Your session has expired.")
+      await navigate({ to: "/account" })
+      return
+    }
+
+    if (errorCode === "user_identity_not_verified") {
+      alert("This password update has changed. Please start again.")
       await navigate({ to: "/account" })
       return
     }
@@ -115,32 +121,6 @@ function UpdatePasswordSetNewPasswordPage() {
         newPassword: null
       })
 
-      if (!result.ok && result.errorCode === "user_identity_not_verified") {
-        if (!confirm("Removing a password requires your current password. Verify it now?")) {
-          return
-        }
-
-        const cancel = await authClient.sendAction("cancel_password_update")
-
-        if (!cancel.ok) {
-          return await handleErrorCode(cancel.errorCode)
-        }
-
-        const start = await authClient.sendAction("start_password_update")
-
-        if (!start.ok) {
-          return await handleErrorCode(start.errorCode)
-        }
-
-        await navigate({
-          to: twoFactorEnabled
-            ? "/verify-identity/verify-password"
-            : "/update-password/verify-password"
-        })
-
-        return
-      }
-
       if (!result.ok && result.errorCode === "last_signin_method") {
         alert(getErrorMessage(result.errorCode))
         await navigate({ to: "/account" })
@@ -190,14 +170,16 @@ function UpdatePasswordSetNewPasswordPage() {
         </button>
       </form>
       <div id="update-controls">
-        <button
-          id="remove-button"
-          className="link-button"
-          disabled={pending !== null}
-          onClick={handleRemove}
-        >
-          Remove password
-        </button>
+        {userPasswordVerified ? (
+          <button
+            id="remove-button"
+            className="link-button"
+            disabled={pending !== null}
+            onClick={handleRemove}
+          >
+            Remove password
+          </button>
+        ) : null}
         <button
           id="cancel-button"
           className="link-button"
