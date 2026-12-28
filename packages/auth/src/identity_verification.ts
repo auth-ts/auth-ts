@@ -30,6 +30,7 @@ import {
   getUserActions,
   insertRelatedVerification,
   type NewVerification,
+  replaceSingletonVerifications,
   verifiedIdentityValues
 } from "./verification"
 import { generateChallenge } from "./webauthn/parse"
@@ -499,7 +500,7 @@ export async function issueIdentityVerificationSessionEmailCode(
   let record
 
   try {
-    ;[, record] = await server.database.transaction([
+    ;[, record] = await replaceSingletonVerifications(server, [
       createVerificationUserLockStep(identityVerificationSessionId),
       {
         findOne: "verification",

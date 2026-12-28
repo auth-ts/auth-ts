@@ -350,7 +350,7 @@ The tables are `user`, `session`, `verification`, `passkey`, `oauthAccount`, `tw
 - **[Generate the tables again](#generate-your-schema)** after you change this. Columns that refer to a user or session get the same type.
 - **An ID is always a string** in auth.ts, such as `session.userId`, your callbacks, JWTs and results in the browser. Integers are too, because JavaScript numbers can't hold all of them.
 - **Your function has to return a new ID each time.** It can have up to 64 bytes for a user and 128 for anything else, without control characters. It doesn't have to be hard to guess, because auth.ts never uses an ID as a secret.
-- **A code has the ID of what it's for,** such as a sign-up, with a suffix. If the IDs of `verification` are text, that's so with your function and UUIDs too, so a new code always replaces the last one. Your function can't return an ID that ends like one of these, such as `_phone_number_verification_code`.
+- **Codes have their own IDs too.** They're in `verification`, next to what they're for, such as a sign-up. If you choose the IDs of that table, it gets a unique index on `target_id` and `action`, so that a new code replaces the last one. The record keeps its ID. Without `id`, a code has the ID of what it's for with a suffix, and needs no index. Your function can't return an ID with one of these suffixes, such as `_phone_number_verification_code`.
 - **Integers tell people how many users you have,** and which ID comes next. Always check on the server that a record belongs to the signed-in user, as with any other ID.
 
 ### In your own tables
@@ -400,7 +400,15 @@ If you use triggers, one that stops auth.ts from saving a record has to fail wit
 
 ### Change IDs later
 
-A new function for text only changes new records, so you can switch between the random strings, your own text and UUIDs saved as text at any time. The tables stay the same, so there is no migration. Keep the old IDs as they are.
+You can switch between the random strings, your own text and UUIDs saved as text at any time. That only changes new records, so keep the old IDs as they are. People can finish what they started before, and a new code still replaces an old one.
+
+The order matters if it adds or removes the index of `verification`, `verification_target_id_action_index`. It's there while `id` has a strategy for that table, or a `default`:
+
+- **From the random strings to your own IDs:** generate the tables, apply the migration, then deploy. Servers with the old config keep working with the index. Without it, those with the new one can't save codes.
+- **Back to the random strings:** deploy first, and keep the tables as they are. At least an hour after the last server with the old config has stopped, generate the tables and apply the migration. Until then, a code can have any ID, and only the index makes sure that a new one replaces it. `generate` refuses to remove the index, so use `--allow-removal` then. With `--sql` it can't tell, so don't drop it earlier yourself.
+- **From one of your own to another:** just deploy. The index stays.
+
+For MongoDB, run `createCollections` with the new `id` before you deploy it. It never removes the index, and you can keep it.
 
 Changing the type is different, for example from text to integers, or to UUIDs on Postgres. Every ID and everything that refers to it would have to change too, in your own tables as well, and a migration from drizzle-kit fails or deletes those records. `generate` refuses to change the type if it finds an older schema or migration with another one. Use `--allow-removal` only if the database is empty.
 
@@ -486,7 +494,7 @@ node --env-file=.env scripts/push.ts
 
 It creates the collections for every option. When you turn one on later, skip the steps that say to create the tables again.
 
-For [other IDs](#ids), pass `id` to the adapter: `new MongoDatabase(client, { id: "uuid" })`. They're always strings, and MongoDB can't make integers.
+For [other IDs](#ids), pass the same `id` to both: `new MongoDatabase(client, { id: "uuid" })` and `createCollections(client, { id: "uuid" })`. They're always strings, and MongoDB can't make integers.
 
 Without the indexes, nothing keeps email addresses and usernames unique, and there's no error that tells you.
 
@@ -563,7 +571,7 @@ The library never sends a function to run inside a transaction, so a database th
 
 An adapter with other [IDs](#ids) has them in `id`, such as `readonly id = "uuid"`. auth.ts makes the UUIDs and calls your functions, so an `insert` has the `id` in `values`. Only with `"integer"` it's missing. Then your database makes one, never uses it again, and returns it as a string.
 
-Save the `id` of a `verification` as text, also with `"uuid"`. A code that belongs to another verification has the ID of that one with its `action`, so that a new code replaces it. With `"integer"` it has its own. Then also keep `targetId` with `action` unique for the actions in `singletonVerificationActions`. An `insert` that replaces one of them has `conflictFields`, and compares those two instead of the ID.
+If `id` has a strategy for `verification`, or a `default`, also keep `targetId` with `action` unique for the actions in `singletonVerificationActions`. An `insert` that replaces one of them then has `conflictFields`, and compares those two instead of the ID. The record that is already there keeps its ID. Without a strategy, save the `id` of a `verification` as text, because a code has the ID of what it belongs to with its `action`.
 
 The types in your editor describe the rest. These rules keep accounts safe:
 

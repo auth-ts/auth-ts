@@ -31,7 +31,8 @@ import {
   createPhoneNumberVerificationCodeInsertStep,
   createVerificationDeletionStep,
   createVerificationExpiration,
-  deleteVerification
+  deleteVerification,
+  replaceSingletonVerifications
 } from "./verification"
 import { generateChallenge } from "./webauthn/parse"
 
@@ -453,7 +454,7 @@ export async function replaceSignupSessionPhoneNumberVerificationCode(
     phoneNumberVerificationCodeSalt
   )
 
-  const [count] = await server.database.transaction([
+  const [count] = await replaceSingletonVerifications(server, [
     {
       ...createPhoneNumberVerificationCodeInsertStep(
         server,

@@ -5,7 +5,7 @@ import { drizzle as drizzleNodeSQLite } from "drizzle-orm/node-sqlite"
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
 import { MongoClient } from "mongodb"
 import { describe, expect, test, vi } from "vitest"
-import { MongoDatabase } from "../src/adapters/mongodb"
+import { createCollections, MongoDatabase } from "../src/adapters/mongodb"
 import { singletonVerificationActions } from "../src/database_adapter"
 import { createAuth, createAuthDatabase } from "../src/index"
 import type { Dialect } from "../src/database_names"
@@ -13,6 +13,7 @@ import { type IdOption, idTables, resolveIds } from "../src/ids"
 import { generateDrizzleSchema, generateSQL } from "../src/schema"
 import { decodeId, encodeId } from "../src/session_token"
 import {
+  advanceTime,
   createTestApp,
   expectOk,
   getUserId,
@@ -97,6 +98,8 @@ describe("the option", () => {
     for (const id of ["integer", { twoFactor: "integer" }] as const) {
       // @ts-expect-error TypeScript refuses it too
       expect(() => new MongoDatabase(client, { id })).toThrow(/integer/)
+      // @ts-expect-error TypeScript refuses it too
+      await expect(createCollections(client, { id })).rejects.toThrow(/integer/)
     }
 
     await client.close()
@@ -176,46 +179,54 @@ describe("a function", () => {
     }
   })
 
-  const colliding = ["abc", "abc_phone_number_verification_code"]
+  test("makes the ID of every new record, also of codes", async () => {
+    const made: string[] = []
 
-  test.each([[colliding], [colliding.toReversed()]])(
-    "keeps the code of one sign-up when the IDs are %j",
-    async (returned) => {
-      const emailAddress = "user@example.com"
-      const phoneNumber = "+14155550100"
-      const left = [...returned]
-      const verification = () => left.shift() ?? crypto.randomUUID()
-      const app = await createTestApp({ phoneNumber: true, id: { verification } })
-      const phone = app.openBrowser()
-      const email = app.openBrowser()
-
-      // The email sign-up always gets the ID that ends like a code.
-      for (const id of returned) {
-        if (id === "abc") {
-          await expectOk(phone.run("start_signup", { phoneNumber }))
-        } else {
-          expect(await email.run("start_signup", { emailAddress })).toBe("unexpected_error")
-        }
+    const app = await createTestApp({
+      phoneNumber: true,
+      id: (table) => {
+        const id = `${table}_${crypto.randomUUID()}`
+        made.push(id)
+        return id
       }
+    })
 
-      await expectOk(email.run("start_signup", { emailAddress }))
+    const browser = app.openBrowser()
+    await expectOk(browser.run("start_signup", { phoneNumber: "+14155550100" }))
 
-      for (const [browser, sender, action] of [
-        [
-          phone,
-          "sendSignupPhoneNumberVerificationCode",
-          "verify_signup_phone_number_verification_code"
-        ],
-        [
-          email,
-          "sendSignupEmailAddressVerificationCodeEmail",
-          "verify_signup_email_address_verification_code"
-        ]
-      ] as const) {
-        await expectOk(browser.run(action, { verificationCode: app.lastCode(sender) }))
-      }
+    const read = () =>
+      app.database.query("SELECT id, action, code_hash FROM verification ORDER BY action")
+
+    const before = await read()
+
+    expect(before.map(({ action }) => action)).toEqual([
+      "phone_number_signup",
+      "phone_number_verification_code"
+    ])
+
+    expect(made).toEqual(expect.arrayContaining(before.map(({ id }) => id)))
+    const first = app.lastCode("sendSignupPhoneNumberVerificationCode")
+
+    // Another code replaces it in the same record.
+    advanceTime(5 * 60 * 1000)
+    await expectOk(browser.run("send_signup_phone_number_verification_code"))
+    const after = await read()
+    expect(after.map(({ id }) => id)).toEqual(before.map(({ id }) => id))
+    expect(after[1]!.code_hash).not.toEqual(before[1]!.code_hash)
+    const verificationCode = app.lastCode("sendSignupPhoneNumberVerificationCode")
+
+    if (first !== verificationCode) {
+      expect(
+        await browser.run("verify_signup_phone_number_verification_code", {
+          verificationCode: first
+        })
+      ).toBe("incorrect_verification_code")
     }
-  )
+
+    await expectOk(
+      browser.run("verify_signup_phone_number_verification_code", { verificationCode })
+    )
+  })
 
   test.each<[string, unknown]>([
     ["nothing", undefined],

@@ -35,7 +35,8 @@ import {
   getPasswordResetMethod,
   insertRelatedVerification,
   type PasswordResetAction,
-  passwordResetActions
+  passwordResetActions,
+  replaceSingletonVerifications
 } from "./verification"
 
 export interface TwoFactorVerificationSession {
@@ -354,7 +355,7 @@ export async function completeTwoFactorVerificationForPasswordReset(
     where: { id: twoFactorVerificationSessionId, action: "two_factor_verification" }
   }
 
-  const [, count] = await server.database.transaction([
+  const [, count] = await replaceSingletonVerifications(server, [
     createSigninMethodLockStep(userId),
     {
       ...createPasswordResetTwoFactorInsertStep(

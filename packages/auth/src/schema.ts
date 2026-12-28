@@ -8,7 +8,14 @@ import {
   toCamelCase
 } from "./database_names"
 import { singletonVerificationActions } from "./database_adapter"
-import { defaultIds, type IdColumn, type IdColumns, type IdStorage, type IdTable } from "./ids"
+import {
+  defaultIds,
+  hasDerivedCodeIds,
+  type IdColumn,
+  type IdColumns,
+  type IdStorage,
+  type IdTable
+} from "./ids"
 
 interface Column {
   name: string
@@ -169,13 +176,13 @@ export const tables: Table[] = [
         columns: ["session_id"],
         whereNotNull: "session_id"
       },
-      // With text, their IDs already make sure of it.
+      // By default, their IDs already make sure of it.
       {
         name: "verification_target_id_action_index",
         columns: ["target_id", "action"],
         unique: true,
         whereIn: { column: "action", values: singletonVerificationActions },
-        isNeeded: ({ ids = defaultIds }) => ids.verification.storage !== "text"
+        isNeeded: ({ ids = defaultIds }) => !hasDerivedCodeIds(ids)
       }
     ]
   },

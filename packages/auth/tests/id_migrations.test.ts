@@ -4,6 +4,7 @@ import { type IdOption, type IdStorage, resolveIds } from "../src/ids"
 import { generateDrizzleSchema, generateSQL } from "../src/schema"
 import {
   advanceTime,
+  copyBrowser,
   createTestApp,
   expectOk,
   getUserId,
@@ -185,15 +186,23 @@ const switched: { name: string; dialect: Dialect; createDatabase: CreateTestData
 ]
 
 describe.each(switched)("an app with users on $name", ({ dialect, createDatabase }) => {
-  test("can switch to its own text", { timeout: 45_000 }, async () => {
+  test("can switch to its own text, and back", { timeout: 60_000 }, async () => {
     const id: IdOption = (table) => `${table}_${crypto.randomUUID()}`
 
-    const [, migration] = await generateMigrations(
+    const [, migration, others, reverted] = await generateMigrations(
       dialect,
-      [undefined, id].map((option) => createSchemas(dialect, option).drizzle)
+      [undefined, id, { default: id, session: createId }, undefined].map(
+        (option) => createSchemas(dialect, option).drizzle
+      )
     )
 
-    expect(migration!.trim()).toBe("")
+    // The only change, and it reads the codes that are already there.
+    expect(migration!.trim()).toMatch(
+      /^CREATE UNIQUE INDEX [`"]verification_target_id_action_index[`"] ON [^;]*;?$/
+    )
+
+    expect(others!.trim()).toBe("")
+    expect(reverted!.trim()).toMatch(/^DROP INDEX [`"]verification_target_id_action_index[`"];?$/)
 
     const before = await createTestApp({ createDatabase })
     const browser = before.openBrowser()
@@ -204,12 +213,15 @@ describe.each(switched)("an app with users on $name", ({ dialect, createDatabase
     await expectOk(browser.run("start_email_address_update"))
     await expectOk(browser.run("start_password_update"))
     await expectOk(browser.run("start_account_deletion"))
+    await expectOk(browser.run("issue_identity_verification_email_code"))
 
     const [{ count }] = (await before.database.query(
       "SELECT COUNT(*) AS count FROM verification"
     )) as [{ count: unknown }]
 
-    expect(Number(count)).toBeGreaterThan(2)
+    expect(Number(count)).toBeGreaterThan(3)
+    // The helper adds quotes itself.
+    await before.database.query(migration!.replaceAll('"', ""))
 
     const after = await createTestApp({
       createDatabase: async () => ({
@@ -225,6 +237,13 @@ describe.each(switched)("an app with users on $name", ({ dialect, createDatabase
     await expectOk(current.run("start_account_deletion"))
     await verifyIdentityWithEmailCode(after, current)
 
+    // The old session finishes what it started, with the code from before.
+    await expectOk(
+      copyBrowser(after, browser).run("verify_identity_verification_email_code", {
+        emailCode: before.lastCode("sendIdentityVerificationEmailCode")
+      })
+    )
+
     // The same flow, started again by the old session.
     const old = after.openBrowser()
     await expectOk(old.run("sign_in", { emailAddress: "user@example.com", password }))
@@ -239,59 +258,85 @@ describe.each(switched)("an app with users on $name", ({ dialect, createDatabase
   })
 
   // Also while servers with the old and the new option run at the same time.
-  test("replaces a code from before the switch, in both directions", async () => {
-    const strategies: IdOption[] = [
-      {},
-      (table) => `${table}_${crypto.randomUUID()}`,
-      ...(dialect === "sqlite" ? ["uuid" as const] : [])
+  test("replaces a code from before the switch, in every direction", async () => {
+    const createText = (table: string) => `${table}_${crypto.randomUUID()}`
+
+    const strategies: { id: IdOption; code: RegExp }[] = [
+      { id: {}, code: /^[a-z0-9]{16}_phone_number_verification_code$/ },
+      { id: { user: createText }, code: /^[a-z0-9]{16}_phone_number_verification_code$/ },
+      { id: createText, code: /^verification_[0-9a-f-]{36}$/ },
+      { id: { verification: () => crypto.randomUUID() }, code: /^[0-9a-f-]{36}$/ },
+      // Postgres makes these itself, in a column of another type.
+      ...(dialect === "sqlite" ? [{ id: "uuid" as const, code: /^[0-9a-f-]{36}$/ }] : [])
     ]
 
-    const first = await createTestApp({ createDatabase, phoneNumber: true })
+    // The index is there from before the first switch until long after the last.
+    const first = await createTestApp({ createDatabase, phoneNumber: true, id: createText })
 
-    for (const index of strategies.keys()) {
-      const apps = await Promise.all(
-        strategies.map((id) =>
-          createTestApp({
-            phoneNumber: true,
-            createDatabase: async () => ({
-              ...first.database,
-              database: { ...first.database.database, id } as never
-            })
+    const apps = await Promise.all(
+      strategies.map(({ id }) =>
+        createTestApp({
+          phoneNumber: true,
+          rateLimit: false,
+          createDatabase: async () => ({
+            ...first.database,
+            database: { ...first.database.database, id } as never
           })
-        )
+        })
+      )
+    )
+
+    const readCodes = () =>
+      first.database.query(
+        "SELECT id, target_id FROM verification WHERE action = 'phone_number_verification_code'"
       )
 
+    for (const [index, { code }] of strategies.entries()) {
       const app = apps[index]!
+      const others = apps.toSpliced(index, 1)
       const phoneNumber = `+1415555010${index}`
       const browser = app.openBrowser()
       await expectOk(browser.run("start_signup", { phoneNumber }))
+      const [row, ...rest] = await readCodes()
+      expect(rest).toEqual([])
+      expect(row!.id).toMatch(code)
       const codes = [app.lastCode("sendSignupPhoneNumberVerificationCode")]
 
-      for (const other of apps.toSpliced(index, 1)) {
-        advanceTime(5 * 60 * 1000)
-        const sameBrowser = other.openBrowser()
-        browser.cookies.forEach((value, name) => sameBrowser.cookies.set(name, value))
-        await expectOk(sameBrowser.run("send_signup_phone_number_verification_code"))
+      for (const other of others) {
+        advanceTime(60 * 1000)
+
+        await expectOk(
+          copyBrowser(other, browser).run("send_signup_phone_number_verification_code")
+        )
+
         codes.push(other.lastCode("sendSignupPhoneNumberVerificationCode"))
-
-        const [row] = (await first.database.query(
-          "SELECT COUNT(*) AS count FROM verification WHERE action = 'phone_number_verification_code'"
-        )) as [{ count: unknown }]
-
-        expect(Number(row.count)).toBe(index + 1)
+        // The same record.
+        expect(await readCodes()).toEqual([row])
       }
 
       const last = codes.pop()!
+      const verify = "verify_signup_phone_number_verification_code"
 
       for (const verificationCode of codes.filter((code) => code !== last)) {
-        expect(
-          await browser.run("verify_signup_phone_number_verification_code", { verificationCode })
-        ).toBe("incorrect_verification_code")
+        expect(await browser.run(verify, { verificationCode })).toBe("incorrect_verification_code")
       }
 
-      await expectOk(
-        browser.run("verify_signup_phone_number_verification_code", { verificationCode: last })
-      )
+      await expectOk(browser.run(verify, { verificationCode: last }))
+      await first.database.query("DELETE FROM verification")
+
+      // One that is already sent also works after the switch.
+      for (const other of others) {
+        const started = app.openBrowser()
+        await expectOk(started.run("start_signup", { phoneNumber }))
+
+        await expectOk(
+          copyBrowser(other, started).run(verify, {
+            verificationCode: app.lastCode("sendSignupPhoneNumberVerificationCode")
+          })
+        )
+
+        await first.database.query("DELETE FROM verification")
+      }
     }
 
     await first.database.close()

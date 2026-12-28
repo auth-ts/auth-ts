@@ -10,12 +10,14 @@ import {
   type relatedVerificationActions,
   type SilentWriteStep,
   type singletonVerificationActions,
+  type Step,
+  type StepResults,
   type UpdateStep,
   type Values,
   type Where
 } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
-import { createId, createIdValues } from "./ids"
+import { createId, createIdValues, hasDerivedCodeIds } from "./ids"
 import type { Server, SharedServer } from "./server"
 import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
 import { toUnixSeconds } from "./time"
@@ -372,7 +374,7 @@ export async function insertRelatedVerification(
   ownerId: string,
   step: InsertStep<"verification">
 ): Promise<void> {
-  const [, count] = await server.database.transaction([
+  const [, count] = await replaceSingletonVerifications(server, [
     createVerificationUserLockStep(ownerId),
     { ...step, result: "count" }
   ])
@@ -381,6 +383,37 @@ export async function insertRelatedVerification(
     throw new ItemNotFoundError()
   }
 }
+
+// Runs steps that can replace a code. By default, a new one has the same ID as the last. One from while the
+// app chose the IDs has another, and the index that came with the option refuses a second code. Then this
+// replaces that one. It costs nothing without such a code.
+export async function replaceSingletonVerifications<const S extends readonly Step[]>(
+  server: SharedServer,
+  steps: S
+): Promise<StepResults<S>> {
+  try {
+    return await server.database.transaction(steps)
+  } catch (error) {
+    if (!(error instanceof DatabaseConstraintError) || !hasDerivedCodeIds(server.ids)) {
+      throw error
+    }
+
+    const replacing = steps.map((step) =>
+      "insert" in step && step.insert === "verification" && step.onConflict !== undefined
+        ? { ...step, conflictFields: singletonConflictFields }
+        : step
+    )
+
+    try {
+      return await server.database.transaction(replacing as unknown as S)
+    } catch {
+      // It was something else, and there may be no such index.
+      throw error
+    }
+  }
+}
+
+const singletonConflictFields = ["targetId", "action"] as const
 
 // What everything that belongs to a verification has in common with it. The step that inserts it is
 // `from` that verification.
@@ -403,15 +436,14 @@ export function createSingletonVerificationInput(
   values: Values<"verification">,
   set: NonNullable<InsertInput<"verification">["onConflict"]>[number]["set"]
 ): Pick<InsertInput<"verification">, "values" | "onConflict" | "conflictFields"> {
-  // As text it's always the same one, so the app can change how it makes IDs while people have codes.
   // No other ID ends like that, and the condition keeps every other record safe if one ever does.
-  const isText = server.ids.verification.storage === "text"
-  const id = isText ? `${ownerId!}_${action}` : createId(server, "verification")
+  const isDerived = hasDerivedCodeIds(server.ids)
+  const id = isDerived ? `${ownerId!}_${action}` : createId(server, "verification")
 
   return {
     values: { ...createIdValues(id), ...createRelatedVerificationValues(action), ...values },
-    onConflict: [{ ...(isText && { where: { targetId: ownerId!, action } }), set }],
-    ...(!isText && { conflictFields: ["targetId", "action"] })
+    onConflict: [{ ...(isDerived && { where: { targetId: ownerId!, action } }), set }],
+    ...(!isDerived && { conflictFields: singletonConflictFields })
   }
 }
 

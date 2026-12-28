@@ -14,6 +14,7 @@ import {
   DatabaseConstraintError,
   type InsertStep,
   parent,
+  singletonVerificationActions,
   type Step,
   type Values
 } from "../src/adapters"
@@ -127,6 +128,35 @@ test("adding the indexes again changes nothing", async () => {
   expect(await getIndexes()).toEqual(before)
   expect(before).toHaveLength(4)
   expect(await getIds("user")).toEqual(["a"])
+})
+
+test("other verification IDs come with an index that allows one of each", async () => {
+  const other = new MongoClient(getUri("other_ids"))
+
+  try {
+    await createCollections(other)
+    await createCollections(other, { id: { user: "uuid" } })
+    const verifications = other.db().collection("verification")
+    const before = await verifications.indexes()
+
+    // An app can also switch to them later.
+    await createCollections(other, { id: "uuid" })
+    await createCollections(other, { id: "uuid" })
+    const added = (await verifications.indexes()).slice(before.length)
+    expect(added).toMatchObject([{ key: { targetId: 1, action: 1 }, unique: true }])
+
+    const [action] = singletonVerificationActions
+    await verifications.insertOne({ targetId: "a", action })
+    await verifications.insertMany([1, 2].map(() => ({ targetId: "a", action: "signup" })))
+    await verifications.insertOne({ targetId: "b", action })
+    await expect(verifications.insertOne({ targetId: "a", action })).rejects.toThrow("E11000")
+  } finally {
+    try {
+      await other.db().dropDatabase()
+    } finally {
+      await other.close()
+    }
+  }
 })
 
 test("the indexes are in the database that the adapter uses", async () => {

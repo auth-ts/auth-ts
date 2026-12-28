@@ -361,7 +361,7 @@ import { MongoClient } from "mongodb"
 const client = new MongoClient(process.env.MONGODB_URI!)
 
 try {
-  await createCollections(client)
+  await createCollections(client${mongoOptions})
 } finally {
   await client.close()
 }`

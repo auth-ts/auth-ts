@@ -71,8 +71,54 @@ describe.each(["sqlite", "postgresql"] as const)("on %s", (dialect) => {
     const before = await read("auth-schema.ts")
     await write("auth.ts", withId(throwing, dialect))
     expect((await run()).code).toBe(0)
-    // Nothing to migrate.
+    const after = await read("auth-schema.ts")
+    expect(after).toContain('uniqueIndex("verification_target_id_action_index")')
+    // Nothing else changes.
+    expect(after.match(/ {2}\w+: .*/g)).toEqual(before.match(/ {2}\w+: .*/g))
+  })
+
+  test("keeps the index for codes until asked", async () => {
+    const error =
+      "Your config no longer chooses the IDs of verifications, and the next migration would delete an index that unfinished sign-ups and identity checks still need. Deploy your app first, and keep the tables as they are. An hour after the last server with the old config has stopped, run this again with --allow-removal."
+
+    await write("auth.ts", withPasskeys("{}", dialect))
+    expect((await run()).code).toBe(0)
+    const before = await read("auth-schema.ts")
+    await runDrizzleKit(directory, dialect, "random")
+
+    // With other names too, and in the migrations that only store what changed.
+    await write("auth.ts", withId(`{ verification: ${throwing} }`, dialect))
+    expect((await run()).code).toBe(0)
+    const schema = await read("auth-schema.ts")
+    await runDrizzleKit(directory, dialect, "text")
+    await write("auth.ts", withId(`{ user: ${throwing} }`, dialect))
+    expect(await run()).toMatchObject({ code: 1, output: error })
+    expect(await read("auth-schema.ts")).toBe(schema)
+
+    await rm(join(directory, "auth-schema.ts"))
+    const { code, output } = await run()
+    expect(code).toBe(1)
+    expect(output).toContain(`snapshot.json has the tables from before. ${error}`)
+
+    expect((await run("--allow-removal")).code).toBe(0)
     expect(await read("auth-schema.ts")).toBe(before)
+    await runDrizzleKit(directory, dialect, "random_again")
+    await rm(join(directory, "auth-schema.ts"))
+    await expectCompared(run())
+
+    await write(
+      "auth.ts",
+      withId(throwing, dialect).replace("dialect:", "plural: true, camelCase: true, dialect:")
+    )
+
+    expect((await run("--allow-removal")).code).toBe(0)
+
+    await write(
+      "auth.ts",
+      withPasskeys("{}", dialect).replace("dialect:", "plural: true, camelCase: true, dialect:")
+    )
+
+    expect((await run()).output).toContain(error)
   })
 
   test("finds the type of the IDs in migrations", async () => {

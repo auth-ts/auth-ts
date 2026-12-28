@@ -439,7 +439,8 @@ export const relatedVerificationActions = [
 
 /**
  * A verification has at most one of each, so a new one replaces it. By default, both have the same ID.
- * With any other verification IDs, `targetId` and `action` are unique for these.
+ * With any other verification IDs, `targetId` and `action` are unique for these, and the first one keeps
+ * its ID.
  */
 export const singletonVerificationActions = [
   "identity_verification_user_password",

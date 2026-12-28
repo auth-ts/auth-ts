@@ -267,6 +267,10 @@ export class DocumentDatabase implements DatabaseAdapter {
           document.id ??= this.createId(table)
         }
 
+        if (this.getDocuments(table).has(getKey(document))) {
+          throw new DatabaseConstraintError("ID already used")
+        }
+
         this.save(table, document)
         this.lastInserted = { table, document }
         return step.result === "id" ? document.id : 1

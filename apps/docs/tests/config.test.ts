@@ -83,9 +83,11 @@ test("the IDs are set wherever the database is, and only when they aren't the de
       expect(changed).toEqual(
         id === null
           ? []
-          : database === "MongoDB" || database === "Your own SQL functions"
-            ? ["src/lib/database.ts"]
-            : ["src/lib/auth.ts"]
+          : database === "MongoDB"
+            ? ["src/lib/database.ts", "scripts/push.ts"]
+            : database === "Your own SQL functions"
+              ? ["src/lib/database.ts"]
+              : ["src/lib/auth.ts"]
       )
 
       for (const file of changed) expect(output.files[file]).toContain(`id: ${id}`)

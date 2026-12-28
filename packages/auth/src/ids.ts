@@ -56,6 +56,14 @@ const randomStrings: IdColumn = { storage: "text", generate: generateItemId }
 
 export const defaultIds: IdColumns = resolveIds(undefined)
 
+/**
+ * Whether a code has the ID of the verification it belongs to, with its action. That's only so while the
+ * app doesn't choose the IDs of verifications. It needs no index to keep one of each.
+ */
+export function hasDerivedCodeIds({ verification }: IdColumns): boolean {
+  return verification.generate === generateItemId
+}
+
 // Never runs a function, because the CLI needs this too.
 export function resolveIds(option: IdOption | undefined, dialect?: Dialect): IdColumns {
   const strategies = isTableOption(option) ? option : { default: option }
@@ -150,7 +158,8 @@ function checkText(table: IdTable, id: unknown): string {
     throw new Error(`database.id must return valid text without control characters for '${table}'`)
   }
 
-  // The IDs of codes, from createSingletonVerificationInput.
+  // The IDs that codes have without the option. Some can still be there after the app adds it, and it can
+  // be removed again.
   if (
     table === "verification" &&
     singletonVerificationActions.some((action) => id.endsWith(`_${action}`))

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest"
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest"
 import {
   type DatabaseAdapter,
   DatabaseConstraintError,
@@ -7,7 +7,7 @@ import {
   singletonVerificationActions
 } from "../src/database_adapter"
 import { ItemNotFoundError } from "../src/errors"
-import { type IdOption, type IdTable, resolveIds } from "../src/ids"
+import { defaultIds, type IdOption, type IdTable, resolveIds } from "../src/ids"
 import { setIdentityVerificationSessionUserPasswordAsVerified } from "../src/identity_verification"
 import { getAuthDatabase, type Server } from "../src/server"
 import { createD1Database } from "./helpers/d1"
@@ -255,111 +255,157 @@ describe.each(cases)("$name, IDs: $ids", ({ open, ids, id }) => {
     expect(await database.findMany("user", { where: {}, select: ["id"] })).toEqual([{ id: kept }])
   })
 
-  // With text, the ID already says which one it is.
-  test.runIf(ids !== "text")(
-    "a verification has one of each action that replaces the last",
-    async () => {
-      const database = await openDatabase()
-
-      const save = (action: string, identifier: string, targetId = "a") =>
-        database.insert("verification", {
-          values: {
-            ...newId("verification"),
-            action,
-            targetId,
-            identifier,
-            createdAt: 1,
-            expiresAt: 1
-          },
-          onConflict: [{ set: { identifier } }],
-          conflictFields: ["targetId", "action"]
-        })
-
-      const find = (action: string) =>
-        database.findMany("verification", {
-          where: { action },
-          select: ["id", "targetId", "identifier"]
-        })
-
-      for (const action of singletonVerificationActions) {
-        expect(await save(action, "first")).toBe(1)
-        const [first] = await find(action)
-        expect(await save(action, "second")).toBe(1)
-        // The same record, so anything that belongs to it stays.
-        expect(await find(action)).toEqual([{ ...first, identifier: "second" }])
-        await save(action, "other", "b")
-        expect(await find(action)).toHaveLength(2)
-
-        await expect(
-          database.insert("verification", {
-            values: { ...newId("verification"), action, targetId: "a", createdAt: 1, expiresAt: 1 }
-          })
-        ).rejects.toThrow(DatabaseConstraintError)
-      }
-
-      // Someone can have several of these for the same thing.
-      for (const action of ["identity_verification", "two_factor_verification"]) {
-        for (let index = 0; index < 2; index++) {
-          await database.insert("verification", {
-            values: { ...newId("verification"), action, targetId: "a", createdAt: 1, expiresAt: 1 }
-          })
-        }
-
-        expect(await find(action)).toHaveLength(2)
-      }
-    }
-  )
-
-  // auth.ts refuses such an ID, but a record could have one from somewhere else.
-  test.runIf(ids === "text")("a code never changes another record with its ID", async () => {
+  test("a verification has one of each action that replaces the last", async () => {
     const database = await openDatabase()
-    const server = { database, ids: resolveIds(id) } as Server
-    const userId = await insertUser(database)
 
-    const [sessionId] = await database.transaction([
-      {
-        insert: "session",
+    const save = (action: string, identifier: string, targetId = "a") =>
+      database.insert("verification", {
         values: {
-          ...newId("session"),
-          userId,
-          secretHash: new Uint8Array(1),
-          ...times,
+          ...newId("verification"),
+          action,
+          targetId,
+          identifier,
+          createdAt: 1,
           expiresAt: 1
         },
-        result: "id"
-      }
-    ])
-
-    const insertVerification = (id: string, action: string, targetId: string | null) =>
-      database.insert("verification", {
-        values: { id, action, targetId, userId, sessionId, createdAt: 1, expiresAt: 1 }
+        onConflict: [{ set: { identifier } }],
+        conflictFields: ["targetId", "action"]
       })
 
-    const action = "identity_verification_user_password"
-    await insertVerification(`a_${action}`, "account_deletion", null)
-    await insertVerification("a", "identity_verification", `a_${action}`)
-    await insertVerification("b", "identity_verification", null)
+    const find = (action: string) =>
+      database.findMany("verification", {
+        where: { action },
+        select: ["id", "targetId", "identifier"]
+      })
 
-    await expect(setIdentityVerificationSessionUserPasswordAsVerified(server, "a")).rejects.toThrow(
-      ItemNotFoundError
-    )
+    for (const action of singletonVerificationActions) {
+      expect(await save(action, "first")).toBe(1)
+      const [first] = await find(action)
+      expect(await save(action, "second")).toBe(1)
+      // The same record, so anything that belongs to it stays.
+      expect(await find(action)).toEqual([{ ...first, identifier: "second" }])
+      await save(action, "other", "b")
+      expect(await find(action)).toHaveLength(2)
 
-    await setIdentityVerificationSessionUserPasswordAsVerified(server, "b")
-    await setIdentityVerificationSessionUserPasswordAsVerified(server, "b")
+      await expect(
+        database.insert("verification", {
+          values: { ...newId("verification"), action, targetId: "a", createdAt: 1, expiresAt: 1 }
+        })
+      ).rejects.toThrow(DatabaseConstraintError)
+    }
 
-    const records = await database.findMany("verification", {
-      where: {},
-      select: ["id", "action", "identityVerified"],
-      orderBy: [["id", "asc"]]
-    })
+    // Someone can have several of these for the same thing.
+    for (const action of ["identity_verification", "two_factor_verification"]) {
+      for (let index = 0; index < 2; index++) {
+        await database.insert("verification", {
+          values: { ...newId("verification"), action, targetId: "a", createdAt: 1, expiresAt: 1 }
+        })
+      }
 
-    expect(records).toEqual([
-      { id: "a", action: "identity_verification", identityVerified: false },
-      { id: `a_${action}`, action: "account_deletion", identityVerified: false },
-      { id: "b", action: "identity_verification", identityVerified: false },
-      { id: `b_${action}`, action, identityVerified: true }
-    ])
+      expect(await find(action)).toHaveLength(2)
+    }
   })
+
+  test.runIf(ids === "text")(
+    "codes from before and after a switch replace each other",
+    async () => {
+      const database = await openDatabase()
+      const userId = await insertUser(database)
+
+      const [sessionId] = await database.transaction([
+        {
+          insert: "session",
+          values: {
+            ...newId("session"),
+            userId,
+            secretHash: new Uint8Array(1),
+            ...times,
+            expiresAt: 1
+          },
+          result: "id"
+        }
+      ])
+
+      const insertVerification = (id: string, action: string, targetId: string | null) =>
+        database.insert("verification", {
+          values: { id, action, targetId, userId, sessionId, createdAt: 1, expiresAt: 1 }
+        })
+
+      const transactions = vi.spyOn(database, "transaction")
+      const withDefault = { database, ids: defaultIds } as Server
+      const withOption = { database, ids: resolveIds(id) } as Server
+      const action = "identity_verification_user_password"
+      const verify = setIdentityVerificationSessionUserPasswordAsVerified
+
+      const find = (targetId: string) =>
+        database.findMany("verification", {
+          where: { targetId, action },
+          select: ["id", "identityVerified"]
+        })
+
+      const reset = () =>
+        database.update("verification", { where: { action }, set: { identityVerified: false } })
+
+      for (const [owner, first, second, attempts] of [
+        ["a", withDefault, withOption, 1],
+        ["b", withOption, withDefault, 2],
+        ["c", withDefault, withDefault, 1],
+        ["d", withOption, withOption, 1]
+      ] as const) {
+        await insertVerification(owner, "identity_verification", null)
+        await verify(first, owner)
+        const [saved] = await find(owner)
+
+        expect(saved!.id).toMatch(
+          first === withDefault ? new RegExp(`^${owner}_${action}$`) : /^verification_\d+$/
+        )
+
+        await reset()
+        transactions.mockClear()
+        await verify(second, owner)
+        expect(transactions).toHaveBeenCalledTimes(attempts)
+        expect(await find(owner)).toEqual([{ id: saved!.id, identityVerified: true }])
+        await reset()
+
+        // Both kinds of servers can run at the same time.
+        await Promise.all([first, second, first, second].map((server) => verify(server, owner)))
+        expect(await find(owner)).toEqual([{ id: saved!.id, identityVerified: true }])
+      }
+
+      for (const index of [0, 1, 2]) {
+        const owner = `both${index}`
+        await insertVerification(owner, "identity_verification", null)
+
+        await Promise.all(
+          [withDefault, withOption, withDefault, withOption].map((server) => verify(server, owner))
+        )
+
+        expect(await find(owner)).toEqual([{ id: expect.any(String), identityVerified: true }])
+      }
+
+      // Another verification can have the ID that a code would get. It never changes.
+      await insertVerification(`e_${action}`, "account_deletion", null)
+      await insertVerification("e", "identity_verification", `e_${action}`)
+      await expect(verify(withDefault, "e")).rejects.toThrow(ItemNotFoundError)
+      const taken = { database, ids: resolveIds(() => "e") } as Server
+      await expect(verify(taken, "e")).rejects.toThrow(DatabaseConstraintError)
+      await insertVerification("f", "identity_verification", null)
+      await verify(withOption, "f")
+      // Nothing is saved for an owner that ended.
+      await expect(verify(withOption, "missing")).rejects.toThrow(ItemNotFoundError)
+
+      expect(
+        await database.findMany("verification", {
+          where: { or: [{ id: { in: ["e", `e_${action}`] } }, { targetId: "e" }] },
+          select: ["id", "action", "identityVerified"],
+          orderBy: [["id", "asc"]]
+        })
+      ).toEqual([
+        { id: "e", action: "identity_verification", identityVerified: false },
+        { id: `e_${action}`, action: "account_deletion", identityVerified: false }
+      ])
+    }
+  )
 
   test.runIf(ids !== "text")("a step uses only what the one before it inserted", async () => {
     const database = await openDatabase()

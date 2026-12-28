@@ -33,7 +33,8 @@ import {
   getPasswordResetMethod,
   insertUserCodeVerification,
   type PasswordResetAction,
-  passwordResetActions
+  passwordResetActions,
+  replaceSingletonVerifications
 } from "./verification"
 
 export interface PasswordResetSession {
@@ -375,7 +376,7 @@ export async function setPasswordResetSessionAsUserIdentityVerified(
     return { twoFactorVerified: false }
   }
 
-  const [, , count, twoFactorCount] = await server.database.transaction([
+  const [, , count, twoFactorCount] = await replaceSingletonVerifications(server, [
     // A change of the methods ends resets that got this far, so it has to see this one.
     createSigninMethodLockStep(userId),
     // For someone with only this method, another code to the same address or number would prove
