@@ -37,7 +37,7 @@ const loadPage = createServerFn().handler(async () => {
   return {
     signupSessionId: signupSession.id,
     passkeyRegistrationChallenge: encodeBase64(signupSession.passkeyRegistrationChallenge),
-    signupTargetUserId: signupSession.targetUserId,
+    webauthnUserHandle: signupSession.webauthnUserHandle,
     username: signupSession.emailAddress ?? signupSession.phoneNumber ?? ""
   }
 })
@@ -52,7 +52,7 @@ export const Route = createFileRoute("/sign-up/register-passkey/")({
 })
 
 function SignUpRegisterPasskeyPage() {
-  const { signupSessionId, passkeyRegistrationChallenge, signupTargetUserId, username } =
+  const { signupSessionId, passkeyRegistrationChallenge, webauthnUserHandle, username } =
     Route.useLoaderData()
 
   const navigate = useNavigate()
@@ -70,7 +70,7 @@ function SignUpRegisterPasskeyPage() {
       try {
         credential = await createPasskeyCredential(
           passkeyRegistrationChallenge,
-          signupTargetUserId,
+          webauthnUserHandle,
           username,
           []
         )

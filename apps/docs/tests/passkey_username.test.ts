@@ -21,6 +21,7 @@ interface PasskeyUsernameModule {
 
 // The account that the session cookie belongs to, which every tab shares.
 let active = accounts.a
+let hasPasskeys = true
 const signal = vi.fn(async () => {})
 
 // Runs the handlers here instead of sending a request.
@@ -38,6 +39,7 @@ vi.mock("@tanstack/react-start", () => ({
 
 beforeEach(() => {
   active = accounts.a
+  hasPasskeys = true
   const PublicKeyCredential = { signalCurrentUserDetails: signal }
   vi.stubGlobal("PublicKeyCredential", PublicKeyCredential)
   vi.stubGlobal("window", { PublicKeyCredential, location: { hostname: "example.com" } })
@@ -54,7 +56,13 @@ async function loadExample(example: (typeof examples)[number]) {
   const lib = resolve(import.meta.dirname, "../../../examples", example, "src/lib")
 
   vi.doMock(`${lib}/auth.ts`, () => ({
-    auth: { getUser: async (id: string) => ({ id, emailAddress: active.emailAddress }) }
+    auth: {
+      getUser: async (id: string) => ({ id, emailAddress: active.emailAddress }),
+      getUserPasskeys: async (userId: string) =>
+        hasPasskeys
+          ? [{ webauthnUserHandle: `handle-${userId}` }, { webauthnUserHandle: `handle-${userId}` }]
+          : []
+    }
   }))
 
   vi.doMock(`${lib}/session.ts`, () => ({
@@ -78,10 +86,19 @@ describe.each(examples)("%s", (example) => {
 
     expect(signal).toHaveBeenCalledExactlyOnceWith({
       rpId: "example.com",
-      userId: Buffer.from(accounts.a.userId).toString("base64url"),
+      userId: Buffer.from(`handle-${accounts.a.userId}`).toString("base64url"),
       name: accounts.a.emailAddress,
       displayName: accounts.a.emailAddress
     })
+  })
+
+  test("has nothing to update for someone without passkeys", async () => {
+    const { getShownSessionId, updatePasskeyUsername } = await loadExample(example)
+    const errors = vi.spyOn(console, "error")
+    hasPasskeys = false
+    await updatePasskeyUsername(getShownSessionId())
+    expect(signal).not.toHaveBeenCalled()
+    expect(errors).not.toHaveBeenCalled()
   })
 
   // This page still shows the first account, or loaded the second one during the request.

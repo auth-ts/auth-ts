@@ -18,8 +18,15 @@ const loadPasskeyUser = createServerFn()
       return null
     }
 
-    const user = await auth.getUser(session.userId)
-    return { userId: user.id, username: getPasskeyUsername(user) }
+    const [user, [passkey]] = await Promise.all([
+      auth.getUser(session.userId),
+      auth.getUserPasskeys(session.userId)
+    ])
+
+    // All passkeys of a user have the same one.
+    return passkey === undefined
+      ? null
+      : { webauthnUserHandle: passkey.webauthnUserHandle, username: getPasskeyUsername(user) }
   })
 
 // Password managers may ignore this, so nothing should wait for it or depend on it. Get the session
@@ -41,7 +48,7 @@ export async function updatePasskeyUsername(sessionId: string | undefined): Prom
     await PublicKeyCredential.signalCurrentUserDetails({
       rpId: window.location.hostname,
       userId: new TextEncoder()
-        .encode(user.userId)
+        .encode(user.webauthnUserHandle)
         .toBase64({ alphabet: "base64url", omitPadding: true }),
       name: user.username,
       displayName: user.username
