@@ -1,5 +1,5 @@
 import { readdir, readFile } from "node:fs/promises"
-import { resolve } from "node:path"
+import { resolve, sep } from "node:path"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 const examples = ["tanstack-start-d1", "tanstack-start-mongodb", "tanstack-start-neon"] as const
@@ -130,7 +130,7 @@ describe.each(examples)("%s", (example) => {
           /getShownSessionId\(\)\s+const result = await authClient\.send/
         )
 
-        updates.push(file)
+        updates.push(file.split(sep).join("/"))
       }
     }
 
