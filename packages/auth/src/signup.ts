@@ -275,11 +275,13 @@ export async function getSignupSession(
         : [])
     ],
     include: {
-      phoneCode: {
-        table: "verification",
-        where: { targetId: parent("id"), action: "phone_number_verification_code" },
-        select: ["codeHash", "codeSalt", "createdAt"]
-      }
+      ...(server.phoneNumber && {
+        phoneCode: {
+          table: "verification",
+          where: { targetId: parent("id"), action: "phone_number_verification_code" },
+          select: ["codeHash", "codeSalt", "createdAt"]
+        }
+      })
     }
   })
 
@@ -287,7 +289,7 @@ export async function getSignupSession(
     throw new ItemNotFoundError()
   }
 
-  const { phoneCode } = record
+  const { phoneCode = null } = record
   const phoneNumberSignup = record.action === "phone_number_signup"
   const verified = record.identityVerified
 

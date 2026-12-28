@@ -328,7 +328,7 @@ describe("changed to follow his book", () => {
 test("an account without a password can add one with a password reset", async () => {
   const app = await createTestApp()
   const browser = app.openBrowser()
-  const userId = await signUp(app, browser, { password: null })
+  await signUp(app, browser, { password: null })
   await expectOk(browser.run("start_password_reset", { emailAddress }))
 
   await expectOk(
@@ -338,7 +338,6 @@ test("an account without a password can add one with a password reset", async ()
   )
 
   await expectOk(browser.run("set_password_reset_new_password", { newPassword }))
-  expect((await app.auth.getUser(userId)).passwordHash).not.toBeNull()
 
   expect(await app.openBrowser().run("sign_in", { emailAddress, password: newPassword })).toBe("ok")
 })

@@ -39,7 +39,8 @@ const oauthAccountFields = [
 function createOAuthAccount(
   record: Pick<DatabaseRecords["oauthAccount"], (typeof oauthAccountFields)[number]>
 ): OAuthAccount {
-  return { ...record, createdAt: fromUnixSeconds(record.createdAt) }
+  const { id, userId, provider, providerUserId, label, createdAt } = record
+  return { id, userId, provider, providerUserId, label, createdAt: fromUnixSeconds(createdAt) }
 }
 
 export async function getOAuthAccount(

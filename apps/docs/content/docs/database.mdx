@@ -417,7 +417,21 @@ If your own code creates users, also set `twoFactorEnabled` and `passkeyOnly` to
 
 ## Without SQL
 
-`database` also takes your own `DatabaseAdapter`, for a database without SQL or an SQL database with different needs. It has seven methods:
+`database` also takes your own `DatabaseAdapter`, for a database without SQL or an SQL database with different needs. Import the types and helpers from `@auth-ts/auth/adapters`. It comes with the package and needs no MongoDB driver.
+
+```ts
+import {
+  type DatabaseAdapter,
+  DatabaseConstraintError,
+  type DatabaseRecords,
+  parent,
+  relatedVerificationActions,
+  type Step,
+  type StepResults
+} from "@auth-ts/auth/adapters"
+```
+
+An adapter has seven methods:
 
 | Method                | What it does                                                                     | Returns                                         |
 | --------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------- |

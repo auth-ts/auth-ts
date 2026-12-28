@@ -884,9 +884,10 @@ export async function verifyIdentityVerificationPhoneCodeAction(
     return { errorCode: "phone_code_not_issued" }
   }
 
-  const rateLimit = user.twoFactorEnabled
-    ? server.userTwoFactorCodeVerificationRateLimit
-    : server.userPhoneCodeVerificationAuthenticationRateLimit
+  const rateLimit =
+    user.twoFactorEnabled && identityVerificationSession.userPasswordVerified
+      ? server.userTwoFactorCodeVerificationRateLimit
+      : server.userPhoneCodeVerificationAuthenticationRateLimit
 
   if (!(await rateLimit.consume(session.userId))) {
     return { errorCode: "rate_limited" }
@@ -927,7 +928,8 @@ export async function verifyIdentityVerificationPhoneCodeAction(
             codeHash: phoneCodeHash
           }
         }
-      ]
+      ],
+      identityVerificationSession.userPasswordVerified
     )
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {

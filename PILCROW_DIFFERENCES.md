@@ -86,7 +86,7 @@ His apps store the code for a sign-up or a new email address as it is, and send 
 - **They keep his eight digits,** and six by text.
 - **Sending one again makes a new code,** because the last one can't be read back. The last one stops working right away, even if the new one can't be delivered. The operation doesn't get more time, and the attempts aren't reset.
 - **A code that is replaced while it's being checked is refused.** Sign-ups return `incorrect_verification_code`, and new email addresses and phone numbers return `conflict`.
-- **The functions that read a session** return the hash and salt, such as `emailAddressVerificationCodeHash`, where his return the code.
+- **The functions that read a session** leave out codes, hashes and salts. The examples keep track of the code entry page in the URL.
 
 ## Cookies
 
@@ -101,7 +101,7 @@ His apps store the code for a sign-up or a new email address as it is, and send 
 
 - **Sign-in methods are options.** `password`, `passkey`, `signinCode` and `oauth` are off until you add them, and `enabled: false` turns one off for a while. At least one of `password`, `signinCode` and an OAuth provider has to be on. His apps each have a fixed set.
 - **One sign-up covers both apps.** After verifying your email address or phone number you can add a passkey or set a password. You can skip both only if you can get a sign-in code at that address or number.
-- **You can confirm it's you** with a passkey, a code by email or text, or a connected account. Your password also works for changing or removing your email address, phone number and username, removing your password, signing out a device, [your app's own actions](#application-actions) and deleting your account. Accounts with [two-step verification](#two-step-verification) need both steps or a passkey.
+- **You can confirm it's you** with a passkey, a code by email or text, or a connected account. Your password also works for changing or removing your email address, phone number and username, removing your password, signing out a device, [your app's own actions](#application-actions) and deleting your account. Accounts with [two-step verification](#two-step-verification) need both steps or a passkey. [Removing a password](#managing-sign-in-methods) always needs the current password and any second step.
 - **The passwordless app's names win** where the two apps use different names or error codes for the same thing.
 - **Emails are functions you pass in,** with his names. His apps have the text built in and send it with Amazon SES. His text is in our examples and docs. They are grouped under `emailAddress`, `password`, `passkey` and `signinCode`, and the ones for OAuth are under `emailAddress`. The notices, such as "new sign-in", are optional. His apps always send them.
 - **Accounts can have no password.** Signing in to one with a password returns `incorrect_password`, because he has no error code for it. "Forgot password" adds one, and so does [setting one while signed in](#managing-sign-in-methods).
@@ -212,7 +212,7 @@ In his apps you can change your email address and password, and add and delete p
 
 From his apps and book:
 
-- **Changing a password still takes the current one.** Another identity check doesn't replace it.
+- **His basic app asks for the current password** before changing it.
 - **Everything else needs an identity check first,** except renaming a passkey and choosing a first username. The book asks for one before registering or deleting passkeys.
 - **Changing or removing a password doesn't sign out other devices.** His book leaves that to the user, and the example asks.
 
@@ -220,9 +220,9 @@ Ours:
 
 - **Removing uses his update flows, unchanged until the new value is sent.** The actions that take the new email address, phone number, username or password also take `null`, which removes the current one right away. There are no extra actions or columns for it. In his apps the new value is always a string.
 - **Once a new email address or phone number is waiting for its code,** that update can't remove it anymore.
-- **Removing a password takes the current one,** as he asks for when changing it. Another identity check isn't enough, so someone who forgot it has to reset it first.
+- **Removing a password requires the current one** and the second step if enabled. Someone who forgot it can first update it after another allowed identity check or reset it, then verify with the new password.
 - **`last_signin_method`** is checked in the transaction that removes it, so two removals at once can't both succeed. When removing a password, being able to reset it doesn't count as another way to sign in.
-- **A first password** uses his password update flow with an identity check. Whether it's a first one is decided at the start, so a password set in between can't be replaced.
+- **One password update flow** covers both adding and replacing a password. A passkey can authorize the update on its own. A connected provider or a fresh identity code can do so only when two-step verification is off. The server remembers if the user started without a password, so an older update can't overwrite one set in the meantime.
 - **`rename_passkey`** needs no identity check, because the name is only a label.
 
 ## Passkey-only accounts and recovery codes
@@ -298,7 +298,7 @@ His older Lucia examples have two-step verification with authenticator apps: [on
 - **A method is removed by name,** and the page can show whether it's the last one. The last one turns two-step verification off. Confirming and cancelling take the ID the page shows, as when signing out a device.
 - **Adding or removing a method ends everything that was waiting for a second step,** [other unfinished changes](#one-table-for-temporary-records), and password resets where the code was already entered. They were allowed with the methods from before. It also forgets [remembered devices](#remembered-devices).
 - **Setting it up needs an identity check.** A password alone isn't enough, so a stolen one can't lock the owner out.
-- **Identity checks take the password and the second step, or a passkey.** Without this, someone in your inbox could turn it off. Changing or removing the password always takes both steps.
+- **Identity checks take the password and the second step, or a passkey.** Without this, someone in your inbox could turn it off. This includes signed-in password updates. Password removal always takes both steps.
 - **An email address or phone number that gets codes can't be removed** until its method is, only changed. It returns `used_for_two_factor`. Removing the password turns two-step verification off.
 - **The recovery codes are the ones for passkey-only accounts.** The first set comes with setting it up, if there are none left.
 - **A code from an app works once,** as [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238.html) says, and for up to 30 seconds after the app stops showing it.
@@ -508,7 +508,7 @@ Only the storage is shared. Each operation is still a session of its own, with h
 - **`target_id` follows his `target_user_id`,** the ID of the new user in his `signup_session`. Ours also holds what his `verifying_action_id` and `passkey_deletion_session.passkey_id` do, and the IDs of connected accounts, sessions and your own operations. `verifying_action_id` wouldn't describe a passkey or a session, and Lucia has no column like it.
 - **`target_id` isn't a foreign key,** because it can point to different tables. His `verifying_action_id` isn't one either, for the same reason. But his `passkey_deletion_session.passkey_id` is, and sharing a table gives that up. It also gives up the ones we could have for a connected account, a device and the password reset a second step belongs to. Our queries check and delete these themselves. `user_id` and `session_id` are still foreign keys.
 - **Changing or removing something you can verify with ends your other unfinished changes,** on every device and even if you verified already. That's the password, email address, phone number, a passkey, a connected account, the two-step methods, and the recovery codes while two-step verification is on. Otherwise someone who used a leaked password could still delete the account after it was changed. This is our decision, not his.
-- **What was decided at the start is in the action.** Choosing a first password is `initial_password_update` and changing one is `password_update`, so a password that is set in between can't be replaced. Turning passkey-only sign-in on and off, signing out one device or all others, and resetting by username work the same way.
+- **What was decided at the start is in the action.** The server distinguishes `initial_password_update` from `password_update` internally so a password set in between can't be replaced. It records a successful current-password check in `identifier` so only that check can authorize removal. Turning passkey-only sign-in on and off, signing out one device or all others, and resetting by username work the same way.
 
 | Column                                                                   | What it holds                                                                                                         | Where the name comes from                                                               |
 | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |

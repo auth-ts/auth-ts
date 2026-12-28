@@ -771,7 +771,7 @@ test("every generated setup and every Google sample compiles with exact optional
       `import { createAuth, type SetCookie } from "@auth-ts/auth"
 import { createAuthClient } from "@auth-ts/auth/client"
 declare const db: import("drizzle-orm/node-sqlite").NodeSQLiteDatabase
-declare const database: import("@auth-ts/auth").DatabaseAdapter
+declare const database: import("@auth-ts/auth/adapters").DatabaseAdapter
 declare const setCookie: SetCookie
 ${samples.map((sample) => "{\n" + sample.replaceAll("export ", "") + "\n}").join("\n")}`
     )

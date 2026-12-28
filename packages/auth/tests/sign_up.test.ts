@@ -46,7 +46,7 @@ test("signs up with a password", async () => {
   const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
   const user = await app.auth.getUser(session.userId)
   expect(user).toMatchObject({ emailAddress: "user@example.com", name: null, picture: null })
-  expect(user.passwordHash).toHaveLength(32)
+  expect(user).not.toHaveProperty("hasPassword")
   expect(browser.cookies.has("__Host-signup_session_token")).toBe(false)
   expect(await app.database.countOperations("signup")).toBe(0)
 })
@@ -57,7 +57,11 @@ test("signs up with a passkey", async () => {
   const userId = await signUp(app, browser, { passkey: createPasskey() })
 
   expect(await app.auth.getUserPasskeys(userId)).toMatchObject([{ name: "My passkey", userId }])
-  expect((await app.auth.getUser(userId)).passwordHash).toBeNull()
+  expect(await app.auth.getUser(userId)).not.toHaveProperty("hasPassword")
+
+  expect(await app.database.query("SELECT password_hash, password_salt FROM user")).toEqual([
+    { password_hash: null, password_salt: null }
+  ])
 })
 
 test("signs up without a password or passkey", async () => {
@@ -65,7 +69,11 @@ test("signs up without a password or passkey", async () => {
   const userId = await signUp(app, app.openBrowser(), { password: null })
 
   expect(await app.auth.getUserPasskeyCount(userId)).toBe(0)
-  expect((await app.auth.getUser(userId)).passwordHash).toBeNull()
+  expect(await app.auth.getUser(userId)).not.toHaveProperty("hasPassword")
+
+  expect(await app.database.query("SELECT password_hash, password_salt FROM user")).toEqual([
+    { password_hash: null, password_salt: null }
+  ])
 })
 
 test.each([

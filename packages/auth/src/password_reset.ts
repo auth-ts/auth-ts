@@ -199,11 +199,13 @@ export async function getPasswordReset(
       "codeSalt"
     ],
     include: {
-      twoFactor: {
-        table: "verification",
-        where: createTwoFactorVerifiedCondition(passwordResetSessionId),
-        select: ["id"]
-      },
+      ...(server.twoFactor && {
+        twoFactor: {
+          table: "verification",
+          where: createTwoFactorVerifiedCondition(passwordResetSessionId),
+          select: ["id"]
+        }
+      }),
       ...(withUser && {
         user: {
           table: "user",
@@ -235,7 +237,7 @@ export async function getPasswordReset(
     phoneCodeSalt: sentByEmail ? null : record.codeSalt,
     startedWithUsername,
     identityVerified: record.identityVerified,
-    twoFactorVerified: server.twoFactor && record.twoFactor !== null,
+    twoFactorVerified: server.twoFactor && Boolean(record.twoFactor),
     createdAt: fromUnixSeconds(record.createdAt),
     ...(withUser && { user: record.user })
   }

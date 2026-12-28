@@ -1,5 +1,5 @@
 import { InvalidTwoFactorVerificationSessionTokenError } from "@auth-ts/auth"
-import { Link, createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
@@ -23,8 +23,7 @@ const loadPage = createServerFn().handler(async () => {
     "two_factor_verification_session_token"
   )
 
-  const { verifyingAction, twoFactorMethods, emailCodeHash, phoneCodeHash } =
-    twoFactorVerificationSession
+  const { verifyingAction, twoFactorMethods } = twoFactorVerificationSession
 
   const [firstMethod] = twoFactorMethods
 
@@ -32,13 +31,7 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/verify-two-factor/recovery-code")
   }
 
-  return {
-    verifyingAction,
-    firstMethod,
-    twoFactorMethods,
-    emailCodeSent: emailCodeHash !== null,
-    phoneCodeSent: phoneCodeHash !== null
-  }
+  return { verifyingAction, firstMethod, twoFactorMethods }
 })
 
 export const Route = createFileRoute("/verify-two-factor/")({
@@ -52,17 +45,17 @@ export const Route = createFileRoute("/verify-two-factor/")({
 })
 
 function VerifyTwoFactorPage() {
-  const { verifyingAction, firstMethod, twoFactorMethods, emailCodeSent, phoneCodeSent } =
-    Route.useLoaderData()
-
-  const { method } = Route.useSearch()
+  const { verifyingAction, firstMethod, twoFactorMethods } = Route.useLoaderData()
+  const search = Route.useSearch()
+  const { method } = search
 
   const twoFactorMethod =
     method !== undefined && twoFactorMethods.includes(method) ? method : firstMethod
 
-  const codeSent = twoFactorMethod === "email_code" ? emailCodeSent : phoneCodeSent
+  // The URL only controls which form to show. The server checks the method and code.
+  const requested = twoFactorMethod === "email_code" ? "emailRequested" : "textRequested"
+  const codeRequested = search[requested]
   const navigate = useNavigate()
-  const router = useRouter()
   const { pending, run } = useAction()
 
   async function handleErrorCode(errorCode: string): Promise<string | void> {
@@ -71,6 +64,16 @@ function VerifyTwoFactorPage() {
     if (redirect !== null) {
       await navigate({ to: redirect })
       return
+    }
+
+    if (errorCode === "email_code_not_issued" || errorCode === "phone_code_not_issued") {
+      await navigate({
+        to: "/verify-two-factor",
+        search: { ...search, [requested]: undefined },
+        replace: true
+      })
+
+      return "Request a new code to continue."
     }
 
     return getErrorMessage(errorCode)
@@ -88,7 +91,11 @@ function VerifyTwoFactorPage() {
         return await handleErrorCode(result.errorCode)
       }
 
-      await router.invalidate()
+      await navigate({
+        to: "/verify-two-factor",
+        search: { ...search, method: twoFactorMethod, [requested]: true },
+        replace: true
+      })
     })
   }
 
@@ -150,11 +157,11 @@ function VerifyTwoFactorPage() {
       <p>
         {twoFactorMethod === "totp"
           ? "Enter the 6-digit code your authenticator app shows for auth.ts demo."
-          : codeSent
-            ? `We sent a code to the ${recipient} on your account. It may take up to 30 seconds to arrive.`
+          : codeRequested
+            ? `Enter the code sent to the ${recipient} on your account. It may take up to 30 seconds to arrive.`
             : `We'll send a code to the ${recipient} on your account.`}
       </p>
-      {twoFactorMethod === "totp" || codeSent ? (
+      {twoFactorMethod === "totp" || codeRequested ? (
         <form key={twoFactorMethod} id="verify-two-factor-form" onSubmit={handleSubmit}>
           <label htmlFor="verify-two-factor-form-code-input">Code</label>
           <input
@@ -179,11 +186,11 @@ function VerifyTwoFactorPage() {
       {twoFactorMethod === "totp" ? null : (
         <button
           id="send-code-button"
-          className={codeSent ? "link-button" : "block-button"}
+          className={codeRequested ? "link-button" : "block-button"}
           disabled={pending !== null}
           onClick={handleSendCode}
         >
-          {codeSent ? "Send a new code" : "Send code"}
+          {codeRequested ? "Send a new code" : "Send code"}
         </button>
       )}
       <section id="other-methods">
@@ -195,7 +202,7 @@ function VerifyTwoFactorPage() {
               <li key={otherMethod}>
                 <Link
                   to="/verify-two-factor"
-                  search={{ method: otherMethod }}
+                  search={{ ...search, method: otherMethod }}
                   className="link-button"
                 >
                   {twoFactorVerificationLabels[otherMethod]}
@@ -203,7 +210,7 @@ function VerifyTwoFactorPage() {
               </li>
             ))}
           <li>
-            <Link to="/verify-two-factor/recovery-code" className="link-button">
+            <Link to="/verify-two-factor/recovery-code" search={search} className="link-button">
               Use a recovery code
             </Link>
           </li>

@@ -64,7 +64,8 @@ import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 interface BaseAuthOptions extends LifecycleOptions {
   /**
    * Where accounts are stored: Drizzle as `{ db }`, a `MongoDatabase`, the result of
-   * `createAuthDatabase` for your own SQL functions, or your own `DatabaseAdapter`.
+   * `createAuthDatabase` for your own SQL functions, or your own `DatabaseAdapter`
+   * from `@auth-ts/auth/adapters`.
    */
   database: DrizzleDatabaseOptions | DatabaseAdapter
   origin?: string

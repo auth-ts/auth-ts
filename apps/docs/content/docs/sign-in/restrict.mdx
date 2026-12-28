@@ -28,7 +28,7 @@ They can't sign in again until you remove the suspension:
 await reinstateUser(userId)
 ```
 
-`allowSignin` isn't asked again while someone is signed in, or when their session is extended. A sign-in that was already being completed while you suspended them can also still go through. For anything important, check `isSuspended` in your app too, each time you load the [current user](/docs/sessions/current).
+`allowSignin` isn't asked again while someone is signed in, or when their session is extended. A sign-in that was already being completed while you suspended them can also still go through. For anything important, check `isSuspended` in your app too, each time you load the [current user](/docs/sessions/current). If your app has API keys, [refuse theirs too](/docs/api-keys#when-you-suspend-someone).
 
 auth.ts has no roles, admin pages or suspension columns. Check that whoever suspends an account is allowed to.
 

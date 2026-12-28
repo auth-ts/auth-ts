@@ -26,6 +26,8 @@ await auth.deleteUserSessions(userId)
 
 It doesn't check who is calling, so check first that they're allowed to. Never expose it to the browser with a user ID that the browser sends. It also ends the user's unfinished account changes and forgets their [remembered devices](/docs/account/two-factor#remember-a-device), even if they aren't signed in anywhere.
 
+It doesn't revoke [API keys](/docs/api-keys#when-you-suspend-someone) that your app gave them, so revoke those afterwards.
+
 The user can still sign in again, and finish a sign-in or password reset they've already started. To keep them out, [suspend the account](/docs/sign-in/restrict#suspend-an-account) with `allowSignin` first.
 
 ### Sign every user out (incident response)

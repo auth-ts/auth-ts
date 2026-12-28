@@ -1,3 +1,34 @@
+import {
+  type FieldOf,
+  fields,
+  select,
+  type AccountDeletionSession,
+  type AccountRecoverySession,
+  type ApplicationActionSession,
+  type EmailAddressUpdateSession,
+  type EmailCodeSigninSession,
+  type IdentityVerificationSession,
+  type OAuthAccountConnectionSession,
+  type OAuthAccountDisconnectionSession,
+  type OAuthSigninSession,
+  type Passkey,
+  type PasskeyDeletionSession,
+  type PasskeyOnlyUpdateSession,
+  type PasskeyRegistrationSession,
+  type PasswordResetSession,
+  type PasswordUpdateSession,
+  type PhoneCodeSigninSession,
+  type PhoneNumberUpdateSession,
+  type RecoveryCodeGenerationSession,
+  type Session,
+  type SessionDeletionSession,
+  type SignupSession,
+  type TwoFactorDeletionSession,
+  type TwoFactorRegistrationSession,
+  type TwoFactorVerificationSession,
+  type User,
+  type UsernameUpdateSession
+} from "./public_results"
 import type {
   CheckConfiguration,
   ClientCapabilities,
@@ -10,14 +41,12 @@ import type {
 } from "./client_types"
 import type { MethodName, PickMethods } from "./method_types"
 import {
-  type AccountDeletionSession,
   InvalidAccountDeletionSessionTokenError,
   validateRequestAccountDeletionSessionToken
 } from "./account_deletion"
 import {
   type ApplicationAction,
   type ApplicationActionResult,
-  type ApplicationActionSession,
   type ApplicationActionStart,
   type ApplicationActionStartResult,
   checkApplicationActionRequest,
@@ -28,7 +57,6 @@ import {
   validateRequestApplicationActionSessionToken
 } from "./application_action"
 import {
-  type Session,
   type SessionInfo,
   deleteAllSessions,
   deleteUserSessions,
@@ -52,17 +80,14 @@ import {
 } from "./session_jwt"
 import { type DeviceSession, getDeviceSessions } from "./device_session"
 import {
-  type SessionDeletionSession,
   InvalidSessionDeletionSessionTokenError,
   validateRequestSessionDeletionSessionToken
 } from "./session_deletion"
 import {
-  type EmailAddressUpdateSession,
   InvalidEmailAddressUpdateSessionTokenError,
   validateRequestEmailAddressUpdateSessionToken
 } from "./email_address_update"
 import {
-  type EmailCodeSigninSession,
   InvalidEmailCodeSigninSessionTokenError,
   validateRequestEmailCodeSigninSessionToken,
   getEmailCodeSigninSessionUserEmailAddress
@@ -70,21 +95,18 @@ import {
 import type { EmailAddressOptions, IdentityVerificationEmailOptions } from "./emails"
 import { ItemNotFoundError } from "./errors"
 import {
-  type IdentityVerificationSession,
   InvalidIdentityVerificationSessionTokenError,
   validateRequestIdentityVerificationSessionToken,
   getIdentityVerificationSessionUserEmailAddress
 } from "./identity_verification"
 import { getIdentityVerificationSessionUserPhoneNumber } from "./identity_verification_phone"
 import { logRouteInternalError } from "./logging"
-import { getPasskey, getUserPasskeyCount, getUserPasskeys, type Passkey } from "./passkey"
+import { getPasskey, getUserPasskeyCount, getUserPasskeys } from "./passkey"
 import {
-  type PasskeyDeletionSession,
   InvalidPasskeyDeletionSessionTokenError,
   validateRequestPasskeyDeletionSessionToken
 } from "./passkey_deletion"
 import {
-  type PasskeyRegistrationSession,
   InvalidPasskeyRegistrationSessionTokenError,
   validateRequestPasskeyRegistrationSessionToken
 } from "./passkey_registration"
@@ -98,77 +120,63 @@ import {
   type OAuthAccount
 } from "./oauth_account"
 import {
-  type OAuthAccountConnectionSession,
   InvalidOAuthAccountConnectionSessionTokenError,
   validateRequestOAuthAccountConnectionSessionToken
 } from "./oauth_account_connection"
 import {
-  type OAuthAccountDisconnectionSession,
   InvalidOAuthAccountDisconnectionSessionTokenError,
   validateRequestOAuthAccountDisconnectionSessionToken
 } from "./oauth_account_disconnection"
 import {
-  type OAuthSigninSession,
   InvalidOAuthSigninSessionTokenError,
   validateRequestOAuthSigninSessionToken
 } from "./oauth_signin"
 import {
-  type PasswordResetSession,
   InvalidPasswordResetTokenError,
   validateRequestPasswordResetToken,
   getPasswordResetUserEmailAddress,
   getPasswordResetUserPhoneNumber
 } from "./password_reset"
 import {
-  type PasswordUpdateSession,
   InvalidPasswordUpdateSessionTokenError,
   validateRequestPasswordUpdateSessionToken
 } from "./password_update"
 import type { OAuthProvider, OAuthUser } from "./oauth"
 import {
-  type PhoneCodeSigninSession,
   InvalidPhoneCodeSigninSessionTokenError,
   validateRequestPhoneCodeSigninSessionToken,
   getPhoneCodeSigninSessionUserPhoneNumber
 } from "./phone_code_signin"
 import {
-  type PhoneNumberUpdateSession,
   InvalidPhoneNumberUpdateSessionTokenError,
   validateRequestPhoneNumberUpdateSessionToken
 } from "./phone_number_update"
 import type { IdentityVerificationPhoneOptions, PhoneNumberOptions } from "./phone_messages"
 import {
-  type AccountRecoverySession,
   InvalidAccountRecoverySessionTokenError,
   validateRequestAccountRecoverySessionToken
 } from "./account_recovery"
 import {
-  type UsernameUpdateSession,
   InvalidUsernameUpdateSessionTokenError,
   validateRequestUsernameUpdateSessionToken
 } from "./username_update"
 import {
-  type PasskeyOnlyUpdateSession,
   InvalidPasskeyOnlyUpdateSessionTokenError,
   validateRequestPasskeyOnlyUpdateSessionToken
 } from "./passkey_only_update"
 import {
-  type RecoveryCodeGenerationSession,
   InvalidRecoveryCodeGenerationSessionTokenError,
   validateRequestRecoveryCodeGenerationSessionToken
 } from "./recovery_code_generation"
 import {
-  type TwoFactorVerificationSession,
   InvalidTwoFactorVerificationSessionTokenError,
   validateRequestTwoFactorVerificationSessionToken
 } from "./two_factor_verification"
 import {
-  type TwoFactorRegistrationSession,
   InvalidTwoFactorRegistrationSessionTokenError,
   validateRequestTwoFactorRegistrationSessionToken
 } from "./two_factor_registration"
 import {
-  type TwoFactorDeletionSession,
   InvalidTwoFactorDeletionSessionTokenError,
   validateRequestTwoFactorDeletionSessionToken
 } from "./two_factor_deletion"
@@ -186,12 +194,8 @@ import {
   getWebauthnAuthenticatorName,
   type Server
 } from "./server"
-import {
-  type SignupSession,
-  InvalidSignupSessionTokenError,
-  validateRequestSignupSessionToken
-} from "./signup"
-import { getUser, type User } from "./user"
+import { InvalidSignupSessionTokenError, validateRequestSignupSessionToken } from "./signup"
+import { getUser } from "./user"
 
 export type { OAuthCallbackErrorCode } from "./action_definitions"
 export type { ClientCapabilities } from "./client_types"
@@ -208,7 +212,6 @@ export {
   type AuthDatabaseOptions,
   createAuthDatabase
 } from "./database"
-export * from "./database_adapter"
 export type { DatabaseStatement } from "./database_statements"
 export type { DrizzleDatabaseOptions } from "./drizzle"
 export type {
@@ -231,31 +234,21 @@ export type {
 export type { LoggingOptions } from "./logging"
 export type { OAuthProvider, OAuthUser } from "./oauth"
 export { InvalidOAuthAccessTokenError, type OAuthAccount } from "./oauth_account"
-export type { Passkey } from "./passkey"
 export type { PasskeySigninAttempt } from "./passkey_signin"
 export type { RateLimitConfig } from "./ratelimit"
 export type { TOTPOptions, TwoFactorMethod } from "./two_factor_options"
-export type { PasswordValidationInfo, User, ValidatePassword } from "./user"
+export type { PasswordValidationInfo, ValidatePassword } from "./user"
 export { ItemNotFoundError } from "./errors"
-export {
-  type AccountDeletionSession,
-  InvalidAccountDeletionSessionTokenError
-} from "./account_deletion"
+export { InvalidAccountDeletionSessionTokenError } from "./account_deletion"
 export {
   type ApplicationAction,
   type ApplicationActionResult,
-  type ApplicationActionSession,
   type ApplicationActionStart,
   type ApplicationActionStartResult,
   IdentityNotVerifiedError,
   InvalidApplicationActionSessionTokenError
 } from "./application_action"
-export {
-  type Session,
-  type SessionInfo,
-  InvalidSessionTokenError,
-  type SessionOptions
-} from "./session"
+export { type SessionInfo, InvalidSessionTokenError, type SessionOptions } from "./session"
 export {
   type JWKS,
   type PublicJWK,
@@ -267,81 +260,56 @@ export {
   type ValidatedSession
 } from "./session_jwt"
 export type { DeviceSession } from "./device_session"
-export {
-  type SessionDeletionSession,
-  InvalidSessionDeletionSessionTokenError
-} from "./session_deletion"
-export {
-  type EmailAddressUpdateSession,
-  InvalidEmailAddressUpdateSessionTokenError
-} from "./email_address_update"
-export {
-  type EmailCodeSigninSession,
-  InvalidEmailCodeSigninSessionTokenError
-} from "./email_code_signin"
-export {
-  type IdentityVerificationSession,
-  InvalidIdentityVerificationSessionTokenError
-} from "./identity_verification"
-export {
-  type OAuthAccountConnectionSession,
-  InvalidOAuthAccountConnectionSessionTokenError
-} from "./oauth_account_connection"
-export {
-  type OAuthAccountDisconnectionSession,
-  InvalidOAuthAccountDisconnectionSessionTokenError
-} from "./oauth_account_disconnection"
-export { type OAuthSigninSession, InvalidOAuthSigninSessionTokenError } from "./oauth_signin"
-export {
-  type PasskeyDeletionSession,
-  InvalidPasskeyDeletionSessionTokenError
-} from "./passkey_deletion"
-export {
-  type PasskeyRegistrationSession,
-  InvalidPasskeyRegistrationSessionTokenError
-} from "./passkey_registration"
-export { type PasswordResetSession, InvalidPasswordResetTokenError } from "./password_reset"
-export {
-  type PasswordUpdateSession,
-  InvalidPasswordUpdateSessionTokenError
-} from "./password_update"
-export {
-  type PhoneCodeSigninSession,
-  InvalidPhoneCodeSigninSessionTokenError
-} from "./phone_code_signin"
-export {
-  type PhoneNumberUpdateSession,
-  InvalidPhoneNumberUpdateSessionTokenError
-} from "./phone_number_update"
-export {
-  type AccountRecoverySession,
-  InvalidAccountRecoverySessionTokenError
-} from "./account_recovery"
-export {
-  type UsernameUpdateSession,
-  InvalidUsernameUpdateSessionTokenError
-} from "./username_update"
-export {
-  type PasskeyOnlyUpdateSession,
-  InvalidPasskeyOnlyUpdateSessionTokenError
-} from "./passkey_only_update"
-export {
-  type RecoveryCodeGenerationSession,
-  InvalidRecoveryCodeGenerationSessionTokenError
-} from "./recovery_code_generation"
-export {
-  type TwoFactorVerificationSession,
-  InvalidTwoFactorVerificationSessionTokenError
-} from "./two_factor_verification"
-export {
-  type TwoFactorRegistrationSession,
-  InvalidTwoFactorRegistrationSessionTokenError
-} from "./two_factor_registration"
-export {
-  type TwoFactorDeletionSession,
-  InvalidTwoFactorDeletionSessionTokenError
-} from "./two_factor_deletion"
-export { type SignupInfo, type SignupSession, InvalidSignupSessionTokenError } from "./signup"
+export { InvalidSessionDeletionSessionTokenError } from "./session_deletion"
+export { InvalidEmailAddressUpdateSessionTokenError } from "./email_address_update"
+export { InvalidEmailCodeSigninSessionTokenError } from "./email_code_signin"
+export { InvalidIdentityVerificationSessionTokenError } from "./identity_verification"
+export { InvalidOAuthAccountConnectionSessionTokenError } from "./oauth_account_connection"
+export { InvalidOAuthAccountDisconnectionSessionTokenError } from "./oauth_account_disconnection"
+export { InvalidOAuthSigninSessionTokenError } from "./oauth_signin"
+export { InvalidPasskeyDeletionSessionTokenError } from "./passkey_deletion"
+export { InvalidPasskeyRegistrationSessionTokenError } from "./passkey_registration"
+export { InvalidPasswordResetTokenError } from "./password_reset"
+export { InvalidPasswordUpdateSessionTokenError } from "./password_update"
+export { InvalidPhoneCodeSigninSessionTokenError } from "./phone_code_signin"
+export { InvalidPhoneNumberUpdateSessionTokenError } from "./phone_number_update"
+export { InvalidAccountRecoverySessionTokenError } from "./account_recovery"
+export { InvalidUsernameUpdateSessionTokenError } from "./username_update"
+export { InvalidPasskeyOnlyUpdateSessionTokenError } from "./passkey_only_update"
+export { InvalidRecoveryCodeGenerationSessionTokenError } from "./recovery_code_generation"
+export { InvalidTwoFactorVerificationSessionTokenError } from "./two_factor_verification"
+export { InvalidTwoFactorRegistrationSessionTokenError } from "./two_factor_registration"
+export { InvalidTwoFactorDeletionSessionTokenError } from "./two_factor_deletion"
+export { type SignupInfo, InvalidSignupSessionTokenError } from "./signup"
+
+export type {
+  AccountDeletionSession,
+  AccountRecoverySession,
+  ApplicationActionSession,
+  EmailAddressUpdateSession,
+  EmailCodeSigninSession,
+  IdentityVerificationSession,
+  OAuthAccountConnectionSession,
+  OAuthAccountDisconnectionSession,
+  OAuthSigninSession,
+  Passkey,
+  PasskeyDeletionSession,
+  PasskeyOnlyUpdateSession,
+  PasskeyRegistrationSession,
+  PasswordResetSession,
+  PasswordUpdateSession,
+  PhoneCodeSigninSession,
+  PhoneNumberUpdateSession,
+  RecoveryCodeGenerationSession,
+  Session,
+  SessionDeletionSession,
+  SignupSession,
+  TwoFactorDeletionSession,
+  TwoFactorRegistrationSession,
+  TwoFactorVerificationSession,
+  User,
+  UsernameUpdateSession
+} from "./public_results"
 
 type ApplicationActionName<Config> = Config extends {
   applicationActions?: infer Names extends readonly string[] | undefined
@@ -529,9 +497,10 @@ export interface Auth<
     request: Request
   ): Promise<{ passwordResetSession: PasswordResetSession; passwordResetSessionToken: string }>
   /**
-   * The change that `start_password_update` began, for the pages where a signed-in user enters
-   * their current password and a new one. `initialPassword` is true if they had none. Check that
-   * `sessionId` is the current session's. Ask for the new one once `identityVerified` is true.
+   * The change that `start_password_update` began. Check that `sessionId` is the current
+   * session's. Ask for the new password once `identityVerified` is true, whether or not
+   * the user already has a password. Only offer removal when `userPasswordVerified` is also
+   * true, meaning this update was verified with the current password.
    * Throws `InvalidPasswordUpdateSessionTokenError` if there is none.
    */
   validateRequestPasswordUpdateSessionToken(
@@ -629,7 +598,7 @@ export interface Auth<
 
   /**
    * Reads a user by ID, such as `session.userId` from `validateRequestSessionToken`. Only return
-   * the fields your page needs, because it also has the password hash. `emailAddress`,
+   * the fields your page needs. `emailAddress`,
    * `phoneNumber`, `username`, `name` and `picture` can be null. Throws `ItemNotFoundError` if
    * there's no such user.
    */
@@ -866,6 +835,24 @@ export function createAuth(options: AuthOptions): Auth {
       )
   }
 
+  // Each validator returns the original token alongside the session for the app.
+  type SessionResult<K extends string, S> = Record<K, S> & Record<`${K}Token`, string>
+
+  function validateSessionRequest<
+    K extends keyof typeof fields,
+    T extends SessionResult<K, Record<FieldOf<K>, unknown>>
+  >(name: string, validate: (server: Server, request: Request) => Promise<T>, key: K) {
+    return validateRequest(name, async (server, request) => {
+      const result = await validate(server, request)
+      const token = `${key}Token` as const
+      const session = select<T[K], FieldOf<K>>(result[key], fields[key])
+      return {
+        [key]: session,
+        [token]: result[token]
+      } as SessionResult<K, typeof session>
+    })
+  }
+
   async function runApplicationAction<T>(
     name: string,
     request: Request,
@@ -881,21 +868,25 @@ export function createAuth(options: AuthOptions): Auth {
   return {
     handleRequest: ({ request }) => handleRequest(shared, request),
     cleanDatabase: () => clearDataBackgroundJob(shared),
-    validateRequestAccountDeletionSessionToken: validateRequest(
+    validateRequestAccountDeletionSessionToken: validateSessionRequest(
       "validateRequestAccountDeletionSessionToken",
-      validateRequestAccountDeletionSessionToken
+      validateRequestAccountDeletionSessionToken,
+      "accountDeletionSession"
     ),
-    validateRequestApplicationActionSessionToken: validateRequest(
+    validateRequestApplicationActionSessionToken: validateSessionRequest(
       "validateRequestApplicationActionSessionToken",
-      validateRequestApplicationActionSessionToken
+      validateRequestApplicationActionSessionToken,
+      "applicationActionSession"
     ),
-    validateRequestSessionDeletionSessionToken: validateRequest(
+    validateRequestSessionDeletionSessionToken: validateSessionRequest(
       "validateRequestSessionDeletionSessionToken",
-      validateRequestSessionDeletionSessionToken
+      validateRequestSessionDeletionSessionToken,
+      "sessionDeletionSession"
     ),
-    validateRequestSessionToken: validateRequest(
+    validateRequestSessionToken: validateSessionRequest(
       "validateRequestSessionToken",
-      validateRequestSessionToken
+      validateRequestSessionToken,
+      "session"
     ),
     async validateRequestSessionJWT(request) {
       // Outside of run, so the message reaches whoever is writing the call.
@@ -914,85 +905,105 @@ export function createAuth(options: AuthOptions): Auth {
       checkJWKSOptions(shared)
       return await run("getJWKS", getJWKS(shared))
     },
-    validateRequestEmailAddressUpdateSessionToken: validateRequest(
+    validateRequestEmailAddressUpdateSessionToken: validateSessionRequest(
       "validateRequestEmailAddressUpdateSessionToken",
-      validateRequestEmailAddressUpdateSessionToken
+      validateRequestEmailAddressUpdateSessionToken,
+      "emailAddressUpdateSession"
     ),
-    validateRequestEmailCodeSigninSessionToken: validateRequest(
+    validateRequestEmailCodeSigninSessionToken: validateSessionRequest(
       "validateRequestEmailCodeSigninSessionToken",
-      validateRequestEmailCodeSigninSessionToken
+      validateRequestEmailCodeSigninSessionToken,
+      "emailCodeSigninSession"
     ),
-    validateRequestPhoneNumberUpdateSessionToken: validateRequest(
+    validateRequestPhoneNumberUpdateSessionToken: validateSessionRequest(
       "validateRequestPhoneNumberUpdateSessionToken",
-      validateRequestPhoneNumberUpdateSessionToken
+      validateRequestPhoneNumberUpdateSessionToken,
+      "phoneNumberUpdateSession"
     ),
-    validateRequestPhoneCodeSigninSessionToken: validateRequest(
+    validateRequestPhoneCodeSigninSessionToken: validateSessionRequest(
       "validateRequestPhoneCodeSigninSessionToken",
-      validateRequestPhoneCodeSigninSessionToken
+      validateRequestPhoneCodeSigninSessionToken,
+      "phoneCodeSigninSession"
     ),
-    validateRequestIdentityVerificationSessionToken: validateRequest(
+    validateRequestIdentityVerificationSessionToken: validateSessionRequest(
       "validateRequestIdentityVerificationSessionToken",
-      validateRequestIdentityVerificationSessionToken
+      validateRequestIdentityVerificationSessionToken,
+      "identityVerificationSession"
     ),
-    validateRequestOAuthAccountConnectionSessionToken: validateRequest(
+    validateRequestOAuthAccountConnectionSessionToken: validateSessionRequest(
       "validateRequestOAuthAccountConnectionSessionToken",
-      validateRequestOAuthAccountConnectionSessionToken
+      validateRequestOAuthAccountConnectionSessionToken,
+      "oauthAccountConnectionSession"
     ),
-    validateRequestOAuthAccountDisconnectionSessionToken: validateRequest(
+    validateRequestOAuthAccountDisconnectionSessionToken: validateSessionRequest(
       "validateRequestOAuthAccountDisconnectionSessionToken",
-      validateRequestOAuthAccountDisconnectionSessionToken
+      validateRequestOAuthAccountDisconnectionSessionToken,
+      "oauthAccountDisconnectionSession"
     ),
-    validateRequestOAuthSigninSessionToken: validateRequest(
+    validateRequestOAuthSigninSessionToken: validateSessionRequest(
       "validateRequestOAuthSigninSessionToken",
-      validateRequestOAuthSigninSessionToken
+      validateRequestOAuthSigninSessionToken,
+      "oauthSigninSession"
     ),
-    validateRequestPasskeyDeletionSessionToken: validateRequest(
+    validateRequestPasskeyDeletionSessionToken: validateSessionRequest(
       "validateRequestPasskeyDeletionSessionToken",
-      validateRequestPasskeyDeletionSessionToken
+      validateRequestPasskeyDeletionSessionToken,
+      "passkeyDeletionSession"
     ),
-    validateRequestPasskeyRegistrationSessionToken: validateRequest(
+    validateRequestPasskeyRegistrationSessionToken: validateSessionRequest(
       "validateRequestPasskeyRegistrationSessionToken",
-      validateRequestPasskeyRegistrationSessionToken
+      validateRequestPasskeyRegistrationSessionToken,
+      "passkeyRegistrationSession"
     ),
-    validateRequestPasswordResetToken: validateRequest(
+    validateRequestPasswordResetToken: validateSessionRequest(
       "validateRequestPasswordResetToken",
-      validateRequestPasswordResetToken
+      validateRequestPasswordResetToken,
+      "passwordResetSession"
     ),
-    validateRequestPasswordUpdateSessionToken: validateRequest(
+    validateRequestPasswordUpdateSessionToken: validateSessionRequest(
       "validateRequestPasswordUpdateSessionToken",
-      validateRequestPasswordUpdateSessionToken
+      validateRequestPasswordUpdateSessionToken,
+      "passwordUpdateSession"
     ),
-    validateRequestSignupSessionToken: validateRequest(
+    validateRequestSignupSessionToken: validateSessionRequest(
       "validateRequestSignupSessionToken",
-      validateRequestSignupSessionToken
+      validateRequestSignupSessionToken,
+      "signupSession"
     ),
-    validateRequestAccountRecoverySessionToken: validateRequest(
+    validateRequestAccountRecoverySessionToken: validateSessionRequest(
       "validateRequestAccountRecoverySessionToken",
-      validateRequestAccountRecoverySessionToken
+      validateRequestAccountRecoverySessionToken,
+      "accountRecoverySession"
     ),
-    validateRequestUsernameUpdateSessionToken: validateRequest(
+    validateRequestUsernameUpdateSessionToken: validateSessionRequest(
       "validateRequestUsernameUpdateSessionToken",
-      validateRequestUsernameUpdateSessionToken
+      validateRequestUsernameUpdateSessionToken,
+      "usernameUpdateSession"
     ),
-    validateRequestPasskeyOnlyUpdateSessionToken: validateRequest(
+    validateRequestPasskeyOnlyUpdateSessionToken: validateSessionRequest(
       "validateRequestPasskeyOnlyUpdateSessionToken",
-      validateRequestPasskeyOnlyUpdateSessionToken
+      validateRequestPasskeyOnlyUpdateSessionToken,
+      "passkeyOnlyUpdateSession"
     ),
-    validateRequestRecoveryCodeGenerationSessionToken: validateRequest(
+    validateRequestRecoveryCodeGenerationSessionToken: validateSessionRequest(
       "validateRequestRecoveryCodeGenerationSessionToken",
-      validateRequestRecoveryCodeGenerationSessionToken
+      validateRequestRecoveryCodeGenerationSessionToken,
+      "recoveryCodeGenerationSession"
     ),
-    validateRequestTwoFactorVerificationSessionToken: validateRequest(
+    validateRequestTwoFactorVerificationSessionToken: validateSessionRequest(
       "validateRequestTwoFactorVerificationSessionToken",
-      validateRequestTwoFactorVerificationSessionToken
+      validateRequestTwoFactorVerificationSessionToken,
+      "twoFactorVerificationSession"
     ),
-    validateRequestTwoFactorRegistrationSessionToken: validateRequest(
+    validateRequestTwoFactorRegistrationSessionToken: validateSessionRequest(
       "validateRequestTwoFactorRegistrationSessionToken",
-      validateRequestTwoFactorRegistrationSessionToken
+      validateRequestTwoFactorRegistrationSessionToken,
+      "twoFactorRegistrationSession"
     ),
-    validateRequestTwoFactorDeletionSessionToken: validateRequest(
+    validateRequestTwoFactorDeletionSessionToken: validateSessionRequest(
       "validateRequestTwoFactorDeletionSessionToken",
-      validateRequestTwoFactorDeletionSessionToken
+      validateRequestTwoFactorDeletionSessionToken,
+      "twoFactorDeletionSession"
     ),
     startApplicationAction: async (request, { action, operationId = generateItemId() }) =>
       await runApplicationAction(
@@ -1008,15 +1019,29 @@ export function createAuth(options: AuthOptions): Auth {
         operation,
         completeApplicationAction
       ),
-    getUser: (userId) => run("getUser", getUser(shared, userId)),
+    getUser: (userId) =>
+      run(
+        "getUser",
+        getUser(shared, userId).then((user) => select(user, fields.user))
+      ),
     getUserSessions: (userId) => run("getUserSessions", getUserSessions(shared, userId)),
     getDeviceSessions: validateRequest("getDeviceSessions", getDeviceSessions),
     deleteUserSessions: (userId) => run("deleteUserSessions", deleteUserSessions(shared, userId)),
     deleteAllSessions: () => run("deleteAllSessions", deleteAllSessions(shared)),
-    getUserPasskeys: (userId) => run("getUserPasskeys", getUserPasskeys(shared, userId)),
+    getUserPasskeys: (userId) =>
+      run(
+        "getUserPasskeys",
+        getUserPasskeys(shared, userId).then((passkeys) =>
+          passkeys.map((passkey) => select(passkey, fields.passkey))
+        )
+      ),
     getUserPasskeyCount: (userId) =>
       run("getUserPasskeyCount", getUserPasskeyCount(shared, userId)),
-    getPasskey: (passkeyId) => run("getPasskey", getPasskey(shared, passkeyId)),
+    getPasskey: (passkeyId) =>
+      run(
+        "getPasskey",
+        getPasskey(shared, passkeyId).then((passkey) => select(passkey, fields.passkey))
+      ),
     getUserRecoveryCodeCount: (userId) =>
       run("getUserRecoveryCodeCount", getUserRecoveryCodeCount(shared, userId)),
     getUserTwoFactorMethods: (userId) =>

@@ -7,7 +7,10 @@ import { authClient } from "../../lib/auth-client"
 import { normalizeEmailCode } from "../../lib/base"
 import { getErrorMessage } from "../../lib/messages"
 import { redirectOnError } from "../../lib/session"
-import { getTwoFactorVerificationErrorRedirect } from "../../lib/two-factor"
+import {
+  getTwoFactorVerificationErrorRedirect,
+  validateTwoFactorMethodSearch
+} from "../../lib/two-factor"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/two_factor.css?url"
 
@@ -28,12 +31,14 @@ export const Route = createFileRoute("/verify-two-factor/recovery-code")({
     meta: [{ title: "Use a recovery code | auth.ts demo" }],
     links: [{ rel: "stylesheet", href: stylesheet }]
   }),
+  validateSearch: validateTwoFactorMethodSearch,
   loader: () => loadPage(),
   component: VerifyTwoFactorRecoveryCodePage
 })
 
 function VerifyTwoFactorRecoveryCodePage() {
   const { recoveryCodeRequired } = Route.useLoaderData()
+  const search = Route.useSearch()
   const navigate = useNavigate()
   const { pending, run } = useAction()
 
@@ -108,7 +113,12 @@ function VerifyTwoFactorRecoveryCodePage() {
         </button>
       </form>
       {recoveryCodeRequired ? null : (
-        <Link id="try-another-way-link" to="/verify-two-factor" className="link-button">
+        <Link
+          id="try-another-way-link"
+          to="/verify-two-factor"
+          search={search}
+          className="link-button"
+        >
           Try another way
         </Link>
       )}

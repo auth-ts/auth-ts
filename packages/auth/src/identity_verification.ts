@@ -20,7 +20,8 @@ import {
   createVerificationDeletionStep,
   createVerificationUserLockStep,
   getUserActions,
-  insertRelatedVerification
+  insertRelatedVerification,
+  verifiedIdentityValues
 } from "./verification"
 import { generateChallenge } from "./webauthn/parse"
 
@@ -84,11 +85,7 @@ export function getIdentityVerificationMethodErrorCode(
   identityVerificationSession: IdentityVerificationSession | null = null
 ): "passkey_required" | "two_factor_required" | null {
   if (method === "passkey") {
-    // Changing a password always needs the current one.
-    return verifyingAction === identityVerificationSessionVerifyingActionPasswordUpdate &&
-      user.passwordHash !== null
-      ? "two_factor_required"
-      : null
+    return null
   }
 
   if (
@@ -511,7 +508,8 @@ export async function completeIdentityVerification(
   server: Server,
   identityVerificationSessionId: string,
   verifyingAction: VerifyingAction,
-  when: readonly Check[] = []
+  when: readonly Check[] = [],
+  passwordVerified = false
 ): Promise<void> {
   const where = {
     id: identityVerificationSessionId,
@@ -529,7 +527,7 @@ export async function completeIdentityVerification(
         from: { table: "verification", where },
         where: { id: parent("targetId"), action: { in: getUserActions(verifyingAction) } },
         when: [...when],
-        set: { identityVerified: true },
+        set: verifiedIdentityValues(verifyingAction, passwordVerified),
         result: "count"
       },
       createVerificationDeletionStep(where, [

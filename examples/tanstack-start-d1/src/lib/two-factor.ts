@@ -14,10 +14,16 @@ export const twoFactorVerificationLabels: Record<TwoFactorMethod, string> = {
 
 export function validateTwoFactorMethodSearch(search: Record<string, unknown>): {
   method?: TwoFactorMethod
+  emailRequested?: true
+  textRequested?: true
 } {
   const { method } = search
 
-  return method === "totp" || method === "email_code" || method === "phone_code" ? { method } : {}
+  return {
+    ...((method === "totp" || method === "email_code" || method === "phone_code") && { method }),
+    ...(search.emailRequested === true && { emailRequested: true }),
+    ...(search.textRequested === true && { textRequested: true })
+  }
 }
 
 export function getTwoFactorVerificationErrorRedirect(errorCode: string): string | null {

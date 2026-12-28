@@ -37,7 +37,6 @@ const loadPage = createServerFn().handler(async () => {
     passkeyOnly: passkeyOnlyUpdateSession.passkeyOnly,
     passkeyCount: await auth.getUserPasskeyCount(user.id),
     signinMethods: [
-      ...(user.passwordHash !== null ? ["Password"] : []),
       ...(user.emailAddress !== null ? ["Email code"] : []),
       ...(user.phoneNumber !== null ? ["Text message code"] : []),
       ...providerNames
@@ -101,8 +100,9 @@ function PasskeyOnlyConfirmPage() {
       {passkeyOnly ? (
         <>
           <p>
-            You will only be able to sign in with your passkeys. If you lose them, you will need one
-            of your recovery codes. If you lose those too, you can't get back into your account.
+            You will only be able to sign in with your passkeys. Password sign-in will be off. If
+            you lose them, you will need one of your recovery codes. If you lose those too, you
+            can't get back into your account.
           </p>
           {passkeyCount === 1 ? (
             <p>
@@ -112,7 +112,10 @@ function PasskeyOnlyConfirmPage() {
           ) : null}
         </>
       ) : (
-        <p>You will be able to sign in without a passkey again.</p>
+        <p>
+          You will be able to sign in without a passkey again, including with a password if you use
+          one.
+        </p>
       )}
       {signinMethods.length > 0 ? (
         <>

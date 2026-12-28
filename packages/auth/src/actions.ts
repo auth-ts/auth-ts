@@ -2212,7 +2212,8 @@ export async function verifyIdentityVerificationEmailCodeAction(
             codeHash: emailCodeHash
           }
         }
-      ]
+      ],
+      identityVerificationSession.userPasswordVerified
     )
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
@@ -3892,13 +3893,6 @@ export async function startPasswordUpdateSessionAction(
     return { errorCode: "passkey_required" }
   }
 
-  const initialPassword = user.passwordHash === null
-
-  // Without identity verification, a first password is set by resetting it.
-  if (initialPassword && !server.passwordlessIdentityVerification) {
-    return { errorCode: "password_not_set" }
-  }
-
   let passwordUpdateSession
   let passwordUpdateSessionSecret: Uint8Array
   let identityVerificationSession: IdentityVerificationSession | null
@@ -3913,7 +3907,7 @@ export async function startPasswordUpdateSessionAction(
     } = await createPasswordUpdateSession(
       server,
       session.id,
-      initialPassword,
+      user.passwordHash === null,
       user.twoFactorEnabled
     ))
   } catch (error) {
@@ -4093,6 +4087,10 @@ export async function setPasswordUpdateSessionNewPasswordAction(
   }
 
   if (newPassword === null) {
+    if (!passwordUpdateSession.userPasswordVerified) {
+      return { errorCode: "user_identity_not_verified" }
+    }
+
     let user
 
     try {
@@ -4104,10 +4102,6 @@ export async function setPasswordUpdateSessionNewPasswordAction(
 
       logActionInternalError(server, `failed to get user: ${String(error)}`)
       return { errorCode: "unexpected_error" }
-    }
-
-    if (user.passwordHash === null) {
-      return { errorCode: "password_not_set" }
     }
 
     try {

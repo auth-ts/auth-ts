@@ -76,7 +76,7 @@ export const messages = {
   passkey_webauthn_credential_already_set: "Your passkey is ready to name.",
   passkey_webauthn_credential_not_set: "Create a passkey first.",
   passkey_webauthn_credential_set: "Finish naming your passkey.",
-  password_not_set: "This account has no password.",
+  password_not_set: "Update your password before setting up two-step verification.",
   phone_code_not_issued: "Request a text message first.",
   phone_number_already_used: "This number already belongs to an account.",
   phone_number_already_verified: "Your number is verified. Continue signing up.",

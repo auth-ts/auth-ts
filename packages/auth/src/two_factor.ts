@@ -19,6 +19,7 @@ import {
   createUserActionsDeletionStep,
   createVerificationDeletionStep,
   getUserActions,
+  verifiedIdentityValues,
   passwordResetActions
 } from "./verification"
 
@@ -330,7 +331,7 @@ export async function completeIdentityVerificationWithTwoFactor(
       update: "verification",
       where: verifyingWhere,
       when: [passwordVerified, ...proof.when],
-      set: { identityVerified: true },
+      set: verifiedIdentityValues(verifyingAction, true),
       result: "count"
     },
     ...proof.createUseSteps([passwordVerified]),

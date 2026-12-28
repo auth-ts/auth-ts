@@ -13,29 +13,23 @@ If the account uses [two-step verification](/docs/account/two-factor), the code 
 
 With [usernames](/docs/account/username) and passwords enabled, pass just the username to `start_password_reset`. The server uses email if the account has an address and email resets are configured. Otherwise it tries SMS. If neither destination is usable, the action returns `user_not_found`.
 
-The two username paths above show the possible outcomes. Your app learns which one to show from the reset session. A successful action returns no contact details.
+Anyone can enter a public username. Keep the address and number out of the HTML, URL and loader data. The examples use one form for both channels. The user enters the code they received, and its format tells the app which action to call.
 
 ```ts
-// Run in a server loader after the reset request succeeds.
-const { passwordResetSession: session } = await auth.validateRequestPasswordResetToken(request)
+const code = value.replaceAll(" ", "").replaceAll("-", "").toUpperCase()
 
-if (session.identityVerified) {
-  const { twoFactorEnabled } = await auth.getUser(session.userId)
-  return { step: twoFactorEnabled && !session.twoFactorVerified ? "two-factor" : "new-password" }
+if (/^\d{6}$/.test(code)) {
+  return authClient.sendAction("verify_password_reset_phone_code", { phoneCode: code })
 }
 
-const byEmail = session.emailCodeHash !== null
-return {
-  step: byEmail ? "email-code" : "phone-code",
-  destination: session.startedWithUsername
-    ? null
-    : byEmail
-      ? await auth.getPasswordResetUserEmailAddress(session.id)
-      : await auth.getPasswordResetUserPhoneNumber(session.id)
+if (/^[A-Z0-9]{8}$/.test(code)) {
+  return authClient.sendAction("verify_password_reset_email_code", { emailCode: code })
 }
+
+return "Incorrect or expired code."
 ```
 
-Anyone can enter a public username. When `destination` is `null`, say “Check the email address on your account” or “Check the phone number on your account.” Keep the address and number out of the HTML and loader data. The example pages above handle both channels and expired sessions.
+The server checks the code against the reset session. Show “Incorrect or expired code.” for `email_code_not_issued`, `phone_code_not_issued`, `incorrect_email_code` and `incorrect_phone_code` so the message gives no clue about the delivery channel. On refresh, read `passwordResetSession.identityVerified` with `validateRequestPasswordResetToken` before showing the new password form. If the user has two-step verification, also check `twoFactorVerified`.
 
 Keep the reset session separate from [sign-in](/docs/sign-in/password). If it expires, request a fresh code. See [reset channels](/docs/sign-in/password#limit-reset-channels) for choosing which destinations to offer.
 

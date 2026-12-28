@@ -249,7 +249,7 @@ describe("a user without an email address", () => {
     const { identityVerificationSession } =
       await app.auth.validateRequestIdentityVerificationSessionToken(browser.openPage())
 
-    expect(identityVerificationSession.emailCodeHash).toBeNull()
+    expect(identityVerificationSession).not.toHaveProperty("emailCodeSent")
     expect(app.emails).toEqual([])
   })
 

@@ -744,6 +744,38 @@ describe("the second step", () => {
     expect(await verifySecondStep(app, await guess(0), "totp", totpKey)).toBe("ok")
   })
 
+  test("only a text code after the password resets the shared second-step limit", async () => {
+    app = await createTestApp(everything)
+    const { browser, recoveryCodes } = await createAccount(app, "totp")
+    await expectOk(browser.run("start_two_factor_registration"))
+    await verifyIdentityWithRecoveryCode(browser, recoveryCodes[0]!)
+    await verifyTwoFactorRegistration(app, browser, "phone_code")
+    advanceTime(minute)
+
+    const visitor = app.openBrowser()
+    expect(await visitor.run("sign_in", { emailAddress, password })).toBe("two_factor_required")
+    const guess = () => visitor.run("verify_two_factor_verification_totp", { totp: "" })
+    expect(await guess()).toBe("incorrect_totp")
+    expect(await guess()).toBe("incorrect_totp")
+
+    await expectOk(browser.run("start_password_update"))
+    expect(await browser.run("issue_identity_verification_phone_code")).toBe("two_factor_required")
+
+    expect(
+      await browser.run("verify_identity_verification_phone_code", { phoneCode: "000000" })
+    ).toBe("two_factor_required")
+
+    // The rejected phone check left the last attempt available. A real second step
+    // can use it, and restores all three attempts for the pending sign-in.
+    await expectOk(verifyIdentity(app, browser, "phone_code", ""))
+
+    for (let i = 0; i < 3; i++) {
+      expect(await guess()).toBe("incorrect_totp")
+    }
+
+    expect(await guess()).toBe("rate_limited")
+  })
+
   test("emails before signing in don't use up the limit of the account settings", async () => {
     app = await createTestApp(everything)
     const { browser } = await createAccount(app, "email_code")
@@ -810,14 +842,13 @@ test("signing in without a password needs no second step", async () => {
 
   expect(await signInWithOAuth(app, app.openBrowser(), { id: "1", emailAddress })).toBe("ok")
 
-  // A passkey verifies identity, except for changing the password.
+  // A passkey can also verify a password update on its own.
   await expectOk(browser.run("start_username_update"))
   await verifyIdentityWithPasskey(app, browser, passkey)
   await expectOk(browser.run("start_password_update"))
 
-  await expect(verifyIdentityWithPasskey(app, browser, passkey)).rejects.toThrow(
-    "two_factor_required"
-  )
+  await verifyIdentityWithPasskey(app, browser, passkey)
+  await expectOk(browser.run("set_password_update_new_password", { newPassword }))
 })
 
 describe("password reset", () => {
@@ -962,7 +993,7 @@ describe("password reset", () => {
 })
 
 describe("identity checks", () => {
-  test("every flow needs both steps", async () => {
+  test("choosing the password route needs both steps", async () => {
     app = await createTestApp(everything)
     const { browser, recoveryCodes } = await createAccount(app, "email_code")
 

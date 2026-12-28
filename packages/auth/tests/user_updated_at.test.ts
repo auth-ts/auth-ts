@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest"
 import { AuthDatabase } from "../src/database"
 import type { OAuthUser } from "../src/index"
-import { completeEmailAddressUpdate } from "../src/email_address_update"
+import {
+  completeEmailAddressUpdate,
+  getEmailAddressUpdateSession
+} from "../src/email_address_update"
 import { completePasswordReset } from "../src/password_reset"
-import { completePhoneNumberUpdate } from "../src/phone_number_update"
+import { completePhoneNumberUpdate, getPhoneNumberUpdateSession } from "../src/phone_number_update"
 import { createSharedServer, type Server } from "../src/server"
+import { getUser } from "../src/user"
 import { completeUsernameUpdate } from "../src/username_update"
 import {
   advanceTime,
@@ -72,10 +76,11 @@ describe.each([
 
   // Runs everything at one later time, so the timestamp shows whether any of it changed the user.
   async function getChange(userId: string, run: () => Promise<unknown>) {
-    const before = await app.auth.getUser(userId)
+    const server = createServer()
+    const before = await getUser(server, userId)
     advanceTime(minute)
     await run()
-    const after = await app.auth.getUser(userId)
+    const after = await getUser(server, userId)
     expect(after.createdAt).toEqual(signedUpAt)
     return { before, after }
   }
@@ -108,7 +113,11 @@ describe.each([
         sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send,
         sendIdentityVerificationPhoneCode: send
       },
-      password: { sendPasswordResetEmailCodeEmail: send }
+      passkey: { allowPasskeyOnly: true },
+      password: {
+        sendPasswordResetEmailCodeEmail: send,
+        twoFactor: { sendTwoFactorEmailCode: send }
+      }
     })
 
     return { ...shared, ipAddress: null, ipCountry: null, userAgent: null } as Server
@@ -126,7 +135,7 @@ describe.each([
   ): Promise<void> {
     await expectOk(browser.run(action))
 
-    // Changing a password always takes the current one.
+    // Use the current password so this also works for removal.
     if (action === "start_password_update") {
       await expectOk(browser.run("verify_password_update_user_password", { password }))
     } else {
@@ -697,8 +706,11 @@ describe.each([
     const phoneCode = app.lastCode("sendSigninPhoneCode")
 
     await expectUnchanged(userId, async () => {
-      const { emailAddressUpdateSession } =
-        await app.auth.validateRequestEmailAddressUpdateSessionToken(page)
+      const {
+        emailAddressUpdateSession: { id }
+      } = await app.auth.validateRequestEmailAddressUpdateSessionToken(page)
+
+      const emailAddressUpdateSession = await getEmailAddressUpdateSession(server, id)
 
       await completeEmailAddressUpdate(
         server,
@@ -709,8 +721,11 @@ describe.each([
     })
 
     await expectUnchanged(userId, async () => {
-      const { phoneNumberUpdateSession } =
-        await app.auth.validateRequestPhoneNumberUpdateSessionToken(page)
+      const {
+        phoneNumberUpdateSession: { id }
+      } = await app.auth.validateRequestPhoneNumberUpdateSessionToken(page)
+
+      const phoneNumberUpdateSession = await getPhoneNumberUpdateSession(server, id)
 
       await completePhoneNumberUpdate(
         server,

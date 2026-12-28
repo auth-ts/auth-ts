@@ -13,6 +13,7 @@ export const typedFixtures: Record<"exact" | "loose", string[]> = {
   /** Compiled with exactOptionalPropertyTypes on and off. */
   exact: [
     "typed_actions.ts",
+    "typed_adapter.ts",
     "typed_methods.ts",
     "typed_misspelled_options.ts",
     "typed_oauth_options.ts",
@@ -39,7 +40,8 @@ const compilerOptions = {
  * stop the compiler of whoever imports them.
  */
 const uses = `
-import type { AuthDatabase } from "@auth-ts/auth"
+import { createAuth, type AuthDatabase, type AuthDatabaseOptions } from "@auth-ts/auth"
+import { readUserId, withLogging } from "./typed_adapter.js"
 import {
   createAuthClient,
   type ActionErrorCode,
@@ -70,6 +72,14 @@ const emailOptions = {
   },
   signinCode: { sendSigninEmailCode: send }
 }
+
+declare const sql: AuthDatabaseOptions
+const adapter = withLogging(sql, steps => steps.length)
+void readUserId(adapter, "a")
+const withAdapter = createAuth({ ...emailOptions, database: adapter })
+void withAdapter.validateRequestEmailCodeSigninSessionToken(new Request("https://example.com"))
+// @ts-expect-error no passwords
+void withAdapter.validateRequestPasswordResetToken(new Request("https://example.com"))
 
 const password = { emailAddress: "a", password: "b" }
 const configured = createAuthClient<typeof auth>()

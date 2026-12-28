@@ -5,6 +5,7 @@ import { getIdentityVerificationMethods as getNeonMethods } from "../../../examp
 import {
   allMethodsWithOAuth,
   type Browser,
+  connectOAuthAccount,
   createTestApp,
   expectOk,
   leakedPassword,
@@ -18,6 +19,7 @@ import {
   type TestAppOptions,
   verifyIdentityWithEmailCode,
   verifyIdentityWithOAuth,
+  verifyIdentityWithPasskey,
   verifyIdentityWithPhoneCode,
   verifySignupPhoneNumber
 } from "./helpers/app"
@@ -26,6 +28,9 @@ import {
   createDrizzlePostgresDatabase,
   createSQLiteDatabase
 } from "./helpers/databases"
+import { getAuthDatabase } from "../src/server"
+import { createPasskey } from "./helpers/passkey"
+import { setTwoFactorMethods } from "./helpers/two_factor"
 import { createProviderServer } from "./helpers/provider"
 import { runBefore } from "./helpers/steps"
 
@@ -72,6 +77,15 @@ const kinds = [
 ] as const
 
 type Kind = (typeof kinds)[number]["name"]
+
+async function getCredentials(app: TestApp, id: string) {
+  const user = await getAuthDatabase(app.database).findOne("user", {
+    where: { id },
+    select: ["passwordHash", "username", "emailAddress", "phoneNumber", "displayUsername"]
+  })
+
+  return user!
+}
 
 function startUpdate(browser: Browser, kind: Kind): Promise<string> {
   return browser.run(`start_${kind}_update`)
@@ -149,11 +163,11 @@ describe.each([
           : []
     )
 
-    const user = await app.auth.getUser(userId)
+    const user = await getCredentials(app, userId)
     expect(user[key]).toBeNull()
 
     for (const other of kinds.filter((kind) => kind.name !== name)) {
-      expect(user[other.key], other.name).not.toBeNull()
+      expect(user[other.key], other.name).toBeTruthy()
     }
 
     if (name === "username") {
@@ -161,7 +175,9 @@ describe.each([
     }
 
     if (name === "password") {
-      expect(user.passwordSalt).toBeNull()
+      expect(await app.database.query("SELECT password_hash, password_salt FROM user")).toEqual([
+        { password_hash: null, password_salt: null }
+      ])
     }
 
     expect(JSON.stringify(app.logs)).toContain(event)
@@ -180,7 +196,10 @@ describe.each([
         ? verifyIdentityWithPhoneCode(app, browser)
         : verifyIdentityWithEmailCode(app, browser))
 
-      expect(await remove(browser, name)).toBe(`${name}_not_set`)
+      expect(await remove(browser, name)).toBe(
+        name === "password" ? "user_identity_not_verified" : `${name}_not_set`
+      )
+
       expect(browser.cookies.has(`__Host-${name}_update_session_token`)).toBe(true)
     }
 
@@ -306,7 +325,7 @@ describe.each([
       browser.openPage()
     )
 
-    expect(passwordUpdateSession).toMatchObject({ initialPassword: true })
+    expect(passwordUpdateSession).not.toHaveProperty("initialPassword")
 
     expect(await browser.run("set_password_update_new_password", { newPassword })).toBe(
       "user_identity_not_verified"
@@ -371,20 +390,20 @@ test("a first password can't replace one that was set in the meantime", async ()
     `UPDATE user SET password_hash = (SELECT password_hash FROM user WHERE password_hash IS NOT NULL), password_salt = (SELECT password_salt FROM user WHERE password_salt IS NOT NULL) WHERE id = '${otherUserId}'`
   )
 
-  expect(await remove(otherBrowser, "password")).toBe("conflict")
+  expect(await remove(otherBrowser, "password")).toBe("user_identity_not_verified")
 
   expect(await otherBrowser.run("set_password_update_new_password", { newPassword })).toBe(
     "conflict"
   )
 })
 
-test("changing a password still needs the current one", async () => {
+test("changing a password can use the current one", async () => {
   const app = await createTestApp()
   const browser = app.openBrowser()
   await signUp(app, browser)
   await expectOk(browser.run("start_password_update"))
-  expect(browser.cookies.has("__Host-identity_verification_session_token")).toBe(false)
-  expect(await app.database.countOperations("identity_verification")).toBe(0)
+  expect(browser.cookies.has("__Host-identity_verification_session_token")).toBe(true)
+  expect(await app.database.countOperations("identity_verification")).toBe(1)
 
   expect(await browser.run("verify_password_update_user_password", { password: newPassword })).toBe(
     "incorrect_password"
@@ -394,13 +413,29 @@ test("changing a password still needs the current one", async () => {
   await expectOk(browser.run("set_password_update_new_password", { newPassword }))
 })
 
+async function readPasswordUpdate(app: TestApp, browser: Browser) {
+  const { passwordUpdateSession } = await app.auth.validateRequestPasswordUpdateSessionToken(
+    browser.openPage()
+  )
+
+  expect(Object.keys(passwordUpdateSession).sort()).toEqual([
+    "createdAt",
+    "id",
+    "identityVerified",
+    "sessionId",
+    "userPasswordVerified"
+  ])
+
+  return passwordUpdateSession
+}
+
 test("removing a password needs the current one", async () => {
   const app = await createTestApp()
   const browser = app.openBrowser()
   await signUp(app, browser)
   await expectOk(startUpdate(browser, "password"))
-  expect(browser.cookies.has("__Host-identity_verification_session_token")).toBe(false)
-  expect(await app.database.countOperations("identity_verification")).toBe(0)
+  expect(browser.cookies.has("__Host-identity_verification_session_token")).toBe(true)
+  expect(await app.database.countOperations("identity_verification")).toBe(1)
 
   expect(await browser.run("verify_password_update_user_password", { password: newPassword })).toBe(
     "incorrect_password"
@@ -408,11 +443,40 @@ test("removing a password needs the current one", async () => {
 
   expect(await remove(browser, "password")).toBe("user_identity_not_verified")
   await expectOk(browser.run("verify_password_update_user_password", { password }))
+  const verified = await readPasswordUpdate(app, browser)
+  expect(verified).toMatchObject({ identityVerified: true, userPasswordVerified: true })
+  expect(await readPasswordUpdate(app, browser)).toEqual(verified)
   await expectOk(remove(browser, "password"))
 
   expect(await app.openBrowser().run("sign_in", { emailAddress, password })).toBe(
     "incorrect_password"
   )
+})
+
+test("removal checks the password proof again in the transaction", async () => {
+  const app = await createTestApp()
+  const browser = app.openBrowser()
+  await signUp(app, browser)
+  await startVerifiedUpdate(app, browser, "password")
+  const { id } = await readPasswordUpdate(app, browser)
+
+  const interleaving = runBefore(
+    (step) => "update" in step && step.update === "user" && step.set.passwordHash === null,
+    () =>
+      getAuthDatabase(app.database).update("verification", {
+        where: { id },
+        set: { identifier: null }
+      })
+  )
+
+  try {
+    expect(await remove(browser, "password")).toBe("conflict")
+    expect(interleaving.hasRun()).toBe(true)
+  } finally {
+    interleaving.restore()
+  }
+
+  await expectOk(app.openBrowser().run("sign_in", { emailAddress, password }))
 })
 
 test("a removed password can be set again with a reset", async () => {
@@ -471,7 +535,7 @@ test.each(kinds)("only null removes the $name", async ({ name, key, action, valu
     }
   }
 
-  expect((await app.auth.getUser(userId))[key]).not.toBeNull()
+  expect((await getCredentials(app, userId))[key]).toBeTruthy()
 })
 
 test.each(kinds)("a $name can only be removed by its own update", async ({ name, key }) => {
@@ -503,7 +567,7 @@ test.each(kinds)("a $name can only be removed by its own update", async ({ name,
 
   expect(await remove(browser, name)).toBe(`invalid_${name}_update_session_token`)
   expect(browser.cookies.has(cookie)).toBe(false)
-  expect((await app.auth.getUser(userId))[key]).not.toBeNull()
+  expect((await getCredentials(app, userId))[key]).toBeTruthy()
 })
 
 test("refuses to remove the last way to sign in", async () => {
@@ -533,7 +597,7 @@ test("refuses to remove the last way to sign in", async () => {
 
   const user = await app.auth.getUser(userId)
   expect(user.username).not.toBeNull()
-  expect(user.passwordHash).not.toBeNull()
+  await expectOk(app.openBrowser().run("sign_in", { username, password }))
 })
 
 test("password-only apps confirm with the password", async () => {
@@ -569,7 +633,15 @@ test("without identity verification a first password needs a reset", async () =>
   const browser = app.openBrowser()
   await signUp(app, browser)
   await app.database.query("UPDATE user SET password_hash = NULL, password_salt = NULL")
-  expect(await browser.run("start_password_update")).toBe("password_not_set")
+  await expectOk(browser.run("start_password_update"))
+
+  expect(await browser.run("verify_password_update_user_password", { password })).toBe(
+    "incorrect_password"
+  )
+
+  expect(await browser.run("set_password_update_new_password", { newPassword })).toBe(
+    "user_identity_not_verified"
+  )
 })
 
 test("a sign-in method that is turned off doesn't count", async () => {
@@ -703,7 +775,7 @@ test.each(kinds)("a $name removal can be cancelled", async ({ name, key }) => {
   await expectOk(browser.run(`cancel_${name}_update`))
   expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
   expect(await app.database.countOperations(`${name}_update`)).toBe(0)
-  expect((await app.auth.getUser(userId))[key]).not.toBeNull()
+  expect((await getCredentials(app, userId))[key]).toBeTruthy()
 })
 
 test("sending a removal four times removes it once", async () => {
@@ -963,4 +1035,213 @@ describe.each([
     expect((await app.auth.getUser(userId)).username).toBeNull()
     await app.database.close()
   })
+})
+
+describe.each(["first password", "replacement"])(
+  "signed-in password update without two-step verification (%s)",
+  (kind) => {
+    test.each(["passkey", "oauth", "email", "phone"])("verify with %s", async (method) => {
+      const app = await createTestApp({ ...everything, twoFactor: { methods: ["totp"] } })
+      const browser = app.openBrowser()
+
+      const userId = await signUp(app, browser, {
+        password: kind === "first password" ? null : password
+      })
+
+      await app.database.query(`UPDATE user SET phone_number = '${phoneNumber}'`)
+      const passkey = createPasskey()
+      await registerPasskey(app, browser, passkey)
+      await expectOk(connectOAuthAccount(app, browser))
+
+      const user = await app.auth.getUser(userId)
+      expect(user).not.toHaveProperty("hasPassword")
+
+      const methods = getD1Methods({
+        user,
+        verifyingAction: "password_update",
+        passkeyCount: 1,
+        oauthAccounts: await app.auth.getUserOAuthAccounts(userId),
+        enabledOAuthProviders: ["acme"],
+        canSendCodes: true
+      })
+
+      expect(methods).toMatchObject({
+        passkey: true,
+        oauthProviders: ["acme"],
+        emailCode: true,
+        phoneCode: true,
+        passwordVerificationPath: "/update-password/verify-password"
+      })
+
+      await expectOk(browser.run("start_password_update"))
+
+      expect(await readPasswordUpdate(app, browser)).toMatchObject({
+        identityVerified: false,
+        userPasswordVerified: false
+      })
+
+      expect(await browser.run("set_password_update_new_password", { newPassword })).toBe(
+        "user_identity_not_verified"
+      )
+
+      if (method === "passkey") {
+        await verifyIdentityWithPasskey(app, browser, passkey)
+      } else if (method === "oauth") {
+        await expectOk(verifyIdentityWithOAuth(app, browser))
+      } else if (method === "email") {
+        await verifyIdentityWithEmailCode(app, browser)
+      } else {
+        await verifyIdentityWithPhoneCode(app, browser)
+      }
+
+      expect(await readPasswordUpdate(app, browser)).toMatchObject({
+        identityVerified: true,
+        userPasswordVerified: false
+      })
+
+      expect(await remove(browser, "password")).toBe("user_identity_not_verified")
+      await expectOk(browser.run("set_password_update_new_password", { newPassword }))
+      expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
+      expect((await app.auth.getUser(userId)).twoFactorEnabled).toBe(false)
+
+      expect(await app.openBrowser().run("sign_in", { emailAddress, password: newPassword })).toBe(
+        "ok"
+      )
+    })
+  }
+)
+
+test.each([
+  { methods: ["totp"] },
+  { methods: ["totp", "email_code"] },
+  { methods: ["totp", "phone_code"] },
+  { methods: ["email_code"] },
+  { methods: ["phone_code"] }
+] as const)(
+  "password updates require both steps or a passkey with $methods",
+  async ({ methods }) => {
+    const app = await createTestApp({ ...everything, twoFactor: { methods: [...methods] } })
+    const browser = app.openBrowser()
+    const userId = await createFullAccount(app, browser)
+    const passkey = createPasskey()
+    await registerPasskey(app, browser, passkey)
+    await expectOk(connectOAuthAccount(app, browser))
+    await setTwoFactorMethods(app, [...methods])
+
+    await expectOk(browser.run("start_password_update"))
+    expect(await browser.run("issue_identity_verification_email_code")).toBe("two_factor_required")
+    expect(await browser.run("issue_identity_verification_phone_code")).toBe("two_factor_required")
+
+    expect(
+      await browser.run("verify_identity_verification_email_code", { emailCode: "00000000" })
+    ).toBe("two_factor_required")
+
+    expect(
+      await browser.run("verify_identity_verification_phone_code", { phoneCode: "000000" })
+    ).toBe("two_factor_required")
+
+    expect(
+      await browser.run("issue_identity_verification_oauth_authorization_url", {
+        provider: "acme",
+        ...oauthURLs
+      })
+    ).toBe("two_factor_required")
+
+    expect(await browser.run("set_password_update_new_password", { newPassword })).toBe(
+      "user_identity_not_verified"
+    )
+
+    const { identityVerificationSession } =
+      await app.auth.validateRequestIdentityVerificationSessionToken(browser.openPage())
+
+    const options = {
+      user: await app.auth.getUser(userId),
+      verifyingAction: identityVerificationSession.verifyingAction,
+      twoFactorMethods: identityVerificationSession.twoFactorMethods,
+      passkeyCount: 1,
+      oauthAccounts: await app.auth.getUserOAuthAccounts(userId),
+      enabledOAuthProviders: ["acme"],
+      canSendCodes: true
+    }
+
+    for (const getMethods of [getD1Methods, getMongoDBMethods, getNeonMethods]) {
+      expect(getMethods(options)).toMatchObject({
+        passkey: true,
+        passwordVerificationPath: "/verify-identity/verify-password",
+        emailCode: false,
+        phoneCode: false,
+        oauthProviders: []
+      })
+    }
+
+    await verifyIdentityWithPasskey(app, browser, passkey)
+
+    expect(await readPasswordUpdate(app, browser)).toMatchObject({
+      identityVerified: true,
+      userPasswordVerified: false
+    })
+
+    expect(await remove(browser, "password")).toBe("user_identity_not_verified")
+    await expectOk(browser.run("set_password_update_new_password", { newPassword }))
+
+    expect(await app.openBrowser().run("sign_in", { emailAddress, password: newPassword })).toBe(
+      "two_factor_required"
+    )
+  }
+)
+
+test("a password alone cannot authorize an update when a second step is required", async () => {
+  const app = await createTestApp({ ...everything, twoFactor: { methods: ["email_code"] } })
+  const browser = app.openBrowser()
+  await createFullAccount(app, browser)
+  await setTwoFactorMethods(app, ["email_code"])
+  await expectOk(browser.run("start_password_update"))
+
+  expect(await browser.run("verify_password_update_user_password", { password })).toBe(
+    "two_factor_required"
+  )
+
+  await expectOk(browser.run("verify_identity_verification_user_password", { password }))
+
+  expect(await readPasswordUpdate(app, browser)).toMatchObject({
+    identityVerified: false,
+    userPasswordVerified: false
+  })
+
+  expect(await browser.run("set_password_update_new_password", { newPassword })).toBe(
+    "user_identity_not_verified"
+  )
+
+  expect(await remove(browser, "password")).toBe("user_identity_not_verified")
+  expect(await browser.run("issue_identity_verification_phone_code")).toBe("two_factor_required")
+  await verifyIdentityWithEmailCode(app, browser)
+
+  expect(await readPasswordUpdate(app, browser)).toMatchObject({
+    identityVerified: true,
+    userPasswordVerified: true
+  })
+
+  await expectOk(remove(browser, "password"))
+})
+
+test("a password-only app's second step cannot verify a password update on its own", async () => {
+  const app = await createTestApp({ methods: ["password"], twoFactor: { methods: ["email_code"] } })
+  const browser = app.openBrowser()
+  await signUp(app, browser)
+  await setTwoFactorMethods(app, ["email_code"])
+  await expectOk(browser.run("start_password_update"))
+  expect(await browser.run("issue_identity_verification_email_code")).toBe("two_factor_required")
+  await expectOk(browser.run("verify_identity_verification_user_password", { password }))
+  await verifyIdentityWithEmailCode(app, browser)
+  await expectOk(browser.run("set_password_update_new_password", { newPassword }))
+})
+
+test("cancelling a password update keeps a newer identity check", async () => {
+  const app = await createTestApp()
+  const browser = app.openBrowser()
+  await signUp(app, browser)
+  await expectOk(browser.run("start_password_update"))
+  await expectOk(browser.run("start_account_deletion"))
+  await expectOk(browser.run("cancel_password_update"))
+  await verifyIdentityWithEmailCode(app, browser)
 })

@@ -32,12 +32,7 @@ function ResetPasswordPage() {
         return getErrorMessage(result.errorCode)
       }
 
-      await navigate({
-        to:
-          "phoneNumber" in accountIdentifier
-            ? "/reset-password/verify-phone-code"
-            : "/reset-password/verify-email-code"
-      })
+      await navigate({ to: "/reset-password/verify-code" })
     })
   }
 
