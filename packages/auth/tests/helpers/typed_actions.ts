@@ -262,20 +262,21 @@ export const outputs = async (
 
   type Mixed = "sign_in" | "verify_password_update_user_password"
 
-  for (const mixed of [
-    {} as ActionResult<Mixed>,
-    await client.sendAction({} as Mixed, {} as any)
-  ]) {
-    if (!mixed.ok) {
-      equal<Equal<typeof mixed.errorCode, ActionErrorCode<Mixed>>>()
+  const mixed = await client.sendAction<Mixed>("sign_in", {
+    emailAddress: "a",
+    password: "b",
+    passwordUpdateSessionId: "a"
+  })
 
-      if (mixed.errorCode === "two_factor_required") {
-        // @ts-expect-error only the sign-in has a second step
-        accept(mixed.twoFactorVerificationSessionId)
+  if (!mixed.ok) {
+    equal<Equal<typeof mixed.errorCode, ActionErrorCode<Mixed>>>()
 
-        if ("twoFactorVerificationSessionId" in mixed) {
-          mixed.twoFactorVerificationSessionId satisfies string
-        }
+    if (mixed.errorCode === "two_factor_required") {
+      // @ts-expect-error only the sign-in has a second step
+      accept(mixed.twoFactorVerificationSessionId)
+
+      if ("twoFactorVerificationSessionId" in mixed) {
+        mixed.twoFactorVerificationSessionId satisfies string
       }
     }
   }

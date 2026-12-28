@@ -495,7 +495,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       },
       async run(action, values) {
         const result = await browser.sendAction(action, ...([values] as any))
-        return result.ok ? "ok" : (result.errorCode as any)
+        return result.ok ? "ok" : result.errorCode
       },
       openPage: () => new Request(baseURL, { headers: getHeaders() }),
       submitPage: () => new Request(baseURL, { method: "POST", headers: getHeaders() }),

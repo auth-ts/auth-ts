@@ -136,7 +136,7 @@ test("starting something returns the IDs of its cookies, and never their tokens"
           }
         }
 
-        const { authorizationURL: _, ...returned } = result.values as Record<string, unknown>
+        const { authorizationURL: _, ...returned }: Record<string, unknown> = result.values
         expect(Object.keys(ids), name).not.toHaveLength(0)
         expect(returned, name).toEqual(ids)
 
@@ -232,7 +232,7 @@ const flows: Record<
     invalid: "invalid_password_reset_session_token"
   },
   two_factor_verification: {
-    start: (browser) => browser.sendAction("sign_in", { emailAddress, password }) as never,
+    start: (browser) => browser.sendAction("sign_in", { emailAddress, password }),
     idKey: "twoFactorVerificationSessionId",
     async verify(app, browser, ids) {
       await expectOk(browser.run("issue_two_factor_verification_email_code", ids))
@@ -271,10 +271,10 @@ describe.each(Object.entries(flows))("two tabs in one browser: %s", (name, flow)
     async function start(other = false): Promise<Record<string, string>> {
       // Texts and emails can only be sent so often.
       advanceTime(minute)
-      const result = (await flow.start(browser, other)) as any
-      const id = result.ok ? result.values[flow.idKey] : result[flow.idKey]
-      expect(id).toBe(getPageSessionIds(browser)[flow.idKey])
+      const result = await flow.start(browser, other)
+      const id = getPageSessionIds(browser)[flow.idKey]!
       expect(id).toMatch(/^[a-z2-9]+$/)
+      expect(result.ok ? result.values : result).toHaveProperty(flow.idKey, id)
       return { [flow.idKey]: id }
     }
 
