@@ -81,6 +81,20 @@ export type CodeChannels = Record<CodeChannel, boolean>
 
 export const codeChannels: readonly CodeChannel[] = ["emailAddress", "phoneNumber"]
 
+/** Reads and checks each switch once. Everything after this has to use what it returns. */
+export function readCodeSwitches(
+  name: string,
+  { enabled, emailAddress, phoneNumber }: CodeOptions
+): CodeOptions {
+  const switches = { enabled, emailAddress, phoneNumber }
+
+  for (const [key, value] of Object.entries(switches)) {
+    checkSwitch(`${name}.${key}`, value)
+  }
+
+  return switches
+}
+
 /**
  * Without a choice, codes can go everywhere, so a misspelled one must not count as none. This also checks
  * an option that is off, because it may be on the next time the app starts.
@@ -95,23 +109,15 @@ export function resolveCodeOptions(
     return undefined
   }
 
-  // Everything after this uses these values.
-  const { enabled, emailAddress, phoneNumber } = options
-  const resolved = { enabled, emailAddress, phoneNumber }
-
   for (const key of getOptionNames(options)) {
-    if (!Object.hasOwn(resolved, key)) {
+    if (key !== "enabled" && !codeChannels.some((channel) => channel === key)) {
       throw new Error(
         `${name}.${key} isn't an option. ${name} only takes enabled, emailAddress and phoneNumber`
       )
     }
   }
 
-  for (const [key, value] of Object.entries(resolved)) {
-    checkSwitch(`${name}.${key}`, value)
-  }
-
-  return resolved
+  return readCodeSwitches(name, options)
 }
 
 /** Only the ones that are true. Nothing is on by default. */

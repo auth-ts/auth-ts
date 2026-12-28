@@ -358,17 +358,20 @@ test.each([{}, { prefix: "myapp" }, { prefix: "myapp", domain: "example.com" }])
     browser.cookies.set("locale", "de")
     browser.cookies.set("theme", "a=b")
     browser.cookies.set("session_token_ui_language", "fr")
+    browser.cookies.set("session_token_0xzz", "en")
     await signUp(app, browser)
     advanceTime(minute)
     await expectOk(browser.run("start_email_address_update"))
     await expectOk(browser.run("issue_identity_verification_email_code"))
     const code = app.lastCode("sendIdentityVerificationEmailCode")
     await expectOk(browser.run("verify_identity_verification_email_code", { emailCode: code }))
-    expect([...browser.cookies.keys()].join()).toMatch(/session_token/)
     expect(received).toHaveLength(2)
 
     for (const { headers } of received) {
-      expect(headers.get("Cookie")).toBe("locale=de; theme=a=b; session_token_ui_language=fr")
+      expect(headers.get("Cookie")).toBe(
+        "locale=de; theme=a=b; session_token_ui_language=fr; session_token_0xzz=en"
+      )
+
       expect(headers.has("Authorization")).toBe(false)
       expect(headers.has("Proxy-Authorization")).toBe(false)
     }
@@ -385,7 +388,9 @@ test("knows the names of every cookie of auth.ts", () => {
     "session_jwt",
     "session_ended_a1b2",
     "remembered_device_token_a1b2",
-    `session_token_${encodeId("User_1")}`
+    ...["session_token_", "session_ended_", "remembered_device_token_"].map(
+      (prefix) => prefix + encodeId("User_1")
+    )
   ]
 
   for (const name of names) {
@@ -403,7 +408,9 @@ test("knows the names of every cookie of auth.ts", () => {
     "session_token_",
     "session_token_ui_language",
     "session_ended_at_night",
-    "remembered_device_token_Name"
+    "remembered_device_token_Name",
+    "remembered_device_token_temporary",
+    "session_token_0xzz"
   ]) {
     expect(isAuthCookieName(name)).toBe(false)
   }
@@ -1074,6 +1081,51 @@ describe("createAuth without types", () => {
         )
       }
     })
+  })
+
+  test.each(["constructor", "isPrototypeOf", "toString"])("refuses %s as a choice", (key) => {
+    for (const [name, configure] of codeOptions) {
+      expect(() => create(configure({ [key]: true }))).toThrow(`${name}.${key} isn't an option`)
+    }
+  })
+
+  test("reads two-step verification once", () => {
+    const reads: unknown[] = []
+
+    class TwoFactor {
+      totp = totp
+
+      get emailAddress() {
+        reads.push("emailAddress")
+        return true
+      }
+
+      get phoneNumber() {
+        reads.push("phoneNumber")
+        return reads.filter((name) => name === "phoneNumber").length === 1 ? false : "true"
+      }
+
+      get enabled() {
+        reads.push("enabled")
+        return true
+      }
+    }
+
+    const password = {
+      get twoFactor() {
+        reads.push("twoFactor")
+        return new TwoFactor()
+      }
+    }
+
+    const server = createSharedServer({
+      database: new DocumentDatabase(),
+      ...contacts,
+      password
+    } as unknown as AuthOptions)
+
+    expect(server).toMatchObject({ twoFactorEmailCode: true, twoFactorPhoneCode: false })
+    expect(reads.toSorted()).toEqual(["emailAddress", "enabled", "phoneNumber", "twoFactor"])
   })
 
   test.each<[string, (enabled: unknown) => object]>([

@@ -9,6 +9,7 @@ import { type AuthDatabaseNames, renameColumn, renameTable } from "./database_na
 import { getOptionNames, isFeatureConfigured, resolveFeature } from "./feature_options"
 import { resolveRateLimit } from "./ratelimit"
 import { getAuthDatabase } from "./server"
+import type { TwoFactorOptions } from "./two_factor_options"
 import {
   generateDrizzleSchema,
   generateSQL,
@@ -182,36 +183,70 @@ function removeBindings<T>(value: T): T | undefined {
 }
 
 // A switch from a binding counts as on, because it could be. The tables only depend on what is there.
-// Like the server, this also finds what isn't enumerable or comes from a class.
-function resolveSwitches<T>(value: T, name?: string): T {
-  if (value === placeholder) {
-    return (name === undefined || switches.has(name) ? true : value) as T
-  }
-
-  if (
-    Object.prototype.toString.call(value) !== "[object Object]" ||
-    (name !== undefined && !nestedOptions.has(name))
-  ) {
-    return value
-  }
-
-  return Object.fromEntries(
-    getOptionNames(value as object).map((key) => [key, resolveSwitches(value[key as keyof T], key)])
-  ) as T
+function resolveSwitch<T>(value: T): T | true {
+  return value === placeholder ? true : value
 }
 
-// Anything else could be an object of the app that contains itself.
-const nestedOptions = new Set(["reset", "twoFactor", "identityVerification", "totp"])
+function isOptions(value: unknown): value is object {
+  return Object.prototype.toString.call(value) === "[object Object]"
+}
 
-const switches = new Set([
-  "enabled",
-  "emailAddress",
-  "phoneNumber",
-  "reset",
-  "identityVerification",
-  "allowPasskeyOnly",
-  "allowRememberDevice"
-])
+// These only read what the checks and the tables need. Other getters of a class may need a client that
+// only exists inside a Worker.
+function resolveCodeSwitches(option: library.AuthOptions["signinCode"]) {
+  if (!isOptions(option)) {
+    return resolveSwitch(option)
+  }
+
+  return {
+    // Only their names, because createAuth refuses the ones it doesn't know.
+    ...Object.fromEntries(getOptionNames(option).map((name) => [name, undefined])),
+    enabled: resolveSwitch(option.enabled),
+    emailAddress: resolveSwitch(option.emailAddress),
+    phoneNumber: resolveSwitch(option.phoneNumber)
+  }
+}
+
+function resolveUsernameSwitches(username: library.AuthOptions["username"]) {
+  return isOptions(username)
+    ? { enabled: resolveSwitch(username.enabled) }
+    : resolveSwitch(username)
+}
+
+function resolvePasskeySwitches(passkey: library.AuthOptions["passkey"]) {
+  return isOptions(passkey)
+    ? {
+        enabled: resolveSwitch(passkey.enabled),
+        allowPasskeyOnly: resolveSwitch(passkey.allowPasskeyOnly)
+      }
+    : resolveSwitch(passkey)
+}
+
+function resolvePasswordSwitches(password: library.AuthOptions["password"]) {
+  if (!isOptions(password)) {
+    return resolveSwitch(password)
+  }
+
+  const { twoFactor }: { twoFactor?: Partial<TwoFactorOptions> } = password
+
+  return {
+    enabled: resolveSwitch(password.enabled),
+    reset: resolveCodeSwitches(password.reset),
+    twoFactor: isOptions(twoFactor) ? resolveTwoFactorSwitches(twoFactor) : twoFactor
+  }
+}
+
+function resolveTwoFactorSwitches(twoFactor: Partial<TwoFactorOptions>) {
+  const { totp } = twoFactor
+
+  return {
+    enabled: resolveSwitch(twoFactor.enabled),
+    emailAddress: resolveSwitch(twoFactor.emailAddress),
+    phoneNumber: resolveSwitch(twoFactor.phoneNumber),
+    identityVerification: resolveCodeSwitches(twoFactor.identityVerification),
+    totp: isOptions(totp) ? { issuer: totp.issuer, encryptionKey: totp.encryptionKey } : totp
+  }
+}
 
 async function readConfig(file: string): Promise<SchemaOptions> {
   if (existsSync(".env")) {
@@ -236,11 +271,11 @@ async function readConfig(file: string): Promise<SchemaOptions> {
             phoneNumber: options.phoneNumber,
             clientIPCountryHeader: options.clientIPCountryHeader,
             oauth: options.oauth,
-            username: resolveSwitches(options.username),
-            password: resolveSwitches(options.password),
-            passkey: resolveSwitches(options.passkey),
-            signinCode: resolveSwitches(options.signinCode),
-            rateLimit: resolveSwitches(options.rateLimit)
+            username: resolveUsernameSwitches(options.username),
+            password: resolvePasswordSwitches(options.password),
+            passkey: resolvePasskeySwitches(options.passkey),
+            signinCode: resolveCodeSwitches(options.signinCode),
+            rateLimit: resolveSwitch(options.rateLimit)
           } as library.AuthOptions
 
           const auth = library.createAuth({

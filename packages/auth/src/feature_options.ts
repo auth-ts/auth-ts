@@ -35,21 +35,24 @@ export function resolveFeature<Options extends { enabled?: boolean }>(
 
 /**
  * The names of everything that reading an option can find, so also what isn't enumerable and what it
- * inherits, such as a getter of a class.
+ * inherits, such as a getter of a class. It doesn't read them.
  */
 export function getOptionNames(options: object): string[] {
   const names = new Set<string>()
 
-  // Up to Object.prototype. In another realm it's another object.
   for (
     let object: object | null = options;
-    object !== null && !Object.hasOwn(object, "isPrototypeOf");
+    object !== null;
     object = Object.getPrototypeOf(object)
   ) {
-    Object.getOwnPropertyNames(object).forEach((name) => names.add(name))
+    for (const name of Object.getOwnPropertyNames(object)) {
+      // Every object inherits these, such as constructor. As one of its own, it's a mistake.
+      if (object === options || !(name in Object.prototype)) {
+        names.add(name)
+      }
+    }
   }
 
-  names.delete("constructor")
   return [...names]
 }
 

@@ -115,7 +115,12 @@ test.for([
   ],
   [
     "getters of a class",
-    `password: new (class { get twoFactor() { return { totp } } })(),
+    `password: new (class {
+      self = this
+      totp = totp
+      get twoFactor() { return this }
+      get client() { throw new Error("only inside a Worker") }
+    })(),
     passkey: new (class { self = this; get allowPasskeyOnly() { return env.FLAG } })(),`
   ]
 ] as const)("options from %s get the same tables", async ([, options], { run, read, write }) => {
