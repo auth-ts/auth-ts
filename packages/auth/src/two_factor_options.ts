@@ -18,9 +18,13 @@ type TwoFactorBaseOptions = {
   /** Lets people skip the second step of a password sign-in for 30 days in a browser they choose. */
   allowRememberDevice?: boolean
   /**
-   * Also lets people confirm it's them with a code by email or text before a sensitive change. The
-   * codes of a second step can always do that, so you only need this if `totp` is your only method.
-   * `signinCode`, `passkey` and `oauth` turn on these codes without it.
+   * How people without a second step confirm it's them before a sensitive change, such as adding their
+   * first one. They can use both `emailAddress` and `phoneNumber` if your app has them, and each request
+   * sends one code to one of them. Only allow some with `{ emailAddress: true }`, or turn it off with
+   * `false`.
+   *
+   * This never adds a second step or replaces one. The contacts you turn on as a second step can always
+   * confirm it's the user, and with `signinCode`, `passkey` or `oauth` turned on, so can every contact.
    */
   identityVerification?: Feature<CodeOptions>
 }

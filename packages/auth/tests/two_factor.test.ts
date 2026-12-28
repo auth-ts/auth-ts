@@ -1483,7 +1483,7 @@ describe("the options", () => {
         phoneNumber: false,
         twoFactor: { methods: ["totp"], identityVerification: false }
       },
-      "needs identityVerification when totp is the only method"
+      "identityVerification can't be off when totp is the only method"
     ]
   ] satisfies [string, TestAppOptions, string][])("refuses %s", async (_, options, message) => {
     await expect(createTestApp({ ...everything, ...options })).rejects.toThrow(message)

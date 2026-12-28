@@ -119,15 +119,6 @@ export function configure(c: Config) {
   const secondStepMissing =
     c.password && c.twoFactor && !second.totp && !second.email && !second.phone
 
-  // Another method always confirms it's the user by email and text. With only a password, the second step
-  // does that, and not everyone may be able to get its codes.
-  const identityCodes =
-    !c.email &&
-    !c.phone &&
-    !c.passkey &&
-    !oauth &&
-    ((email && !second.email) || (phone && !second.phone))
-
   const parts = [
     mongo
       ? "database"
@@ -169,8 +160,7 @@ export function configure(c: Config) {
                       "encryptionKey: process.env.TOTP_ENCRYPTION_KEY!"
                     ]).replaceAll("\n", "\n  ")
                   ]
-                : []),
-              ...(identityCodes ? ["identityVerification: true"] : [])
+                : [])
             ]).replaceAll("\n", "\n  ")
           ]
         : [])

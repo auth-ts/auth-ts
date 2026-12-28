@@ -17,8 +17,8 @@ const totp = { issuer: "Example", encryptionKey: "key" }
 const variable = { database, emailAddress: email, signinCode: { phoneNumber: true } } as const
 `
 
-const addIdentityVerification =
-  '"add identityVerification to password.twoFactor when totp is the only second step"'
+const identityVerificationOff =
+  "password.twoFactor.identityVerification can't be off when totp is the only second step"
 
 const chooseSignin = '"set emailAddress or phoneNumber to true in signinCode, or turn it off"'
 const chooseReset = '"set emailAddress or phoneNumber to true in password.reset, or turn it off"'
@@ -53,7 +53,10 @@ const cases: [options: string, ...messages: string[]][] = [
     "{ database, emailAddress: email, password: { twoFactor: { emailAddress: false } } }",
     '"set emailAddress or phoneNumber to true in password.twoFactor, or add totp"'
   ],
-  ["{ database, emailAddress: email, password: { twoFactor: { totp } } }", addIdentityVerification],
+  [
+    "{ database, emailAddress: email, password: { twoFactor: { totp, identityVerification: false } } }",
+    identityVerificationOff
+  ],
   [
     "{ database, emailAddress: { sendCodes: send }, signinCode: true }",
     "Did you mean to write 'sendCode'?"
@@ -65,9 +68,7 @@ const cases: [options: string, ...messages: string[]][] = [
   ],
   ["{ database, emailAddress: email, password: true }"],
   ["{ database, emailAddress: email, password: true, signinCode: true, passkey: true }"],
-  [
-    "{ database, emailAddress: email, password: { twoFactor: { totp, identityVerification: true } } }"
-  ],
+  ["{ database, emailAddress: email, password: { reset: false, twoFactor: { totp } } }"],
   ["{ database, emailAddress: email, password: { twoFactor: { totp } }, passkey: true }"],
   ["{ database, phoneNumber: phone, signinCode: true, oauth: { acme: provider } }"]
 ]

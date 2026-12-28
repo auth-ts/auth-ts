@@ -49,14 +49,16 @@ type Sends<C, Codes, Feature extends string> = {
       : `${Feature}${CodeNames[K]}Code`
 }[CodeChannel]
 
-// Resets are on with passwords, so leaving them out isn't the same as false.
-type ResetOf<Password> = Password extends Off
-  ? never
-  : "reset" extends keyof Password
-    ? undefined extends Password["reset"]
-      ? Exclude<Password["reset"], undefined> | true
-      : Password["reset"]
+// These are on without a choice, so leaving them out is the same as true.
+type OnByDefault<T, K extends string> = T extends unknown
+  ? K extends keyof T
+    ? undefined extends T[K]
+      ? Exclude<T[K], undefined> | true
+      : T[K]
     : true
+  : never
+
+type ResetOf<Password> = Password extends Off ? never : OnByDefault<Password, "reset">
 
 type AllowsPasskeyOnly<C, Passkey = Field<C, "passkey">> = Passkey extends Off
   ? never
@@ -101,7 +103,7 @@ type IdentityCode<C, K extends CodeChannel> = [Has<C, K>] extends [never]
   ? never
   : [On<C, "passkey"> | On<C, "signinCode"> | OAuth<C>] extends [never]
     ? [
-        | Extract<ChannelsOf<Field<TwoFactorField<C>, "identityVerification">>, K>
+        | Extract<ChannelsOf<OnByDefault<TwoFactorField<C>, "identityVerification">>, K>
         | Extract<TwoFactor<C>, `twoFactor${CodeNames[K]}Code`>
       ] extends [never]
       ? never
@@ -177,7 +179,7 @@ interface NeedsSigninMethod {
 }
 
 interface NeedsIdentityVerification {
-  "add identityVerification to password.twoFactor when totp is the only second step": never
+  "password.twoFactor.identityVerification can't be off when totp is the only second step": never
 }
 
 type InvalidCodeChannels<Message extends string> = { [K in Message]: never }

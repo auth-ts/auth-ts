@@ -412,7 +412,9 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
         twoFactor: {
           enabled: twoFactor.enabled,
           allowRememberDevice: twoFactor.allowRememberDevice,
-          identityVerification: twoFactor.identityVerification ?? true,
+          ...(twoFactor.identityVerification !== undefined && {
+            identityVerification: twoFactor.identityVerification
+          }),
           emailAddress: twoFactor.methods.includes("email_code"),
           phoneNumber: twoFactor.methods.includes("phone_code"),
           ...(twoFactor.methods.includes("totp") && {

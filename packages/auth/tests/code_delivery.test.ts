@@ -21,10 +21,12 @@ import {
   signUp,
   type TestApp,
   type TestAppOptions,
+  totpEncryptionKey,
   verifyIdentityWithEmailCode
 } from "./helpers/app"
 import { DocumentDatabase } from "./helpers/document_database"
 import {
+  getTOTP,
   setTwoFactorMethods,
   verifySecondStep,
   verifyTwoFactorRegistration
@@ -534,6 +536,249 @@ describe("which codes are on", () => {
     ]
   ])("%s", async (_, options, expected) => {
     expect(await getActions(options)).toEqual(expected)
+  })
+})
+
+describe("password.twoFactor.identityVerification", () => {
+  const totp = { issuer: "Example", encryptionKey: totpEncryptionKey }
+  const contact = { sendCode: async () => {} }
+  const both = { emailAddress: contact, phoneNumber: contact }
+
+  const create = (options: Omit<AuthOptions, "database">) =>
+    createSharedServer({ database: new DocumentDatabase(), ...options } as AuthOptions)
+
+  test.each<[string, Omit<AuthOptions, "database">, email: boolean, phone: boolean]>([
+    ["left out", { ...both, password: { twoFactor: { totp } } }, true, true],
+    [
+      "left out with only email",
+      { emailAddress: contact, password: { twoFactor: { totp } } },
+      true,
+      false
+    ],
+    [
+      "left out with only texts",
+      { phoneNumber: contact, password: { twoFactor: { totp } } },
+      false,
+      true
+    ],
+    [
+      "left out while resets are off",
+      { ...both, password: { reset: false, twoFactor: { totp } } },
+      true,
+      true
+    ],
+    [
+      "left out while resets are only by email",
+      { ...both, password: { reset: { emailAddress: true }, twoFactor: { totp } } },
+      true,
+      true
+    ],
+    [
+      "left out with a second step by text",
+      { ...both, password: { twoFactor: { phoneNumber: true } } },
+      true,
+      true
+    ],
+    [
+      "left out while nobody new can set up a second step",
+      { ...both, password: { twoFactor: { enabled: false, totp } } },
+      true,
+      true
+    ],
+    [
+      "undefined",
+      { ...both, password: { twoFactor: { totp, identityVerification: undefined } } },
+      true,
+      true
+    ],
+    [
+      "true",
+      { ...both, password: { twoFactor: { totp, identityVerification: true } } },
+      true,
+      true
+    ],
+    ["{}", { ...both, password: { twoFactor: { totp, identityVerification: {} } } }, true, true],
+    [
+      "only email",
+      {
+        ...both,
+        password: { twoFactor: { totp, identityVerification: { emailAddress: true } } }
+      },
+      true,
+      false
+    ],
+    [
+      "everything but email",
+      {
+        ...both,
+        password: {
+          twoFactor: { totp, identityVerification: { emailAddress: false, phoneNumber: true } }
+        }
+      },
+      false,
+      true
+    ],
+    [
+      "false with a second step by email",
+      { ...both, password: { twoFactor: { emailAddress: true, identityVerification: false } } },
+      true,
+      false
+    ],
+    [
+      "off with a second step by text",
+      {
+        ...both,
+        password: { twoFactor: { phoneNumber: true, identityVerification: { enabled: false } } }
+      },
+      false,
+      true
+    ],
+    [
+      "false while nobody new can set up a second step",
+      { ...both, password: { twoFactor: { enabled: false, totp, identityVerification: false } } },
+      false,
+      false
+    ],
+    [
+      "false with sign-in codes",
+      { ...both, signinCode: true, password: { twoFactor: { totp, identityVerification: false } } },
+      true,
+      true
+    ],
+    ["no second step", { ...both, password: true }, false, false]
+  ])("%s", (_, options, email, phone) => {
+    const server = create(options)
+    expect(server.identityVerificationEmailCode).toBe(email)
+    expect(server.identityVerificationPhoneCode).toBe(phone)
+    const password = options.password as { twoFactor?: Record<string, unknown> }
+
+    // It never adds a second step.
+    expect(server).toMatchObject({
+      twoFactorEmailCode: password.twoFactor?.emailAddress === true,
+      twoFactorPhoneCode: password.twoFactor?.phoneNumber === true,
+      twoFactorTOTP: password.twoFactor?.totp !== undefined
+    })
+  })
+
+  test.each([both, { emailAddress: contact }, { phoneNumber: contact }])(
+    "can't be off when nobody could set up an authenticator app",
+    (contacts) => {
+      const message = "identityVerification can't be off when totp is the only method"
+
+      for (const identityVerification of [false, { enabled: false }]) {
+        const twoFactor = { totp, identityVerification }
+
+        const options = { ...contacts, password: { twoFactor } } as Omit<AuthOptions, "database">
+        expect(() => create(options)).toThrow(message)
+        // Other methods can still confirm it's the user.
+        create({ ...options, passkey: true } as Omit<AuthOptions, "database">)
+      }
+    }
+  )
+
+  // The password option goes to createAuth as it is here, without anything from the test app. The one
+  // before only says which tables there are.
+  const createTOTPApp = (options: TestAppOptions = {}, enabled?: boolean) =>
+    createDeliveryApp({
+      methods: ["password"],
+      twoFactor: { methods: ["totp"] },
+      ...options,
+      changeOptions: (given) =>
+        ({
+          ...given,
+          password: {
+            reset: false,
+            twoFactor: { totp, ...(enabled !== undefined && { enabled }) }
+          }
+        }) as AuthOptions
+    })
+
+  test.each(channels)(
+    "a code to %s lets people set up their first second step",
+    async (channel) => {
+      const { app, deliveries } = await createTOTPApp()
+      const browser = await signUpWithBoth(app)
+      deliveries.length = 0
+      await expectOk(browser.run("start_two_factor_registration"))
+      expect(await browser.run("issue_two_factor_registration_totp_key")).not.toBe("ok")
+      await expectOk(browser.run(`issue_identity_verification_${short[channel]}_code`))
+
+      expect(deliveries).toEqual([
+        expect.objectContaining({
+          channel,
+          to: contacts[channel],
+          purpose: "identity_verification"
+        })
+      ])
+
+      const { code } = deliveries[0]!
+
+      await expectOk(
+        channel === "emailAddress"
+          ? browser.run("verify_identity_verification_email_code", { emailCode: code })
+          : browser.run("verify_identity_verification_phone_code", { phoneCode: code })
+      )
+
+      const { totpKey } = await verifyTwoFactorRegistration(app, browser, "totp")
+      deliveries.length = 0
+
+      // From now on, only that app or a recovery code works, also while nobody new can set one up.
+      for (const enabled of [undefined, false]) {
+        const { app: current, deliveries: sent } = await createTOTPApp(
+          { createDatabase: async () => app.database },
+          enabled
+        )
+
+        advanceTime(minute)
+        const visitor = current.openBrowser()
+
+        expect(await visitor.run("sign_in", { emailAddress, password })).toBe("two_factor_required")
+        expect(await verifySecondStep(current, visitor, "totp", totpKey)).toBe("ok")
+        advanceTime(minute)
+        await expectOk(visitor.run("start_account_deletion"))
+
+        const expectNoCodes = async () => {
+          for (const type of ["email", "phone"] as const) {
+            expect(await visitor.run(`issue_identity_verification_${type}_code`)).toBe(
+              "two_factor_required"
+            )
+          }
+
+          expect(
+            await visitor.run("verify_identity_verification_email_code", { emailCode: code })
+          ).toBe("two_factor_required")
+
+          expect(
+            await visitor.run("verify_identity_verification_phone_code", { phoneCode: code })
+          ).toBe("two_factor_required")
+        }
+
+        await expectNoCodes()
+        await expectOk(visitor.run("verify_identity_verification_user_password", { password }))
+        await expectNoCodes()
+        expect(await visitor.run("confirm_account_deletion")).not.toBe("ok")
+        expect(sent).toEqual([])
+
+        await expectOk(visitor.run("verify_identity_verification_totp", { totp: getTOTP(totpKey) }))
+      }
+    }
+  )
+
+  test("people without a second step can use the codes while nobody new can set one up", async () => {
+    const { app, deliveries } = await createTOTPApp({}, false)
+    const browser = await signUpWithBoth(app)
+    await expect(browser.run("start_two_factor_registration")).rejects.toThrow("400")
+    await expectOk(browser.run("start_account_deletion"))
+    await expectOk(browser.run("issue_identity_verification_phone_code"))
+    expect(deliveries.at(-1)).toMatchObject({ purpose: "identity_verification", to: phoneNumber })
+
+    await expectOk(
+      browser.run("verify_identity_verification_phone_code", {
+        phoneCode: deliveries.at(-1)!.code
+      })
+    )
+
+    expect(await browser.run("confirm_account_deletion")).toBe("ok")
   })
 })
 

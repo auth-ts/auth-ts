@@ -165,7 +165,51 @@ const createAuths = (
     twoFactor: createAuth({
       ...shared,
       emailAddress,
-      password: { ...password, twoFactor: { totp, identityVerification: true } }
+      password: { ...password, twoFactor: { totp } }
+    }),
+    twoFactorWithBoth: createAuth({
+      ...shared,
+      emailAddress,
+      phoneNumber,
+      password: { reset: false, twoFactor: { totp } }
+    }),
+    identityByEmailOnly: createAuth({
+      ...shared,
+      emailAddress,
+      phoneNumber,
+      password: { twoFactor: { totp, identityVerification: { emailAddress: true } } }
+    }),
+    identityBySecondStepOnly: createAuth({
+      ...shared,
+      emailAddress,
+      phoneNumber,
+      password: { twoFactor: { phoneNumber: true, identityVerification: false } }
+    }),
+    identityWithPasskeys: createAuth({
+      ...shared,
+      emailAddress,
+      phoneNumber,
+      passkey: true,
+      password: { twoFactor: { totp, identityVerification: false } }
+    }),
+    dynamicIdentity: createAuth({
+      ...shared,
+      emailAddress,
+      phoneNumber,
+      password: { twoFactor: { emailAddress: true, identityVerification: flag } }
+    }),
+    conditionalIdentity: createAuth({
+      ...shared,
+      emailAddress,
+      phoneNumber,
+      password: {
+        twoFactor: { totp, ...(flag && { identityVerification: { emailAddress: true } }) }
+      }
+    }),
+    maybeTwoFactor: createAuth({
+      ...shared,
+      emailAddress,
+      password: { reset: false, ...(flag && { twoFactor: { totp } }) }
     }),
     twoFactorOff: createAuth({
       ...shared,
@@ -471,8 +515,19 @@ export const choices = async (): Promise<void> => {
     twoFactorRegistrationSessionId: "a"
   })
 
-  // @ts-expect-error the second step only uses texts
+  // It only chooses texts as the second step, and not for anything else.
   await mixed.sendAction("issue_identity_verification_email_code", {
+    identityVerificationSessionId: "a"
+  })
+
+  const byEmail = createAuthClient<Auths["identityByEmailOnly"]>()
+
+  await byEmail.sendAction("issue_identity_verification_email_code", {
+    identityVerificationSessionId: "a"
+  })
+
+  // @ts-expect-error only email
+  await byEmail.sendAction("issue_identity_verification_phone_code", {
     identityVerificationSessionId: "a"
   })
 

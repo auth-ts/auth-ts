@@ -228,12 +228,9 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
 }
 
 export const secondSteps = (): void => {
-  // @ts-expect-error a stolen password could add an authenticator app
   createAuth({ database, emailAddress, password: { twoFactor: { totp } } })
-  // @ts-expect-error a stolen password could add an authenticator app
-  createAuth({ database, phoneNumber, password: { twoFactor: { totp } } })
+  createAuth({ database, phoneNumber, password: { reset: false, twoFactor: { totp } } })
 
-  // @ts-expect-error a stolen password could add an authenticator app
   createAuth({
     database,
     emailAddress,
@@ -241,21 +238,37 @@ export const secondSteps = (): void => {
     password: { ...password, twoFactor: { enabled: true, totp } }
   })
 
-  // @ts-expect-error a stolen password could add an authenticator app
+  const variable = { database, emailAddress, password: { ...password, twoFactor: { totp } } }
+  createAuth(variable)
+
+  // @ts-expect-error nobody could confirm it's them to set it up
   createAuth({
     database,
     emailAddress,
+    phoneNumber,
     password: { twoFactor: { totp, identityVerification: false } }
   })
 
-  const variable = { database, emailAddress, password: { ...password, twoFactor: { totp } } }
-  // @ts-expect-error a variable is no different
-  createAuth(variable)
+  // @ts-expect-error nobody could confirm it's them to set it up
+  createAuth({
+    database,
+    emailAddress,
+    password: { twoFactor: { enabled: true, totp, identityVerification: { enabled: false } } }
+  })
+
+  const noIdentity = { totp, identityVerification: false } as const
+  createAuth({ database, emailAddress, passkey: true, password: { twoFactor: noIdentity } })
+
+  createAuth({
+    database,
+    emailAddress,
+    password: { twoFactor: { emailAddress: true, identityVerification: false } }
+  })
 
   // It might be off, so only createSharedServer can tell.
-  createAuth({ database, emailAddress, password: { twoFactor: { enabled: flag, totp } } })
-  createAuth({ database, emailAddress, password: { twoFactor: flag ? { totp } : undefined } })
-  createAuth({ database, emailAddress, password: { enabled: flag, twoFactor: { totp } } })
+  createAuth({ database, emailAddress, password: { twoFactor: { enabled: flag, ...noIdentity } } })
+  createAuth({ database, emailAddress, password: { twoFactor: flag ? noIdentity : undefined } })
+  createAuth({ database, emailAddress, password: { enabled: flag, twoFactor: noIdentity } })
 
   createAuth({
     database,
@@ -274,7 +287,7 @@ export const secondSteps = (): void => {
   createAuth({
     database,
     emailAddress,
-    password: { twoFactor: { totp, identityVerification: true } }
+    password: { twoFactor: { totp, identityVerification: flag ? {} : undefined } }
   })
 
   createAuth({

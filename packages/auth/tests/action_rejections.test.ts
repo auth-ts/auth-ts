@@ -271,7 +271,7 @@ const twoFactor = { totp, emailAddress: true, phoneNumber: true }
 const withTwoFactor = { emailAddress, phoneNumber, password: { ...password, twoFactor } }
 
 const emailCheck =
-  "it needs emailAddress, and password.twoFactor with emailAddress or identityVerification.emailAddress set to true, or passkey, signinCode or oauth turned on, in createAuth"
+  "it needs emailAddress, and password.twoFactor, or passkey, signinCode or oauth turned on, in createAuth"
 
 // Each setup after the reason follows its advice, so the action has to be on there.
 type Case = [action: ActionName, before: object, reason: string, ...after: object[]]
@@ -406,7 +406,7 @@ const cases: Case[] = [
     "issue_identity_verification_email_code",
     { emailAddress, password },
     emailCheck,
-    { emailAddress, password: { ...password, twoFactor: { totp, identityVerification: true } } },
+    { emailAddress, password: { ...password, twoFactor: { totp } } },
     { emailAddress, password, passkey: {} }
   ],
   [
@@ -414,6 +414,21 @@ const cases: Case[] = [
     { phoneNumber, signinCode },
     emailCheck,
     withTwoFactor
+  ],
+  [
+    "issue_identity_verification_phone_code",
+    {
+      emailAddress,
+      phoneNumber,
+      password: { twoFactor: { totp, identityVerification: { emailAddress: true } } }
+    },
+    "it needs password.twoFactor.identityVerification turned on with phoneNumber, or passkey, signinCode or oauth turned on, in createAuth",
+    { emailAddress, phoneNumber, password: { twoFactor: { totp } } },
+    {
+      emailAddress,
+      phoneNumber,
+      password: { twoFactor: { totp, identityVerification: { phoneNumber: true } } }
+    }
   ],
   [
     "verify_two_factor_verification_totp",
@@ -435,7 +450,7 @@ const cases: Case[] = [
   ],
   [
     "issue_two_factor_registration_email_code",
-    { emailAddress, password: { ...password, twoFactor: { totp, identityVerification: true } } },
+    { emailAddress, password: { ...password, twoFactor: { totp } } },
     "it needs password and password.twoFactor turned on with emailAddress set to true in createAuth",
     withTwoFactor
   ],

@@ -33,18 +33,27 @@ openssl rand -base64 32
 
 ### Confirm it's them first
 
-People [confirm it's them](/docs/account/verify) before they add a method. Without that, someone with a stolen password could add their own app and lock out the owner. `signinCode`, `passkey` and `oauth` already send codes for this, and so does a second step by email or text.
+People [confirm it's them](/docs/account/verify) before they add their first method. Without that, someone with a stolen password could add their own app and lock out the owner. This works without any setup, also if `totp` is your only method: people can get a code at any contact your app has, and each request sends one code to one of them.
 
-In an app with only passwords, that leaves out people the second step can't reach, such as everyone if `totp` is your only method. Then add `identityVerification`. People can then get this code at any contact you've set up, or only at the ones you choose:
+If you add `phoneNumber` later, they can also get these codes by text. To stop that, list the contacts you want:
 
 ```ts
 twoFactor: {
   totp,
-  identityVerification: true // or { emailAddress: true }
+  identityVerification: { emailAddress: true }
 }
 ```
 
-These codes have `identity_verification` as their `purpose`. They only confirm that it's them, and are never a second step.
+| `identityVerification`          | Where people without a second step can get a code                       |
+| ------------------------------- | ----------------------------------------------------------------------- |
+| Left out, `true` or `{}`        | At any contact                                                          |
+| `{ emailAddress: true }`        | By email, and at any contact you use as a second step                   |
+| `false` or `{ enabled: false }` | Only at a contact you use as a second step, such as `phoneNumber: true` |
+
+- **Whoever has a second step still needs it.** These codes have `identity_verification` as their `purpose`. They never add a method or replace one.
+- **`false` is refused if `totp` is your only method,** because then nobody could set it up.
+- **People need one of these contacts on their account.** With `{ emailAddress: true }`, someone with only a phone number adds an email address first.
+- **It changes nothing while `signinCode`, `passkey` or `oauth` is on.** They already send these codes to every contact, so `false` isn't refused then either.
 
 ## Choose methods
 

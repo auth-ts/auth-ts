@@ -40,7 +40,7 @@ password: { reset: { emailAddress: true } }
 
 | `signinCode` or `password.reset`                     | Where codes go                                    |
 | ---------------------------------------------------- | ------------------------------------------------- |
-| `true` or `{}`, or `password` without `reset`        | Every contact you've set up                       |
+| `true` or `{}`, or `password` without `reset`        | Any contact you've set up                         |
 | `{ emailAddress: true }`                             | Only email addresses, also with `phoneNumber` set |
 | `{ emailAddress: true, phoneNumber: true }`          | Both. `createAuth` throws if one isn't set up     |
 | `false` or `{ enabled: false }`                      | Nowhere. It's off                                 |
@@ -48,7 +48,7 @@ password: { reset: { emailAddress: true } }
 
 A misspelled choice, such as `{ email: true }`, is refused when your app starts, because it could otherwise look like no choice. So is a value that isn't `true` or `false`, such as `"false"` from an environment variable.
 
-[Two-step verification](/docs/account/two-factor#add-it) never uses this default, so a new contact can't become a second step by itself.
+[Two-step verification](/docs/account/two-factor#add-it) never uses this default, so a new contact can't become a second step by itself. Only the codes that let people [confirm it's them](/docs/account/two-factor#confirm-its-them-first) before they set one up do, and `password.twoFactor.identityVerification` takes the same choices.
 
 ## Turn a method off
 
@@ -108,7 +108,7 @@ Turning passkeys off never lets them in another way. `false` leaves `allowPasske
 | `rateLimit`                               | Counted in the database    | Not counted, and the `rate_limit` table goes. See [Rate limits](/docs/production/rate-limits)           |
 | `password.twoFactor`                      | Refused, choose methods    | Refused. Set `enabled: false` next to the methods, so people who use them still need them               |
 | `password.twoFactor.totp`                 | Refused, it needs a key    | Refused. Leave it out after [these steps](/docs/database#remove-only-one-method)                        |
-| `password.twoFactor.identityVerification` | Codes to any contact       | Only the codes of the second step                                                                       |
+| `password.twoFactor.identityVerification` | On, which is the default   | Only the contacts of the second step. Refused if there are none and nothing else confirms it's them     |
 | `emailAddress`, `phoneNumber`             | Refused, needs `sendCode`  | Refused. There's no way to pause one                                                                    |
 | `oauth` and its providers                 | Refused, needs credentials | Refused. Set `enabled: false` in each provider, because connected accounts still use its other settings |
 

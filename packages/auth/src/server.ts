@@ -412,14 +412,15 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     throw new Error("password.twoFactor needs emailAddress or phoneNumber set to true, or totp")
   }
 
-  // The codes of a second step can always confirm it's the user. These are added to them.
-  const twoFactorIdentityOptions = resolveCodeOptions(
-    "password.twoFactor.identityVerification",
-    twoFactorOptions?.identityVerification
-  )
+  // The codes of a second step can always confirm it's the user. These are added to them, for people who
+  // haven't set up a second step yet. Everyone else needs one of theirs.
+  const twoFactorIdentityOptions =
+    resolveCodeOptions(
+      "password.twoFactor.identityVerification",
+      twoFactorOptions?.identityVerification
+    ) ?? {}
 
-  const twoFactorIdentityVerification =
-    twoFactorIdentityOptions !== undefined && twoFactorIdentityOptions.enabled !== false
+  const twoFactorIdentityVerification = twoFactor && twoFactorIdentityOptions.enabled !== false
 
   const twoFactorIdentityChannels = twoFactorIdentityVerification
     ? getCodeChannels(twoFactorIdentityOptions, availableChannels)
@@ -463,7 +464,9 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     !identityVerificationEmailCode &&
     !identityVerificationPhoneCode
   ) {
-    throw new Error("password.twoFactor needs identityVerification when totp is the only method")
+    throw new Error(
+      "password.twoFactor.identityVerification can't be off when totp is the only method, because then nobody could set it up"
+    )
   }
 
   const signinEmailCode = enabledAuthMethods.signinCode && signinCodeChannels.emailAddress

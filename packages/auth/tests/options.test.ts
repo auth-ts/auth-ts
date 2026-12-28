@@ -241,13 +241,16 @@ test("needs a way to sign in for the first time", async () => {
 
 test("an authenticator app alone needs a way to confirm it's you", async () => {
   const totp: TestAppOptions["twoFactor"] = { methods: ["totp"], identityVerification: false }
-  const message = "password.twoFactor needs identityVerification when totp is the only method"
+
+  const message =
+    "password.twoFactor.identityVerification can't be off when totp is the only method"
+
   const contacts = [{}, { phoneNumber: true }, { emailAddress: false, phoneNumber: true }]
 
   for (const contact of contacts) {
     const options: TestAppOptions = { ...contact, methods: ["password"] }
     await expect(createTestApp({ ...options, twoFactor: totp })).rejects.toThrow(message)
-    await createTestApp({ ...options, twoFactor: { ...totp, identityVerification: true } })
+    await createTestApp({ ...options, twoFactor: { methods: ["totp"] } })
     // Other methods can always send these codes, and nobody can set up an app while it is off.
     await createTestApp({ ...options, methods: ["password", "passkey"], twoFactor: totp })
     await createTestApp({ ...options, twoFactor: { ...totp, enabled: false } })

@@ -211,7 +211,7 @@ export const addedOptions = (): void => {
 
   const twoFactor = createAuth({
     ...withPassword,
-    password: { ...password, twoFactor: { totp, identityVerification: true } }
+    password: { ...password, twoFactor: { totp } }
   })
 
   has<typeof twoFactor, PasswordOnly | TwoFactor | IdentityEmail>(true)

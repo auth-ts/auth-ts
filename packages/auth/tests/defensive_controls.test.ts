@@ -366,7 +366,6 @@ describe("TOTP encryption key startup check", () => {
       password: {
         reset: { emailAddress: true },
         twoFactor: {
-          identityVerification: true,
           totp: {
             issuer: "Example",
             encryptionKey: encryptionKey as string
@@ -457,7 +456,6 @@ describe("TOTP encryption key startup check", () => {
       password: {
         reset: { emailAddress: true },
         twoFactor: {
-          identityVerification: true,
           totp: {
             issuer: "Example",
             encryptionKey: undefined as unknown as string
@@ -524,7 +522,6 @@ describe("TOTP encryption key startup check", () => {
       password: {
         reset: { emailAddress: true },
         twoFactor: {
-          identityVerification: true,
           totp: {
             issuer: "Example",
             encryptionKey: undefined as unknown as string

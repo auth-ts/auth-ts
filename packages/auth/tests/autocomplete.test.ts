@@ -442,7 +442,7 @@ test("a typed client suggests only the configured second steps", () => {
     const withTOTP = createAuth({
       database,
       phoneNumber,
-      password: { twoFactor: { totp, identityVerification: true } }
+      password: { twoFactor: { totp } }
     })
 
     const t = createAuthClient<typeof withTOTP>()

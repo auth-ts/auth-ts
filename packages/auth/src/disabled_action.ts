@@ -21,10 +21,15 @@ const optionRequirements: Record<ActionOption, string | ((server: SharedServer) 
   passwordResetPhoneCode: (server) =>
     server.phoneNumber ? "password.reset turned on with phoneNumber" : "phoneNumber",
   identityVerification: "password.twoFactor, or passkey, signinCode or oauth turned on,",
-  identityVerificationEmailCode:
-    "emailAddress, and password.twoFactor with emailAddress or identityVerification.emailAddress set to true, or passkey, signinCode or oauth turned on,",
-  identityVerificationPhoneCode:
-    "phoneNumber, and password.twoFactor with phoneNumber or identityVerification.phoneNumber set to true, or passkey, signinCode or oauth turned on,",
+  // Also on for everything the app has, until password.twoFactor.identityVerification chooses.
+  identityVerificationEmailCode: (server) =>
+    server.emailAddress && server.twoFactor
+      ? "password.twoFactor.identityVerification turned on with emailAddress, or passkey, signinCode or oauth turned on,"
+      : "emailAddress, and password.twoFactor, or passkey, signinCode or oauth turned on,",
+  identityVerificationPhoneCode: (server) =>
+    server.phoneNumber && server.twoFactor
+      ? "password.twoFactor.identityVerification turned on with phoneNumber, or passkey, signinCode or oauth turned on,"
+      : "phoneNumber, and password.twoFactor, or passkey, signinCode or oauth turned on,",
   twoFactor: "password.twoFactor",
   twoFactorEmailCode: "password.twoFactor.emailAddress set to true",
   twoFactorPhoneCode: "password.twoFactor.phoneNumber set to true",

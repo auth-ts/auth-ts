@@ -349,7 +349,7 @@ test("the formatter hasn't changed what an example means", () => {
   }
 })
 
-test("everyone can confirm it's them before they set up a second step", () => {
+test("a second step needs nothing more for people to confirm it's them first", () => {
   const getSource = (config: Partial<Config>) =>
     configure({ ...initial, email: false, password: true, twoFactor: true, ...config }).files[
       "src/lib/auth.ts"
@@ -359,23 +359,21 @@ test("everyone can confirm it's them before they set up a second step", () => {
   const totp = { totp: true, email: false, phone: false }
   const email = { totp: false, email: true, phone: false }
 
-  // Its own codes can't reach everyone.
-  expect(getSource({ twoFactorMethods: totp })).toContain("identityVerification: true")
-
-  expect(getSource({ twoFactorMethods: email, login: "both" })).toContain(
-    "identityVerification: true"
-  )
-
   for (const config of [
     { twoFactorMethods: all, login: "both" as const },
     { twoFactorMethods: email },
-    // Another method already sends these codes.
+    { twoFactorMethods: email, login: "both" as const },
+    // Its own codes reach nobody.
+    { twoFactorMethods: totp },
+    { twoFactorMethods: totp, login: "none" as const },
     { twoFactorMethods: totp, email: true },
     { twoFactorMethods: totp, passkey: true },
     { twoFactorMethods: totp, google: true },
     { twoFactor: false }
   ]) {
-    expect(getSource(config), JSON.stringify(config)).not.toContain("identityVerification")
+    const source = getSource(config)
+    expect(source, JSON.stringify(config)).not.toContain("identityVerification")
+    if (config.twoFactor !== false) expect(source).toContain("twoFactor: {")
   }
 })
 
