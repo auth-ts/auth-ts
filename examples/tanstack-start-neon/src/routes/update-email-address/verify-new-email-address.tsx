@@ -3,10 +3,11 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
-import { authClient } from "../../lib/auth-client"
+import { authClient, getShownSessionId } from "../../lib/auth-client"
 import { normalizeVerificationCode } from "../../lib/base"
 import { getEmailAddressUpdateErrorRedirect } from "../../lib/email-address-update"
 import { getErrorMessage } from "../../lib/messages"
+import { updatePasskeyUsername } from "../../lib/passkey-username"
 import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/update_email_address_verify_new_email_address.css?url"
@@ -71,6 +72,8 @@ function UpdateEmailAddressVerifyNewEmailAddressPage() {
     )
 
     void run("verify", async () => {
+      const sessionId = getShownSessionId()
+
       const result = await authClient.sendAction(
         "verify_email_address_update_new_email_address_verification_code",
         { verificationCode }
@@ -80,6 +83,7 @@ function UpdateEmailAddressVerifyNewEmailAddressPage() {
         return await handleError(result.errorCode)
       }
 
+      void updatePasskeyUsername(sessionId)
       await navigate({ to: "/account" })
     })
   }

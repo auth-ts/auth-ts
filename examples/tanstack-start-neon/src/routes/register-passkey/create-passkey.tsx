@@ -5,6 +5,7 @@ import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
 import { authClient } from "../../lib/auth-client"
 import { getErrorMessage } from "../../lib/messages"
+import { getPasskeyUsername } from "../../lib/passkey-username"
 import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/register_passkey_create_passkey.css?url"
@@ -52,7 +53,7 @@ const loadPage = createServerFn().handler(async () => {
       passkeyRegistrationSession.passkeyRegistrationChallenge
     ),
     userId: user.id,
-    username: user.emailAddress ?? user.phoneNumber ?? user.name ?? user.id
+    username: getPasskeyUsername(user)
   }
 })
 
