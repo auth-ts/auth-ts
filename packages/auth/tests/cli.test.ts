@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { expect, test as baseTest } from "vitest"
@@ -202,6 +202,8 @@ test("writes SQL, and never replaces it", async ({ run, read, write }) => {
   const second = await run(...parameters)
   expect(second.code).toBe(1)
   expect(second.output).toContain("migrations/auth.sql already exists")
+  // The flag is only about the Drizzle schema.
+  expect(await run(...parameters, "--allow-removal")).toEqual(second)
 })
 
 test("says what to do for a database without a schema", async ({ run, write }) => {
@@ -718,9 +720,40 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
   expect((await run("generate")).output).toContain("at least 32 characters")
 })
 
+test("explains what each step does in the help", async ({ directory, run, write }) => {
+  await write("auth.ts", 'throw new Error("ran the config")')
+  const { code, output } = await run("generate", "--help")
+  expect(code).toBe(0)
+  expect(await run("-h")).toEqual({ code, output })
+  // Without a command it's an error.
+  expect(await run()).toEqual({ code: 1, output })
+  expect(await readdir(directory)).toEqual(["auth.ts"])
+
+  const [description, sql, removal] = output
+    .replace(/\s+/g, " ")
+    .split(/ (?=--(?:sql|allow-removal) )/)
+
+  expect(description).toContain("Runs the file that calls createAuth")
+  expect(description).toContain("drizzle-kit generate creates a migration")
+  expect(description).toContain("applying that changes your database")
+  expect(sql).toContain("to a new file")
+  expect(sql).toContain("Never replaces a file, and skips the removal checks")
+  expect(removal).toContain("WARNING: Applying the next migration can permanently delete user data")
+  expect(removal).toContain("Skips all removal checks at once")
+  expect(removal).toContain("the type of the IDs")
+  expect(removal).toContain("the index that verifications have")
+})
+
+test("runs the config, and only writes the schema", async ({ directory, run, read, write }) => {
+  const runsConfig = `import { writeFileSync } from "node:fs"\nwriteFileSync("ran", "yes")\n`
+  await write("auth.ts", runsConfig + config)
+  expect((await run("generate", "--allow-removal")).code).toBe(0)
+  expect(await read("ran")).toBe("yes")
+  expect((await readdir(directory)).toSorted()).toEqual(["auth-schema.ts", "auth.ts", "ran"])
+})
+
 test("says what is wrong", async ({ run, write }) => {
   expect((await run()).output).toContain("Usage:")
-  expect((await run("--help")).code).toBe(0)
   expect((await run("generate")).output).toContain("Found no auth.ts")
   expect((await run("generate", "--config", "nope.ts")).output).toBe("nope.ts does not exist.")
 

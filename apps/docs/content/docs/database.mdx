@@ -17,7 +17,7 @@ The [configurator](/docs/configurator) has the files for SQLite, Postgres, Cloud
 
 ## Generate your schema
 
-This finds your `auth.ts` and writes the tables it needs to `auth-schema.ts`, next to it:
+This finds your `auth.ts`, runs it to read your config, and writes the tables it needs to `auth-schema.ts`, next to it:
 
 ```bash
 pnpm exec auth-ts generate
@@ -36,11 +36,13 @@ export default defineConfig({
 })
 ```
 
-Then create and apply a migration as usual:
+`auth-ts generate` only writes the schema. Create a migration from it with drizzle-kit:
 
 ```bash
 pnpm exec drizzle-kit generate
 ```
+
+Then apply it. This is the step that changes your database, so read the migration first:
 
 ```bash
 pnpm exec drizzle-kit migrate
@@ -144,7 +146,13 @@ This is what each option adds:
 
 When you remove an option, deploy the new configuration first and apply the migration after it. The old one still uses the column.
 
-Removing an option for good also deletes what your users saved with it, and they can't get it back. `generate` refuses to drop these columns and tables from your Drizzle schema unless you pass `--allow-removal`:
+Removing an option for good also deletes what your users saved with it, and they can't get it back. It takes three steps:
+
+1. **`auth-ts generate --allow-removal`** writes a Drizzle schema without those columns and tables. Your database stays the same.
+2. **`drizzle-kit generate`** creates a migration that drops them.
+3. **Applying the migration** permanently deletes the data. Read it first. `drizzle-kit push` changes the database right away, without a migration.
+
+Without `--allow-removal`, `auth-ts generate` refuses to leave these out of your Drizzle schema:
 
 | Option you remove                                          | What `generate` protects                                 | To pause it instead              |
 | ---------------------------------------------------------- | -------------------------------------------------------- | -------------------------------- |
@@ -157,7 +165,19 @@ Removing an option for good also deletes what your users saved with it, and they
 | [`allowPasskeyOnly`](#stop-allowing-passkey-only-accounts) | `user.passkey_only`, `recovery_code`                     | `enabled: false` in `passkey`    |
 | [`twoFactor`](#stop-using-two-step-verification)           | `user.two_factor_enabled`, `two_factor`, `recovery_code` | `enabled: false`                 |
 
-Check that everyone has another way to sign in first, and that nobody still gets their [second step](#remove-only-one-method) by the email address or phone number you're removing. `--sql` never replaces a file, so it doesn't check this.
+Check that everyone has another way to sign in first, and that nobody still gets their [second step](#remove-only-one-method) by the email address or phone number you're removing.
+
+`--allow-removal` skips every removal check at once, not only the one that stopped you. Besides the table above, they cover:
+
+- **[Names](#table-and-column-names):** changing `plural` or `camelCase`, which replaces your tables with empty ones.
+- **[The type of the IDs](#change-ids-later),** which makes the migration fail or deletes the records that refer to them.
+- **[The index of `verification`](#change-ids-later),** which codes still need for a while after you stop choosing their IDs.
+- **The user handles of passkeys,** `passkey.webauthn_user_handle`, which are only there while the database makes the IDs of users.
+- **[The keys of authenticator apps](#remove-only-one-method),** `two_factor.key`, if you only remove `totp`.
+
+So run it without the flag first, and read the whole error. If it's about names or the type of the IDs, it doesn't list what else would be removed. The flag still doesn't replace a file that `auth-ts generate` didn't write.
+
+`--sql` is separate. It writes every table to a new SQL file and refuses to replace one that exists, with or without `--allow-removal`. It skips these checks, so [compare the SQL with your database](#without-drizzle) yourself.
 
 The migration can also reach your own tables. If one refers to a table it drops, such as `passkey`, with `ON DELETE CASCADE`, SQLite and D1 delete those rows too. Postgres refuses `DROP TABLE` until you drop the foreign key. With `DROP TABLE ... CASCADE`, which Drizzle 0.45 writes, Postgres drops the foreign key itself and keeps your rows. Read the SQL before you apply it.
 
@@ -197,7 +217,7 @@ Skip this if you never set `allowPasskeyOnly`. To pause it together with passkey
 
 2. **Decide about anyone left.** Setting their `passkey_only` to `false` lets in whoever has their password, inbox or phone, so check that it's them first. [Set `updated_at`](#change-users-in-your-own-code) in the same query. They also need another way to sign in if you're removing passkeys too.
 3. **Run the query again.** Once it finds nobody, remove `allowPasskeyOnly` from `createAuth` and deploy.
-4. **Delete the column and table.** Generate the schema, then create and apply the migration as above. This deletes every recovery code, unless you also use two-step verification.
+4. **Delete the column and table.** Generate the schema with `--allow-removal`, then create and apply the migration as above. Applying it deletes every recovery code, unless you also use two-step verification.
 
    ```bash
    pnpm exec auth-ts generate --allow-removal
@@ -212,7 +232,7 @@ To pause passkeys, set `enabled: false` in `passkey` and keep the table. To remo
 1. **Stop allowing passkey-only accounts** as above, if you do.
 2. **Check that everyone has another way to sign in.** Someone who only has a passkey can't sign in without it.
 3. **Remove `passkey` from `createAuth` and deploy.**
-4. **Delete the table** with `--allow-removal` as above. This deletes every passkey.
+4. **Delete the table.** Generate the schema with `--allow-removal`, then create and apply the migration. Applying it deletes every passkey.
 
 ## Stop using email addresses
 
@@ -224,7 +244,7 @@ Removing the last of these deletes the email address of every user, and you can'
 2. **Check that nobody gets their second step only by email,** if you use two-step verification. They could only get in with a recovery code. Use [this query](#remove-only-one-method) with `email_code`.
 
 3. **Remove `emailAddress` and `oauth` from `createAuth` and deploy.**
-4. **Delete the column** with `--allow-removal` as above. Without it, `generate` refuses to drop `email_address` from your Drizzle schema.
+4. **Delete the column.** Generate the schema with `--allow-removal`, then create and apply the migration. Without the flag, `generate` refuses to drop `email_address` from your Drizzle schema.
 
 If you add one of them again later, the column comes back empty.
 
@@ -248,7 +268,7 @@ To pause it, set `enabled: false` in `twoFactor`. That stops new setups, and peo
    On Postgres, use `floor(extract(epoch FROM now()))` instead of `unixepoch()`.
 
 3. **Remove `twoFactor` from `createAuth` and deploy.**
-4. **Delete the columns and tables** with `--allow-removal` as above. This deletes every authenticator app, and the recovery codes too unless you allow passkey-only accounts.
+4. **Delete the columns and tables.** Generate the schema with `--allow-removal`, then create and apply the migration. Applying it deletes every authenticator app, and the recovery codes too unless you allow passkey-only accounts.
 
 If you skip a step, every action returns `unexpected_error` while someone still has two-step verification, and the log says why. Without `--allow-removal`, `generate` refuses to drop `two_factor_enabled` and `two_factor`. Neither can help if you write migrations by hand and drop the column first. Then nothing knows who had it, and their password is enough.
 
@@ -305,7 +325,7 @@ export const auth = createAuth({
 | `camelCase` | `recoveryCode`   | `emailAddress`  |
 | Both        | `recoveryCodes`  | `emailAddress`  |
 
-Choose these before you have users. drizzle-kit would replace tables with other names by new, empty ones, so `generate` refuses to change them later. Add `--allow-removal` if you want to start again without your data.
+Choose these before you have users. drizzle-kit would replace tables with other names by new, empty ones, so `generate` refuses to change them later. Add `--allow-removal` if you want to start again. Applying the migration then deletes your data.
 
 ## IDs
 
