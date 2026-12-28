@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { AuthDatabase } from "../src/database"
+import * as signup from "../src/signup"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -36,6 +37,156 @@ const newEmailAddress = "new@example.com"
 let app: TestApp
 
 afterEach(() => app.database.close())
+
+test("an email signup without phone numbers doesn't look up a phone code", async () => {
+  const validate = vi.spyOn(signup, "validateRequestSignupSessionToken")
+  app = await createTestApp()
+  const browser = app.openBrowser()
+  await expectOk(browser.run("start_signup", { emailAddress }))
+
+  const findOne = vi.spyOn(AuthDatabase.prototype, "findOne")
+  const { signupSession } = await app.auth.validateRequestSignupSessionToken(browser.openPage())
+  expect(signupSession.emailAddress).toBe(emailAddress)
+  expect(findOne.mock.lastCall![1].include).not.toHaveProperty("phoneCode")
+
+  const internal = await validate.mock.results[0]!.value
+
+  expect(internal.signupSession).toMatchObject({
+    phoneNumberVerificationCodeHash: null,
+    phoneNumberVerificationCodeSalt: null,
+    phoneNumberVerificationCodeCreatedAt: null
+  })
+})
+
+test("a pending phone signup keeps its code while new phone signups are off", async () => {
+  const validate = vi.spyOn(signup, "validateRequestSignupSessionToken")
+  app = await createTestApp({ phoneNumber: true })
+  const browser = app.openBrowser()
+  await expectOk(browser.run("start_signup", { phoneNumber }))
+  const { signupSession } = await app.auth.validateRequestSignupSessionToken(browser.openPage())
+  expect(signupSession.phoneNumber).toBe(phoneNumber)
+  const original = await validate.mock.results[0]!.value
+
+  expect(original.signupSession).toMatchObject({
+    phoneNumberVerificationCodeHash: expect.any(Uint8Array),
+    phoneNumberVerificationCodeSalt: expect.any(Uint8Array),
+    phoneNumberVerificationCodeCreatedAt: expect.any(Date)
+  })
+
+  const createDatabase = async () => app.database
+
+  const disabled = await createTestApp({
+    createDatabase,
+    phoneNumber: true,
+    methods: ["signinCode"],
+    disabledMethods: ["password", "passkey"],
+    leftOut: ["sendSigninPhoneCode"]
+  })
+
+  const pending = await disabled.auth.validateRequestSignupSessionToken(browser.openPage())
+  expect(pending.signupSession).toEqual(signupSession)
+  const internal = await validate.mock.results[1]!.value
+  expect(internal.signupSession).toEqual(original.signupSession)
+
+  const removed = await createTestApp({ createDatabase })
+
+  await expect(removed.auth.validateRequestSignupSessionToken(browser.openPage())).rejects.toThrow(
+    signup.InvalidSignupSessionTokenError
+  )
+
+  const resumed = disabled.openBrowser()
+  browser.cookies.forEach((value, name) => resumed.cookies.set(name, value))
+
+  await expectOk(
+    resumed.run("verify_signup_phone_number_verification_code", {
+      verificationCode: app.lastCode("sendSignupPhoneNumberVerificationCode")
+    })
+  )
+})
+
+test("a reset without two-step verification still looks up the user when setting the password", async () => {
+  app = await createTestApp()
+  await signUp(app, app.openBrowser())
+  const visitor = app.openBrowser()
+  await expectOk(visitor.run("start_password_reset", { emailAddress }))
+
+  await expectOk(
+    visitor.run("verify_password_reset_email_code", {
+      emailCode: app.lastCode("sendPasswordResetEmailCodeEmail")
+    })
+  )
+
+  const findOne = vi.spyOn(AuthDatabase.prototype, "findOne")
+
+  const { passwordResetSession } = await app.auth.validateRequestPasswordResetToken(
+    visitor.openPage()
+  )
+
+  expect(passwordResetSession.twoFactorVerified).toBe(false)
+  expect(findOne.mock.lastCall![1].include).not.toHaveProperty("twoFactor")
+
+  findOne.mockClear()
+  await expectOk(visitor.run("set_password_reset_new_password", { newPassword }))
+  const reset = findOne.mock.calls.find(([table]) => table === "verification")
+  expect(Object.keys(reset![1].include!)).toEqual(["user"])
+})
+
+test("removing two-step verification hides the reset proof but keeps the identity check's password proof", async () => {
+  app = await createTestApp({ twoFactor: { methods: ["email_code"] } })
+  const browser = app.openBrowser()
+  await signUp(app, browser)
+  await setTwoFactorMethods(app, ["email_code"])
+  await expectOk(browser.run("start_account_deletion"))
+  const visitor = app.openBrowser()
+  await expectOk(visitor.run("start_password_reset", { emailAddress }))
+
+  async function proofs({ auth }: TestApp) {
+    const { identityVerificationSession } =
+      await auth.validateRequestIdentityVerificationSessionToken(browser.openPage())
+
+    const { passwordResetSession } = await auth.validateRequestPasswordResetToken(
+      visitor.openPage()
+    )
+
+    return {
+      password: identityVerificationSession.userPasswordVerified,
+      secondStep: passwordResetSession.twoFactorVerified
+    }
+  }
+
+  expect(await proofs(app)).toEqual({ password: false, secondStep: false })
+  await expectOk(browser.run("verify_identity_verification_user_password", { password }))
+
+  await expectOk(
+    visitor.run("verify_password_reset_email_code", {
+      emailCode: app.lastCode("sendPasswordResetEmailCodeEmail")
+    })
+  )
+
+  expect(await proofs(app)).toEqual({ password: true, secondStep: true })
+
+  const createDatabase = async () => app.database
+
+  const disabled = await createTestApp({
+    createDatabase,
+    twoFactor: { methods: ["email_code"], enabled: false }
+  })
+
+  expect(await proofs(disabled)).toEqual({ password: true, secondStep: true })
+
+  const passwordsOff = await createTestApp({
+    createDatabase,
+    methods: ["signinCode", "passkey"],
+    disabledMethods: ["password"],
+    twoFactor: { methods: ["email_code"] }
+  })
+
+  expect(await proofs(passwordsOff)).toEqual({ password: true, secondStep: true })
+
+  await setTwoFactorMethods(app, [])
+  const removed = await createTestApp({ createDatabase })
+  expect(await proofs(removed)).toEqual({ password: true, secondStep: false })
+})
 
 const databases: Record<string, CreateTestDatabase> = {
   SQLite: createSQLiteDatabase,
