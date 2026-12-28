@@ -1,4 +1,4 @@
-import type { DatabaseRecords } from "./database_adapter"
+import type { SelectedFields } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import type { Server, SharedServer } from "./server"
 import { fromUnixSeconds } from "./time"
@@ -6,6 +6,9 @@ import { fromUnixSeconds } from "./time"
 export interface Passkey {
   id: string
   userId: string
+  // What the authenticator returns when the user signs in. The user ID in UTF-8 unless the database
+  // makes the user IDs.
+  webauthnUserHandle: string
   webauthnCredentialId: Uint8Array
   cosePublicKey: Uint8Array
   webauthnAuthenticatorId: Uint8Array
@@ -35,18 +38,44 @@ export function verifyPasskeyNamePattern(passkeyName: string): boolean {
   return true
 }
 
-const passkeyFields = [
-  "id",
-  "userId",
-  "webauthnCredentialId",
-  "cosePublicKey",
-  "webauthnAuthenticatorId",
-  "name",
-  "createdAt"
-] as const
+function getPasskeyFields(server: SharedServer) {
+  return [
+    "id",
+    "userId",
+    "webauthnCredentialId",
+    "cosePublicKey",
+    "webauthnAuthenticatorId",
+    "name",
+    "createdAt",
+    ...(server.webauthnUserHandles ? (["webauthnUserHandle"] as const) : [])
+  ] as const
+}
 
-function createPasskey(record: DatabaseRecords["passkey"]): Passkey {
-  return { ...record, createdAt: fromUnixSeconds(record.createdAt) }
+function createPasskey(
+  record: SelectedFields<"passkey", ReturnType<typeof getPasskeyFields>>
+): Passkey {
+  return {
+    ...record,
+    webauthnUserHandle: record.webauthnUserHandle ?? record.userId,
+    createdAt: fromUnixSeconds(record.createdAt)
+  }
+}
+
+// Every passkey of a user has the same one, or a password manager would show another account.
+export async function getUserWebauthnUserHandle(
+  server: SharedServer,
+  userId: string
+): Promise<string | null> {
+  if (!server.webauthnUserHandles) {
+    return userId
+  }
+
+  const record = await server.database.findOne("passkey", {
+    where: { userId },
+    select: ["webauthnUserHandle"]
+  })
+
+  return record === null ? null : (record.webauthnUserHandle ?? userId)
 }
 
 export async function getPasskey(server: SharedServer, passkeyId: string): Promise<Passkey> {
@@ -56,7 +85,7 @@ export async function getPasskey(server: SharedServer, passkeyId: string): Promi
 
   const record = await server.database.findOne("passkey", {
     where: { id: passkeyId },
-    select: passkeyFields
+    select: getPasskeyFields(server)
   })
 
   if (record === null) {
@@ -72,7 +101,7 @@ export async function getPasskeyByWebauthnCredentialId(
 ): Promise<Passkey> {
   const record = await server.database.findOne("passkey", {
     where: { webauthnCredentialId },
-    select: passkeyFields
+    select: getPasskeyFields(server)
   })
 
   if (record === null) {
@@ -89,7 +118,7 @@ export async function getUserPasskeys(server: SharedServer, userId: string): Pro
 
   const records = await server.database.findMany("passkey", {
     where: { userId },
-    select: passkeyFields
+    select: getPasskeyFields(server)
   })
 
   return records.map(createPasskey)

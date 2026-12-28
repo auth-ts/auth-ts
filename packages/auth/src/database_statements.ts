@@ -2,6 +2,7 @@ import {
   type Check,
   type FieldName,
   type Include,
+  type InsertedField,
   type ParentField,
   relatedVerificationActions,
   type Source,
@@ -16,7 +17,8 @@ import {
   renameTable,
   toCamelCase
 } from "./database_names"
-import { tables } from "./schema"
+import { defaultIds, type IdColumns, type IdStorage, isStorableId } from "./ids"
+import { getIdTable, getIndexCondition, tables } from "./schema"
 
 export interface DatabaseStatement {
   statement: string
@@ -30,7 +32,13 @@ export interface CompiledStep extends DatabaseStatement {
 type AnyWhere = { or?: readonly AnyWhere[] } & { [field: string]: unknown }
 type AnyAssignments = Record<string, unknown>
 type AnyFind = Extract<Step, { findOne: TableName } | { findMany: TableName }>
-type GetParent = (field: string) => string
+type GetParent = (field: string) => Reference
+
+/** SQL for a field, and how it is stored if it's the ID of a record. */
+interface Reference {
+  sql: string
+  storage: IdStorage
+}
 
 const tableNames = new Set(tables.map(({ name }) => name))
 
@@ -38,7 +46,7 @@ const columns = new Map(
   tables.flatMap((table) =>
     table.columns.map((column) => [
       `${toCamelCase(table.name)}.${toCamelCase(column.name)}`,
-      column
+      { ...column, idTable: getIdTable(table.name, column) }
     ])
   )
 )
@@ -73,16 +81,58 @@ function getKeyName(table: TableName): string {
 const maxListParams = 30
 const comparisons = { lt: "<", lte: "<=", gt: ">", gte: ">=" }
 
-function noParent(field: string): string {
+// Lets the next statement of the transaction find the record, like LAST_INSERT_ROWID on SQLite.
+const insertedIdSetting = "'auth_ts.inserted_id'"
+
+const idPatterns = {
+  integer: "^[1-9][0-9]{0,18}$",
+  uuid: "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+}
+
+const postgresIdTypes = { integer: "BIGINT", uuid: "UUID" }
+
+function noParent(field: string): never {
   throw new Error(`there is no parent record with the field '${field}'`)
 }
 
 // Statements only have positional parameters, so everything is added in the order it is written.
-export function compileStep(step: Step, dialect: Dialect): CompiledStep {
+export function compileStep(
+  step: Step,
+  dialect: Dialect,
+  ids: IdColumns = defaultIds,
+  // Whether the next step uses the record that this one inserts.
+  isFollowed = false
+): CompiledStep {
   const isCounted = "result" in step && step.result === "count"
   // SQLite reads a row again to return something for it.
   const returning = isCounted ? " RETURNING 1" : ""
   const params: unknown[] = []
+
+  function getStorage(table: TableName, field: string): IdStorage {
+    const { idTable } = getColumn(table, field)
+    return idTable === null ? "text" : ids[idTable].storage
+  }
+
+  function getReference(table: TableName, alias: string, field: string): Reference {
+    return { sql: `${alias}.${getColumnName(table, field)}`, storage: getStorage(table, field) }
+  }
+
+  // As text, because numbers in JavaScript, and in what D1 returns, are only exact up to 2^53.
+  function readAsText({ sql, storage }: Reference): string {
+    return storage === "text" ? sql : `CAST(${sql} AS TEXT)`
+  }
+
+  // Never changes the side with an index. `targetId` is always text, whatever it refers to.
+  function convert(reference: Reference, storage: IdStorage): string {
+    if (storage === "text" || storage === reference.storage) {
+      return storage === "text" ? readAsText(reference) : reference.sql
+    }
+
+    // SQLite converts it by itself, and only if it's a number.
+    return dialect === "sqlite"
+      ? reference.sql
+      : `CAST(SUBSTRING(${reference.sql} FROM '${idPatterns[storage]}') AS ${postgresIdTypes[storage]})`
+  }
 
   function addParam(value: unknown): string {
     if (value === undefined) {
@@ -94,33 +144,81 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
     return "?"
   }
 
-  function compileValue(value: unknown, getParent: GetParent): string {
-    return isParentField(value) ? getParent(value.parent) : addParam(value)
+  function compileValue(value: unknown, storage: IdStorage, getParent: GetParent): string {
+    if (isParentField(value)) {
+      return convert(getParent(value.parent), storage)
+    }
+
+    if (isInsertedField(value)) {
+      return convert(compileInserted(value), storage)
+    }
+
+    if (value !== null && value !== undefined && !canEqual(value, storage)) {
+      throw new Error("an ID is invalid")
+    }
+
+    return addParam(value)
   }
 
-  function compileCondition(column: string, condition: unknown, getParent: GetParent): string {
+  // Anyone can send an ID that no record can have, and Postgres would refuse the statement.
+  function canEqual(value: unknown, storage: IdStorage): boolean {
+    return storage === "text" || isStorableId(value, storage)
+  }
+
+  // No value if the step before this one inserted nothing. A required column then raises an error.
+  function compileInserted({ inserted: { table, field, where } }: InsertedField): Reference {
+    const name = getTableName(table)
+    const { sql, storage } = getReference(table, name, field)
+    const key = getReference(table, name, "id")
+
+    const saved: Reference = {
+      sql: `NULLIF(CURRENT_SETTING(${insertedIdSetting}, TRUE), '')`,
+      storage: "text"
+    }
+
+    const isInserted =
+      dialect === "sqlite"
+        ? `${name}.rowid = LAST_INSERT_ROWID() AND CHANGES() = 1`
+        : `${key.sql} = ${convert(saved, key.storage)}`
+
+    const conditions =
+      Object.keys(where).length < 1 ? "" : ` AND ${compileWhere(table, name, where, noParent)}`
+
+    return { sql: `(SELECT ${sql} FROM ${name} WHERE ${isInserted}${conditions})`, storage }
+  }
+
+  function compileCondition(
+    { sql: column, storage }: Reference,
+    condition: unknown,
+    getParent: GetParent
+  ): string {
     if (condition === null) {
       return `${column} IS NULL`
     }
 
     if (!isOperator(condition)) {
-      return `${column} = ${addParam(condition)}`
+      return canEqual(condition, storage) ? `${column} = ${addParam(condition)}` : "1 = 0"
     }
 
     return Object.entries(condition)
       .map(([operator, value]) => {
-        if (operator === "parent") {
-          return `${column} = ${getParent(value as string)}`
+        if (operator === "parent" || operator === "inserted") {
+          return `${column} = ${compileValue({ [operator]: value }, storage, getParent)}`
         }
 
         if (operator === "not") {
-          return value === null
+          return value === null || (!isOperator(value) && !canEqual(value, storage))
             ? `${column} IS NOT NULL`
-            : `${column} <> ${compileValue(value, getParent)}`
+            : `${column} <> ${compileValue(value, storage, getParent)}`
         }
 
         if (operator === "in") {
-          return compileList(column, value as unknown[])
+          const values = value as unknown[]
+          return compileList(
+            column,
+            storage,
+            values.filter((item) => canEqual(item, storage))
+          )
         }
 
         if (!Object.hasOwn(comparisons, operator)) {
@@ -132,7 +230,7 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
       .join(" AND ")
   }
 
-  function compileList(column: string, values: unknown[]): string {
+  function compileList(column: string, storage: IdStorage, values: unknown[]): string {
     if (values.length < 1) {
       return "1 = 0"
     }
@@ -141,7 +239,7 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
     return dialect === "sqlite" &&
       values.length > maxListParams &&
       !values.some((value) => value instanceof Uint8Array)
-      ? `${column} IN (SELECT value FROM JSON_EACH(${addParam(JSON.stringify(values))}))`
+      ? `${column} IN (SELECT ${storage === "integer" ? "CAST(value AS INTEGER)" : "value"} FROM JSON_EACH(${addParam(JSON.stringify(values))}))`
       : `${column} IN (${values.map(addParam).join(", ")})`
   }
 
@@ -152,7 +250,7 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
     getParent: GetParent
   ): string {
     const conditions = Object.entries(fields).map(([field, condition]) =>
-      compileCondition(`${alias}.${getColumnName(table, field)}`, condition, getParent)
+      compileCondition(getReference(table, alias, field), condition, getParent)
     )
 
     if (or !== undefined) {
@@ -209,18 +307,27 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
     return `${column} = ${getTableName(table)}.${column}`
   }
 
-  function compileAssignments(table: TableName, set: AnyAssignments): string[] {
+  function compileAssignments(
+    table: TableName,
+    set: AnyAssignments,
+    getParent: GetParent
+  ): string[] {
     return Object.entries(set).map(
       ([field, value]) =>
-        `${getColumnName(table, field)} = ${compileAssignment(table, field, value)}`
+        `${getColumnName(table, field)} = ${compileAssignment(table, field, value, getParent)}`
     )
   }
 
-  function compileAssignment(table: TableName, field: string, value: unknown): string {
-    const current = `${getTableName(table)}.${getColumnName(table, field)}`
+  function compileAssignment(
+    table: TableName,
+    field: string,
+    value: unknown,
+    getParent: GetParent = noParent
+  ): string {
+    const { sql: current, storage } = getReference(table, getTableName(table), field)
 
-    if (!isOperator(value)) {
-      return addParam(value)
+    if (!isOperator(value) || isParentField(value)) {
+      return compileValue(value, storage, getParent)
     }
 
     return "increment" in value
@@ -230,7 +337,7 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
 
   function compileFind(table: TableName, input: AnyFind): CompiledStep {
     const name = getTableName(table)
-    const getParent = (field: string) => `${name}.${getColumnName(table, field)}`
+    const getParent = (field: string) => getReference(table, name, field)
 
     const includes = Object.entries((input.include ?? {}) as Include).map(
       ([key, include], index) => ({ ...include, key, alias: `included${index}` })
@@ -255,7 +362,7 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
     // Some drivers return a row as an object, so every name has to be different.
     const list = selected
       .flatMap((item) =>
-        item.fields.map((field) => `${item.alias}.${getColumnName(item.table, field)}`)
+        item.fields.map((field) => readAsText(getReference(item.table, item.alias, field)))
       )
       .map((column, index) => `${column} AS value${index}`)
 
@@ -268,7 +375,7 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
 
     const orderBy =
       "findMany" in input && (input.orderBy ?? []).length > 0
-        ? ` ORDER BY ${input.orderBy!.map(([field, direction]) => `${getParent(field)} ${direction.toUpperCase()}`).join(", ")}`
+        ? ` ORDER BY ${input.orderBy!.map(([field, direction]) => `${getParent(field).sql} ${direction.toUpperCase()}`).join(", ")}`
         : ""
 
     const readRecord = (row: unknown[]) => {
@@ -301,17 +408,17 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
   }
 
   function compileInsert(step: Extract<Step, { insert: TableName }>): string {
-    const { insert: table, from, values, when, onConflict } = step
+    const { insert: table, from, values, when, onConflict, conflictFields } = step
     const name = getTableName(table)
     const source = from === undefined ? null : getTableName(from.table)
 
     const getParent: GetParent =
-      from === undefined ? noParent : (field) => `${source}.${getColumnName(from.table, field)}`
+      from === undefined ? noParent : (field) => getReference(from.table, source!, field)
 
     const names = Object.keys(values).map((field) => getColumnName(table, field))
 
-    const list = Object.values(values)
-      .map((value) => compileValue(value, getParent))
+    const list = Object.entries(values)
+      .map(([field, value]) => compileValue(value, getStorage(table, field), getParent))
       .join(", ")
 
     const conditions = [
@@ -324,24 +431,55 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
         ? `VALUES (${list})`
         : `SELECT ${list}${source === null ? "" : ` FROM ${source}`} WHERE ${conditions.join(" AND ")}`
 
-    const conflict = onConflict === undefined ? "" : ` ${compileConflict(table, onConflict)}`
-    return `INSERT INTO ${name} (${names.join(", ")}) ${rows}${conflict}${returning}`
+    const conflict =
+      onConflict === undefined ? "" : ` ${compileConflict(table, onConflict, conflictFields)}`
+
+    const insert = `INSERT INTO ${name} (${names.join(", ")}) ${rows}${conflict}`
+
+    if (step.result !== "id") {
+      return insert + returning
+    }
+
+    const returningId = `RETURNING ${readAsText({ sql: "id", storage: getStorage(table, "id") })}`
+
+    // Always one row, so that what an earlier step saved is never used for this one.
+    return dialect === "postgresql" && isFollowed
+      ? `WITH inserted AS (${insert} ${returningId} AS id) SELECT inserted.id, SET_CONFIG(${insertedIdSetting}, COALESCE(inserted.id, ''), TRUE) FROM (SELECT 1) AS one LEFT JOIN inserted ON TRUE`
+      : `${insert} ${returningId}`
+  }
+
+  function compileConflictTarget(
+    table: TableName,
+    fields: readonly string[] = [getKeyName(table)]
+  ): string {
+    const names = fields.map((field) => getColumnName(table, field))
+
+    const index = tables
+      .find(({ name }) => name === getTableName(table))!
+      .indexes?.find(({ unique, columns }) => unique && columns.join() === names.join())
+
+    // Has to be the condition of the index.
+    const condition =
+      index?.whereIn === undefined ? "" : ` WHERE ${getIndexCondition(index, (name) => name)}`
+
+    return `(${names.join(", ")})${condition}`
   }
 
   function compileConflict(
     table: TableName,
-    branches: readonly { where?: AnyWhere; set: AnyAssignments }[]
+    branches: readonly { where?: AnyWhere; set: AnyAssignments }[],
+    fields?: readonly string[]
   ): string {
     const name = getTableName(table)
-    const key = getKeyName(table)
+    const target = compileConflictTarget(table, fields)
     const isUnconditional = ({ where }: { where?: AnyWhere }) => where === undefined
 
     const compileBranch = ({ where }: { where?: AnyWhere }) =>
       compileWhere(table, name, where!, noParent)
 
-    const fields = new Set(branches.flatMap(({ set }) => Object.keys(set)))
+    const changedFields = new Set(branches.flatMap(({ set }) => Object.keys(set)))
 
-    const assignments = Array.from(fields, (field) => {
+    const assignments = Array.from(changedFields, (field) => {
       const values = branches.map(({ set }) => (set as Record<string, unknown>)[field])
       const column = getColumnName(table, field)
 
@@ -360,7 +498,7 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
     })
 
     if (branches.length < 1) {
-      return `ON CONFLICT (${key}) DO NOTHING`
+      return `ON CONFLICT ${target} DO NOTHING`
     }
 
     if (assignments.length < 1) {
@@ -371,7 +509,7 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
       ? ""
       : ` WHERE ${branches.map((branch) => `(${compileBranch(branch)})`).join(" OR ")}`
 
-    return `ON CONFLICT (${key}) DO UPDATE SET ${assignments.join(", ")}${condition}`
+    return `ON CONFLICT ${target} DO UPDATE SET ${assignments.join(", ")}${condition}`
   }
 
   // A join would read more rows on SQLite, which copies the updated ones first.
@@ -388,12 +526,16 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
   ): string {
     const name = getTableName(table)
 
-    const getParent: GetParent =
-      from === undefined
-        ? (field) => `${name}.${getColumnName(table, field)}`
-        : (field) => compileSourceQuery(from, `source.${getColumnName(from.table, field)}`)
+    const getParent: GetParent = (field) => {
+      if (from === undefined) {
+        return getReference(table, name, field)
+      }
 
-    const assignments = compileAssignments(table, set)
+      const { sql, storage } = getReference(from.table, "source", field)
+      return { sql: compileSourceQuery(from, sql), storage }
+    }
+
+    const assignments = compileAssignments(table, set, getParent)
 
     if (assignments.length < 1) {
       assignments.push(compileUnchanged(table))
@@ -413,12 +555,14 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
   function compileDelete(step: Extract<Step, { delete: TableName }>): string {
     const { delete: table, where, when, cascade, cleanup } = step
     const name = getTableName(table)
-    const getParent = (field: string) => `${name}.${getColumnName(table, field)}`
+    const getParent = (field: string) => getReference(table, name, field)
     const conditions = compileConditions(table, where, when, getParent)
 
     if (cascade === true) {
+      const endedId = readAsText({ sql: "ended.id", storage: getStorage(table, "id") })
+
       // SQLite keeps the order of a CROSS JOIN, so it always looks up the related rows with the index.
-      return `WITH RECURSIVE ended AS (SELECT ${name}.id FROM ${name} WHERE ${conditions} UNION SELECT ${name}.id FROM ended CROSS JOIN ${name} WHERE ${name}.target_id = ended.id AND ${name}.action IN (${relatedVerificationActions.map((action) => `'${action}'`).join(", ")})) DELETE FROM ${name} WHERE id IN (SELECT id FROM ended)${returning}`
+      return `WITH RECURSIVE ended AS (SELECT ${name}.id FROM ${name} WHERE ${conditions} UNION SELECT ${name}.id FROM ended CROSS JOIN ${name} WHERE ${name}.target_id = ${endedId} AND ${name}.action IN (${relatedVerificationActions.map((action) => `'${action}'`).join(", ")})) DELETE FROM ${name} WHERE id IN (SELECT id FROM ended)${returning}`
     }
 
     if (cleanup === true && dialect === "postgresql") {
@@ -450,7 +594,11 @@ export function compileStep(step: Step, dialect: Dialect): CompiledStep {
   }
 
   if ("insert" in step) {
-    return { statement: compileInsert(step), params, readResult: readCount }
+    return {
+      statement: compileInsert(step),
+      params,
+      readResult: (rows) => (step.result === "id" ? (rows[0]?.[0] ?? null) : readCount(rows))
+    }
   }
 
   if ("update" in step) {
@@ -491,6 +639,19 @@ function isOperator(value: unknown): value is Record<string, unknown> {
 
 function isParentField(value: unknown): value is ParentField {
   return isOperator(value) && "parent" in value
+}
+
+function isInsertedField(value: unknown): value is InsertedField {
+  return isOperator(value) && "inserted" in value
+}
+
+/** Whether the step reads the record that the step before it inserted. */
+export function usesInserted(value: unknown): boolean {
+  return (
+    isInsertedField(value) ||
+    (Array.isArray(value) && value.some(usesInserted)) ||
+    (isOperator(value) && Object.values(value).some(usesInserted))
+  )
 }
 
 function readValue<K extends TableName>(table: K, field: FieldName<K> | string, value: unknown) {

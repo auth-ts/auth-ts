@@ -3,13 +3,11 @@ import { type Check, DatabaseConstraintError, parent } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import {
-  createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
-  identityVerificationSessionVerifyingActionPhoneNumberUpdate
+  identityVerificationSessionVerifyingActionPhoneNumberUpdate,
+  insertUserChange
 } from "./identity_verification"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
-import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
@@ -24,7 +22,6 @@ import {
   createVerificationUserLockStep,
   deleteUserVerification,
   insertRelatedVerification,
-  insertUserVerification,
   setUserIdentityVerified
 } from "./verification"
 
@@ -46,49 +43,42 @@ export async function createPhoneNumberUpdateSession(
 ): Promise<{
   phoneNumberUpdateSession: PhoneNumberUpdateSession
   phoneNumberUpdateSessionSecret: Uint8Array
-  identityVerificationSession: IdentityVerificationSession
+  identityVerificationSession: IdentityVerificationSession | null
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
-
   const phoneNumberUpdateSessionSecret = generateSessionSecret()
+  const secretHash = hashSessionSecret(phoneNumberUpdateSessionSecret)
 
-  const phoneNumberUpdateSession: PhoneNumberUpdateSession = {
-    id: generateItemId(),
-    sessionId,
-    secretHash: hashSessionSecret(phoneNumberUpdateSessionSecret),
-    identityVerified: false,
-    newPhoneNumber: null,
-    newPhoneNumberVerificationCodeHash: null,
-    newPhoneNumberVerificationCodeSalt: null,
-    newPhoneNumberVerificationCodeCreatedAt: null,
-    createdAt: now
-  }
-
-  const { identityVerificationSession, identityVerificationSessionSecret } =
-    createIdentityVerificationSession(
+  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+    await insertUserChange(
       server,
       sessionId,
-      identityVerificationSessionVerifyingActionPhoneNumberUpdate,
-      phoneNumberUpdateSession.id,
-      now
+      {
+        verifyingAction: identityVerificationSessionVerifyingActionPhoneNumberUpdate,
+        insertStep: createUserVerificationInsertStep({
+          action: "phone_number_update",
+          sessionId,
+          secretHash,
+          createdAt: now
+        }),
+        createdAt: now
+      },
+      server.identityVerification
     )
 
-  await insertUserVerification(server, sessionId, [
-    createUserVerificationInsertStep({
-      id: phoneNumberUpdateSession.id,
-      action: "phone_number_update",
-      sessionId,
-      secretHash: phoneNumberUpdateSession.secretHash,
-      createdAt: now
-    }),
-    ...(server.identityVerification
-      ? [createIdentityVerificationSessionInsertStep(server, identityVerificationSession)]
-      : [])
-  ])
-
   return {
-    phoneNumberUpdateSession,
+    phoneNumberUpdateSession: {
+      id,
+      sessionId,
+      secretHash,
+      identityVerified: false,
+      newPhoneNumber: null,
+      newPhoneNumberVerificationCodeHash: null,
+      newPhoneNumberVerificationCodeSalt: null,
+      newPhoneNumberVerificationCodeCreatedAt: null,
+      createdAt: now
+    },
     phoneNumberUpdateSessionSecret,
     identityVerificationSession,
     identityVerificationSessionSecret
@@ -212,7 +202,8 @@ export async function setPhoneNumberUpdateSessionNewPhoneNumber(
     },
     // Another request may have set a different number first.
     createPhoneNumberVerificationCodeInsertStep(
-      phoneNumberUpdateSessionId,
+      server,
+      { id: phoneNumberUpdateSessionId, where: { id: phoneNumberUpdateSessionId } },
       "phone_number_update",
       newPhoneNumberVerificationCodeHash,
       newPhoneNumberVerificationCodeSalt,
@@ -254,7 +245,8 @@ export async function replacePhoneNumberUpdateSessionNewPhoneNumberVerificationC
     server,
     phoneNumberUpdateSessionId,
     createPhoneNumberVerificationCodeInsertStep(
-      phoneNumberUpdateSessionId,
+      server,
+      { id: phoneNumberUpdateSessionId, where: { id: phoneNumberUpdateSessionId } },
       "phone_number_update",
       newPhoneNumberVerificationCodeHash,
       newPhoneNumberVerificationCodeSalt,

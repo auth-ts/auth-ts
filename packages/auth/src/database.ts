@@ -21,6 +21,7 @@ import {
   renameColumn,
   renameTable
 } from "./database_names"
+import { type IdColumns, type IdOption, resolveIds } from "./ids"
 import type { SharedServer } from "./server"
 import { toUnixSeconds } from "./time"
 import { createCleanupSteps } from "./verification"
@@ -29,7 +30,8 @@ import {
   type DatabaseStatement,
   getColumnName,
   getTableName,
-  toDialectStatement
+  toDialectStatement,
+  usesInserted
 } from "./database_statements"
 import { stripErrorParams } from "./error_redaction"
 
@@ -43,18 +45,29 @@ export interface AuthDatabaseDriver {
 export interface AuthDatabaseOptions extends AuthDatabaseDriver, AuthDatabaseNames {
   /** `"sqlite"` unless you set it. */
   dialect?: Dialect
+  /** Who makes the IDs, for every table or for each. Random strings by default. */
+  id?: IdOption
 }
 
 /** The adapter for Drizzle and `createAuthDatabase`. */
 export class AuthDatabase implements DatabaseAdapter {
   public readonly dialect: Dialect
   public readonly names: AuthDatabaseNames
+  public readonly id: IdOption | undefined
+  public readonly ids: IdColumns
   private driver: AuthDatabaseDriver
 
-  constructor(driver: AuthDatabaseDriver, dialect: Dialect, names: AuthDatabaseNames) {
+  constructor(
+    driver: AuthDatabaseDriver,
+    dialect: Dialect,
+    names: AuthDatabaseNames,
+    id?: IdOption
+  ) {
     this.driver = driver
     this.dialect = dialect
     this.names = names
+    this.id = id
+    this.ids = resolveIds(id, dialect)
   }
 
   public async findOne<
@@ -96,7 +109,9 @@ export class AuthDatabase implements DatabaseAdapter {
   }
 
   public async transaction<const S extends readonly Step[]>(steps: S): Promise<StepResults<S>> {
-    const compiled = steps.map((step) => compileStep(step, this.dialect))
+    const compiled = steps.map((step, index) =>
+      compileStep(step, this.dialect, this.ids, usesInserted(steps[index + 1]))
+    )
 
     const statements = compiled.map(({ statement, params }) => ({
       statement: toDialectStatement(statement, this.dialect, this.names),
@@ -111,7 +126,7 @@ export class AuthDatabase implements DatabaseAdapter {
   }
 
   private async run(step: Step): Promise<unknown> {
-    const { statement, params, readResult } = compileStep(step, this.dialect)
+    const { statement, params, readResult } = compileStep(step, this.dialect, this.ids)
 
     const rows = await withConstraintError(() =>
       this.driver.query(toDialectStatement(statement, this.dialect, this.names), params)
@@ -161,8 +176,8 @@ export async function cleanRateLimits(database: DatabaseAdapter): Promise<void> 
 
 /** Connects SQLite or Postgres without Drizzle, through two functions that run SQL. */
 export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
-  const { dialect = "sqlite", plural = false, camelCase = false } = options
-  return new AuthDatabase(options, dialect, { plural, camelCase })
+  const { dialect = "sqlite", plural = false, camelCase = false, id } = options
+  return new AuthDatabase(options, dialect, { plural, camelCase }, id)
 }
 
 // Postgres undoes a transaction that changes the same row as another one, or that waits for one

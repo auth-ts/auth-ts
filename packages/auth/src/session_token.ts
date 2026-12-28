@@ -1,5 +1,5 @@
 import { constantTimeCompare, sha256 } from "./crypto"
-import { decodeBase64, encodeBase64 } from "@oslojs/encoding"
+import { decodeBase64, decodeHex, encodeBase64, encodeHexLowerCase } from "@oslojs/encoding"
 import { ItemNotFoundError } from "./errors"
 import type { Server } from "./server"
 
@@ -20,8 +20,32 @@ export function compareSecretAgainstHash(
   return constantTimeCompare(hashSessionSecret(secret), secretHash)
 }
 
+// Cookies and tokens can have an ID with only these characters. The two words are the end of other
+// cookie names.
+const plainIdPattern = /^(?!0x|(?:renewed|temporary)$)[a-z0-9]+$/
+
+// Random strings and integers stay the same. Any other ID is encoded, so that it can't end a cookie
+// name or the ID in a token early, and two IDs never look the same.
+export function encodeId(id: string): string {
+  return plainIdPattern.test(id) ? id : `0x${encodeHexLowerCase(new TextEncoder().encode(id))}`
+}
+
+// Null unless it's exactly what the function above returns for an ID.
+export function decodeId(encodedId: string): string | null {
+  if (plainIdPattern.test(encodedId)) {
+    return encodedId
+  }
+
+  if (!/^0x(?:[0-9a-f]{2})+$/.test(encodedId)) {
+    return null
+  }
+
+  const id = new TextDecoder().decode(decodeHex(encodedId.slice(2)))
+  return encodeId(id) === encodedId ? id : null
+}
+
 export function createSessionToken(sessionId: string, sessionSecret: Uint8Array): string {
-  return sessionId + "." + encodeBase64(sessionSecret)
+  return encodeId(sessionId) + "." + encodeBase64(sessionSecret)
 }
 
 // Ends the token in a session cookie, one without a Max-Age. The cookie is all that differs.
@@ -47,9 +71,13 @@ export function parseSessionToken(sessionToken: string): {
     throw new Error("invalid part count")
   }
 
-  const sessionId = sessionTokenParts[0]!
+  const sessionId = decodeId(sessionTokenParts[0]!)
   const encodedSessionSecret = sessionTokenParts[1]!
   let sessionSecret: Uint8Array
+
+  if (sessionId === null) {
+    throw new Error("invalid id")
+  }
 
   try {
     sessionSecret = decodeBase64(encodedSessionSecret)

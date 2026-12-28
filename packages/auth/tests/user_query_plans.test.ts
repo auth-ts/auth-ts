@@ -78,8 +78,14 @@ const flows = [
 
 // Nobody else has two-step verification or only allows passkeys.
 async function createOtherUsers(app: TestApp, count: number) {
+  const { generate } = app.database.ids.user
   const values = Array.from({ length: count }, (_, index) => `('other${index}', 0, 0)`).join(", ")
-  await app.database.query(`INSERT INTO user (id, created_at, updated_at) VALUES ${values}`)
+
+  await app.database.query(
+    generate === null
+      ? `INSERT INTO user (created_at, updated_at) VALUES ${values.replace(/'\w+', /g, "")}`
+      : `INSERT INTO user (id, created_at, updated_at) VALUES ${values}`
+  )
 }
 
 function toLiteral(param: unknown): string {
@@ -115,7 +121,7 @@ async function getUserAccess(
     .filter((step) => /\b(SCAN|SEARCH) user\b|(Scan|Update).* on "user"/.test(step))
 }
 
-describe.each([
+const databases = [
   {
     database: "SQLite",
     dialect: "sqlite" as Dialect,
@@ -128,9 +134,15 @@ describe.each([
     createDatabase: createDrizzlePostgresDatabase,
     prefix: "EXPLAIN"
   }
-])("$database", ({ dialect, createDatabase, prefix }) => {
+]
+
+describe.each([
+  ...databases.map((database) => ({ ...database, id: undefined })),
+  ...databases.map((database) => ({ ...database, id: "integer" as const })),
+  { ...databases[1]!, id: "uuid" as const }
+])("$database with IDs: $id", ({ dialect, createDatabase, prefix, id }) => {
   test.each(flows)("$flow only reads its own user", async ({ options, start }) => {
-    const app = await createTestApp({ ...options, createDatabase })
+    const app = await createTestApp({ ...options, id, createDatabase })
     const userId = await signUp(app, app.openBrowser())
     await app.database.query(`UPDATE user SET phone_number = '${phoneNumber}'`)
     const browser = app.openBrowser()
@@ -142,7 +154,7 @@ describe.each([
     await expectOk(complete())
 
     const statements = transaction.mock.calls.flatMap(([list]) =>
-      list.map((step) => compileStep(step, dialect))
+      list.map((step) => compileStep(step, dialect, app.database.ids))
     )
 
     const steps: string[] = []
@@ -161,7 +173,7 @@ describe.each([
 
   // The other users would be allowed.
   test.each(flows)("$flow is refused when its own user only allows passkeys", async (flow) => {
-    const app = await createTestApp({ ...flow.options, createDatabase })
+    const app = await createTestApp({ ...flow.options, id, createDatabase })
     const userId = await signUp(app, app.openBrowser())
     await app.database.query(`UPDATE user SET phone_number = '${phoneNumber}'`)
     const complete = await flow.start(app, app.openBrowser())
@@ -183,7 +195,7 @@ describe.each([
   })
 
   test("a password reset is refused when its own user needs a second step", async () => {
-    const app = await createTestApp({ ...withTwoFactor, createDatabase })
+    const app = await createTestApp({ ...withTwoFactor, id, createDatabase })
     const userId = await signUp(app, app.openBrowser())
     await app.database.query(`UPDATE user SET phone_number = '${phoneNumber}'`)
     const complete = await startPasswordReset(app, app.openBrowser())

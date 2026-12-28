@@ -3,12 +3,10 @@ import type { Check } from "./database_adapter"
 import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import {
-  createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
-  identityVerificationSessionVerifyingActionPasswordUpdate
+  identityVerificationSessionVerifyingActionPasswordUpdate,
+  insertUserChange
 } from "./identity_verification"
-import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie, getSessionId } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
@@ -28,7 +26,6 @@ import {
   createUserVerificationInsertStep,
   createVerificationDeletionStep,
   deleteUserVerification,
-  insertUserVerification,
   setUserIdentityVerified
 } from "./verification"
 
@@ -56,47 +53,37 @@ export async function createPasswordUpdateSession(
 }> {
   const now = getCurrentTimeSecondPrecision()
 
-  const id = generateItemId()
   const secret = generateSessionSecret()
   const secretHash = hashSessionSecret(secret)
 
-  const passwordUpdateSession: PasswordUpdateSession = {
-    id,
-    sessionId,
-    secretHash,
-    identityVerified: false,
-    userPasswordVerified: false,
-    createdAt: now
-  }
-
-  const { identityVerificationSession, identityVerificationSessionSecret } =
-    createIdentityVerificationSession(
+  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+    await insertUserChange(
       server,
       sessionId,
-      identityVerificationSessionVerifyingActionPasswordUpdate,
-      passwordUpdateSession.id,
-      now
+      {
+        verifyingAction: identityVerificationSessionVerifyingActionPasswordUpdate,
+        insertStep: createUserVerificationInsertStep({
+          action: initialPassword ? "initial_password_update" : "password_update",
+          sessionId,
+          secretHash,
+          createdAt: now
+        }),
+        createdAt: now
+      },
+      server.passwordlessIdentityVerification || twoFactor
     )
 
-  const checkIdentity = server.passwordlessIdentityVerification || twoFactor
-
-  await insertUserVerification(server, sessionId, [
-    createUserVerificationInsertStep({
-      id: passwordUpdateSession.id,
-      action: initialPassword ? "initial_password_update" : "password_update",
-      sessionId,
-      secretHash: passwordUpdateSession.secretHash,
-      createdAt: now
-    }),
-    ...(checkIdentity
-      ? [createIdentityVerificationSessionInsertStep(server, identityVerificationSession)]
-      : [])
-  ])
-
   return {
-    passwordUpdateSession,
+    passwordUpdateSession: {
+      id,
+      sessionId,
+      secretHash,
+      identityVerified: false,
+      userPasswordVerified: false,
+      createdAt: now
+    },
     passwordUpdateSessionSecret: secret,
-    identityVerificationSession: checkIdentity ? identityVerificationSession : null,
+    identityVerificationSession,
     identityVerificationSessionSecret
   }
 }

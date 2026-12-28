@@ -1,5 +1,5 @@
 import type { VerifyingAction } from "./action_definitions"
-import { type Check, parent, type WriteStep } from "./database_adapter"
+import { type Check, type InsertStep, parent, type SilentWriteStep } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
   emailTypeTwoFactorEmailCode,
@@ -7,7 +7,7 @@ import {
   logRequestPhoneMessage,
   phoneMessageTypeTwoFactorPhoneCode
 } from "./logging"
-import { generateItemId } from "./random"
+import { createId, createIdValues } from "./ids"
 import { hashRecoveryCode, verifyRecoveryCodePattern } from "./recovery_code"
 import type { Server, SharedServer } from "./server"
 import { createSigninMethodLockStep } from "./signin_method"
@@ -26,7 +26,7 @@ import {
 // A verified code. Accepting it and using it up happen in one transaction, so it only works once.
 export interface TwoFactorProof {
   when: Check[]
-  createUseSteps(when: Check[]): WriteStep[]
+  createUseSteps(when: Check[]): SilentWriteStep[]
 }
 
 // Sending another code while one is being checked makes the first one useless.
@@ -206,20 +206,21 @@ export async function verifyUserRecoveryCode(
 
 // The first step ends the method's earlier enrollment, and the second inserts the new one.
 export function createTwoFactorInsertSteps(
+  server: SharedServer,
   userId: string,
   method: TwoFactorMethod,
   // Only for an authenticator app.
   totpCredential: { encryptedTOTPKey: Uint8Array; lastUsedTimeStep: number } | null,
   createdAt: Date,
   when: Check[]
-): [WriteStep, WriteStep] {
+): [SilentWriteStep, InsertStep<"twoFactor"> & { result: "count" }] {
   return [
     { delete: "twoFactor", where: { userId, method }, when },
     {
       insert: "twoFactor",
       from: { table: "user", where: { id: userId } },
       values: {
-        id: generateItemId(),
+        ...createIdValues(createId(server, "twoFactor")),
         userId,
         method,
         ...(totpCredential !== null && {
@@ -239,7 +240,7 @@ export function createTwoFactorVerificationSessionsDeletionSteps(
   server: Server,
   userId: string,
   when: Check[]
-): WriteStep[] {
+): SilentWriteStep[] {
   return server.twoFactor
     ? [
         createVerificationDeletionStep(
@@ -259,7 +260,7 @@ export function createTwoFactorChangeDeletionSteps(
   // Stays when a later step still has to read it.
   currentId: string | null,
   when: Check[]
-): WriteStep[] {
+): SilentWriteStep[] {
   return [
     createVerificationDeletionStep(
       {
@@ -282,7 +283,7 @@ export function createPasswordRemovalCleanupSteps(
   userId: string,
   passwordUpdateSessionId: string,
   when: Check[]
-): WriteStep[] {
+): SilentWriteStep[] {
   if (!server.twoFactor) {
     return [createUserActionsDeletionStep(userId, passwordUpdateSessionId, when)]
   }
@@ -298,7 +299,7 @@ export function createTwoFactorRecoveryCodesDeletionSteps(
   server: Server,
   userId: string,
   when: Check[]
-): WriteStep[] {
+): SilentWriteStep[] {
   // Passkey-only accounts use the same codes.
   return server.passkeyOnlyTables ? [] : [{ delete: "recoveryCode", where: { userId }, when }]
 }

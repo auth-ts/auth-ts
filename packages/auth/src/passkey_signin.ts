@@ -1,7 +1,7 @@
 import { type Session, createSessionInsertInput, generateSession } from "./session"
 import { DatabaseConstraintError } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
-import { generateItemId } from "./random"
+import { insertRecord } from "./ids"
 import type { Server, SharedServer } from "./server"
 import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createVerificationExpiration, deleteVerification } from "./verification"
@@ -18,20 +18,16 @@ export async function createPasskeySigninAttempt(
 ): Promise<PasskeySigninAttempt> {
   const now = getCurrentTimeSecondPrecision()
 
-  const passkeySigninAttempt: PasskeySigninAttempt = {
-    id: generateItemId(),
-    challenge: generateChallenge(),
-    createdAt: now
-  }
+  const challenge = generateChallenge()
+  let id
 
   try {
-    await server.database.insert("verification", {
+    id = await insertRecord(server, "verification", {
       values: {
-        id: passkeySigninAttempt.id,
         action: "passkey_signin",
-        passkeyVerificationChallenge: passkeySigninAttempt.challenge,
-        createdAt: toUnixSeconds(passkeySigninAttempt.createdAt),
-        expiresAt: toUnixSeconds(createVerificationExpiration(passkeySigninAttempt.createdAt))
+        passkeyVerificationChallenge: challenge,
+        createdAt: toUnixSeconds(now),
+        expiresAt: toUnixSeconds(createVerificationExpiration(now))
       }
     })
   } catch (error) {
@@ -42,7 +38,7 @@ export async function createPasskeySigninAttempt(
     throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
-  return passkeySigninAttempt
+  return { id: id!, challenge, createdAt: now }
 }
 
 export async function getPasskeySigninAttempt(
@@ -90,17 +86,17 @@ export async function completePasskeySignin(
 
   const attempt = { id: passkeySigninAttemptId, action: "passkey_signin" }
 
-  let count
+  let id
 
   try {
-    ;[count] = await server.database.transaction([
+    ;[id] = await server.database.transaction([
       {
         insert: "session",
         ...createSessionInsertInput(server, session, [
           { exists: "verification", where: attempt },
           { exists: "passkey", where: { id: passkeyId, userId } }
         ]),
-        result: "count"
+        result: "id"
       },
       { delete: "verification", where: attempt }
     ])
@@ -112,9 +108,9 @@ export async function completePasskeySignin(
     throw new Error(`failed to complete passkey signin: ${String(error)}`)
   }
 
-  if (count < 1) {
+  if (id === null) {
     throw new ItemNotFoundError()
   }
 
-  return { session, sessionSecret }
+  return { session: { ...session, id, userId }, sessionSecret }
 }

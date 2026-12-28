@@ -586,6 +586,7 @@ const fields: {
     webauthnCredentialId: "BLOB",
     webauthnAuthenticatorId: "BLOB",
     cosePublicKey: "BLOB",
+    webauthnUserHandle: "TEXT NULL",
     name: "TEXT",
     createdAt: "INTEGER"
   },

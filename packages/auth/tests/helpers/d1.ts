@@ -1,7 +1,11 @@
 import { drizzle } from "drizzle-orm/d1"
 import { convertV4MiniflareOptions, Miniflare } from "miniflare"
-import { generateSQL } from "../../src/schema"
-import { createTestDatabase, type CreateTestDatabase } from "./databases"
+import {
+  createSchemaSQL,
+  createTestDatabase,
+  type CreateTestDatabase,
+  getDatabaseOptions
+} from "./databases"
 
 export type D1Database = Awaited<ReturnType<Miniflare["getD1Database"]>>
 
@@ -49,7 +53,7 @@ export async function runD1Batch(d1: D1Database, statements: string[]): Promise<
 export const createD1Database: CreateTestDatabase = async (config) => {
   const { databases, close } = await openD1(1)
   const d1 = databases[0]!
-  await runD1Batch(d1, generateSQL({ ...config, dialect: "sqlite" }).split(";\n"))
+  await runD1Batch(d1, createSchemaSQL(config, "sqlite").split(";\n"))
 
   // Every statement is kept until the test ends, for the same reason as in `runD1Batch`.
   const kept: unknown[] = []
@@ -71,8 +75,7 @@ export const createD1Database: CreateTestDatabase = async (config) => {
     config,
     {
       db: drizzle(client as unknown as D1Database),
-      plural: config.plural,
-      camelCase: config.camelCase
+      ...getDatabaseOptions(config)
     },
     async (statement) =>
       (await client.prepare(statement).bind().all()).results as Record<string, unknown>[],

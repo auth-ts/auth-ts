@@ -7,6 +7,8 @@ import {
   renameTable,
   toCamelCase
 } from "./database_names"
+import { singletonVerificationActions } from "./database_adapter"
+import { defaultIds, type IdColumn, type IdColumns, type IdStorage, type IdTable } from "./ids"
 
 interface Column {
   name: string
@@ -18,6 +20,15 @@ interface Column {
   isNeeded?: (options: SchemaOptions) => boolean
 }
 
+interface Index {
+  name: string
+  columns: string[]
+  unique?: boolean
+  whereNotNull?: string
+  whereIn?: { column: string; values: readonly string[] }
+  isNeeded?: (options: SchemaOptions) => boolean
+}
+
 interface Table {
   name: string
   isNeeded?: (options: SchemaOptions) => boolean
@@ -25,11 +36,13 @@ interface Table {
   // A unique column gets a unique index. SQLite can't add or drop a column that is unique by itself,
   // so drizzle-kit would make a new table and drop the old one. That deletes every row that refers to
   // it, such as the sessions and passkeys of every user.
-  indexes?: { name: string; columns: string[]; unique?: boolean; whereNotNull?: string }[]
+  indexes?: Index[]
 }
 
 export interface SchemaOptions extends AuthDatabaseNames {
   dialect: Dialect
+  /** Random strings by default. */
+  ids?: IdColumns
   authMethods: Record<AuthMethod, boolean>
   passkeyOnly: boolean
   twoFactor: boolean
@@ -50,6 +63,11 @@ const hasRecoveryCode = ({ passkeyOnly, twoFactor }: SchemaOptions): boolean =>
 
 const hasCode = ({ emailAddress, phoneNumber }: SchemaOptions): boolean =>
   emailAddress || phoneNumber
+
+/** The user ID isn't known before sign-up ends, so passkeys get another value to find the user by. */
+export function hasWebauthnUserHandles({ user }: IdColumns): boolean {
+  return user.generate === null
+}
 
 export const tables: Table[] = [
   {
@@ -150,6 +168,14 @@ export const tables: Table[] = [
         name: "verification_session_id_index",
         columns: ["session_id"],
         whereNotNull: "session_id"
+      },
+      // By default, their IDs already make sure of it.
+      {
+        name: "verification_target_id_action_index",
+        columns: ["target_id", "action"],
+        unique: true,
+        whereIn: { column: "action", values: singletonVerificationActions },
+        isNeeded: ({ ids = defaultIds }) => !ids.verification.isDefault
       }
     ]
   },
@@ -162,6 +188,11 @@ export const tables: Table[] = [
       { name: "webauthn_credential_id", type: "BLOB", notNull: true },
       { name: "webauthn_authenticator_id", type: "BLOB", notNull: true },
       { name: "cose_public_key", type: "BLOB", notNull: true },
+      {
+        name: "webauthn_user_handle",
+        type: "TEXT",
+        isNeeded: ({ ids = defaultIds }) => hasWebauthnUserHandles(ids)
+      },
       { name: "name", type: "TEXT", notNull: true },
       { name: "created_at", type: "TIME", notNull: true }
     ],
@@ -244,22 +275,47 @@ export const tables: Table[] = [
   }
 ]
 
-function getTables(options: SchemaOptions): Table[] {
+/** Null for a column that isn't the ID of a record. */
+export function getIdTable(table: string, column: Column): IdTable | null {
+  const owner = column.primaryKey === true ? table : column.references
+  return owner === undefined || owner === "rate_limit" ? null : (toCamelCase(owner) as IdTable)
+}
+
+interface NeededColumn extends Column {
+  // How the ID is stored and made, unless it's another value.
+  id: IdColumn | null
+}
+
+interface NeededTable extends Table {
+  columns: NeededColumn[]
+}
+
+function getTables(options: SchemaOptions): NeededTable[] {
+  const { ids = defaultIds } = options
+
   return tables
     .filter(({ isNeeded }) => isNeeded === undefined || isNeeded(options))
     .map(({ name, columns, indexes }) => {
+      const getId = (column: Column): IdColumn | null => {
+        const table = getIdTable(name, column)
+        return table === null ? null : ids[table]
+      }
+
       const neededColumns = columns.filter(
         ({ isNeeded }) => isNeeded === undefined || isNeeded(options)
       )
 
-      const neededIndexes = (indexes ?? []).filter((index) =>
-        index.columns.every((column) => neededColumns.some(({ name }) => name === column))
+      const neededIndexes = (indexes ?? []).filter(
+        (index) =>
+          index.columns.every((column) => neededColumns.some(({ name }) => name === column)) &&
+          (index.isNeeded === undefined || index.isNeeded(options))
       )
 
       return {
         name: renameTable(name, options),
         columns: neededColumns.map((column) => ({
           ...column,
+          id: getId(column),
           name: renameColumn(column.name, options),
           ...(column.references !== undefined && {
             references: renameTable(column.references, options)
@@ -274,6 +330,9 @@ function getTables(options: SchemaOptions): Table[] {
           unique: index.unique,
           ...(index.whereNotNull !== undefined && {
             whereNotNull: renameColumn(index.whereNotNull, options)
+          }),
+          ...(index.whereIn !== undefined && {
+            whereIn: { ...index.whereIn, column: renameColumn(index.whereIn.column, options) }
           })
         }))
       }
@@ -291,6 +350,51 @@ const sqlColumnTypes: Record<Dialect, Record<Column["type"], string>> = {
   }
 }
 
+const sqlIdTypes: Record<Dialect, Record<IdStorage, string>> = {
+  sqlite: { text: "TEXT", integer: "INTEGER", uuid: "TEXT" },
+  postgresql: { text: "TEXT", integer: "BIGINT", uuid: "UUID" }
+}
+
+// AUTOINCREMENT never uses the ID of a deleted record again. An old token or link could mean another
+// one otherwise.
+const generatedIds: Record<
+  Dialect,
+  Partial<Record<IdStorage, { sql: string; drizzle: string }>>
+> = {
+  sqlite: {
+    integer: { sql: "PRIMARY KEY AUTOINCREMENT", drizzle: ".primaryKey({ autoIncrement: true })" }
+  },
+  postgresql: {
+    integer: {
+      sql: "GENERATED ALWAYS AS IDENTITY PRIMARY KEY",
+      drizzle: ".primaryKey().generatedAlwaysAsIdentity()"
+    },
+    uuid: {
+      sql: "PRIMARY KEY DEFAULT gen_random_uuid()",
+      drizzle: ".primaryKey().defaultRandom()"
+    }
+  }
+}
+
+function getGeneratedId({ id, primaryKey }: NeededColumn, dialect: Dialect) {
+  return primaryKey === true && id !== null && id.generate === null
+    ? generatedIds[dialect][id.storage]
+    : undefined
+}
+
+export function getIndexCondition(
+  { whereNotNull, whereIn }: Index,
+  getColumn: (name: string) => string
+): string | null {
+  if (whereNotNull !== undefined) {
+    return `${getColumn(whereNotNull)} IS NOT NULL`
+  }
+
+  return whereIn === undefined
+    ? null
+    : `${getColumn(whereIn.column)} IN (${whereIn.values.map((value) => `'${value}'`).join(", ")})`
+}
+
 export function generateSQL(options: SchemaOptions): string {
   const { dialect } = options
   const quote = (name: string): string => quoteName(name, dialect)
@@ -300,9 +404,9 @@ export function generateSQL(options: SchemaOptions): string {
       `CREATE TABLE ${quote(name)} (\n${columns
         .map((column) =>
           [
-            `    ${quote(column.name)} ${sqlColumnTypes[dialect][column.type]}`,
+            `    ${quote(column.name)} ${column.id === null ? sqlColumnTypes[dialect][column.type] : sqlIdTypes[dialect][column.id.storage]}`,
             column.notNull && "NOT NULL",
-            column.primaryKey && "PRIMARY KEY",
+            column.primaryKey && (getGeneratedId(column, dialect)?.sql ?? "PRIMARY KEY"),
             column.references && `REFERENCES ${quote(column.references)}(id) ON DELETE CASCADE`,
             column.default !== undefined && `DEFAULT ${column.default}`
           ]
@@ -310,10 +414,10 @@ export function generateSQL(options: SchemaOptions): string {
             .join(" ")
         )
         .join(",\n")}\n)${dialect === "sqlite" ? " STRICT" : ""};\n`,
-      ...indexes.map(
-        (index) =>
-          `CREATE ${index.unique === true ? "UNIQUE " : ""}INDEX ${quote(index.name)} ON ${quote(name)}(${index.columns.map(quote).join(", ")})${index.whereNotNull === undefined ? "" : ` WHERE ${quote(index.whereNotNull)} IS NOT NULL`};\n`
-      )
+      ...indexes.map((index) => {
+        const condition = getIndexCondition(index, quote)
+        return `CREATE ${index.unique === true ? "UNIQUE " : ""}INDEX ${quote(index.name)} ON ${quote(name)}(${index.columns.map(quote).join(", ")})${condition === null ? "" : ` WHERE ${condition}`};\n`
+      })
     ])
     .join("\n")
 }
@@ -325,6 +429,7 @@ const drizzleDialects: Record<
     table: string
     primaryKey: "column" | "table"
     columns: Record<Column["type"], (name: string) => string>
+    ids: Record<Exclude<IdStorage, "text">, (name: string) => string>
   }
 > = {
   sqlite: {
@@ -340,6 +445,10 @@ const drizzleDialects: Record<
       INTEGER: (name) => `integer("${name}")`,
       BOOLEAN: (name) => `integer("${name}", { mode: "boolean" })`,
       TIME: (name) => `integer("${name}")`
+    },
+    ids: {
+      integer: (name) => `integer("${name}")`,
+      uuid: (name) => `text("${name}")`
     }
   },
   postgresql: {
@@ -358,6 +467,10 @@ const bytea = customType<{ data: Uint8Array }>({
       INTEGER: (name) => `integer("${name}")`,
       BOOLEAN: (name) => `boolean("${name}")`,
       TIME: (name) => `bigint("${name}", { mode: "number" })`
+    },
+    ids: {
+      integer: (name) => `bigint("${name}", { mode: "bigint" })`,
+      uuid: (name) => `uuid("${name}")`
     }
   }
 }
@@ -367,13 +480,22 @@ export function generateDrizzleSchema(options: SchemaOptions): string {
 
   const tables = getTables(options)
   const hasUniqueIndex = tables.some(({ indexes }) => indexes?.some(({ unique }) => unique))
+  const hasList = tables.some(({ indexes }) => indexes?.some(({ whereIn }) => whereIn))
+  const hasUUID = tables.some(({ columns }) => columns.some(({ id }) => id?.storage === "uuid"))
+
+  const compileType = ({ name, type, id }: NeededColumn): string =>
+    id === null || id.storage === "text"
+      ? drizzle.columns[type](name)
+      : drizzle.ids[id.storage](name)
 
   const statements = tables.map(({ name, columns, indexes = [] }) => {
     const columnLines = columns.map((column) =>
       [
-        `  ${toCamelCase(column.name)}: ${drizzle.columns[column.type](column.name)}`,
+        `  ${toCamelCase(column.name)}: ${compileType(column)}`,
         column.notNull && ".notNull()",
-        column.primaryKey && drizzle.primaryKey === "column" && ".primaryKey()",
+        column.primaryKey &&
+          (getGeneratedId(column, options.dialect)?.drizzle ??
+            (drizzle.primaryKey === "column" && ".primaryKey()")),
         column.references &&
           `.references(() => ${toCamelCase(column.references)}.id, { onDelete: "cascade" })`,
         column.default !== undefined && `.default(${column.default})`
@@ -385,20 +507,28 @@ export function generateDrizzleSchema(options: SchemaOptions): string {
     const primaryKeyLines =
       drizzle.primaryKey === "table"
         ? columns
-            .filter((column) => column.primaryKey)
+            .filter((column) => column.primaryKey && !getGeneratedId(column, options.dialect))
             .map((column) => `  primaryKey({ columns: [table.${toCamelCase(column.name)}] })`)
         : []
 
-    const indexLines = indexes.map(
-      (index) =>
-        `  ${index.unique === true ? "uniqueIndex" : "index"}("${index.name}").on(${index.columns.map((column) => `table.${toCamelCase(column)}`).join(", ")})${index.whereNotNull === undefined ? "" : `.where(isNotNull(table.${toCamelCase(index.whereNotNull)}))`}`
-    )
+    const indexLines = indexes.map((index) => {
+      const getColumn = (column: string) => `table.${toCamelCase(column)}`
+
+      const condition =
+        index.whereNotNull === undefined
+          ? // drizzle-kit would write the values of inArray as parameters.
+            `sql\`${getIndexCondition(index, (column) => `\${${getColumn(column)}}`)}\``
+          : `isNotNull(${getColumn(index.whereNotNull)})`
+
+      const hasCondition = index.whereNotNull !== undefined || index.whereIn !== undefined
+      return `  ${index.unique === true ? "uniqueIndex" : "index"}("${index.name}").on(${index.columns.map(getColumn).join(", ")})${hasCondition ? `.where(${condition})` : ""}`
+    })
 
     const tableLines = [...primaryKeyLines, ...indexLines]
     const extra = tableLines.length === 0 ? "" : `, (table) => [\n${tableLines.join(",\n")}\n]`
     return `export const ${toCamelCase(name)} = ${drizzle.table}("${name}", {\n${columnLines.join(",\n")}\n}${extra})\n`
   })
 
-  return `import { isNotNull } from "drizzle-orm"
-${drizzle.header(hasUniqueIndex ? ["uniqueIndex"] : [])}\n${statements.join("\n")}`
+  return `import { isNotNull${hasList ? ", sql" : ""} } from "drizzle-orm"
+${drizzle.header([...(hasUniqueIndex ? ["uniqueIndex"] : []), ...(hasUUID ? ["uuid"] : [])])}\n${statements.join("\n")}`
 }

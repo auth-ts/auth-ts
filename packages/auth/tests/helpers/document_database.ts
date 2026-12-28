@@ -4,10 +4,13 @@ import {
   type Condition,
   type DatabaseAdapter,
   DatabaseConstraintError,
+  type InsertedField,
   relatedVerificationActions,
+  singletonVerificationActions,
   type Step,
   type TableName
 } from "../../src/database_adapter"
+import type { IdOption } from "../../src/ids"
 import { createDocumentTestDatabase, type TestDatabase } from "./databases"
 
 type Document = Record<string, unknown>
@@ -43,7 +46,15 @@ function checkDefined(value: unknown): void {
 
 // Keeps documents in memory, without any SQL.
 export class DocumentDatabase implements DatabaseAdapter {
+  public readonly id: IdOption | undefined
   private db = new Map<TableName, Documents>()
+  // Never used again, even if the transaction fails.
+  private lastIds = new Map<TableName, bigint>()
+  private lastInserted: { table: TableName; document: Document } | null = null
+
+  constructor(id?: IdOption) {
+    this.id = id
+  }
 
   public findOne: DatabaseAdapter["findOne"] = (table, input) =>
     this.runAlone({ findOne: table, ...input } as Step)
@@ -70,7 +81,14 @@ export class DocumentDatabase implements DatabaseAdapter {
 
     try {
       return steps.map((step) => {
+        const { size } = this.getDocuments("insert" in step ? step.insert : "user")
         const result = this.run(step)
+
+        // Only the step right after it can use it.
+        if (!("insert" in step) || this.getDocuments(step.insert).size === size) {
+          this.lastInserted = null
+        }
+
         return hasResult(step) ? result : undefined
       }) as never
     } catch (error) {
@@ -104,7 +122,7 @@ export class DocumentDatabase implements DatabaseAdapter {
     const table =
       "exists" in check ? check.exists : "missing" in check ? check.missing : check.count
 
-    const { length } = this.find(table, check.where, parent)
+    const { length } = this.find(table, this.resolveInserted(check.where), parent)
     return "lt" in check ? length < check.lt : "missing" in check ? length < 1 : length > 0
   }
 
@@ -135,7 +153,44 @@ export class DocumentDatabase implements DatabaseAdapter {
       }
     }
 
+    const { action, targetId } = document
+
+    if (
+      table === "verification" &&
+      singletonVerificationActions.some((name) => name === action) &&
+      this.find(table, { action, targetId }, null).some(({ id }) => id !== document.id)
+    ) {
+      throw new DatabaseConstraintError(`there already is a ${String(action)}`)
+    }
+
     this.getDocuments(table).set(getKey(document), document)
+  }
+
+  private createId(table: TableName): string {
+    // More than a JavaScript number can hold.
+    const id = (this.lastIds.get(table) ?? BigInt(Number.MAX_SAFE_INTEGER)) + 1n
+    this.lastIds.set(table, id)
+    return String(id)
+  }
+
+  private readInserted({ table, field, where }: InsertedField["inserted"]): unknown {
+    const { table: lastTable, document } = this.lastInserted ?? {}
+
+    return lastTable === table && document !== undefined && matches(document, where, document)
+      ? document[field]
+      : null
+  }
+
+  // A check that can't find it never passes.
+  private resolveInserted(where: Where): Where {
+    return Object.fromEntries(
+      Object.entries(where).map(([field, value]) => [
+        field,
+        isObject(value) && "inserted" in value
+          ? (this.readInserted((value as unknown as InsertedField).inserted) ?? { in: [] })
+          : value
+      ])
+    )
   }
 
   private run(step: Step): unknown {
@@ -175,24 +230,46 @@ export class DocumentDatabase implements DatabaseAdapter {
     }
 
     if ("insert" in step) {
-      const { insert: table, from, values, when = [], onConflict } = step
+      const { insert: table, from, values, when = [], onConflict, conflictFields } = step
       const parent = from === undefined ? {} : this.find(from.table, from.where, null)[0]
 
       if (parent === undefined || !when.every((check) => this.passes(check, parent))) {
-        return 0
+        return step.result === "id" ? null : 0
       }
 
       const document: Document = { ...defaultValues[table] }
 
       for (const [field, value] of Object.entries(values as Document)) {
-        document[field] = isParentField(value) ? parent[value.parent] : value
+        if (isObject(value) && "inserted" in value) {
+          document[field] = this.readInserted((value as unknown as InsertedField).inserted)
+        } else {
+          document[field] = isParentField(value) ? parent[value.parent] : value
+        }
       }
 
-      const existing = this.getDocuments(table).get(getKey(document))
+      if (table !== "user" && "userId" in document && document.userId === null) {
+        if (document.action === undefined) {
+          throw new Error("userId is missing")
+        }
+      }
+
+      const existing =
+        conflictFields === undefined
+          ? this.getDocuments(table).get(getKey(document))
+          : this.find(
+              table,
+              Object.fromEntries(conflictFields.map((field) => [field, document[field]])),
+              null
+            )[0]
 
       if (existing === undefined) {
+        if (table !== "rateLimit") {
+          document.id ??= this.createId(table)
+        }
+
         this.save(table, document)
-        return 1
+        this.lastInserted = { table, document }
+        return step.result === "id" ? document.id : 1
       }
 
       if (onConflict === undefined) {
@@ -205,7 +282,7 @@ export class DocumentDatabase implements DatabaseAdapter {
         return 0
       }
 
-      this.save(table, assign(existing, branch.set))
+      this.save(table, assign(existing, branch.set, existing))
       return 1
     }
 
@@ -218,7 +295,7 @@ export class DocumentDatabase implements DatabaseAdapter {
       }
 
       const documents = this.findMatching(table, where, when, parent)
-      documents.forEach((document) => this.save(table, assign(document, set)))
+      documents.forEach((document) => this.save(table, assign(document, set, parent ?? document)))
       return documents.length
     }
 
@@ -240,7 +317,7 @@ export class DocumentDatabase implements DatabaseAdapter {
 
 export function hasResult(step: Step): boolean {
   return "result" in step
-    ? step.result === "count"
+    ? step.result !== undefined
     : "findOne" in step || "findMany" in step || "count" in step
 }
 
@@ -252,11 +329,13 @@ function select(document: Document, fields: readonly string[]): Document {
   return Object.fromEntries(fields.map((field) => [field, document[field] ?? null]))
 }
 
-function assign(document: Document, set: Assignments<TableName>): Document {
+function assign(document: Document, set: Assignments<TableName>, parent: Document): Document {
   const changed = { ...document }
 
   for (const [field, value] of Object.entries(set as Document)) {
-    if (isObject(value)) {
+    if (isParentField(value)) {
+      changed[field] = parent[value.parent]
+    } else if (isObject(value)) {
       const current = document[field] as number
 
       changed[field] =
@@ -330,5 +409,7 @@ export function isParentField(value: unknown): value is { parent: string } {
   return isObject(value) && "parent" in value
 }
 
-export const createDocumentDatabase = async (): Promise<TestDatabase> =>
-  createDocumentTestDatabase(new DocumentDatabase(), async () => {})
+export const createDocumentDatabase = async ({
+  id
+}: { id?: IdOption | undefined } = {}): Promise<TestDatabase> =>
+  createDocumentTestDatabase(new DocumentDatabase(id), async () => {})

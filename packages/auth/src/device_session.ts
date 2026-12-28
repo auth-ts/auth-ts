@@ -29,7 +29,7 @@ import { parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import { logActionInternalError } from "./logging"
 import type { ActionServer, Server } from "./server"
-import { hashSessionSecret, parseSessionToken } from "./session_token"
+import { encodeId, hashSessionSecret, parseSessionToken } from "./session_token"
 import { toUnixSeconds } from "./time"
 
 export interface DeviceSession {
@@ -59,7 +59,7 @@ function getDeviceCookieNames(server: Server): string[] {
 
 function isDeviceSessionToken(cookieName: string, sessionToken: string | null): boolean {
   const sessionId = getSessionId(sessionToken)
-  return sessionId !== null && cookieName === deviceSessionTokenCookiePrefix + sessionId
+  return sessionId !== null && cookieName === deviceSessionTokenCookiePrefix + encodeId(sessionId)
 }
 
 // The tokens this browser sent by session ID, starting with the active one. Not validated yet.
@@ -208,7 +208,7 @@ export async function activateDeviceSession(
 
   if (previousSessionId !== null && previousSessionId !== sessionId) {
     cookies.set(
-      deviceSessionTokenCookiePrefix + previousSessionId,
+      deviceSessionTokenCookiePrefix + encodeId(previousSessionId),
       sessionTokens.get(previousSessionId)!
     )
 
@@ -225,7 +225,7 @@ export async function activateDeviceSession(
   }
 
   sessionTokens.set(sessionId, sessionToken)
-  cookies.set(deviceSessionTokenCookiePrefix + sessionId, sessionToken)
+  cookies.set(deviceSessionTokenCookiePrefix + encodeId(sessionId), sessionToken)
 
   // The user is signed in by now, so an error here is only logged.
   try {
@@ -259,12 +259,12 @@ function endInvalidDeviceSessions(
   validSessions: DeviceSession[]
 ): void {
   const validIds = validSessions.map(({ id }) => id)
+  const validCookieNames = validIds.map((id) => deviceSessionTokenCookiePrefix + encodeId(id))
 
   // These never had a session. The cookie of a valid one may already have been replaced.
   const malformedCookieNames = getDeviceCookieNames(server).filter(
     (name) =>
-      !isDeviceSessionToken(name, getServerCookie(server, name)) &&
-      !validIds.includes(name.slice(deviceSessionTokenCookiePrefix.length))
+      !isDeviceSessionToken(name, getServerCookie(server, name)) && !validCookieNames.includes(name)
   )
 
   // Later requests delete the rest, so that a response doesn't get too long.

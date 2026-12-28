@@ -5,12 +5,10 @@ import { hashEmailCode } from "./email_code"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import {
-  createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
-  identityVerificationSessionVerifyingActionEmailAddressUpdate
+  identityVerificationSessionVerifyingActionEmailAddressUpdate,
+  insertUserChange
 } from "./identity_verification"
-import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import {
@@ -26,7 +24,6 @@ import {
   createUserVerificationInsertStep,
   createVerificationDeletionStep,
   deleteUserVerification,
-  insertUserVerification,
   setUserIdentityVerified
 } from "./verification"
 
@@ -52,48 +49,41 @@ export async function createEmailAddressUpdateSession(
 ): Promise<{
   emailAddressUpdateSession: EmailAddressUpdateSession
   emailAddressUpdateSessionSecret: Uint8Array
-  identityVerificationSession: IdentityVerificationSession
+  identityVerificationSession: IdentityVerificationSession | null
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
-
   const emailAddressUpdateSessionSecret = generateSessionSecret()
+  const secretHash = hashSessionSecret(emailAddressUpdateSessionSecret)
 
-  const emailAddressUpdateSession: EmailAddressUpdateSession = {
-    id: generateItemId(),
-    sessionId,
-    secretHash: hashSessionSecret(emailAddressUpdateSessionSecret),
-    identityVerified: false,
-    newEmailAddress: null,
-    newEmailAddressVerificationCodeHash: null,
-    newEmailAddressVerificationCodeSalt: null,
-    createdAt: now
-  }
-
-  const { identityVerificationSession, identityVerificationSessionSecret } =
-    createIdentityVerificationSession(
+  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+    await insertUserChange(
       server,
       sessionId,
-      identityVerificationSessionVerifyingActionEmailAddressUpdate,
-      emailAddressUpdateSession.id,
-      now
+      {
+        verifyingAction: identityVerificationSessionVerifyingActionEmailAddressUpdate,
+        insertStep: createUserVerificationInsertStep({
+          action: "email_address_update",
+          sessionId,
+          secretHash,
+          createdAt: now
+        }),
+        createdAt: now
+      },
+      server.identityVerification
     )
 
-  await insertUserVerification(server, sessionId, [
-    createUserVerificationInsertStep({
-      id: emailAddressUpdateSession.id,
-      action: "email_address_update",
-      sessionId,
-      secretHash: emailAddressUpdateSession.secretHash,
-      createdAt: now
-    }),
-    ...(server.identityVerification
-      ? [createIdentityVerificationSessionInsertStep(server, identityVerificationSession)]
-      : [])
-  ])
-
   return {
-    emailAddressUpdateSession,
+    emailAddressUpdateSession: {
+      id,
+      sessionId,
+      secretHash,
+      identityVerified: false,
+      newEmailAddress: null,
+      newEmailAddressVerificationCodeHash: null,
+      newEmailAddressVerificationCodeSalt: null,
+      createdAt: now
+    },
     emailAddressUpdateSessionSecret,
     identityVerificationSession,
     identityVerificationSessionSecret

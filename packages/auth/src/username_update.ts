@@ -2,12 +2,10 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import { DatabaseConstraintError, parent, type Source, type Where } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
-  createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
-  identityVerificationSessionVerifyingActionUsernameUpdate
+  identityVerificationSessionVerifyingActionUsernameUpdate,
+  insertUserChange
 } from "./identity_verification"
-import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
@@ -17,8 +15,7 @@ import {
   setUserIdentityVerified,
   createUserVerificationInsertStep,
   createVerificationDeletionStep,
-  deleteUserVerification,
-  insertUserVerification
+  deleteUserVerification
 } from "./verification"
 
 export interface UsernameUpdateSession {
@@ -36,47 +33,40 @@ export async function createUsernameUpdateSession(
 ): Promise<{
   usernameUpdateSession: UsernameUpdateSession
   usernameUpdateSessionSecret: Uint8Array
-  identityVerificationSession: IdentityVerificationSession
+  identityVerificationSession: IdentityVerificationSession | null
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
-
   const usernameUpdateSessionSecret = generateSessionSecret()
+  const secretHash = hashSessionSecret(usernameUpdateSessionSecret)
 
-  const usernameUpdateSession: UsernameUpdateSession = {
-    id: generateItemId(),
-    sessionId,
-    secretHash: hashSessionSecret(usernameUpdateSessionSecret),
-    identityVerified: false,
-    createdAt: now
-  }
-
-  const { identityVerificationSession, identityVerificationSessionSecret } =
-    createIdentityVerificationSession(
+  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+    await insertUserChange(
       server,
       sessionId,
-      identityVerificationSessionVerifyingActionUsernameUpdate,
-      usernameUpdateSession.id,
-      now
+      {
+        verifyingAction: identityVerificationSessionVerifyingActionUsernameUpdate,
+        insertStep: createUserVerificationInsertStep({
+          action: "username_update",
+          sessionId,
+          secretHash,
+          // The one a removal is for.
+          identifier: currentUsername,
+          createdAt: now
+        }),
+        createdAt: now
+      },
+      server.identityVerification
     )
 
-  await insertUserVerification(server, sessionId, [
-    createUserVerificationInsertStep({
-      id: usernameUpdateSession.id,
-      action: "username_update",
-      sessionId,
-      secretHash: usernameUpdateSession.secretHash,
-      // The one a removal is for.
-      identifier: currentUsername,
-      createdAt: now
-    }),
-    ...(server.identityVerification
-      ? [createIdentityVerificationSessionInsertStep(server, identityVerificationSession)]
-      : [])
-  ])
-
   return {
-    usernameUpdateSession,
+    usernameUpdateSession: {
+      id,
+      sessionId,
+      secretHash,
+      identityVerified: false,
+      createdAt: now
+    },
     usernameUpdateSessionSecret,
     identityVerificationSession,
     identityVerificationSessionSecret

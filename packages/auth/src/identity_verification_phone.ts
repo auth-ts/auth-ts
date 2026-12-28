@@ -53,6 +53,7 @@ export async function issueIdentityVerificationSessionPhoneCode(
         }
       },
       createCodeInsertStep(
+        server,
         identityVerificationSessionId,
         "identity_verification",
         "phone_code",

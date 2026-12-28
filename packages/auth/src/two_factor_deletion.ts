@@ -2,12 +2,10 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import { type Check, parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
-  createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
-  identityVerificationSessionVerifyingActionTwoFactorDeletion
+  identityVerificationSessionVerifyingActionTwoFactorDeletion,
+  insertUserChange
 } from "./identity_verification"
-import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
@@ -21,8 +19,7 @@ import type { TwoFactorMethod } from "./two_factor_options"
 import {
   createUserVerificationInsertStep,
   createVerificationDeletionStep,
-  deleteUserVerification,
-  insertUserVerification
+  deleteUserVerification
 } from "./verification"
 
 export interface TwoFactorDeletionSession {
@@ -48,38 +45,34 @@ export async function createTwoFactorDeletionSession(
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
-  const twoFactorDeletionSessionId = generateItemId()
   const twoFactorDeletionSessionSecret = generateSessionSecret()
 
-  const { identityVerificationSession, identityVerificationSessionSecret } =
-    createIdentityVerificationSession(
+  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+    await insertUserChange(
       server,
       sessionId,
-      identityVerificationSessionVerifyingActionTwoFactorDeletion,
-      twoFactorDeletionSessionId,
-      now
+      {
+        verifyingAction: identityVerificationSessionVerifyingActionTwoFactorDeletion,
+        insertStep: createUserVerificationInsertStep({
+          action: "two_factor_deletion",
+          sessionId,
+          secretHash: hashSessionSecret(twoFactorDeletionSessionSecret),
+          identifier: twoFactorMethod,
+          // The method can be removed after it was read. Confirming a removal without a method would
+          // still end every other pending change.
+          check: {
+            exists: "twoFactor",
+            where: { userId: parent("userId"), method: twoFactorMethod }
+          },
+          createdAt: now
+        }),
+        createdAt: now
+      },
+      true
     )
 
-  // The method can be removed after it was read. Confirming a removal without a method would still end
-  // every other pending change.
-  await insertUserVerification(server, sessionId, [
-    createUserVerificationInsertStep({
-      id: twoFactorDeletionSessionId,
-      action: "two_factor_deletion",
-      sessionId,
-      secretHash: hashSessionSecret(twoFactorDeletionSessionSecret),
-      identifier: twoFactorMethod,
-      check: {
-        exists: "twoFactor",
-        where: { userId: parent("userId"), method: twoFactorMethod }
-      },
-      createdAt: now
-    }),
-    createIdentityVerificationSessionInsertStep(server, identityVerificationSession)
-  ])
-
   return {
-    twoFactorDeletionSessionId,
+    twoFactorDeletionSessionId: id,
     twoFactorDeletionSessionSecret,
     identityVerificationSession,
     identityVerificationSessionSecret

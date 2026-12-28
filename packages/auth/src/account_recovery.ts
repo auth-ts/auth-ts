@@ -1,7 +1,9 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { type Session, createSessionInsertInput, generateSession } from "./session"
-import { type Check, DatabaseConstraintError, parent } from "./database_adapter"
+import { type Check, DatabaseConstraintError, parent, type Where } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
+import { createId, createIdResult, createIdValues } from "./ids"
+import { getUserWebauthnUserHandle } from "./passkey"
 import { generateItemId } from "./random"
 import {
   createRecoveryCodeDeletionStep,
@@ -21,6 +23,7 @@ export interface AccountRecoverySession {
   id: string
   userId: string
   secretHash: Uint8Array
+  webauthnUserHandle: string
   passkeyRegistrationChallenge: Uint8Array | null
   passkeyVerificationChallenge: Uint8Array
   passkeyWebauthnCredentialId: Uint8Array | null
@@ -41,8 +44,9 @@ export async function createAccountRecoverySession(
   const accountRecoverySessionSecret = generateSessionSecret()
   const passkeyRegistrationChallenge = generateChallenge()
 
-  const accountRecoverySession: AccountRecoverySession = {
-    id: generateItemId(),
+  const accountRecoverySession = {
+    // The new passkey replaces the others, and belongs to the same account.
+    webauthnUserHandle: (await getUserWebauthnUserHandle(server, userId)) ?? generateItemId(),
     userId,
     secretHash: hashSessionSecret(accountRecoverySessionSecret),
     passkeyRegistrationChallenge,
@@ -54,15 +58,16 @@ export async function createAccountRecoverySession(
     createdAt: getCurrentTimeSecondPrecision()
   }
 
-  const [, count] = await server.database.transaction([
+  const [, id] = await server.database.transaction([
     // Replacing the recovery codes ends what was started with the old ones, so it has to see this one.
     createSigninMethodLockStep(userId),
     {
       insert: "verification",
       from: { table: "user", where: { id: userId, passkeyOnly: true } },
       values: {
-        id: accountRecoverySession.id,
+        ...createIdValues(createId(server, "verification")),
         action: "account_recovery",
+        ...(server.webauthnUserHandles && { targetId: accountRecoverySession.webauthnUserHandle }),
         userId,
         secretHash: accountRecoverySession.secretHash,
         passkeyVerificationChallenge: accountRecoverySession.passkeyVerificationChallenge,
@@ -72,16 +77,16 @@ export async function createAccountRecoverySession(
       when: [
         { exists: "recoveryCode", where: { userId, codeHash: hashRecoveryCode(recoveryCode) } }
       ],
-      result: "count"
+      result: "id"
     },
     createRecoveryCodeDeletionStep(userId, recoveryCode)
   ])
 
-  if (count < 1) {
+  if (id === null) {
     throw new ItemNotFoundError()
   }
 
-  return { accountRecoverySession, accountRecoverySessionSecret }
+  return { accountRecoverySession: { ...accountRecoverySession, id }, accountRecoverySessionSecret }
 }
 
 export async function getAccountRecoverySession(
@@ -96,6 +101,7 @@ export async function getAccountRecoverySession(
     },
     select: [
       "userId",
+      "targetId",
       "secretHash",
       "passkeyVerificationChallenge",
       "webauthnCredentialId",
@@ -114,6 +120,7 @@ export async function getAccountRecoverySession(
     id: accountRecoverySessionId,
     userId: record.userId!,
     secretHash: record.secretHash!,
+    webauthnUserHandle: record.targetId ?? record.userId!,
     passkeyRegistrationChallenge: record.identityVerified
       ? null
       : record.passkeyVerificationChallenge,
@@ -224,8 +231,7 @@ export async function setAccountRecoverySessionPasskeyAsVerified(
 
 export async function completeAccountRecovery(
   server: Server,
-  accountRecoverySessionId: string,
-  userId: string,
+  { id, userId, passkeyWebauthnCredentialId }: AccountRecoverySession,
   passkeyName: string
 ): Promise<{
   passkeyId: string
@@ -235,45 +241,76 @@ export async function completeAccountRecovery(
 }> {
   const now = getCurrentTimeSecondPrecision()
 
-  const passkeyId = generateItemId()
+  if (passkeyWebauthnCredentialId === null) {
+    throw new ItemNotFoundError()
+  }
+
+  const newPasskeyId = createId(server, "passkey")
   const { session, sessionSecret } = generateSession(server, userId, now)
 
-  // Everything after the first insert depends on it.
-  const when: Check[] = [{ exists: "passkey", where: { id: passkeyId } }]
-  const { recoveryCodes, steps } = createRecoveryCodes(userId, when, now)
+  const verified: Where<"verification", never> = {
+    id,
+    action: "account_recovery",
+    userId,
+    identityVerified: true,
+    ...(newPasskeyId === null && { webauthnCredentialId: passkeyWebauthnCredentialId })
+  }
 
-  let count
+  const passkeyOnly: Check = { exists: "user", where: { id: userId, passkeyOnly: true } }
+
+  // Everything after the first insert depends on it. Without its ID, the passkey could also have been
+  // there before, so the recovery then has to be there until the end.
+  const when: Check[] =
+    newPasskeyId === null
+      ? [
+          { exists: "verification", where: verified },
+          passkeyOnly,
+          {
+            exists: "passkey",
+            where: { userId, webauthnCredentialId: passkeyWebauthnCredentialId }
+          }
+        ]
+      : [{ exists: "passkey", where: { id: newPasskeyId } }]
+
+  const otherPasskeys: Where<"passkey"> =
+    newPasskeyId === null
+      ? { userId, webauthnCredentialId: { not: passkeyWebauthnCredentialId } }
+      : { userId, id: { not: newPasskeyId } }
+
+  const lastSteps =
+    newPasskeyId === null ? [{ delete: "verification", where: verified, when } as const] : []
+
+  const { recoveryCodes, steps } = createRecoveryCodes(server, userId, when, now)
+
+  let results
 
   try {
-    ;[, count] = await server.database.transaction([
+    results = await server.database.transaction([
       createSigninMethodLockStep(userId),
       {
         insert: "passkey",
         from: {
           table: "verification",
-          where: {
-            id: accountRecoverySessionId,
-            action: "account_recovery",
-            userId,
-            identityVerified: true
-          }
+          where: verified
         },
         values: {
-          id: passkeyId,
+          ...createIdValues(newPasskeyId),
           userId,
+          ...(server.webauthnUserHandles && { webauthnUserHandle: parent("targetId") }),
           webauthnCredentialId: parent("webauthnCredentialId"),
           cosePublicKey: parent("cosePublicKey"),
           webauthnAuthenticatorId: parent("webauthnAuthenticatorId"),
           name: passkeyName,
           createdAt: toUnixSeconds(now)
         },
-        when: [{ exists: "user", where: { id: userId, passkeyOnly: true } }],
-        result: "count"
+        when: [passkeyOnly],
+        result: "id"
       },
       {
         delete: "verification",
         where: {
           userId,
+          ...(newPasskeyId === null && { id: { not: id } }),
           or: [
             { sessionId: { not: null } },
             { action: { in: ["account_recovery", "remembered_device"] } }
@@ -282,9 +319,14 @@ export async function completeAccountRecovery(
         when
       },
       { delete: "session", where: { userId }, when },
-      { delete: "passkey", where: { userId, id: { not: passkeyId } }, when },
+      { delete: "passkey", where: otherPasskeys, when },
       ...steps,
-      { insert: "session", ...createSessionInsertInput(server, session, when) }
+      {
+        insert: "session",
+        ...createSessionInsertInput(server, session, when),
+        ...createIdResult(session.id)
+      },
+      ...lastSteps
     ])
   } catch (error) {
     if (error instanceof DatabaseConstraintError) {
@@ -294,11 +336,19 @@ export async function completeAccountRecovery(
     throw new Error(`failed to complete account recovery: ${String(error)}`)
   }
 
-  if (count < 1) {
+  const passkeyId = results[1]
+  const sessionId = session.id ?? (results.at(-1 - lastSteps.length) as string | null)
+
+  if (passkeyId === null || sessionId === null) {
     throw new ItemNotFoundError()
   }
 
-  return { passkeyId, recoveryCodes, session, sessionSecret }
+  return {
+    passkeyId,
+    recoveryCodes,
+    session: { ...session, id: sessionId, userId },
+    sessionSecret
+  }
 }
 
 export async function deleteAccountRecoverySession(

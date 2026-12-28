@@ -33,7 +33,7 @@ const auth = "sessionToken"
 const signup = "signupSessionToken"
 const identity = "identityVerificationSessionToken"
 const passkey = createPasskey()
-const signature = passkey.sign(new Uint8Array(32))
+const signature = { ...passkey.sign(new Uint8Array(32)), webauthnUserHandle: "YQ==" }
 const { webauthnCredentialId: _, ...accountRecoverySignature } = signature
 const emailAddress = "user@example.com"
 const passkeyName = "Laptop"

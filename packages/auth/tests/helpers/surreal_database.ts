@@ -6,10 +6,12 @@ import {
   type DatabaseAdapter,
   DatabaseConstraintError,
   relatedVerificationActions,
+  singletonVerificationActions,
   type Step,
   type TableName
 } from "../../src/database_adapter"
 import { toCamelCase } from "../../src/database_names"
+import type { IdOption } from "../../src/ids"
 import { tables } from "../../src/schema"
 import { createDocumentTestDatabase, type TestDatabase } from "./databases"
 import {
@@ -163,10 +165,14 @@ function compileStep(step: Step, index: number, addParam: (value: unknown) => st
   const compileConditions = (where: Where, when: readonly Check[] = [], parent = "$parent") =>
     `${compileWhere(where, parent === "$parent" ? "$this" : parent)} AND ${compileChecks(when, parent)}`
 
-  function compileSet(set: Row): string {
+  function compileSet(set: Row, source = "$this"): string {
     return Object.entries(set)
       .map(([field, value]) => {
         const name = getFieldName(field)
+
+        if (isParentField(value)) {
+          return `${name} = ${toValue(value, source)}`
+        }
 
         if (!isObject(value)) {
           return `${name} = ${value === null ? "NONE" : addParam(encode(value))}`
@@ -216,7 +222,7 @@ function compileStep(step: Step, index: number, addParam: (value: unknown) => st
   }
 
   if ("insert" in step) {
-    const { insert: table, from, values, when, onConflict } = step
+    const { insert: table, from, values, when, onConflict, conflictFields } = step
     const source = `$source${index}`
     const existing = `$existing${index}`
     const key = table === "rateLimit" ? "key" : "id"
@@ -226,7 +232,13 @@ function compileStep(step: Step, index: number, addParam: (value: unknown) => st
       .filter(([, value]) => value !== null)
       .map(([field, value]) => `${getFieldName(field)} = ${toValue(value, source)}`)
 
-    const create = `{ CREATE ${table} SET ${list.join(", ")} RETURN NONE; 1 }`
+    const isId = step.result === "id"
+    const result = isId ? addParam((values as Row).id) : "1"
+    const create = `{ CREATE ${table} SET ${list.join(", ")} RETURN NONE; ${result} }`
+
+    const uniqueValues = (conflictFields ?? [key]).map(
+      (field) => `${getFieldName(field)} = ${toValue(all[field], source)}`
+    )
 
     const branches = (onConflict ?? []).map(
       ({ where = {}, set }) =>
@@ -240,15 +252,18 @@ function compileStep(step: Step, index: number, addParam: (value: unknown) => st
 
     return [
       `LET ${source} = ${from === undefined ? "{}" : `(SELECT * FROM ${from.table} WHERE ${compileWhere(from.where, "$this")})[0]`};`,
-      `LET ${existing} = (SELECT *, id AS rid FROM ${table} WHERE ${getFieldName(key)} = ${toValue(all[key], source)})[0];`,
-      `LET $result${index} = IF ${source} != NONE AND ${compileChecks(when ?? [], source)} { ${conflict} } ELSE { 0 };`
+      `LET ${existing} = (SELECT *, id AS rid FROM ${table} WHERE ${uniqueValues.join(" AND ")})[0];`,
+      `LET $result${index} = IF ${source} != NONE AND ${compileChecks(when ?? [], source)} { ${conflict} } ELSE { ${isId ? "NONE" : "0"} };`
     ].join("\n")
   }
 
   if ("update" in step) {
     const { update: table, from, where, when, set } = step
     const source = `$source${index}`
-    const set_ = [compileSet(set as Row), touch].filter(Boolean).join(", ")
+
+    const set_ = [compileSet(set as Row, from === undefined ? "$this" : source), touch]
+      .filter(Boolean)
+      .join(", ")
 
     if (from === undefined) {
       return `LET $result${index} = array::len((UPDATE ${table} SET ${set_} WHERE ${compileConditions(where, when)} RETURN VALUE uid));`
@@ -287,7 +302,7 @@ LET $result${index} = IF ${source} = NONE { 0 } ELSE { array::len((UPDATE ${tabl
 
 function readResult(step: Step, result: any): unknown {
   if (!("findOne" in step || "findMany" in step)) {
-    return hasResult(step) ? result : undefined
+    return hasResult(step) ? (result ?? null) : undefined
   }
 
   const readFields = (table: TableName, row: Row, fields: readonly string[]) =>
@@ -311,12 +326,14 @@ function readResult(step: Step, result: any): unknown {
 }
 
 export class SurrealDatabase implements DatabaseAdapter {
+  public readonly id: IdOption | undefined
   private url: string
   private name: string
 
-  constructor(url: string, name: string) {
+  constructor(url: string, name: string, id?: IdOption) {
     this.url = url
     this.name = name
+    this.id = id
   }
 
   public findOne: DatabaseAdapter["findOne"] = (table, input) =>
@@ -377,6 +394,8 @@ export class SurrealDatabase implements DatabaseAdapter {
   }
 
   public async setUp(): Promise<void> {
+    const singletons = singletonVerificationActions.map((action) => `"${action}"`).join(", ")
+
     await this.query(
       [
         `DEFINE NAMESPACE IF NOT EXISTS test; USE NS test; DEFINE DATABASE ${this.name}; USE DB ${this.name}`,
@@ -389,7 +408,10 @@ export class SurrealDatabase implements DatabaseAdapter {
           ([table, fields]) =>
             `DEFINE INDEX ${table}_${fields.join("_")} ON ${table} FIELDS ${fields.join(", ")} UNIQUE`
         ),
-        "DEFINE INDEX verification_targetId ON verification FIELDS targetId"
+        "DEFINE INDEX verification_targetId ON verification FIELDS targetId",
+        // An index can't leave records out, but it ignores those without a value.
+        `DEFINE FIELD singleton ON verification VALUE IF targetId != NONE AND action IN [${singletons}] { string::concat(action, targetId) } ELSE { NONE }`,
+        "DEFINE INDEX verification_singleton ON verification FIELDS singleton UNIQUE"
       ].join(";\n")
     )
   }
@@ -426,8 +448,11 @@ export class SurrealDatabase implements DatabaseAdapter {
 
 let databaseCount = 0
 
-export async function createSurrealDatabase({ url }: SurrealServer): Promise<TestDatabase> {
-  const database = new SurrealDatabase(url, `test${databaseCount++}`)
+export async function createSurrealDatabase(
+  { url }: SurrealServer,
+  id?: IdOption
+): Promise<TestDatabase> {
+  const database = new SurrealDatabase(url, `test${databaseCount++}`, id)
   await database.setUp()
   return createDocumentTestDatabase(database, async () => {})
 }

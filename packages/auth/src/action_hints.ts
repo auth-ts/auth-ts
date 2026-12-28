@@ -114,7 +114,7 @@ export interface ActionHints<S extends Setup> {
     ...args: ArgumentsFor<"cancel_passkey_signin">
   ): ResultFor<"cancel_passkey_signin">
 
-  /** Finish sign-in using the attempt ID and the authenticator’s assertion. Pass rememberMe: false for cookies that usually end when the browser closes. */
+  /** Finish sign-in using the attempt ID and the authenticator’s assertion. webauthnUserHandle is its userHandle, and required if the database makes the user IDs. Pass rememberMe: false for cookies that usually end when the browser closes. */
   verify_passkey_signin_webauthn_signature(
     ...args: ArgumentsFor<"verify_passkey_signin_webauthn_signature">
   ): ResultFor<"verify_passkey_signin_webauthn_signature">
@@ -129,7 +129,7 @@ export interface ActionHints<S extends Setup> {
     ...args: ArgumentsFor<"cancel_identity_verification">
   ): ResultFor<"cancel_identity_verification">
 
-  /** Confirm the pending change with an existing passkey. Continue according to verifiedAction. */
+  /** Confirm the pending change with an existing passkey. Send its userHandle as webauthnUserHandle if there is one. Continue according to verifiedAction. */
   verify_identity_verification_passkey_webauthn_signature(
     ...args: ArgumentsFor<"verify_identity_verification_passkey_webauthn_signature">
   ): ResultFor<"verify_identity_verification_passkey_webauthn_signature">
@@ -465,7 +465,7 @@ export interface ActionHints<S extends Setup> {
     ...args: ArgumentsFor<"set_account_recovery_passkey_webauthn_credential">
   ): ResultFor<"set_account_recovery_passkey_webauthn_credential">
 
-  /** Check that the new passkey works. Next, call set_account_recovery_passkey_name. */
+  /** Check that the new passkey works. Send its userHandle as webauthnUserHandle if there is one. Next, call set_account_recovery_passkey_name. */
   verify_account_recovery_passkey_webauthn_signature(
     ...args: ArgumentsFor<"verify_account_recovery_passkey_webauthn_signature">
   ): ResultFor<"verify_account_recovery_passkey_webauthn_signature">

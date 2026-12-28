@@ -94,6 +94,18 @@ export function validatePasskeyVerificationWebauthnAuthenticator(
   }
 }
 
+// The credential already shows whose passkey it is. The handle has to be the same user's, if the browser
+// sent the one it got.
+export function isPasskeyOwner(
+  { webauthnUserHandle }: { webauthnUserHandle: string },
+  returnedUserHandle: Uint8Array | null
+): boolean {
+  return (
+    returnedUserHandle === null ||
+    constantTimeCompare(new TextEncoder().encode(webauthnUserHandle), returnedUserHandle)
+  )
+}
+
 export function validatePasskeyVerificationWebauthnClient(
   server: Server,
   webauthnClient: Client,

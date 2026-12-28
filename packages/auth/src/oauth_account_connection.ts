@@ -1,20 +1,20 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { DatabaseConstraintError, parent } from "./database_adapter"
+import { type Check, DatabaseConstraintError, parent } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import {
-  createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
-  identityVerificationSessionVerifyingActionOAuthAccountConnection
+  identityVerificationSessionVerifyingActionOAuthAccountConnection,
+  insertUserChange
 } from "./identity_verification"
 import { generateOAuthSecret, type OAuthUser } from "./oauth"
 import {
+  createNewOAuthAccountCondition,
   createOAuthAccountInsertStep,
   createUserNameAndPictureSteps,
   type OAuthAccount
 } from "./oauth_account"
 import type { EncryptedOAuthTokens } from "./oauth_token_encryption"
-import { generateItemId } from "./random"
+import { createId } from "./ids"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
@@ -23,8 +23,7 @@ import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from ".
 import {
   createVerificationDeletionStep,
   createVerificationExpiration,
-  deleteUserVerification,
-  insertUserVerification
+  deleteUserVerification
 } from "./verification"
 
 export interface OAuthAccountConnectionSession {
@@ -56,52 +55,47 @@ export async function createOAuthAccountConnectionSession(
 
   const oauthAccountConnectionSessionSecret = generateSessionSecret()
 
-  const oauthAccountConnectionSession: OAuthAccountConnectionSession = {
-    id: generateItemId(),
-    sessionId,
-    secretHash: hashSessionSecret(oauthAccountConnectionSessionSecret),
-    provider,
-    identityVerified: false,
-    state: null,
-    codeVerifier: null,
-    redirectURL,
-    errorURL,
-    createdAt: now
-  }
+  const secretHash = hashSessionSecret(oauthAccountConnectionSessionSecret)
 
-  const { identityVerificationSession, identityVerificationSessionSecret } =
-    createIdentityVerificationSession(
+  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+    await insertUserChange(
       server,
       sessionId,
-      identityVerificationSessionVerifyingActionOAuthAccountConnection,
-      oauthAccountConnectionSession.id,
-      now
+      {
+        verifyingAction: identityVerificationSessionVerifyingActionOAuthAccountConnection,
+        insertStep: {
+          insert: "verification",
+          from: { table: "session", where: { id: sessionId } },
+          values: {
+            action: "oauth_account_connection",
+            userId: parent("userId"),
+            sessionId,
+            secretHash,
+            identifier: provider,
+            redirectUrl: redirectURL,
+            errorUrl: errorURL,
+            createdAt: toUnixSeconds(now),
+            expiresAt: toUnixSeconds(createVerificationExpiration(now))
+          }
+        },
+        createdAt: now
+      },
+      true
     )
 
-  await insertUserVerification(server, sessionId, [
-    {
-      insert: "verification",
-      from: { table: "session", where: { id: sessionId } },
-      values: {
-        id: oauthAccountConnectionSession.id,
-        action: "oauth_account_connection",
-        userId: parent("userId"),
-        sessionId: sessionId,
-        secretHash: oauthAccountConnectionSession.secretHash,
-        identifier: oauthAccountConnectionSession.provider,
-        redirectUrl: oauthAccountConnectionSession.redirectURL,
-        errorUrl: oauthAccountConnectionSession.errorURL,
-        createdAt: toUnixSeconds(oauthAccountConnectionSession.createdAt),
-        expiresAt: toUnixSeconds(
-          createVerificationExpiration(oauthAccountConnectionSession.createdAt)
-        )
-      }
-    },
-    createIdentityVerificationSessionInsertStep(server, identityVerificationSession)
-  ])
-
   return {
-    oauthAccountConnectionSession,
+    oauthAccountConnectionSession: {
+      id,
+      sessionId,
+      secretHash,
+      provider,
+      identityVerified: false,
+      state: null,
+      codeVerifier: null,
+      redirectURL,
+      errorURL,
+      createdAt: now
+    },
     oauthAccountConnectionSessionSecret,
     identityVerificationSession,
     identityVerificationSessionSecret
@@ -244,8 +238,8 @@ export async function completeOAuthAccountConnection(
 ): Promise<OAuthAccount> {
   const now = getCurrentTimeSecondPrecision()
 
-  const oauthAccount: OAuthAccount = {
-    id: generateItemId(),
+  const oauthAccount = {
+    id: createId(server, "oauthAccount"),
     userId,
     provider,
     providerUserId: oauthUser.id,
@@ -255,23 +249,29 @@ export async function completeOAuthAccountConnection(
 
   const session = { id, action: "oauth_account_connection", userId, identifier: provider }
 
-  let count
+  const verified: Check = { exists: "verification", where: { ...session, identityVerified: true } }
+  const inserted = createNewOAuthAccountCondition(oauthAccount)
+
+  let oauthAccountId
 
   try {
-    ;[, count] = await server.database.transaction([
+    ;[, oauthAccountId] = await server.database.transaction([
       // A change that ends this connection locks the user first and then waits for the verification.
       // Filling in the name and picture last would wait for that change.
       createSigninMethodLockStep(userId),
       {
-        ...createOAuthAccountInsertStep(oauthAccount, tokens, [
-          { exists: "verification", where: { ...session, identityVerified: true } }
-        ]),
-        result: "count"
+        ...createOAuthAccountInsertStep(oauthAccount, tokens, [verified]),
+        result: "id"
       },
-      createVerificationDeletionStep(session, [
-        { exists: "oauthAccount", where: { id: oauthAccount.id } }
-      ]),
-      ...createUserNameAndPictureSteps(oauthAccount.id, userId, oauthUser)
+      ...createUserNameAndPictureSteps(
+        inserted,
+        userId,
+        oauthUser,
+        oauthAccount.id === null ? [verified] : []
+      ),
+      createVerificationDeletionStep({ ...session, identityVerified: true }, [
+        { exists: "oauthAccount", where: inserted }
+      ])
     ])
   } catch (error) {
     if (error instanceof DatabaseConstraintError) {
@@ -281,11 +281,11 @@ export async function completeOAuthAccountConnection(
     throw new Error(`failed to complete oauth account connection: ${String(error)}`)
   }
 
-  if (count < 1) {
+  if (oauthAccountId === null) {
     throw new ItemNotFoundError()
   }
 
-  return oauthAccount
+  return { ...oauthAccount, id: oauthAccountId }
 }
 
 export async function deleteOAuthAccountConnectionSession(

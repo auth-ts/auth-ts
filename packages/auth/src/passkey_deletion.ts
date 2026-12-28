@@ -2,12 +2,10 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import type { Check } from "./database_adapter"
 import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
-  createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
-  identityVerificationSessionVerifyingActionPasskeyDeletion
+  identityVerificationSessionVerifyingActionPasskeyDeletion,
+  insertUserChange
 } from "./identity_verification"
-import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
@@ -17,8 +15,7 @@ import {
   createUserActionsDeletionStep,
   createUserVerificationInsertStep,
   createVerificationDeletionStep,
-  deleteUserVerification,
-  insertUserVerification
+  deleteUserVerification
 } from "./verification"
 
 export interface PasskeyDeletionSession {
@@ -41,41 +38,36 @@ export async function createPasskeyDeletionSession(
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
-
   const passkeyDeletionSessionSecret = generateSessionSecret()
+  const secretHash = hashSessionSecret(passkeyDeletionSessionSecret)
 
-  const passkeyDeletionSession: PasskeyDeletionSession = {
-    id: generateItemId(),
-    sessionId,
-    secretHash: hashSessionSecret(passkeyDeletionSessionSecret),
-    passkeyId,
-    identityVerified: false,
-    createdAt: now
-  }
-
-  const { identityVerificationSession, identityVerificationSessionSecret } =
-    createIdentityVerificationSession(
+  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+    await insertUserChange(
       server,
       sessionId,
-      identityVerificationSessionVerifyingActionPasskeyDeletion,
-      passkeyDeletionSession.id,
-      now
+      {
+        verifyingAction: identityVerificationSessionVerifyingActionPasskeyDeletion,
+        insertStep: createUserVerificationInsertStep({
+          action: "passkey_deletion",
+          sessionId,
+          secretHash,
+          target: { table: "passkey", id: passkeyId },
+          createdAt: now
+        }),
+        createdAt: now
+      },
+      true
     )
 
-  await insertUserVerification(server, sessionId, [
-    createUserVerificationInsertStep({
-      id: passkeyDeletionSession.id,
-      action: "passkey_deletion",
-      sessionId,
-      secretHash: passkeyDeletionSession.secretHash,
-      target: { table: "passkey", id: passkeyId },
-      createdAt: now
-    }),
-    createIdentityVerificationSessionInsertStep(server, identityVerificationSession)
-  ])
-
   return {
-    passkeyDeletionSession,
+    passkeyDeletionSession: {
+      id,
+      sessionId,
+      secretHash,
+      passkeyId,
+      identityVerified: false,
+      createdAt: now
+    },
     passkeyDeletionSessionSecret,
     identityVerificationSession,
     identityVerificationSessionSecret

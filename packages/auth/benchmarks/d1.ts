@@ -1,6 +1,6 @@
-import { expect, test, vi } from "vitest"
+import { afterAll, expect, test, vi } from "vitest"
 import { createAuthDatabase } from "../src/index"
-import { generateSQL } from "../src/schema"
+import type { IdOption } from "../src/ids"
 import {
   advanceTime,
   type Browser,
@@ -11,11 +11,16 @@ import {
   newPassword,
   password,
   registerPasskey,
+  signInWithOAuth,
   signUp,
   verifyIdentityWithEmailCode
 } from "../tests/helpers/app"
 import { openD1 } from "../tests/helpers/d1"
-import { type CreateTestDatabase, createTestDatabase } from "../tests/helpers/databases"
+import {
+  createSchemaSQL,
+  type CreateTestDatabase,
+  createTestDatabase
+} from "../tests/helpers/databases"
 import { getTOTP, verifyTwoFactorRegistration } from "../tests/helpers/two_factor"
 
 // Counts what each step costs on a local Cloudflare D1. It says nothing about how long they take.
@@ -36,7 +41,16 @@ const otherUserCount = 300
 const emailAddress = "user@example.com"
 const newEmailAddress = "new@example.com"
 
-test("Cloudflare D1", async () => {
+// Every one has its own database, because integers add a table with the last ones.
+const ids: Record<string, IdOption | undefined> = {
+  random: undefined,
+  integer: "integer",
+  uuid: "uuid"
+}
+
+const costsByIds: Record<string, Record<string, Cost>> = {}
+
+async function openDatabase(ids: string) {
   const { databases, close } = await openD1(1)
   const d1 = databases[0]!
   const cost: Cost = { roundTrips: 0, statements: 0, rowsRead: 0, rowsWritten: 0 }
@@ -51,8 +65,11 @@ test("Cloudflare D1", async () => {
   }
 
   const createDatabase: CreateTestDatabase = async (config) => {
-    const statements = generateSQL({ ...config, dialect: "sqlite" }).split(";")
-    const others = Array.from({ length: otherUserCount }, (_, index) => `other${index}`)
+    const statements = createSchemaSQL(config, "sqlite").split(";")
+
+    const others = Array.from({ length: otherUserCount }, (_, index) =>
+      ids === "integer" ? index + 1 : `other${index}`
+    )
 
     await d1.batch([
       ...statements.filter((statement) => statement.trim() !== "").map((sql) => d1.prepare(sql)),
@@ -69,6 +86,7 @@ test("Cloudflare D1", async () => {
       "sqlite",
       config,
       createAuthDatabase({
+        id: config.id,
         async query(statement, params) {
           cost.roundTrips++
           return readRows((await prepare(statement, params).all()) as Result)
@@ -88,15 +106,7 @@ test("Cloudflare D1", async () => {
     )
   }
 
-  advanceTime(0)
-
-  const app = await createTestApp({
-    createDatabase,
-    methods: ["password", "passkey", "signinCode"],
-    twoFactor: { methods: ["totp"] }
-  })
-
-  const costs: Record<string, Cost> = {}
+  const costs = (costsByIds[ids] ??= {})
 
   async function measure(
     name: string,
@@ -117,6 +127,20 @@ test("Cloudflare D1", async () => {
       rowsWritten: cost.rowsWritten - before.rowsWritten
     }
   }
+
+  advanceTime(0)
+  return { d1, prepare, createDatabase, measure }
+}
+
+test.each(Object.entries(ids))("Cloudflare D1, IDs: %s", async (name, id) => {
+  const { d1, prepare, createDatabase, measure } = await openDatabase(name)
+
+  const app = await createTestApp({
+    id,
+    createDatabase,
+    methods: ["password", "passkey", "signinCode"],
+    twoFactor: { methods: ["totp"] }
+  })
 
   const loadPage = async (browser: Browser) => {
     await app.auth.validateRequestSessionToken(browser.openPage())
@@ -226,23 +250,53 @@ test("Cloudflare D1", async () => {
     Array.from({ length: 300 }, (_, index) =>
       prepare(
         "INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at) VALUES (?, ?, x'00', 0, 0, 99999999999)",
-        [`many${index}`, userId]
+        [name === "integer" ? 1_000_000 + index : `many${index}`, userId]
       )
     )
   )
 
   await measure("sign a user out of 301 sessions", () => app.auth.deleteUserSessions(userId))
 
-  const total = { roundTrips: 0, statements: 0, rowsRead: 0, rowsWritten: 0 }
+  await app.database.close()
+})
 
-  for (const step of Object.values(costs)) {
-    for (const key of Object.keys(total) as (keyof Cost)[]) {
-      total[key] += step[key]
-    }
+// The provider's answer is one request, which finishes signing up in one transaction.
+test.each(Object.entries(ids))("OAuth on Cloudflare D1, IDs: %s", async (name, id) => {
+  const { createDatabase, measure } = await openDatabase(name)
+
+  const app = await createTestApp({
+    id,
+    createDatabase,
+    rateLimit: false,
+    methods: ["oauth"],
+    emailAddress: false
+  })
+
+  for (const [step, user] of [
+    ["sign up with a provider", { id: "1", emailAddress }],
+    ["sign up with a provider, no email address", { id: "2", emailAddress: null }],
+    ["sign in with a provider", { id: "2", emailAddress: null }]
+  ] as const) {
+    await measure(step, () => signInWithOAuth(app, app.openBrowser(), user))
   }
 
+  await app.database.close()
+})
+
+afterAll(() => {
   // The app logs to the console, which the tests read.
   vi.restoreAllMocks()
-  console.table({ ...costs, total })
-  await app.database.close()
+
+  for (const [name, costs] of Object.entries(costsByIds)) {
+    const total = { roundTrips: 0, statements: 0, rowsRead: 0, rowsWritten: 0 }
+
+    for (const step of Object.values(costs)) {
+      for (const key of Object.keys(total) as (keyof Cost)[]) {
+        total[key] += step[key]
+      }
+    }
+
+    console.log(`IDs: ${name}`)
+    console.table({ ...costs, total })
+  }
 })

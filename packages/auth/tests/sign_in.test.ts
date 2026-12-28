@@ -168,12 +168,13 @@ test("refuses a passkey signature that isn't valid", async () => {
     })
 
   const otherPasskey = createPasskey()
+  otherPasskey.createCredential(challenge, { userHandle: "other" })
   expect(await verify(otherPasskey.sign(challenge))).toBe("passkey_not_found")
 
   expect(
     await verify({
-      ...otherPasskey.sign(challenge),
-      webauthnCredentialId: passkey.credentialId
+      ...passkey.sign(challenge),
+      webauthnSignature: otherPasskey.sign(challenge).webauthnSignature
     })
   ).toBe("invalid_webauthn_signature")
 

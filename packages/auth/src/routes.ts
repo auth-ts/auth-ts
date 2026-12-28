@@ -404,6 +404,10 @@ class ActionValues<A extends ActionName> {
       throw new InvalidActionValuesError(`${key} must be a Base64 string`)
     }
   }
+
+  getBase64OrNull(key: ActionInputKey<A>): Uint8Array | null {
+    return this.getOwn(key) === undefined ? null : this.getBase64(key)
+  }
 }
 
 /** Each entry reads the inputs of its own action, and returns its values or one of its errors. */
@@ -657,6 +661,12 @@ const actionHandlers: ActionHandlers = {
     const webauthnAuthenticatorData = actionValues.getBase64("webauthnAuthenticatorData")
     const webauthnClientDataJSON = actionValues.getBase64("webauthnClientDataJSON")
     const webauthnSignature = actionValues.getBase64("webauthnSignature")
+
+    // The browser always has one here. With a user ID, it was optional from the start.
+    const webauthnUserHandle = server.webauthnUserHandles
+      ? actionValues.getBase64("webauthnUserHandle")
+      : actionValues.getBase64OrNull("webauthnUserHandle")
+
     server.rememberMe = actionValues.getBooleanOrDefault("rememberMe", true)
 
     return verifyPasskeySigninWebauthnSignatureAction(
@@ -667,7 +677,8 @@ const actionHandlers: ActionHandlers = {
       webauthnCredentialId,
       webauthnAuthenticatorData,
       webauthnClientDataJSON,
-      webauthnSignature
+      webauthnSignature,
+      webauthnUserHandle
     )
   },
   get_webauthn_credential_ids: (server, actionValues) => {
@@ -695,6 +706,7 @@ const actionHandlers: ActionHandlers = {
     const webauthnAuthenticatorData = actionValues.getBase64("webauthnAuthenticatorData")
     const webauthnClientDataJSON = actionValues.getBase64("webauthnClientDataJSON")
     const webauthnSignature = actionValues.getBase64("webauthnSignature")
+    const webauthnUserHandle = actionValues.getBase64OrNull("webauthnUserHandle")
 
     const identityVerificationSessionToken = actionValues.getSessionToken(
       "identityVerificationSessionToken"
@@ -709,7 +721,8 @@ const actionHandlers: ActionHandlers = {
       webauthnCredentialId,
       webauthnAuthenticatorData,
       webauthnClientDataJSON,
-      webauthnSignature
+      webauthnSignature,
+      webauthnUserHandle
     )
   },
   issue_identity_verification_email_code: (server, actionValues, requestId, clientIPAddress) => {
@@ -1569,6 +1582,7 @@ const actionHandlers: ActionHandlers = {
     const webauthnAuthenticatorData = actionValues.getBase64("webauthnAuthenticatorData")
     const webauthnClientDataJSON = actionValues.getBase64("webauthnClientDataJSON")
     const webauthnSignature = actionValues.getBase64("webauthnSignature")
+    const webauthnUserHandle = actionValues.getBase64OrNull("webauthnUserHandle")
 
     return verifyAccountRecoveryPasskeyWebauthnSignatureAction(
       server,
@@ -1577,7 +1591,8 @@ const actionHandlers: ActionHandlers = {
       accountRecoverySessionToken,
       webauthnAuthenticatorData,
       webauthnClientDataJSON,
-      webauthnSignature
+      webauthnSignature,
+      webauthnUserHandle
     )
   },
   set_account_recovery_passkey_name: (server, actionValues, requestId, clientIPAddress) => {

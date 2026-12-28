@@ -1,4 +1,9 @@
-/** Every record the library stores. Times are Unix seconds, except in `rateLimit`. */
+import type { IdOption, IdTable } from "./ids"
+
+/**
+ * Every record the library stores. Times are Unix seconds, except in `rateLimit`. An ID is always a
+ * string, also when the database stores a number.
+ */
 export interface DatabaseRecords {
   user: {
     id: string
@@ -55,6 +60,8 @@ export interface DatabaseRecords {
     webauthnCredentialId: Uint8Array
     webauthnAuthenticatorId: Uint8Array
     cosePublicKey: Uint8Array
+    /** Only stored when the database makes the user IDs. Otherwise passkeys have the user ID. */
+    webauthnUserHandle: string | null
     name: string
     createdAt: number
   }
@@ -105,6 +112,25 @@ export function parent(field: ParentField["parent"]): ParentField {
 }
 
 /**
+ * A field of the record that the step right before this one inserted, if it also matches `where`.
+ * There is no value if that step inserted nothing, even if such a record exists. Adapters only need
+ * it for user IDs that the database makes.
+ */
+export interface InsertedField {
+  inserted: {
+    [K in IdTable]: { table: K; field: FieldName<K>; where: Where<K, never> }
+  }[IdTable]
+}
+
+export function inserted<K extends IdTable>(
+  table: K,
+  field: FieldName<K>,
+  where: Where<K, never> = {}
+): InsertedField {
+  return { inserted: { table, field, where } } as InsertedField
+}
+
+/**
  * A value has to be equal, and `null` means there is none. `not` and the comparisons only match a
  * field that has a value, so `{ not: null }` matches every one of them. With several in one
  * condition, each has to match. The parent record's table has to have the field in `parent`.
@@ -121,24 +147,25 @@ export type Where<K extends TableName, P = ParentField> = {
   [F in FieldName<K>]?: Condition<DatabaseRecords[K][F], P>
 } & { or?: readonly Where<K, P>[] }
 
-/** Looks at other records. Their `where` can use `parent`. */
+/** Looks at other records. Their `where` can use `parent`, and `inserted` where they have to exist. */
 export type Check =
   | {
       [K in TableName]:
-        | { exists: K; where: Where<K> }
+        | { exists: K; where: Where<K, ParentField | InsertedField> }
         | { missing: K; where: Where<K> }
         | { count: K; where: Where<K>; lt: number }
     }[TableName]
   /** Every check in one of the groups has to pass. Without a group, it never does. */
   | { anyOf: readonly (readonly Check[])[] }
 
-/** The one record with this ID, if it matches. */
+/** The one record that matches. No more than one can, because `where` has its ID or something unique. */
 export type Source = {
-  [K in TableName]: { table: K; where: Where<K, never> & { id: string } }
-}[Exclude<TableName, "rateLimit">]
+  [K in IdTable]: { table: K; where: Where<K, never> }
+}[IdTable]
 
+/** Without an `id`, the database makes one. See `id` in `DatabaseAdapter`. */
 export type Values<K extends TableName> = {
-  [F in FieldName<K>]?: DatabaseRecords[K][F] | ParentField
+  [F in FieldName<K>]?: DatabaseRecords[K][F] | ParentField | InsertedField
 }
 
 /** `max` keeps the higher number. `increment` can be negative. IDs and keys never change. */
@@ -146,6 +173,7 @@ export type Assignments<K extends TableName> = {
   [F in FieldName<K>]?: F extends (K extends "rateLimit" ? "key" : "id")
     ? never
     : | DatabaseRecords[K][F]
+      | ParentField
       | (DatabaseRecords[K][F] extends number
           ? { max: number; increment?: never } | { increment: number; max?: never }
           : never)
@@ -210,7 +238,16 @@ export interface InsertInput<K extends TableName> {
    * What changes when there already is a record with this ID or key. Only the first one that matches
    * that record applies, and nothing changes if none does.
    */
-  onConflict?: readonly { where?: Where<K, never>; set: Assignments<K> }[]
+  onConflict?: readonly { where?: Where<K, never>; set: ConflictAssignments<K> }[]
+  /**
+   * The unique fields that `onConflict` compares instead of the ID or key. Only `targetId` and
+   * `action` of a verification. See `singletonVerificationActions`.
+   */
+  conflictFields?: K extends "verification" ? readonly ["targetId", "action"] : never
+}
+
+type ConflictAssignments<K extends TableName> = {
+  [F in keyof Assignments<K>]: Exclude<Assignments<K>[F], ParentField>
 }
 
 export interface UpdateInput<K extends TableName> {
@@ -258,13 +295,23 @@ export type ReadStep = {
 /** With `count`, the result is the number that the method returns. Otherwise it is `undefined`. */
 export type WriteResult = { result?: never } | { result: "count"; cleanup?: never }
 
-export type InsertStep<K extends TableName> = { insert: K } & InsertInput<K> & WriteResult
+/**
+ * With `id`, the result is the ID of the inserted record, or `null` if it inserted nothing. A step with
+ * `onConflict` never asks for it.
+ */
+export type InsertResult = WriteResult | { result: "id" }
+
+export type InsertStep<K extends TableName> = { insert: K } & InsertInput<K> &
+  (K extends IdTable ? InsertResult : WriteResult)
 export type UpdateStep<K extends TableName> = { update: K } & UpdateInput<K> & WriteResult
 export type DeleteStep<K extends TableName> = { delete: K } & DeleteInput<K> & WriteResult
 
 export type WriteStep = {
   [K in TableName]: InsertStep<K> | UpdateStep<K> | DeleteStep<K>
 }[TableName]
+
+/** For a list of steps, so that it's clear which of the results are missing. */
+export type SilentWriteStep = WriteStep & { result?: never }
 
 export type Step = ReadStep | WriteStep
 
@@ -308,7 +355,7 @@ export type FoundRecord<K extends TableName, S extends readonly string[], I> = S
 
 type IncludeOf<S> = S extends { include: infer I } ? I : unknown
 
-type CountOf<R> = R extends "count" ? number : undefined
+type ResultOf<R> = R extends "count" ? number : R extends "id" ? string | null : undefined
 
 export type StepResult<S> = S extends {
   findOne: infer K extends TableName
@@ -320,7 +367,7 @@ export type StepResult<S> = S extends {
     : S extends { count: TableName }
       ? number
       : "result" extends keyof S
-        ? CountOf<S["result"]>
+        ? ResultOf<S["result"]>
         : undefined
 
 export type StepResults<S extends readonly Step[]> = { -readonly [P in keyof S]: StepResult<S[P]> }
@@ -331,6 +378,11 @@ export type StepResults<S extends readonly Step[]> = { -readonly [P in keyof S]:
  * call is atomic, and so is a transaction. Only a `cleanup` can be saved in parts.
  */
 export interface DatabaseAdapter {
+  /**
+   * Who makes the IDs. Random strings by default. With `"integer"`, the inserted record has no `id`,
+   * and the database has to make one that it never uses again.
+   */
+  readonly id?: IdOption | undefined
   findOne<
     K extends TableName,
     const S extends readonly FieldName<K>[],
@@ -379,6 +431,23 @@ export const relatedVerificationActions = [
   "phone_number_verification_code",
   "password_reset_two_factor",
   "two_factor_verification",
+  "two_factor_verification_email_code",
+  "two_factor_verification_phone_code",
+  "two_factor_registration_email_code",
+  "two_factor_registration_phone_code"
+] as const
+
+/**
+ * A verification has at most one of each, so a new one replaces it. By default, both have the same ID.
+ * With any other verification IDs, `targetId` and `action` are unique for these.
+ */
+export const singletonVerificationActions = [
+  "identity_verification_user_password",
+  "identity_verification_email_code",
+  "identity_verification_phone_code",
+  "identity_verification_oauth",
+  "phone_number_verification_code",
+  "password_reset_two_factor",
   "two_factor_verification_email_code",
   "two_factor_verification_phone_code",
   "two_factor_registration_email_code",

@@ -1,17 +1,27 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { type Session, createSessionInsertInput, generateSession } from "./session"
-import { type Check, DatabaseConstraintError, type WriteStep } from "./database_adapter"
+import {
+  DatabaseConstraintError,
+  type Check,
+  type DatabaseRecords,
+  inserted,
+  type InsertStep,
+  type SilentWriteStep,
+  type Where
+} from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateOAuthSecret } from "./oauth"
 import type { OAuthUser } from "./oauth"
 import {
+  createNewOAuthAccountCondition,
   createOAuthAccountInsertStep,
   createOAuthAccountUpdateSteps,
   createUserNameAndPictureSteps,
+  type NewOAuthAccount,
   type ReencryptedRefreshToken
 } from "./oauth_account"
 import type { EncryptedOAuthTokens } from "./oauth_token_encryption"
-import { generateItemId } from "./random"
+import { createId, createIdResult, insertRecord } from "./ids"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
@@ -47,8 +57,7 @@ export async function createOAuthSigninSession(
   const state = generateOAuthSecret()
   const codeVerifier = generateOAuthSecret()
 
-  const oauthSigninSession: OAuthSigninSession = {
-    id: generateItemId(),
+  const oauthSigninSession = {
     secretHash: hashSessionSecret(secret),
     provider,
     state,
@@ -58,10 +67,11 @@ export async function createOAuthSigninSession(
     createdAt: now
   }
 
+  let id
+
   try {
-    await server.database.insert("verification", {
+    id = await insertRecord(server, "verification", {
       values: {
-        id: oauthSigninSession.id,
         action: "oauth_signin",
         secretHash: oauthSigninSession.secretHash,
         identifier: oauthSigninSession.provider,
@@ -81,7 +91,12 @@ export async function createOAuthSigninSession(
     throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
-  return { oauthSigninSession, oauthSigninSessionSecret: secret, state, codeVerifier }
+  return {
+    oauthSigninSession: { ...oauthSigninSession, id: id! },
+    oauthSigninSessionSecret: secret,
+    state,
+    codeVerifier
+  }
 }
 
 export async function getOAuthSigninSession(
@@ -198,7 +213,7 @@ export async function completeOAuthSignin(
   retainedRefreshToken: ReencryptedRefreshToken | null = null
 ): Promise<{ session: Session; sessionSecret: Uint8Array }> {
   // Changes nothing if the sign-in was cancelled.
-  return await createSessionFromOAuthSignin(
+  const { session, sessionSecret } = await createSessionFromOAuthSignin(
     server,
     oauthSigninSessionId,
     userId,
@@ -210,6 +225,8 @@ export async function completeOAuthSignin(
       retainedRefreshToken
     )
   )
+
+  return { session, sessionSecret }
 }
 
 export async function completeOAuthSigninWithAccountConnection(
@@ -219,30 +236,35 @@ export async function completeOAuthSigninWithAccountConnection(
   oauthUser: OAuthUser,
   tokens: EncryptedOAuthTokens
 ): Promise<{ oauthAccountId: string; session: Session; sessionSecret: Uint8Array }> {
-  const oauthAccountId = generateItemId()
+  const oauthAccount = createNewOAuthAccount(
+    server,
+    oauthSigninSession,
+    userId,
+    oauthUser,
+    getCurrentTimeSecondPrecision()
+  )
 
-  const { session, sessionSecret } = await createSessionFromOAuthSignin(
+  const when = [createOAuthSigninSessionCheck(oauthSigninSession.id)]
+
+  const { session, sessionSecret, accountResults } = await createSessionFromOAuthSignin(
     server,
     oauthSigninSession.id,
     userId,
     [
-      createOAuthAccountInsertStep(
-        {
-          id: oauthAccountId,
-          userId,
-          provider: oauthSigninSession.provider,
-          providerUserId: oauthUser.id,
-          label: oauthUser.label,
-          createdAt: getCurrentTimeSecondPrecision()
-        },
-        tokens,
-        [createOAuthSigninSessionCheck(oauthSigninSession.id)]
-      ),
-      ...createUserNameAndPictureSteps(oauthAccountId, userId, oauthUser)
+      {
+        ...createOAuthAccountInsertStep(oauthAccount, tokens, when),
+        ...createIdResult(oauthAccount.id)
+      },
+      ...createUserNameAndPictureSteps(
+        createNewOAuthAccountCondition(oauthAccount),
+        userId,
+        oauthUser,
+        oauthAccount.id === null ? when : []
+      )
     ]
   )
 
-  return { oauthAccountId, session, sessionSecret }
+  return { oauthAccountId: oauthAccount.id ?? accountResults[0]!, session, sessionSecret }
 }
 
 export async function completeOAuthSigninWithSignup(
@@ -254,10 +276,29 @@ export async function completeOAuthSigninWithSignup(
 ): Promise<{ oauthAccountId: string; session: Session; sessionSecret: Uint8Array }> {
   const now = getCurrentTimeSecondPrecision()
 
-  const userId = generateItemId()
-  const oauthAccountId = generateItemId()
+  const userId = createId(server, "user")
+  const oauthAccount = createNewOAuthAccount(server, oauthSigninSession, userId, oauthUser, now)
 
-  const { session, sessionSecret } = await createSessionFromOAuthSignin(
+  const user = {
+    emailAddress,
+    name: oauthUser.name || null,
+    picture: oauthUser.picture || null,
+    createdAt: toUnixSeconds(now),
+    updatedAt: toUnixSeconds(now)
+  }
+
+  if (userId === null) {
+    return await createDatabaseIdUserFromOAuthSignin(
+      server,
+      oauthSigninSession,
+      user,
+      oauthAccount,
+      tokens,
+      now
+    )
+  }
+
+  const { session, sessionSecret, accountResults } = await createSessionFromOAuthSignin(
     server,
     oauthSigninSession.id,
     userId,
@@ -268,49 +309,150 @@ export async function completeOAuthSigninWithSignup(
           table: "verification",
           where: { id: oauthSigninSession.id, action: "oauth_signin" }
         },
-        values: {
-          id: userId,
-          emailAddress,
-          name: oauthUser.name || null,
-          picture: oauthUser.picture || null,
-          createdAt: toUnixSeconds(now),
-          updatedAt: toUnixSeconds(now)
-        }
+        values: { id: userId, ...user }
       },
-      createOAuthAccountInsertStep(
-        {
-          id: oauthAccountId,
-          userId,
-          provider: oauthSigninSession.provider,
-          providerUserId: oauthUser.id,
-          label: oauthUser.label,
-          createdAt: now
-        },
-        tokens,
-        [createOAuthSigninSessionCheck(oauthSigninSession.id)]
-      )
+      {
+        ...createOAuthAccountInsertStep(oauthAccount, tokens, [
+          createOAuthSigninSessionCheck(oauthSigninSession.id)
+        ]),
+        ...createIdResult(oauthAccount.id)
+      }
     ]
   )
 
-  return { oauthAccountId, session, sessionSecret }
+  return { oauthAccountId: oauthAccount.id ?? accountResults[1]!, session, sessionSecret }
+}
+
+function createNewOAuthAccount(
+  server: Server,
+  { provider }: OAuthSigninSession,
+  userId: string | null,
+  { id: providerUserId, label }: OAuthUser,
+  createdAt: Date
+): NewOAuthAccount {
+  return {
+    id: createId(server, "oauthAccount"),
+    userId,
+    provider,
+    providerUserId,
+    label,
+    createdAt
+  }
+}
+
+// The database makes the ID of the user, so it isn't known until the transaction is done. The email
+// address finds the user, and so does the provider's account after that. Both could also be there
+// already, so every step needs the same sign-in as the one that inserts the user. Inserting a second
+// one is an error, which undoes everything.
+async function createDatabaseIdUserFromOAuthSignin(
+  server: Server,
+  oauthSigninSession: OAuthSigninSession,
+  user: Pick<DatabaseRecords["user"], "emailAddress" | "createdAt" | "updatedAt">,
+  oauthAccount: NewOAuthAccount,
+  tokens: EncryptedOAuthTokens,
+  now: Date
+): Promise<{ oauthAccountId: string; session: Session; sessionSecret: Uint8Array }> {
+  const { session, sessionSecret } = generateSession(server, null, now)
+
+  const signinSession: Where<"verification", never> = {
+    id: oauthSigninSession.id,
+    action: "oauth_signin",
+    secretHash: oauthSigninSession.secretHash,
+    identifier: oauthSigninSession.provider,
+    expiresAt: { gt: toUnixSeconds(now) }
+  }
+
+  const from = { table: "verification", where: signinSession } as const
+  const when: Check[] = [{ exists: "verification", where: signinSession }]
+  const { emailAddress } = user
+  const { provider, providerUserId } = oauthAccount
+
+  const accountStep = createOAuthAccountInsertStep(oauthAccount, tokens, when, { emailAddress })
+  const sessionInput = createSessionInsertInput(server, session, when, { emailAddress })
+
+  let ids
+
+  try {
+    ids = await server.database.transaction([
+      { insert: "user", from, values: user, result: "id" },
+      // Without an email address, nothing finds a new user. Each step then reads what the one before
+      // it inserted, so nothing can be between them.
+      ...(emailAddress === null
+        ? ([
+            {
+              insert: "oauthAccount",
+              from,
+              values: { ...accountStep.values, userId: inserted("user", "id") },
+              result: "id"
+            },
+            {
+              insert: "session",
+              from,
+              values: {
+                ...sessionInput.values,
+                userId: inserted("oauthAccount", "userId", { provider, providerUserId })
+              },
+              result: "id"
+            },
+            {
+              delete: "verification",
+              where: signinSession,
+              when: [
+                {
+                  exists: "oauthAccount",
+                  where: {
+                    provider,
+                    providerUserId,
+                    userId: inserted("session", "userId", { secretHash: session.secretHash })
+                  }
+                }
+              ]
+            }
+          ] as const)
+        : ([
+            { ...accountStep, result: "id" },
+            { insert: "session", ...sessionInput, result: "id" },
+            { delete: "verification", where: signinSession }
+          ] as const))
+    ])
+  } catch (error) {
+    if (error instanceof DatabaseConstraintError) {
+      throw new ItemConflictError()
+    }
+
+    throw new Error(`failed to complete oauth signup: ${String(error)}`)
+  }
+
+  const [userId, oauthAccountId, sessionId] = ids
+
+  if (userId === null || oauthAccountId === null || sessionId === null) {
+    throw new ItemNotFoundError()
+  }
+
+  return { oauthAccountId, session: { ...session, id: sessionId, userId }, sessionSecret }
 }
 
 async function createSessionFromOAuthSignin(
   server: Server,
   oauthSigninSessionId: string,
   userId: string,
-  accountSteps: WriteStep[]
-): Promise<{ session: Session; sessionSecret: Uint8Array }> {
+  accountSteps: (SilentWriteStep | InsertStep<"user"> | InsertStep<"oauthAccount">)[]
+): Promise<{
+  session: Session
+  sessionSecret: Uint8Array
+  // Only has the IDs that the database made.
+  accountResults: (string | undefined)[]
+}> {
   const now = getCurrentTimeSecondPrecision()
 
   const { session, sessionSecret } = generateSession(server, userId, now)
 
   const signinSession = { id: oauthSigninSessionId, action: "oauth_signin" }
 
-  let count: number | undefined
+  let results
 
   try {
-    const results = await server.database.transaction([
+    results = await server.database.transaction([
       createSigninMethodLockStep(userId),
       // Without the session, the steps below change nothing.
       ...(server.passkeyOnlyTables
@@ -328,12 +470,10 @@ async function createSessionFromOAuthSignin(
         ...createSessionInsertInput(server, session, [
           createOAuthSigninSessionCheck(oauthSigninSessionId)
         ]),
-        result: "count"
+        result: "id"
       },
       { delete: "verification", where: signinSession }
     ])
-
-    count = results.at(-2)
   } catch (error) {
     if (error instanceof DatabaseConstraintError) {
       throw new ItemConflictError()
@@ -342,11 +482,17 @@ async function createSessionFromOAuthSignin(
     throw new Error(`failed to complete oauth signin: ${String(error)}`)
   }
 
-  if (count === undefined || count < 1) {
+  const id = results.at(-2) as string | null
+
+  if (id === null) {
     throw new ItemNotFoundError()
   }
 
-  return { session, sessionSecret }
+  return {
+    session: { ...session, id, userId },
+    sessionSecret,
+    accountResults: results.slice(-2 - accountSteps.length, -2) as (string | undefined)[]
+  }
 }
 
 export async function deleteOAuthSigninSession(

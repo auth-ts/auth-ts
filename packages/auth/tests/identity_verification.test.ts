@@ -196,7 +196,11 @@ test("refuses another account's passkey and a wrong signature", async () => {
   ).toBe("passkey_not_found")
 
   expect(
-    await browser.run(action, { ...otherSignature, webauthnCredentialId: passkey.credentialId })
+    await browser.run(action, {
+      ...otherSignature,
+      webauthnCredentialId: passkey.credentialId,
+      webauthnUserHandle: undefined
+    })
   ).toBe("invalid_webauthn_signature")
 
   expect(await browser.run(action, passkey.sign(new Uint8Array(32)))).toBe(

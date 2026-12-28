@@ -1221,7 +1221,7 @@ test("a first step that is waiting for the second one isn't enough", async () =>
   await app.database.query(`UPDATE user SET two_factor_enabled = TRUE WHERE id = '${userId}'`)
 
   await app.database.query(
-    `INSERT INTO two_factor (id, user_id, method, created_at) VALUES ('a', '${userId}', 'email_code', 0)`
+    `INSERT INTO two_factor (id, user_id, method, created_at) VALUES ('1001', '${userId}', 'email_code', 0)`
   )
 
   const browser = app.openBrowser()

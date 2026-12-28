@@ -23,6 +23,8 @@ import {
   type TwoFactorMethod,
   type ValidatePassword
 } from "../../src/index"
+import type { IdOption } from "../../src/ids"
+import { decodeId } from "../../src/session_token"
 import { type CreateTestDatabase, createSQLiteDatabase, type TestDatabase } from "./databases"
 import {
   createPasskey,
@@ -122,6 +124,7 @@ export interface TestAppOptions extends Pick<
   leftOut?: (EmailType | TextType)[]
   notices?: boolean
   names?: { plural?: boolean; camelCase?: boolean }
+  id?: IdOption | undefined
   createDatabase?: CreateTestDatabase
   changeOptions?: (options: AuthOptions) => AuthOptions
 }
@@ -162,7 +165,7 @@ export function getPageSessionIds(browser: Pick<Browser, "cookies">): Record<str
       []
 
     if (idKey !== null) {
-      ids[idKey] = token?.split(".")[0] ?? ""
+      ids[idKey] = decodeId(token?.split(".")[0] ?? "") ?? ""
     }
   }
 
@@ -251,6 +254,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     leftOut = [],
     notices = true,
     names,
+    id,
     createDatabase = createSQLiteDatabase,
     changeOptions = (options) => options,
     ...authOptions
@@ -274,6 +278,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     username,
     ipCountry: options.clientIPCountryHeader !== undefined,
     rateLimitsInDatabase: (options.rateLimit ?? "database") === "database",
+    id,
     ...names
   })
 
@@ -555,7 +560,10 @@ export async function createSignupPasskeyCredential(
   options?: CredentialOptions
 ): Promise<PasskeyCredential> {
   const { signupSession } = await app.auth.validateRequestSignupSessionToken(browser.openPage())
-  return passkey.createCredential(signupSession.passkeyRegistrationChallenge!, options)
+  return passkey.createCredential(signupSession.passkeyRegistrationChallenge!, {
+    userHandle: signupSession.webauthnUserHandle,
+    ...options
+  })
 }
 
 export async function createPasskeyRegistrationCredential(
@@ -567,7 +575,10 @@ export async function createPasskeyRegistrationCredential(
   const { passkeyRegistrationSession } =
     await app.auth.validateRequestPasskeyRegistrationSessionToken(browser.openPage())
 
-  return passkey.createCredential(passkeyRegistrationSession.passkeyRegistrationChallenge!, options)
+  return passkey.createCredential(passkeyRegistrationSession.passkeyRegistrationChallenge!, {
+    userHandle: passkeyRegistrationSession.webauthnUserHandle,
+    ...options
+  })
 }
 
 export async function createAccountRecoveryPasskeyCredential(
@@ -580,7 +591,10 @@ export async function createAccountRecoveryPasskeyCredential(
     browser.openPage()
   )
 
-  return passkey.createCredential(accountRecoverySession.passkeyRegistrationChallenge!, options)
+  return passkey.createCredential(accountRecoverySession.passkeyRegistrationChallenge!, {
+    userHandle: accountRecoverySession.webauthnUserHandle,
+    ...options
+  })
 }
 
 export async function signUp(
@@ -902,7 +916,7 @@ export function getSessionId(browser: Browser): string {
     names.find((name) => name.endsWith("session_token_temporary")) ??
     names.find((name) => name.endsWith("session_token"))
 
-  return browser.cookies.get(name ?? "")?.split(".")[0] ?? ""
+  return decodeId(browser.cookies.get(name ?? "")?.split(".")[0] ?? "") ?? ""
 }
 
 // Pages get this from validateRequestSessionDeletionSessionToken.
@@ -910,7 +924,7 @@ export function getSessionDeletionValues(browser: Browser): {
   sessionDeletionSessionId: string
 } {
   const token = browser.cookies.get("__Host-session_deletion_session_token") ?? ""
-  return { sessionDeletionSessionId: token.split(".")[0]! }
+  return { sessionDeletionSessionId: decodeId(token.split(".")[0]!)! }
 }
 
 // Pages get this from validateRequestTwoFactorDeletionSessionToken.
@@ -918,7 +932,7 @@ export function getTwoFactorDeletionValues(browser: Browser): {
   twoFactorDeletionSessionId: string
 } {
   const token = browser.cookies.get("__Host-two_factor_deletion_session_token") ?? ""
-  return { twoFactorDeletionSessionId: token.split(".")[0]! }
+  return { twoFactorDeletionSessionId: decodeId(token.split(".")[0]!)! }
 }
 
 export async function expectOk(result: Promise<string>): Promise<void> {

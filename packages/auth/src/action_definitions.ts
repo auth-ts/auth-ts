@@ -340,6 +340,7 @@ export interface Actions {
       webauthnAuthenticatorData: string
       webauthnClientDataJSON: string
       webauthnSignature: string
+      webauthnUserHandle?: string
       rememberMe?: boolean
     }
     result: { sessionToken: string }
@@ -376,6 +377,7 @@ export interface Actions {
       webauthnAuthenticatorData: string
       webauthnClientDataJSON: string
       webauthnSignature: string
+      webauthnUserHandle?: string
       identityVerificationSessionToken: string
     }
     result: { verifiedAction: VerifyingAction }
@@ -872,6 +874,7 @@ export interface Actions {
       webauthnAuthenticatorData: string
       webauthnClientDataJSON: string
       webauthnSignature: string
+      webauthnUserHandle?: string
     }
     result: {}
     errorCode:

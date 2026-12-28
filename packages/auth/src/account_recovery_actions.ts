@@ -28,6 +28,7 @@ import type { ActionServer } from "./server"
 import { createSessionToken } from "./session_token"
 import { getUser } from "./user"
 import {
+  isPasskeyOwner,
   validatePasskeyRegistrationWebauthnAuthenticator,
   validatePasskeyRegistrationWebauthnClient,
   validatePasskeyVerificationWebauthnAuthenticator,
@@ -296,7 +297,8 @@ export async function verifyAccountRecoveryPasskeyWebauthnSignatureAction(
   accountRecoverySessionToken: string,
   webauthnAuthenticatorData: Uint8Array,
   webauthnClientDataJSON: Uint8Array,
-  webauthnSignature: Uint8Array
+  webauthnSignature: Uint8Array,
+  webauthnUserHandle: Uint8Array | null
 ): Promise<ActionResult<"verify_account_recovery_passkey_webauthn_signature">> {
   const validated = await validateActionAccountRecoverySession(server, accountRecoverySessionToken)
 
@@ -315,6 +317,10 @@ export async function verifyAccountRecoveryPasskeyWebauthnSignatureAction(
     accountRecoverySession.passkeyCOSEPublicKey === null
   ) {
     return { errorCode: "webauthn_credential_not_set" }
+  }
+
+  if (!isPasskeyOwner(accountRecoverySession, webauthnUserHandle)) {
+    return { errorCode: "invalid_webauthn_authenticator_data" }
   }
 
   try {
@@ -457,8 +463,7 @@ export async function setAccountRecoveryPasskeyNameAction(
   try {
     ;({ passkeyId, recoveryCodes, session, sessionSecret } = await completeAccountRecovery(
       server,
-      accountRecoverySession.id,
-      accountRecoverySession.userId,
+      accountRecoverySession,
       passkeyName
     ))
   } catch (error) {

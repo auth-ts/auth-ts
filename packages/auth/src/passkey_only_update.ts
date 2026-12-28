@@ -2,12 +2,10 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import type { Check, WriteStep } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
-  createIdentityVerificationSession,
-  createIdentityVerificationSessionInsertStep,
   type IdentityVerificationSession,
-  identityVerificationSessionVerifyingActionPasskeyOnlyUpdate
+  identityVerificationSessionVerifyingActionPasskeyOnlyUpdate,
+  insertUserChange
 } from "./identity_verification"
-import { generateItemId } from "./random"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
@@ -16,8 +14,7 @@ import {
   createUserVerificationInsertStep,
   createVerificationDeletionStep,
   deleteUserVerification,
-  getUserActions,
-  insertUserVerification
+  getUserActions
 } from "./verification"
 
 export interface PasskeyOnlyUpdateSession {
@@ -41,40 +38,35 @@ export async function createPasskeyOnlyUpdateSession(
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
-
   const passkeyOnlyUpdateSessionSecret = generateSessionSecret()
+  const secretHash = hashSessionSecret(passkeyOnlyUpdateSessionSecret)
 
-  const passkeyOnlyUpdateSession: PasskeyOnlyUpdateSession = {
-    id: generateItemId(),
-    sessionId,
-    secretHash: hashSessionSecret(passkeyOnlyUpdateSessionSecret),
-    passkeyOnly,
-    identityVerified: false,
-    createdAt: now
-  }
-
-  const { identityVerificationSession, identityVerificationSessionSecret } =
-    createIdentityVerificationSession(
+  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+    await insertUserChange(
       server,
       sessionId,
-      identityVerificationSessionVerifyingActionPasskeyOnlyUpdate,
-      passkeyOnlyUpdateSession.id,
-      now
+      {
+        verifyingAction: identityVerificationSessionVerifyingActionPasskeyOnlyUpdate,
+        insertStep: createUserVerificationInsertStep({
+          action: passkeyOnly ? "passkey_only_update" : "passkey_only_removal",
+          sessionId,
+          secretHash,
+          createdAt: now
+        }),
+        createdAt: now
+      },
+      true
     )
 
-  await insertUserVerification(server, sessionId, [
-    createUserVerificationInsertStep({
-      id: passkeyOnlyUpdateSession.id,
-      action: passkeyOnly ? "passkey_only_update" : "passkey_only_removal",
-      sessionId,
-      secretHash: passkeyOnlyUpdateSession.secretHash,
-      createdAt: now
-    }),
-    createIdentityVerificationSessionInsertStep(server, identityVerificationSession)
-  ])
-
   return {
-    passkeyOnlyUpdateSession,
+    passkeyOnlyUpdateSession: {
+      id,
+      sessionId,
+      secretHash,
+      passkeyOnly,
+      identityVerified: false,
+      createdAt: now
+    },
     passkeyOnlyUpdateSessionSecret,
     identityVerificationSession,
     identityVerificationSessionSecret

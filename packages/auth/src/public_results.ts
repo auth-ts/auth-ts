@@ -33,6 +33,7 @@ export const fields = {
     "id",
     "userId",
     "createdAt",
+    "webauthnUserHandle",
     "passkeyRegistrationChallenge",
     "passkeyWebauthnCredentialId",
     "passkeyWebauthnAuthenticatorId",
@@ -82,7 +83,7 @@ export const fields = {
     "oauthAccountId"
   ],
   oauthSigninSession: ["id", "provider", "redirectURL", "errorURL", "createdAt"],
-  passkey: ["id", "userId", "createdAt", "name"],
+  passkey: ["id", "userId", "webauthnUserHandle", "createdAt", "name"],
   passkeyDeletionSession: ["id", "sessionId", "identityVerified", "createdAt", "passkeyId"],
   passkeyOnlyUpdateSession: ["id", "sessionId", "identityVerified", "createdAt", "passkeyOnly"],
   passkeyRegistrationSession: [
@@ -90,6 +91,7 @@ export const fields = {
     "sessionId",
     "identityVerified",
     "createdAt",
+    "webauthnUserHandle",
     "passkeyRegistrationChallenge",
     "passkeyWebauthnCredentialId",
     "passkeyWebauthnAuthenticatorId"
@@ -133,6 +135,7 @@ export const fields = {
   signupSession: [
     "id",
     "targetUserId",
+    "webauthnUserHandle",
     "emailAddress",
     "emailAddressVerified",
     "phoneNumber",

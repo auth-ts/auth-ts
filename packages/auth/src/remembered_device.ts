@@ -1,11 +1,22 @@
-import type { Session } from "./session"
-import { getCookieNamesWithId, getServerCookie, rememberedDeviceTokenCookiePrefix } from "./cookies"
-import type { WriteStep } from "./database_adapter"
+import { createNewSessionCondition, type NewSession } from "./session"
+import {
+  getCookieNamesWithId,
+  getServerCookie,
+  getSessionId,
+  rememberedDeviceTokenCookiePrefix
+} from "./cookies"
+import {
+  type DeleteStep,
+  type InsertStep,
+  parent,
+  type SilentWriteStep,
+  type Where
+} from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
-import { generateItemId } from "./random"
+import { createId, createIdResult, createIdValues } from "./ids"
 import type { Server } from "./server"
 import {
-  createSessionToken,
+  encodeId,
   generateSessionSecret,
   hashSessionSecret,
   parseSessionToken,
@@ -25,40 +36,56 @@ export const rememberedDeviceDurationSeconds: number = 60 * 60 * 24 * 30
 
 const maxRememberedDeviceCount = 5
 
+interface NewRememberedDevice {
+  // Null when the database makes it. Then it's the result of the last step.
+  id: string | null
+  secret: Uint8Array
+  steps: (SilentWriteStep | InsertStep<"verification">)[]
+}
+
 // The steps run in the transaction that inserts the session.
 export function createRememberedDevice(
   server: Server,
-  { id: sessionId, userId, createdAt }: Session
-): { rememberedDeviceToken: string; steps: WriteStep[] } {
-  const rememberedDeviceId = generateItemId()
-  const rememberedDeviceSecret = generateSessionSecret()
+  session: NewSession,
+  userId: string
+): NewRememberedDevice {
+  const id = createId(server, "verification")
+  const secret = generateSessionSecret()
+  const createdAt = toUnixSeconds(session.createdAt)
+  const sessionCondition = createNewSessionCondition(session)
 
   return {
-    rememberedDeviceToken: createSessionToken(rememberedDeviceId, rememberedDeviceSecret),
+    id,
+    secret,
     steps: [
       ...getReplacedCookieNames(server, userId).flatMap((name) =>
-        createReplacedDeviceDeletionSteps(getServerCookie(server, name), sessionId)
+        createReplacedDeviceDeletionSteps(getServerCookie(server, name), sessionCondition)
       ),
       {
         insert: "verification",
-        from: { table: "session", where: { id: sessionId } },
+        from: { table: "session", where: sessionCondition },
         values: {
-          id: rememberedDeviceId,
+          ...createIdValues(id),
           action: "remembered_device",
-          targetId: sessionId,
+          targetId: session.id ?? parent("id"),
           userId,
-          secretHash: hashSessionSecret(rememberedDeviceSecret),
-          createdAt: toUnixSeconds(createdAt),
-          expiresAt: toUnixSeconds(createdAt) + rememberedDeviceDurationSeconds
-        }
+          secretHash: hashSessionSecret(secret),
+          createdAt,
+          expiresAt: createdAt + rememberedDeviceDurationSeconds
+        },
+        ...createIdResult(id)
       }
     ]
   }
 }
 
+export function getRememberedDeviceCookieName(userId: string): string {
+  return rememberedDeviceTokenCookiePrefix + encodeId(userId)
+}
+
 // The user's own cookie, and the ones over the limit. Browsers usually send the oldest first.
 function getReplacedCookieNames(server: Server, userId: string): string[] {
-  const cookieName = rememberedDeviceTokenCookiePrefix + userId
+  const cookieName = getRememberedDeviceCookieName(userId)
 
   const otherCookieNames = getCookieNamesWithId(server, rememberedDeviceTokenCookiePrefix).filter(
     (name) => name !== cookieName
@@ -70,8 +97,8 @@ function getReplacedCookieNames(server: Server, userId: string): string[] {
 // The device can belong to another account, so the secret has to match.
 function createReplacedDeviceDeletionSteps(
   rememberedDeviceToken: string | null,
-  sessionId: string
-): WriteStep[] {
+  session: Where<"session", never>
+): SilentWriteStep[] {
   if (rememberedDeviceToken === null) {
     return []
   }
@@ -88,7 +115,7 @@ function createReplacedDeviceDeletionSteps(
           action: "remembered_device",
           secretHash: hashSessionSecret(sessionSecret)
         },
-        when: [{ exists: "session", where: { id: sessionId } }]
+        when: [{ exists: "session", where: session }]
       }
     ]
   } catch {
@@ -142,7 +169,7 @@ export async function validateRequestRememberedDeviceToken(
     return null
   }
 
-  const cookieName = rememberedDeviceTokenCookiePrefix + userId
+  const cookieName = getRememberedDeviceCookieName(userId)
   const rememberedDeviceToken = getServerCookie(server, cookieName)
 
   if (rememberedDeviceToken === null) {
@@ -167,9 +194,7 @@ export async function validateRequestRememberedDeviceToken(
 
 // Not validated, so it only picks between the devices of a user who is signed in.
 export function getRequestRememberedDeviceId(server: Server, userId: string): string {
-  const rememberedDeviceToken = getServerCookie(server, rememberedDeviceTokenCookiePrefix + userId)
-
-  return rememberedDeviceToken?.split(".")[0] ?? ""
+  return getSessionId(getServerCookie(server, getRememberedDeviceCookieName(userId))) ?? ""
 }
 
 export function setRememberedDeviceTokenCookie(
@@ -181,7 +206,7 @@ export function setRememberedDeviceTokenCookie(
     server.sessionCookies.set(name, "")
   }
 
-  server.sessionCookies.set(rememberedDeviceTokenCookiePrefix + userId, rememberedDeviceToken)
+  server.sessionCookies.set(getRememberedDeviceCookieName(userId), rememberedDeviceToken)
 }
 
 // The one in this browser, and the ones that belong to the sessions.
@@ -189,7 +214,7 @@ export function createRememberedDeviceDeletionStep(
   server: Server,
   userId: string,
   sessionIds: string[]
-): WriteStep {
+): DeleteStep<"verification"> & { result?: never } {
   return {
     delete: "verification",
     where: {

@@ -14,6 +14,7 @@ export const typedFixtures: Record<"exact" | "loose", string[]> = {
   exact: [
     "typed_actions.ts",
     "typed_adapter.ts",
+    "typed_ids.ts",
     "typed_methods.ts",
     "typed_misspelled_options.ts",
     "typed_oauth_options.ts",
