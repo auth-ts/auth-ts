@@ -1461,7 +1461,11 @@ describe("the options", () => {
   })
 
   test.each([
-    ["no method", { twoFactor: { methods: [] } }, "needs an email, phone or totp method"],
+    [
+      "no method",
+      { twoFactor: { methods: [] } },
+      "needs emailAddress or phoneNumber set to true, or totp"
+    ],
     [
       "a short encryption key",
       { twoFactor: { methods: ["totp"], encryptionKey: "short" } },
@@ -1470,17 +1474,16 @@ describe("the options", () => {
     [
       "texts without phone numbers",
       { phoneNumber: false, twoFactor: { methods: ["phone_code"] } },
-      "emailAddress or phoneNumber functions"
+      "password.twoFactor.phoneNumber needs phoneNumber"
     ],
     [
       "only totp without identity codes",
       {
         methods: ["password"],
         phoneNumber: false,
-        twoFactor: { methods: ["totp"] },
-        leftOut: ["sendIdentityVerificationEmailCode"]
+        twoFactor: { methods: ["totp"], identityVerification: false }
       },
-      "sendIdentityVerificationEmailCode"
+      "identityVerification can't be off when totp is the only method"
     ]
   ] satisfies [string, TestAppOptions, string][])("refuses %s", async (_, options, message) => {
     await expect(createTestApp({ ...everything, ...options })).rejects.toThrow(message)
@@ -1514,13 +1517,12 @@ describe("password-only apps", () => {
       "phone_code",
       createDrizzlePostgresDatabase
     ]
-  ] as const)("%s need no identity functions", async (_, identifiers, method, createDatabase) => {
+  ] as const)("%s need no identityVerification", async (_, identifiers, method, createDatabase) => {
     app = await createTestApp({
       methods: ["password"],
       ...identifiers,
-      twoFactor: { methods: [method, "totp"] },
-      createDatabase,
-      leftOut: ["sendIdentityVerificationEmailCode", "sendIdentityVerificationPhoneCode"]
+      twoFactor: { methods: [method, "totp"], identityVerification: false },
+      createDatabase
     })
 
     const browser = app.openBrowser()
@@ -1546,7 +1548,7 @@ describe("password-only apps", () => {
 
       await expectOk(
         browser.run("verify_identity_verification_email_code", {
-          emailCode: app.lastCode("sendTwoFactorEmailCode")
+          emailCode: app.lastCode("sendIdentityVerificationEmailCode")
         })
       )
     } else {
@@ -1554,7 +1556,7 @@ describe("password-only apps", () => {
 
       await expectOk(
         browser.run("verify_identity_verification_phone_code", {
-          phoneCode: app.lastCode("sendTwoFactorPhoneCode")
+          phoneCode: app.lastCode("sendIdentityVerificationPhoneCode")
         })
       )
     }

@@ -227,15 +227,11 @@ test.for(["production", "test", "", undefined, "Development"])(
 const send = async (): Promise<void> => {}
 
 const emailAddress = {
-  sendSignupEmailAddressVerificationCodeEmail: send,
-  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-  sendIdentityVerificationEmailCode: send
+  sendCode: send
 }
 
 const phoneNumber = {
-  sendSignupPhoneNumberVerificationCode: send,
-  sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send,
-  sendIdentityVerificationPhoneCode: send
+  sendCode: send
 }
 
 const provider = {
@@ -265,17 +261,17 @@ test.for(["none", "without env"])("prints nothing when there is no process: %s",
 })
 
 const oauth = { acme: provider }
-const password = { sendPasswordResetEmailCodeEmail: send, sendPasswordResetPhoneCode: send }
-const signinCode = { sendSigninEmailCode: send, sendSigninPhoneCode: send }
+const password = {}
+const signinCode = {}
 const totp = { issuer: "Example", encryptionKey: totpEncryptionKey }
 const off = { enabled: false }
 const allMethods = "none of password, passkey and signinCode is turned on"
 
-const twoFactor = { totp, sendTwoFactorEmailCode: send, sendTwoFactorPhoneCode: send }
+const twoFactor = { totp, emailAddress: true, phoneNumber: true }
 const withTwoFactor = { emailAddress, phoneNumber, password: { ...password, twoFactor } }
 
 const emailCheck =
-  "it needs emailAddress.sendIdentityVerificationEmailCode, and password.twoFactor or passkey, signinCode or oauth turned on, in createAuth"
+  "it needs emailAddress, and password.twoFactor, or passkey, signinCode or oauth turned on, in createAuth"
 
 // Each setup after the reason follows its advice, so the action has to be on there.
 type Case = [action: ActionName, before: object, reason: string, ...after: object[]]
@@ -321,29 +317,35 @@ const cases: Case[] = [
     { oauth, passkey: {}, emailAddress },
     { oauth, passkey: {}, phoneNumber }
   ],
+  // Turning an option off with false gets the same advice as leaving it out.
   [
-    "start_signup",
-    { emailAddress, signinCode: {} },
-    "it needs signinCode.sendSigninEmailCode in createAuth",
-    { emailAddress, signinCode: { sendSigninEmailCode: send } }
+    "sign_in",
+    { emailAddress, signinCode, password: false },
+    "password isn't turned on",
+    withTwoFactor
   ],
   [
-    "start_signup",
-    { phoneNumber, signinCode: {} },
-    "it needs signinCode.sendSigninPhoneCode in createAuth",
-    { phoneNumber, signinCode: { sendSigninPhoneCode: send } }
+    "start_passkey_signin",
+    { emailAddress, password, passkey: false },
+    "passkey isn't turned on",
+    { emailAddress, password, passkey: true }
   ],
   [
-    "start_signup",
-    { emailAddress, phoneNumber, signinCode: {} },
-    "it needs signinCode.sendSigninEmailCode or signinCode.sendSigninPhoneCode in createAuth",
-    { emailAddress, phoneNumber, signinCode: { sendSigninEmailCode: send } },
-    { emailAddress, phoneNumber, signinCode: { sendSigninPhoneCode: send } }
+    "set_username",
+    { emailAddress, password, username: false },
+    "it needs username turned on in createAuth",
+    { emailAddress, password, username: true }
+  ],
+  [
+    "start_email_code_signin",
+    { emailAddress, password, signinCode: false },
+    "signinCode isn't turned on",
+    { emailAddress, password, signinCode: true }
   ],
   [
     "start_email_code_signin",
     { emailAddress, password },
-    "signinCode isn't turned on, and it also needs signinCode.sendSigninEmailCode with emailAddress in createAuth",
+    "signinCode isn't turned on",
     { emailAddress, password, signinCode }
   ],
   [
@@ -354,16 +356,23 @@ const cases: Case[] = [
   ],
   [
     "start_email_code_signin",
-    { emailAddress, phoneNumber, signinCode: { sendSigninPhoneCode: send } },
-    "it needs signinCode.sendSigninEmailCode with emailAddress in createAuth",
+    { emailAddress, phoneNumber, signinCode: { phoneNumber: true } },
+    "it needs signinCode.emailAddress set to true in createAuth",
     { emailAddress, phoneNumber, signinCode }
   ],
   [
     "start_password_reset",
-    { emailAddress, password: {} },
-    "it needs password.sendPasswordResetEmailCodeEmail with emailAddress or password.sendPasswordResetPhoneCode with phoneNumber in createAuth",
-    { emailAddress, password: { sendPasswordResetEmailCodeEmail: send } },
-    { phoneNumber, password: { sendPasswordResetPhoneCode: send } }
+    { emailAddress, password: { reset: false } },
+    "it needs password.reset turned on with emailAddress or phoneNumber in createAuth",
+    { emailAddress, password: { reset: true } },
+    { phoneNumber, password }
+  ],
+  [
+    "verify_password_reset_phone_code",
+    { emailAddress, phoneNumber, password: { reset: { emailAddress: true } } },
+    "it needs password.reset turned on with phoneNumber in createAuth",
+    { emailAddress, phoneNumber, password },
+    { emailAddress, phoneNumber, password: { reset: { phoneNumber: true } } }
   ],
   [
     "start_passkey_only_update",
@@ -407,6 +416,21 @@ const cases: Case[] = [
     withTwoFactor
   ],
   [
+    "issue_identity_verification_phone_code",
+    {
+      emailAddress,
+      phoneNumber,
+      password: { twoFactor: { totp, identityVerification: { emailAddress: true } } }
+    },
+    "it needs password.twoFactor.identityVerification turned on with phoneNumber, or passkey, signinCode or oauth turned on, in createAuth",
+    { emailAddress, phoneNumber, password: { twoFactor: { totp } } },
+    {
+      emailAddress,
+      phoneNumber,
+      password: { twoFactor: { totp, identityVerification: { phoneNumber: true } } }
+    }
+  ],
+  [
     "verify_two_factor_verification_totp",
     { emailAddress, password },
     "it needs password.twoFactor.totp in createAuth",
@@ -427,13 +451,13 @@ const cases: Case[] = [
   [
     "issue_two_factor_registration_email_code",
     { emailAddress, password: { ...password, twoFactor: { totp } } },
-    "it needs password and password.twoFactor turned on with sendTwoFactorEmailCode in createAuth",
+    "it needs password and password.twoFactor turned on with emailAddress set to true in createAuth",
     withTwoFactor
   ],
   [
     "set_username",
     { emailAddress, password },
-    "it needs username in createAuth",
+    "it needs username turned on in createAuth",
     { emailAddress, password, username: {} }
   ],
   // Turned off gets the same advice as left out.

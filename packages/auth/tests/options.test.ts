@@ -231,7 +231,7 @@ test("needs a way to sign in for the first time", async () => {
   await expect(createTestApp({ methods: ["oauth", "passkey"], oauth })).rejects.toThrow(message)
 
   await expect(createTestApp({ methods: ["password"], emailAddress: false })).rejects.toThrow(
-    "password and signinCode need the emailAddress or phoneNumber functions"
+    "password and signinCode need emailAddress or phoneNumber"
   )
 
   await expect(createTestApp({ methods: [], disabledMethods: ["password"] })).rejects.toThrow(
@@ -239,59 +239,34 @@ test("needs a way to sign in for the first time", async () => {
   )
 })
 
-test("needs a way to send identity check codes", async () => {
-  const email = "emailAddress needs sendIdentityVerificationEmailCode"
-  const phone = "phoneNumber needs sendIdentityVerificationPhoneCode"
-  const withoutEmail: TestAppOptions = { leftOut: ["sendIdentityVerificationEmailCode"] }
-  const withoutPhone: TestAppOptions = { leftOut: ["sendIdentityVerificationPhoneCode"] }
-  const phoneOnly = { ...withoutPhone, emailAddress: false, phoneNumber: true }
+test("an authenticator app alone needs a way to confirm it's you", async () => {
+  const totp: TestAppOptions["twoFactor"] = { methods: ["totp"], identityVerification: false }
 
-  for (const methods of [["signinCode"], ["password", "passkey"], ["oauth"]] as AuthMethod[][]) {
-    await expect(createTestApp({ ...withoutEmail, methods })).rejects.toThrow(email)
-    await expect(createTestApp({ ...phoneOnly, methods })).rejects.toThrow(phone)
-    const both = { methods, phoneNumber: true }
-    await expect(createTestApp({ ...withoutEmail, ...both })).rejects.toThrow(email)
-    await expect(createTestApp({ ...withoutPhone, ...both })).rejects.toThrow(phone)
+  const message =
+    "password.twoFactor.identityVerification can't be off when totp is the only method"
+
+  const contacts = [{}, { phoneNumber: true }, { emailAddress: false, phoneNumber: true }]
+
+  for (const contact of contacts) {
+    const options: TestAppOptions = { ...contact, methods: ["password"] }
+
+    for (const identityVerification of [false, { enabled: false }]) {
+      const twoFactor = { ...totp, identityVerification }
+      await expect(createTestApp({ ...options, twoFactor })).rejects.toThrow(message)
+    }
+
+    await createTestApp({ ...options, twoFactor: { methods: ["totp"] } })
+    // Other methods can always send these codes, and nobody can set up an app while it is off.
+    await createTestApp({ ...options, methods: ["password", "passkey"], twoFactor: totp })
+    await createTestApp({ ...options, twoFactor: { ...totp, enabled: false } })
   }
 
-  // Passwords alone don't need it, and neither do methods that are turned off.
-  await createTestApp({ ...withoutEmail, methods: ["password"] })
-  await createTestApp({ ...phoneOnly, methods: ["password"] })
-  await createTestApp({ ...withoutEmail, methods: ["password"], disabledMethods: ["passkey"] })
-
-  // The code of the second step is sent instead.
-  await createTestApp({
-    ...withoutEmail,
-    methods: ["password", "passkey"],
-    twoFactor: { methods: ["email_code"] }
-  })
-})
-
-test.for([
-  { channel: "email", needs: "emailAddress needs sendIdentityVerificationEmailCode" },
-  { channel: "phone", needs: "phoneNumber needs sendIdentityVerificationPhoneCode" }
-])("a second step can only send $channel identity checks with a function", async (options) => {
-  const email = options.channel === "email"
-
-  const create = (send: unknown) =>
+  await expect(
     createTestApp({
-      methods: ["password", "passkey"],
-      emailAddress: email,
-      phoneNumber: !email,
-      leftOut: ["sendIdentityVerificationEmailCode", "sendIdentityVerificationPhoneCode"],
-      twoFactor: { methods: ["totp"] },
-      changeOptions: (setup) => {
-        const twoFactor = setup.password!.twoFactor as unknown as Record<string, unknown>
-        twoFactor[email ? "sendTwoFactorEmailCode" : "sendTwoFactorPhoneCode"] = send
-        return setup
-      }
+      methods: ["password"],
+      twoFactor: { methods: ["totp"], identityVerification: { phoneNumber: true } }
     })
-
-  for (const send of [true, "send", {}]) {
-    await expect(create(send)).rejects.toThrow(options.needs)
-  }
-
-  await create(async () => {})
+  ).rejects.toThrow("password.twoFactor.identityVerification.phoneNumber needs phoneNumber")
 })
 
 test("an account made while passwords were off can't sign in with one", async () => {
@@ -365,26 +340,11 @@ test("logs nothing when internalError and backgroundJob are off", async () => {
 })
 
 test("types which options are required", () => {
-  const send = async () => {}
   const database = new DocumentDatabase()
-
-  const emailAddress = {
-    sendSignupEmailAddressVerificationCodeEmail: send,
-    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send
-  }
-
-  const options: AuthOptions = {
-    database,
-    emailAddress,
-    password: { sendPasswordResetEmailCodeEmail: send }
-  }
-
+  const emailAddress = { sendCode: async () => {} }
+  const phoneNumber = { sendCode: async () => {} }
+  const options: AuthOptions = { database, emailAddress, password: true }
   expect(() => createAuth(options)).not.toThrow()
-
-  expect(() =>
-    // @ts-expect-error a sign-in code needs emails to confirm it's you
-    createAuth({ database, emailAddress, signinCode: { sendSigninEmailCode: send } })
-  ).toThrow("emailAddress needs sendIdentityVerificationEmailCode")
 
   const oauth = {
     acme: {
@@ -403,13 +363,9 @@ test("types which options are required", () => {
     }
   }
 
-  expect(() =>
-    // @ts-expect-error OAuth needs emails to confirm it's you
-    createAuth({ ...options, oauth })
-  ).toThrow("emailAddress needs sendIdentityVerificationEmailCode")
-
-  // @ts-expect-error a password needs its reset email
+  createAuth({ ...options, oauth })
   createAuth({ database, emailAddress, password: {} })
+  createAuth({ database, emailAddress, signinCode: true })
 
   const auth = createAuth({ database, oauth })
   expectTypeOf<ReturnType<typeof auth.getOAuthUser>>().resolves.toHaveProperty("company")
@@ -418,71 +374,37 @@ test("types which options are required", () => {
     string | null
   >()
 
+  createAuth({ database, passkey: true, oauth })
   createAuth({ database, passkey: {}, oauth })
 
   expect(() =>
-    // @ts-expect-error a password needs the email functions
-    createAuth({ database, oauth, password: { sendPasswordResetEmailCodeEmail: send } })
-  ).toThrow()
+    // @ts-expect-error a password needs somewhere to send its reset codes
+    createAuth({ database, oauth, password: true })
+  ).toThrow("password and signinCode need emailAddress or phoneNumber")
 
   expect(() =>
-    // @ts-expect-error a sign-in code needs the email functions
-    createAuth({ database, oauth, signinCode: { sendSigninEmailCode: send } })
-  ).toThrow()
+    // @ts-expect-error a sign-in code needs somewhere to go
+    createAuth({ database, oauth, signinCode: true })
+  ).toThrow("password and signinCode need emailAddress or phoneNumber")
 
-  // @ts-expect-error notices need the email functions
-  createAuth({ database, oauth, passkey: { sendPasskeyDeletedNotificationEmail: send } })
+  // @ts-expect-error notices need emailAddress
+  createAuth({ database, oauth, passkey: { sendPasskeyDeletedNotificationEmail: async () => {} } })
 
-  const phoneNumber = {
-    sendSignupPhoneNumberVerificationCode: send,
-    sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send
-  }
-
-  const identityVerification = {
-    emailAddress: { ...emailAddress, sendIdentityVerificationEmailCode: send },
-    phoneNumber: { ...phoneNumber, sendIdentityVerificationPhoneCode: send }
-  }
-
-  createAuth({ database, phoneNumber, password: { sendPasswordResetPhoneCode: send } })
+  createAuth({ database, phoneNumber, password: { reset: { phoneNumber: true } } })
+  createAuth({ database, phoneNumber, signinCode: true, passkey: true, oauth })
 
   createAuth({
     database,
-    phoneNumber: identityVerification.phoneNumber,
-    signinCode: { sendSigninPhoneCode: send },
-    passkey: {},
-    oauth
+    emailAddress,
+    phoneNumber,
+    password: { reset: { phoneNumber: true }, sendPasswordUpdatedEmail: async () => {} },
+    signinCode: { emailAddress: true },
+    passkey: { sendPasskeyDeletedNotificationEmail: async () => {} }
   })
-
-  createAuth({
-    database,
-    ...identityVerification,
-    password: { sendPasswordResetPhoneCode: send, sendPasswordUpdatedEmail: send },
-    signinCode: { sendSigninEmailCode: send },
-    passkey: { sendPasskeyDeletedNotificationEmail: send }
-  })
-
-  expect(() =>
-    // @ts-expect-error a sign-in code needs texts to confirm it's you
-    createAuth({ database, phoneNumber, signinCode: { sendSigninPhoneCode: send } })
-  ).toThrow("phoneNumber needs sendIdentityVerificationPhoneCode")
-
-  createAuth({
-    database,
-    phoneNumber: identityVerification.phoneNumber,
-    // @ts-expect-error a sign-in code needs its text
-    signinCode: {}
-  })
-
-  // @ts-expect-error a sign-in code needs its email or text
-  createAuth({ database, ...identityVerification, signinCode: {} })
-
-  // @ts-expect-error a password needs its reset email or text
-  createAuth({ database, emailAddress, phoneNumber, password: {} })
 
   createAuth({ database, username: {}, oauth })
-
-  // @ts-expect-error username has no options
   createAuth({ database, username: true, oauth })
+  createAuth({ database, username: false, oauth })
 
   // @ts-expect-error a passkey can only be added to an account
   expect(() => createAuth({ database, passkey: {} })).toThrow()

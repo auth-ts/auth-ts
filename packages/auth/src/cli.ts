@@ -6,6 +6,8 @@ import { createJiti } from "jiti"
 import { AuthDatabase } from "./database"
 import * as library from "./index"
 import { type AuthDatabaseNames, renameColumn, renameTable } from "./database_names"
+import { isFeatureConfigured, isPlainObject, resolveFeature } from "./feature_options"
+import { resolveRateLimit } from "./ratelimit"
 import { getAuthDatabase } from "./server"
 import {
   generateDrizzleSchema,
@@ -161,22 +163,62 @@ const env: unknown = new Proxy(process.env, {
 })
 
 // Text from a binding isn't there yet, so checks such as the length of a key would refuse it.
-function removeBindings<T>(value: T): T | undefined {
+// Only looks at the fields of an option, because what is in them can be anything, such as a client of
+// the app that refers back to itself.
+function removeBindings<T>(value: T, depth = 1): T | undefined {
   if (value === placeholder || (Array.isArray(value) && value.includes(placeholder))) {
     return undefined
   }
 
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    Object.getPrototypeOf(value) !== Object.prototype
-  ) {
+  if (depth === 0 || !isPlainObject(value)) {
     return value
   }
 
   return Object.fromEntries(
-    Object.entries(value).map(([name, option]) => [name, removeBindings(option)])
+    Object.entries(value).map(([name, option]) => [name, removeBindings(option, depth - 1)])
   ) as T
+}
+
+// A switch from a binding counts as on, because it could be. The tables only depend on what is there.
+// The other fields stay as they are, because they can hold anything, such as a client of the app.
+function resolveSwitches(option: unknown, names: string[]): unknown {
+  if (option === placeholder) {
+    return true
+  }
+
+  if (!isPlainObject(option)) {
+    return option
+  }
+
+  const switches = names.filter((name) => option[name] === placeholder)
+  return { ...option, ...Object.fromEntries(switches.map((name) => [name, true])) }
+}
+
+const codeSwitches = ["enabled", "emailAddress", "phoneNumber"]
+
+function resolvePassword(option: unknown): unknown {
+  const password = resolveSwitches(option, ["enabled"])
+
+  return isPlainObject(password)
+    ? {
+        ...password,
+        reset: resolveSwitches(password.reset, codeSwitches),
+        twoFactor: resolveTwoFactor(password.twoFactor)
+      }
+    : password
+}
+
+function resolveTwoFactor(option: unknown): unknown {
+  if (!isPlainObject(option)) {
+    return option
+  }
+
+  return {
+    ...(resolveSwitches(option, codeSwitches) as object),
+    identityVerification: resolveSwitches(option.identityVerification, codeSwitches),
+    // Without its key it still has a column.
+    totp: option.totp && (removeBindings(option.totp) ?? {})
+  }
 }
 
 async function readConfig(file: string): Promise<SchemaOptions> {
@@ -193,18 +235,28 @@ async function readConfig(file: string): Promise<SchemaOptions> {
       "@auth-ts/auth": {
         ...library,
         createAuth(options: library.AuthOptions) {
-          const auth = library.createAuth({
+          // The checks and the tables both use this, so they agree on what a binding turns on.
+          const resolved = {
             ...options,
+            username: resolveSwitches(options.username, ["enabled"]),
+            password: resolvePassword(options.password),
+            passkey: resolveSwitches(options.passkey, ["enabled", "allowPasskeyOnly"]),
+            signinCode: resolveSwitches(options.signinCode, codeSwitches),
+            rateLimit: resolveSwitches(options.rateLimit, [])
+          } as library.AuthOptions
+
+          const auth = library.createAuth({
+            ...resolved,
             origin: removeBindings(options.origin),
             trustedOrigins: removeBindings(options.trustedOrigins),
             cookies: removeBindings(options.cookies),
             session: removeBindings(options.session),
             jwt: removeBindings(options.jwt),
-            password: removeBindings(options.password),
-            oauth: removeBindings(options.oauth)
+            // Its fields are the providers.
+            oauth: removeBindings(options.oauth, 2)
           } as library.AuthOptions)
 
-          configs.push(options)
+          configs.push(resolved)
           return auth
         }
       },
@@ -245,22 +297,27 @@ async function readConfig(file: string): Promise<SchemaOptions> {
 
   const { dialect, names, ids } = database
 
+  const password: library.PasswordOptions | undefined = resolveFeature("password", config.password)
+
+  const passkey: library.PasskeyOptions | undefined = resolveFeature("passkey", config.passkey)
+
   return {
+    // Also for false, so turning something off never removes its tables.
     authMethods: {
-      password: Boolean(config.password),
-      passkey: Boolean(config.passkey),
-      signinCode: Boolean(config.signinCode),
+      password: password !== undefined,
+      passkey: passkey !== undefined,
+      signinCode: isFeatureConfigured(config.signinCode),
       oauth: Object.keys(config.oauth ?? {}).length > 0
     },
-    passkeyOnly: config.passkey?.allowPasskeyOnly === true,
-    twoFactor: Boolean(config.password?.twoFactor),
-    twoFactorTOTP: Boolean(config.password?.twoFactor?.totp),
+    passkeyOnly: passkey?.allowPasskeyOnly === true,
+    twoFactor: Boolean(password?.twoFactor),
+    twoFactorTOTP: Boolean(password?.twoFactor?.totp),
     emailAddress: Boolean(config.emailAddress),
     phoneNumber: Boolean(config.phoneNumber),
-    username: Boolean(config.username),
+    username: isFeatureConfigured(config.username),
     ipCountry: Boolean(config.clientIPCountryHeader),
     dialect,
-    rateLimitsInDatabase: (config.rateLimit ?? "database") === "database",
+    rateLimitsInDatabase: resolveRateLimit(config.rateLimit) === "database",
     ids,
     ...names
   }
@@ -695,6 +752,7 @@ function getRemovalError(
 
     // These can be turned off without removing them.
     const methodOptions = [
+      ...(removed.includes("username") || removed.includes("display_username") ? ["username"] : []),
       ...(oauth ? ["an oauth provider"] : []),
       ...passwordOption,
       ...passkeyOption
@@ -720,7 +778,6 @@ function getRemovalError(
     const identifierOptions = [
       ...emailAddressOption,
       ...(removed.includes("phone_number") ? ["phoneNumber"] : []),
-      ...(removed.includes("username") || removed.includes("display_username") ? ["username"] : []),
       // It can't be turned off on its own.
       ...(removed.includes("two_factor.key") && !twoFactor
         ? ["password: { twoFactor: { totp } }"]
@@ -728,10 +785,10 @@ function getRemovalError(
     ]
 
     const instructions = [
-      ...(identifierOptions.length > 0 ? [`add ${identifierOptions.join(" and ")} back`] : []),
+      ...(identifierOptions.length > 0 ? [`add ${joinNames(identifierOptions)} back`] : []),
       ...(methodOptions.length > 0
         ? [
-            `add ${methodOptions.join(" and ")} back, with enabled: false to keep ${methodOptions.length > 1 ? "them" : "it"} turned off`
+            `add ${joinNames(methodOptions)} back, with enabled: false to keep ${methodOptions.length > 1 ? "them" : "it"} turned off`
           ]
         : []),
       ...(removed.includes("webauthn_user_handle")
@@ -754,6 +811,12 @@ function getRemovalError(
   }
 
   return indexError
+}
+
+function joinNames(names: string[]): string {
+  return names.length < 3
+    ? names.join(" and ")
+    : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
 }
 
 async function generate(options: {

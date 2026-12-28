@@ -8,6 +8,7 @@ import type {
 } from "./action_definitions"
 import type { ActionResult, ActionInputParameter } from "./client"
 import type { ActionHints } from "./action_hints"
+import type { CodeOptions } from "./code_delivery"
 import type { OAuthProvider } from "./oauth"
 import type { AuthOptions } from "./server"
 import type { TOTPOptions } from "./two_factor_options"
@@ -20,24 +21,46 @@ export type Field<C, K extends PropertyKey> = C extends unknown
     : never
   : never
 export type Has<C, K extends string> = [Field<C, K>] extends [never] ? never : K
-type Active<T, K> = T extends { enabled: false } ? never : K
+// false is the same as { enabled: false }.
+type Off = false | { enabled: false }
+type Active<T, K> = T extends Off ? never : K
 type On<C, K extends string> = Active<Field<C, K>, K>
-// Each member of a union is checked on its own, here and below, because the server only gets one of them.
-type Sends<
-  C,
-  Identifier extends "emailAddress" | "phoneNumber",
-  K extends string,
-  F extends string,
-  Feature extends string
-> = [Has<C, Identifier>] extends [never] ? never : SendsWith<Field<C, K>, F, Feature>
-
-type SendsWith<Method, F extends string, Feature extends string> = Method extends { enabled: false }
-  ? never
-  : [Has<Method, F>] extends [never]
+type CodeChannel = "emailAddress" | "phoneNumber"
+type CodeNames = { emailAddress: "Email"; phoneNumber: "Phone" }
+type Chooses<T, K extends string> = K extends unknown
+  ? [Exclude<Field<T, K>, false>] extends [never]
     ? never
-    : Feature
+    : K
+  : never
 
-type AllowsPasskeyOnly<C, Passkey = Field<C, "passkey">> = Passkey extends { enabled: false }
+// How codes can be sent with these CodeOptions. Without a choice, it's everything the app has. Each
+// member of a union is checked on its own, here and below, because the server only gets one of them.
+type ChannelsOf<Codes> = Codes extends Off
+  ? never
+  : Codes extends { emailAddress: boolean } | { phoneNumber: boolean }
+    ? Chooses<Codes, CodeChannel>
+    : CodeChannel
+
+type Sends<C, Codes, Feature extends string> = {
+  [K in CodeChannel]: [Has<C, K>] extends [never]
+    ? never
+    : [Extract<ChannelsOf<Codes>, K>] extends [never]
+      ? never
+      : `${Feature}${CodeNames[K]}Code`
+}[CodeChannel]
+
+// These are on without a choice, so leaving them out is the same as true.
+type OnByDefault<T, K extends string> = T extends unknown
+  ? K extends keyof T
+    ? undefined extends T[K]
+      ? Exclude<T[K], undefined> | true
+      : T[K]
+    : true
+  : never
+
+type ResetOf<Password> = Password extends Off ? never : OnByDefault<Password, "reset">
+
+type AllowsPasskeyOnly<C, Passkey = Field<C, "passkey">> = Passkey extends Off
   ? never
   : [Exclude<Field<Passkey, "allowPasskeyOnly">, false>] extends [never]
     ? never
@@ -50,8 +73,8 @@ type AccountSwitching<C, S = Field<C, "session">> = [
   : "accountSwitching"
 
 type TwoFactorMethods<T> =
-  | ([Has<T, "sendTwoFactorEmailCode">] extends [never] ? never : "EmailCode")
-  | ([Has<T, "sendTwoFactorPhoneCode">] extends [never] ? never : "PhoneCode")
+  | ([Chooses<T, "emailAddress">] extends [never] ? never : "EmailCode")
+  | ([Chooses<T, "phoneNumber">] extends [never] ? never : "PhoneCode")
   | ([Has<T, "totp">] extends [never] ? never : "TOTP")
 
 type TwoFactor<C, T = Field<Field<C, "password">, "twoFactor">> = T extends unknown
@@ -76,29 +99,23 @@ export type OAuth<C> = [KeyOfUnion<Field<C, "oauth">>] extends [never] ? never :
 type ProviderOf<P> = P extends unknown ? Exclude<P[keyof P], undefined> : never
 type EnabledOAuth<C> = Active<ProviderOf<Field<C, "oauth">>, "oauth">
 
-type IdentityCode<
-  C,
-  Identifier extends "emailAddress" | "phoneNumber",
-  Send extends string,
-  Method extends string
-> = [Has<C, Identifier>] extends [never]
+type IdentityCode<C, K extends CodeChannel> = [Has<C, K>] extends [never]
   ? never
   : [On<C, "passkey"> | On<C, "signinCode"> | OAuth<C>] extends [never]
-    ? [TwoFactor<C>] extends [never]
+    ? [
+        | Extract<ChannelsOf<OnByDefault<TwoFactorField<C>, "identityVerification">>, K>
+        | Extract<TwoFactor<C>, `twoFactor${CodeNames[K]}Code`>
+      ] extends [never]
       ? never
-      : [Has<Field<C, Identifier>, Send> | Extract<TwoFactor<C>, `twoFactor${Method}`>] extends [
-            never
-          ]
-        ? never
-        : `identityVerification${Method}`
-    : `identityVerification${Method}`
+      : `identityVerification${CodeNames[K]}Code`
+    : `identityVerification${CodeNames[K]}Code`
 
 type IdentityVerification<C> =
   | ([On<C, "passkey"> | On<C, "signinCode"> | OAuth<C> | TwoFactor<C>] extends [never]
       ? never
       : "identityVerification")
-  | IdentityCode<C, "emailAddress", "sendIdentityVerificationEmailCode", "EmailCode">
-  | IdentityCode<C, "phoneNumber", "sendIdentityVerificationPhoneCode", "PhoneCode">
+  | IdentityCode<C, "emailAddress">
+  | IdentityCode<C, "phoneNumber">
 
 // Which strategies the option can have for users. With an optional "user", that's also the default.
 type UserIds<Id> = Id extends string
@@ -146,23 +163,15 @@ type Enabled<C> =
   | OAuth<C>
   | Has<C, "emailAddress">
   | Has<C, "phoneNumber">
-  | Has<C, "username">
+  | On<C, "username">
   | AllowsPasskeyOnly<C>
   | AccountSwitching<C>
   | TwoFactor<C>
   | AllowsRememberDevice<C>
   | IdentityVerification<C>
   | ([ConfirmedOperation<C>] extends [never] ? never : "applicationActions")
-  | Sends<C, "emailAddress", "signinCode", "sendSigninEmailCode", "signinEmailCode">
-  | Sends<C, "phoneNumber", "signinCode", "sendSigninPhoneCode", "signinPhoneCode">
-  | Sends<
-      C,
-      "emailAddress",
-      "password",
-      "sendPasswordResetEmailCodeEmail",
-      "passwordResetEmailCode"
-    >
-  | Sends<C, "phoneNumber", "password", "sendPasswordResetPhoneCode", "passwordResetPhoneCode">
+  | Sends<C, Field<C, "signinCode">, "signin">
+  | Sends<C, ResetOf<Field<C, "password">>, "passwordReset">
 
 // createSharedServer throws these too, for settings that are only known when the app runs.
 interface NeedsSigninMethod {
@@ -170,10 +179,10 @@ interface NeedsSigninMethod {
 }
 
 interface NeedsIdentityVerification {
-  "add sendIdentityVerificationEmailCode or sendIdentityVerificationPhoneCode when totp is the only second step": never
+  "password.twoFactor.identityVerification can't be off when totp is the only second step": never
 }
 
-type NeedsIdentityCode<Message extends string> = { [K in Message]: never }
+type InvalidCodeChannels<Message extends string> = { [K in Message]: never }
 
 interface AlwaysOffersTOTP {
   password: { enabled?: true; twoFactor: { enabled?: true; totp: object } }
@@ -193,27 +202,67 @@ export type ConfigurationProblem<C, Constraint> = [Constraint] extends [C]
           ? NeedsIdentityVerification
           : never
         : never)
-    | ([MissingIdentityCode<C>] extends [never] ? never : NeedsIdentityCode<MissingIdentityCode<C>>)
+    | ([CodeChannelProblem<C>] extends [never] ? never : InvalidCodeChannels<CodeChannelProblem<C>>)
 
-// AuthOptions refuses these setups too, but only says that passkey, signinCode or oauth must be undefined.
-// A misspelled function is left to it, because that error suggests the right name.
-type MissingIdentityCode<C> = C extends unknown
-  ? [Field<C, "passkey" | "signinCode" | "oauth">] extends [undefined]
-    ? never
-    : | MissingFrom<C, "emailAddress", "sendIdentityVerificationEmailCode">
-      | MissingFrom<C, "phoneNumber", "sendIdentityVerificationPhoneCode">
+type CodeChannelProblem<C> = C extends unknown
+  ? | UnknownCodeOption<"signinCode", Field<C, "signinCode">>
+    | UnknownCodeOption<"password.reset", Field<Field<C, "password">, "reset">>
+    | UnknownCodeOption<
+        "password.twoFactor.identityVerification",
+        Field<TwoFactorField<C>, "identityVerification">
+      >
+    | UnusableCodes<C, "signinCode", Field<C, "signinCode">>
+    | (Field<C, "password"> extends infer Password
+        ? [MayBeOff<Password>] extends [never]
+          ? UnusableCodes<C, "password.reset", Field<Password, "reset">>
+          : never
+        : never)
+    | MissingChannel<C, "password.twoFactor", TwoFactorField<C>>
+    | (TwoFactorField<C> extends infer T
+        ? T extends object
+          ? [TwoFactorMethods<T>] extends [never]
+            ? "set emailAddress or phoneNumber to true in password.twoFactor, or add totp"
+            : UnusableCodes<
+                C,
+                "password.twoFactor.identityVerification",
+                Field<T, "identityVerification">
+              >
+          : never
+        : never)
   : never
 
-type MissingFrom<
-  C,
-  Identifier extends "emailAddress" | "phoneNumber",
-  Send extends string,
-  Senders = Field<C, Identifier>
-> = [Senders] extends [Record<Send, object>]
-  ? never
-  : [UnknownKey<Senders, Field<AuthOptions, Identifier>>] extends [never]
-    ? `add ${Send} to ${Identifier}`
+// A variable can have the app's own properties elsewhere, but here one could be a misspelled choice.
+type UnknownCodeOption<Name extends string, Codes> = Codes extends object
+  ? string extends keyof Codes
+    ? never // Also if Codes is any.
+    : `${Name}.${Exclude<keyof Codes, keyof CodeOptions | symbol>} isn't an option, only enabled, emailAddress and phoneNumber are`
+  : never
+
+type MayBeOff<T> = T extends false
+  ? true
+  : [Extract<Field<T, "enabled">, false>] extends [never]
+    ? never
+    : true
+
+// What is off can choose anything, and so can what might be.
+type UnusableCodes<C, Name extends string, Codes> = Codes extends unknown
+  ? [MayBeOff<Codes>] extends [never]
+    ? [ChannelsOf<Codes>] extends [never]
+      ? `set emailAddress or phoneNumber to true in ${Name}, or turn it off`
+      : MissingChannel<C, Name, Codes>
     : never
+  : never
+
+// A boolean could be false when the option is missing, but true can't.
+type MissingChannel<C, Name extends string, Codes> = {
+  [K in CodeChannel]: false extends Field<Codes, K>
+    ? never
+    : true extends Field<Codes, K>
+      ? [Has<C, K>] extends [never]
+        ? `${Name}.${K} needs ${K}`
+        : never
+      : never
+}[CodeChannel]
 
 type UnknownKey<Options, Known> = Exclude<KeyOfUnion<Options>, KeyOfUnion<Known>>
 type TwoFactorField<C> = Field<Field<C, "password">, "twoFactor">
@@ -236,6 +285,8 @@ export type UnknownOption<C> =
   | { [K in NestedOption]: UnknownKey<Field<C, K>, Field<AuthOptions, K>> }[NestedOption]
   | UnknownKey<TwoFactorField<C>, TwoFactorField<AuthOptions>>
   | UnknownKey<Field<TwoFactorField<C>, "totp">, TOTPOptions>
+  | UnknownKey<Field<TwoFactorField<C>, "identityVerification">, boolean | CodeOptions>
+  | UnknownKey<Field<Field<C, "password">, "reset">, boolean | CodeOptions>
 
 /**
  * `Generic` while Keys depends on a type parameter, and `Known` after that. A plain conditional type

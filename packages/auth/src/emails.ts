@@ -1,16 +1,10 @@
+import type { EmailCodeDelivery } from "./code_delivery"
 import { emailTypeSignedInNotification, logActionInternalError, logRequestEmail } from "./logging"
 import type { ActionServer, Server } from "./server"
 import type { User } from "./user"
 
-export interface SigninCodeOptions {
-  enabled?: boolean
-  sendSigninEmailCode: (emailAddress: string, emailCode: string) => Promise<void>
-}
-
 // Not an interface, because the package doesn't export it, so the declarations of an app can't name it.
-export type PasswordEmailSenders = {
-  enabled?: boolean
-  sendPasswordResetEmailCodeEmail: (emailAddress: string, emailCode: string) => Promise<void>
+export type PasswordNotifications = {
   sendPasswordUpdatedEmail?: (emailAddress: string) => Promise<void>
   sendPasswordRemovedEmail?: (emailAddress: string) => Promise<void>
 }
@@ -33,24 +27,15 @@ export interface PasskeyOptions {
 
 export interface EmailAddressOptions {
   /**
-   * Sends the code that proves a new user owns their email address. Called when they enter it on
-   * your sign-up page (`start_signup`), and when they ask for another code. They enter the code to
-   * continue signing up, before there's an account.
+   * Sends every code that goes to an email address. `purpose` says what it's for, so each one can
+   * have its own text.
+   *
+   * It also sends the codes of `signinCode` and `password.reset`, unless you only choose
+   * `phoneNumber` there. It doesn't turn on either of them, or a second step.
+   *
+   * auth.ts waits for it. If it throws, the action returns `unexpected_error` and the error is logged.
    */
-  sendSignupEmailAddressVerificationCodeEmail: (
-    emailAddress: string,
-    emailAddressVerificationCode: string
-  ) => Promise<void>
-  /**
-   * Sends the code that proves a signed-in user owns the email address they want to change to, or
-   * add. Called with the new address when they enter it in your account settings
-   * (`set_email_address_update_new_email_address`), and when they ask for another code. The address
-   * is only saved once they enter the code. Sign-up doesn't use this.
-   */
-  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: (
-    emailAddress: string,
-    emailAddressVerificationCode: string
-  ) => Promise<void>
+  sendCode: (delivery: EmailCodeDelivery) => Promise<void>
   /**
    * Tells a user that someone signed in to their account. Called after every sign-in, whichever
    * method they used. Sign-up doesn't call it, and neither does account recovery, which has
@@ -94,43 +79,25 @@ export interface EmailAddressOptions {
   ) => Promise<void>
 }
 
-export interface IdentityVerificationEmailOptions {
-  /**
-   * Sends the code that confirms it's the user before a sensitive change, such as deleting their
-   * account or changing their email address. Called when they choose email on your identity
-   * verification page (`issue_identity_verification_email_code`). Required with `signinCode`,
-   * `passkey` or `oauth`. With only passwords, it's used for two-step verification, and
-   * `sendTwoFactorEmailCode` sends this code if you leave it out.
-   */
-  sendIdentityVerificationEmailCode: (emailAddress: string, emailCode: string) => Promise<void>
-}
-
 export type Emails = EmailAddressOptions &
-  IdentityVerificationEmailOptions &
-  Omit<SigninCodeOptions & PasswordEmailSenders & PasskeyOptions, "enabled" | "allowPasskeyOnly">
+  PasswordNotifications &
+  Omit<PasskeyOptions, "enabled" | "allowPasskeyOnly">
 
 // The option that each function belongs to.
-export const emailOptionNames: Record<
-  keyof Emails,
-  "emailAddress" | "password" | "passkey" | "signinCode"
-> = {
-  sendSignupEmailAddressVerificationCodeEmail: "emailAddress",
-  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: "emailAddress",
-  sendIdentityVerificationEmailCode: "emailAddress",
+export const emailOptionNames: Record<keyof Emails, "emailAddress" | "password" | "passkey"> = {
+  sendCode: "emailAddress",
   sendSignedInNotificationEmail: "emailAddress",
   sendEmailAddressUpdatedNotificationEmail: "emailAddress",
   sendEmailAddressRemovedNotificationEmail: "emailAddress",
   sendRecoveryCodesGeneratedNotificationEmail: "emailAddress",
   sendOAuthAccountConnectedNotificationEmail: "emailAddress",
   sendOAuthAccountDisconnectedNotificationEmail: "emailAddress",
-  sendPasswordResetEmailCodeEmail: "password",
   sendPasswordUpdatedEmail: "password",
   sendPasswordRemovedEmail: "password",
   sendPasskeyRegisteredNotificationEmail: "passkey",
   sendPasskeyDeletedNotificationEmail: "passkey",
   sendPasskeyOnlyUpdatedNotificationEmail: "passkey",
-  sendAccountRecoveredNotificationEmail: "passkey",
-  sendSigninEmailCode: "signinCode"
+  sendAccountRecoveredNotificationEmail: "passkey"
 }
 
 export async function sendSignupEmailAddressVerificationCodeEmail(
@@ -138,10 +105,12 @@ export async function sendSignupEmailAddressVerificationCodeEmail(
   emailAddress: string,
   emailAddressVerificationCode: string
 ): Promise<void> {
-  await server.emails.sendSignupEmailAddressVerificationCodeEmail(
-    emailAddress,
-    emailAddressVerificationCode
-  )
+  await server.emails.sendCode({
+    to: emailAddress,
+    code: emailAddressVerificationCode,
+    purpose: "signup",
+    request: server.request
+  })
 }
 
 export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail(
@@ -149,10 +118,12 @@ export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail
   emailAddress: string,
   emailAddressVerificationCode: string
 ): Promise<void> {
-  await server.emails.sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail(
-    emailAddress,
-    emailAddressVerificationCode
-  )
+  await server.emails.sendCode({
+    to: emailAddress,
+    code: emailAddressVerificationCode,
+    purpose: "email_address_update",
+    request: server.request
+  })
 }
 
 export async function sendSigninEmailCode(
@@ -160,7 +131,12 @@ export async function sendSigninEmailCode(
   emailAddress: string,
   emailCode: string
 ): Promise<void> {
-  await server.emails.sendSigninEmailCode(emailAddress, emailCode)
+  await server.emails.sendCode({
+    to: emailAddress,
+    code: emailCode,
+    purpose: "signin",
+    request: server.request
+  })
 }
 
 export async function sendSignedInNotificationEmail(
@@ -175,12 +151,12 @@ export async function sendIdentityVerificationEmailCode(
   emailAddress: string,
   emailCode: string
 ): Promise<void> {
-  // Apps that only use passwords can leave the first one out.
-  const send =
-    server.emails.sendIdentityVerificationEmailCode ??
-    server.twoFactorSenders.sendTwoFactorEmailCode
-
-  await send(emailAddress, emailCode)
+  await server.emails.sendCode({
+    to: emailAddress,
+    code: emailCode,
+    purpose: "identity_verification",
+    request: server.request
+  })
 }
 
 export async function sendEmailAddressUpdatedNotificationEmail(
@@ -211,7 +187,12 @@ export async function sendPasswordResetEmailCodeEmail(
   emailAddress: string,
   emailCode: string
 ): Promise<void> {
-  await server.emails.sendPasswordResetEmailCodeEmail(emailAddress, emailCode)
+  await server.emails.sendCode({
+    to: emailAddress,
+    code: emailCode,
+    purpose: "password_reset",
+    request: server.request
+  })
 }
 
 export async function sendPasswordUpdatedEmail(

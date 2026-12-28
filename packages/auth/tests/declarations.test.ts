@@ -151,7 +151,7 @@ test("consumers can emit compact declarations from the published entry points", 
     expect(descriptions.everyMethod.size).toBeGreaterThan(50)
     expect(descriptions.auth.size).toBeLessThan(descriptions.everyMethod.size)
     expect(descriptions.auth.has("getUserPasskeys")).toBe(false)
-    expect(descriptions.emailAddress.size).toBe(9)
+    expect(descriptions.emailAddress.size).toBe(7)
 
     for (const [name, description] of [...descriptions.everyMethod, ...descriptions.emailAddress]) {
       expect(description, name).not.toBe("")
@@ -178,9 +178,7 @@ test("consumers can emit compact declarations from the published entry points", 
       expect(descriptions.options.get("database")).toContain(name)
     }
 
-    expect(
-      descriptions.emailAddress.get("sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail")
-    ).toContain("Sign-up doesn't use this.")
+    expect(descriptions.emailAddress.get("sendCode")).toContain("purpose")
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

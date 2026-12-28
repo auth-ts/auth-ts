@@ -113,19 +113,15 @@ type ApplicationActions =
   | "validateRequestApplicationActionSessionToken"
 
 const emailAddress = {
-  sendSignupEmailAddressVerificationCodeEmail: send,
-  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-  sendIdentityVerificationEmailCode: send
+  sendCode: send
 }
 
 const phoneNumber = {
-  sendSignupPhoneNumberVerificationCode: send,
-  sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send,
-  sendIdentityVerificationPhoneCode: send
+  sendCode: send
 }
 
-const password = { sendPasswordResetEmailCodeEmail: send }
-const signinCode = { sendSigninEmailCode: send }
+const password = { reset: { emailAddress: true } }
+const signinCode = { emailAddress: true }
 const totp = { issuer: "Example", encryptionKey: "a test key with at least 32 characters" }
 const key = "a session jwt secret with 32 characters"
 const email = { database, emailAddress, signinCode }
@@ -155,7 +151,7 @@ export const singleMethods = async (request: Request): Promise<void> => {
   const phoneAuth = createAuth({
     database,
     phoneNumber,
-    signinCode: { sendSigninPhoneCode: send }
+    signinCode: { phoneNumber: true }
   })
 
   has<typeof phoneAuth, PhoneOnly>(true)
@@ -191,12 +187,11 @@ export const everything = (): void => {
     emailAddress,
     phoneNumber,
     password: {
-      sendPasswordResetEmailCodeEmail: send,
-      sendPasswordResetPhoneCode: send,
+      reset: { emailAddress: true, phoneNumber: true },
       twoFactor: { totp }
     },
     passkey: { allowPasskeyOnly: true },
-    signinCode: { sendSigninEmailCode: send, sendSigninPhoneCode: send },
+    signinCode: { emailAddress: true, phoneNumber: true },
     oauth: { acme },
     session: { accountSwitching: true },
     jwt: { key, algorithm: "ES256" },
@@ -291,7 +286,10 @@ export const turnedOff = (): void => {
 
   const twoFactor = createAuth({
     ...withPassword,
-    password: { ...password, twoFactor: { enabled: false, totp } }
+    password: {
+      ...password,
+      twoFactor: { enabled: false, totp, identityVerification: { emailAddress: true } }
+    }
   })
 
   has<
@@ -346,7 +344,7 @@ export const conditional = (): void => {
   const auth = createAuth(
     flag
       ? { database, emailAddress, signinCode }
-      : { database, phoneNumber, password: { sendPasswordResetPhoneCode: send } }
+      : { database, phoneNumber, password: { reset: { phoneNumber: true } } }
   )
 
   has<typeof auth, EmailOnly | PhoneNumber | Password | Reset | "getPasswordResetUserPhoneNumber">(

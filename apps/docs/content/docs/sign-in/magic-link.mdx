@@ -47,7 +47,7 @@ if (appOrigin.protocol !== "https:" && appOrigin.hostname !== "localhost") {
   throw new Error("APP_ORIGIN must use HTTPS")
 }
 
-export async function sendSigninEmailCode(emailAddress: string, emailCode: string): Promise<void> {
+export async function sendSignInEmail(emailAddress: string, emailCode: string): Promise<void> {
   const link = new URL("/confirm-sign-in", appOrigin)
   // Browsers never send the part after the # to a server.
   link.hash = new URLSearchParams({ code: emailCode }).toString()
@@ -68,13 +68,22 @@ The link and the code expire after one hour and work once. Do not share or forwa
 }
 ```
 
-Import it in `src/lib/auth.ts` and use it for sign-in codes:
+Import it in `src/lib/auth.ts` and use it when the code is for signing in. Every other code stays a code, because this link only opens the page below:
 
 ```ts
-signinCode: {
-  sendSigninEmailCode
-}
+emailAddress: {
+  sendCode: async ({ to, code, purpose }) => {
+    if (purpose === "signin") {
+      await sendSignInEmail(to, code)
+    } else {
+      await sendEmail(to, "Your code", `Your code is: ${code}`)
+    }
+  }
+},
+signinCode: { emailAddress: true }
 ```
+
+[Codes](/docs/production/delivery#codes) shows how to write a text for each of the others. `{ emailAddress: true }` keeps sign-in codes on email if you add phone numbers later.
 
 Only the code goes in the link. The token of the pending sign-in stays in the cookie. Never put it in the email, because then the email alone would be enough to sign in.
 
@@ -252,7 +261,7 @@ The email needs care too:
 - **Turn off click tracking for this email.** It sends people through your email provider, which then has the whole link in its request logs.
 - **Check what your email provider keeps.** Many save the text of each email in their activity logs. Turn that off for this email, or limit who can see it and for how long.
 - **Expect some companies to rewrite links.** Security gateways such as Microsoft Defender Safe Links and Proofpoint can replace the link with their own, which can give them the whole address with the code. You can't turn that off for your users. The code alone still isn't enough without the cookie.
-- **Don't log the email or save the code,** such as in `localStorage`. Remove the development callback that prints it, and keep the body out of the errors that `sendEmail` throws. [auth.ts logs those](/docs/production/logging#timestamps-correlation-and-sanitization).
+- **Don't log the email or save the code,** such as in `localStorage`. Remove the development `sendCode` that prints it, and keep the body out of the errors that `sendEmail` throws. [auth.ts logs those](/docs/production/logging#timestamps-correlation-and-sanitization).
 
 **On a shared browser profile, an unfinished link is a risk.** The browser may keep the address with the code in its history or its recently closed tabs, next to the cookie. Until the sign-in is completed, cancelled or expires after an hour, whoever uses that profile next can open the link and sign in. Keep the cancel button, and tell people to use it if they don't finish.
 

@@ -5,42 +5,28 @@ import { db } from "./database"
 import {
   sendAccountRecoveredNotificationEmail,
   sendEmailAddressRemovedNotificationEmail,
-  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail,
   sendEmailAddressUpdatedNotificationEmail,
-  sendIdentityVerificationEmailCode,
+  sendEmailCode,
   sendOAuthAccountConnectedNotificationEmail,
   sendOAuthAccountDisconnectedNotificationEmail,
   sendPasskeyDeletedNotificationEmail,
   sendPasskeyOnlyUpdatedNotificationEmail,
   sendPasskeyRegisteredNotificationEmail,
   sendPasswordRemovedEmail,
-  sendPasswordResetEmailCodeEmail,
   sendPasswordUpdatedEmail,
   sendRecoveryCodeUsedNotificationEmail,
   sendRecoveryCodesGeneratedNotificationEmail,
   sendSignedInNotificationEmail,
-  sendSigninEmailCode,
-  sendSignupEmailAddressVerificationCodeEmail,
   sendTwoFactorDeletedNotificationEmail,
-  sendTwoFactorEmailCode,
   sendTwoFactorRegisteredNotificationEmail
 } from "./emails"
-import {
-  sendIdentityVerificationPhoneCode,
-  sendPasswordResetPhoneCode,
-  sendPhoneNumberUpdateNewPhoneNumberVerificationCode,
-  sendSigninPhoneCode,
-  sendSignupPhoneNumberVerificationCode,
-  sendTwoFactorPhoneCode
-} from "./text-messages"
+import { sendPhoneCode } from "./text-messages"
 import { totpEncryptionKey } from "./totp"
 
 export const auth = createAuth({
   database: { db, plural: true, camelCase: true },
   emailAddress: {
-    sendSignupEmailAddressVerificationCodeEmail,
-    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail,
-    sendIdentityVerificationEmailCode,
+    sendCode: sendEmailCode,
     sendSignedInNotificationEmail,
     sendEmailAddressUpdatedNotificationEmail,
     sendEmailAddressRemovedNotificationEmail,
@@ -48,22 +34,16 @@ export const auth = createAuth({
     sendOAuthAccountConnectedNotificationEmail,
     sendOAuthAccountDisconnectedNotificationEmail
   },
-  phoneNumber: {
-    sendSignupPhoneNumberVerificationCode,
-    sendPhoneNumberUpdateNewPhoneNumberVerificationCode,
-    sendIdentityVerificationPhoneCode
-  },
-  username: {},
+  phoneNumber: { sendCode: sendPhoneCode },
+  username: true,
   password: {
     enabled: canSendCodes,
-    sendPasswordResetEmailCodeEmail,
-    sendPasswordResetPhoneCode,
     sendPasswordUpdatedEmail,
     sendPasswordRemovedEmail,
     twoFactor: {
       allowRememberDevice: true,
-      sendTwoFactorEmailCode,
-      sendTwoFactorPhoneCode,
+      emailAddress: true,
+      phoneNumber: true,
       totp: { issuer: "auth.ts demo", encryptionKey: totpEncryptionKey },
       sendTwoFactorRegisteredNotificationEmail,
       sendTwoFactorDeletedNotificationEmail,
@@ -77,11 +57,7 @@ export const auth = createAuth({
     sendPasskeyOnlyUpdatedNotificationEmail,
     sendAccountRecoveredNotificationEmail
   },
-  signinCode: {
-    enabled: canSendCodes,
-    sendSigninEmailCode,
-    sendSigninPhoneCode
-  },
+  signinCode: canSendCodes,
   oauth: {
     google: {
       enabled: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),

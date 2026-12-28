@@ -1,7 +1,6 @@
 import {
   type AuthDatabase,
   createAuth,
-  type PasswordEmailAndPhoneOptions,
   type PasswordOptions,
   type PasswordPhoneOptions
 } from "../../src/index"
@@ -12,36 +11,32 @@ declare const database: AuthDatabase
 const send = async (): Promise<void> => {}
 
 const emailAddress = {
-  sendSignupEmailAddressVerificationCodeEmail: send,
-  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-  sendIdentityVerificationEmailCode: send
+  sendCode: send
 }
 
 const phoneNumber = {
-  sendSignupPhoneNumberVerificationCode: send,
-  sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send,
-  sendIdentityVerificationPhoneCode: send
+  sendCode: send
 }
 
 const totp = { issuer: "Example", encryptionKey: "a" }
 
 const emailPassword = {
-  sendPasswordResetEmailCodeEmail: send,
+  reset: { emailAddress: true },
   sendPasswordUpdatedEmail: send,
-  twoFactor: { sendTwoFactorEmailCode: send, totp }
+  twoFactor: { emailAddress: true, totp }
 } satisfies PasswordOptions
 
 const phonePassword = {
-  sendPasswordResetPhoneCode: send,
-  twoFactor: { enabled: false, sendTwoFactorPhoneCode: send }
+  reset: { phoneNumber: true },
+  twoFactor: { enabled: false, phoneNumber: true }
 } satisfies PasswordPhoneOptions
 
 const emailAndPhonePassword = {
-  sendPasswordResetEmailCodeEmail: send,
-  twoFactor: { sendTwoFactorEmailCode: send, sendTwoFactorPhoneCode: send }
-} satisfies PasswordEmailAndPhoneOptions
+  reset: { emailAddress: true },
+  twoFactor: { emailAddress: true, phoneNumber: true }
+} satisfies PasswordOptions
 
-const annotatedPassword: PasswordOptions = { sendPasswordResetEmailCodeEmail: send }
+const annotatedPassword: PasswordOptions = { reset: { emailAddress: true } }
 
 export const accepted = (): void => {
   createAuth({ database, emailAddress, password: emailPassword })
@@ -50,24 +45,26 @@ export const accepted = (): void => {
   createAuth({ database, emailAddress, phoneNumber, password: emailAndPhonePassword })
   createAuth({ database, emailAddress, phoneNumber, password: emailPassword })
   createAuth({ database, emailAddress, phoneNumber, password: phonePassword })
+  createAuth({ database, emailAddress, password: {} satisfies PasswordOptions })
 }
 
-export const refused = (): unknown[] => [
-  {
-    sendPasswordResetEmailCodeEmail: send,
-    // @ts-expect-error texts need the phoneNumber functions
-    twoFactor: { sendTwoFactorPhoneCode: send }
-  } satisfies PasswordOptions,
-  {
-    sendPasswordResetPhoneCode: send,
-    // @ts-expect-error emails need the emailAddress functions
-    twoFactor: { sendTwoFactorEmailCode: send }
-  } satisfies PasswordPhoneOptions,
-  {
-    sendPasswordResetEmailCodeEmail: send,
-    // @ts-expect-error choose at least one method
-    twoFactor: {}
-  } satisfies PasswordOptions,
-  // @ts-expect-error a password reset needs a sender
-  { twoFactor: { totp } } satisfies PasswordEmailAndPhoneOptions
-]
+export const refused = (): unknown[] => {
+  // @ts-expect-error there are no phone numbers
+  createAuth({ database, emailAddress, password: { reset: { phoneNumber: true } } })
+  // @ts-expect-error there are no phone numbers
+  createAuth({ database, emailAddress, password: { twoFactor: { phoneNumber: true } } })
+  // @ts-expect-error there are no email addresses
+  createAuth({ database, phoneNumber, password: { twoFactor: { emailAddress: true } } })
+  // @ts-expect-error there is nowhere to send it
+  createAuth({ database, phoneNumber, password: { sendPasswordUpdatedEmail: send } })
+
+  return [
+    {
+      reset: { emailAddress: true },
+      // @ts-expect-error choose at least one method
+      twoFactor: {}
+    } satisfies PasswordOptions,
+    // @ts-expect-error for the emailAddress option
+    { sendPasswordUpdatedEmail: send } satisfies PasswordPhoneOptions
+  ]
+}

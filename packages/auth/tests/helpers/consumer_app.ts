@@ -67,11 +67,9 @@ const send = async (): Promise<void> => {}
 const emailOptions = {
   database,
   emailAddress: {
-    sendSignupEmailAddressVerificationCodeEmail: send,
-    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-    sendIdentityVerificationEmailCode: send
+    sendCode: send
   },
-  signinCode: { sendSigninEmailCode: send }
+  signinCode: { emailAddress: true }
 }
 
 declare const sql: AuthDatabaseOptions
@@ -311,17 +309,15 @@ export const auth = createAuth({
   onSignin,
   onAccountDeleted,
   emailAddress: {
-    sendSignupEmailAddressVerificationCodeEmail: send,
-    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-    sendIdentityVerificationEmailCode: send
+    sendCode: send
   },
-  signinCode: { sendSigninEmailCode: send },
+  signinCode: { emailAddress: true },
   password: {
-    sendPasswordResetEmailCodeEmail: send,
+    reset: { emailAddress: true },
     validate: validatePassword,
     twoFactor: {
       allowRememberDevice: true,
-      sendTwoFactorEmailCode: send,
+      emailAddress: true,
       totp: { issuer: "Example", encryptionKey: ["a", "b"] },
       sendTwoFactorRegisteredNotificationEmail: async (emailAddress, twoFactorMethod) => {
         twoFactorMethod satisfies TwoFactorMethod
@@ -377,7 +373,6 @@ import {
   type AuthOptions,
   type ConfiguredAuth,
   type OAuthProvider,
-  type PasswordEmailAndPhoneOptions,
   type PasswordOptions,
   type PasswordPhoneOptions,
   type SessionJWTOptions
@@ -390,11 +385,9 @@ const send = async () => {}
 const email = {
   database,
   emailAddress: {
-    sendSignupEmailAddressVerificationCodeEmail: send,
-    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-    sendIdentityVerificationEmailCode: send
+    sendCode: send
   },
-  signinCode: { sendSigninEmailCode: send }
+  signinCode: { emailAddress: true }
 }
 
 const provider = {
@@ -415,14 +408,12 @@ export const jwtOff: SessionJWTOptions = { enabled: false }
 export const withJWTOff = createAuth({ ...email, jwt: jwtOff })
 
 const phoneNumber = {
-  sendSignupPhoneNumberVerificationCode: send,
-  sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send,
-  sendIdentityVerificationPhoneCode: send
+  sendCode: send
 }
 
 const { emailAddress } = email
-const resetEmail = { sendPasswordResetEmailCodeEmail: send }
-const resetPhone = { sendPasswordResetPhoneCode: send }
+const resetEmail: PasswordOptions = { reset: { emailAddress: true } }
+const resetPhone = { reset: { phoneNumber: true } }
 const totp = { issuer: "app", encryptionKey: "x".repeat(32) }
 
 export const emailTwoFactor: NonNullable<PasswordOptions["twoFactor"]> = { totp }
@@ -437,14 +428,14 @@ export const withPhoneTwoFactor = createAuth({
   phoneNumber,
   password: { ...resetPhone, twoFactor: phoneTwoFactor }
 })
-export const twoFactor: NonNullable<PasswordEmailAndPhoneOptions["twoFactor"]> = { totp }
+export const twoFactor: NonNullable<PasswordOptions["twoFactor"]> = { totp }
 export const withTwoFactor = createAuth({
   database,
   emailAddress,
   phoneNumber,
   password: { ...resetEmail, twoFactor }
 })
-export const password: PasswordEmailAndPhoneOptions = { ...resetPhone, twoFactor }
+export const password: PasswordOptions = { ...resetPhone, twoFactor }
 export const withPassword = createAuth({ database, emailAddress, phoneNumber, password })
 `
   )
@@ -465,11 +456,9 @@ export const wrong = new MongoDatabase(client.db())
 export const auth = createAuth({
   database,
   emailAddress: {
-    sendSignupEmailAddressVerificationCodeEmail: send,
-    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-    sendIdentityVerificationEmailCode: send
+    sendCode: send
   },
-  signinCode: { sendSigninEmailCode: send }
+  signinCode: { emailAddress: true }
 })
 export const created: Promise<void> = createCollections(client)
 // @ts-expect-error pass the client here too, so both use the same database
@@ -640,11 +629,9 @@ const send = async () => {}
 export const auth = createAuth({
   database,
   emailAddress: {
-    sendSignupEmailAddressVerificationCodeEmail: send,
-    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-    sendIdentityVerificationEmailCode: send
+    sendCode: send
   },
-  password: { sendPasswordResetEmailCodeEmail: send }
+  password: { reset: { emailAddress: true } }
 })
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false

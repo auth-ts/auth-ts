@@ -1,69 +1,51 @@
-import type { TwoFactorMethod } from "@auth-ts/auth"
+import type { EmailCodeDelivery, EmailCodePurpose, TwoFactorMethod } from "@auth-ts/auth"
 import { sendEmail } from "./email"
 import { oauthProviderNames } from "./oauth"
 import { twoFactorMethodNames } from "./two-factor"
 
-function formatEmailAddressVerificationCode(verificationCode: string): string {
-  return verificationCode.slice(0, 4) + "-" + verificationCode.slice(4, 8)
+// What each code is for. TypeScript refuses this if a purpose is missing.
+const codeEmails: Record<EmailCodePurpose, { subject: string; label: string; warning?: string }> = {
+  signup: {
+    subject: "Verify your account email address",
+    label: "email address verification code"
+  },
+  signin: { subject: "Sign in to your account", label: "sign-in code" },
+  email_address_update: {
+    subject: "Verify your new account email address",
+    label: "email address verification code"
+  },
+  identity_verification: {
+    subject: "Confirm it's you",
+    label: "code to confirm it's you",
+    warning:
+      "If you didn't request this, someone may be signed in to your account. Please sign out your other devices and change your password."
+  },
+  password_reset: { subject: "Reset your account password", label: "password reset code" },
+  two_factor: {
+    subject: "Your two-step verification code",
+    label: "two-step verification code",
+    warning: "If you didn't request this, someone may know your password. Please update it."
+  }
 }
 
-function formatEmailCode(code: string): string {
-  return code.slice(0, 4) + "-" + code.slice(4, 8)
-}
+export async function sendEmailCode({ to, code, purpose }: EmailCodeDelivery): Promise<void> {
+  const {
+    subject,
+    label,
+    warning = "If you didn't request this, you can safely ignore this email."
+  } = codeEmails[purpose]
 
-export async function sendSignupEmailAddressVerificationCodeEmail(
-  emailAddress: string,
-  emailAddressVerificationCode: string
-): Promise<void> {
-  const subject = "Verify your account email address"
+  const body = `Your ${label} is: ${code.slice(0, 4)}-${code.slice(4)}
 
-  const body = `Your email address verification code is: ${formatEmailAddressVerificationCode(emailAddressVerificationCode)}
+Do not share this code with anyone. ${warning}`
 
-Do not share this code with anyone. If you didn't request this, you can safely ignore this email.`
-
-  await sendEmail(emailAddress, subject, body)
-}
-
-export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail(
-  emailAddress: string,
-  emailAddressVerificationCode: string
-): Promise<void> {
-  const subject = "Verify your new account email address"
-
-  const body = `Your email address verification code is: ${formatEmailAddressVerificationCode(emailAddressVerificationCode)}
-
-Do not share this code with anyone. If you didn't request this, you can safely ignore this email.`
-
-  await sendEmail(emailAddress, subject, body)
-}
-
-export async function sendSigninEmailCode(emailAddress: string, emailCode: string): Promise<void> {
-  const subject = "Sign in to your account"
-
-  const body = `Your sign-in code is: ${formatEmailCode(emailCode)}
-
-Do not share this code with anyone. If you didn't request this, you can safely ignore this email.`
-
-  await sendEmail(emailAddress, subject, body)
+  await sendEmail(to, subject, body)
 }
 
 export async function sendSignedInNotificationEmail(emailAddress: string): Promise<void> {
   const subject = "New sign-in to your account"
 
   const body = `We detected a recent login to your account. If this wasn't you, please secure your account by resetting your password immediately.`
-
-  await sendEmail(emailAddress, subject, body)
-}
-
-export async function sendIdentityVerificationEmailCode(
-  emailAddress: string,
-  emailCode: string
-): Promise<void> {
-  const subject = "Sign in to your account"
-
-  const body = `Your sign-in code is: ${formatEmailCode(emailCode)}
-
-Do not share this code with anyone. If you didn't request this, you can safely ignore this email.`
 
   await sendEmail(emailAddress, subject, body)
 }
@@ -96,19 +78,6 @@ export async function sendPasskeyDeletedNotificationEmail(
   const subject = "A passkey was deleted from your account"
 
   const body = `Your passkey "${passkeyName}" was deleted from your account. If you did not make this change, please secure your account by signing in to your account immediately.`
-
-  await sendEmail(emailAddress, subject, body)
-}
-
-export async function sendPasswordResetEmailCodeEmail(
-  emailAddress: string,
-  emailCode: string
-): Promise<void> {
-  const subject = "Reset your account password"
-
-  const body = `Your password reset code is: ${formatEmailCode(emailCode)}
-
-Do not share this code with anyone. If you didn't request this, you can safely ignore this email.`
 
   await sendEmail(emailAddress, subject, body)
 }
@@ -194,19 +163,6 @@ export async function sendOAuthAccountDisconnectedNotificationEmail(
   const subject = `A ${providerName} account was disconnected from your account`
 
   const body = `The ${providerName} account "${label}" was disconnected from your account. If you did not make this change, please secure your account by signing in to your account immediately.`
-
-  await sendEmail(emailAddress, subject, body)
-}
-
-export async function sendTwoFactorEmailCode(
-  emailAddress: string,
-  emailCode: string
-): Promise<void> {
-  const subject = "Your two-step verification code"
-
-  const body = `Your two-step verification code is: ${formatEmailCode(emailCode)}
-
-Do not share this code with anyone. If you didn't request this, someone may know your password. Please update it.`
 
   await sendEmail(emailAddress, subject, body)
 }

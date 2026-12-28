@@ -221,7 +221,7 @@ export async function confirmTwoFactorDeletionAction(
     twoFactorDeletionSessionId: twoFactorDeletionSession.id
   })
 
-  const { sendTwoFactorDeletedNotificationEmail } = server.twoFactorSenders
+  const notifications = server.twoFactorNotifications
 
   await sendNotificationEmail(
     server,
@@ -229,9 +229,9 @@ export async function confirmTwoFactorDeletionAction(
     clientIPAddress,
     user.emailAddress,
     emailTypeTwoFactorDeletedNotification,
-    sendTwoFactorDeletedNotificationEmail &&
+    notifications.sendTwoFactorDeletedNotificationEmail &&
       (async (emailAddress) =>
-        await sendTwoFactorDeletedNotificationEmail(
+        await notifications.sendTwoFactorDeletedNotificationEmail?.(
           emailAddress,
           twoFactorMethod,
           twoFactorEnabled

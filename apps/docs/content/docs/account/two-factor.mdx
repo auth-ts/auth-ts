@@ -11,11 +11,8 @@ After their password, people also enter a code from an authenticator app, an ema
 
 ```ts
 password: {
-  sendPasswordResetEmailCodeEmail,
   twoFactor: {
-    sendTwoFactorEmailCode: async (emailAddress, emailCode) => {
-      // Send the code.
-    },
+    emailAddress: true,
     totp: {
       issuer: "My app",
       encryptionKey: process.env.TOTP_ENCRYPTION_KEY!
@@ -24,7 +21,9 @@ password: {
 }
 ```
 
-Leave out the methods you don't want. `sendTwoFactorPhoneCode` adds texts and needs [`phoneNumber`](/docs/sign-up/phone). Then [update your tables](/docs/database#add-a-method-later) and [write the emails](/docs/production/delivery#two-step-verification).
+Only what you list here is on. `emailAddress` and `phoneNumber` send their codes with the [`sendCode`](/docs/production/delivery#codes) you already have, with `two_factor` as the `purpose`. `phoneNumber: true` adds texts and needs [`phoneNumber`](/docs/sign-up/phone). Then [update your tables](/docs/database#add-a-method-later) and [write the notices](/docs/production/delivery#two-step-verification).
+
+`twoFactor: true` doesn't work, because adding a method changes who can get into an account. A contact you add later isn't a second step until you list it here either.
 
 `totp` is for authenticator apps. Create its key once, and keep it with your other secrets:
 
@@ -32,7 +31,29 @@ Leave out the methods you don't want. `sendTwoFactorPhoneCode` adds texts and ne
 openssl rand -base64 32
 ```
 
-If `totp` is your only method, also set `sendIdentityVerificationEmailCode` or `sendIdentityVerificationPhoneCode`. Without one, someone with a stolen password could add their own app and lock out the owner.
+### Confirm it's them first
+
+People [confirm it's them](/docs/account/verify) before they add their first method. Without that, someone with a stolen password could add their own app and lock out the owner. This works without any setup, also if `totp` is your only method: people can get a code at any contact your app has, and each request sends one code to one of them.
+
+If you add `phoneNumber` later, they can also get these codes by text. To stop that, list the contacts you want:
+
+```ts
+twoFactor: {
+  totp,
+  identityVerification: { emailAddress: true }
+}
+```
+
+| `identityVerification`          | Where people without a second step can get a code                       |
+| ------------------------------- | ----------------------------------------------------------------------- |
+| Left out, `true` or `{}`        | At any contact                                                          |
+| `{ emailAddress: true }`        | By email, and at any contact you use as a second step                   |
+| `false` or `{ enabled: false }` | Only at a contact you use as a second step, such as `phoneNumber: true` |
+
+- **Whoever has a second step still needs it.** These codes have `identity_verification` as their `purpose`. They never add a method or replace one.
+- **`false` is refused if `totp` is your only method,** because then nobody could set it up.
+- **People need one of these contacts on their account.** With `{ emailAddress: true }`, someone with only a phone number adds an email address first.
+- **It changes nothing while `signinCode`, `passkey` or `oauth` is on.** They already send these codes to every contact, so `false` isn't refused then either.
 
 ## Choose methods
 
@@ -43,7 +64,7 @@ If `totp` is your only method, also set `sendIdentityVerificationEmailCode` or `
 | Text message      | Works on any phone.                         | Phone numbers can be [taken over](/docs/production/delivery#before-you-go-live). Texts cost money. |
 | Passkey           | Can't be phished, and needs no second step. | It replaces the password instead of adding to it.                                                  |
 
-Pilcrow's book advises against email as the second step if email also resets the password. It still stops someone who only has the password, but not someone in the inbox, who can [reset the password](/docs/sign-in/two-factor#after-a-password-reset-code) with one code.
+Pilcrow's book advises against email as the second step if email also resets the password. It still stops someone who only has the password, but not someone in the inbox, who can [reset the password](/docs/sign-in/two-factor#after-a-password-reset-code) with one code. The same goes for texts and whoever takes over the phone number. If you use texts as the second step, [only reset passwords by email](/docs/options#choose-where-codes-go) with `reset: { emailAddress: true }`.
 
 Every code can be phished: a fake site can ask for it and use it right away. Suggest [passkeys](/docs/account/add-passkey) first, then an authenticator app.
 
@@ -220,14 +241,12 @@ Passwords don't work for accounts that [only allow passkeys](/docs/account/passk
 
 ## Pause it
 
-`enabled: false` stops new setups. **People who already use it still need their second step,** and can still turn it off:
+`enabled: false` stops new setups. **People who already use it still need their second step,** and can still turn it off. `twoFactor: false` doesn't work, because auth.ts still has to know their methods:
 
 ```ts
 twoFactor: {
   enabled: false,
-  sendTwoFactorEmailCode: async (emailAddress, emailCode) => {
-    // unchanged
-  }
+  emailAddress: true // your methods stay the same
 }
 ```
 

@@ -28,14 +28,12 @@ const auth = createAuth({
   database,
   username: {},
   emailAddress: {
-    sendSignupEmailAddressVerificationCodeEmail: send,
-    sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-    sendIdentityVerificationEmailCode: send
+    sendCode: send
   },
   passkey: {},
   password: {
-    sendPasswordResetEmailCodeEmail: send,
-    twoFactor: { sendTwoFactorEmailCode: send }
+    reset: { emailAddress: true },
+    twoFactor: { emailAddress: true }
   }
 })
 

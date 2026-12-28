@@ -50,7 +50,8 @@ export type Config = Record<keyof typeof methods, boolean> & {
   applicationActions: boolean
   database: (typeof databases)[number]
   ids: keyof typeof ids
-  login: "email" | "phone" | "both"
+  // Where password reset codes go. This also decides which contacts people have with a password.
+  login: "email" | "phone" | "both" | "none"
 }
 export const initial: Config = {
   username: false,
@@ -77,24 +78,19 @@ function block(key: string, lines: string[]) {
   return key + ": {\n" + lines.map((l) => "    " + l).join(",\n") + "\n  }"
 }
 
-// What each function prints, so the codes in the terminal can be told apart.
-const codeNames = {
-  sendSignupEmailAddressVerificationCodeEmail: "Sign-up email address verification code",
-  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: "New email address verification code",
-  sendIdentityVerificationEmailCode: "Identity verification code",
-  sendSigninEmailCode: "Sign-in code",
-  sendPasswordResetEmailCodeEmail: "Password reset code",
-  sendTwoFactorEmailCode: "Two-step verification code",
-  sendSignupPhoneNumberVerificationCode: "Sign-up phone number verification code",
-  sendPhoneNumberUpdateNewPhoneNumberVerificationCode: "New phone number verification code",
-  sendIdentityVerificationPhoneCode: "Identity verification code",
-  sendSigninPhoneCode: "Sign-in code",
-  sendPasswordResetPhoneCode: "Password reset code",
-  sendTwoFactorPhoneCode: "Two-step verification code"
-}
+const sendCode =
+  "sendCode: async ({ to, code, purpose }) => {\n      console.log(to, `${purpose}: ${code}`)\n    }"
 
-const sender = (name: keyof typeof codeNames) =>
-  name + ": async (to, code) => {\n      console.log(to, `" + codeNames[name] + ": ${code}`)\n    }"
+// A password needs an email address or phone number to sign up with, even without resets.
+export function getContacts(c: Config): { email: boolean; phone: boolean } {
+  const phone = c.phone || (c.password && (c.login === "phone" || c.login === "both"))
+
+  const email =
+    c.email ||
+    (c.password && (c.login === "email" || c.login === "both" || (c.login === "none" && !phone)))
+
+  return { email, phone }
+}
 
 export function configure(c: Config) {
   const sqlite = c.database === "SQLite"
@@ -105,8 +101,13 @@ export function configure(c: Config) {
   const id = getIdChoices(c.database).includes(c.ids) ? ids[c.ids] : null
   const mongoOptions = id === null ? "" : `, { id: ${id} }`
   const oauth = c.google || c.github
-  const email = c.email || (c.password && c.login !== "phone")
-  const phone = c.phone || (c.password && c.login !== "email")
+  const { email, phone } = getContacts(c)
+
+  // Codes go to every contact by default, so only a smaller choice has to be listed.
+  const choose = (byEmail: boolean, byPhone: boolean) =>
+    byEmail === email && byPhone === phone
+      ? "true"
+      : `{ ${byEmail ? "emailAddress" : "phoneNumber"}: true }`
 
   // Texts need phoneNumber, and emails need emailAddress.
   const second = {
@@ -117,9 +118,6 @@ export function configure(c: Config) {
 
   const secondStepMissing =
     c.password && c.twoFactor && !second.totp && !second.email && !second.phone
-
-  // With only a password, that confirms every change, so nothing would send these codes.
-  const identityCodes = c.email || c.phone || c.passkey || oauth || (c.password && c.twoFactor)
 
   const parts = [
     mongo
@@ -132,69 +130,50 @@ export function configure(c: Config) {
   const guides: FlowKey[] = []
 
   if (email) {
-    parts.push(
-      block("emailAddress", [
-        sender("sendSignupEmailAddressVerificationCodeEmail"),
-        sender("sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail"),
-        ...(identityCodes ? [sender("sendIdentityVerificationEmailCode")] : [])
-      ])
-    )
-
+    parts.push(block("emailAddress", [sendCode]))
     guides.push("sign-up/email")
   }
 
   if (phone) {
-    parts.push(
-      block("phoneNumber", [
-        sender("sendSignupPhoneNumberVerificationCode"),
-        sender("sendPhoneNumberUpdateNewPhoneNumberVerificationCode"),
-        ...(identityCodes ? [sender("sendIdentityVerificationPhoneCode")] : [])
-      ])
-    )
-
+    parts.push(block("phoneNumber", [sendCode]))
     guides.push("sign-up/phone")
   }
 
-  if (c.email || c.phone)
-    parts.push(
-      block("signinCode", [
-        ...(c.email ? [sender("sendSigninEmailCode")] : []),
-        ...(c.phone ? [sender("sendSigninPhoneCode")] : [])
-      ])
-    )
+  if (c.email || c.phone) parts.push("signinCode: " + choose(c.email, c.phone))
   if (c.email) guides.push("sign-in/email")
   if (c.phone) guides.push("sign-in/phone")
 
   if (c.password) {
-    parts.push(
-      block("password", [
-        ...(c.login !== "phone" ? [sender("sendPasswordResetEmailCodeEmail")] : []),
-        ...(c.login !== "email" ? [sender("sendPasswordResetPhoneCode")] : []),
-        ...(c.twoFactor
-          ? [
-              block("twoFactor", [
-                ...(second.email ? [sender("sendTwoFactorEmailCode")] : []),
-                ...(second.phone ? [sender("sendTwoFactorPhoneCode")] : []),
-                ...(second.totp
-                  ? [
-                      block("totp", [
-                        'issuer: "My app"',
-                        "encryptionKey: process.env.TOTP_ENCRYPTION_KEY!"
-                      ]).replaceAll("\n", "\n  ")
-                    ]
-                  : [])
-              ]).replaceAll("\n", "\n  ")
-            ]
-          : [])
-      ])
-    )
+    const reset = c.login === "none" ? "false" : choose(c.login !== "phone", c.login !== "email")
 
-    guides.push("sign-up/password", "sign-in/password", "account/reset")
+    const options = [
+      ...(reset === "true" ? [] : ["reset: " + reset]),
+      ...(c.twoFactor
+        ? [
+            block("twoFactor", [
+              ...(second.email ? ["emailAddress: true"] : []),
+              ...(second.phone ? ["phoneNumber: true"] : []),
+              ...(second.totp
+                ? [
+                    block("totp", [
+                      'issuer: "My app"',
+                      "encryptionKey: process.env.TOTP_ENCRYPTION_KEY!"
+                    ]).replaceAll("\n", "\n  ")
+                  ]
+                : [])
+            ]).replaceAll("\n", "\n  ")
+          ]
+        : [])
+    ]
+
+    parts.push(options.length > 0 ? block("password", options) : "password: true")
+    guides.push("sign-up/password", "sign-in/password")
+    if (c.login !== "none") guides.push("account/reset")
     if (c.twoFactor) guides.push("account/two-factor", "sign-in/two-factor")
   }
 
   if (c.passkey) {
-    parts.push(c.allowPasskeyOnly ? block("passkey", ["allowPasskeyOnly: true"]) : "passkey: {}")
+    parts.push(c.allowPasskeyOnly ? block("passkey", ["allowPasskeyOnly: true"]) : "passkey: true")
     if (email || phone) guides.push("sign-up/passkey")
 
     guides.push("sign-in/passkey", "account/add-passkey")
@@ -223,7 +202,7 @@ export function configure(c: Config) {
   }
 
   if (c.username) {
-    parts.push("username: {}")
+    parts.push("username: true")
     guides.push("account/username")
   }
 

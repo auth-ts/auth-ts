@@ -1206,11 +1206,9 @@ describe("5. IPv4-mapped IPv6 canonicalization, static origin, and getClientIPAd
     const shared = createSharedServer({
       database: new DocumentDatabase(),
       emailAddress: {
-        sendSignupEmailAddressVerificationCodeEmail: send,
-        sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-        sendIdentityVerificationEmailCode: send
+        sendCode: send
       },
-      signinCode: { sendSigninEmailCode: send }
+      signinCode: { emailAddress: true }
     })
 
     const paddedRequest = new Request("https://example.com", {

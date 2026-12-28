@@ -91,7 +91,7 @@ describe.each(["sqlite", "postgresql"] as const)("on %s", (dialect) => {
     await runDrizzleKit(directory, dialect, "both")
     await write("auth.ts", withPasskeys("{}", dialect))
 
-    const both = `Your config no longer needs username, display_username, and the next migration would delete that data. To keep it, add username back. To delete it, run this again with --allow-removal, but not yet. That writes a schema without it, and applying the next migration then permanently deletes the data. ${error}`
+    const both = `Your config no longer needs username, display_username, and the next migration would delete that data. To keep it, add username back, with enabled: false to keep it turned off. To delete it, run this again with --allow-removal, but not yet. That writes a schema without it, and applying the next migration then permanently deletes the data. ${error}`
     expect(await run()).toMatchObject({ code: 1, output: both })
     expect(await read("auth-schema.ts")).toBe(schema)
 

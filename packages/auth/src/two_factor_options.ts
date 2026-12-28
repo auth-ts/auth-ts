@@ -1,3 +1,6 @@
+import type { CodeOptions } from "./code_delivery"
+import type { Feature } from "./feature_options"
+
 export interface TOTPOptions {
   /** The name of your app, which authenticator apps show next to the account. */
   issuer: string
@@ -14,23 +17,35 @@ type TwoFactorBaseOptions = {
   enabled?: boolean
   /** Lets people skip the second step of a password sign-in for 30 days in a browser they choose. */
   allowRememberDevice?: boolean
+  /**
+   * How people without a second step confirm it's them before a sensitive change, such as adding their
+   * first one. They can use both `emailAddress` and `phoneNumber` if your app has them, and each request
+   * sends one code to one of them. Only allow some with `{ emailAddress: true }`, or turn it off with
+   * `false`.
+   *
+   * This never adds a second step or replaces one. The contacts you turn on as a second step can always
+   * confirm it's the user, and with `signinCode`, `passkey` or `oauth` turned on, so can every contact.
+   */
+  identityVerification?: Feature<CodeOptions>
+}
+
+type EmailCodeMethod = {
+  /** Set to true to send the code of the second step by email, with `emailAddress.sendCode`. */
+  emailAddress: boolean
+}
+
+type PhoneCodeMethod = {
+  /** Set to true to send the code of the second step by text, with `phoneNumber.sendCode`. */
+  phoneNumber: boolean
 }
 
 type TOTPMethod = {
   totp: TOTPOptions
 }
 
-type EmailCodeMethod = {
-  sendTwoFactorEmailCode: (emailAddress: string, emailCode: string) => Promise<void>
-}
-
-type PhoneCodeMethod = {
-  sendTwoFactorPhoneCode: (phoneNumber: string, phoneCode: string) => Promise<void>
-}
-
 export type TwoFactorMethod = "email_code" | "phone_code" | "totp"
 
-type TwoFactorNotifications = {
+export type TwoFactorNotifications = {
   sendTwoFactorRegisteredNotificationEmail?: (
     emailAddress: string,
     twoFactorMethod: TwoFactorMethod
@@ -47,23 +62,11 @@ type TwoFactorNotifications = {
   ) => Promise<void>
 }
 
-export type TwoFactorEmailOptions = TwoFactorBaseOptions &
-  TwoFactorNotifications &
-  ((EmailCodeMethod & Partial<TOTPMethod>) | (Partial<EmailCodeMethod> & TOTPMethod)) & {
-    sendTwoFactorPhoneCode?: undefined
-  }
+// Each method has to be chosen, because adding one changes who can get into an account.
+type TwoFactorMethods =
+  | (EmailCodeMethod & Partial<PhoneCodeMethod & TOTPMethod>)
+  | (PhoneCodeMethod & Partial<EmailCodeMethod & TOTPMethod>)
+  | (TOTPMethod & Partial<EmailCodeMethod & PhoneCodeMethod>)
 
-export type TwoFactorPhoneOptions = TwoFactorBaseOptions &
-  ((PhoneCodeMethod & Partial<TOTPMethod>) | (Partial<PhoneCodeMethod> & TOTPMethod)) & {
-    sendTwoFactorEmailCode?: undefined
-  }
-
-export type TwoFactorEmailAndPhoneOptions = TwoFactorBaseOptions &
-  TwoFactorNotifications &
-  (
-    | (EmailCodeMethod & Partial<PhoneCodeMethod & TOTPMethod>)
-    | (PhoneCodeMethod & Partial<EmailCodeMethod & TOTPMethod>)
-    | (TOTPMethod & Partial<EmailCodeMethod & PhoneCodeMethod>)
-  )
-
-export type TwoFactorSenders = Partial<EmailCodeMethod & PhoneCodeMethod> & TwoFactorNotifications
+export type TwoFactorPhoneOptions = TwoFactorBaseOptions & TwoFactorMethods
+export type TwoFactorOptions = TwoFactorPhoneOptions & TwoFactorNotifications

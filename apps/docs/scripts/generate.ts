@@ -122,25 +122,25 @@ const optionNames: Record<ActionOption, string> = {
   phoneNumber: "phoneNumber",
   signupEmailAddress: "[email sign-up](/docs/sign-up/email)",
   signupPhoneNumber: "[phone sign-up](/docs/sign-up/phone)",
-  signinEmailCode: inline("signinCode.sendSigninEmailCode"),
-  signinPhoneCode: inline("signinCode.sendSigninPhoneCode"),
-  passwordResetEmailCode: inline("password.sendPasswordResetEmailCodeEmail"),
+  signinEmailCode: inline("signinCode") + " with " + inline("emailAddress"),
+  signinPhoneCode: inline("signinCode") + " with " + inline("phoneNumber"),
+  passwordResetEmailCode: inline("password.reset") + " with " + inline("emailAddress"),
   passkeyOnly: "[passkey.allowPasskeyOnly](/docs/account/passkey-only)",
   recoveryCodes:
     "[passkey.allowPasskeyOnly](/docs/account/passkey-only) or [password.twoFactor](/docs/account/two-factor)",
-  passwordResetPhoneCode: inline("password.sendPasswordResetPhoneCode"),
+  passwordResetPhoneCode: inline("password.reset") + " with " + inline("phoneNumber"),
   identityVerification: "[identity checks](/docs/account/verify)",
   identityVerificationEmailCode: "[identity checks by email](/docs/account/verify)",
   identityVerificationPhoneCode: "[identity checks by text](/docs/account/verify)",
   twoFactor: "[password.twoFactor](/docs/account/two-factor)",
-  twoFactorEmailCode: inline("password.twoFactor.sendTwoFactorEmailCode"),
-  twoFactorPhoneCode: inline("password.twoFactor.sendTwoFactorPhoneCode"),
+  twoFactorEmailCode: inline("password.twoFactor.emailAddress"),
+  twoFactorPhoneCode: inline("password.twoFactor.phoneNumber"),
   twoFactorTOTP: inline("password.twoFactor.totp"),
   allowRememberDevice:
     "[password.twoFactor.allowRememberDevice](/docs/account/two-factor#remember-a-device)",
   twoFactorRegistration: twoFactorEnabled("password.twoFactor"),
-  twoFactorRegistrationEmailCode: twoFactorEnabled("password.twoFactor.sendTwoFactorEmailCode"),
-  twoFactorRegistrationPhoneCode: twoFactorEnabled("password.twoFactor.sendTwoFactorPhoneCode"),
+  twoFactorRegistrationEmailCode: twoFactorEnabled("password.twoFactor.emailAddress"),
+  twoFactorRegistrationPhoneCode: twoFactorEnabled("password.twoFactor.phoneNumber"),
   twoFactorRegistrationTOTP: twoFactorEnabled("password.twoFactor.totp")
 }
 

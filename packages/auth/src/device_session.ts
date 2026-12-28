@@ -117,7 +117,7 @@ async function validateDeviceSessionTokens(
           "picture",
           ...(server.emailAddressColumn ? (["emailAddress"] as const) : []),
           ...(server.phoneNumber ? (["phoneNumber"] as const) : []),
-          ...(server.username ? (["displayUsername"] as const) : [])
+          ...(server.usernameColumns ? (["displayUsername"] as const) : [])
         ]
       }
     },

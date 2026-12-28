@@ -104,12 +104,12 @@ const accountLinks = [
 const serverExample = `import { createAuth } from "@auth-ts/auth"
 import { setCookie } from "@tanstack/react-start/server"
 import { db } from "./database"
-import { emailAddress, sendSigninEmailCode } from "./email"
+import { sendCode } from "./email"
 
 export const auth = createAuth({
   database: { db },
-  emailAddress,
-  signinCode: { sendSigninEmailCode },
+  emailAddress: { sendCode },
+  signinCode: true,
   setCookie
 })`
 

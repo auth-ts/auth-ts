@@ -17,13 +17,19 @@ import {
 import {
   type Auth,
   type AuthOptions,
+  type CodeOptions,
   createAuth,
+  type EmailCodeDelivery,
+  type EmailCodePurpose,
   type OAuthProvider,
   type OAuthUser,
+  type PhoneCodeDelivery,
+  type PhoneCodePurpose,
   type TwoFactorMethod,
   type ValidatePassword
 } from "../../src/index"
 import type { IdOption } from "../../src/ids"
+import { resolveRateLimit } from "../../src/ratelimit"
 import { decodeId } from "../../src/session_token"
 import { type CreateTestDatabase, createSQLiteDatabase, type TestDatabase } from "./databases"
 import {
@@ -83,6 +89,25 @@ export type TextType =
   | "sendPasswordResetPhoneCode"
   | "sendTwoFactorPhoneCode"
 
+// Codes are listed under the name of the function in src that sends them, which depends on their purpose.
+const emailCodeTypes: Record<EmailCodePurpose, EmailType> = {
+  signup: "sendSignupEmailAddressVerificationCodeEmail",
+  signin: "sendSigninEmailCode",
+  email_address_update: "sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail",
+  identity_verification: "sendIdentityVerificationEmailCode",
+  password_reset: "sendPasswordResetEmailCodeEmail",
+  two_factor: "sendTwoFactorEmailCode"
+}
+
+const phoneCodeTypes: Record<PhoneCodePurpose, TextType> = {
+  signup: "sendSignupPhoneNumberVerificationCode",
+  signin: "sendSigninPhoneCode",
+  phone_number_update: "sendPhoneNumberUpdateNewPhoneNumberVerificationCode",
+  identity_verification: "sendIdentityVerificationPhoneCode",
+  password_reset: "sendPasswordResetPhoneCode",
+  two_factor: "sendTwoFactorPhoneCode"
+}
+
 export interface TestAppOptions extends Pick<
   AuthOptions,
   | "allowSignin"
@@ -112,7 +137,12 @@ export interface TestAppOptions extends Pick<
     enabled?: boolean
     allowRememberDevice?: boolean
     encryptionKey?: string | string[]
+    // Everything the app has by default.
+    identityVerification?: boolean | CodeOptions
   }
+  // Where codes go. Everything the app has by default.
+  signinCode?: CodeOptions
+  passwordReset?: boolean | CodeOptions
   // Replaces the test provider, which is called acme.
   oauth?: Record<string, OAuthProvider>
   // Whether the app can send emails.
@@ -120,8 +150,6 @@ export interface TestAppOptions extends Pick<
   // Whether the app can send texts.
   phoneNumber?: boolean
   username?: boolean
-  // Functions the app does not have.
-  leftOut?: (EmailType | TextType)[]
   notices?: boolean
   names?: { plural?: boolean; camelCase?: boolean }
   id?: IdOption | undefined
@@ -251,7 +279,8 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     emailAddress = true,
     phoneNumber = false,
     username = false,
-    leftOut = [],
+    signinCode = {},
+    passwordReset,
     notices = true,
     names,
     id,
@@ -277,7 +306,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     phoneNumber,
     username,
     ipCountry: options.clientIPCountryHeader !== undefined,
-    rateLimitsInDatabase: (options.rateLimit ?? "database") === "database",
+    rateLimitsInDatabase: resolveRateLimit(options.rateLimit) === "database",
     id,
     ...names
   })
@@ -302,30 +331,32 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
   const provider = createProviderServer()
   stubFetch(provider)
 
-  function send(type: EmailType) {
-    if (leftOut.includes(type)) {
-      return undefined
+  function deliverEmail(type: EmailType, emailAddress: string, values: unknown[]): void {
+    if (failingMessages.has(type)) {
+      throw new Error("the email provider is down")
     }
 
-    return async (emailAddress: string, ...values: (string | number | boolean)[]) => {
-      if (failingMessages.has(type)) {
-        throw new Error("the email provider is down")
-      }
+    emails.push({ type, emailAddress, ...(values.length > 0 && { value: values.join(" ") }) })
+  }
 
-      emails.push({ type, emailAddress, ...(values.length > 0 && { value: values.join(" ") }) })
+  function send(type: EmailType) {
+    return async function (
+      this: unknown,
+      emailAddress: string,
+      ...values: (string | number | boolean)[]
+    ) {
+      // Every one is called on its option, so that it can use the other fields.
+      expect(this).toHaveProperty(type)
+      deliverEmail(type, emailAddress, values)
     }
   }
 
-  function sendText(type: TextType) {
-    return leftOut.includes(type)
-      ? undefined
-      : async (phoneNumber: string, value: string) => {
-          if (failingMessages.has(type)) {
-            throw new Error("the text provider is down")
-          }
+  // Every code has to come with the request that asked for it, not a copy or another one.
+  const activeRequests = new Set<Request>()
 
-          texts.push({ type, phoneNumber, value })
-        }
+  function expectActiveRequest(request: Request): void {
+    expect(activeRequests.has(request)).toBe(true)
+    expect(request.bodyUsed).toBe(true)
   }
 
   function getMethod<T extends object>(method: Exclude<AuthMethod, "oauth">, emailFunctions: T) {
@@ -340,13 +371,10 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     username: username ? {} : undefined,
     emailAddress: emailAddress
       ? {
-          sendSignupEmailAddressVerificationCodeEmail: send(
-            "sendSignupEmailAddressVerificationCodeEmail"
-          ),
-          sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send(
-            "sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail"
-          ),
-          sendIdentityVerificationEmailCode: send("sendIdentityVerificationEmailCode"),
+          async sendCode({ to, code, purpose, request }: EmailCodeDelivery) {
+            expectActiveRequest(request)
+            deliverEmail(emailCodeTypes[purpose], to, [code])
+          },
           ...(notices && {
             sendSignedInNotificationEmail: send("sendSignedInNotificationEmail"),
             sendEmailAddressUpdatedNotificationEmail: send(
@@ -369,16 +397,20 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       : undefined,
     phoneNumber: phoneNumber
       ? {
-          sendSignupPhoneNumberVerificationCode: sendText("sendSignupPhoneNumberVerificationCode"),
-          sendPhoneNumberUpdateNewPhoneNumberVerificationCode: sendText(
-            "sendPhoneNumberUpdateNewPhoneNumberVerificationCode"
-          ),
-          sendIdentityVerificationPhoneCode: sendText("sendIdentityVerificationPhoneCode")
+          async sendCode({ to, code, purpose, request }: PhoneCodeDelivery) {
+            expectActiveRequest(request)
+            const type = phoneCodeTypes[purpose]
+
+            if (failingMessages.has(type)) {
+              throw new Error("the text provider is down")
+            }
+
+            texts.push({ type, phoneNumber: to, value: code })
+          }
         }
       : undefined,
     password: getMethod("password", {
-      sendPasswordResetEmailCodeEmail: send("sendPasswordResetEmailCodeEmail"),
-      sendPasswordResetPhoneCode: sendText("sendPasswordResetPhoneCode"),
+      reset: passwordReset,
       ...(validatePassword && { validate: validatePassword }),
       ...(notices && {
         sendPasswordUpdatedEmail: send("sendPasswordUpdatedEmail"),
@@ -388,12 +420,11 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
         twoFactor: {
           enabled: twoFactor.enabled,
           allowRememberDevice: twoFactor.allowRememberDevice,
-          ...(twoFactor.methods.includes("email_code") && {
-            sendTwoFactorEmailCode: send("sendTwoFactorEmailCode")
+          ...(twoFactor.identityVerification !== undefined && {
+            identityVerification: twoFactor.identityVerification
           }),
-          ...(twoFactor.methods.includes("phone_code") && {
-            sendTwoFactorPhoneCode: sendText("sendTwoFactorPhoneCode")
-          }),
+          emailAddress: twoFactor.methods.includes("email_code"),
+          phoneNumber: twoFactor.methods.includes("phone_code"),
           ...(twoFactor.methods.includes("totp") && {
             totp: { issuer: "Example", encryptionKey: twoFactor.encryptionKey ?? totpEncryptionKey }
           }),
@@ -416,14 +447,22 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
         sendAccountRecoveredNotificationEmail: send("sendAccountRecoveredNotificationEmail")
       })
     }),
-    signinCode: getMethod("signinCode", {
-      sendSigninEmailCode: send("sendSigninEmailCode"),
-      sendSigninPhoneCode: sendText("sendSigninPhoneCode")
-    }),
+    signinCode: getMethod("signinCode", signinCode),
     oauth: configured.includes("oauth") ? (oauth ?? { acme: provider.config }) : undefined
   } as AuthOptions
 
   const auth = createAuth(changeOptions(testOptions))
+  const { handleRequest } = auth
+
+  auth.handleRequest = async (input) => {
+    activeRequests.add(input.request)
+
+    try {
+      return await handleRequest(input)
+    } finally {
+      activeRequests.delete(input.request)
+    }
+  }
 
   function openBrowser({
     sessionId,

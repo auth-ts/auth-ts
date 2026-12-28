@@ -30,12 +30,7 @@ export const withPasskeys = (passkey = "{}", dialect: Dialect = "sqlite"): strin
   withoutPasskeys(dialect).replace("rateLimit:", `passkey: ${passkey},\n  rateLimit:`)
 
 export const withoutPasskeys = (dialect: Dialect = "sqlite"): string =>
-  config
-    .replace("createAuthDatabase({", `createAuthDatabase({ dialect: "${dialect}",`)
-    .replace(
-      "CodeEmail: send\n  },",
-      "CodeEmail: send,\n    sendIdentityVerificationEmailCode: send\n  },"
-    )
+  config.replace("createAuthDatabase({", `createAuthDatabase({ dialect: "${dialect}",`)
 
 export async function expectCompared(result: ReturnType<typeof runCLI>): Promise<void> {
   const { code, output } = await result

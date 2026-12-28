@@ -46,6 +46,86 @@ test("needs nothing more for application actions", async ({ run, read, write }) 
   expect(schemas[2]).toBe(schemas[0])
 })
 
+const getSwitches = (value: string) =>
+  ["password", "passkey", "username", "signinCode"].map((name) => `${name}: ${value},`).join(" ")
+
+// Each start of the CLI takes seconds on GitHub, so this sets every option at once.
+test.for([
+  getSwitches("{}"),
+  `${getSwitches("false")} jwt: false,`,
+  `${getSwitches("{ enabled: false }")} jwt: { enabled: false },`,
+  getSwitches("true").replace("password: true", "password: { reset: false }"),
+  getSwitches("env.FLAG"),
+  getSwitches("{ enabled: env.FLAG }"),
+  getSwitches('{ enabled: env.FLAG === "true" }')
+])("needs the same tables as true with %s", async (switches, { run, read, write }) => {
+  const writeConfig = (options: string) =>
+    write(
+      "auth.ts",
+      config
+        .replace(/ {2}password: .*\n/, "")
+        .replace("rateLimit:", `oauth: { acme: { getUser: send } }, ${options} rateLimit:`)
+    )
+
+  await writeConfig(getSwitches("true"))
+  expect(await run("generate")).toMatchObject({ code: 0 })
+  const schema = await read("auth-schema.ts")
+
+  for (const name of ["password_hash", "display_username", "passkey"]) {
+    expect(schema).toContain(`"${name}"`)
+  }
+
+  await writeConfig(switches)
+  expect(await run("generate")).toMatchObject({ code: 0 })
+  expect(await read("auth-schema.ts")).toBe(schema)
+})
+
+// The app's own fields can refer back to each other.
+const mailer = "const mailer: Record<string, unknown> = {}; mailer.config = { mailer }"
+
+test("a binding for passkey-only sign-in or rate limits adds its tables", async ({
+  run,
+  read,
+  write
+}) => {
+  const getSchema = async (
+    value: string,
+    passkey = `{ allowPasskeyOnly: ${value} }`,
+    totp = '{ issuer: "Example", mailer }'
+  ) => {
+    await write(
+      "auth.ts",
+      config
+        .replace("export const auth", `${mailer}\nexport const auth`)
+        .replace("password: {", `password: { mailer, twoFactor: { totp: ${totp} },`)
+        .replace(
+          'rateLimit: "memory"',
+          `passkey: ${passkey}, oauth: { acme: { getUser: send, mailer } }, rateLimit: ${value}`
+        )
+    )
+
+    expect(await run("generate")).toMatchObject({ code: 0 })
+    return await read("auth-schema.ts")
+  }
+
+  const schema = await getSchema("true")
+
+  for (const name of ["two_factor", "passkey_only", "recovery_code", "rate_limit"]) {
+    expect(schema).toContain(`"${name}"`)
+  }
+
+  expect(await getSchema("env.FLAG")).toBe(schema)
+
+  // These have no prototype.
+  expect(
+    await getSchema(
+      "env.FLAG",
+      "Object.assign(Object.create(null), { allowPasskeyOnly: env.FLAG })",
+      'Object.assign(Object.create(null), { issuer: "Example", encryptionKey: env.KEY })'
+    )
+  ).toBe(schema)
+})
+
 test("finds auth.ts and writes the tables it needs", async ({ run, read, write }) => {
   await write("src/lib/auth.ts", config)
   await write("node_modules/other/auth.ts", config)
@@ -163,7 +243,7 @@ test("leaves out the columns for codes when the app sends none", async ({ run, r
 test("keeps the columns of a method that is turned off", async ({ run, read, write }) => {
   const both = config.replace(
     "password:",
-    "signinCode: { sendSigninEmailCode: send },\n  passkey: {},\n  password:"
+    "signinCode: { emailAddress: true },\n  passkey: {},\n  password:"
   )
 
   await write("auth.ts", both)
@@ -281,21 +361,7 @@ test("only removes passkeys and recovery codes when asked", async ({ run, read, 
 })
 
 test("only removes email addresses when asked", async ({ run, read, write }) => {
-  const phoneConfig = config
-    .replace(/emailAddress: \{[^}]*\}/, (text) =>
-      text
-        .replace("emailAddress", "phoneNumber")
-        .replace(
-          "sendSignupEmailAddressVerificationCodeEmail",
-          "sendSignupPhoneNumberVerificationCode"
-        )
-        .replace(
-          "sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail",
-          "sendPhoneNumberUpdateNewPhoneNumberVerificationCode"
-        )
-        .replace("sendIdentityVerificationEmailCode", "sendIdentityVerificationPhoneCode")
-    )
-    .replace("sendPasswordResetEmailCodeEmail", "sendPasswordResetPhoneCode")
+  const phoneConfig = config.replaceAll("emailAddress", "phoneNumber")
 
   await write("auth.ts", config)
   await run("generate")
@@ -324,9 +390,7 @@ test("only removes email addresses when asked", async ({ run, read, write }) => 
 })
 
 const sendsTexts = `phoneNumber: {
-    sendSignupPhoneNumberVerificationCode: send,
-    sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send,
-    sendIdentityVerificationPhoneCode: send
+    sendCode: send
   },
   `
 
@@ -340,7 +404,7 @@ const removableConfig = config
     "rateLimit:",
     `${sendsTexts}username: {},
   oauth: { acme: { getUser: send } },
-  signinCode: { sendSigninEmailCode: send },
+  signinCode: { emailAddress: true },
   rateLimit:`
   )
 
@@ -354,13 +418,13 @@ const removals = [
   {
     removed: ["username", "display_username"],
     option: "username: {},",
-    disabled: null,
-    instruction: "To keep it, add username back. To delete it"
+    disabled: "username: false,",
+    instruction: "To keep it, add username back, with enabled: false to keep it turned off."
   },
   {
     removed: ["password_hash", "password_salt"],
-    option: "password: { sendPasswordResetEmailCodeEmail: send },",
-    disabled: "password: { enabled: false, sendPasswordResetEmailCodeEmail: send },",
+    option: "password: { reset: { emailAddress: true } },",
+    disabled: "password: { enabled: false, reset: { emailAddress: true } },",
     instruction: "To keep it, add password back, with enabled: false to keep it turned off."
   },
   {
@@ -465,7 +529,7 @@ test.for([
     )
 
     expect(output).toContain(
-      "To keep it, add phoneNumber and username back. Also add an oauth provider and password back, with enabled: false to keep them turned off. To delete it, run this again with --allow-removal. That writes a schema without it, and applying the next migration then permanently deletes the data."
+      "To keep it, add phoneNumber back. Also add username, an oauth provider and password back, with enabled: false to keep them turned off. To delete it, run this again with --allow-removal. That writes a schema without it, and applying the next migration then permanently deletes the data."
     )
 
     expect(await read("auth-schema.ts")).toBe(schema)
@@ -484,12 +548,12 @@ test.for([
 
 const provider = "  oauth: { acme: { getUser: send } },\n"
 const sendsEmails = /  emailAddress: \{[^}]*\},\n/.exec(config)![0]
-const passwordOption = "  password: { sendPasswordResetEmailCodeEmail: send },\n"
+const passwordOption = "  password: { reset: { emailAddress: true } },\n"
 const phoneNumber = `  ${sendsTexts.trim()}\n`
 
 const twoFactorOption = `  password: {
-    sendPasswordResetPhoneCode: send,
-    twoFactor: { sendTwoFactorEmailCode: send }
+    reset: { phoneNumber: true },
+    twoFactor: { emailAddress: true }
   },
 `
 
@@ -519,23 +583,23 @@ test.for([
   {
     kept: "phone codes",
     before: [sendsEmails, phoneNumber, twoFactorOption],
-    after: [phoneNumber, "  signinCode: { sendSigninPhoneCode: send },\n"],
+    after: [phoneNumber, "  signinCode: { phoneNumber: true },\n"],
     followed: [
       sendsEmails,
       phoneNumber,
       twoFactorOption.replace("{", "{ enabled: false,"),
-      "  signinCode: { sendSigninPhoneCode: send },\n"
+      "  signinCode: { phoneNumber: true },\n"
     ],
     instruction: "add emailAddress back. Also add password: { twoFactor } back, with enabled: false"
   },
   {
     kept: "phone numbers in an app without email addresses",
-    before: [phoneNumber, "  password: { sendPasswordResetPhoneCode: send },\n"],
-    after: [phoneNumber, "  signinCode: { sendSigninPhoneCode: send },\n"],
+    before: [phoneNumber, "  password: { reset: { phoneNumber: true } },\n"],
+    after: [phoneNumber, "  signinCode: { phoneNumber: true },\n"],
     followed: [
       phoneNumber,
-      "  password: { enabled: false, sendPasswordResetPhoneCode: send },\n",
-      "  signinCode: { sendSigninPhoneCode: send },\n"
+      "  password: { enabled: false, reset: { phoneNumber: true } },\n",
+      "  signinCode: { phoneNumber: true },\n"
     ],
     instruction: "To keep it, add password back, with enabled: false to keep it turned off."
   }
@@ -574,7 +638,7 @@ test("a provider keeps email addresses and accounts", async ({ run, read, write 
   const phoneOnly = (oauth: string) =>
     config.replace(
       /  emailAddress: \{[^]*password: .*\n/,
-      `  ${sendsTexts}signinCode: { sendSigninPhoneCode: send },\n  ${oauth}\n`
+      `  ${sendsTexts}signinCode: { phoneNumber: true },\n  ${oauth}\n`
     )
 
   await write("auth.ts", phoneOnly("oauth: { acme: { getUser: send }, other: { getUser: send } },"))
@@ -643,10 +707,7 @@ test.for<[string, string]>([
 
 test("only removes two-step verification when asked", async ({ run, read, write }) => {
   const getConfig = (twoFactor: string) =>
-    config.replace(
-      "password: {",
-      `password: {\n    twoFactor: { sendTwoFactorEmailCode: send${twoFactor} },`
-    )
+    config.replace("password: {", `password: {\n    twoFactor: { emailAddress: true${twoFactor} },`)
 
   const withTOTP = getConfig(
     ', totp: { issuer: "Example", encryptionKey: "a test key with at least 32 characters" }'

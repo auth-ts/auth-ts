@@ -100,12 +100,8 @@ describe.each(cases)("$text codes on $name", ({ createDatabase, channels, names 
     rateLimit: false as const,
     createDatabase,
     names,
-    leftOut: [
-      ...(channels.signinEmail ? [] : (["sendSigninEmailCode"] as const)),
-      ...(channels.signinPhone ? [] : (["sendSigninPhoneCode"] as const)),
-      ...(channels.resetEmail ? [] : (["sendPasswordResetEmailCodeEmail"] as const)),
-      ...(channels.resetPhone ? [] : (["sendPasswordResetPhoneCode"] as const))
-    ]
+    signinCode: { emailAddress: channels.signinEmail, phoneNumber: channels.signinPhone },
+    passwordReset: { emailAddress: channels.resetEmail, phoneNumber: channels.resetPhone }
   }
 
   async function startCodes(identifiers: {

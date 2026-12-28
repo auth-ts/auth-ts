@@ -12,15 +12,11 @@ declare const database: AuthDatabase
 const send = async (): Promise<void> => {}
 
 const emailAddress = {
-  sendSignupEmailAddressVerificationCodeEmail: send,
-  sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-  sendIdentityVerificationEmailCode: send
+  sendCode: send
 }
 
 const phoneNumber = {
-  sendSignupPhoneNumberVerificationCode: send,
-  sendPhoneNumberUpdateNewPhoneNumberVerificationCode: send,
-  sendIdentityVerificationPhoneCode: send
+  sendCode: send
 }
 
 const email = { emailAddress: "a@example.com" }
@@ -32,7 +28,7 @@ export const emailOnly = async (): Promise<void> => {
   const auth = createAuth({
     database,
     emailAddress,
-    password: { sendPasswordResetEmailCodeEmail: send }
+    password: { reset: { emailAddress: true } }
   })
 
   const client = createAuthClient<typeof auth>()
@@ -56,7 +52,7 @@ export const phoneOnly = async (): Promise<void> => {
     database,
     phoneNumber,
     username: {},
-    password: { sendPasswordResetPhoneCode: send }
+    password: { reset: { phoneNumber: true } }
   })
 
   const client = createAuthClient<typeof auth>()
@@ -81,7 +77,7 @@ export const resetByEmailOnly = async (): Promise<void> => {
     emailAddress,
     phoneNumber,
     username: {},
-    password: { sendPasswordResetEmailCodeEmail: send }
+    password: { reset: { emailAddress: true } }
   })
 
   const client = createAuthClient<typeof auth>()
@@ -103,7 +99,7 @@ export const resetByTextOnly = async (): Promise<void> => {
     database,
     emailAddress,
     phoneNumber,
-    password: { sendPasswordResetPhoneCode: send }
+    password: { reset: { phoneNumber: true } }
   })
 
   const client = createAuthClient<typeof auth>()
@@ -114,7 +110,7 @@ export const resetByTextOnly = async (): Promise<void> => {
 }
 
 export const signinCodeByEmailOnly = async (): Promise<void> => {
-  const options = { database, emailAddress, phoneNumber, signinCode: { sendSigninEmailCode: send } }
+  const options = { database, emailAddress, phoneNumber, signinCode: { emailAddress: true } }
   const auth = createAuth(options)
   const client = createAuthClient<typeof auth>()
   await client.sendAction("start_signup", email)
@@ -126,14 +122,14 @@ export const signinCodeByEmailOnly = async (): Promise<void> => {
 
   const withPasswords = createAuth({
     ...options,
-    password: { sendPasswordResetEmailCodeEmail: send }
+    password: { reset: { emailAddress: true } }
   })
 
   await createAuthClient<typeof withPasswords>().sendAction("start_signup", phone)
 
   const withPasswordsOff = createAuth({
     ...options,
-    password: { enabled: false, sendPasswordResetEmailCodeEmail: send }
+    password: { enabled: false, reset: { emailAddress: true } }
   })
 
   // @ts-expect-error passwords are turned off
@@ -161,10 +157,7 @@ export const widened = async (options: AuthOptions): Promise<void> => {
     database,
     emailAddress,
     phoneNumber,
-    password: {
-      sendPasswordResetEmailCodeEmail: send,
-      sendPasswordResetPhoneCode: Date.now() > 0 ? send : undefined
-    }
+    password: { reset: { emailAddress: true, phoneNumber: Date.now() > 0 } }
   })
 
   await createAuthClient<typeof maybe>().sendAction("start_password_reset", phone)

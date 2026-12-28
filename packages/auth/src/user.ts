@@ -156,7 +156,7 @@ async function findUser(server: SharedServer, where: Where<"user">): Promise<Use
       "updatedAt",
       ...(server.emailAddressColumn ? (["emailAddress"] as const) : []),
       ...(server.phoneNumber ? (["phoneNumber"] as const) : []),
-      ...(server.username ? (["username", "displayUsername"] as const) : []),
+      ...(server.usernameColumns ? (["username", "displayUsername"] as const) : []),
       ...(server.authMethods.password ? (["passwordHash", "passwordSalt"] as const) : []),
       ...(server.passkeyOnlyTables ? (["passkeyOnly"] as const) : []),
       ...(server.twoFactor ? (["twoFactorEnabled"] as const) : [])

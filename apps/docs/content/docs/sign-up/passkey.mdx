@@ -9,7 +9,7 @@ Offer a passkey after the user verifies their email address or phone number.
 
 ## Create the credential
 
-Enable `passkey: {}` alongside a method for creating accounts. Pass the server-issued `signupSession.passkeyRegistrationChallenge` (Base64-encoded from your server loader; redirect to sign-up if it is `null`), `signupSession.webauthnUserHandle` as the user handle, and the verified address or number as the label. A new account has no existing credentials to exclude.
+Set `passkey: true` alongside a method for creating accounts. Pass the server-issued `signupSession.passkeyRegistrationChallenge` (Base64-encoded from your server loader; redirect to sign-up if it is `null`), `signupSession.webauthnUserHandle` as the user handle, and the verified address or number as the label. A new account has no existing credentials to exclude.
 
 The user handle is how a password manager and your server know which account a passkey is for. Use it as it is, and don't take it for the ID of the user. They're the same by default, but [when the database makes the IDs of users](/docs/database#ids), there is none yet and `signupSession.targetUserId` is `null`.
 

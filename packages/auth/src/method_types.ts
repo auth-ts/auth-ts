@@ -61,7 +61,7 @@ type When<Found, F extends Feature> = [Found] extends [never] ? never : F
 // and the others refuse every call.
 type JWTFeature<C, JWT> = JWT extends undefined
   ? "sessionJWTs"
-  : JWT extends { enabled: false }
+  : JWT extends false | { enabled: false }
     ? "sessionJWTCookie"
     : | "sessionJWTs"
       | When<Has<C, "setCookie"> | Extract<Field<JWT, "enabled">, false>, "sessionJWTCookie">

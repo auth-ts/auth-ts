@@ -14,25 +14,68 @@ Every sign-in method is off until you add it:
 
 The server refuses the actions of a method that is off.
 
-## Turn a method off
+## Add a sign-in method
 
-To turn a method off for a while, set `enabled: false`. Its tables stay, so no accounts lose their password or passkeys:
+`true` turns an option on with its defaults. Pass an object instead to change something:
 
 ```ts
-signinCode: {
-  enabled: false,
-  sendSigninEmailCode: async (emailAddress, emailCode) => {
-    // unchanged
-  }
+emailAddress: { sendCode: sendEmailCode },
+signinCode: true,
+password: true,
+passkey: { allowPasskeyOnly: true }
+```
+
+`emailAddress` and `phoneNumber` are what people can have on their account. Each one needs a [`sendCode`](/docs/production/delivery), which on its own turns on no sign-in method.
+
+### Choose where codes go
+
+Without a choice, people can get the codes of `signinCode` and `password.reset` at any contact your app has. Each request sends one code to one of them. **If you add `phoneNumber` later, people can also sign in and reset their password by text.** List the ones you want to stop that. Everything you leave out is off:
+
+```ts
+emailAddress: { sendCode: sendEmailCode },
+phoneNumber: { sendCode: sendTextCode },
+signinCode: { emailAddress: true },
+password: { reset: { emailAddress: true } }
+```
+
+| `signinCode` or `password.reset`                     | Where codes go                                    |
+| ---------------------------------------------------- | ------------------------------------------------- |
+| `true` or `{}`, or `password` without `reset`        | Any contact you've set up                         |
+| `{ emailAddress: true }`                             | Only email addresses, also with `phoneNumber` set |
+| `{ emailAddress: true, phoneNumber: true }`          | Both. `createAuth` throws if one isn't set up     |
+| `false` or `{ enabled: false }`                      | Nowhere. It's off                                 |
+| Only `false` in it, such as `{ phoneNumber: false }` | `createAuth` throws, because nothing is left      |
+
+A misspelled choice, such as `{ email: true }`, is refused when your app starts, because it could otherwise look like no choice. So is a value that isn't `true` or `false`, such as `"false"` from an environment variable.
+
+[Two-step verification](/docs/account/two-factor#add-it) never uses this default, so a new contact can't become a second step by itself. Only the codes that let people [confirm it's them](/docs/account/two-factor#confirm-its-them-first) before they set one up do, and `password.twoFactor.identityVerification` takes the same choices.
+
+## Turn a method off
+
+To turn a method off for a while, set it to `false`. Its tables stay, so no accounts lose their password or passkeys:
+
+```ts
+signinCode: false
+```
+
+`false` is the same as `{ enabled: false }`. Use the longer one to keep the other settings, or to decide when your app starts:
+
+```ts
+signinCode: process.env.SIGNIN_CODES === "true",
+password: {
+  enabled: process.env.PASSWORDS === "true",
+  validate: validatePassword
 }
 ```
 
-| `passkey`            | Tables                                                               | Passkeys                  |
-| -------------------- | -------------------------------------------------------------------- | ------------------------- |
-| Never set            | None                                                                 | None                      |
-| `{}`                 | Generated                                                            | Work                      |
-| `{ enabled: false }` | Kept                                                                 | Kept, but don't work      |
-| Removed later        | See [how to stop using passkeys](/docs/database#stop-using-passkeys) | Deleted by your migration |
+**Neither one is the same as removing the option,** which [deletes its data](/docs/database#add-a-method-later) with your next migration.
+
+| `passkey`                       | Tables                                                               | Passkeys                  |
+| ------------------------------- | -------------------------------------------------------------------- | ------------------------- |
+| Never set                       | None                                                                 | None                      |
+| `true` or `{}`                  | Generated                                                            | Work                      |
+| `false` or `{ enabled: false }` | Kept                                                                 | Kept, but don't work      |
+| Removed later                   | See [how to stop using passkeys](/docs/database#stop-using-passkeys) | Deleted by your migration |
 
 Ordinary passkeys need nothing else. Two more rows matter if you let people [allow only passkeys](/docs/account/passkey-only):
 
@@ -41,9 +84,9 @@ Ordinary passkeys need nothing else. Two more rows matter if you let people [all
 | `{ allowPasskeyOnly: true }`                 | More for this and recovery | Sign in with a passkey           |
 | `{ enabled: false, allowPasskeyOnly: true }` | Kept                       | Can't sign in until it's back on |
 
-Turning passkeys off never lets them in another way. Read [how to stop allowing it](/docs/database#stop-allowing-passkey-only-accounts) before you remove `allowPasskeyOnly`.
+Turning passkeys off never lets them in another way. `false` leaves `allowPasskeyOnly` out, so don't use it here. Read [how to stop allowing it](/docs/database#stop-allowing-passkey-only-accounts) before you remove `allowPasskeyOnly`.
 
-[Two-step verification](/docs/account/two-factor) is part of `password`:
+[Two-step verification](/docs/account/two-factor) is part of `password`. If you've set it, keep it there when you turn passwords off, with `password: { enabled: false, twoFactor }`:
 
 | `password.twoFactor`       | Tables                                                                      | People who use it                             |
 | -------------------------- | --------------------------------------------------------------------------- | --------------------------------------------- |
@@ -54,6 +97,23 @@ Turning passkeys off never lets them in another way. Read [how to stop allowing 
 
 `allowRememberDevice: true` in `twoFactor` lets people [skip the second step in a browser](/docs/account/two-factor#remember-a-device) for 30 days. It's off by default and adds no tables or columns.
 
+### Which options take true and false
+
+| Option                                    | `true`                     | `false`                                                                                                 |
+| ----------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `password`, `passkey`, `signinCode`       | On, with the defaults      | Off, with its data kept                                                                                 |
+| `password.reset`                          | On, which is the default   | Nobody can reset a password. Signing in with one still works                                            |
+| `username`                                | On                         | Off, with the names kept                                                                                |
+| `jwt`                                     | Refused, it needs a key    | Off                                                                                                     |
+| `rateLimit`                               | Counted in the database    | Not counted, and the `rate_limit` table goes. See [Rate limits](/docs/production/rate-limits)           |
+| `password.twoFactor`                      | Refused, choose methods    | Refused. Set `enabled: false` next to the methods, so people who use them still need them               |
+| `password.twoFactor.totp`                 | Refused, it needs a key    | Refused. Leave it out after [these steps](/docs/database#remove-only-one-method)                        |
+| `password.twoFactor.identityVerification` | On, which is the default   | Only the contacts of the second step. Refused if there are none and nothing else confirms it's them     |
+| `emailAddress`, `phoneNumber`             | Refused, needs `sendCode`  | Refused. There's no way to pause one                                                                    |
+| `oauth` and its providers                 | Refused, needs credentials | Refused. Set `enabled: false` in each provider, because connected accounts still use its other settings |
+
+`allowSignup`, `allowSignin`, `accountSwitching`, `allowPasskeyOnly`, `allowRememberDevice` and `automaticLinking` were always `true` or `false`, and mean what they say.
+
 ## Password validation
 
 Passwords accept printable Unicode characters (10 to 100 UTF-16 code units, no leading or trailing space, rejecting ASCII/C1 control characters `< 0x20`, `0x7f..0x9f` and lone surrogates `0xd800..0xdfff`) and are checked against Have I Been Pwned. Most emoji count as two.
@@ -62,7 +122,6 @@ Add `password.validate` (`ValidatePassword`) to enforce context-specific checks,
 
 ```ts
 password: {
-  sendPasswordResetEmailCodeEmail,
   validate: async ({ password, emailAddress, phoneNumber, username, request }) => {
     const lower = password.toLowerCase()
     if (username && lower.includes(username.toLowerCase())) return false
@@ -73,15 +132,15 @@ password: {
 }
 ```
 
-The callback receives `{ password: string; emailAddress: string | null; phoneNumber: string | null; username: string | null; request: Request }` and returns `boolean | Promise<boolean>`. Returning `false` rejects the password with `"weak_password"`. Throwing logs `action_internal_error` and returns `"unexpected_error"`.
+The function receives `{ password: string; emailAddress: string | null; phoneNumber: string | null; username: string | null; request: Request }` and returns `boolean | Promise<boolean>`. Returning `false` rejects the password with `"weak_password"`. Throwing logs `action_internal_error` and returns `"unexpected_error"`.
 
-If you spread `emailAddress` or `phoneNumber` into the options, TypeScript may not know what the functions in your other options receive, such as the ones in `password` and `signinCode`. Pass `emailAddress` or `phoneNumber` directly, or add the types yourself, such as `(info: PasswordValidationInfo) =>`.
+If you spread `emailAddress` or `phoneNumber` into the options, TypeScript may not know what the functions in your other options receive, such as the ones in `password`. Pass `emailAddress` or `phoneNumber` directly, or add the types yourself, such as `(info: PasswordValidationInfo) =>`.
 
 ## Other options
 
 | Option                               | Default                          | What it does                                                                                                                                                                                                                                   |
 | ------------------------------------ | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`username`](/docs/account/username) | Off                              | Use `username: {}` to let signed-in users choose a name. With passwords enabled, accept it for sign-in and reset.                                                                                                                              |
+| [`username`](/docs/account/username) | Off                              | Use `username: true` to let signed-in users choose a name. With passwords enabled, accept it for sign-in and reset.                                                                                                                            |
 | `database`                           | Required                         | Where accounts are stored: Drizzle as `{ db }`, [MongoDB](/docs/database#mongodb), [your own SQL functions](/docs/database#without-drizzle) or [your own adapter](/docs/database#without-sql). Its `id` chooses the [IDs](/docs/database#ids). |
 | `basePath`                           | `/api/auth`                      | Where the auth route lives. Set the same value in `createAuthClient`.                                                                                                                                                                          |
 | `origin`                             | Derived from request             | Static public origin, such as `"https://example.com"`, instead of deriving it from `Host` and `X-Forwarded-Proto`. See [Behind a proxy](/docs/production/proxy).                                                                               |
@@ -96,7 +155,7 @@ If you spread `emailAddress` or `phoneNumber` into the options, TypeScript may n
 | `session`                            | 7 days, extended hourly          | [How long sessions last](/docs/sessions#change-how-long-sessions-last), as `{ expiresIn, updateAge, maxAge }` in seconds. `accountSwitching: true` turns on [account switching](/docs/sessions/account-switching).                             |
 | `jwt`                                | None                             | Turns on [session JWTs](/docs/sessions/jwt), to check who is signed in without the database and connect other services.                                                                                                                        |
 | `applicationActions`                 | None                             | Your own actions that need an identity check. See [Confirm your own actions](/docs/account/application-actions).                                                                                                                               |
-| `rateLimit`                          | `"database"`                     | Where attempts are counted. See [Rate limits](/docs/production/rate-limits).                                                                                                                                                                   |
+| `rateLimit`                          | `"database"`                     | Where attempts are counted. `true` is the same as `"database"`. See [Rate limits](/docs/production/rate-limits).                                                                                                                               |
 | `clientIPAddressHeader`              | `X-Real-IP`                      | The [proxy header](/docs/production/proxy) with the visitor’s IP address.                                                                                                                                                                      |
 | `clientIPCountryHeader`              | None                             | The [proxy header](/docs/production/proxy) with the visitor’s country, for the [device list](/docs/sessions/devices). Adds a [column](/docs/database#add-a-method-later).                                                                      |
 | `logs`                               | Errors and cleanup runs          | Which events are logged. See [Structured logging](/docs/production/logging).                                                                                                                                                                   |

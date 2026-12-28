@@ -98,7 +98,7 @@ describe.each(cases)("$name", ({ prepare }) => {
   const count = 5
   const quiet = 5 * minute
 
-  test.each(["database", "memory"] as const)(
+  test.each(["database", true, "memory"] as const)(
     "are refused at the limit, until there were none for a while (%s)",
     async (rateLimit) => {
       advanceTime(0)
@@ -459,11 +459,9 @@ test("has these limits", () => {
     database: new DocumentDatabase(),
     rateLimit: "memory",
     emailAddress: {
-      sendSignupEmailAddressVerificationCodeEmail: send,
-      sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send,
-      sendIdentityVerificationEmailCode: send
+      sendCode: send
     },
-    signinCode: { sendSigninEmailCode: send }
+    signinCode: { emailAddress: true }
   })
 
   const limits = Object.entries(server).filter(([, value]) => value instanceof MemoryLimit)

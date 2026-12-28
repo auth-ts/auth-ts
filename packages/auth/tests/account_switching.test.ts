@@ -1444,10 +1444,9 @@ describe("turning it on or off for an app in use", () => {
       rateLimit: false,
       session: { accountSwitching },
       emailAddress: {
-        sendSignupEmailAddressVerificationCodeEmail: send,
-        sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail: send
+        sendCode: send
       },
-      password: { sendPasswordResetEmailCodeEmail: send }
+      password: { reset: { emailAddress: true } }
     })
   }
 

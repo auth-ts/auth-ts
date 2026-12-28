@@ -55,4 +55,4 @@ IPv6 addresses are counted by network, so the key ends in something like `2001:d
 
 When a client IP address is available from `clientIPAddressHeader`, the auth endpoint also applies a separate per-IP request limit of 100 requests, refilling 1 per second. It is always counted in memory per running instance, even with `"database"` or your own function. Above it, the server answers with HTTP `429` and `sendAction` throws, while the limits in the table return `rate_limited`. See [the two kinds of rate limit](/docs/reference/errors#two-kinds-of-rate-limit).
 
-To turn off every limit, such as in automated tests, set `rateLimit: false`. Don't do this on a live site: the limits stop people from guessing passwords and codes.
+To turn off every limit, such as in automated tests, set `rateLimit: false`. Don't do this on a live site: the limits stop people from guessing passwords and codes. Unlike `false` in other options, it also leaves the `rate_limit` table out of your schema. The table only has recent attempts, so nothing your users saved is lost. `true` is the same as `"database"`.
