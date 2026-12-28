@@ -75,6 +75,29 @@ test("true, false and an object all need the same tables", async ({ run, read, w
   }
 })
 
+test("a switch from a binding keeps the tables", async ({ run, read, write }) => {
+  const getSchema = async (options: string) => {
+    await write("auth.ts", config.replace("rateLimit:", `${options} rateLimit:`))
+    expect(await run("generate")).toMatchObject({ code: 0 })
+    return await read("auth-schema.ts")
+  }
+
+  const oauth = "oauth: { acme: { getUser: send } },"
+
+  const schema = await getSchema(
+    `password: true, passkey: true, username: true, signinCode: true, ${oauth}`
+  )
+
+  for (const value of ["env.FLAG", "{ enabled: env.FLAG }", '{ enabled: env.FLAG === "true" }']) {
+    expect(
+      await getSchema(
+        `password: ${value}, passkey: ${value}, username: ${value}, signinCode: ${value}, ${oauth}`
+      ),
+      value
+    ).toBe(schema)
+  }
+})
+
 test("finds auth.ts and writes the tables it needs", async ({ run, read, write }) => {
   await write("src/lib/auth.ts", config)
   await write("node_modules/other/auth.ts", config)

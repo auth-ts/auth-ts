@@ -366,6 +366,35 @@ export const codeChannels = (anything: any, code?: CodeOptions): void => {
   // @ts-expect-error false doesn't turn on the other one
   createAuth({ database, emailAddress, phoneNumber, password: { reset: { phoneNumber: false } } })
 
+  // The app's own properties can be in other variables, but here one could be a misspelled choice.
+  const misspelled = { emailAddress: true, email: true }
+  const misspelledOff = { enabled: false, email: true } as const
+  const text = { enabled: "false" }
+  const list: string[] = []
+  // @ts-expect-error email
+  createAuth({ database, emailAddress, signinCode: misspelled })
+  // @ts-expect-error email
+  createAuth({ database, emailAddress, password, signinCode: misspelledOff })
+  // @ts-expect-error email
+  createAuth({ database, emailAddress, signinCode: flag ? { emailAddress: true } : misspelled })
+  // @ts-expect-error email
+  createAuth({ database, emailAddress, password: { reset: misspelled } })
+
+  // oxfmt-ignore
+  // @ts-expect-error email
+  createAuth({ database, emailAddress, password: { twoFactor: { emailAddress: true, identityVerification: misspelled } } })
+
+  // @ts-expect-error a string
+  createAuth({ database, emailAddress, signinCode: text })
+  // @ts-expect-error a string
+  createAuth({ database, emailAddress, password: { reset: text } })
+  // @ts-expect-error a string
+  createAuth({ database, emailAddress, password: text })
+  // @ts-expect-error a list
+  createAuth({ database, emailAddress, signinCode: list })
+  // @ts-expect-error a list
+  createAuth({ database, emailAddress, password: { reset: list } })
+
   // What is off can choose anything.
   createAuth({
     database,

@@ -12,6 +12,7 @@ declare const provider: OAuthProvider
 const send = async () => {}
 const email = { sendCode: send }
 const phone = { sendCode: send }
+const misspelled = { emailAddress: true, email: true }
 const totp = { issuer: "Example", encryptionKey: "key" }
 const variable = { database, emailAddress: email, signinCode: { phoneNumber: true } } as const
 `
@@ -32,6 +33,11 @@ const cases: [options: string, ...messages: string[]][] = [
   [
     "{ database, phoneNumber: phone, signinCode: { emailAddress: true } }",
     '"signinCode.emailAddress needs emailAddress"'
+  ],
+  ["{ database, emailAddress: email, signinCode: misspelled }", "signinCode.email isn't an option"],
+  [
+    "{ database, emailAddress: email, password: { reset: misspelled } }",
+    "password.reset.email isn't an option"
   ],
   ["{ database, emailAddress: email, signinCode: { emailAddress: false } }", chooseSignin],
   ["{ database, emailAddress: email, password: { reset: { emailAddress: false } } }", chooseReset],

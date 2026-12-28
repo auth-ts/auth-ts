@@ -18,6 +18,7 @@ import {
   SignJWT,
   UnsecuredJWT
 } from "jose"
+import { checkSwitch } from "./feature_options"
 import type { Session } from "./public_results"
 import {
   getRequestSessionToken,
@@ -307,6 +308,7 @@ export function resolveSessionJWTOptions(
     audience
   }: JWTSettings & { key?: string | string[] } = options
 
+  checkSwitch("jwt.enabled", enabled)
   checkAlgorithm("jwt.algorithm", algorithm)
 
   if (issuer !== undefined && !URL.canParse(issuer)) {

@@ -690,4 +690,101 @@ describe("createAuth without types", () => {
       signinCode: { enabled: false, phoneNumber: true }
     })
   })
+
+  const totp = { issuer: "a", encryptionKey: "a".repeat(32) }
+  const contacts = { emailAddress: email, phoneNumber: email }
+
+  // Without a choice these send codes everywhere, so nothing may be mistaken for no choice.
+  const codeOptions: [name: string, configure: (value: unknown) => object][] = [
+    ["signinCode", (signinCode) => ({ ...contacts, signinCode })],
+    ["password.reset", (reset) => ({ ...contacts, password: { reset } })],
+    [
+      "password.twoFactor.identityVerification",
+      (identityVerification) => ({
+        ...contacts,
+        password: { twoFactor: { totp, identityVerification } }
+      })
+    ]
+  ]
+
+  describe.each(codeOptions)("%s", (name, configure) => {
+    test.each([
+      { email: true },
+      { phone: true },
+      { emailAddress: true, email: true },
+      { email: undefined },
+      { enabled: false, email: true },
+      { enable: false },
+      Object.create({ email: true }) as object
+    ])("refuses a misspelled choice in %o", (value) => {
+      const [key] = ["email", "phone", "enable"].filter((other) => other in value)
+
+      expect(() => create(configure(value))).toThrow(
+        `${name}.${key} isn't an option. ${name} only takes enabled, emailAddress and phoneNumber`
+      )
+    })
+
+    test.each([[], ["emailAddress"], new Map(), new Date(0), () => ({}), "false", 0, 1])(
+      "refuses %o",
+      (value) => {
+        expect(() => create(configure(value))).toThrow(`${name} must be true, false or an object`)
+      }
+    )
+
+    test.each(["enabled", "emailAddress", "phoneNumber"])("only takes a boolean for %s", (key) => {
+      for (const value of ["false", "true", "", 0, 1, null, {}]) {
+        expect(() => create(configure({ [key]: value }))).toThrow(
+          `${name}.${key} must be true or false`
+        )
+      }
+    })
+  })
+
+  test.each<[string, (enabled: unknown) => object]>([
+    ["password", (enabled) => ({ signinCode: true, password: { enabled } })],
+    ["passkey", (enabled) => ({ signinCode: true, passkey: { enabled } })],
+    ["username", (enabled) => ({ signinCode: true, username: { enabled } })],
+    ["jwt", (enabled) => ({ signinCode: true, jwt: { enabled, key: "a".repeat(32) } })],
+    [
+      "password.twoFactor",
+      (enabled) => ({ password: { twoFactor: { enabled, emailAddress: true } } })
+    ]
+  ])("only takes a boolean for enabled in %s", (name, configure) => {
+    for (const enabled of ["false", 0, null]) {
+      expect(() => create({ ...contacts, ...configure(enabled) })).toThrow(
+        `${name}.enabled must be true or false`
+      )
+    }
+
+    for (const enabled of [true, false, undefined]) {
+      create({ ...contacts, ...configure(enabled) })
+    }
+  })
+
+  test.each(["password", "passkey", "username"])("refuses a list for %s", (name) => {
+    expect(() => create({ ...contacts, signinCode: true, [name]: [] })).toThrow(
+      `${name} must be true, false or an object`
+    )
+  })
+
+  test.each<[unknown, email: boolean, phone: boolean]>([
+    [true, true, true],
+    [{}, true, true],
+    [{ enabled: undefined, emailAddress: undefined }, true, true],
+    [{ enabled: true, emailAddress: true, phoneNumber: undefined }, true, false],
+    [{ emailAddress: false, phoneNumber: true }, false, true],
+    [false, false, false],
+    [{ enabled: false }, false, false],
+    [{ enabled: false, emailAddress: true }, false, false],
+    [undefined, false, false]
+  ])("signinCode: %o still works", (signinCode, signinEmailCode, signinPhoneCode) => {
+    const server = createSharedServer({
+      database: new DocumentDatabase(),
+      ...contacts,
+      password: true,
+      signinCode
+    } as unknown as AuthOptions)
+
+    expect(server).toMatchObject({ signinEmailCode, signinPhoneCode })
+  })
 })

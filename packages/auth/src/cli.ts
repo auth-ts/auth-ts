@@ -278,8 +278,16 @@ async function readConfig(file: string): Promise<SchemaOptions> {
   }
 
   const { dialect, names, ids } = database
-  const password: library.PasswordOptions | undefined = resolveFeature("password", config.password)
-  const passkey: library.PasskeyOptions | undefined = resolveFeature("passkey", config.passkey)
+
+  const password: library.PasswordOptions | undefined = resolveFeature(
+    "password",
+    resolveSwitches(config.password)
+  )
+
+  const passkey: library.PasskeyOptions | undefined = resolveFeature(
+    "passkey",
+    resolveSwitches(config.passkey)
+  )
 
   return {
     // Also for false, so turning something off never removes its tables.

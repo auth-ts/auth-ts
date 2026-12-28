@@ -35,7 +35,7 @@ openssl rand -base64 32
 
 People [confirm it's them](/docs/account/verify) before they add a method. Without that, someone with a stolen password could add their own app and lock out the owner. `signinCode`, `passkey` and `oauth` already send codes for this, and so does a second step by email or text.
 
-In an app with only passwords, that leaves out people the second step can't reach, such as everyone if `totp` is your only method. Then add `identityVerification`. It sends these codes to every contact you've set up, or to the ones you choose:
+In an app with only passwords, that leaves out people the second step can't reach, such as everyone if `totp` is your only method. Then add `identityVerification`. People can then get this code at any contact you've set up, or only at the ones you choose:
 
 ```ts
 twoFactor: {

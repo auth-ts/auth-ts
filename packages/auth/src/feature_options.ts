@@ -15,11 +15,20 @@ export function resolveFeature<Options extends { enabled?: boolean }>(
     return option ? {} : { enabled: false }
   }
 
-  if (typeof option !== "object") {
+  // Others, such as an array or a Map, would look like an object that leaves everything at its default.
+  if (Object.prototype.toString.call(option) !== "[object Object]") {
     throw new Error(`${name} must be true, false or an object`)
   }
 
+  checkSwitch(`${name}.enabled`, (option as Options).enabled)
   return option
+}
+
+/** A value such as "false" from an environment variable would otherwise count as on. */
+export function checkSwitch(name: string, value: unknown): void {
+  if (value !== undefined && typeof value !== "boolean") {
+    throw new Error(`${name} must be true or false`)
+  }
 }
 
 /** Whether the app has the option at all, even while it's off. The tables only depend on this. */

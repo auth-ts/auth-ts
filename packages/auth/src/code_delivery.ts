@@ -1,3 +1,5 @@
+import { checkSwitch, type Feature, resolveFeature } from "./feature_options"
+
 /** Why a code is sent by email, to choose its text. */
 export type EmailCodePurpose =
   | "signup"
@@ -54,9 +56,9 @@ export interface PhoneCodeDelivery extends CodeDelivery {
 }
 
 /**
- * How codes are sent. If you choose neither `emailAddress` nor `phoneNumber`, codes go to each one that
- * your app has, so adding `phoneNumber` later also turns on texts. If you choose any, only those that
- * are true are on.
+ * How people can get these codes. If you choose neither `emailAddress` nor `phoneNumber`, every one that
+ * your app has is available, so adding `phoneNumber` later also turns on texts. If you choose any, only
+ * those that are true are. Each request still sends one code to one place.
  */
 export interface CodeOptions {
   /** Set to false to turn this off. */
@@ -71,6 +73,30 @@ export type CodeChannel = "emailAddress" | "phoneNumber"
 export type CodeChannels = Record<CodeChannel, boolean>
 
 export const codeChannels: readonly CodeChannel[] = ["emailAddress", "phoneNumber"]
+
+/**
+ * Without a choice, codes can go everywhere, so a misspelled one must not count as none. This also checks
+ * an option that is off, because it may be on the next time the app starts.
+ */
+export function resolveCodeOptions(
+  name: string,
+  option: Feature<CodeOptions> | undefined
+): CodeOptions | undefined {
+  const options: CodeOptions | undefined = resolveFeature(name, option)
+
+  // Also what it inherits, because reading an option does too.
+  for (const key in options) {
+    if (key !== "enabled" && !codeChannels.some((channel) => channel === key)) {
+      throw new Error(
+        `${name}.${key} isn't an option. ${name} only takes enabled, emailAddress and phoneNumber`
+      )
+    }
+
+    checkSwitch(`${name}.${key}`, options[key as keyof CodeOptions])
+  }
+
+  return options
+}
 
 /** Only the ones that are true. Nothing is on by default. */
 export function getChosenCodeChannels(options: CodeOptions): CodeChannels {
@@ -90,13 +116,9 @@ export function checkChosenCodeChannels(
   available: CodeChannels
 ): void {
   for (const channel of codeChannels) {
-    const chosen: unknown = options[channel]
+    checkSwitch(`${name}.${channel}`, options[channel])
 
-    if (chosen !== undefined && typeof chosen !== "boolean") {
-      throw new Error(`${name}.${channel} must be true or false`)
-    }
-
-    if (chosen === true && !available[channel]) {
+    if (options[channel] === true && !available[channel]) {
       throw new Error(`${name}.${channel} needs ${channel}`)
     }
   }

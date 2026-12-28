@@ -203,7 +203,13 @@ export type ConfigurationProblem<C, Constraint> = [Constraint] extends [C]
     | ([CodeChannelProblem<C>] extends [never] ? never : InvalidCodeChannels<CodeChannelProblem<C>>)
 
 type CodeChannelProblem<C> = C extends unknown
-  ? | UnusableCodes<C, "signinCode", Field<C, "signinCode">>
+  ? | UnknownCodeOption<"signinCode", Field<C, "signinCode">>
+    | UnknownCodeOption<"password.reset", Field<Field<C, "password">, "reset">>
+    | UnknownCodeOption<
+        "password.twoFactor.identityVerification",
+        Field<TwoFactorField<C>, "identityVerification">
+      >
+    | UnusableCodes<C, "signinCode", Field<C, "signinCode">>
     | (Field<C, "password"> extends infer Password
         ? [MayBeOff<Password>] extends [never]
           ? UnusableCodes<C, "password.reset", Field<Password, "reset">>
@@ -221,6 +227,13 @@ type CodeChannelProblem<C> = C extends unknown
               >
           : never
         : never)
+  : never
+
+// A variable can have the app's own properties elsewhere, but here one could be a misspelled choice.
+type UnknownCodeOption<Name extends string, Codes> = Codes extends object
+  ? string extends keyof Codes
+    ? never // Also if Codes is any.
+    : `${Name}.${Exclude<keyof Codes, keyof CodeOptions | symbol>} isn't an option, only enabled, emailAddress and phoneNumber are`
   : never
 
 type MayBeOff<T> = T extends false

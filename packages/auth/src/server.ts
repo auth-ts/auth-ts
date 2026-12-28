@@ -13,7 +13,8 @@ import {
   checkCodeChannels,
   codeChannels,
   getChosenCodeChannels,
-  getCodeChannels
+  getCodeChannels,
+  resolveCodeOptions
 } from "./code_delivery"
 import { AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
 import type { DatabaseAdapter } from "./database_adapter"
@@ -33,7 +34,7 @@ import type {
   TwoFactorOptions,
   TwoFactorPhoneOptions
 } from "./two_factor_options"
-import { type Feature, isFeatureConfigured, resolveFeature } from "./feature_options"
+import { checkSwitch, type Feature, isFeatureConfigured, resolveFeature } from "./feature_options"
 import { type IdColumns, resolveIds } from "./ids"
 import type { AllowSignin, LifecycleOptions } from "./lifecycle"
 import type { ActionContext, ActionLogger, LoggingOptions } from "./logging"
@@ -106,8 +107,9 @@ interface PasswordSettings {
   /** Set to false to turn off passwords and resets for a while. */
   enabled?: boolean
   /**
-   * How people reset a forgotten password: with a code to each of `emailAddress` and `phoneNumber` that
-   * your app has. Choose some of them with `{ emailAddress: true }`, or turn it off with `false`.
+   * How people reset a forgotten password. They can use both `emailAddress` and `phoneNumber` if your app
+   * has them, and each request sends one code to one of them. Only allow some with
+   * `{ emailAddress: true }`, or turn it off with `false`.
    */
   reset?: Feature<CodeOptions>
   validate?: ValidatePassword
@@ -126,8 +128,9 @@ type PasskeyWithoutEmailOptions = Pick<PasskeyOptions, "enabled" | "allowPasskey
 
 interface SigninMethods {
   /**
-   * Lets people sign in with a code, sent to each of `emailAddress` and `phoneNumber` that your app has.
-   * Choose some of them with `{ emailAddress: true }`. `false` is the same as `{ enabled: false }`.
+   * Lets people sign in with a code. They can use both `emailAddress` and `phoneNumber` if your app has
+   * them, and each request sends one code to one of them. Only allow some with `{ emailAddress: true }`.
+   * `false` is the same as `{ enabled: false }`.
    */
   signinCode?: Feature<CodeOptions>
   oauth?: Record<string, OAuthProvider>
@@ -313,6 +316,11 @@ function checkTwoFactorOptions(twoFactor: unknown): void {
   if (typeof (twoFactor as Partial<TwoFactorOptions> | null | undefined)?.totp === "boolean") {
     throw new Error("password.twoFactor.totp needs an issuer and an encryptionKey")
   }
+
+  checkSwitch(
+    "password.twoFactor.enabled",
+    (twoFactor as Partial<TwoFactorOptions> | null | undefined)?.enabled
+  )
 }
 
 export function createSharedServer(options: AuthOptions): SharedServer {
@@ -321,13 +329,10 @@ export function createSharedServer(options: AuthOptions): SharedServer {
   const passwordOptions: PasswordOptions | undefined = resolveFeature("password", options.password)
   const passkeyOptions: PasskeyOptions | undefined = resolveFeature("passkey", options.passkey)
 
-  const signinCodeOptions: CodeOptions | undefined = resolveFeature(
-    "signinCode",
-    options.signinCode
-  )
+  const signinCodeOptions = resolveCodeOptions("signinCode", options.signinCode)
 
   const usernameOptions = resolveFeature("username", options.username)
-  const passwordResetOptions = resolveFeature("password.reset", passwordOptions?.reset)
+  const passwordResetOptions = resolveCodeOptions("password.reset", passwordOptions?.reset)
   const password = passwordOptions !== undefined
   const passkey = passkeyOptions !== undefined
   const passkeyOnly = passkeyOptions?.allowPasskeyOnly === true
@@ -408,7 +413,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
   }
 
   // The codes of a second step can always confirm it's the user. These are added to them.
-  const twoFactorIdentityOptions = resolveFeature(
+  const twoFactorIdentityOptions = resolveCodeOptions(
     "password.twoFactor.identityVerification",
     twoFactorOptions?.identityVerification
   )
