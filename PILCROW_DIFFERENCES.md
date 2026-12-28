@@ -101,7 +101,7 @@ His apps store the code for a sign-up or a new email address as it is, and send 
 
 - **Sign-in methods are options.** `password`, `passkey`, `signinCode` and `oauth` are off until you add them, and `enabled: false` turns one off for a while. At least one of `password`, `signinCode` and an OAuth provider has to be on. His apps each have a fixed set.
 - **One sign-up covers both apps.** After verifying your email address or phone number you can add a passkey or set a password. You can skip both only if you can get a sign-in code at that address or number.
-- **You can confirm it's you** with a passkey, a code by email or text, or a connected account. Your password also works for changing or removing your email address, phone number and username, removing your password, signing out a device, [your app's own actions](#application-actions) and deleting your account. Accounts with [two-step verification](#two-step-verification) usually need both steps or a passkey. [Password updates and removal](#managing-sign-in-methods) have their own rules.
+- **You can confirm it's you** with a passkey, a code by email or text, or a connected account. Your password also works for changing or removing your email address, phone number and username, removing your password, signing out a device, [your app's own actions](#application-actions) and deleting your account. Accounts with [two-step verification](#two-step-verification) need both steps or a passkey. [Removing a password](#managing-sign-in-methods) always needs the current password and any second step.
 - **The passwordless app's names win** where the two apps use different names or error codes for the same thing.
 - **Emails are functions you pass in,** with his names. His apps have the text built in and send it with Amazon SES. His text is in our examples and docs. They are grouped under `emailAddress`, `password`, `passkey` and `signinCode`, and the ones for OAuth are under `emailAddress`. The notices, such as "new sign-in", are optional. His apps always send them.
 - **Accounts can have no password.** Signing in to one with a password returns `incorrect_password`, because he has no error code for it. "Forgot password" adds one, and so does [setting one while signed in](#managing-sign-in-methods).
@@ -220,9 +220,9 @@ Ours:
 
 - **Removing uses his update flows, unchanged until the new value is sent.** The actions that take the new email address, phone number, username or password also take `null`, which removes the current one right away. There are no extra actions or columns for it. In his apps the new value is always a string.
 - **Once a new email address or phone number is waiting for its code,** that update can't remove it anymore.
-- **Removing a password takes the current one,** as he asks for when changing it. Another identity check isn't enough, so someone who forgot it has to reset it first.
+- **Removing a password requires the current one** and the second step if enabled. Someone who forgot it can first update it after another allowed identity check or reset it, then verify with the new password.
 - **`last_signin_method`** is checked in the transaction that removes it, so two removals at once can't both succeed. When removing a password, being able to reset it doesn't count as another way to sign in.
-- **One password update flow** covers both adding and replacing a password. A passkey, a connected provider or a fresh identity code can also authorize the update. The server remembers if the user started without a password, so an older update can't overwrite one set in the meantime.
+- **One password update flow** covers both adding and replacing a password. A passkey can authorize the update on its own. A connected provider or a fresh identity code can do so only when two-step verification is off. The server remembers if the user started without a password, so an older update can't overwrite one set in the meantime.
 - **`rename_passkey`** needs no identity check, because the name is only a label.
 
 ## Passkey-only accounts and recovery codes
@@ -298,7 +298,7 @@ His older Lucia examples have two-step verification with authenticator apps: [on
 - **A method is removed by name,** and the page can show whether it's the last one. The last one turns two-step verification off. Confirming and cancelling take the ID the page shows, as when signing out a device.
 - **Adding or removing a method ends everything that was waiting for a second step,** [other unfinished changes](#one-table-for-temporary-records), and password resets where the code was already entered. They were allowed with the methods from before. It also forgets [remembered devices](#remembered-devices).
 - **Setting it up needs an identity check.** A password alone isn't enough, so a stolen one can't lock the owner out.
-- **Identity checks take the password and the second step, or a passkey.** Without this, someone in your inbox could turn it off. A signed-in password update also accepts a fresh identity code or a connected provider on its own. Password removal still takes both steps.
+- **Identity checks take the password and the second step, or a passkey.** Without this, someone in your inbox could turn it off. This includes signed-in password updates. Password removal always takes both steps.
 - **An email address or phone number that gets codes can't be removed** until its method is, only changed. It returns `used_for_two_factor`. Removing the password turns two-step verification off.
 - **The recovery codes are the ones for passkey-only accounts.** The first set comes with setting it up, if there are none left.
 - **A code from an app works once,** as [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238.html) says, and for up to 30 seconds after the app stops showing it.

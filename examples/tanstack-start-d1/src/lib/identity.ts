@@ -53,15 +53,11 @@ export function getIdentityVerificationMethods(options: {
   const twoFactorMethods = options.twoFactorMethods ?? []
   const passkeyRequired = user.passkeyOnly || verifyingAction === "passkey_only_update"
 
-  const secondStep = userPasswordVerified === true
+  if (user.twoFactorEnabled && !passkeyRequired) {
+    const secondStep = userPasswordVerified === true
 
-  if (
-    user.twoFactorEnabled &&
-    !passkeyRequired &&
-    (verifyingAction !== "password_update" || secondStep)
-  ) {
     return {
-      passkey: passkeyCount > 0 && verifyingAction !== "password_update",
+      passkey: passkeyCount > 0,
       passwordVerificationPath: secondStep ? undefined : "/verify-identity/verify-password",
       totp: secondStep && twoFactorMethods.includes("totp"),
       emailCode: secondStep && twoFactorMethods.includes("email_code"),
@@ -76,9 +72,7 @@ export function getIdentityVerificationMethods(options: {
     passwordVerificationPath:
       passkeyRequired || !options.canSendCodes || verifyingAction === undefined
         ? undefined
-        : user.twoFactorEnabled
-          ? "/verify-identity/verify-password"
-          : passwordVerificationPaths[verifyingAction],
+        : passwordVerificationPaths[verifyingAction],
     totp: false,
     emailCode: !passkeyRequired && options.canSendCodes && user.emailAddress !== null,
     phoneCode: !passkeyRequired && options.canSendCodes && user.phoneNumber !== null,

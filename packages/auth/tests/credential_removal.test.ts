@@ -992,8 +992,8 @@ describe.each([
   })
 })
 
-describe.each(["first password", "replacement", "replacement with two-step verification"])(
-  "signed-in password update (%s)",
+describe.each(["first password", "replacement"])(
+  "signed-in password update without two-step verification (%s)",
   (kind) => {
     test.each(["passkey", "oauth", "email", "phone"])("verify with %s", async (method) => {
       const app = await createTestApp({ ...everything, twoFactor: { methods: ["totp"] } })
@@ -1007,11 +1007,6 @@ describe.each(["first password", "replacement", "replacement with two-step verif
       const passkey = createPasskey()
       await registerPasskey(app, browser, passkey)
       await expectOk(connectOAuthAccount(app, browser))
-      const twoFactor = kind === "replacement with two-step verification"
-
-      if (twoFactor) {
-        await setTwoFactorMethods(app, ["totp"])
-      }
 
       const user = await app.auth.getUser(userId)
       expect(user).not.toHaveProperty("hasPassword")
@@ -1030,9 +1025,7 @@ describe.each(["first password", "replacement", "replacement with two-step verif
         oauthProviders: ["acme"],
         emailCode: true,
         phoneCode: true,
-        passwordVerificationPath: twoFactor
-          ? "/verify-identity/verify-password"
-          : "/update-password/verify-password"
+        passwordVerificationPath: "/update-password/verify-password"
       })
 
       await expectOk(browser.run("start_password_update"))
@@ -1072,12 +1065,85 @@ describe.each(["first password", "replacement", "replacement with two-step verif
       expect(await remove(browser, "password")).toBe("user_identity_not_verified")
       await expectOk(browser.run("set_password_update_new_password", { newPassword }))
       expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
-      expect((await app.auth.getUser(userId)).twoFactorEnabled).toBe(twoFactor)
+      expect((await app.auth.getUser(userId)).twoFactorEnabled).toBe(false)
 
       expect(await app.openBrowser().run("sign_in", { emailAddress, password: newPassword })).toBe(
-        twoFactor ? "two_factor_required" : "ok"
+        "ok"
       )
     })
+  }
+)
+
+test.each([
+  { methods: ["totp"] },
+  { methods: ["totp", "email_code"] },
+  { methods: ["totp", "phone_code"] },
+  { methods: ["email_code"] },
+  { methods: ["phone_code"] }
+] as const)(
+  "password updates require both steps or a passkey with $methods",
+  async ({ methods }) => {
+    const app = await createTestApp({ ...everything, twoFactor: { methods: [...methods] } })
+    const browser = app.openBrowser()
+    const userId = await createFullAccount(app, browser)
+    const passkey = createPasskey()
+    await registerPasskey(app, browser, passkey)
+    await expectOk(connectOAuthAccount(app, browser))
+    await setTwoFactorMethods(app, [...methods])
+
+    await expectOk(browser.run("start_password_update"))
+    expect(await browser.run("issue_identity_verification_email_code")).toBe("two_factor_required")
+    expect(await browser.run("issue_identity_verification_phone_code")).toBe("two_factor_required")
+
+    expect(
+      await browser.run("verify_identity_verification_email_code", { emailCode: "00000000" })
+    ).toBe("two_factor_required")
+
+    expect(
+      await browser.run("verify_identity_verification_phone_code", { phoneCode: "000000" })
+    ).toBe("two_factor_required")
+
+    expect(
+      await browser.run("issue_identity_verification_oauth_authorization_url", {
+        provider: "acme",
+        ...oauthURLs
+      })
+    ).toBe("two_factor_required")
+
+    expect(await browser.run("set_password_update_new_password", { newPassword })).toBe(
+      "user_identity_not_verified"
+    )
+
+    const { identityVerificationSession } =
+      await app.auth.validateRequestIdentityVerificationSessionToken(browser.openPage())
+
+    const options = {
+      user: await app.auth.getUser(userId),
+      verifyingAction: identityVerificationSession.verifyingAction,
+      twoFactorMethods: identityVerificationSession.twoFactorMethods,
+      passkeyCount: 1,
+      oauthAccounts: await app.auth.getUserOAuthAccounts(userId),
+      enabledOAuthProviders: ["acme"],
+      canSendCodes: true
+    }
+
+    for (const getMethods of [getD1Methods, getMongoDBMethods, getNeonMethods]) {
+      expect(getMethods(options)).toMatchObject({
+        passkey: true,
+        passwordVerificationPath: "/verify-identity/verify-password",
+        emailCode: false,
+        phoneCode: false,
+        oauthProviders: []
+      })
+    }
+
+    await verifyIdentityWithPasskey(app, browser, passkey)
+    expect(await remove(browser, "password")).toBe("user_identity_not_verified")
+    await expectOk(browser.run("set_password_update_new_password", { newPassword }))
+
+    expect(await app.openBrowser().run("sign_in", { emailAddress, password: newPassword })).toBe(
+      "two_factor_required"
+    )
   }
 )
 

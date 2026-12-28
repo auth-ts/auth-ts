@@ -802,7 +802,7 @@ describe("signing in on a remembered device", () => {
       )
 
       expect(await browser.run("issue_identity_verification_email_code")).toBe(
-        action === "start_password_update" ? "ok" : "two_factor_required"
+        "two_factor_required"
       )
 
       await expectOk(browser.run("verify_identity_verification_user_password", { password }))

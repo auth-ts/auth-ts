@@ -690,7 +690,6 @@ export async function issueIdentityVerificationPhoneCodeAction(
   }
 
   const methodErrorCode = getIdentityVerificationMethodErrorCode(
-    server,
     user,
     identityVerificationSession.verifyingAction,
     "phone_code",
@@ -869,7 +868,6 @@ export async function verifyIdentityVerificationPhoneCodeAction(
   }
 
   const methodErrorCode = getIdentityVerificationMethodErrorCode(
-    server,
     user,
     identityVerificationSession.verifyingAction,
     "phone_code",
@@ -886,9 +884,10 @@ export async function verifyIdentityVerificationPhoneCodeAction(
     return { errorCode: "phone_code_not_issued" }
   }
 
-  const rateLimit = user.twoFactorEnabled
-    ? server.userTwoFactorCodeVerificationRateLimit
-    : server.userPhoneCodeVerificationAuthenticationRateLimit
+  const rateLimit =
+    user.twoFactorEnabled && identityVerificationSession.userPasswordVerified
+      ? server.userTwoFactorCodeVerificationRateLimit
+      : server.userPhoneCodeVerificationAuthenticationRateLimit
 
   if (!(await rateLimit.consume(session.userId))) {
     return { errorCode: "rate_limited" }

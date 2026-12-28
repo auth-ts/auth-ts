@@ -1824,7 +1824,6 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
   }
 
   const methodErrorCode = getIdentityVerificationMethodErrorCode(
-    server,
     user,
     identityVerificationSession.verifyingAction,
     "passkey"
@@ -1984,7 +1983,6 @@ export async function issueIdentityVerificationEmailCodeAction(
   }
 
   const methodErrorCode = getIdentityVerificationMethodErrorCode(
-    server,
     user,
     identityVerificationSession.verifyingAction,
     "email_code",
@@ -2155,7 +2153,6 @@ export async function verifyIdentityVerificationEmailCodeAction(
   }
 
   const methodErrorCode = getIdentityVerificationMethodErrorCode(
-    server,
     user,
     identityVerificationSession.verifyingAction,
     "email_code",

@@ -78,7 +78,6 @@ export type IdentityVerificationMethod =
 
 // Returns null when the method can verify the user for the action.
 export function getIdentityVerificationMethodErrorCode(
-  server: Server,
   user: User,
   verifyingAction: VerifyingAction,
   method: IdentityVerificationMethod,
@@ -94,18 +93,6 @@ export function getIdentityVerificationMethodErrorCode(
     verifyingAction === identityVerificationSessionVerifyingActionPasskeyOnlyUpdate
   ) {
     return "passkey_required"
-  }
-
-  // A new code or a linked provider can authorize an update independently. Never
-  // promote a second-step code in a password-only app to a standalone check.
-  if (
-    server.passwordlessIdentityVerification &&
-    verifyingAction === identityVerificationSessionVerifyingActionPasswordUpdate &&
-    (method === "oauth" ||
-      ((method === "email_code" || method === "phone_code") &&
-        !identityVerificationSession?.userPasswordVerified))
-  ) {
-    return null
   }
 
   if (!user.twoFactorEnabled) {
@@ -152,12 +139,7 @@ export async function verifyActionUserPassword(
     return "unexpected_error"
   }
 
-  const methodErrorCode = getIdentityVerificationMethodErrorCode(
-    server,
-    user,
-    verifyingAction,
-    "password"
-  )
+  const methodErrorCode = getIdentityVerificationMethodErrorCode(user, verifyingAction, "password")
 
   if (methodErrorCode !== null) {
     return methodErrorCode
