@@ -91,14 +91,17 @@ test("a binding for passkey-only sign-in or rate limits adds its tables", async 
   const getSchema = async (
     value: string,
     passkey = `{ allowPasskeyOnly: ${value} }`,
-    totp = '{ issuer: "Example" }'
+    totp = '{ issuer: "Example", mailer }'
   ) => {
     await write(
       "auth.ts",
       config
         .replace("export const auth", `${mailer}\nexport const auth`)
         .replace("password: {", `password: { mailer, twoFactor: { totp: ${totp} },`)
-        .replace('rateLimit: "memory"', `passkey: ${passkey}, rateLimit: ${value}`)
+        .replace(
+          'rateLimit: "memory"',
+          `passkey: ${passkey}, oauth: { acme: { getUser: send, mailer } }, rateLimit: ${value}`
+        )
     )
 
     expect(await run("generate")).toMatchObject({ code: 0 })

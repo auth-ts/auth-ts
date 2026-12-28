@@ -163,17 +163,19 @@ const env: unknown = new Proxy(process.env, {
 })
 
 // Text from a binding isn't there yet, so checks such as the length of a key would refuse it.
-function removeBindings<T>(value: T): T | undefined {
+// Only looks at the fields of an option, because what is in them can be anything, such as a client of
+// the app that refers back to itself.
+function removeBindings<T>(value: T, depth = 1): T | undefined {
   if (value === placeholder || (Array.isArray(value) && value.includes(placeholder))) {
     return undefined
   }
 
-  if (!isPlainObject(value)) {
+  if (depth === 0 || !isPlainObject(value)) {
     return value
   }
 
   return Object.fromEntries(
-    Object.entries(value).map(([name, option]) => [name, removeBindings(option)])
+    Object.entries(value).map(([name, option]) => [name, removeBindings(option, depth - 1)])
   ) as T
 }
 
@@ -250,7 +252,8 @@ async function readConfig(file: string): Promise<SchemaOptions> {
             cookies: removeBindings(options.cookies),
             session: removeBindings(options.session),
             jwt: removeBindings(options.jwt),
-            oauth: removeBindings(options.oauth)
+            // Its fields are the providers.
+            oauth: removeBindings(options.oauth, 2)
           } as library.AuthOptions)
 
           configs.push(resolved)
