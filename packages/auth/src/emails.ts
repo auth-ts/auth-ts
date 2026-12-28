@@ -1,4 +1,5 @@
 import type { EmailCodeDelivery } from "./code_delivery"
+import { createDeliveryRequest } from "./delivery_request"
 import { emailTypeSignedInNotification, logActionInternalError, logRequestEmail } from "./logging"
 import type { ActionServer, Server } from "./server"
 import type { User } from "./user"
@@ -109,7 +110,7 @@ export async function sendSignupEmailAddressVerificationCodeEmail(
     to: emailAddress,
     code: emailAddressVerificationCode,
     purpose: "signup",
-    request: server.request
+    request: createDeliveryRequest(server.request)
   })
 }
 
@@ -122,7 +123,7 @@ export async function sendEmailAddressUpdateNewEmailAddressVerificationCodeEmail
     to: emailAddress,
     code: emailAddressVerificationCode,
     purpose: "email_address_update",
-    request: server.request
+    request: createDeliveryRequest(server.request)
   })
 }
 
@@ -135,7 +136,7 @@ export async function sendSigninEmailCode(
     to: emailAddress,
     code: emailCode,
     purpose: "signin",
-    request: server.request
+    request: createDeliveryRequest(server.request)
   })
 }
 
@@ -155,7 +156,7 @@ export async function sendIdentityVerificationEmailCode(
     to: emailAddress,
     code: emailCode,
     purpose: "identity_verification",
-    request: server.request
+    request: createDeliveryRequest(server.request)
   })
 }
 
@@ -191,7 +192,7 @@ export async function sendPasswordResetEmailCodeEmail(
     to: emailAddress,
     code: emailCode,
     purpose: "password_reset",
-    request: server.request
+    request: createDeliveryRequest(server.request)
   })
 }
 

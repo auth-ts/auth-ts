@@ -66,9 +66,9 @@ It gets an object with these:
 - **`to`** is the email address or phone number.
 - **`code`** is the code to show.
 - **`purpose`** is what the code is for.
-- **`request`** is the browser's request that asked for this code. Its headers and cookies are there, but its body has already been read.
+- **`request`** is a copy of the browser's request that asked for this code, with its URL, headers and your own cookies. It has no body. auth.ts also leaves out its own cookies and the `Authorization` and `Proxy-Authorization` headers, because with the code they could be enough to act as the user.
 
-**Never log `request`, put it in a queue or send it to another service.** Its cookies can sign in as the user, and together with `code` they pass the check that the code is for. Read what you need, such as the language, and only pass that on. Someone else can ask for a code to a user's address, and they choose the headers. So don't put a header such as `Host` or `Origin` in a link, or show one in the message.
+**Don't trust the headers of `request`.** Someone else can ask for a code to a user's address, and they choose what is in them. So don't put `Host`, `Origin` or an `X-Forwarded` header in a link, and don't show a header in the message. Your own cookies may be secret too, so only pass on what you need, such as the language, and don't log `code`.
 
 | `purpose`               | When it's sent                                                                                                        | What turns it on                                                                                             |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |

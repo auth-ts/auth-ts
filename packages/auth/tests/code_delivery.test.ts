@@ -1,5 +1,7 @@
 import { describe, expect, test, vi } from "vitest"
+import { sessionTokenCookieNames } from "../src/action_definitions"
 import type { ActionName } from "../src/client"
+import { isAuthCookieName } from "../src/cookies"
 import {
   type AuthOptions,
   createAuth,
@@ -323,6 +325,75 @@ test("calls at the same time each get their own request", async () => {
   expect(sent.toSorted()).toEqual(
     languages.map((language) => `${language}@example.com ${language}`).toSorted()
   )
+})
+
+test.each([{}, { prefix: "myapp" }, { prefix: "myapp", domain: "example.com" }])(
+  "the request has no credentials, and changing it changes nothing with cookies %o",
+  async (cookies) => {
+    const received: Request[] = []
+
+    const app = await createTestApp({
+      methods: ["password", "signinCode"],
+      cookies,
+      changeOptions: (options) => ({
+        ...options,
+        emailAddress: {
+          async sendCode(delivery) {
+            await options.emailAddress!.sendCode(delivery)
+            received.push(new Request(delivery.request))
+
+            for (const name of ["Cookie", "Origin", "Host", "Accept-Language"]) {
+              delivery.request.headers.set(name, "changed")
+            }
+          }
+        }
+      })
+    })
+
+    const browser = app.openBrowser({
+      headers: { Authorization: "Bearer secret", "Proxy-Authorization": "Basic secret" }
+    })
+
+    browser.cookies.set("locale", "de")
+    browser.cookies.set("theme", "a=b")
+    await signUp(app, browser)
+    advanceTime(minute)
+    await expectOk(browser.run("start_email_address_update"))
+    await expectOk(browser.run("issue_identity_verification_email_code"))
+    const code = app.lastCode("sendIdentityVerificationEmailCode")
+    await expectOk(browser.run("verify_identity_verification_email_code", { emailCode: code }))
+    expect([...browser.cookies.keys()].join()).toMatch(/session_token/)
+    expect(received).toHaveLength(2)
+
+    for (const { headers } of received) {
+      expect(headers.get("Cookie")).toBe("locale=de; theme=a=b")
+      expect(headers.has("Authorization")).toBe(false)
+      expect(headers.has("Proxy-Authorization")).toBe(false)
+    }
+  }
+)
+
+test("knows the names of every cookie of auth.ts", () => {
+  const names = [
+    ...Object.values(sessionTokenCookieNames),
+    "session_token_a1b2",
+    "session_token_temporary",
+    "session_token_not_remembered",
+    "session_token_renewed",
+    "session_jwt",
+    "session_ended_a1b2",
+    "remembered_device_token_a1b2"
+  ]
+
+  for (const name of names) {
+    for (const prefix of ["", "__Host-", "__Secure-", "myapp.", "__Host-myapp."]) {
+      expect(isAuthCookieName(prefix + name)).toBe(true)
+    }
+  }
+
+  for (const name of ["locale", "session", "my_session_token", "__Host-theme", "session_token.x"]) {
+    expect(isAuthCookieName(name)).toBe(false)
+  }
 })
 
 test("an action waits until the code is delivered", async () => {

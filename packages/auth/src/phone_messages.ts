@@ -1,4 +1,5 @@
 import type { PhoneCodeDelivery } from "./code_delivery"
+import { createDeliveryRequest } from "./delivery_request"
 import { getClientIPAddressRateLimitKey, type RateLimiter } from "./ratelimit"
 import type { Server } from "./server"
 
@@ -24,7 +25,7 @@ export async function sendSignupPhoneNumberVerificationCode(
     to: phoneNumber,
     code: phoneNumberVerificationCode,
     purpose: "signup",
-    request: server.request
+    request: createDeliveryRequest(server.request)
   })
 }
 
@@ -37,7 +38,7 @@ export async function sendPhoneNumberUpdateNewPhoneNumberVerificationCode(
     to: phoneNumber,
     code: phoneNumberVerificationCode,
     purpose: "phone_number_update",
-    request: server.request
+    request: createDeliveryRequest(server.request)
   })
 }
 
@@ -50,7 +51,7 @@ export async function sendIdentityVerificationPhoneCode(
     to: phoneNumber,
     code: phoneCode,
     purpose: "identity_verification",
-    request: server.request
+    request: createDeliveryRequest(server.request)
   })
 }
 
@@ -63,7 +64,7 @@ export async function sendSigninPhoneCode(
     to: phoneNumber,
     code: phoneCode,
     purpose: "signin",
-    request: server.request
+    request: createDeliveryRequest(server.request)
   })
 }
 
@@ -76,7 +77,7 @@ export async function sendPasswordResetPhoneCode(
     to: phoneNumber,
     code: phoneCode,
     purpose: "password_reset",
-    request: server.request
+    request: createDeliveryRequest(server.request)
   })
 }
 

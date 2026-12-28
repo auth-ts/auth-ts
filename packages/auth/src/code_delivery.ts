@@ -22,11 +22,10 @@ interface CodeDelivery {
   /** The code to show. */
   code: string
   /**
-   * The request that asked for this code, such as to read the user's language. Its body is already read.
+   * A copy of the request that asked for this code, such as to read the user's language. It has no body,
+   * no `Authorization` headers and none of the cookies of auth.ts. Your own cookies are still there.
    *
-   * Its cookies can sign in as the user, and together with `code` they pass the check it's for. Don't log
-   * it, put it in a queue or send it to another service. The browser chooses its headers, so don't build
-   * a link from them.
+   * The browser chooses its headers, so don't build a link from them or show them in a message.
    */
   request: Request
 }
