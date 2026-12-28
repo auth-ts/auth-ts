@@ -368,13 +368,32 @@ export const note = pgTable("note", {
 })
 ```
 
-| ID      | SQLite and D1        | Postgres                                | Compare it with                                                                 |
-| ------- | -------------------- | --------------------------------------- | ------------------------------------------------------------------------------- |
-| Text    | `text("user_id")`    | `text("user_id")`                       | `session.userId`                                                                |
-| UUID    | `text("user_id")`    | `uuid("user_id")`                       | `session.userId`                                                                |
-| Integer | `integer("user_id")` | `bigint("user_id", { mode: "bigint" })` | `BigInt(session.userId)` on Postgres, `Number(session.userId)` on SQLite and D1 |
+| ID      | SQLite and D1        | Postgres                                | Compare it with                                                   |
+| ------- | -------------------- | --------------------------------------- | ----------------------------------------------------------------- |
+| Text    | `text("user_id")`    | `text("user_id")`                       | `session.userId`                                                  |
+| UUID    | `text("user_id")`    | `uuid("user_id")`                       | `session.userId`                                                  |
+| Integer | `integer("user_id")` | `bigint("user_id", { mode: "bigint" })` | `BigInt(session.userId)` on Postgres. See below for SQLite and D1 |
 
-On SQLite and D1, Drizzle reads an integer as a JavaScript number, which is only exact up to 9,007,199,254,740,991. auth.ts doesn't have this limit, and the database counts up from 1, so you only get there if you set a higher ID yourself.
+Don't use `Number(session.userId)` on SQLite and D1. JavaScript numbers are only exact up to 9007199254740991, so `Number("9007199254740993")` is 9007199254740992, which is another user. Send the string, and let the database turn it into an integer:
+
+```ts
+import { eq, sql } from "drizzle-orm"
+
+const userId = sql`CAST(${session.userId} AS INTEGER)`
+
+await db.insert(note).values({ userId, body: "Hello" })
+const notes = await db.select({ body: note.body }).from(note).where(eq(note.userId, userId))
+```
+
+Reading has the same limit, because Drizzle and D1 return an integer as a number. If you need the ID of another user, read it as text:
+
+```ts
+const authors = await db
+  .select({ userId: sql<string>`CAST(${note.userId} AS TEXT)`, body: note.body })
+  .from(note)
+```
+
+The database counts up from 1, so you only have IDs that large if you set one yourself. This works for all of them, and still uses an index on `user_id`.
 
 If you use triggers, one that stops auth.ts from saving a record has to fail with an error, such as `RAISE(ABORT, 'message')`. With `RAISE(IGNORE)`, or `RETURN NULL` on Postgres, the database says that everything went well.
 

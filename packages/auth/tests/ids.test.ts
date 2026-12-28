@@ -1,3 +1,8 @@
+import { DatabaseSync } from "node:sqlite"
+import { eq, sql } from "drizzle-orm"
+import { drizzle as drizzleD1 } from "drizzle-orm/d1"
+import { drizzle as drizzleNodeSQLite } from "drizzle-orm/node-sqlite"
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
 import { MongoClient } from "mongodb"
 import { describe, expect, test, vi } from "vitest"
 import { createCollections, MongoDatabase } from "../src/adapters/mongodb"
@@ -14,6 +19,7 @@ import {
   signUp,
   verifySignupEmailAddress
 } from "./helpers/app"
+import { openD1 } from "./helpers/d1"
 import { createDrizzlePostgresDatabase, createSQLiteDatabase } from "./helpers/databases"
 import { DocumentDatabase } from "./helpers/document_database"
 import { createOptions } from "./helpers/option_migrations"
@@ -87,7 +93,9 @@ describe("the option", () => {
     const client = new MongoClient("mongodb://127.0.0.1:1")
 
     for (const id of ["integer", { twoFactor: "integer" }] as const) {
+      // @ts-expect-error TypeScript refuses it too
       expect(() => new MongoDatabase(client, { id })).toThrow(/integer/)
+      // @ts-expect-error TypeScript refuses it too
       await expect(createCollections(client, { id })).rejects.toThrow(/integer/)
     }
 
@@ -335,4 +343,69 @@ test("every kind of character works for several accounts and JWTs", async () => 
   await expectOk(browser.run("sign_out", { sessionId: second.session.id }))
   expect(await getAccounts()).toEqual([[first.session.id, true]])
   await app.database.close()
+})
+
+// The example from "In your own tables" in the docs.
+describe("an app's own integer column on SQLite", () => {
+  const note = sqliteTable(
+    "note",
+    { userId: integer("user_id").notNull(), body: text("body").notNull() },
+    (table) => [index("note_user_id_idx").on(table.userId)]
+  )
+
+  const statements = [
+    "CREATE TABLE note (user_id INTEGER NOT NULL, body TEXT NOT NULL)",
+    "CREATE INDEX note_user_id_idx ON note (user_id)"
+  ]
+
+  const open = {
+    "node:sqlite": async () => {
+      const client = new DatabaseSync(":memory:")
+      client.exec(statements.join(";"))
+      return { db: drizzleNodeSQLite({ client }), close: async () => client.close() }
+    },
+    "Cloudflare D1": async () => {
+      const { databases, close } = await openD1(1)
+      const d1 = databases[0]!
+
+      for (const statement of statements) {
+        await d1.prepare(statement).run()
+      }
+
+      // The two have the same methods, but TypeScript can't call them on a union.
+      return { db: drizzleD1(d1) as unknown as ReturnType<typeof drizzleNodeSQLite>, close }
+    }
+  }
+
+  test.for(Object.entries(open))("is exact for large IDs on %s", async ([, open]) => {
+    const { db, close } = await open()
+
+    // The first two are the same JavaScript number.
+    const ids = ["9007199254740992", "9007199254740993", "9223372036854775807", "7"]
+    expect(Number(ids[1])).toBe(Number(ids[0]))
+
+    for (const id of ids) {
+      const userId = sql`CAST(${id} AS INTEGER)`
+      await db.insert(note).values({ userId, body: id })
+    }
+
+    for (const id of ids) {
+      const userId = sql`CAST(${id} AS INTEGER)`
+      const isOwn = eq(note.userId, userId)
+      expect(await db.select({ body: note.body }).from(note).where(isOwn)).toEqual([{ body: id }])
+
+      const plan = await db.all<{ detail: string }>(
+        sql`EXPLAIN QUERY PLAN SELECT body FROM note WHERE ${isOwn}`
+      )
+
+      expect(plan[0]!.detail).toContain("USING INDEX note_user_id_idx (user_id=?)")
+    }
+
+    const authors = await db
+      .select({ userId: sql<string>`CAST(${note.userId} AS TEXT)`, body: note.body })
+      .from(note)
+
+    expect(authors).toEqual(ids.map((id) => ({ userId: id, body: id })))
+    await close()
+  })
 })
