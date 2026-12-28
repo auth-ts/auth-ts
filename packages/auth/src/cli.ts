@@ -6,7 +6,7 @@ import { createJiti } from "jiti"
 import { AuthDatabase } from "./database"
 import * as library from "./index"
 import { type AuthDatabaseNames, renameColumn, renameTable } from "./database_names"
-import { isFeatureConfigured, resolveFeature } from "./feature_options"
+import { isFeatureConfigured, isPlainObject, resolveFeature } from "./feature_options"
 import { resolveRateLimit } from "./ratelimit"
 import { getAuthDatabase } from "./server"
 import {
@@ -168,11 +168,7 @@ function removeBindings<T>(value: T): T | undefined {
     return undefined
   }
 
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    Object.getPrototypeOf(value) !== Object.prototype
-  ) {
+  if (!isPlainObject(value)) {
     return value
   }
 
@@ -182,33 +178,46 @@ function removeBindings<T>(value: T): T | undefined {
 }
 
 // A switch from a binding counts as on, because it could be. The tables only depend on what is there.
-function resolveSwitches<T>(value: T, name?: string): T {
-  if (value === placeholder) {
-    return (name === undefined || switches.has(name) ? true : value) as T
+// The other fields stay as they are, because they can hold anything, such as a client of the app.
+function resolveSwitches(option: unknown, names: string[]): unknown {
+  if (option === placeholder) {
+    return true
   }
 
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    Object.getPrototypeOf(value) !== Object.prototype
-  ) {
-    return value
+  if (!isPlainObject(option)) {
+    return option
   }
 
-  return Object.fromEntries(
-    Object.entries(value).map(([key, option]) => [key, resolveSwitches(option, key)])
-  ) as T
+  const switches = names.filter((name) => option[name] === placeholder)
+  return { ...option, ...Object.fromEntries(switches.map((name) => [name, true])) }
 }
 
-const switches = new Set([
-  "enabled",
-  "emailAddress",
-  "phoneNumber",
-  "reset",
-  "identityVerification",
-  "allowPasskeyOnly",
-  "allowRememberDevice"
-])
+const codeSwitches = ["enabled", "emailAddress", "phoneNumber"]
+
+function resolvePassword(option: unknown): unknown {
+  const password = resolveSwitches(option, ["enabled"])
+
+  return isPlainObject(password)
+    ? {
+        ...password,
+        reset: resolveSwitches(password.reset, codeSwitches),
+        twoFactor: resolveTwoFactor(password.twoFactor)
+      }
+    : password
+}
+
+function resolveTwoFactor(option: unknown): unknown {
+  if (!isPlainObject(option)) {
+    return option
+  }
+
+  return {
+    ...(resolveSwitches(option, codeSwitches) as object),
+    identityVerification: resolveSwitches(option.identityVerification, codeSwitches),
+    // Without its key it still has a column.
+    totp: option.totp && (removeBindings(option.totp) ?? {})
+  }
+}
 
 async function readConfig(file: string): Promise<SchemaOptions> {
   if (existsSync(".env")) {
@@ -227,11 +236,11 @@ async function readConfig(file: string): Promise<SchemaOptions> {
           // The checks and the tables both use this, so they agree on what a binding turns on.
           const resolved = {
             ...options,
-            username: resolveSwitches(options.username),
-            password: resolveSwitches(options.password),
-            passkey: resolveSwitches(options.passkey),
-            signinCode: resolveSwitches(options.signinCode),
-            rateLimit: resolveSwitches(options.rateLimit)
+            username: resolveSwitches(options.username, ["enabled"]),
+            password: resolvePassword(options.password),
+            passkey: resolveSwitches(options.passkey, ["enabled", "allowPasskeyOnly"]),
+            signinCode: resolveSwitches(options.signinCode, codeSwitches),
+            rateLimit: resolveSwitches(options.rateLimit, [])
           } as library.AuthOptions
 
           const auth = library.createAuth({
@@ -241,7 +250,6 @@ async function readConfig(file: string): Promise<SchemaOptions> {
             cookies: removeBindings(options.cookies),
             session: removeBindings(options.session),
             jwt: removeBindings(options.jwt),
-            password: removeBindings(resolved.password),
             oauth: removeBindings(options.oauth)
           } as library.AuthOptions)
 

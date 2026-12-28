@@ -80,18 +80,25 @@ test.for([
   expect(await read("auth-schema.ts")).toBe(schema)
 })
 
+// The app's own fields can refer back to each other.
+const mailer = "const mailer: Record<string, unknown> = {}; mailer.config = { mailer }"
+
 test("a binding for passkey-only sign-in or rate limits adds its tables", async ({
   run,
   read,
   write
 }) => {
-  const getSchema = async (value: string) => {
+  const getSchema = async (
+    value: string,
+    passkey = `{ allowPasskeyOnly: ${value} }`,
+    totp = '{ issuer: "Example" }'
+  ) => {
     await write(
       "auth.ts",
-      config.replace(
-        'rateLimit: "memory"',
-        `passkey: { allowPasskeyOnly: ${value} }, rateLimit: ${value}`
-      )
+      config
+        .replace("export const auth", `${mailer}\nexport const auth`)
+        .replace("password: {", `password: { mailer, twoFactor: { totp: ${totp} },`)
+        .replace('rateLimit: "memory"', `passkey: ${passkey}, rateLimit: ${value}`)
     )
 
     expect(await run("generate")).toMatchObject({ code: 0 })
@@ -100,11 +107,20 @@ test("a binding for passkey-only sign-in or rate limits adds its tables", async 
 
   const schema = await getSchema("true")
 
-  for (const name of ["passkey_only", "recovery_code", "rate_limit"]) {
+  for (const name of ["two_factor", "passkey_only", "recovery_code", "rate_limit"]) {
     expect(schema).toContain(`"${name}"`)
   }
 
   expect(await getSchema("env.FLAG")).toBe(schema)
+
+  // These have no prototype.
+  expect(
+    await getSchema(
+      "env.FLAG",
+      "Object.assign(Object.create(null), { allowPasskeyOnly: env.FLAG })",
+      'Object.assign(Object.create(null), { issuer: "Example", encryptionKey: env.KEY })'
+    )
+  ).toBe(schema)
 })
 
 test("finds auth.ts and writes the tables it needs", async ({ run, read, write }) => {

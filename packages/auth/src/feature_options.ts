@@ -24,7 +24,7 @@ export function resolveFeature<Options extends { enabled?: boolean }>(
   return option
 }
 
-function isPlainObject(value: unknown): value is object {
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null) {
     return false
   }

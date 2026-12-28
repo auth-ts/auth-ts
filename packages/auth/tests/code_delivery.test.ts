@@ -7,8 +7,7 @@ import {
   createAuth,
   type EmailCodeDelivery,
   type EmailCodePurpose,
-  type PhoneCodeDelivery,
-  type PhoneCodePurpose
+  type PhoneCodeDelivery
 } from "../src/index"
 import { createSharedServer } from "../src/server"
 import {
@@ -356,6 +355,8 @@ test.each([{}, { prefix: "myapp" }, { prefix: "myapp", domain: "example.com" }])
 
     browser.cookies.set("locale", "de")
     browser.cookies.set("theme", "a=b")
+    // It isn't one of auth.ts, but its name starts like one.
+    browser.cookies.set("session_token_ui_language", "de")
     await signUp(app, browser)
     advanceTime(minute)
     await expectOk(browser.run("start_email_address_update"))
