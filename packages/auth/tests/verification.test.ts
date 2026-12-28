@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { AuthDatabase } from "../src/database"
-import { InvalidSignupSessionTokenError } from "../src/signup"
+import * as signup from "../src/signup"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -39,16 +39,19 @@ let app: TestApp
 afterEach(() => app.database.close())
 
 test("an email signup without phone numbers doesn't look up a phone code", async () => {
+  const validate = vi.spyOn(signup, "validateRequestSignupSessionToken")
   app = await createTestApp()
   const browser = app.openBrowser()
   await expectOk(browser.run("start_signup", { emailAddress }))
 
   const findOne = vi.spyOn(AuthDatabase.prototype, "findOne")
   const { signupSession } = await app.auth.validateRequestSignupSessionToken(browser.openPage())
+  expect(signupSession.emailAddress).toBe(emailAddress)
   expect(findOne.mock.lastCall![1].include).not.toHaveProperty("phoneCode")
 
-  expect(signupSession).toMatchObject({
-    emailAddress,
+  const internal = await validate.mock.results[0]!.value
+
+  expect(internal.signupSession).toMatchObject({
     phoneNumberVerificationCodeHash: null,
     phoneNumberVerificationCodeSalt: null,
     phoneNumberVerificationCodeCreatedAt: null
@@ -56,11 +59,19 @@ test("an email signup without phone numbers doesn't look up a phone code", async
 })
 
 test("a pending phone signup keeps its code while new phone signups are off", async () => {
+  const validate = vi.spyOn(signup, "validateRequestSignupSessionToken")
   app = await createTestApp({ phoneNumber: true })
   const browser = app.openBrowser()
   await expectOk(browser.run("start_signup", { phoneNumber }))
   const { signupSession } = await app.auth.validateRequestSignupSessionToken(browser.openPage())
-  expect(signupSession.phoneNumberVerificationCodeCreatedAt).toBeInstanceOf(Date)
+  expect(signupSession.phoneNumber).toBe(phoneNumber)
+  const original = await validate.mock.results[0]!.value
+
+  expect(original.signupSession).toMatchObject({
+    phoneNumberVerificationCodeHash: expect.any(Uint8Array),
+    phoneNumberVerificationCodeSalt: expect.any(Uint8Array),
+    phoneNumberVerificationCodeCreatedAt: expect.any(Date)
+  })
 
   const createDatabase = async () => app.database
 
@@ -74,11 +85,22 @@ test("a pending phone signup keeps its code while new phone signups are off", as
 
   const pending = await disabled.auth.validateRequestSignupSessionToken(browser.openPage())
   expect(pending.signupSession).toEqual(signupSession)
+  const internal = await validate.mock.results[1]!.value
+  expect(internal.signupSession).toEqual(original.signupSession)
 
   const removed = await createTestApp({ createDatabase })
 
   await expect(removed.auth.validateRequestSignupSessionToken(browser.openPage())).rejects.toThrow(
-    InvalidSignupSessionTokenError
+    signup.InvalidSignupSessionTokenError
+  )
+
+  const resumed = disabled.openBrowser()
+  browser.cookies.forEach((value, name) => resumed.cookies.set(name, value))
+
+  await expectOk(
+    resumed.run("verify_signup_phone_number_verification_code", {
+      verificationCode: app.lastCode("sendSignupPhoneNumberVerificationCode")
+    })
   )
 })
 
