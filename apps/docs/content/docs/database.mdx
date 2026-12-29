@@ -60,6 +60,8 @@ Run all three again when you turn a sign-in method on or off, or update `@auth-t
 
 On SQLite and D1 with Drizzle 0.45, don't use `drizzle-kit push` once you have users. When you turn on two-factor or passkey-only accounts, it takes their default of `false` for a missing one. It then asks to delete every user, and with `--force` it doesn't ask. `generate` and `migrate` keep them, and on D1 so does `cf d1 migrations apply`.
 
+Asynchronous SQLite connections without `batch`, such as Drizzle on OP-SQLite, SQLite Cloud or Turso Database, aren't supported.
+
 With `drizzle-orm/sqlite-proxy` on Drizzle 1.0, also pass the `codecs` of the driver behind it, such as `nodeSQLiteCodecs` from `drizzle-orm/node-sqlite` or `d1Codecs` from `drizzle-orm/d1`. Without them, your own queries get `0` and `1` for flags such as `passkeyOnly`. auth.ts works either way.
 
 Continue to [your first sign-in](/docs/first-sign-in).
