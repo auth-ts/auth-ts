@@ -301,7 +301,7 @@ Start from each baseline we support and update straight to the current code, inc
 2. **Add the app's own tables,** with rows that refer to users, sessions and other auth.ts tables, some with `ON DELETE CASCADE` and some with `SET NULL`. Keep foreign keys on.
 3. **Update as [the docs](apps/docs/content/docs/database.mdx) say:** `auth-ts generate` with the same config, next to the old `auth-schema.ts` and migrations, then `drizzle-kit generate`, then apply it. Test `drizzle-kit push` where the docs allow it. For apps without Drizzle, run the SQL we tell them to add.
 4. **Compare everything:**
-   - `generate` didn't need `--allow-removal`.
+   - `generate` didn't need `--allow-removal`. It only compares with the old `auth-schema.ts`, so also check that the SQL drops nothing.
    - Every row is still there with the same values, in our tables and the app's. Compare the values, not only the number of rows.
    - Every reference still points to the same row.
    - The tables, indexes and foreign keys are the same as in a new app.

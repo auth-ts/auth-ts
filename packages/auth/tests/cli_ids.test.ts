@@ -2,8 +2,7 @@ import { rm } from "node:fs/promises"
 import { join } from "node:path"
 import { describe, expect, test } from "vitest"
 import type { Dialect } from "../src/database_names"
-import { copyHistory } from "./helpers/cli_histories"
-import { directory, expectCompared, read, run, withPasskeys, write } from "./helpers/cli_migrations"
+import { directory, read, run, withPasskeys, write } from "./helpers/cli_migrations"
 import { runDrizzleKit } from "./helpers/migrations"
 
 const withId = (id: string, dialect: Dialect): string =>
@@ -65,6 +64,56 @@ describe.each(["sqlite", "postgresql"] as const)("on %s", (dialect) => {
     expect((await run()).output).toContain(`session (${type} to text)`)
   })
 
+  test.each([
+    { name: "their usual names", database: "" },
+    { name: "other names", database: "plural: true, camelCase: true, " }
+  ])("finds the IDs of all tables with $name after other columns", async ({ database }) => {
+    const getConfig = (id: string) =>
+      withPasskeys("{ allowPasskeyOnly: true }", dialect)
+        .replace("dialect:", `${database}${id}dialect:`)
+        .replace("password: {", "password: { twoFactor: { emailAddress: true },")
+        .replace("  rateLimit:", "  oauth: { acme: provider },\n  rateLimit:")
+
+    await write("auth.ts", getConfig(""))
+    expect((await run()).code).toBe(0)
+    const generated = await read("auth-schema.ts")
+
+    // The first table only has another column in front, and the others have theirs last.
+    const schema = generated
+      .replace(/^( {2}id: .*\n)( {2}emailAddress: .*\n)/m, "$2$1")
+      .replace(/(\{\n)( {2}id: .*),\n([^]*?)\n(?=\})/g, "$1$3,\n$2\n")
+
+    expect(schema).not.toMatch(/\{\n {2}id: /)
+    expect(schema.match(/^ {2}id: .*\n\}/gm)).toHaveLength(6)
+    await write("auth-schema.ts", schema)
+
+    await write("auth.ts", getConfig('id: "integer", '))
+    const { code, output } = await run()
+    expect(code).toBe(1)
+    const type = dialect === "sqlite" ? "integer" : "bigint"
+
+    const tables = [
+      "user",
+      "session",
+      "verification",
+      "passkey",
+      "oauthAccount",
+      "twoFactor",
+      "recoveryCode"
+    ]
+
+    expect(output).toContain(
+      `changes the type of the IDs of ${tables.map((table) => `${table} (text to ${type})`).join(", ")}.`
+    )
+
+    expect(await read("auth-schema.ts")).toBe(schema)
+
+    // The same types in another order are nothing new.
+    await write("auth.ts", getConfig(""))
+    expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+    expect(await read("auth-schema.ts")).toBe(generated)
+  })
+
   test("keeps random strings when the next IDs are other text", async () => {
     await write("auth.ts", withPasskeys("{}", dialect))
     expect((await run()).code).toBe(0)
@@ -95,12 +144,7 @@ describe.each(["sqlite", "postgresql"] as const)("on %s", (dialect) => {
     expect(await run()).toMatchObject({ code: 1, output: both })
     expect(await read("auth-schema.ts")).toBe(schema)
 
-    // Also from the migrations.
-    await rm(join(directory, "auth-schema.ts"))
-    expect((await run()).output).toContain(both)
-
     // Each on its own says only what it's about.
-    await write("auth-schema.ts", schema)
     await write("auth.ts", withUsername(withPasskeys("{}", dialect)))
     expect(await run()).toMatchObject({ code: 1, output: error })
     await write("auth.ts", withId(throwing, dialect))
@@ -121,7 +165,6 @@ describe.each(["sqlite", "postgresql"] as const)("on %s", (dialect) => {
     const before = await read("auth-schema.ts")
     await runDrizzleKit(directory, dialect, "random")
 
-    // With other names too, and in the migrations that only store what changed.
     await write("auth.ts", withId(`{ verification: ${throwing} }`, dialect))
     expect((await run()).code).toBe(0)
     const schema = await read("auth-schema.ts")
@@ -130,17 +173,11 @@ describe.each(["sqlite", "postgresql"] as const)("on %s", (dialect) => {
     expect(await run()).toMatchObject({ code: 1, output: error })
     expect(await read("auth-schema.ts")).toBe(schema)
 
-    await rm(join(directory, "auth-schema.ts"))
-    const { code, output } = await run()
-    expect(code).toBe(1)
-    expect(output).toContain(`snapshot.json has the tables from before. ${error}`)
-
     expect((await run("--allow-removal")).code).toBe(0)
     expect(await read("auth-schema.ts")).toBe(before)
-    await runDrizzleKit(directory, dialect, "random_again")
-    await rm(join(directory, "auth-schema.ts"))
-    await expectCompared(run())
+    expect(await runDrizzleKit(directory, dialect, "random_again")).toMatch(/DROP INDEX/)
 
+    // With other names too.
     await write(
       "auth.ts",
       withId(throwing, dialect).replace("dialect:", "plural: true, camelCase: true, dialect:")
@@ -154,33 +191,6 @@ describe.each(["sqlite", "postgresql"] as const)("on %s", (dialect) => {
     )
 
     expect((await run()).output).toContain(error)
-  })
-
-  test("finds the type of the IDs in migrations", async () => {
-    await copyHistory("migrations", dialect)
-    await write("auth.ts", withPasskeys("{}", dialect))
-    await expectCompared(run())
-    await rm(join(directory, "auth-schema.ts"))
-
-    await write("auth.ts", withId('"integer"', dialect))
-    const type = dialect === "sqlite" ? "integer" : "bigint"
-    const { code, output } = await run()
-    expect(code).toBe(1)
-    expect(output).toMatch(/migrations\/\w+\/snapshot\.json has the tables from before/)
-
-    expect(output).toContain(
-      `changes the type of the IDs of user (text to ${type}), session (text to ${type}), verification (text to ${type}), passkey (text to ${type}).`
-    )
-
-    // On Postgres, the next one only stores what changed.
-    expect((await run("--allow-removal")).code).toBe(0)
-    await runDrizzleKit(directory, dialect, "integers")
-    await rm(join(directory, "auth-schema.ts"))
-    await expectCompared(run())
-    await rm(join(directory, "auth-schema.ts"))
-
-    await write("auth.ts", withPasskeys("{}", dialect))
-    expect((await run()).output).toContain(`user (${type} to text)`)
   })
 })
 
@@ -201,26 +211,6 @@ test("keeps what passkeys find their user by", async () => {
   )
 
   expect((await run("--allow-removal")).code).toBe(0)
-})
-
-test("compares nothing with snapshots that leave out the types", async () => {
-  await write("auth.ts", withId('"integer"', "sqlite"))
-  const columns = { id: { name: "id" }, identity_verified: { name: "identity_verified" } }
-
-  await write(
-    "drizzle/meta/0000_snapshot.json",
-    JSON.stringify({
-      version: "6",
-      dialect: "sqlite",
-      id: "first",
-      tables: {
-        user: { name: "user", columns: { ...columns, created_at: { name: "created_at" } } },
-        verification: { name: "verification", columns }
-      }
-    })
-  )
-
-  expect((await run()).code).toBe(0)
 })
 
 test.each([

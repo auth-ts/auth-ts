@@ -2,8 +2,8 @@
 "@auth-ts/auth": patch
 ---
 
-`auth-ts generate` now always notices that your config changes the type of your IDs. It missed this for a table whose `id` wasn't its first column, in `auth-schema.ts` or in a migration, and wrote the new schema without `--allow-removal`.
+`auth-ts generate` is simpler, and only compares your config with the file it replaces: `auth-schema.ts`, or the one you choose with `--output`. It no longer looks for older schemas or reads your migrations, so tables of your own can't stop it anymore.
 
-It also finds passkeys, connected accounts, second steps and recovery codes in a migration if you renamed their table by hand, such as `passkeys` next to `verification`. Before, turning off passkeys then wrote a schema without them, if `auth-schema.ts` was missing or older than the migration.
+It still refuses to remove what users saved without `--allow-removal`, if that file has it. If you deleted, moved or restored an old version of the file, it can't notice what the next migration deletes. So [keep it in Git](https://authts.dev/docs/database#keep-auth-schemats-in-git), and read every migration before you apply it. When the file is missing, `generate` says that it compared nothing. The docs also have an optional check for CI.
 
-If your config still needs a table or column that you renamed by hand, `generate` now says so and stops, because the next migration could drop it. Rename it to the name from your config with a migration first, or use `--allow-removal` if you can lose its data.
+It now also notices that your config changes the type of your IDs if `id` isn't the first column of its table.

@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { afterEach, beforeEach, expect } from "vitest"
+import { afterEach, beforeEach } from "vitest"
 import type { Dialect } from "../../src/database_names"
 import { config, runCLI } from "./cli"
 import { linkDrizzle } from "./migrations"
@@ -31,14 +31,5 @@ export const withPasskeys = (passkey = "{}", dialect: Dialect = "sqlite"): strin
 
 export const withoutPasskeys = (dialect: Dialect = "sqlite"): string =>
   config.replace("createAuthDatabase({", `createAuthDatabase({ dialect: "${dialect}",`)
-
-export async function expectCompared(result: ReturnType<typeof runCLI>): Promise<void> {
-  const { code, output } = await result
-  expect(code).toBe(0)
-
-  expect(output).toMatch(
-    /^Wrote auth-schema\.ts\nIt didn't exist, so your config was compared with migrations\/\w+\/snapshot\.json\./
-  )
-}
 
 export const authTables: string[] = ["session", "user", "verification"]

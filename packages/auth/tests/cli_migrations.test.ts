@@ -1,12 +1,9 @@
-import { chmod, mkdir, readdir, readFile, rename, rm, symlink } from "node:fs/promises"
+import { chmod, mkdir, readdir, rename, symlink } from "node:fs/promises"
 import { join } from "node:path"
 import { expect, test } from "vitest"
-import type { Dialect } from "../src/database_names"
-import { foundNothing, runCLI } from "./helpers/cli"
-import { copyHistory, histories } from "./helpers/cli_histories"
+import { foundNothing } from "./helpers/cli"
 import {
   directory,
-  expectCompared,
   read,
   run,
   withoutPasskeys,
@@ -15,430 +12,114 @@ import {
 } from "./helpers/cli_migrations"
 import { runDrizzleKit } from "./helpers/migrations"
 
-async function readSnapshot(migrations: string) {
-  const [folder] = await readdir(migrations)
-  return JSON.parse(await readFile(join(migrations, folder!, "snapshot.json"), "utf8"))
-}
+const wrote = { code: 0, output: "Wrote auth-schema.ts" }
+const wroteFirst = { code: 0, output: `Wrote auth-schema.ts${foundNothing}` }
 
-// The ones of drizzle-kit 0.31, which Drizzle 0.45 uses.
-async function writeStableHistory(migrations: string, dialect: Dialect): Promise<void> {
-  const { ddl } = await readSnapshot(histories[dialect])
-  const tables: Record<string, { name: string; schema?: string; columns: object }> = {}
-
-  for (const { entityType, name } of ddl) {
-    if (entityType === "tables") {
-      const columns = ddl.filter(
-        (entity: Record<string, unknown>) =>
-          entity.entityType === "columns" && entity.table === name
-      )
-
-      tables[dialect === "sqlite" ? name : `public.${name}`] = {
-        name,
-        ...(dialect === "postgresql" && { schema: "" }),
-        columns: Object.fromEntries(
-          columns.map((column: { name: string }) => [column.name, { name: column.name }])
-        )
-      }
-    }
-  }
-
-  const zero = "00000000-0000-0000-0000-000000000000"
-
-  await write(
-    `${migrations}/meta/0000_snapshot.json`,
-    JSON.stringify({ version: "6", dialect, id: "first", prevId: zero, tables: {} })
-  )
-
-  await write(
-    `${migrations}/meta/0001_snapshot.json`,
-    JSON.stringify({ version: "6", dialect, id: "second", prevId: "first", tables })
-  )
-}
-
-test.each<{ name: string; file: string; prepare: () => Promise<void>; parameters?: string[] }>([
-  {
-    name: "in another folder",
-    file: "src/db/history/",
-    prepare: () => copyHistory("src/db/history")
-  },
-  {
-    name: "in a hidden folder that a renamed Drizzle config has",
-    file: ".database/history/",
-    async prepare() {
-      await copyHistory(".database/history")
-
-      await write(
-        "config/drizzle-production.config.ts",
-        'export default defineConfig({ dialect: "sqlite", out: "./.database/history" })'
-      )
-    }
-  },
-  {
-    name: "in a folder relative to a Drizzle config in JSON",
-    file: "build/history/",
-    async prepare() {
-      await copyHistory("build/history")
-      await write("config/drizzle.config.json", '{ "out": "../build/history" }')
-    }
-  },
-  {
-    name: "in a linked folder",
-    file: "drizzle/",
-    async prepare() {
-      await copyHistory(".database/history")
-      await symlink(".database/history", join(directory, "drizzle"), "dir")
-    }
-  },
-  {
-    name: "in a hidden folder that a Drizzle config with any name has",
-    file: ".database/history/",
-    async prepare() {
-      await copyHistory(".database/history")
-
-      await write(
-        "db.config.ts",
-        'import { defineConfig } from "drizzle-kit"\nexport default defineConfig({ out: "./.database/history" })'
-      )
-    }
-  },
-  {
-    name: "in a hidden folder of a config in .config",
-    file: ".database/history/",
-    async prepare() {
-      await copyHistory(".database/history")
-      await write(".config/drizzle.ts", 'export default { out: "./.database/history" }')
-    }
-  },
-  {
-    name: "in a hidden folder of a JSON config in .config",
-    file: ".database/history/",
-    async prepare() {
-      await copyHistory(".database/history")
-      await write(".config/production.json", '{ "out": "./.database/history" }')
-    }
-  },
-  {
-    name: "in a hidden folder that comes after comments",
-    file: ".database/history/",
-    async prepare() {
-      await copyHistory(".database/history")
-
-      await write(
-        "production.ts",
-        'export default {\n  out: // from "here"\r\n    // hidden\n    /* ** */ "./.database/history"\n}'
-      )
-    }
-  },
-  {
-    name: "in a hidden folder of a config that gets the rest from another file",
-    file: ".database/history/",
-    async prepare() {
-      await copyHistory(".database/history")
-
-      await write(
-        "production.ts",
-        'import common from "./common"\nexport default { ...common, out: "./.database/history" }'
-      )
-    }
-  },
-  {
-    name: "of Drizzle 0.45",
-    file: "drizzle/meta/0001_snapshot.json",
-    prepare: () => writeStableHistory("drizzle", "sqlite")
-  },
-  {
-    name: "of an auth.ts that was renamed and moved",
-    file: "migrations/",
-    async prepare() {
-      await copyHistory("migrations")
-      await rename(join(directory, "auth.ts"), join(directory, "server.ts"))
-      await write("src/authentication.ts", withoutPasskeys())
-    },
-    parameters: ["--config", "src/authentication.ts"]
-  },
-  {
-    name: "without migrations, when only the schema moved",
-    file: "src/lib/auth-schema.ts",
-    async prepare() {
-      await write("old/auth.ts", withPasskeys())
-      const output = ["--config", "old/auth.ts", "--output", "src/lib/auth-schema.ts"]
-      expect((await run(...output)).code).toBe(0)
-      await rm(join(directory, "old"), { recursive: true })
-    },
-    parameters: ["--output", "src/db/auth-schema.ts"]
-  },
-  {
-    name: "without migrations, when the schema was a module",
-    file: "auth-schema.mts",
-    async prepare() {
-      await write("auth.ts", withPasskeys())
-      expect((await run("--output", "auth-schema.mts")).code).toBe(0)
-      await write("auth.ts", withoutPasskeys())
-    }
-  }
-])("finds the tables $name", async ({ file, prepare, parameters = [] }) => {
+test("only compares with the file it replaces", async () => {
   await write("auth.ts", withoutPasskeys())
-  await prepare()
-  const { code, output } = await run(...parameters)
-  expect(code).toBe(1)
-  expect(output).toContain(`doesn't exist, but ${file}`)
-  expect(output).toContain("Your config no longer needs passkey,")
-  expect((await run(...parameters, "--allow-removal")).code).toBe(0)
-})
+  expect(await run()).toEqual(wroteFirst)
+  const oldSchema = await read("auth-schema.ts")
 
-test("finds the tables of Drizzle 0.45 on Postgres", async () => {
-  await write("auth.ts", withoutPasskeys("postgresql"))
-  await writeStableHistory("drizzle", "postgresql")
-  const { code, output } = await run()
-  expect(code).toBe(1)
-  expect(output).toContain("Your config no longer needs passkey,")
-})
-
-test("finds migrations outside the folder it runs in", async () => {
-  await write("app/auth.ts", withoutPasskeys())
-  await write("app/drizzle.config.ts", 'export default { out: "../database/migrations" }')
-  await copyHistory("database/migrations")
-  const app = join(directory, "app")
-  const inApp = await runCLI(app, "generate")
-  expect(inApp.code).toBe(1)
-  expect(inApp.output).toContain("but ../database/migrations/")
-
-  // The package that the schema goes to can have them too.
-  await rm(join(app, "drizzle.config.ts"))
-  await write("database/package.json", "{}")
-  const toPackage = await runCLI(app, "generate", "--output", "../database/src/auth-schema.ts")
-  expect(toPackage.code).toBe(1)
-  expect(toPackage.output).toContain("but ../database/migrations/")
-})
-
-// drizzle-kit takes out from where it runs, which is the package here.
-test("finds the migrations of an app next to another one", async () => {
-  await write("apps/demo/auth.ts", withoutPasskeys())
-  expect((await runCLI(join(directory, "apps/demo"), "generate")).code).toBe(0)
-
-  await write("apps/web/package.json", "{}")
-  await write("apps/web/src/auth.ts", withoutPasskeys())
-  await write("apps/web/config/prod.ts", 'export default { out: "./.db/history" }')
-  await copyHistory("apps/web/.db/history")
-
-  for (const [folder, config] of [
-    [".", "apps/web/src/auth.ts"],
-    ["apps/web/src", "auth.ts"]
-  ] as const) {
-    const result = await runCLI(join(directory, folder), "generate", "--config", config)
-    expect(result.code).toBe(1)
-    expect(result.output).toContain(".db/history/")
-    expect(result.output).toContain("Your config no longer needs passkey,")
-  }
-})
-
-test("an old schema isn't enough when a Drizzle config has the migrations", async () => {
-  await write("auth.ts", withoutPasskeys())
-  await run()
-  await write("db.config.ts", 'export default { out: "./.database/history" }')
-  await copyHistory(".database/history")
-  const schema = await read("auth-schema.ts")
-  const { code, output } = await run()
-  expect(code).toBe(1)
-  expect(output).toMatch(/^\.database\/history\/\w+\/snapshot\.json has tables or columns/)
-  expect(await read("auth-schema.ts")).toBe(schema)
-})
-
-test("an old schema doesn't hide that the names change", async () => {
-  const plural = (config: string) => config.replace("dialect:", "plural: true, dialect:")
-  await copyHistory("migrations")
-  await write("auth.ts", plural(withPasskeys()))
-  expect((await run("--allow-removal")).code).toBe(0)
-  const { code, output } = await run()
-  expect(code).toBe(1)
-  expect(output).toMatch(/^migrations\/\w+\/snapshot\.json has tables or columns/)
-  expect(output).toContain("change plural and camelCase in database back")
-
-  expect(output).toContain(
-    "If auth-schema.ts is an old version, restore the newest one or delete it"
-  )
-
-  // What the error says.
-  await rm(join(directory, "auth-schema.ts"))
-  expect((await run()).code).toBe(1)
   await write("auth.ts", withPasskeys())
-  await expectCompared(run())
-  expect(await runDrizzleKit(directory, "sqlite", "nothing")).toBe("")
-})
+  expect(await run()).toEqual(wrote)
+  const schema = await read("auth-schema.ts")
+  await runDrizzleKit(directory, "sqlite", "auth")
+  await write("backup/auth-schema.ts", schema)
 
-test("says what to do with migrations that aren't used anymore", async () => {
-  const runInApp = () => runCLI(join(directory, "app"), "generate")
-  await write("app/package.json", "{}")
-  await write("app/auth.ts", withoutPasskeys())
-  expect((await runInApp()).code).toBe(0)
-  await copyHistory("app/old")
-  const { code, output } = await runInApp()
-  expect(code).toBe(1)
-  expect(output).toMatch(/^old\/\w+\/snapshot\.json has tables or columns/)
-  expect(output).toContain("If this app doesn't use the file, move it out of your package")
-  await rename(join(directory, "app/old"), join(directory, "old"))
-  expect(await runInApp()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
-})
-
-test("other packages don't stop an app that has no migrations", async () => {
-  await write("package.json", "{}")
+  // An old one has nothing to lose, and neither does a missing one.
   await write("auth.ts", withoutPasskeys())
-  expect((await run()).code).toBe(0)
-  await write("apps/demo/package.json", "{}")
-  await write("apps/demo/drizzle.config.ts", 'export default { out: "./drizzle" }')
-  await copyHistory("apps/demo/drizzle")
-  expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
-})
+  await write("auth-schema.ts", oldSchema)
+  expect(await run()).toEqual(wrote)
+  await rename(join(directory, "auth-schema.ts"), join(directory, "moved.ts"))
+  expect(await run()).toEqual(wroteFirst)
+  expect(await run("--output", "new/auth-schema.ts")).toMatchObject({ code: 0 })
+  await rename(join(directory, "auth-schema.ts"), join(directory, "moved.ts"))
+  expect(await run("--allow-removal")).toEqual(wroteFirst)
 
-test("says which file it compared with", async () => {
-  await write("demo/auth.ts", withoutPasskeys())
-  await runCLI(join(directory, "demo"), "generate")
-  await write("web/auth.ts", withoutPasskeys())
-
-  expect(await run("--config", "web/auth.ts")).toEqual({
-    code: 0,
-    output:
-      "Wrote web/auth-schema.ts\nIt didn't exist, so your config was compared with demo/auth-schema.ts. If your database has other tables, read the next migration before you apply it."
-  })
-})
-
-test("refuses other table names without the old schema", async () => {
-  await write("auth.ts", withPasskeys().replace("dialect:", "plural: true, dialect:"))
-  await copyHistory("migrations")
-  const { code, output } = await run()
+  // The backup only counts as the output, wherever the config is.
+  const { code, output } = await run("--output", "backup/auth-schema.ts")
   expect(code).toBe(1)
-  expect(output).toContain("change plural and camelCase in database back")
+  expect(output).toMatch(/^Your config no longer needs passkey,/)
+  expect(await read("backup/auth-schema.ts")).toBe(schema)
 })
 
-test("ignores migrations of other tables", async () => {
+test("doesn't read other files, whatever is in them", async () => {
   await write("auth.ts", withoutPasskeys())
+  await write("migrations/one/snapshot.json", "<<<<<<< HEAD")
+  await write("migrations/two/snapshot.json", '{ "id": "a", "dialect": "sqlite", "ddl": [null] }')
+  await write("migrations/three/snapshot.json", "")
+  await chmod(join(directory, "migrations/three/snapshot.json"), 0)
+  await write("drizzle.config.ts", 'export default { out: "./migrations" }')
 
-  await write(
-    "app-schema.ts",
-    `import { sqliteTable, text } from "drizzle-orm/sqlite-core"
-export const customers = sqliteTable("customers", { id: text("id").primaryKey(), username: text("username"), phoneNumber: text("phone_number") })
-export const passkey = sqliteTable("passkey", { id: text("id").primaryKey() })
-export const verification = sqliteTable("verification", { id: text("id").primaryKey(), identifier: text("identifier") })
-`
-  )
-
-  await runDrizzleKit(directory, "sqlite", "app", "./app-schema.ts")
-  await write("fixtures/snapshot.json", "not JSON")
-  await write("other/snapshot.json", "null")
-  await write("stats/snapshot.json", '{ "tables": ["stats"] }')
-  await write("report/snapshot.json", '{ "id": "a", "dialect": "mysql", "tables": ["stats"] }')
-
-  for (const [index, content] of [
-    '"tables": ["stats", null]',
-    '"tables": null',
-    '"tables": { "stats": { "columns": [null] } }',
-    '"ddl": [null]',
-    '"prevIds": "abc"'
-  ].entries()) {
-    await write(`report${index}/a/snapshot.json`, `{ "id": "a", "dialect": "sqlite", ${content} }`)
-  }
-
+  // Links can lead to nothing, to themselves or to a folder, and some folders can't be opened.
   await symlink("loop", join(directory, "loop"))
-  await symlink("loop.ts", join(directory, "loop.ts"))
-  await mkdir(join(directory, "links"))
-  await symlink("snapshot.json", join(directory, "links/snapshot.json"))
-  await mkdir(join(directory, "drizzle/links"), { recursive: true })
-  await symlink("snapshot.json", join(directory, "drizzle/links/snapshot.json"))
-  await symlink("auth.ts", join(directory, "links/auth.ts"))
-  await mkdir(join(directory, "drizzle/folder/snapshot.json"), { recursive: true })
-  await mkdir(join(directory, ".archive"))
-  await symlink("../.archive", join(directory, "stats/auth.ts"), "dir")
-  await copyHistory(".archive/project/migrations")
-  await symlink(".archive", join(directory, "photos"), "dir")
-  await write("report.ts", '// Not for Drizzle.\nexport const report = { out: ".archive" }')
-
-  await write(
-    "labels.ts",
-    'export const label = { out: /* a */ name, title: /* b */ "./.archive/project/migrations" }'
-  )
-
-  await write("private.ts", "")
-  await chmod(join(directory, "private.ts"), 0)
   await symlink("missing.ts", join(directory, ".#app.ts"))
   await symlink(".", join(directory, "itself"), "dir")
+  await mkdir(join(directory, "links"))
+  await symlink("auth.ts", join(directory, "links/auth.ts"))
+  await mkdir(join(directory, "stats"))
+  await symlink("../links", join(directory, "stats/auth.ts"), "dir")
   await write("data/postgres/file", "")
   await chmod(join(directory, "data/postgres"), 0)
   const result = await run()
   await chmod(join(directory, "data/postgres"), 0o700)
-  expect(result).toEqual({ code: 0, output: `Wrote auth-schema.ts${foundNothing}` })
+  expect(result).toEqual(wroteFirst)
 })
 
-test("stops at a migration with tables it can't read", async () => {
-  await write("auth.ts", withoutPasskeys())
-  await copyHistory("migrations")
-  const [folder] = await readdir(join(directory, "migrations"))
-  const file = `migrations/${folder}/snapshot.json`
-  const snapshot = JSON.parse(await read(file)) as { ddl: unknown[] }
-  await write(file, JSON.stringify({ ...snapshot, ddl: [null, ...snapshot.ddl] }))
-  const { code, output } = await run()
-  expect(code).toBe(1)
-  expect(output).toContain(`${file} is broken`)
-})
+// One has the name of our table with other names chosen, and the other one exactly ours.
+test.each(["sqlite", "postgresql"] as const)(
+  "tables of the app can look like ours on %s",
+  async (dialect) => {
+    const table = dialect === "sqlite" ? "sqliteTable" : "pgTable"
+    const [blob, integer] = dialect === "sqlite" ? ["blob", "integer"] : ["bytea", "bigint"]
+    const mode = dialect === "sqlite" ? "" : ', { mode: "number" }'
 
-test("only looks at the auth tables in migrations that have others too", async () => {
-  await write("auth.ts", withoutPasskeys())
-  await run()
+    const columns = `{
+  id: text("id").primaryKey(),
+  userId: text("user_id"),
+  codeHash: ${blob}("code_hash"),
+  createdAt: ${integer}("created_at"${mode})
+}`
 
-  await write(
-    "app-schema.ts",
-    `import { sqliteTable, text } from "drizzle-orm/sqlite-core"
-export const customers = sqliteTable("customers", { id: text("id").primaryKey(), username: text("username"), phoneNumber: text("phone_number") })
+    await write(
+      "app-schema.ts",
+      `import { ${blob}, ${integer}, ${table}, text } from "drizzle-orm/${dialect === "sqlite" ? "sqlite" : "pg"}-core"
+export const discounts = ${table}("recovery_codes", ${columns})
+export const backups = ${table}("recovery_code", ${columns})
 `
-  )
+    )
 
-  await write(
-    "drizzle.config.ts",
-    'export default { dialect: "sqlite", schema: ["./auth-schema.ts", "./app-schema.ts"], out: "./migrations" }'
-  )
+    await write("auth.ts", withoutPasskeys(dialect))
+    expect(await run()).toEqual(wroteFirst)
 
-  await runDrizzleKit(directory, "sqlite", "both", "./*-schema.ts")
+    const migration = await runDrizzleKit(directory, dialect, "both", "./*-schema.ts")
+    expect(migration).toContain("recovery_codes")
+    expect(migration).toContain("verification")
 
-  expect(
-    await read(`migrations/${(await readdir(join(directory, "migrations")))[0]}/migration.sql`)
-  ).toMatch(/customers[^]*verification/)
+    expect(await run()).toEqual(wrote)
+    await rename(join(directory, "auth-schema.ts"), join(directory, "moved"))
+    expect(await run()).toEqual(wroteFirst)
+    expect(await runDrizzleKit(directory, dialect, "nothing", "./*-schema.ts")).toBe("")
+    expect(await readdir(join(directory, "migrations"))).toHaveLength(1)
+  }
+)
 
-  await rm(join(directory, "auth-schema.ts"))
-  await expectCompared(run())
-})
+// Tables that were renamed by hand, or that another config wrote.
+test.each(["passkeys", "recovery_codes", "recoveryCodes", "recoveryCode"])(
+  "still finds %s next to tables with other names",
+  async (name) => {
+    await write("auth.ts", withPasskeys("{ allowPasskeyOnly: true }"))
+    expect(await run()).toEqual(wroteFirst)
+    const original = name === "passkeys" ? "passkey" : "recovery_code"
+    const schema = await read("auth-schema.ts")
+    const renamed = schema.replace(`Table("${original}"`, `Table("${name}"`)
+    expect(renamed).not.toBe(schema)
+    await write("auth-schema.ts", renamed)
 
-test("a first install next to another app's migrations works in its own folder", async () => {
-  await write("one/package.json", "{}")
-  await write("two/package.json", "{}")
-  await write("two/auth.ts", withoutPasskeys())
-  await copyHistory("one/migrations")
-  const fromRoot = await run()
-  expect(fromRoot.code).toBe(1)
-  expect(fromRoot.output).toContain("run this in your app's folder")
-
-  expect(await runCLI(join(directory, "two"), "generate")).toEqual({
-    code: 0,
-    output: `Wrote auth-schema.ts${foundNothing}`
-  })
-})
-
-test("stops at a migration it isn't allowed to read", async () => {
-  await write("auth.ts", withoutPasskeys())
-  await copyHistory("migrations")
-  const [folder] = await readdir(join(directory, "migrations"))
-  const file = `migrations/${folder}/snapshot.json`
-  await chmod(join(directory, file), 0)
-  const { code, output } = await run()
-  expect(code).toBe(1)
-  expect(output).toMatch(new RegExp(`^${file} can't be read`))
-})
-
-test("stops at a migration it can't read", async () => {
-  await write("auth.ts", withoutPasskeys())
-  await copyHistory("migrations")
-  const [folder] = await readdir(join(directory, "migrations"))
-  const file = `migrations/${folder}/snapshot.json`
-  await write(file, `<<<<<<< HEAD\n${await read(file)}`)
-  const { code, output } = await run()
-  expect(code).toBe(1)
-  expect(output).toContain(`${file} is broken`)
-})
+    await write("auth.ts", withoutPasskeys())
+    const { code, output } = await run()
+    expect(code).toBe(1)
+    expect(output).toContain("Your config no longer needs passkey, recovery_code, passkey_only,")
+    expect(await read("auth-schema.ts")).toBe(renamed)
+  }
+)

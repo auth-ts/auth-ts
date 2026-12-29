@@ -127,7 +127,7 @@ pnpm exec drizzle-kit generate
 pnpm exec drizzle-kit migrate
 ```
 
-On Cloudflare D1, [apply it with `cf`](https://authts.dev/docs/database#generate-your-schema) instead. Run these again when you turn a sign-in method on or off, or update `@auth-ts/auth`. Read [what removing one deletes](https://authts.dev/docs/database#add-a-method-later) first.
+On Cloudflare D1, [apply it with `cf`](https://authts.dev/docs/database#generate-your-schema) instead. Run these again when you turn a sign-in method on or off, or update `@auth-ts/auth`. Read [what removing one deletes](https://authts.dev/docs/database#add-a-method-later) first, and keep `auth-schema.ts` in Git: `generate` only notices a removal by comparing with it.
 
 ### 4. Call it from the browser
 
