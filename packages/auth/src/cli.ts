@@ -7,7 +7,6 @@ import { AuthDatabase } from "./database"
 import * as library from "./index"
 import { type AuthDatabaseNames, renameColumn, renameTable } from "./database_names"
 import { isFeatureConfigured, isPlainObject, resolveFeature } from "./feature_options"
-import { isURL } from "./option_checks"
 import { resolveRateLimit } from "./ratelimit"
 import { getAuthDatabase } from "./server"
 import {
@@ -151,10 +150,17 @@ function getConfigFile(config: string | undefined): string {
   return file
 }
 
+// What a binding is in text, such as `https://${env.HOST}/token`. In lowercase, so new URL keeps it.
+const bindingText = "auth-ts-binding"
+
 // Stands in for the bindings, which only exist inside a Worker.
 const placeholder: unknown = new Proxy(class {}, {
   get: (_, key) =>
-    key === Symbol.toPrimitive ? () => "" : key === "then" ? undefined : placeholder,
+    key === Symbol.toPrimitive
+      ? (hint: string) => (hint === "number" ? "" : bindingText)
+      : key === "then"
+        ? undefined
+        : placeholder,
   apply: () => placeholder,
   construct: () => placeholder as object
 })
@@ -163,12 +169,14 @@ const env: unknown = new Proxy(process.env, {
   get: (variables, key) => (typeof key === "string" && variables[key]) || placeholder
 })
 
+const hasBinding = (value: unknown): boolean =>
+  value === placeholder || (typeof value === "string" && value.includes(bindingText))
+
 // Text from a binding isn't there yet, so checks such as the length of a key would refuse it.
-// Text around one, such as `${env.ISSUER}/token`, isn't a URL yet either.
 // Only looks at the fields of an option, because what is in them can be anything, such as a client of
 // the app that refers back to itself.
 function removeBindings<T>(value: T, depth = 1): T | undefined {
-  if (value === placeholder || (Array.isArray(value) && value.includes(placeholder))) {
+  if (hasBinding(value) || (Array.isArray(value) && value.some(hasBinding))) {
     return undefined
   }
 
@@ -177,14 +185,11 @@ function removeBindings<T>(value: T, depth = 1): T | undefined {
   }
 
   return Object.fromEntries(
-    Object.entries(value).map(([name, option]) => {
-      if (name.endsWith("URL") && typeof option === "string" && !isURL(option)) {
-        return [name, undefined]
-      }
-
+    Object.entries(value).map(([name, option]) => [
+      name,
       // A binding can be the function itself, and createAuth has to see that there is one.
-      return [name, name === "getUser" ? option : removeBindings(option, depth - 1)]
-    })
+      name === "getUser" ? option : removeBindings(option, depth - 1)
+    ])
   ) as T
 }
 
@@ -259,7 +264,12 @@ async function readConfig(file: string): Promise<SchemaOptions> {
           const auth = library.createAuth({
             ...resolved,
             origin: removeBindings(options.origin),
-            trustedOrigins: removeBindings(options.trustedOrigins),
+            // The other origins are still checked, and an error has the right index.
+            trustedOrigins: Array.isArray(options.trustedOrigins)
+              ? Array.from(options.trustedOrigins, (origin) =>
+                  hasBinding(origin) ? "https://example.com" : origin
+                )
+              : removeBindings(options.trustedOrigins),
             cookies: removeBindings(options.cookies),
             session: removeBindings(options.session),
             jwt: removeBindings(options.jwt),

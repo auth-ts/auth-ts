@@ -806,7 +806,12 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
     "src/lib/auth.ts",
     config.replace(
       "rateLimit:",
-      `clientIPAddressHeader: env.IP, clientIPCountryHeader: env.COUNTRY, ${textAroundBindings}`
+      `origin: \`https://\${env.HOST}/app\`,
+      trustedOrigins: [\`https://\${env.HOST}/app\`, env.ORIGIN, new URL(\`https://\${env.HOST}\`).origin],
+      session: { expiresIn: Number(env.DAYS) || 60 },
+      clientIPAddressHeader: env.IP,
+      clientIPCountryHeader: env.COUNTRY,
+      ${textAroundBindings}`
     )
   )
 
@@ -814,7 +819,29 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
   // The binding could have a name, so its column is there.
   expect(await read("src/lib/auth-schema.ts")).toContain("ipCountry")
 
-  // Text that is there is still checked.
+  // Text that is there is still checked, also next to a binding.
+  for (const [options, message] of [
+    [
+      getOAuth("").replace("https://example.com/token", "localhost:3000/token"),
+      "oauth.google.tokenURL must be a URL"
+    ],
+    [
+      getOAuth("").replace("https://example.com/token", "https:///token"),
+      "oauth.google.tokenURL must be a URL"
+    ],
+    ['origin: "https:///app", rateLimit:', "origin must be a URL"],
+    ['trustedOrigins: [env.ORIGIN, "b.com"], rateLimit:', "trustedOrigins[1] must be a URL"]
+  ] as const) {
+    await write(
+      "src/lib/auth.ts",
+      config.replace("rateLimit:", () => options)
+    )
+
+    const { code, output } = await run("generate")
+    expect(code).toBe(1)
+    expect(output).toContain(message)
+  }
+
   await write("src/lib/auth.ts", config.replace("rateLimit:", 'jwt: { key: "short" }, rateLimit:'))
 
   expect((await run("generate")).output).toContain("at least 32 characters")

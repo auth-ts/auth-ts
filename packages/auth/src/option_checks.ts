@@ -281,7 +281,7 @@ const unsafeProtocols = ["javascript:", "data:", "blob:", "file:"]
  * Whether text is a URL with its host written right after `://`, and without a username or password.
  * `new URL` alone turns `https:///token` into `https://token`, for example, and ignores spaces around it.
  */
-export function isURL(value: unknown): value is string {
+function isURL(value: unknown): value is string {
   return (
     typeof value === "string" &&
     /^[a-z][a-z\d+.-]*:\/\/[^\s\p{Cc}/\\?#@]+([/?#][^\s\p{Cc}]*)?$/iu.test(value) &&
