@@ -56,12 +56,43 @@ export function getOAuthProvider(server: SharedServer, providerName: string): OA
   return provider === null || provider.enabled === false ? null : provider
 }
 
-/** Whether people can sign in with it. One without its settings is only there for connected accounts. */
-export function canSignInWithProvider(server: SharedServer, providerName: string): boolean {
+/**
+ * For starting a sign-in or connection. Throws if a setting is missing. Use it before anything is saved,
+ * because a new session or state would replace a pending one.
+ */
+export function getOAuthProviderForSignin(
+  server: SharedServer,
+  providerName: string
+): OAuthProvider | null {
   const provider = getOAuthProvider(server, providerName)
 
+  if (provider === null) {
+    return null
+  }
+
+  checkOAuthSettingsAreSet(providerName, provider, [
+    "clientId",
+    "clientSecret",
+    "authorizationURL",
+    "tokenURL",
+    "scopes"
+  ])
+
+  getOAuthEncryptionKeys(providerName, provider)
+
+  for (const [name, value] of Object.entries(provider.authorizationParams ?? {})) {
+    if (value === undefined) {
+      throw new Error(`oauth.${providerName}.authorizationParams.${name} is not set`)
+    }
+  }
+
+  return provider
+}
+
+/** Whether people can sign in with it. One without its settings is only there for connected accounts. */
+export function canSignInWithProvider(server: SharedServer, providerName: string): boolean {
   try {
-    return provider !== null && checkSigninSettings(providerName, provider)
+    return getOAuthProviderForSignin(server, providerName) !== null
   } catch {
     return false
   }
@@ -79,27 +110,6 @@ function getCallbackURL(server: Server, providerName: string, provider: OAuthPro
     provider.callbackURL ??
     `${server.requestOrigin}${server.basePath}/callback/${encodeURIComponent(providerName)}`
   )
-}
-
-// Before anything is saved, because a new session or state would replace a pending one.
-export function checkSigninSettings(providerName: string, provider: OAuthProvider): true {
-  checkOAuthSettingsAreSet(providerName, provider, [
-    "clientId",
-    "clientSecret",
-    "authorizationURL",
-    "tokenURL",
-    "scopes"
-  ])
-
-  getOAuthEncryptionKeys(providerName, provider)
-
-  for (const [name, value] of Object.entries(provider.authorizationParams ?? {})) {
-    if (value === undefined) {
-      throw new Error(`oauth.${providerName}.authorizationParams.${name} is not set`)
-    }
-  }
-
-  return true
 }
 
 export function createAuthorizationURL(

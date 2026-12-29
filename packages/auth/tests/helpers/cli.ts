@@ -49,7 +49,6 @@ const provider = {
 export const auth = createAuth({
   database: createAuthDatabase({
     query: env.DB.query,
-    execute: env.DB.execute,
     transaction: env.DB.transaction
   }),
   emailAddress: {

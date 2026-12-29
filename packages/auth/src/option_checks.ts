@@ -351,7 +351,7 @@ function isSetLater(option: object, name: string): boolean {
 }
 
 // What isn't an object has its own error where the option is resolved.
-function checkSettings<T>(
+export function checkSettings<T>(
   path: string,
   option: T,
   checks: Record<string, Check>,

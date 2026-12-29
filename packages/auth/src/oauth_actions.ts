@@ -12,12 +12,7 @@ import {
   logActionInternalError,
   logRequestEmail
 } from "./logging"
-import {
-  checkSigninSettings,
-  createAuthorizationURL,
-  getOAuthProvider,
-  resolveRedirectURL
-} from "./oauth"
+import { createAuthorizationURL, getOAuthProviderForSignin, resolveRedirectURL } from "./oauth"
 import { getOAuthAccount, getUserOAuthAccounts } from "./oauth_account"
 import {
   createOAuthAccountConnectionSession,
@@ -169,13 +164,11 @@ export async function startOAuthSigninAction(
   redirectURL: string,
   errorURL: string
 ): Promise<ActionResult<"start_oauth_signin">> {
-  const provider = getOAuthProvider(server, providerName)
+  const provider = getOAuthProviderForSignin(server, providerName)
 
   if (provider === null) {
     return { errorCode: "oauth_provider_not_found" }
   }
-
-  checkSigninSettings(providerName, provider)
 
   const resolvedRedirectURL = resolveRedirectURL(server, redirectURL)
 
@@ -307,13 +300,11 @@ export async function issueIdentityVerificationOAuthAuthorizationURLAction(
     return { errorCode: methodErrorCode }
   }
 
-  const provider = getOAuthProvider(server, providerName)
+  const provider = getOAuthProviderForSignin(server, providerName)
 
   if (provider === null) {
     return { errorCode: "oauth_provider_not_found" }
   }
-
-  checkSigninSettings(providerName, provider)
 
   const resolvedRedirectURL = resolveRedirectURL(server, redirectURL)
 
@@ -392,13 +383,9 @@ export async function startOAuthAccountConnectionAction(
 
   const { session } = validated
 
-  const provider = getOAuthProvider(server, providerName)
-
-  if (provider === null) {
+  if (getOAuthProviderForSignin(server, providerName) === null) {
     return { errorCode: "oauth_provider_not_found" }
   }
-
-  checkSigninSettings(providerName, provider)
 
   const resolvedRedirectURL = resolveRedirectURL(server, redirectURL)
 
@@ -518,13 +505,11 @@ export async function issueOAuthAccountConnectionAuthorizationURLAction(
 
   const { oauthAccountConnectionSession } = validated
 
-  const provider = getOAuthProvider(server, oauthAccountConnectionSession.provider)
+  const provider = getOAuthProviderForSignin(server, oauthAccountConnectionSession.provider)
 
   if (provider === null) {
     return { errorCode: "oauth_provider_not_found" }
   }
-
-  checkSigninSettings(oauthAccountConnectionSession.provider, provider)
 
   let state: string
   let codeVerifier: string

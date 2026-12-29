@@ -444,8 +444,12 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     )
   }
 
-  checkTOTPEncryptionKey(twoFactorOptions?.totp)
-  checkOAuthTokenEncryptionKeys(oauthProviders)
+  checkEncryptionKey("password.twoFactor.totp.encryptionKey", twoFactorOptions?.totp?.encryptionKey)
+
+  for (const [name, provider] of Object.entries(oauthProviders)) {
+    checkEncryptionKey(`oauth.${name}.tokenEncryptionKey`, provider.tokenEncryptionKey)
+  }
+
   checkCookieDomain(options.cookies?.domain)
   checkCookiePrefix(options.cookies?.prefix)
 
@@ -728,31 +732,20 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 }
 
 // A key that isn't there yet, such as during a build, fails when it is first used instead.
-function checkTOTPEncryptionKey(totp: TOTPOptions | undefined): void {
-  const encryptionKey = totp?.encryptionKey
-
+function checkEncryptionKey(name: string, encryptionKey: unknown): void {
   if (encryptionKey === undefined) {
     return
   }
 
-  if (Array.isArray(encryptionKey)) {
-    if (encryptionKey.length < 1) {
-      throw new Error("password.twoFactor.totp.encryptionKey must not be empty")
-    }
+  // With Array.from, a hole in the list counts as a missing key.
+  const keys = Array.isArray(encryptionKey) ? Array.from(encryptionKey) : [encryptionKey]
 
-    for (let i = 0; i < encryptionKey.length; i++) {
-      const key = encryptionKey[i]
-
-      if (!(i in encryptionKey) || typeof key !== "string" || key.length < 32) {
-        throw new Error("password.twoFactor.totp.encryptionKey must have at least 32 characters")
-      }
-    }
-
-    return
+  if (keys.length < 1) {
+    throw new Error(`${name} must not be empty`)
   }
 
-  if (typeof encryptionKey !== "string" || encryptionKey.length < 32) {
-    throw new Error("password.twoFactor.totp.encryptionKey must have at least 32 characters")
+  if (keys.some((key) => typeof key !== "string" || key.length < 32)) {
+    throw new Error(`${name} must have at least 32 characters`)
   }
 }
 
@@ -779,38 +772,6 @@ function checkCookiePrefix(cookiePrefix: string | undefined): void {
     throw new Error(
       "cookies.prefix must be 1 to 64 letters, digits, hyphens and underscores, and start with a letter or digit"
     )
-  }
-}
-
-function checkOAuthTokenEncryptionKeys(oauthProviders: Record<string, OAuthProvider>): void {
-  for (const [providerName, provider] of Object.entries(oauthProviders)) {
-    const { tokenEncryptionKey } = provider
-
-    if (tokenEncryptionKey === undefined) {
-      continue
-    }
-
-    if (Array.isArray(tokenEncryptionKey)) {
-      if (tokenEncryptionKey.length < 1) {
-        throw new Error(`oauth.${providerName}.tokenEncryptionKey must not be empty`)
-      }
-
-      for (let i = 0; i < tokenEncryptionKey.length; i++) {
-        const key = tokenEncryptionKey[i]
-
-        if (!(i in tokenEncryptionKey) || typeof key !== "string" || key.length < 32) {
-          throw new Error(
-            `oauth.${providerName}.tokenEncryptionKey must have at least 32 characters`
-          )
-        }
-      }
-
-      continue
-    }
-
-    if (typeof tokenEncryptionKey !== "string" || tokenEncryptionKey.length < 32) {
-      throw new Error(`oauth.${providerName}.tokenEncryptionKey must have at least 32 characters`)
-    }
   }
 }
 

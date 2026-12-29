@@ -262,6 +262,12 @@ test("createAuthDatabase checks its options", () => {
     "createAuthDatabase needs a query function"
   )
 
+  // It would run as SQLite without an error.
+  // @ts-expect-error it's dialect
+  expect(() => createAuthDatabase({ ...driver, dialetc: "postgresql" })).toThrow(
+    'Unknown option "createAuthDatabase.dialetc"'
+  )
+
   // It would run as SQLite.
   // @ts-expect-error it's postgresql
   expect(() => createAuthDatabase({ ...driver, dialect: "postgres" })).toThrow(

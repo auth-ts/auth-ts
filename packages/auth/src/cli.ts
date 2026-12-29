@@ -6,7 +6,7 @@ import { createJiti } from "jiti"
 import { AuthDatabase } from "./database"
 import * as library from "./index"
 import { type AuthDatabaseNames, renameColumn, renameTable } from "./database_names"
-import { isFeatureConfigured } from "./feature_options"
+import { isFeatureConfigured, isPlainObject } from "./feature_options"
 import { checkAuthOptions, type ReadOption } from "./option_checks"
 import { createSharedServer, type SharedServer } from "./server"
 import {
@@ -254,6 +254,15 @@ async function readConfig(file: string): Promise<SchemaOptions> {
   if (!(database instanceof AuthDatabase)) {
     throw new CLIError(
       "generate only works with Drizzle and createAuthDatabase. For MongoDB, run createCollections instead."
+    )
+  }
+
+  const { id } = database
+
+  // It looks like a function that makes the IDs, but the app could count them instead.
+  if ((isPlainObject(id) ? Object.values(id) : [id]).includes(placeholder)) {
+    throw new CLIError(
+      "database.id comes from a binding that is missing here, and the tables depend on it. Write it in your config, or add the variable to .env."
     )
   }
 
