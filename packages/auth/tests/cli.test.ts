@@ -812,6 +812,10 @@ if (!urls.every((url) => url instanceof URL)) throw new Error("another class")
 const password = new URL(\`https://user:\${env.PASSWORD}@[::1]:80\${env.PORT}/a:\${env.ID}?b=//c:\${env.ID}\`)
 if (!password.password || password.host !== "[::1]" || password.href.split(password.password).length !== 4) throw new Error(password.href)
 urls.push(URL.parse("https:" + env.SITE), new URL("https:" + env.SITE + "/a"))
+// Next to the port there can be another binding, or characters that URLs ignore.
+urls.push(new URL(\`https://example.com:\${env.PORT}\${env.BASE_PATH}/authorize\`), new URL(input + "\\n"), new URL(input + "\\n/a"), new URL(input + " \\n "))
+// A port that is there is still checked.
+if (URL.canParse(\`https://example.com:a\${env.PORT}\`) || new URL(\`https://example.com:8443/\${env.BASE_PATH}\`).port !== "8443") throw new Error("wrong port")
 `
 
   await write(
