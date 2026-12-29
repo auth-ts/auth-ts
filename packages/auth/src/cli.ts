@@ -151,21 +151,10 @@ function getConfigFile(config: string | undefined): string {
   return file
 }
 
-// Whether the config has read a binding as text, such as in `https://${env.HOST}/token`. Any of its text can
-// have an empty part then.
-let bindingInText = false
-
 // Stands in for the bindings, which only exist inside a Worker.
 const placeholder: unknown = new Proxy(class {}, {
   get: (_, key) =>
-    key === Symbol.toPrimitive
-      ? () => {
-          bindingInText = true
-          return ""
-        }
-      : key === "then"
-        ? undefined
-        : placeholder,
+    key === Symbol.toPrimitive ? () => "" : key === "then" ? undefined : placeholder,
   apply: () => placeholder,
   construct: () => placeholder as object
 })
@@ -174,65 +163,45 @@ const env: unknown = new Proxy(process.env, {
   get: (variables, key) => (typeof key === "string" && variables[key]) || placeholder
 })
 
-// What is in text is checked when the app starts, where the bindings are.
-const canHaveBinding = (value: unknown): boolean =>
-  value === placeholder || (bindingInText && typeof value === "string")
+// What stands in for an option that is a binding as a whole. The tables only depend on what is there.
+const optionsFromBindings: Record<string, unknown> = {
+  password: true,
+  "password.reset": true,
+  "password.twoFactor.identityVerification": true,
+  // Without its key it still has a column.
+  "password.twoFactor.totp": { issuer: undefined, encryptionKey: undefined },
+  passkey: true,
+  signinCode: true,
+  username: true,
+  rateLimit: true,
+  session: undefined,
+  jwt: undefined,
+  cookies: undefined,
+  logs: undefined
+}
 
-const features = [
-  "password",
-  "password.reset",
-  "password.twoFactor.identityVerification",
-  "passkey",
-  "signinCode",
-  "username",
-  "rateLimit"
-]
-
-// Replaces what a binding can change, so only the rest is checked. The tables come from the same options.
+// The tables don't depend on what text and numbers are, and those can be incomplete without the bindings. So
+// they're only checked when the app starts.
 function readOption(path: string, value: unknown, check: Parameters<ReadOption>[2]): unknown {
-  // The other origins are still checked, and an error has the right index.
-  if (path === "trustedOrigins" && Array.isArray(value)) {
-    return value.map((origin) => (canHaveBinding(origin) ? "https://example.com" : origin))
+  // Except whether this one has a name, which adds a column.
+  if (path === "clientIPCountryHeader") {
+    return value ? "X-Country" : undefined
   }
 
-  // The name of a provider is empty then, which createAuth refuses.
-  if (path === "oauth" && bindingInText && isPlainObject(value)) {
-    return Object.fromEntries(
-      Object.getOwnPropertyNames(value).map((name) => [
-        name || "provider-from-binding",
-        value[name]
-      ])
-    )
-  }
-
-  // Can be the name of a header where the app runs, which then needs its column.
-  if (path === "clientIPCountryHeader" && canHaveBinding(value)) {
-    return "X-Country"
-  }
-
-  if (check === "text") {
-    // The tables only need to know that there is a provider. So its text can come from a variable that is
-    // missing here too.
-    const isMissing = path.startsWith("oauth.") || [value].flat().some(canHaveBinding)
-    return isMissing ? undefined : value
+  if (check === "text" || check === "number") {
+    return undefined
   }
 
   if (value !== placeholder) {
     return value
   }
 
-  // Counts as on, because it could be. The tables only depend on what is there.
-  if (check === "switch" || features.includes(path)) {
+  // It could be on.
+  if (check === "switch") {
     return true
   }
 
-  // Without its key it still has a column.
-  if (path === "password.twoFactor.totp") {
-    return { issuer: undefined, encryptionKey: undefined }
-  }
-
-  const hasNoTables = check === "number" || ["session", "jwt", "cookies", "logs"].includes(path)
-  return hasNoTables ? undefined : value
+  return Object.hasOwn(optionsFromBindings, path) ? optionsFromBindings[path] : value
 }
 
 async function readConfig(file: string): Promise<SchemaOptions> {

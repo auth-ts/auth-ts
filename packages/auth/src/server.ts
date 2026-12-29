@@ -288,8 +288,7 @@ function getEmails(options: Record<string, unknown>): Emails {
         throw new Error(`${optionName}.${name} needs emailAddress. Without it, nothing is sent`)
       }
 
-      // It can use the other fields of its option.
-      emails[name] = send.bind(option)
+      emails[name] = send
     }
   }
 
@@ -320,6 +319,11 @@ function checkTwoFactorOptions(
 
   if (issuer !== undefined && (typeof issuer !== "string" || issuer === "")) {
     throw new Error("password.twoFactor.totp.issuer must be a string that isn't empty")
+  }
+
+  // The link for the authenticator app can't have one.
+  if (typeof issuer === "string" && /\p{Cs}/u.test(issuer)) {
+    throw new Error("password.twoFactor.totp.issuer has half of a character, such as of an emoji")
   }
 }
 
@@ -389,7 +393,7 @@ export function createSharedServer(authOptions: AuthOptions, read?: ReadOption):
   })
 
   const phoneMessages = (
-    phoneNumber ? { sendCode: options.phoneNumber!.sendCode.bind(options.phoneNumber) } : {}
+    phoneNumber ? { sendCode: options.phoneNumber!.sendCode } : {}
   ) as PhoneNumberOptions
 
   const signinCodeChannels = getCodeChannels(signinCodeOptions ?? {}, availableChannels)

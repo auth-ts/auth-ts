@@ -864,3 +864,54 @@ test("has types", () => {
   expectTypeOf<"signin_not_allowed">().not.toExtend<ActionErrorCode<"start_signup">>()
   expectTypeOf<"signin_not_allowed">().not.toExtend<ActionErrorCode<"start_email_code_signin">>()
 })
+
+test("only a function in an option gets it as this, and can't change it", async () => {
+  const seen: Record<string, any> = {}
+
+  const see = <Result>(name: string, result: Result) =>
+    function (this: any): Result {
+      seen[name] = this
+      return result
+    }
+
+  // All of them would otherwise see what the server keeps for a request.
+  const functions = {
+    allowSignup: see("allowSignup", true),
+    allowSignin: see("allowSignin", true),
+    onSignup: see("onSignup", undefined),
+    onSignin: see("onSignin", undefined),
+    onAccountDeleted: see("onAccountDeleted", undefined),
+    setCookie: see("setCookie", undefined),
+    rateLimit: see("rateLimit", true)
+  }
+
+  const app = await createTestApp({
+    session: { expiresIn: 60, updateAge: 1 },
+    changeOptions: (options) =>
+      ({
+        ...options,
+        ...functions,
+        password: { reset: false, validate: see("validate", true) }
+      }) as AuthOptions
+  })
+
+  apps.push(app)
+  const browser = app.openBrowser()
+  await signUp(app, browser)
+  await expectOk(app.openBrowser().run("sign_in", { emailAddress, password }))
+  advanceTime(2000)
+  await app.auth.validateRequestSessionToken(browser.openPage())
+  await expectOk(browser.run("start_account_deletion"))
+  await verifyIdentityWithEmailCode(app, browser)
+  await expectOk(browser.run("confirm_account_deletion"))
+
+  const { validate, ...others } = seen
+
+  expect(others).toEqual(
+    Object.fromEntries(Object.keys(functions).map((name) => [name, undefined]))
+  )
+
+  expect(Object.keys(others)).toHaveLength(Object.keys(functions).length)
+  expect(validate).toEqual({ reset: false, validate: expect.any(Function) })
+  expect(() => (validate.reset = true)).toThrow(TypeError)
+})

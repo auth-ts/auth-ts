@@ -22,7 +22,7 @@ import {
   renameTable
 } from "./database_names"
 import type { DatabaseMakesUserIds } from "./client_types"
-import { checkSwitch } from "./feature_options"
+import { checkSwitch, getMethod } from "./feature_options"
 import { checkIds, type IdColumns, type IdOption, resolveIds } from "./ids"
 import { hasWebauthnUserHandles } from "./schema"
 import type { SharedServer } from "./server"
@@ -190,11 +190,12 @@ export function createAuthDatabase<
   options: AuthDatabaseOptions & { id?: Id; dialect?: D }
 ): AuthDatabase<DatabaseMakesUserIds<{ id: Id; dialect: D }>> {
   const { dialect = "sqlite", plural = false, camelCase = false, id } = options
+  const query = getMethod(options, "query")
+  const transaction = getMethod(options, "transaction")
 
-  for (const name of ["query", "transaction"] as const) {
-    if (typeof options[name] !== "function") {
-      throw new Error(`createAuthDatabase needs a ${name} function`)
-    }
+  if (query === null || transaction === null) {
+    const name = query === null ? "query" : "transaction"
+    throw new Error(`createAuthDatabase needs a ${name} function`)
   }
 
   checkSwitch("plural in createAuthDatabase", plural)
@@ -205,7 +206,7 @@ export function createAuthDatabase<
     throw new Error("dialect in createAuthDatabase must be sqlite or postgresql")
   }
 
-  return new AuthDatabase(options, dialect, { plural, camelCase }, id)
+  return new AuthDatabase({ query, transaction }, dialect, { plural, camelCase }, id)
 }
 
 // Postgres undoes a transaction that changes the same row as another one, or that waits for one

@@ -558,6 +558,25 @@ describe("tokens", () => {
     expect(await signInWithOAuth(app, app.openBrowser())).toBe("ok")
   })
 
+  test("the code isn't used up when there is no key to store the tokens with", async () => {
+    const { app, browser } = await createSignedInApp()
+    const getUser = vi.fn(app.provider.config.getUser)
+    const started = app.openBrowser()
+    const callbackURL = app.provider.authorize(await startOAuthSignin(started))
+    const connectionURL = await startOAuthAccountConnection(app, browser)
+
+    app.redeployProvider({ getUser, tokenEncryptionKey: undefined })
+    expect(await openCallback(started, callbackURL)).toBe("unexpected_error")
+
+    expect(await openCallback(browser, app.provider.authorize(connectionURL))).toBe(
+      "unexpected_error"
+    )
+
+    expect(JSON.stringify(app.logs)).toContain("oauth.acme.tokenEncryptionKey is not set")
+    expect(app.provider.tokenRequests).toEqual([])
+    expect(getUser).not.toHaveBeenCalled()
+  })
+
   test("only a refused refresh token asks for another sign-in", async () => {
     const { app, browser, userId } = await createSignedInApp()
     app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }

@@ -263,7 +263,7 @@ describe.each(switched)("an app with users on $name", ({ dialect, createDatabase
 const createGermanPostgresDatabase: CreateTestDatabase = async (config) => {
   const created = await createDrizzlePostgresDatabase(config)
   const { db, ...options } = created.database as DrizzleDatabaseOptions
-  const client = db as Extract<typeof db, { execute: unknown }>
+  const client = db as Extract<typeof db, { execute: unknown; transaction: unknown }>
 
   const translate = async <T>(run: () => Promise<T>): Promise<T> => {
     try {

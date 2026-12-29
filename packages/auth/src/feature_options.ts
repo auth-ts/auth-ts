@@ -35,7 +35,7 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 
 /**
  * Reads each property once, also the ones that Object.entries leaves out, such as from
- * Object.defineProperty. Nobody can change the copy, not even a function of the app that gets it as `this`.
+ * Object.defineProperty. Nobody can change the copy.
  */
 export function mapProperties<T>(
   object: Record<string, unknown>,
@@ -46,6 +46,12 @@ export function mapProperties<T>(
       Object.getOwnPropertyNames(object).map((name) => [name, change(name, object[name])])
     )
   )
+}
+
+/** Reads it once, because a getter could give another one later. Null if it isn't a function. */
+export function getMethod(object: unknown, name: string): ((...args: any[]) => any) | null {
+  const method: unknown = Object(object)[name]
+  return typeof method === "function" ? method.bind(object) : null
 }
 
 /** A value such as "false" from an environment variable would otherwise count as on. */

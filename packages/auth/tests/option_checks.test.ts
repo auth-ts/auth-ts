@@ -1,5 +1,10 @@
-import { describe, expect, expectTypeOf, test, vi } from "vitest"
-import { type AuthOptions, createAuth, createAuthDatabase } from "../src/index"
+import { describe, expect, expectTypeOf, type Mock, test, vi } from "vitest"
+import {
+  type AuthOptions,
+  createAuth,
+  createAuthDatabase,
+  type DrizzleDatabaseOptions
+} from "../src/index"
 import { createAuthClient } from "../src/client"
 import { getProviderUser } from "../src/oauth"
 import { getOAuthEncryptionKeys } from "../src/oauth_token_encryption"
@@ -222,6 +227,16 @@ test("an authenticator app needs an issuer and a key", () => {
     createAuth({ ...base, password: { twoFactor: { totp: { ...totp, issuer: true } } } })
   ).toThrow("password.twoFactor.totp.issuer must be a string that isn't empty")
 
+  // Such as from slice, which can cut one in half. The link for the app couldn't be made.
+  const createWithIssuer = (issuer: string) =>
+    createAuth({ ...base, password: { twoFactor: { totp: { ...totp, issuer } } } })
+
+  expect(() => createWithIssuer("Acme 🚀".slice(0, 6))).toThrow(
+    "password.twoFactor.totp.issuer has half of a character"
+  )
+
+  createWithIssuer("Acme 🚀")
+
   // An environment variable can be missing during a build.
   const encryptionKey = process.env.AUTH_TS_MISSING!
   createAuth({ ...base, password: { twoFactor: { totp: { issuer: "Example", encryptionKey } } } })
@@ -317,7 +332,7 @@ test("notices of password and passkey need emailAddress", () => {
   const options = { database, phoneNumber, password: { twoFactor }, oauth: { acme } }
 
   expect(createSharedServer(options).twoFactorNotifications).toMatchObject({
-    sendTwoFactorRegisteredNotificationEmail
+    sendTwoFactorRegisteredNotificationEmail: expect.any(Function)
   })
 })
 
@@ -877,38 +892,81 @@ test("functions of the app can't change the options that were checked", () => {
   void shared.emails.sendPasswordUpdatedEmail!("a")
   void shared.emails.sendPasswordRemovedEmail!("a")
 
-  expect(shared.oauthProviders).toEqual({ acme: provider })
+  expect(shared.oauthProviders).toEqual({ acme: { ...provider, getUser: expect.any(Function) } })
   expect(shared.totp).toEqual({ issuer: "Example", encryptionKey: [key, "b".repeat(32)] })
   expect(() => delete shared.oauthProviders.acme).toThrow(TypeError)
 })
 
-test("a connection only needs the functions that the driver uses", async () => {
-  const steps = [{ delete: "session", where: { id: "a" } }] as const
-  const all = vi.fn(async () => [])
-  const run = vi.fn(async () => {})
-  const batch = vi.fn(async (queries: Promise<unknown>[]) => Promise.all(queries))
-  const transaction = vi.fn(async (runAll: (tx: unknown) => unknown) => runAll({ all, run }))
-  const execute = vi.fn(async () => ({ rows: [] }))
+// drizzle_transactions.test.ts has the same with real connections.
+test("a connection only needs the functions that the driver uses, and is read once", async () => {
+  const all = vi.fn(async (_query: any) => [])
+  const run = vi.fn(async (_query: any) => {})
+  const execute = vi.fn(async (_query: any) => ({ rows: [] }))
+  const batch = vi.fn(async (queries: any): Promise<any[]> => await Promise.all(queries))
+  const transaction = vi.fn(async (callback: (tx: any) => any) => await callback({ all, run }))
+
+  const startTransaction = vi.fn(
+    async (callback: (tx: any) => Promise<any>) => await callback({ execute })
+  )
+
+  const clientBatch = vi.fn(async (_statements: any) => [{ results: [] }])
+  const $client = { batch: clientBatch, prepare: () => ({ bind: () => null }) }
   const refreshMaterializedView = send
 
-  const startTransaction = vi.fn(async (runAll: (tx: unknown) => unknown) => runAll({ execute }))
-
-  for (const [db, used] of [
+  // TypeScript allows each of them too.
+  const connections: [DrizzleDatabaseOptions["db"], Mock][] = [
     [{ all, run, batch }, batch],
-    [{ all, run, batch: undefined, execute: undefined, transaction }, transaction],
+    [{ all, run, transaction }, transaction],
+    [{ all, run, $client }, clientBatch],
     [{ execute, batch, refreshMaterializedView }, batch],
-    [
-      { execute, batch: undefined, transaction: startTransaction, refreshMaterializedView },
-      startTransaction
-    ]
-  ] as const) {
+    [{ execute, transaction: startTransaction, refreshMaterializedView }, startTransaction]
+  ]
+
+  const unused = { batch: undefined, execute: undefined }
+
+  const wrapped: [object, Mock][] = [
+    [{ all, run, transaction, ...unused }, transaction],
+    [{ execute, transaction: startTransaction, batch: undefined }, startTransaction]
+  ]
+
+  for (const [db, used] of [...connections, ...wrapped]) {
     used.mockClear()
-    const { database } = createSharedServer({ ...base, database: { db } } as unknown as AuthOptions)
-    await database.transaction(steps)
+    // A wrapper can forward to another connection later.
+    const read = new Set<string>()
+
+    const once = Object.defineProperties(
+      {},
+      Object.fromEntries(
+        Object.entries(db).map(([name, value]) => [
+          name,
+          { get: () => (read.has(name) ? undefined : (read.add(name), value)) }
+        ])
+      )
+    ) as (typeof connections)[number][0]
+
+    const { database } = createSharedServer({ ...base, database: { db: once } })
+    await database.transaction([{ delete: "session", where: { id: "a" } }])
+    await database.findOne("session", { where: { id: "a" }, select: ["id"] })
     expect(used).toHaveBeenCalledOnce()
   }
 
-  expect(() => createUntyped({ database: { db: { all, run, batch: undefined } } })).toThrow(
+  const query = vi.fn(async () => [])
+  const transactions = vi.fn(async () => [[]])
+
+  let reads = 0
+
+  const adapter = createAuthDatabase({
+    get query() {
+      return (++reads === 1 ? query : undefined)!
+    },
+    transaction: transactions
+  })
+
+  await adapter.findOne("session", { where: { id: "a" }, select: ["id"] })
+  expect(query).toHaveBeenCalledOnce()
+
+  // @ts-expect-error it has no way to run a transaction
+  expect(() => createAuth({ ...base, database: { db: { all, run } } })).toThrow(
     "it has no transaction function"
   )
 })

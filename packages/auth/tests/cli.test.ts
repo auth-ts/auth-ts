@@ -877,22 +877,22 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
   // The binding could have a name, so its column is there.
   expect(await read("src/lib/auth-schema.ts")).toContain("ipCountry")
 
-  // The name of a provider can be anything, and the text can be empty here.
+  // The name of a provider can be anything.
   await write(
     "src/lib/auth.ts",
     config.replace(
       "rateLimit:",
-      () => `clientIPCountryHeader: String(env.COUNTRY),
-      ${getOAuth("")
-        .replace("google:", "getUser:")
-        .replace(/clientId: .*/, "clientId: env.CLIENT_ID,")}`
+      () =>
+        `${getOAuth("")
+          .replace("google:", "getUser:")
+          .replace(/clientId: .*/, "clientId: env.CLIENT_ID,")}`
     )
   )
 
   expect(await run("generate")).toMatchObject({ code: 0 })
-  expect(await read("src/lib/auth-schema.ts")).toContain("ipCountry")
+  expect(await read("src/lib/auth-schema.ts")).toBe(expected)
 
-  // So can the name of a provider.
+  // It can also be a binding.
   await write(
     "src/lib/auth.ts",
     config.replace("rateLimit:", () => getOAuth("").replace("google:", "[env.PROVIDER]:"))
@@ -901,38 +901,36 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
   expect(await run("generate")).toMatchObject({ code: 0 })
   expect(await read("src/lib/auth-schema.ts")).toBe(expected)
 
-  // Without any binding, empty text is no header.
-  const noHeader = getOAuth("").replace("rateLimit:", 'clientIPCountryHeader: "", rateLimit:')
+  // Text and numbers that don't change the tables are only checked when the app starts, whether or not
+  // another option uses a binding.
+  for (const other of ["", "origin: `https://${env.HOST}`,"]) {
+    for (const options of [
+      'clientIPCountryHeader: "",',
+      "session: { expiresIn: env.TTL, maxAge: 3600 },",
+      'jwt: { key: "short", algorithm: "hs256" },',
+      'trustedOrigins: [env.ORIGIN, "b.com"], basePath: "auth",'
+    ]) {
+      await write(
+        "src/lib/auth.ts",
+        config.replace(
+          "rateLimit:",
+          () =>
+            `${other} ${options} ${getOAuth("").replace('"https://example.com/token"', 'process.env.MISSING_ISSUER + "/token"')}`
+        )
+      )
 
-  await write(
-    "src/lib/auth.ts",
-    config.replace("rateLimit:", () => noHeader)
-  )
+      expect(await run("generate")).toMatchObject({ code: 0 })
+      expect(await read("src/lib/auth-schema.ts")).toBe(expected)
+    }
+  }
 
-  expect(await run("generate")).toMatchObject({ code: 0 })
-  expect(await read("src/lib/auth-schema.ts")).toBe(expected)
-
-  // The app doesn't start with this, but the tables are the same.
-  await write(
-    "src/lib/auth.ts",
-    config.replace("rateLimit:", () =>
-      getOAuth("").replace('"https://example.com/token"', 'process.env.MISSING_ISSUER + "/token"')
-    )
-  )
-
-  expect(await run("generate")).toMatchObject({ code: 0 })
-  expect(await read("src/lib/auth-schema.ts")).toBe(expected)
-
-  // Text that is there is still checked, also next to a binding.
+  // Everything else is still checked, also next to a binding.
   for (const [options, message] of [
     [getOAuth("").replace(/getUser: .*/, ""), "oauth.google.getUser must be a function"],
     [getOAuth('scope: "email",'), 'Unknown option "oauth.google.scope"'],
-    ['origin: "https:///app", rateLimit:', "origin must be a URL"],
     ["twoFactor: env.TWO_FACTOR, rateLimit:", 'Unknown option "twoFactor"'],
     ["passkey: { banana: env.BANANA }, rateLimit:", 'Unknown option "passkey.banana"'],
-    ['jwt: { key: env.KEY, algorithm: "hs256" }, rateLimit:', "jwt.algorithm must be"],
-    ['trustedOrigins: [env.ORIGIN, "b.com"], rateLimit:', "trustedOrigins[1] must be a URL"],
-    ["basePath: 123, rateLimit:", "basePath must be a path"],
+    ["jwt: { algorithm: env.ALGORITHM }, rateLimit:", "jwt needs a key"],
     [
       'origin: `https://${env.HOST}`, session: { accountSwitching: "false" }, rateLimit:',
       "session.accountSwitching must be true or false"
@@ -952,10 +950,6 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
     expect(code).toBe(1)
     expect(output).toContain(message)
   }
-
-  await write("src/lib/auth.ts", config.replace("rateLimit:", 'jwt: { key: "short" }, rateLimit:'))
-
-  expect((await run("generate")).output).toContain("at least 32 characters")
 })
 
 // Such as from Object.defineProperty. The server uses these too.

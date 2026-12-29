@@ -137,7 +137,7 @@ The [phone setup](/docs/sign-up/phone) has a complete example.
 
 ## Notices
 
-The rest of this page is optional. auth.ts only sends the notices you add, always by email, so someone without an email address gets none. Put each one in the option shown here. In another option it does nothing. If one fails, it's logged and the action still succeeds.
+The rest of this page is optional. auth.ts only sends the notices you add, always by email, so someone without an email address gets none. Put each one in the option shown here. In another option your app doesn't start, even while that option is off, so move or remove it before you deploy. Those of `emailAddress`, `password` and `passkey` need the `emailAddress` option too. If one fails, it's logged and the action still succeeds.
 
 ### Accounts
 

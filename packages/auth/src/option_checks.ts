@@ -3,7 +3,13 @@ import type { CodeOptions } from "./code_delivery"
 import type { CookiesOptions } from "./cookies"
 import type { DrizzleDatabaseOptions } from "./drizzle"
 import type { EmailAddressOptions, PasskeyOptions } from "./emails"
-import { checkSwitch, isFeatureConfigured, isPlainObject, mapProperties } from "./feature_options"
+import {
+  checkSwitch,
+  isFeatureConfigured,
+  getMethod,
+  isPlainObject,
+  mapProperties
+} from "./feature_options"
 import type { LoggingOptions } from "./logging"
 import type { OAuthProvider } from "./oauth"
 import type { PhoneNumberOptions } from "./phone_messages"
@@ -184,11 +190,13 @@ export function checkAuthOptions(
     throw new Error("applicationActions must be a list of names")
   }
 
-  return Object.freeze({
+  const checked = {
     ...settings,
     oauth: checkOAuthProviders(settings.oauth, read),
     database: checkDatabase(settings.database)
-  } as AuthOptions)
+  } as AuthOptions
+
+  return freezeOption(checked, false)
 }
 
 function checkDatabase(database: AuthOptions["database"]): AuthOptions["database"] {
@@ -213,8 +221,8 @@ function checkDatabase(database: AuthOptions["database"]): AuthOptions["database
   return checkSettings("database", database as DrizzleDatabaseOptions, drizzle)
 }
 
-export function checkMethods(message: string, value: unknown, methods: string[]): void {
-  const missing = methods.find((method) => typeof Object(value)[method] !== "function")
+function checkMethods(message: string, value: unknown, methods: string[]): void {
+  const missing = methods.find((method) => getMethod(value, method) === null)
 
   if (missing !== undefined) {
     throw new Error(`${message}, but it has no ${missing} function`)
@@ -234,8 +242,11 @@ function checkOAuthProviders(oauth: unknown, read: ReadOption): AuthOptions["oau
   const providers = mapProperties(oauth, (name, configured) => {
     const path = `oauth.${name}`
 
+    // Left to the app by generate, like any other text.
+    const callbackName = read(`${path} name`, name, "text")
+
     // A URL leaves these out or changes them, so its callback would never be found.
-    if (/^\.{0,2}$|\p{Cs}/u.test(name)) {
+    if (typeof callbackName === "string" && /^\.{0,2}$|\p{Cs}/u.test(callbackName)) {
       throw new Error(`oauth can't have a provider named ${JSON.stringify(name)}`)
     }
 
@@ -288,7 +299,7 @@ function checkOAuthProviders(oauth: unknown, read: ReadOption): AuthOptions["oau
       )
     }
 
-    return Object.freeze({ ...value, authorizationParams })
+    return freezeOption({ ...value, authorizationParams })
   })
 
   return providers as AuthOptions["oauth"]
@@ -426,10 +437,23 @@ function checkSetting(path: string, option: unknown, check: Check, read: ReadOpt
       throw new Error(`${path} must be true, false or a function`)
     }
   } else if (typeof check === "object" && check !== null) {
-    return checkSettings(path, value, check, read)
+    const settings = checkSettings(path, value, check, read)
+    return isObject(settings) ? freezeOption(settings) : settings
   }
 
   return value
+}
+
+// Its functions can read their other settings with `this`, but nobody can change one that was checked. The
+// ones next to all options, such as onSignin, get nothing.
+function freezeOption<T extends object>(settings: T, hasThis = true): T {
+  const option: Record<string, unknown> = {}
+
+  for (const [name, value] of Object.entries(settings)) {
+    option[name] = typeof value === "function" ? value.bind(hasThis ? option : undefined) : value
+  }
+
+  return Object.freeze(option) as T
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
