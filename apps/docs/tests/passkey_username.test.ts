@@ -3,7 +3,8 @@ import { type ComponentType, createElement, isValidElement, type ReactNode } fro
 import { renderToStaticMarkup } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
-const examples = ["tanstack-start-d1", "tanstack-start-mongodb", "tanstack-start-neon"] as const
+// The others have the same files, which examples.test.ts checks.
+const source = resolve(import.meta.dirname, "../../../examples/tanstack-start-d1/src")
 
 const accounts = {
   a: { sessionId: "session-a", userId: "user-a", emailAddress: "a@example.com" },
@@ -67,11 +68,8 @@ afterEach(() => {
   vi.resetModules()
 })
 
-const getSource = (example: string) =>
-  resolve(import.meta.dirname, "../../../examples", example, "src")
-
-async function loadExample(example: string) {
-  const lib = `${getSource(example)}/lib`
+async function loadExample() {
+  const lib = `${source}/lib`
 
   vi.doMock(`${lib}/auth.ts`, () => ({
     auth: {
@@ -114,120 +112,118 @@ function expectUpdate({ userId, emailAddress }: (typeof accounts)["a"]): void {
   })
 }
 
-describe.each(examples)("%s", (example) => {
-  test("updates the name of the user's passkeys, and returns the result", async () => {
-    const { changePasskeyUsername } = await loadExample(example)
-    const result = { ok: true, values: {} }
-    expect(await changePasskeyUsername(async () => result)).toBe(result)
-    await finishUpdate()
-    expectUpdate(accounts.a)
-  })
+test("updates the name of the user's passkeys, and returns the result", async () => {
+  const { changePasskeyUsername } = await loadExample()
+  const result = { ok: true, values: {} }
+  expect(await changePasskeyUsername(async () => result)).toBe(result)
+  await finishUpdate()
+  expectUpdate(accounts.a)
+})
 
-  test("doesn't wait for the update", async () => {
-    const { changePasskeyUsername } = await loadExample(example)
-    const { promise, resolve } = Promise.withResolvers<void>()
-    signal.mockImplementationOnce(() => promise)
-    await changePasskeyUsername(async () => ({ ok: true }))
-    expect(signal).not.toHaveBeenCalled()
-    await finishUpdate()
-    expect(signal).toHaveBeenCalledOnce()
-    resolve()
-  })
+test("doesn't wait for the update", async () => {
+  const { changePasskeyUsername } = await loadExample()
+  const { promise, resolve } = Promise.withResolvers<void>()
+  signal.mockImplementationOnce(() => promise)
+  await changePasskeyUsername(async () => ({ ok: true }))
+  expect(signal).not.toHaveBeenCalled()
+  await finishUpdate()
+  expect(signal).toHaveBeenCalledOnce()
+  resolve()
+})
 
-  test("has nothing to update for someone without passkeys", async () => {
-    const { changePasskeyUsername } = await loadExample(example)
+test("has nothing to update for someone without passkeys", async () => {
+  const { changePasskeyUsername } = await loadExample()
+  const errors = vi.spyOn(console, "error")
+  hasPasskeys = false
+  await changePasskeyUsername(async () => ({ ok: true }))
+  await finishUpdate()
+  expect(serverCalls).toHaveLength(1)
+  expect(signal).not.toHaveBeenCalled()
+  expect(errors).not.toHaveBeenCalled()
+})
+
+test("updates nothing when the change fails", async () => {
+  const { changePasskeyUsername } = await loadExample()
+  const result = { ok: false, errorCode: "conflict" }
+  expect(await changePasskeyUsername(async () => result)).toBe(result)
+  const error = new Error("offline")
+  await expect(changePasskeyUsername(() => Promise.reject(error))).rejects.toBe(error)
+  await finishUpdate()
+  expect(serverCalls).toHaveLength(0)
+  expect(signal).not.toHaveBeenCalled()
+})
+
+// This page still shows the first account, or loaded the second one during the request.
+test.each([accounts.a, accounts.b])(
+  "doesn't update another account's passkeys after a switch in another tab, showing $sessionId",
+  async (shown) => {
+    const { changePasskeyUsername, setShownSessionId } = await loadExample()
     const errors = vi.spyOn(console, "error")
-    hasPasskeys = false
-    await changePasskeyUsername(async () => ({ ok: true }))
+
+    // The server saves the change for the first account. Another tab switches before the response.
+    await changePasskeyUsername(async () => {
+      active = accounts.b
+      setShownSessionId(shown.sessionId)
+      return { ok: true }
+    })
+
     await finishUpdate()
     expect(serverCalls).toHaveLength(1)
     expect(signal).not.toHaveBeenCalled()
     expect(errors).not.toHaveBeenCalled()
+  }
+)
+
+// The examples don't name passkeys after the username, so changing it doesn't update them.
+describe.each([
+  { page: "update-email-address/set-new-email-address", element: "remove-button" },
+  {
+    page: "update-email-address/verify-new-email-address",
+    element: "verify-verification-code-form"
+  },
+  { page: "update-phone-number/set-new-phone-number", element: "remove-button" },
+  {
+    page: "update-phone-number/verify-new-phone-number",
+    element: "verify-verification-code-form"
+  }
+])("$page", ({ page, element }) => {
+  // Presses the button or sends the form, once the server answers with this.
+  async function submit(response: object): Promise<void> {
+    await loadExample()
+    const fetch = vi.fn(async () => Response.json({ requestId: "a", ...response }))
+    vi.stubGlobal("fetch", fetch)
+    vi.stubGlobal("alert", vi.fn())
+    vi.stubGlobal("confirm", () => true)
+
+    vi.stubGlobal(
+      "FormData",
+      class {
+        get = () => "12345678"
+      }
+    )
+
+    const { Route } = (await import(`${source}/routes/${page}.tsx`)) as {
+      Route: { component: ComponentType }
+    }
+
+    const { onClick, onSubmit } = findProps(Route.component, element)
+
+    ;(onClick ?? onSubmit)!({ preventDefault() {} })
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalled())
+    expect(fetch).toHaveBeenCalledOnce()
+    await finishUpdate()
+  }
+
+  test("updates passkeys after the change", async () => {
+    await submit({ ok: true, values: {} })
+    expectUpdate(accounts.a)
+    expect(navigate).toHaveBeenCalledExactlyOnceWith({ to: "/account" })
   })
 
-  test("updates nothing when the change fails", async () => {
-    const { changePasskeyUsername } = await loadExample(example)
-    const result = { ok: false, errorCode: "conflict" }
-    expect(await changePasskeyUsername(async () => result)).toBe(result)
-    const error = new Error("offline")
-    await expect(changePasskeyUsername(() => Promise.reject(error))).rejects.toBe(error)
-    await finishUpdate()
+  test("doesn't when it fails", async () => {
+    await submit({ ok: false, errorCode: "invalid_session_token" })
     expect(serverCalls).toHaveLength(0)
     expect(signal).not.toHaveBeenCalled()
-  })
-
-  // This page still shows the first account, or loaded the second one during the request.
-  test.each([accounts.a, accounts.b])(
-    "doesn't update another account's passkeys after a switch in another tab, showing $sessionId",
-    async (shown) => {
-      const { changePasskeyUsername, setShownSessionId } = await loadExample(example)
-      const errors = vi.spyOn(console, "error")
-
-      // The server saves the change for the first account. Another tab switches before the response.
-      await changePasskeyUsername(async () => {
-        active = accounts.b
-        setShownSessionId(shown.sessionId)
-        return { ok: true }
-      })
-
-      await finishUpdate()
-      expect(serverCalls).toHaveLength(1)
-      expect(signal).not.toHaveBeenCalled()
-      expect(errors).not.toHaveBeenCalled()
-    }
-  )
-
-  // The examples don't name passkeys after the username, so changing it doesn't update them.
-  describe.each([
-    { page: "update-email-address/set-new-email-address", element: "remove-button" },
-    {
-      page: "update-email-address/verify-new-email-address",
-      element: "verify-verification-code-form"
-    },
-    { page: "update-phone-number/set-new-phone-number", element: "remove-button" },
-    {
-      page: "update-phone-number/verify-new-phone-number",
-      element: "verify-verification-code-form"
-    }
-  ])("$page", ({ page, element }) => {
-    // Presses the button or sends the form, once the server answers with this.
-    async function submit(response: object): Promise<void> {
-      await loadExample(example)
-      const fetch = vi.fn(async () => Response.json({ requestId: "a", ...response }))
-      vi.stubGlobal("fetch", fetch)
-      vi.stubGlobal("alert", vi.fn())
-      vi.stubGlobal("confirm", () => true)
-
-      vi.stubGlobal(
-        "FormData",
-        class {
-          get = () => "12345678"
-        }
-      )
-
-      const { Route } = (await import(`${getSource(example)}/routes/${page}.tsx`)) as {
-        Route: { component: ComponentType }
-      }
-
-      const { onClick, onSubmit } = findProps(Route.component, element)
-
-      ;(onClick ?? onSubmit)!({ preventDefault() {} })
-      await vi.waitFor(() => expect(navigate).toHaveBeenCalled())
-      expect(fetch).toHaveBeenCalledOnce()
-      await finishUpdate()
-    }
-
-    test("updates passkeys after the change", async () => {
-      await submit({ ok: true, values: {} })
-      expectUpdate(accounts.a)
-      expect(navigate).toHaveBeenCalledExactlyOnceWith({ to: "/account" })
-    })
-
-    test("doesn't when it fails", async () => {
-      await submit({ ok: false, errorCode: "invalid_session_token" })
-      expect(serverCalls).toHaveLength(0)
-      expect(signal).not.toHaveBeenCalled()
-    })
   })
 })
 
