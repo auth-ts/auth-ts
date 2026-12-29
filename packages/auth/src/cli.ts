@@ -180,12 +180,12 @@ const hasBinding = (value: unknown): boolean =>
 // A port only takes digits, so a config with a binding there would throw. This leaves the port out.
 function allowBindingAsPort(): void {
   // Only at the end of the host, because a binding can also follow the colon of https: or a username.
-  // Another binding can come right after it, such as a path. URLs ignore tabs, line breaks and spaces
-  // around them.
+  // Another binding can come right after it, such as a path. URLs ignore tabs and line breaks, and
+  // everything up to a space in ASCII at the end.
   const digits = "[\\d\\t\\r\\n]*"
 
   const port = new RegExp(
-    `^([^/?#]*//[^/\\\\?#]*):${digits}(?:${bindingText}${digits})+(?=[/\\\\?#]|\\s*$)`,
+    `^([^/?#]*//[^/\\\\?#]*):${digits}(?:${bindingText}${digits})+(?=[/\\\\?#]|[\\0- ]*$)`,
     "i"
   )
 

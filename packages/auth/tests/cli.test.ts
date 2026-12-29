@@ -815,7 +815,7 @@ urls.push(URL.parse("https:" + env.SITE), new URL("https:" + env.SITE + "/a"))
 // Next to the port there can be another binding, or characters that URLs ignore.
 urls.push(new URL(\`https://example.com:\${env.PORT}\${env.BASE_PATH}/authorize\`), new URL(input + "\\n"), new URL(input + "\\n/a"), new URL(input + " \\n "))
 // A port that is there is still checked.
-if (URL.canParse(\`https://example.com:a\${env.PORT}\`) || new URL(\`https://example.com:8443/\${env.BASE_PATH}\`).port !== "8443") throw new Error("wrong port")
+if (URL.canParse(\`https://example.com:a\${env.PORT}\`) || URL.canParse(input + "\\uFEFF") || new URL(\`https://example.com:8443/\${env.BASE_PATH}\`).port !== "8443") throw new Error("wrong port")
 `
 
   await write(
