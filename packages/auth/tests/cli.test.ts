@@ -877,22 +877,12 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
   // The binding could have a name, so its column is there.
   expect(await read("src/lib/auth-schema.ts")).toContain("ipCountry")
 
-  // The app doesn't start with these, but the tables are the same.
-  const providerClass = `class Provider {
-  clientId = env.ID
-  clientSecret = "a"
-  authorizationURL = process.env.MISSING_ISSUER + "/authorize"
-  tokenURL = "https://example.com/token"
-  scopes = ["email"]
-  async getUser() { return { id: "1", label: "a", emailAddress: null, emailAddressVerified: false } }
-}
-`
-
+  // The app doesn't start with this, but the tables are the same.
   await write(
     "src/lib/auth.ts",
-    config
-      .replace("export const auth", () => `${providerClass}\nexport const auth`)
-      .replace("rateLimit:", "oauth: { google: new Provider() }, rateLimit:")
+    config.replace("rateLimit:", () =>
+      getOAuth("").replace('"https://example.com/token"', 'process.env.MISSING_ISSUER + "/token"')
+    )
   )
 
   expect(await run("generate")).toMatchObject({ code: 0 })

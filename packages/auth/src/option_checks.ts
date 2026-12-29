@@ -158,10 +158,6 @@ export function checkAuthOptions(authOptions: AuthOptions): void {
 
   checkSettings("", authOptions, options)
 
-  if (!isObject(authOptions.database)) {
-    throw new Error("database must be { db } with your Drizzle connection, or a database adapter")
-  }
-
   for (const name of ["session", "cookies", "logs"] as const) {
     if (isFeatureConfigured(authOptions[name]) && !isPlainObject(authOptions[name])) {
       throw new Error(`${name} must be an object`)
@@ -187,7 +183,7 @@ export function checkAuthOptions(authOptions: AuthOptions): void {
 }
 
 function checkDatabase(database: AuthOptions["database"]): void {
-  if ("findOne" in database) {
+  if (isObject(database) && "findOne" in database) {
     checkMethods("database must be a database adapter", database, [
       "findOne",
       "findMany",
@@ -199,6 +195,10 @@ function checkDatabase(database: AuthOptions["database"]): void {
     ])
 
     return
+  }
+
+  if (!isPlainObject(database)) {
+    throw new Error("database must be { db } with your Drizzle connection, or a database adapter")
   }
 
   checkSettings("database", database, drizzle)
@@ -346,16 +346,20 @@ function isSetLater(option: object, name: string): boolean {
   return name in option && (option as Record<string, unknown>)[name] === undefined
 }
 
-// What isn't an object has its own error where the option is resolved.
+// Text, numbers and booleans have their own error where the option is resolved.
 function checkSettings(path: string, option: unknown, checks: Record<string, Check>): void {
-  if (!isObject(option)) {
+  if (!isObject(option) && typeof option !== "function") {
     return
+  }
+
+  // Others can have settings that aren't in Object.keys, so a misspelled one would be ignored.
+  if (!isPlainObject(option)) {
+    throw new Error(`${path} must be a plain object, not a class, list or function`)
   }
 
   const prefix = path && `${path}.`
 
-  // A class can have fields of its own, and a list has an error of its own.
-  for (const name of isPlainObject(option) ? Object.keys(option) : []) {
+  for (const name of Object.keys(option)) {
     if (!Object.hasOwn(checks, name)) {
       const takes = path && `. ${path} takes ${Object.keys(checks).join(", ")}`
       throw new Error(`Unknown option "${prefix}${name}"${takes}`)

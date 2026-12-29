@@ -131,7 +131,8 @@ So the options can't have fields of your own. TypeScript refuses them if you wri
 
 - The names of your providers in `oauth`, and of the parameters in `authorizationParams`, whose values have to be strings
 - Your Drizzle connection or database adapter, and your functions
-- A class of your own for `emailAddress`, `phoneNumber` or a provider, such as one whose `sendCode` uses `this.client`
+
+Each option is a plain object, not a class of your own, because `createAuth` couldn't find a misspelled setting in one. What `sendCode` or `getUser` needs, such as a client, goes in a variable outside of the options.
 
 These wait until they're used, and then log an error such as `oauth.google.clientId is not set`:
 

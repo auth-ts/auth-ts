@@ -447,18 +447,15 @@ test("each option has its own notifications", async () => {
   }
 })
 
-test("sendCode can use the fields of its class", async () => {
+test("sendCode is called on its option", async () => {
   const sent: string[] = []
 
-  class Contact {
-    from = "Example"
-
+  const contact = {
     async sendCode({ to, code }: { to: string; code: string }) {
-      sent.push(`${this.from} ${to} ${code}`)
+      expect(this).toBe(contact)
+      sent.push(`${to} ${code}`)
     }
   }
-
-  const contact = new Contact()
 
   const { emails, phoneMessages } = createSharedServer({
     database: new DocumentDatabase(),
@@ -470,7 +467,7 @@ test("sendCode can use the fields of its class", async () => {
   const request = new Request("https://example.com")
   await emails.sendCode({ to: emailAddress, code: "1", purpose: "signin", request })
   await phoneMessages.sendCode({ to: phoneNumber, code: "2", purpose: "signin", request })
-  expect(sent).toEqual([`Example ${emailAddress} 1`, `Example ${phoneNumber} 2`])
+  expect(sent).toEqual([`${emailAddress} 1`, `${phoneNumber} 2`])
 })
 
 describe("which codes are on", () => {
@@ -970,7 +967,11 @@ describe("createAuth without types", () => {
         Object.create({ __proto__: null, email: true })
       ]
 
-      for (const value of [[], ["emailAddress"], "false", 1, new Choice(), ...inherited]) {
+      for (const value of [[], ["emailAddress"], new Choice(), () => {}, ...inherited]) {
+        expect(() => create(configure(value))).toThrow(`${name} must be a plain object`)
+      }
+
+      for (const value of ["false", 1]) {
         expect(() => create(configure(value))).toThrow(`${name} must be true, false or an object`)
       }
     })

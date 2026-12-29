@@ -184,20 +184,17 @@ function removeBindings<T>(value: T, depth = 1, isDeployed = canHaveBinding): T 
     return undefined
   }
 
-  if (depth === 0 || typeof value !== "object" || value === null || Array.isArray(value)) {
+  if (depth === 0 || !isPlainObject(value)) {
     return value
   }
 
-  const fields = Object.fromEntries(
+  return Object.fromEntries(
     Object.entries(value).map(([name, option]) => [
       name,
       // A binding can be the function itself, and createAuth has to see that there is one.
       name === "getUser" ? option : removeBindings(option, depth - 1, isDeployed)
     ])
-  )
-
-  // A provider can be a class of the app.
-  return Object.create(Object.getPrototypeOf(value), Object.getOwnPropertyDescriptors(fields))
+  ) as T
 }
 
 // A switch from a binding counts as on, because it could be. The tables only depend on what is there.

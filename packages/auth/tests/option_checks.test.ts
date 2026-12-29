@@ -583,17 +583,79 @@ test("names other settings that can't work", () => {
   // Its fields would be ignored, so sessions would never end.
   // @ts-expect-error a list
   expect(() => createAuth({ ...base, session: [{ maxAge: 86400 }] })).toThrow(
-    "session must be an object"
+    "session must be a plain object"
   )
 })
 
-test.each(["session", "cookies", "logs"])("%s has to be a plain object", (name) => {
-  for (const value of [[], [{}], new Map(), new Date(), new (class Options {})()]) {
-    expect(() => createUntyped({ [name]: value })).toThrow(`${name} must be an object`)
+// Each has a switch or setting that is misspelled. Ignoring it would leave the option on, for example.
+test.each<[string, object, (option: unknown) => object]>([
+  ["session", { maxage: 60 }, (session) => ({ session })],
+  ["cookies", { prefx: "a" }, (cookies) => ({ cookies })],
+  ["logs", { requestEvents: true }, (logs) => ({ logs })],
+  ["jwt", { key, enable: false }, (jwt) => ({ jwt })],
+  [
+    "emailAddress",
+    { sendCode: send, sendSignedInEmail: send },
+    (option) => ({ emailAddress: option })
+  ],
+  ["phoneNumber", { sendCode: send, enabled: false }, (option) => ({ phoneNumber: option })],
+  ["password", { enable: false }, (password) => ({ password })],
+  ["password.reset", { email: true }, (reset) => ({ password: { reset } })],
+  [
+    "password.twoFactor",
+    { emailAddress: true, enable: false },
+    (twoFactor) => ({ password: { twoFactor } })
+  ],
+  [
+    "password.twoFactor.totp",
+    { ...totp, enabled: false },
+    (totp) => ({ password: { twoFactor: { totp } } })
+  ],
+  [
+    "password.twoFactor.identityVerification",
+    { email: true },
+    (identityVerification) => ({ password: { twoFactor: { totp, identityVerification } } })
+  ],
+  ["signinCode", { email: true }, (signinCode) => ({ signinCode })],
+  ["passkey", { enable: false }, (passkey) => ({ passkey })],
+  ["username", { enable: false }, (username) => ({ username })],
+  ["oauth.acme", { ...acme, automaticLinkng: false }, (acme) => ({ oauth: { acme } })]
+])("%s has to be a plain object", (name, fields, configure) => {
+  const values = [
+    Object.assign(new (class Settings {})(), fields),
+    Object.create(fields),
+    Object.assign([], fields),
+    Object.assign(new Map(), fields),
+    Object.assign(() => {}, fields)
+  ]
+
+  for (const value of values) {
+    expect(() => createUntyped(configure(value))).toThrow(
+      // A provider that isn't an object has another error.
+      name === "oauth.acme" && typeof value === "function"
+        ? "oauth.acme must be a provider"
+        : `${name} must be a plain object, not a class, list or function`
+    )
   }
 
-  createUntyped({ [name]: {} })
-  createUntyped({ [name]: Object.create(null) })
+  for (const value of [fields, Object.assign(Object.create(null), fields)]) {
+    expect(() => createUntyped(configure(value))).toThrow(`Unknown option "${name}.`)
+  }
+})
+
+test("database has to be a plain object or an adapter", () => {
+  const call = vi.fn()
+  const db = { all: call, run: call, transaction: call }
+
+  class Settings {
+    db = db
+    camelcase = true
+  }
+
+  // The last one is the connection itself.
+  for (const value of [new Settings(), [db], () => {}, "a", null, Object.create(db)]) {
+    expect(() => createUntyped({ database: value })).toThrow("database must be { db }")
+  }
 })
 
 test("the options have to be a plain object", () => {
@@ -809,19 +871,8 @@ describe("unknown options", () => {
     const adapter = Object.assign(new DocumentDatabase(), client)
     const db = { all: call, run: call, transaction: call, ...client }
 
-    class Provider {
-      banana = 1
-      clientId = "a"
-      clientSecret = "a"
-      authorizationURL = "https://acme.test/authorize"
-      tokenURL = "https://acme.test/token"
-      scopes = []
-      getUser = call
-    }
-
     const oauth = {
-      banana: { ...acme, authorizationParams: { banana: "a", reset: "a" }, getUser: call },
-      password: new Provider()
+      banana: { ...acme, authorizationParams: { banana: "a", reset: "a" }, getUser: call }
     }
 
     createAuth({ database: adapter, oauth })
