@@ -59,7 +59,7 @@ const cases: Case = {
     values: { verificationCode }
   },
   set_signup_password: { sessions: [signup], values: { password } },
-  complete_signup_without_passkey_registration: { sessions: [signup], values: {} },
+  complete_code_signup: { sessions: [signup], values: {} },
   set_signup_passkey_webauthn_credential: {
     sessions: [signup],
     values: passkey.createCredential()

@@ -22,7 +22,7 @@ import {
   cancelPasswordResetAction,
   cancelPasswordUpdateSessionAction,
   cancelSignupAction,
-  completeSignupWithoutPasskeyRegistrationAction,
+  completeCodeSignupAction,
   confirmAccountDeletionAction,
   confirmPasskeyDeletionAction,
   getWebauthnCredentialIdsAction,
@@ -507,20 +507,10 @@ const actionHandlers: ActionHandlers = {
 
     return setSignupPasswordAction(server, requestId, clientIPAddress, signupSessionToken, password)
   },
-  complete_signup_without_passkey_registration: (
-    server,
-    actionValues,
-    requestId,
-    clientIPAddress
-  ) => {
+  complete_code_signup: (server, actionValues, requestId, clientIPAddress) => {
     const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
 
-    return completeSignupWithoutPasskeyRegistrationAction(
-      server,
-      requestId,
-      clientIPAddress,
-      signupSessionToken
-    )
+    return completeCodeSignupAction(server, requestId, clientIPAddress, signupSessionToken)
   },
   set_signup_passkey_webauthn_credential: (server, actionValues) => {
     const signupSessionToken = actionValues.getSessionToken("signupSessionToken")

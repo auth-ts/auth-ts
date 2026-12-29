@@ -61,7 +61,7 @@ export const stepLabels: Partial<Record<ActionName, string>> = {
   start_signup: "Send a code",
   verify_signup_email_address_verification_code: "Verify email",
   verify_signup_phone_number_verification_code: "Verify phone",
-  complete_signup_without_passkey_registration: "Create account",
+  complete_code_signup: "Create account",
   set_signup_password: "Set password",
   set_signup_passkey_webauthn_credential: "Create passkey",
   set_signup_passkey_name: "Name passkey",
@@ -123,7 +123,7 @@ const signup = (channel: "email" | "phone"): Flow => {
   return {
     title: email ? "Sign up by email" : "Sign up by phone",
     paths: {
-      "Code only": [...first, "complete_signup_without_passkey_registration"],
+      "Code only": [...first, "complete_code_signup"],
       Password: [...first, "set_signup_password"],
       Passkey: [...first, "set_signup_passkey_webauthn_credential", "set_signup_passkey_name"]
     },

@@ -41,9 +41,9 @@ export interface ActionHints<S extends Setup> {
   ): ResultFor<"set_signup_password">
 
   /** Finish a verified sign-up and sign in. Requires code sign-in for this identifier. */
-  complete_signup_without_passkey_registration(
-    ...args: ArgumentsFor<"complete_signup_without_passkey_registration">
-  ): ResultFor<"complete_signup_without_passkey_registration">
+  complete_code_signup(
+    ...args: ArgumentsFor<"complete_code_signup">
+  ): ResultFor<"complete_code_signup">
 
   /** Save the registration response (authenticator data and clientDataJSON for passkeyRegistrationChallenge) for this sign-up. Next, call set_signup_passkey_name. */
   set_signup_passkey_webauthn_credential(

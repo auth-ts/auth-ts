@@ -244,7 +244,7 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
       } else if (methods.includes("password")) {
         await expectOk(browser.run("set_signup_password", { password }))
       } else {
-        await expectOk(browser.run("complete_signup_without_passkey_registration"))
+        await expectOk(browser.run("complete_code_signup"))
       }
     }
 

@@ -196,7 +196,7 @@ describe.each([
       "a phone number",
       async (browser) => {
         await verifySignupPhoneNumber(app, browser, phoneNumber)
-        await expectOk(browser.run("complete_signup_without_passkey_registration"))
+        await expectOk(browser.run("complete_code_signup"))
       }
     ],
     [

@@ -657,7 +657,7 @@ export async function signUp(
 
     await expectOk(browser.run("set_signup_passkey_name", { passkeyName: "My passkey" }))
   } else if (options.password === null) {
-    await expectOk(browser.run("complete_signup_without_passkey_registration"))
+    await expectOk(browser.run("complete_code_signup"))
   } else {
     await expectOk(browser.run("set_signup_password", { password: options.password ?? password }))
   }

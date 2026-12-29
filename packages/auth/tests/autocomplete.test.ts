@@ -354,6 +354,62 @@ test("a typed client suggests only configured actions", () => {
   expect(check).toBeTypeOf("function")
 })
 
+test("a typed client only completes a sign-up with a code when signinCode is configured", () => {
+  const check = async (database: AuthDatabase, oauthProvider: OAuthProvider) => {
+    const emailAddress = { sendCode: async () => {} }
+    const phoneNumber = { sendCode: async () => {} }
+    const contacts = { database, emailAddress, phoneNumber }
+    const values = { signupSessionId: "a" }
+
+    const byEmail = createAuth({ database, emailAddress, signinCode: true })
+    const byText = createAuth({ database, phoneNumber, signinCode: true })
+
+    const mixed = createAuth({
+      ...contacts,
+      signinCode: { emailAddress: true },
+      password: { reset: { phoneNumber: true } },
+      passkey: true
+    })
+
+    const withoutCodes = createAuth({
+      ...contacts,
+      password: { reset: { emailAddress: true } },
+      passkey: true
+    })
+
+    const turnedOff = createAuth({
+      ...contacts,
+      password: { reset: { emailAddress: true } },
+      signinCode: { enabled: false }
+    })
+
+    const oauthOnly = createAuth({ database, oauth: { acme: oauthProvider } })
+
+    const e = createAuthClient<typeof byEmail>()
+    await e.sendAction("complete_code_signup", values)
+    // @ts-expect-error say which sign-up the page shows
+    await e.sendAction("complete_code_signup")
+    // @ts-expect-error the cookie has the token
+    await e.sendAction("complete_code_signup", { signupSessionToken: "a" })
+    // @ts-expect-error Pilcrow's name
+    await e.sendAction("complete_signup_without_passkey_registration", values)
+
+    await createAuthClient<typeof byText>().sendAction("complete_code_signup", values)
+    await createAuthClient<typeof mixed>().sendAction("complete_code_signup", values)
+    await createAuthClient().sendAction("complete_code_signup", values)
+    // @ts-expect-error Pilcrow's name
+    await createAuthClient().sendAction("complete_signup_without_passkey_registration", values)
+    // @ts-expect-error no sign-in codes
+    await createAuthClient<typeof withoutCodes>().sendAction("complete_code_signup", values)
+    // @ts-expect-error sign-in codes are turned off
+    await createAuthClient<typeof turnedOff>().sendAction("complete_code_signup", values)
+    // @ts-expect-error nothing to send a code to
+    await createAuthClient<typeof oauthOnly>().sendAction("complete_code_signup", values)
+  }
+
+  expect(check).toBeTypeOf("function")
+})
+
 test("a typed client suggests only the configured second steps", () => {
   const check = async (database: AuthDatabase) => {
     const send = async () => {}

@@ -1,6 +1,6 @@
 # Differences from Pilcrow's code
 
-`@auth-ts/auth` is a port of [Pilcrow's](https://auth.pilcrowonpaper.com) basic and passwordless example apps. For everything those apps do, the actions, error codes, function names and order of checks are his, except that [`auth_session` is `session`](#auth_session-is-session). All our other actions are additions in his style. [`pilcrow_actions.test.ts`](packages/auth/tests/pilcrow_actions.test.ts) lists which are his and which are ours, and fails if an action is in neither. This file lists everything that is different on purpose, and where it comes from:
+`@auth-ts/auth` is a port of [Pilcrow's](https://auth.pilcrowonpaper.com) basic and passwordless example apps. For everything those apps do, the actions, error codes, function names and order of checks are his, except that [`auth_session` is `session`](#auth_session-is-session) and [one action is called `complete_code_signup`](#complete_code_signup). All our other actions are additions in his style. [`pilcrow_actions.test.ts`](packages/auth/tests/pilcrow_actions.test.ts) lists which are his and which are ours, and fails if an action is in neither. This file lists everything that is different on purpose, and where it comes from:
 
 - **His apps** are the two current ones, written in Go: [basic](https://github.com/pilcrowonpaper/basic-example.auth.pilcrowonpaper.com) and [passwordless](https://github.com/pilcrowonpaper/passwordless-example.auth.pilcrowonpaper.com).
 - **His book** is [auth.pilcrowonpaper.com](https://auth.pilcrowonpaper.com).
@@ -24,6 +24,12 @@ His apps call a signed-in session an `auth_session`. Ours call it a `session` ev
 | `AuthSession`, `authSession`       | `Session`, `session`          |
 
 The other functions, types, log events and files follow the same rule. The sessions of unfinished tasks keep his names, such as `signup_session_token`. The names in the rest of this file are ours, unless it says otherwise.
+
+## `complete_code_signup`
+
+His passwordless app calls this action `complete_signup_without_passkey_registration`. There, a passkey is the only other way to finish a sign-up. Ours also has passwords, and many apps never turn on passkeys, so the name says what the action needs: [`signinCode`](#phone-numbers) for the email address or phone number that was verified.
+
+Only the action and its handler, `completeCodeSignupAction`, have a new name. The checks, error codes and cookies are the same. The `signup_completed_without_passkey_registration` event keeps his name, and so does the function `completeSignupWithoutPasskeyRegistration`, which passwords use too. His name for the action is refused, as any unknown one is.
 
 ## Bugs fixed
 
@@ -458,7 +464,7 @@ Ours:
 - **Errors are thrown** instead of returned.
 - **Several return values become an object:** `const { session, sessionToken } = …`
 - **The common part of checking a token is shared.** His apps repeat it for every flow: each session has its own `compareSecretAgainstHash`, and each function such as `validatePasskeyDeletionSessionToken` parses the token, finds the record and compares the secret itself. Ours has one `compareSecretAgainstHash`, and those functions pass what differs to `validateFlowSessionToken`: how to find the record, the error for an invalid token and the name of the session in the logs. The checks, their order and the errors are the same. Signed-in sessions, email address updates and password resets still do it themselves, because they also extend the session or can read more with it. So does the list of accounts on a device, which reads all of them at once.
-- **JSON keys are camelCase,** such as `signupSessionToken` instead of `signup_session_token`. Action names, error codes and base cookie names are unchanged, except for [`session`](#auth_session-is-session).
+- **JSON keys are camelCase,** such as `signupSessionToken` instead of `signup_session_token`. Action names, error codes and base cookie names are unchanged, except for [`session`](#auth_session-is-session) and [`complete_code_signup`](#complete_code_signup).
 
 ## Endpoint
 

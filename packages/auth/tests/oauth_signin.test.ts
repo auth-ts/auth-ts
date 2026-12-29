@@ -230,7 +230,7 @@ describe("without an email address that can be used", () => {
     const browser = app.openBrowser()
     await verifySignupEmailAddress(app, browser, emailAddress)
 
-    await expect(browser.run("complete_signup_without_passkey_registration")).rejects.toThrow(
+    await expect(browser.run("complete_code_signup")).rejects.toThrow(
       "Unexpected response status code 400"
     )
 

@@ -315,7 +315,7 @@ const signups: Record<string, Signup> = {
     info: byEmail,
     async run(app, browser) {
       await verifySignupEmailAddress(app, browser, emailAddress)
-      return await browser.run("complete_signup_without_passkey_registration")
+      return await browser.run("complete_code_signup")
     }
   },
   "an email address and passkey": {
@@ -338,7 +338,7 @@ const signups: Record<string, Signup> = {
     info: byPhone,
     async run(app, browser) {
       await verifySignupPhoneNumber(app, browser, phoneNumber)
-      return await browser.run("complete_signup_without_passkey_registration")
+      return await browser.run("complete_code_signup")
     }
   },
   "a phone number and passkey": {

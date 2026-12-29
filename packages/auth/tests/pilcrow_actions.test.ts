@@ -71,6 +71,11 @@ const passwordlessExampleActions = [
   "confirm_account_deletion"
 ]
 
+// The actions that have another name here. PILCROW_DIFFERENCES.md says why.
+const renamedActions = new Map([
+  ["complete_signup_without_passkey_registration", "complete_code_signup"]
+])
+
 // OAuth is ours. The identity check actions it shares with his example aren't listed here.
 const oauthActions = [
   "start_oauth_signin",
@@ -191,16 +196,20 @@ function getActions(methods: AuthMethod[]): string[] {
     .sort()
 }
 
+function translate(actions: string[]): string[] {
+  return actions.map((action) => renamedActions.get(action) ?? action).sort()
+}
+
 test("password has the actions of his basic example", () => {
-  expect(getActions(["password"])).toEqual(basicExampleActions.sort())
+  expect(getActions(["password"])).toEqual(translate(basicExampleActions))
 })
 
 test("passkey and signinCode have the actions of his passwordless example", () => {
-  expect(getActions(["passkey", "signinCode"])).toEqual(passwordlessExampleActions.sort())
+  expect(getActions(["passkey", "signinCode"])).toEqual(translate(passwordlessExampleActions))
 })
 
 test("there are no other actions", () => {
-  const actions = new Set([...basicExampleActions, ...passwordlessExampleActions])
+  const actions = new Set(translate([...basicExampleActions, ...passwordlessExampleActions]))
   expect(actions.size).toBe(48)
   expect(getActions(["password", "passkey", "signinCode"])).toEqual([...actions].sort())
 
