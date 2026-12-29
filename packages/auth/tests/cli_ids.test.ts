@@ -1,4 +1,4 @@
-import { rm, writeFile } from "node:fs/promises"
+import { rm } from "node:fs/promises"
 import { join } from "node:path"
 import { describe, expect, test } from "vitest"
 import type { Dialect } from "../src/database_names"
@@ -207,10 +207,8 @@ test("compares nothing with snapshots that leave out the types", async () => {
   await write("auth.ts", withId('"integer"', "sqlite"))
   const columns = { id: { name: "id" }, identity_verified: { name: "identity_verified" } }
 
-  await write("drizzle/meta/0000_snapshot.json", "")
-
-  await writeFile(
-    join(directory, "drizzle/meta/0000_snapshot.json"),
+  await write(
+    "drizzle/meta/0000_snapshot.json",
     JSON.stringify({
       version: "6",
       dialect: "sqlite",

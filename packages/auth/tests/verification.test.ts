@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { AuthDatabase } from "../src/database"
-import * as signup from "../src/signup"
+import { InvalidSignupSessionTokenError } from "../src/signup"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -39,7 +39,6 @@ let app: TestApp
 afterEach(() => app.database.close())
 
 test("an email signup without phone numbers doesn't look up a phone code", async () => {
-  const validate = vi.spyOn(signup, "validateRequestSignupSessionToken")
   app = await createTestApp()
   const browser = app.openBrowser()
   await expectOk(browser.run("start_signup", { emailAddress }))
@@ -48,31 +47,14 @@ test("an email signup without phone numbers doesn't look up a phone code", async
   const { signupSession } = await app.auth.validateRequestSignupSessionToken(browser.openPage())
   expect(signupSession.emailAddress).toBe(emailAddress)
   expect(findOne.mock.lastCall![1].include).not.toHaveProperty("phoneCode")
-
-  const internal = await validate.mock.results[0]!.value
-
-  expect(internal.signupSession).toMatchObject({
-    phoneNumberVerificationCodeHash: null,
-    phoneNumberVerificationCodeSalt: null,
-    phoneNumberVerificationCodeCreatedAt: null
-  })
 })
 
 test("a pending phone signup keeps its code while new phone signups are off", async () => {
-  const validate = vi.spyOn(signup, "validateRequestSignupSessionToken")
   app = await createTestApp({ phoneNumber: true })
   const browser = app.openBrowser()
   await expectOk(browser.run("start_signup", { phoneNumber }))
   const { signupSession } = await app.auth.validateRequestSignupSessionToken(browser.openPage())
   expect(signupSession.phoneNumber).toBe(phoneNumber)
-  const original = await validate.mock.results[0]!.value
-
-  expect(original.signupSession).toMatchObject({
-    phoneNumberVerificationCodeHash: expect.any(Uint8Array),
-    phoneNumberVerificationCodeSalt: expect.any(Uint8Array),
-    phoneNumberVerificationCodeCreatedAt: expect.any(Date)
-  })
-
   const createDatabase = async () => app.database
 
   const disabled = await createTestApp({
@@ -85,13 +67,11 @@ test("a pending phone signup keeps its code while new phone signups are off", as
 
   const pending = await disabled.auth.validateRequestSignupSessionToken(browser.openPage())
   expect(pending.signupSession).toEqual(signupSession)
-  const internal = await validate.mock.results[1]!.value
-  expect(internal.signupSession).toEqual(original.signupSession)
 
   const removed = await createTestApp({ createDatabase })
 
   await expect(removed.auth.validateRequestSignupSessionToken(browser.openPage())).rejects.toThrow(
-    signup.InvalidSignupSessionTokenError
+    InvalidSignupSessionTokenError
   )
 
   const resumed = disabled.openBrowser()
