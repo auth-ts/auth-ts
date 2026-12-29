@@ -81,7 +81,8 @@ function getCallbackURL(server: Server, providerName: string, provider: OAuthPro
   )
 }
 
-function checkSigninSettings(providerName: string, provider: OAuthProvider): true {
+// Before anything is saved, because a new session or state would replace a pending one.
+export function checkSigninSettings(providerName: string, provider: OAuthProvider): true {
   checkOAuthSettingsAreSet(providerName, provider, [
     "clientId",
     "clientSecret",
@@ -108,7 +109,6 @@ export function createAuthorizationURL(
   state: string,
   codeVerifier: string
 ): string {
-  checkSigninSettings(providerName, provider)
   const codeChallenge = encodeBase64urlNoPadding(sha256(new TextEncoder().encode(codeVerifier)))
   const authorizationURL = new URL(provider.authorizationURL)
 

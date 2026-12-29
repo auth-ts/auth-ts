@@ -141,6 +141,8 @@ These wait until they're used, and then log an error such as `oauth.google.clien
 
 `auth-ts generate` checks everything that decides which tables you need, and what each option takes. It leaves settings that hold text or numbers, such as a URL, a key, `expiresIn`, `trustedOrigins` or `authorizationParams`, to the check when your app starts, because it runs without the bindings of a Worker. Only `clientIPCountryHeader` can change the tables, so it has its column if it's set, even to an empty string.
 
+Write settings that change the tables in your config, or have their variables there when `generate` runs. For example, it can't see `allowPasskeyOnly` in a missing JSON binding such as `passkey: env.PASSKEY`, so the schema leaves out what passkey-only accounts need.
+
 A missing binding is an empty string in text. So if your config makes a URL such as `new URL("https://" + env.HOST)` itself, `generate` fails with `Invalid URL`. Add the variable to `.env`.
 
 ## Password validation

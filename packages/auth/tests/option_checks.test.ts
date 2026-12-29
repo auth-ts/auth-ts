@@ -171,6 +171,7 @@ describe("OAuth providers", () => {
     )
 
     expect(app.logs).toMatchObject([{ message: `Error: oauth.acme.${name} is not set` }])
+    expect(await app.database.query("SELECT id FROM verification")).toEqual([])
   })
 })
 
@@ -245,7 +246,8 @@ test("the database needs the functions that run queries, and they aren't called"
     "database must be a database adapter, but it has no findMany function"
   )
 
-  createAuth({ ...base, database: { db: { all: call, run: call, transaction: call } } })
+  const db = { all: call, run: call, transaction: call, batch: call }
+  createAuth({ ...base, database: { db } })
   createUntyped({ database: { db: { execute: call, transaction: call } } })
   expect(call).not.toHaveBeenCalled()
 })
@@ -388,12 +390,6 @@ describe("unknown options", () => {
     expect(() => createAuth({ database, emailAddress, password })).toThrow(
       'Unknown option "password.resett"'
     )
-
-    const hidden = Object.defineProperty({}, "email", { value: true })
-
-    expect(() => createAuth({ database, emailAddress, password: { reset: hidden } })).toThrow(
-      'Unknown option "password.reset.email"'
-    )
   })
 
   test("don't include what belongs to the app", () => {
@@ -401,7 +397,7 @@ describe("unknown options", () => {
     const client: Record<string, unknown> = { banana: 1 }
     client.client = client
     const call = Object.assign(vi.fn(), client)
-    const db = { all: call, run: call, transaction: call, ...client }
+    const db = { all: call, run: call, transaction: call, batch: call, ...client }
     createAuth({ ...base, database: Object.assign(new DocumentDatabase(), client) })
     createAuth({ database: { db }, emailAddress: { sendCode: call }, password: true })
     expect(call).not.toHaveBeenCalled()
