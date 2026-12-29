@@ -11,7 +11,11 @@ import {
   InvalidOAuthAccessTokenError,
   type OAuthProvider
 } from "../src/index"
-import { decryptOAuthToken, encryptOAuthTokens } from "../src/oauth_token_encryption"
+import {
+  decryptOAuthToken,
+  encryptOAuthTokens,
+  getOAuthEncryptionKeys
+} from "../src/oauth_token_encryption"
 import { DatabaseLimit, getClientIPAddressRateLimitKey } from "../src/ratelimit"
 import { generateSQL } from "../src/schema"
 import { Semaphore } from "../src/semaphore"
@@ -1400,16 +1404,28 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
       "acme:user-1"
     )
 
-    expect(await decryptOAuthToken("acme", provider, encrypted.accessToken, "acme:user-1")).toBe(
-      "secret-access-token"
-    )
+    expect(
+      await decryptOAuthToken(
+        getOAuthEncryptionKeys("acme", provider),
+        encrypted.accessToken,
+        "acme:user-1"
+      )
+    ).toBe("secret-access-token")
 
     await expect(
-      decryptOAuthToken("acme", provider, encrypted.accessToken, "acme:user-2")
+      decryptOAuthToken(
+        getOAuthEncryptionKeys("acme", provider),
+        encrypted.accessToken,
+        "acme:user-2"
+      )
     ).rejects.toThrow()
 
     await expect(
-      decryptOAuthToken("acme", provider, encrypted.accessToken, "other:user-1")
+      decryptOAuthToken(
+        getOAuthEncryptionKeys("acme", provider),
+        encrypted.accessToken,
+        "other:user-1"
+      )
     ).rejects.toThrow()
   })
 
@@ -1453,7 +1469,11 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
     const withKey1: OAuthProvider = { ...baseProvider, tokenEncryptionKey: key1 }
 
     expect(
-      await decryptOAuthToken("acme", withKey1, legacyEncrypted.accessToken, "acme:user-1")
+      await decryptOAuthToken(
+        getOAuthEncryptionKeys("acme", withKey1),
+        legacyEncrypted.accessToken,
+        "acme:user-1"
+      )
     ).toBe("legacy-token")
 
     // Encrypt with key1, then rotate to [key2, key1]: decrypts old key1 token and encrypts new ones with key2.
@@ -1467,7 +1487,11 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
     const rotated: OAuthProvider = { ...baseProvider, tokenEncryptionKey: [key2, key1] }
 
     expect(
-      await decryptOAuthToken("acme", rotated, encryptedWithKey1.accessToken, "acme:user-1")
+      await decryptOAuthToken(
+        getOAuthEncryptionKeys("acme", rotated),
+        encryptedWithKey1.accessToken,
+        "acme:user-1"
+      )
     ).toBe("key1-token")
 
     const encryptedWithKey2 = await encryptOAuthTokens(
@@ -1478,12 +1502,20 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
     )
 
     expect(
-      await decryptOAuthToken("acme", rotated, encryptedWithKey2.accessToken, "acme:user-1")
+      await decryptOAuthToken(
+        getOAuthEncryptionKeys("acme", rotated),
+        encryptedWithKey2.accessToken,
+        "acme:user-1"
+      )
     ).toBe("key2-token")
 
     // Old config (only key1 + clientSecret) cannot decrypt tokens encrypted with key2.
     await expect(
-      decryptOAuthToken("acme", withKey1, encryptedWithKey2.accessToken, "acme:user-1")
+      decryptOAuthToken(
+        getOAuthEncryptionKeys("acme", withKey1),
+        encryptedWithKey2.accessToken,
+        "acme:user-1"
+      )
     ).rejects.toThrow()
   })
 
@@ -1716,8 +1748,7 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
     expect(stored?.refreshToken).not.toBeNull()
 
     const decrypted = await decryptOAuthToken(
-      "acme",
-      { ...app.provider.config, tokenEncryptionKey: key2 },
+      getOAuthEncryptionKeys("acme", { ...app.provider.config, tokenEncryptionKey: key2 }),
       stored!.refreshToken!,
       "acme:race-user-1"
     )

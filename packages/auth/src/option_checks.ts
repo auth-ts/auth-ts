@@ -144,7 +144,7 @@ const provider: Checks<OAuthProvider> = {
   authorizationParams: null,
   tokenEndpointAuthMethod: null,
   callbackURL: null,
-  getUser: "function"
+  getUser: null
 }
 
 /**

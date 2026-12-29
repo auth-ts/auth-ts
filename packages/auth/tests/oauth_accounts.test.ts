@@ -1,6 +1,10 @@
 import { describe, expect, test, vi } from "vitest"
 import { InvalidOAuthAccessTokenError, ItemNotFoundError } from "../src/index"
-import { decryptOAuthToken, encryptOAuthTokens } from "../src/oauth_token_encryption"
+import {
+  decryptOAuthToken,
+  encryptOAuthTokens,
+  getOAuthEncryptionKeys
+} from "../src/oauth_token_encryption"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -523,7 +527,7 @@ describe("tokens", () => {
     const config = { ...app.provider.config, clientSecret: clientSecret! }
     const tokens = { accessToken: "a", refreshToken: null, accessTokenExpiresAt: null }
     await expect(encryptOAuthTokens("acme", config, tokens)).rejects.toThrow(message)
-    await expect(decryptOAuthToken("acme", config, "AAAA")).rejects.toThrow(message)
+    expect(() => getOAuthEncryptionKeys("acme", config)).toThrow(message)
 
     Object.assign(app.provider.config, { clientSecret })
     app.logs.length = 0
@@ -986,9 +990,13 @@ describe("OAuth token security hardening", () => {
       "acme:user-1"
     )
 
-    expect(await decryptOAuthToken("acme", config, encrypted.accessToken, "acme:user-1")).toBe(
-      "secret-access-token"
-    )
+    expect(
+      await decryptOAuthToken(
+        getOAuthEncryptionKeys("acme", config),
+        encrypted.accessToken,
+        "acme:user-1"
+      )
+    ).toBe("secret-access-token")
 
     const raw = Buffer.from(encrypted.accessToken, "base64")
 
@@ -997,7 +1005,11 @@ describe("OAuth token security hardening", () => {
       tampered[offset] = tampered[offset]! ^ 0x01
 
       await expect(
-        decryptOAuthToken("acme", config, tampered.toString("base64"), "acme:user-1")
+        decryptOAuthToken(
+          getOAuthEncryptionKeys("acme", config),
+          tampered.toString("base64"),
+          "acme:user-1"
+        )
       ).rejects.toThrow()
     }
   })

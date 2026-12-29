@@ -84,21 +84,19 @@ export async function encryptOAuthTokens(
   }
 }
 
-// Throws if no configured key can decrypt the token.
+// Throws if none of the keys can decrypt the token.
 export async function decryptOAuthToken(
-  providerName: string,
-  provider: OAuthProvider,
+  encryptionKeys: string[],
   encryptedToken: string,
   additionalData?: string
 ): Promise<string> {
   const encrypted = Uint8Array.from(decodeBase64(encryptedToken))
   const iv = encrypted.subarray(0, nonceLength)
   const ciphertext = encrypted.subarray(nonceLength)
-  const rawKeys = getOAuthEncryptionKeys(providerName, provider)
   const derivedKeys: CryptoKey[] = []
 
   const getDerivedKey = async (index: number): Promise<CryptoKey> => {
-    derivedKeys[index] ??= await deriveKey(rawKeys[index]!)
+    derivedKeys[index] ??= await deriveKey(encryptionKeys[index]!)
     return derivedKeys[index]!
   }
 
@@ -110,7 +108,7 @@ export async function decryptOAuthToken(
   let lastError: unknown
 
   for (const aad of aadAttempts) {
-    for (let index = 0; index < rawKeys.length; index++) {
+    for (let index = 0; index < encryptionKeys.length; index++) {
       try {
         const algorithm: AesGcmParams =
           aad === undefined ? { name: "AES-GCM", iv } : { name: "AES-GCM", iv, additionalData: aad }
@@ -133,9 +131,9 @@ export async function reencryptOAuthToken(
   encryptedToken: string,
   additionalData?: string
 ): Promise<string> {
-  const token = await decryptOAuthToken(providerName, provider, encryptedToken, additionalData)
-  const [encryptionKey] = getOAuthEncryptionKeys(providerName, provider)
-  const key = await deriveKey(encryptionKey!)
+  const encryptionKeys = getOAuthEncryptionKeys(providerName, provider)
+  const token = await decryptOAuthToken(encryptionKeys, encryptedToken, additionalData)
+  const key = await deriveKey(encryptionKeys[0]!)
   const aad = additionalData === undefined ? undefined : new TextEncoder().encode(additionalData)
   return await encryptOAuthToken(key, token, aad)
 }

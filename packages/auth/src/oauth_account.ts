@@ -372,10 +372,10 @@ async function decryptStoredOAuthToken(
   additionalData: string
 ): Promise<string> {
   // Another sign-in can't fix a missing key, so its error isn't an invalid token.
-  getOAuthEncryptionKeys(providerName, provider)
+  const encryptionKeys = getOAuthEncryptionKeys(providerName, provider)
 
   try {
-    return await decryptOAuthToken(providerName, provider, encryptedToken, additionalData)
+    return await decryptOAuthToken(encryptionKeys, encryptedToken, additionalData)
   } catch {
     throw new InvalidOAuthAccessTokenError(
       provider.tokenEncryptionKey !== undefined
