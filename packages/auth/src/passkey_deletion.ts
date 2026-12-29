@@ -2,7 +2,6 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import type { Check } from "./database_adapter"
 import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
-  type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionPasskeyDeletion,
   insertUserChange
 } from "./identity_verification"
@@ -32,16 +31,15 @@ export async function createPasskeyDeletionSession(
   sessionId: string,
   passkeyId: string
 ): Promise<{
-  passkeyDeletionSession: PasskeyDeletionSession
+  passkeyDeletionSessionId: string
   passkeyDeletionSessionSecret: Uint8Array
-  identityVerificationSession: IdentityVerificationSession
+  identityVerificationSessionId: string
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
   const passkeyDeletionSessionSecret = generateSessionSecret()
-  const secretHash = hashSessionSecret(passkeyDeletionSessionSecret)
 
-  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+  const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
     await insertUserChange(
       server,
       sessionId,
@@ -50,26 +48,18 @@ export async function createPasskeyDeletionSession(
         insertStep: createUserVerificationInsertStep({
           action: "passkey_deletion",
           sessionId,
-          secretHash,
+          secretHash: hashSessionSecret(passkeyDeletionSessionSecret),
           target: { table: "passkey", id: passkeyId },
           createdAt: now
-        }),
-        createdAt: now
+        })
       },
       true
     )
 
   return {
-    passkeyDeletionSession: {
-      id,
-      sessionId,
-      secretHash,
-      passkeyId,
-      identityVerified: false,
-      createdAt: now
-    },
+    passkeyDeletionSessionId: id,
     passkeyDeletionSessionSecret,
-    identityVerificationSession,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   }
 }

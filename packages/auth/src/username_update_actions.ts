@@ -102,16 +102,16 @@ export async function startUsernameUpdateAction(
     return { errorCode: "username_not_set" }
   }
 
-  let usernameUpdateSession
+  let usernameUpdateSessionId: string
   let usernameUpdateSessionSecret: Uint8Array
-  let identityVerificationSession
+  let identityVerificationSessionId: string | null
   let identityVerificationSessionSecret: Uint8Array
 
   try {
     ;({
-      usernameUpdateSession,
+      usernameUpdateSessionId,
       usernameUpdateSessionSecret,
-      identityVerificationSession,
+      identityVerificationSessionId,
       identityVerificationSessionSecret
     } = await createUsernameUpdateSession(
       server,
@@ -131,19 +131,19 @@ export async function startUsernameUpdateAction(
     server,
     session.id,
     session.userId,
-    usernameUpdateSession.id,
-    identityVerificationSession?.id ?? null
+    usernameUpdateSessionId,
+    identityVerificationSessionId
   )
 
   return {
     values: {
       usernameUpdateSessionToken: createSessionToken(
-        usernameUpdateSession.id,
+        usernameUpdateSessionId,
         usernameUpdateSessionSecret
       ),
-      ...(identityVerificationSession !== null && {
+      ...(identityVerificationSessionId !== null && {
         identityVerificationSessionToken: createSessionToken(
-          identityVerificationSession.id,
+          identityVerificationSessionId,
           identityVerificationSessionSecret
         )
       })

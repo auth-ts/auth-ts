@@ -5,7 +5,6 @@ import { hashEmailCode } from "./email_code"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import {
-  type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionEmailAddressUpdate,
   insertUserChange
 } from "./identity_verification"
@@ -47,16 +46,15 @@ export async function createEmailAddressUpdateSession(
   server: Server,
   sessionId: string
 ): Promise<{
-  emailAddressUpdateSession: EmailAddressUpdateSession
+  emailAddressUpdateSessionId: string
   emailAddressUpdateSessionSecret: Uint8Array
-  identityVerificationSession: IdentityVerificationSession | null
+  identityVerificationSessionId: string | null
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
   const emailAddressUpdateSessionSecret = generateSessionSecret()
-  const secretHash = hashSessionSecret(emailAddressUpdateSessionSecret)
 
-  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+  const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
     await insertUserChange(
       server,
       sessionId,
@@ -65,27 +63,17 @@ export async function createEmailAddressUpdateSession(
         insertStep: createUserVerificationInsertStep({
           action: "email_address_update",
           sessionId,
-          secretHash,
+          secretHash: hashSessionSecret(emailAddressUpdateSessionSecret),
           createdAt: now
-        }),
-        createdAt: now
+        })
       },
       server.identityVerification
     )
 
   return {
-    emailAddressUpdateSession: {
-      id,
-      sessionId,
-      secretHash,
-      identityVerified: false,
-      newEmailAddress: null,
-      newEmailAddressVerificationCodeHash: null,
-      newEmailAddressVerificationCodeSalt: null,
-      createdAt: now
-    },
+    emailAddressUpdateSessionId: id,
     emailAddressUpdateSessionSecret,
-    identityVerificationSession,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   }
 }

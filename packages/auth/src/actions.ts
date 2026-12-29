@@ -81,7 +81,6 @@ import {
   issueIdentityVerificationSessionEmailCode,
   revokeIdentityVerificationSessionEmailCode,
   getIdentityVerificationMethodErrorCode,
-  type IdentityVerificationSession,
   verifyActionUserPassword,
   validateActionIdentityVerificationSession
 } from "./identity_verification"
@@ -2199,16 +2198,16 @@ export async function startEmailAddressUpdateAction(
 
   const { session } = validated
 
-  let emailAddressUpdateSession
+  let emailAddressUpdateSessionId: string
   let emailAddressUpdateSessionSecret: Uint8Array
-  let identityVerificationSession
+  let identityVerificationSessionId: string | null
   let identityVerificationSessionSecret: Uint8Array
 
   try {
     ;({
-      emailAddressUpdateSession,
+      emailAddressUpdateSessionId,
       emailAddressUpdateSessionSecret,
-      identityVerificationSession,
+      identityVerificationSessionId,
       identityVerificationSessionSecret
     } = await createEmailAddressUpdateSession(server, session.id))
   } catch (error) {
@@ -2228,19 +2227,19 @@ export async function startEmailAddressUpdateAction(
     server,
     session.id,
     session.userId,
-    emailAddressUpdateSession.id,
-    identityVerificationSession?.id ?? null
+    emailAddressUpdateSessionId,
+    identityVerificationSessionId
   )
 
   return {
     values: {
       emailAddressUpdateSessionToken: createSessionToken(
-        emailAddressUpdateSession.id,
+        emailAddressUpdateSessionId,
         emailAddressUpdateSessionSecret
       ),
-      ...(identityVerificationSession !== null && {
+      ...(identityVerificationSessionId !== null && {
         identityVerificationSessionToken: createSessionToken(
-          identityVerificationSession.id,
+          identityVerificationSessionId,
           identityVerificationSessionSecret
         )
       })
@@ -2815,16 +2814,16 @@ export async function startPasskeyRegistrationAction(
     return { errorCode: "passkey_limit_reached" }
   }
 
-  let passkeyRegistrationSession
+  let passkeyRegistrationSessionId: string
   let passkeyRegistrationSessionSecret: Uint8Array
-  let identityVerificationSession
+  let identityVerificationSessionId: string
   let identityVerificationSessionSecret: Uint8Array
 
   try {
     ;({
-      passkeyRegistrationSession,
+      passkeyRegistrationSessionId,
       passkeyRegistrationSessionSecret,
-      identityVerificationSession,
+      identityVerificationSessionId,
       identityVerificationSessionSecret
     } = await createPasskeyRegistrationSession(server, session.id, webauthnUserHandle))
   } catch (error) {
@@ -2844,17 +2843,17 @@ export async function startPasskeyRegistrationAction(
     server,
     session.id,
     session.userId,
-    passkeyRegistrationSession.id,
-    identityVerificationSession.id
+    passkeyRegistrationSessionId,
+    identityVerificationSessionId
   )
 
   const passkeyRegistrationSessionToken = createSessionToken(
-    passkeyRegistrationSession.id,
+    passkeyRegistrationSessionId,
     passkeyRegistrationSessionSecret
   )
 
   const identityVerificationSessionToken = createSessionToken(
-    identityVerificationSession.id,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   )
 
@@ -3234,16 +3233,16 @@ export async function startPasskeyDeletionAction(
     return { errorCode: "last_signin_method" }
   }
 
-  let passkeyDeletionSession
+  let passkeyDeletionSessionId: string
   let passkeyDeletionSessionSecret: Uint8Array
-  let identityVerificationSession
+  let identityVerificationSessionId: string
   let identityVerificationSessionSecret: Uint8Array
 
   try {
     ;({
-      passkeyDeletionSession,
+      passkeyDeletionSessionId,
       passkeyDeletionSessionSecret,
-      identityVerificationSession,
+      identityVerificationSessionId,
       identityVerificationSessionSecret
     } = await createPasskeyDeletionSession(server, session.id, passkey.id))
   } catch (error) {
@@ -3259,18 +3258,18 @@ export async function startPasskeyDeletionAction(
     server,
     session.id,
     session.userId,
-    passkeyDeletionSession.id,
-    passkeyDeletionSession.passkeyId,
-    identityVerificationSession.id
+    passkeyDeletionSessionId,
+    passkey.id,
+    identityVerificationSessionId
   )
 
   const passkeyDeletionSessionToken = createSessionToken(
-    passkeyDeletionSession.id,
+    passkeyDeletionSessionId,
     passkeyDeletionSessionSecret
   )
 
   const identityVerificationSessionToken = createSessionToken(
-    identityVerificationSession.id,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   )
 
@@ -3443,16 +3442,16 @@ export async function startAccountDeletionAction(
 
   const { session } = validated
 
-  let accountDeletionSession
+  let accountDeletionSessionId: string
   let accountDeletionSessionSecret: Uint8Array
-  let identityVerificationSession
+  let identityVerificationSessionId: string | null
   let identityVerificationSessionSecret: Uint8Array
 
   try {
     ;({
-      accountDeletionSession,
+      accountDeletionSessionId,
       accountDeletionSessionSecret,
-      identityVerificationSession,
+      identityVerificationSessionId,
       identityVerificationSessionSecret
     } = await createAccountDeletionSession(server, session.id))
   } catch (error) {
@@ -3468,21 +3467,21 @@ export async function startAccountDeletionAction(
     server,
     session.id,
     session.userId,
-    accountDeletionSession.id,
-    identityVerificationSession?.id ?? null
+    accountDeletionSessionId,
+    identityVerificationSessionId
   )
 
   const accountDeletionSessionToken = createSessionToken(
-    accountDeletionSession.id,
+    accountDeletionSessionId,
     accountDeletionSessionSecret
   )
 
-  if (identityVerificationSession === null) {
+  if (identityVerificationSessionId === null) {
     return { values: { accountDeletionSessionToken } }
   }
 
   const identityVerificationSessionToken = createSessionToken(
-    identityVerificationSession.id,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   )
 
@@ -3715,16 +3714,16 @@ export async function startPasswordUpdateSessionAction(
     return { errorCode: "passkey_required" }
   }
 
-  let passwordUpdateSession
+  let passwordUpdateSessionId: string
   let passwordUpdateSessionSecret: Uint8Array
-  let identityVerificationSession: IdentityVerificationSession | null
+  let identityVerificationSessionId: string | null
   let identityVerificationSessionSecret: Uint8Array
 
   try {
     ;({
-      passwordUpdateSession,
+      passwordUpdateSessionId,
       passwordUpdateSessionSecret,
-      identityVerificationSession,
+      identityVerificationSessionId,
       identityVerificationSessionSecret
     } = await createPasswordUpdateSession(
       server,
@@ -3745,21 +3744,21 @@ export async function startPasswordUpdateSessionAction(
     server,
     session.id,
     session.userId,
-    passwordUpdateSession.id,
-    identityVerificationSession?.id ?? null
+    passwordUpdateSessionId,
+    identityVerificationSessionId
   )
 
   const passwordUpdateSessionToken = createSessionToken(
-    passwordUpdateSession.id,
+    passwordUpdateSessionId,
     passwordUpdateSessionSecret
   )
 
-  if (identityVerificationSession === null) {
+  if (identityVerificationSessionId === null) {
     return { values: { passwordUpdateSessionToken } }
   }
 
   const identityVerificationSessionToken = createSessionToken(
-    identityVerificationSession.id,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   )
 

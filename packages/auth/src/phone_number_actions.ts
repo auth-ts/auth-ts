@@ -957,16 +957,16 @@ export async function startPhoneNumberUpdateAction(
 
   const { session } = validated
 
-  let phoneNumberUpdateSession
+  let phoneNumberUpdateSessionId: string
   let phoneNumberUpdateSessionSecret: Uint8Array
-  let identityVerificationSession
+  let identityVerificationSessionId: string | null
   let identityVerificationSessionSecret: Uint8Array
 
   try {
     ;({
-      phoneNumberUpdateSession,
+      phoneNumberUpdateSessionId,
       phoneNumberUpdateSessionSecret,
-      identityVerificationSession,
+      identityVerificationSessionId,
       identityVerificationSessionSecret
     } = await createPhoneNumberUpdateSession(server, session.id))
   } catch (error) {
@@ -982,19 +982,19 @@ export async function startPhoneNumberUpdateAction(
     server,
     session.id,
     session.userId,
-    phoneNumberUpdateSession.id,
-    identityVerificationSession?.id ?? null
+    phoneNumberUpdateSessionId,
+    identityVerificationSessionId
   )
 
   return {
     values: {
       phoneNumberUpdateSessionToken: createSessionToken(
-        phoneNumberUpdateSession.id,
+        phoneNumberUpdateSessionId,
         phoneNumberUpdateSessionSecret
       ),
-      ...(identityVerificationSession !== null && {
+      ...(identityVerificationSessionId !== null && {
         identityVerificationSessionToken: createSessionToken(
-          identityVerificationSession.id,
+          identityVerificationSessionId,
           identityVerificationSessionSecret
         )
       })

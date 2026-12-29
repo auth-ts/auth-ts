@@ -4,7 +4,6 @@ import { getServerCookie, sendSessionTokenCookies, serializeCookie } from "./coo
 import { parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
-  type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionApplicationAction,
   insertUserChange
 } from "./identity_verification"
@@ -67,19 +66,17 @@ export async function createApplicationActionSession(
   action: string,
   operationId: string
 ): Promise<{
-  applicationActionSession: ApplicationActionSession
+  applicationActionSessionId: string
   applicationActionSessionSecret: Uint8Array
   // Null when only the current password is needed.
-  identityVerificationSession: IdentityVerificationSession | null
+  identityVerificationSessionId: string | null
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
 
   const applicationActionSessionSecret = generateSessionSecret()
 
-  const secretHash = hashSessionSecret(applicationActionSessionSecret)
-
-  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+  const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
     await insertUserChange(
       server,
       sessionId,
@@ -99,29 +96,20 @@ export async function createApplicationActionSession(
             targetId: operationId,
             userId: parent("userId"),
             sessionId,
-            secretHash,
+            secretHash: hashSessionSecret(applicationActionSessionSecret),
             identifier: action,
             createdAt: toUnixSeconds(now),
             expiresAt: toUnixSeconds(createVerificationExpiration(now))
           }
-        },
-        createdAt: now
+        }
       },
       server.identityVerification
     )
 
   return {
-    applicationActionSession: {
-      id,
-      sessionId,
-      secretHash,
-      action,
-      operationId,
-      identityVerified: false,
-      createdAt: now
-    },
+    applicationActionSessionId: id,
     applicationActionSessionSecret,
-    identityVerificationSession,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   }
 }
@@ -276,16 +264,16 @@ export async function startApplicationAction(
 ): Promise<ApplicationActionStartResult> {
   const { session } = await validateRequestSessionToken(server)
 
-  let applicationActionSession: ApplicationActionSession
+  let applicationActionSessionId: string
   let applicationActionSessionSecret: Uint8Array
-  let identityVerificationSession: IdentityVerificationSession | null
+  let identityVerificationSessionId: string | null
   let identityVerificationSessionSecret: Uint8Array
 
   try {
     ;({
-      applicationActionSession,
+      applicationActionSessionId,
       applicationActionSessionSecret,
-      identityVerificationSession,
+      identityVerificationSessionId,
       identityVerificationSessionSecret
     } = await createApplicationActionSession(server, session.id, action, operationId))
   } catch (error) {
@@ -302,19 +290,19 @@ export async function startApplicationAction(
     getClientIPAddress(server, request),
     session.id,
     session.userId,
-    applicationActionSession.id,
-    applicationActionSession.action,
-    identityVerificationSession?.id ?? null
+    applicationActionSessionId,
+    action,
+    identityVerificationSessionId
   )
 
   const headers = await sendSessionTokenCookies(server, {
     applicationActionSessionToken: createSessionToken(
-      applicationActionSession.id,
+      applicationActionSessionId,
       applicationActionSessionSecret
     ),
-    ...(identityVerificationSession !== null && {
+    ...(identityVerificationSessionId !== null && {
       identityVerificationSessionToken: createSessionToken(
-        identityVerificationSession.id,
+        identityVerificationSessionId,
         identityVerificationSessionSecret
       )
     })

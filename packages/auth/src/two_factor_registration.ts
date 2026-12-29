@@ -4,7 +4,6 @@ import { generateEmailCode, hashEmailCode } from "./email_code"
 import { ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import {
-  type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionTwoFactorRegistration,
   insertUserChange
 } from "./identity_verification"
@@ -47,13 +46,13 @@ export async function createTwoFactorRegistrationSession(
 ): Promise<{
   twoFactorRegistrationSessionId: string
   twoFactorRegistrationSessionSecret: Uint8Array
-  identityVerificationSession: IdentityVerificationSession
+  identityVerificationSessionId: string
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
   const twoFactorRegistrationSessionSecret = generateSessionSecret()
 
-  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+  const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
     await insertUserChange(
       server,
       sessionId,
@@ -64,8 +63,7 @@ export async function createTwoFactorRegistrationSession(
           sessionId,
           secretHash: hashSessionSecret(twoFactorRegistrationSessionSecret),
           createdAt: now
-        }),
-        createdAt: now
+        })
       },
       true
     )
@@ -73,7 +71,7 @@ export async function createTwoFactorRegistrationSession(
   return {
     twoFactorRegistrationSessionId: id,
     twoFactorRegistrationSessionSecret,
-    identityVerificationSession,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   }
 }

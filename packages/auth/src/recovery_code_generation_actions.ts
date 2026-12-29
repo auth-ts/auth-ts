@@ -105,16 +105,16 @@ export async function startRecoveryCodeGenerationAction(
     }
   }
 
-  let recoveryCodeGenerationSession
+  let recoveryCodeGenerationSessionId: string
   let recoveryCodeGenerationSessionSecret: Uint8Array
-  let identityVerificationSession
+  let identityVerificationSessionId: string
   let identityVerificationSessionSecret: Uint8Array
 
   try {
     ;({
-      recoveryCodeGenerationSession,
+      recoveryCodeGenerationSessionId,
       recoveryCodeGenerationSessionSecret,
-      identityVerificationSession,
+      identityVerificationSessionId,
       identityVerificationSessionSecret
     } = await createRecoveryCodeGenerationSession(server, session.id))
   } catch (error) {
@@ -134,18 +134,18 @@ export async function startRecoveryCodeGenerationAction(
     server,
     session.id,
     session.userId,
-    recoveryCodeGenerationSession.id,
-    identityVerificationSession.id
+    recoveryCodeGenerationSessionId,
+    identityVerificationSessionId
   )
 
   return {
     values: {
       recoveryCodeGenerationSessionToken: createSessionToken(
-        recoveryCodeGenerationSession.id,
+        recoveryCodeGenerationSessionId,
         recoveryCodeGenerationSessionSecret
       ),
       identityVerificationSessionToken: createSessionToken(
-        identityVerificationSession.id,
+        identityVerificationSessionId,
         identityVerificationSessionSecret
       )
     }

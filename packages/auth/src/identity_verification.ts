@@ -168,12 +168,11 @@ interface NewUserChange {
   insertStep: InsertStep<"verification">
   // These run before the change is inserted.
   steps?: SilentWriteStep[]
-  createdAt: Date
 }
 
-interface InsertedUserChange<T> {
+interface InsertedUserChange<T extends boolean> {
   id: string
-  identityVerificationSession: T
+  identityVerificationSessionId: T extends true ? string : string | null
   identityVerificationSessionSecret: Uint8Array
 }
 
@@ -183,14 +182,10 @@ interface InsertedUserChange<T> {
 export async function insertUserChange<const T extends boolean>(
   server: Server,
   sessionId: string,
-  { verifyingAction, insertStep, steps = [], createdAt }: NewUserChange,
+  { verifyingAction, insertStep, steps = [] }: NewUserChange,
   // Without the check, there is no session for it.
   checkIdentity: T
-): Promise<
-  InsertedUserChange<
-    T extends true ? IdentityVerificationSession : IdentityVerificationSession | null
-  >
-> {
+): Promise<InsertedUserChange<T>> {
   const changeId = createId(server, "verification")
   const secretHash = insertStep.values.secretHash as Uint8Array
 
@@ -201,21 +196,6 @@ export async function insertUserChange<const T extends boolean>(
 
   const identityVerificationSessionId = checkIdentity ? createId(server, "verification") : null
   const identityVerificationSessionSecret = generateSessionSecret()
-
-  const identityVerificationSession = {
-    sessionId,
-    secretHash: hashSessionSecret(identityVerificationSessionSecret),
-    verifyingAction,
-    passkeyVerificationChallenge: server.enabledAuthMethods.passkey ? generateChallenge() : null,
-    userPasswordVerified: false,
-    twoFactorMethods: [],
-    emailCodeHash: null,
-    emailCodeSalt: null,
-    phoneCodeHash: null,
-    phoneCodeSalt: null,
-    phoneCodeCreatedAt: null,
-    createdAt
-  }
 
   let results
 
@@ -234,8 +214,9 @@ export async function insertUserChange<const T extends boolean>(
               ...createIdentityVerificationSessionInsertStep(
                 server,
                 change,
-                identityVerificationSession,
-                identityVerificationSessionId
+                verifyingAction,
+                identityVerificationSessionId,
+                identityVerificationSessionSecret
               ),
               ...createIdResult(identityVerificationSessionId)
             }
@@ -256,17 +237,11 @@ export async function insertUserChange<const T extends boolean>(
     throw new ItemNotFoundError()
   }
 
-  const session: IdentityVerificationSession | null = checkIdentity
-    ? {
-        ...identityVerificationSession,
-        id: identityVerificationSessionId ?? insertedId!,
-        verifyingActionId: id
-      }
-    : null
+  const checkId = checkIdentity ? (identityVerificationSessionId ?? insertedId!) : null
 
   return {
     id,
-    identityVerificationSession: session as IdentityVerificationSession,
+    identityVerificationSessionId: checkId as T extends true ? string : string | null,
     identityVerificationSessionSecret
   }
 }
@@ -275,8 +250,9 @@ export async function insertUserChange<const T extends boolean>(
 function createIdentityVerificationSessionInsertStep(
   server: Server,
   change: NewVerification,
-  session: Omit<IdentityVerificationSession, "id" | "verifyingActionId">,
-  id: string | null
+  verifyingAction: VerifyingAction,
+  id: string | null,
+  secret: Uint8Array
 ): InsertStep<"verification"> {
   return {
     insert: "verification",
@@ -284,10 +260,10 @@ function createIdentityVerificationSessionInsertStep(
     values: {
       ...createIdValues(id),
       ...createRelatedVerificationValues("identity_verification"),
-      secretHash: session.secretHash,
-      identifier: session.verifyingAction,
+      secretHash: hashSessionSecret(secret),
+      identifier: verifyingAction,
       ...(server.authMethods.passkey && {
-        passkeyVerificationChallenge: session.passkeyVerificationChallenge
+        passkeyVerificationChallenge: server.enabledAuthMethods.passkey ? generateChallenge() : null
       }),
       createdAt: parent("createdAt")
     }

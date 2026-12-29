@@ -113,7 +113,7 @@ export async function startTwoFactorDeletionAction(
     const {
       twoFactorDeletionSessionId,
       twoFactorDeletionSessionSecret,
-      identityVerificationSession,
+      identityVerificationSessionId,
       identityVerificationSessionSecret
     } = await createTwoFactorDeletionSession(server, session.id, deletedMethod)
 
@@ -121,7 +121,7 @@ export async function startTwoFactorDeletionAction(
       sessionId: session.id,
       userId: session.userId,
       twoFactorDeletionSessionId,
-      identityVerificationSessionId: identityVerificationSession.id
+      identityVerificationSessionId
     })
 
     return {
@@ -131,7 +131,7 @@ export async function startTwoFactorDeletionAction(
           twoFactorDeletionSessionSecret
         ),
         identityVerificationSessionToken: createSessionToken(
-          identityVerificationSession.id,
+          identityVerificationSessionId,
           identityVerificationSessionSecret
         )
       }

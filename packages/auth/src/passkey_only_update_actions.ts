@@ -166,16 +166,16 @@ export async function startPasskeyOnlyUpdateAction(
     }
   }
 
-  let passkeyOnlyUpdateSession
+  let passkeyOnlyUpdateSessionId: string
   let passkeyOnlyUpdateSessionSecret: Uint8Array
-  let identityVerificationSession
+  let identityVerificationSessionId: string
   let identityVerificationSessionSecret: Uint8Array
 
   try {
     ;({
-      passkeyOnlyUpdateSession,
+      passkeyOnlyUpdateSessionId,
       passkeyOnlyUpdateSessionSecret,
-      identityVerificationSession,
+      identityVerificationSessionId,
       identityVerificationSessionSecret
     } = await createPasskeyOnlyUpdateSession(server, session.id, passkeyOnly))
   } catch (error) {
@@ -191,19 +191,19 @@ export async function startPasskeyOnlyUpdateAction(
     server,
     session.id,
     session.userId,
-    passkeyOnlyUpdateSession.id,
+    passkeyOnlyUpdateSessionId,
     passkeyOnly,
-    identityVerificationSession.id
+    identityVerificationSessionId
   )
 
   return {
     values: {
       passkeyOnlyUpdateSessionToken: createSessionToken(
-        passkeyOnlyUpdateSession.id,
+        passkeyOnlyUpdateSessionId,
         passkeyOnlyUpdateSessionSecret
       ),
       identityVerificationSessionToken: createSessionToken(
-        identityVerificationSession.id,
+        identityVerificationSessionId,
         identityVerificationSessionSecret
       )
     }

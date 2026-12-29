@@ -2,7 +2,6 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import { type Check, DatabaseConstraintError, parent } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import {
-  type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionOAuthAccountConnection,
   insertUserChange
 } from "./identity_verification"
@@ -46,18 +45,16 @@ export async function createOAuthAccountConnectionSession(
   redirectURL: string,
   errorURL: string
 ): Promise<{
-  oauthAccountConnectionSession: OAuthAccountConnectionSession
+  oauthAccountConnectionSessionId: string
   oauthAccountConnectionSessionSecret: Uint8Array
-  identityVerificationSession: IdentityVerificationSession
+  identityVerificationSessionId: string
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
 
   const oauthAccountConnectionSessionSecret = generateSessionSecret()
 
-  const secretHash = hashSessionSecret(oauthAccountConnectionSessionSecret)
-
-  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+  const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
     await insertUserChange(
       server,
       sessionId,
@@ -70,34 +67,22 @@ export async function createOAuthAccountConnectionSession(
             action: "oauth_account_connection",
             userId: parent("userId"),
             sessionId,
-            secretHash,
+            secretHash: hashSessionSecret(oauthAccountConnectionSessionSecret),
             identifier: provider,
             redirectUrl: redirectURL,
             errorUrl: errorURL,
             createdAt: toUnixSeconds(now),
             expiresAt: toUnixSeconds(createVerificationExpiration(now))
           }
-        },
-        createdAt: now
+        }
       },
       true
     )
 
   return {
-    oauthAccountConnectionSession: {
-      id,
-      sessionId,
-      secretHash,
-      provider,
-      identityVerified: false,
-      state: null,
-      codeVerifier: null,
-      redirectURL,
-      errorURL,
-      createdAt: now
-    },
+    oauthAccountConnectionSessionId: id,
     oauthAccountConnectionSessionSecret,
-    identityVerificationSession,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   }
 }

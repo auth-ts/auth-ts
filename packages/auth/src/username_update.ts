@@ -2,7 +2,6 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import { DatabaseConstraintError, parent, type Source, type Where } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
-  type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionUsernameUpdate,
   insertUserChange
 } from "./identity_verification"
@@ -31,16 +30,15 @@ export async function createUsernameUpdateSession(
   sessionId: string,
   currentUsername: string
 ): Promise<{
-  usernameUpdateSession: UsernameUpdateSession
+  usernameUpdateSessionId: string
   usernameUpdateSessionSecret: Uint8Array
-  identityVerificationSession: IdentityVerificationSession | null
+  identityVerificationSessionId: string | null
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
   const usernameUpdateSessionSecret = generateSessionSecret()
-  const secretHash = hashSessionSecret(usernameUpdateSessionSecret)
 
-  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+  const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
     await insertUserChange(
       server,
       sessionId,
@@ -49,26 +47,19 @@ export async function createUsernameUpdateSession(
         insertStep: createUserVerificationInsertStep({
           action: "username_update",
           sessionId,
-          secretHash,
+          secretHash: hashSessionSecret(usernameUpdateSessionSecret),
           // The one a removal is for.
           identifier: currentUsername,
           createdAt: now
-        }),
-        createdAt: now
+        })
       },
       server.identityVerification
     )
 
   return {
-    usernameUpdateSession: {
-      id,
-      sessionId,
-      secretHash,
-      identityVerified: false,
-      createdAt: now
-    },
+    usernameUpdateSessionId: id,
     usernameUpdateSessionSecret,
-    identityVerificationSession,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   }
 }

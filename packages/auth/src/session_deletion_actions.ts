@@ -104,16 +104,16 @@ export async function startSessionDeletionAction(
     }
   }
 
-  let sessionDeletionSession
+  let sessionDeletionSessionId: string
   let sessionDeletionSessionSecret: Uint8Array
-  let identityVerificationSession
+  let identityVerificationSessionId: string | null
   let identityVerificationSessionSecret: Uint8Array
 
   try {
     ;({
-      sessionDeletionSession,
+      sessionDeletionSessionId,
       sessionDeletionSessionSecret,
-      identityVerificationSession,
+      identityVerificationSessionId,
       identityVerificationSessionSecret
     } = await createSessionDeletionSession(server, session.id, targetSessionId))
   } catch (error) {
@@ -129,22 +129,22 @@ export async function startSessionDeletionAction(
     server,
     session.id,
     session.userId,
-    sessionDeletionSession.id,
+    sessionDeletionSessionId,
     targetSessionId,
-    identityVerificationSession?.id ?? null
+    identityVerificationSessionId
   )
 
   const sessionDeletionSessionToken = createSessionToken(
-    sessionDeletionSession.id,
+    sessionDeletionSessionId,
     sessionDeletionSessionSecret
   )
 
-  if (identityVerificationSession === null) {
+  if (identityVerificationSessionId === null) {
     return { values: { sessionDeletionSessionToken } }
   }
 
   const identityVerificationSessionToken = createSessionToken(
-    identityVerificationSession.id,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   )
 

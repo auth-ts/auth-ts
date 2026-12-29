@@ -2,7 +2,6 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import { type Check, DatabaseConstraintError, type Where } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import {
-  type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionPasskeyRegistration,
   insertUserChange
 } from "./identity_verification"
@@ -38,26 +37,24 @@ export async function createPasskeyRegistrationSession(
   sessionId: string,
   webauthnUserHandle: string
 ): Promise<{
-  passkeyRegistrationSession: PasskeyRegistrationSession
+  passkeyRegistrationSessionId: string
   passkeyRegistrationSessionSecret: Uint8Array
-  identityVerificationSession: IdentityVerificationSession
+  identityVerificationSessionId: string
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
 
   const passkeyRegistrationSessionSecret = generateSessionSecret()
-
-  const secretHash = hashSessionSecret(passkeyRegistrationSessionSecret)
   const passkeyRegistrationChallenge = generateChallenge()
 
   const insertStep = createUserVerificationInsertStep({
     action: "passkey_registration",
     sessionId,
-    secretHash,
+    secretHash: hashSessionSecret(passkeyRegistrationSessionSecret),
     createdAt: now
   })
 
-  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+  const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
     await insertUserChange(
       server,
       sessionId,
@@ -70,27 +67,15 @@ export async function createPasskeyRegistrationSession(
             ...(server.webauthnUserHandles && { targetId: webauthnUserHandle }),
             passkeyVerificationChallenge: passkeyRegistrationChallenge
           }
-        },
-        createdAt: now
+        }
       },
       true
     )
 
   return {
-    passkeyRegistrationSession: {
-      id,
-      sessionId,
-      secretHash,
-      identityVerified: false,
-      webauthnUserHandle,
-      passkeyRegistrationChallenge,
-      passkeyCOSEPublicKey: null,
-      passkeyWebauthnCredentialId: null,
-      passkeyWebauthnAuthenticatorId: null,
-      createdAt: now
-    },
+    passkeyRegistrationSessionId: id,
     passkeyRegistrationSessionSecret,
-    identityVerificationSession,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   }
 }

@@ -127,7 +127,7 @@ export async function startTwoFactorRegistrationAction(
     const {
       twoFactorRegistrationSessionId,
       twoFactorRegistrationSessionSecret,
-      identityVerificationSession,
+      identityVerificationSessionId,
       identityVerificationSessionSecret
     } = await createTwoFactorRegistrationSession(server, session.id)
 
@@ -135,7 +135,7 @@ export async function startTwoFactorRegistrationAction(
       sessionId: session.id,
       userId: session.userId,
       twoFactorRegistrationSessionId,
-      identityVerificationSessionId: identityVerificationSession.id
+      identityVerificationSessionId
     })
 
     return {
@@ -145,7 +145,7 @@ export async function startTwoFactorRegistrationAction(
           twoFactorRegistrationSessionSecret
         ),
         identityVerificationSessionToken: createSessionToken(
-          identityVerificationSession.id,
+          identityVerificationSessionId,
           identityVerificationSessionSecret
         )
       }

@@ -397,16 +397,16 @@ export async function startOAuthAccountConnectionAction(
     return { errorCode: "invalid_error_url" }
   }
 
-  let oauthAccountConnectionSession
+  let oauthAccountConnectionSessionId: string
   let oauthAccountConnectionSessionSecret: Uint8Array
-  let identityVerificationSession
+  let identityVerificationSessionId: string
   let identityVerificationSessionSecret: Uint8Array
 
   try {
     ;({
-      oauthAccountConnectionSession,
+      oauthAccountConnectionSessionId,
       oauthAccountConnectionSessionSecret,
-      identityVerificationSession,
+      identityVerificationSessionId,
       identityVerificationSessionSecret
     } = await createOAuthAccountConnectionSession(
       server,
@@ -432,17 +432,17 @@ export async function startOAuthAccountConnectionAction(
     server,
     session.id,
     session.userId,
-    oauthAccountConnectionSession.id,
-    identityVerificationSession.id
+    oauthAccountConnectionSessionId,
+    identityVerificationSessionId
   )
 
   const oauthAccountConnectionSessionToken = createSessionToken(
-    oauthAccountConnectionSession.id,
+    oauthAccountConnectionSessionId,
     oauthAccountConnectionSessionSecret
   )
 
   const identityVerificationSessionToken = createSessionToken(
-    identityVerificationSession.id,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   )
 
@@ -584,16 +584,16 @@ export async function startOAuthAccountDisconnectionAction(
     return { errorCode: "last_signin_method" }
   }
 
-  let oauthAccountDisconnectionSession
+  let oauthAccountDisconnectionSessionId: string
   let oauthAccountDisconnectionSessionSecret: Uint8Array
-  let identityVerificationSession
+  let identityVerificationSessionId: string
   let identityVerificationSessionSecret: Uint8Array
 
   try {
     ;({
-      oauthAccountDisconnectionSession,
+      oauthAccountDisconnectionSessionId,
       oauthAccountDisconnectionSessionSecret,
-      identityVerificationSession,
+      identityVerificationSessionId,
       identityVerificationSessionSecret
     } = await createOAuthAccountDisconnectionSession(server, session.id, oauthAccount.id))
   } catch (error) {
@@ -613,18 +613,18 @@ export async function startOAuthAccountDisconnectionAction(
     server,
     session.id,
     session.userId,
-    oauthAccountDisconnectionSession.id,
-    oauthAccountDisconnectionSession.oauthAccountId,
-    identityVerificationSession.id
+    oauthAccountDisconnectionSessionId,
+    oauthAccount.id,
+    identityVerificationSessionId
   )
 
   const oauthAccountDisconnectionSessionToken = createSessionToken(
-    oauthAccountDisconnectionSession.id,
+    oauthAccountDisconnectionSessionId,
     oauthAccountDisconnectionSessionSecret
   )
 
   const identityVerificationSessionToken = createSessionToken(
-    identityVerificationSession.id,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   )
 

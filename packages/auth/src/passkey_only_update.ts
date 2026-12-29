@@ -2,7 +2,6 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import type { Check, WriteStep } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
-  type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionPasskeyOnlyUpdate,
   insertUserChange
 } from "./identity_verification"
@@ -32,16 +31,15 @@ export async function createPasskeyOnlyUpdateSession(
   sessionId: string,
   passkeyOnly: boolean
 ): Promise<{
-  passkeyOnlyUpdateSession: PasskeyOnlyUpdateSession
+  passkeyOnlyUpdateSessionId: string
   passkeyOnlyUpdateSessionSecret: Uint8Array
-  identityVerificationSession: IdentityVerificationSession
+  identityVerificationSessionId: string
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
   const passkeyOnlyUpdateSessionSecret = generateSessionSecret()
-  const secretHash = hashSessionSecret(passkeyOnlyUpdateSessionSecret)
 
-  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+  const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
     await insertUserChange(
       server,
       sessionId,
@@ -50,25 +48,17 @@ export async function createPasskeyOnlyUpdateSession(
         insertStep: createUserVerificationInsertStep({
           action: passkeyOnly ? "passkey_only_update" : "passkey_only_removal",
           sessionId,
-          secretHash,
+          secretHash: hashSessionSecret(passkeyOnlyUpdateSessionSecret),
           createdAt: now
-        }),
-        createdAt: now
+        })
       },
       true
     )
 
   return {
-    passkeyOnlyUpdateSession: {
-      id,
-      sessionId,
-      secretHash,
-      passkeyOnly,
-      identityVerified: false,
-      createdAt: now
-    },
+    passkeyOnlyUpdateSessionId: id,
     passkeyOnlyUpdateSessionSecret,
-    identityVerificationSession,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   }
 }
