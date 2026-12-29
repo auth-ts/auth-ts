@@ -649,37 +649,29 @@ function readMigratedSchema(entities: SnapshotEntity[]): SchemaFacts | undefined
 
   // Someone can have renamed some of them by hand, but an app can have tables with these names too.
   // Ours have every column that doesn't depend on the config, with the type it gave them. If more
-  // than one does, only ours has our indexes, because their names are unique in a database.
-  const found = tables.flatMap(({ name, columns, indexes = [] }) => {
+  // than one does, ours has the most of the others. Those with text say little, such as a username.
+  const found = tables.flatMap(({ name, columns }) => {
     const usual = renameTable(name, verification.names)
 
-    const matching = [usual, ...getTableNames(name)].filter((table) =>
-      columns.every(
-        (column) =>
-          column.isNeeded !== undefined ||
-          columnsByTable.get(table)?.some(
-            ({ name, type }) =>
-              getColumnNames(column.name).includes(name) &&
-              // A snapshot can leave it out.
-              (!type || (storedTypes[column.type]?.test(type) ?? true))
-          )
+    const isIn = (column: (typeof columns)[number], table: string): boolean =>
+      columnsByTable.get(table)?.some(
+        ({ name, type }) =>
+          getColumnNames(column.name).includes(name) &&
+          // A snapshot can leave it out.
+          (!type || (storedTypes[column.type]?.test(type) ?? true))
+      ) ?? false
+
+    const count = (table: string): number =>
+      columns.filter(
+        (column) => column.isNeeded !== undefined && column.type !== "TEXT" && isIn(column, table)
+      ).length
+
+    const [table = usual] = [usual, ...getTableNames(name)]
+      .filter((table) =>
+        columns.every((column) => column.isNeeded !== undefined || isIn(column, table))
       )
-    )
+      .toSorted((a, b) => count(b) - count(a))
 
-    const indexNames = getTableNames(name).flatMap((table) =>
-      indexes.flatMap((index) => getColumnNames(index.name.replace(name, table)))
-    )
-
-    const indexed = matching.find((table) =>
-      entities.some(
-        (entity) =>
-          entity.entityType === "indexes" &&
-          entity.table === table &&
-          indexNames.includes(entity.name)
-      )
-    )
-
-    const table = indexed ?? matching[0] ?? usual
     const found = columnsByTable.get(table)
     return found === undefined ? [] : [{ table, columns: found }]
   })

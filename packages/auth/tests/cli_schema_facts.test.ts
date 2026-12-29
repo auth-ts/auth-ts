@@ -504,8 +504,8 @@ export const notes = ${table}("passkey", { id: text("id").primaryKey() })
 
       await write(
         "app-schema.ts",
-        `import { ${table}, integer, text } from "drizzle-orm/${module}-core"
-export const legacy = ${table}("two_factor", { id: text("id").primaryKey(), userId: text("user_id"), method: text("method"), createdAt: integer("created_at") })
+        `import { ${table}, integer, text, uniqueIndex } from "drizzle-orm/${module}-core"
+export const legacy = ${table}("two_factor", { id: text("id").primaryKey(), userId: text("user_id"), method: text("method"), createdAt: integer("created_at") }, (table) => [uniqueIndex("twoFactorUserIdMethodIndex").on(table.userId, table.method)])
 `
       )
 
@@ -527,12 +527,21 @@ export const legacy = ${table}("two_factor", { id: text("id").primaryKey(), user
     test("don't include one of the app that looks like the one of the users", async () => {
       await write("auth.ts", getConfig("plural: true, "))
       expect((await run()).code).toBe(0)
+      const schema = await read("auth-schema.ts")
+      expect(schema).toContain('"users_email_address_index"')
+
+      // Someone can have an index of their own instead of ours.
+      await write(
+        "auth-schema.ts",
+        schema.replace("users_email_address_index", "users_email_index")
+      )
+
       const [table, module] = dialect === "sqlite" ? ["sqliteTable", "sqlite"] : ["pgTable", "pg"]
 
       await write(
         "app-schema.ts",
-        `import { ${table}, integer, text } from "drizzle-orm/${module}-core"
-export const people = ${table}("user", { id: text("id").primaryKey(), name: text("name"), picture: text("picture"), username: text("username"), createdAt: integer("created_at"), updatedAt: integer("updated_at") })
+        `import { ${table}, integer, text, uniqueIndex } from "drizzle-orm/${module}-core"
+export const people = ${table}("user", { id: text("id").primaryKey(), name: text("name"), picture: text("picture"), username: text("username"), createdAt: integer("created_at"), updatedAt: integer("updated_at") }, (table) => [uniqueIndex("user_username_index").on(table.username)])
 `
       )
 
