@@ -20,7 +20,8 @@ export type { ActionErrorCode, ActionInput, ActionName, ActionOutput } from "./a
 
 /**
  * The server logs `requestId` with unexpected errors, or with every result if `logs.actionResult` is
- * on. If the request itself fails, there is no result and `sendAction` throws. See `AuthRequestError`.
+ * on. If the request itself fails, or the response isn't an action result, `sendAction` throws. See
+ * `AuthRequestError`.
  */
 export type ActionResult<A extends ActionName> =
   | { ok: true; requestId: string; values: ActionOutput<A> }
@@ -109,6 +110,9 @@ export interface AuthClientOptions {
  * `sendAction` throws this if the response isn't 2xx, such as a 429 when an IP address sends too many
  * requests. It has no `errorCode` or `requestId`. After a 5xx, the action may still have worked, so
  * check before you send it again. If there is no response at all, you get the error from `fetch`.
+ *
+ * A 2xx response that isn't JSON throws a `SyntaxError`, and other JSON than an action result throws a
+ * `TypeError`. The action may have worked then too.
  */
 export class AuthRequestError extends Error {
   public override name = "AuthRequestError"
@@ -134,7 +138,9 @@ async function cancelBody(response: Response): Promise<void> {
 /**
  * Pass `typeof auth` to suggest only configured actions. Use a type-only import for the server.
  *
- * `sendAction` returns typed errors as `{ ok: false, errorCode }`, and throws if the request fails.
+ * `sendAction` returns typed errors as `{ ok: false, errorCode }`, and throws if the request fails or
+ * the response isn't an action result. The action may still have worked then, so check before you send
+ * it again.
  */
 export function createAuthClient<T = unknown>(options?: AuthClientOptions): TypedAuthClient<T>
 
@@ -163,7 +169,22 @@ export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
         throw new AuthRequestError(response.status)
       }
 
-      return (await response.json()) as ActionResult<A>
+      const result = (await response.json()) as Partial<
+        Record<"ok" | "requestId" | "values" | "errorCode", unknown>
+      > | null
+
+      // Every result has these. What else is in it depends on the action, and isn't checked.
+      if (
+        typeof result?.ok !== "boolean" ||
+        typeof result.requestId !== "string" ||
+        (result.ok
+          ? !result.values || typeof result.values !== "object" || Array.isArray(result.values)
+          : typeof result.errorCode !== "string")
+      ) {
+        throw new TypeError("The response isn't an action result")
+      }
+
+      return result as ActionResult<A>
     }
   }
 }

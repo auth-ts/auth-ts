@@ -640,10 +640,11 @@ const requestFailureGuide = `To use this for every form, copy [\`runAction\`](/d
 | The response isn't 2xx | \`AuthRequestError\`, with the HTTP \`status\` |
 | No response, such as when the connection drops or the request is aborted | The error from \`fetch\` |
 | The response isn't JSON, such as a page from a proxy | A \`SyntaxError\` |
+| The response is JSON, but not an action result, such as from another route | A \`TypeError\` |
 
-None of them has a \`requestId\`. If you pass your own \`fetch\` and it throws, you get that error.
+None of them has a \`requestId\`. \`fetch\` also throws a \`TypeError\` when the connection drops, so handle both the same way. If you pass your own \`fetch\` and it throws, you get that error.
 
-**Check before you send an action again.** The action may have worked even though its answer got lost, or a proxy gave up and sent a 5xx. Sending it again can then return an error or send a second code. Load the page again, or see if they're signed in. The same goes for \`unexpected_error\`.
+**Check before you send an action again.** The action may have worked even though its answer got lost, a proxy gave up and sent a 5xx, or something replaced the answer with its own. Sending it again can then return an error or send a second code. Load the page again, or see if they're signed in. The same goes for \`unexpected_error\`.
 
 If auth.ts itself refuses a request, nothing has changed yet. These are its statuses:
 

@@ -7,7 +7,7 @@ Complete [installation](/docs/installation) and [create the tables](/docs/databa
 
 ## Handle failed requests
 
-An action that doesn't succeed, such as with a wrong code, returns an `errorCode`. If the request itself fails, such as when the connection drops, `sendAction` throws instead. The forms on this page use this function for both:
+An action that doesn't succeed, such as with a wrong code, returns an `errorCode`. If the request itself fails, such as when the connection drops, or the response isn't an action result, `sendAction` throws instead. The forms on this page use this function for both:
 
 ```ts title="src/lib/run-action.ts"
 import { AuthRequestError } from "@auth-ts/auth/client"
