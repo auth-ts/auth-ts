@@ -377,6 +377,24 @@ describe.each(["sqlite", "postgresql"] as const)(
       }
     )
 
+    // A formatter can put the keys in quotes, and they look like the names from the config then.
+    test("don't hide a column behind its key", async () => {
+      await write("auth.ts", getConfig("camelCase: true, ", "  passkey: {},\n"))
+      expect((await run()).code).toBe(0)
+
+      const quoted = (await read("auth-schema.ts")).replace(/^( +)(\w+): /gm, '$1"$2": ')
+      expect(quoted).toContain('"userId": text("userId")')
+      await write("auth-schema.ts", quoted)
+      expect((await run()).code).toBe(0)
+
+      const schema = quoted.replace(/(Table\("passkey", \{[^]*?)"userId"\)/, '$1"user_id")')
+      expect(schema).toContain('"userId": text("user_id")')
+      await write("auth-schema.ts", schema)
+      const { code, output } = await run()
+      expect(code).toBe(1)
+      expect(output).toContain("Your config doesn't have the names passkey.user_id (userId).")
+    })
+
     // --allow-removal skips all of it, so someone who can lose the sessions has to know the rest.
     test("don't hide what else the next migration would delete", async () => {
       const withSessions = async (config: string) => {

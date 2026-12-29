@@ -96,11 +96,12 @@ function readDrizzleSchema(source: string): SchemaFacts {
   })
 
   return {
-    // Has other names in quotes too, but none that a column could be mistaken for.
+    // Has other names in quotes too, but none that a column could be mistaken for. Leaves out keys,
+    // because they can differ from the name of their column.
     tables: new Map(
       found.map(({ name, table }) => [
         name,
-        new Set([...table.matchAll(/["'`](\w+)["'`]/g)].map(([, column]) => column!))
+        new Set([...table.matchAll(/["'`](\w+)["'`](?!\s*:)/g)].map(([, column]) => column!))
       ])
     ),
     idTypes: new Map(
