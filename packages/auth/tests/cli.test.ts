@@ -808,6 +808,10 @@ const input = "https://example.com:" + env.PORT
 if (!URL.canParse(input) || !URL.canParse(input.toUpperCase())) throw new Error("no URL")
 const urls = [new URL(input), URL.parse(input), new URL("/", input), new NodeURL(input), new nodeURL.URL(input), NodeURL.parse(input), new URL(\`https://app.\${env.DOMAIN}\`)]
 if (!urls.every((url) => url instanceof URL)) throw new Error("another class")
+// A colon that isn't before a port stays.
+const password = new URL(\`https://user:\${env.PASSWORD}@[::1]:80\${env.PORT}/a:\${env.ID}?b=//c:\${env.ID}\`)
+if (!password.password || password.host !== "[::1]" || password.href.split(password.password).length !== 4) throw new Error(password.href)
+urls.push(URL.parse("https:" + env.SITE), new URL("https:" + env.SITE + "/a"))
 `
 
   await write(

@@ -179,10 +179,11 @@ const hasBinding = (value: unknown): boolean =>
 
 // A port only takes digits, so a config with a binding there would throw. This leaves the port out.
 function allowBindingAsPort(): void {
-  const port = new RegExp(`:${bindingText}`, "gi")
+  // Only at the end of the host, because a binding can also follow the colon of https: or a username.
+  const port = new RegExp(`^([^/?#]*//[^/\\\\?#]*):\\d*${bindingText}\\d*(?=[/\\\\?#]|$)`, "i")
 
   const removePorts = (values: unknown[]) =>
-    values.map((value) => (typeof value === "string" ? value.replace(port, "") : value))
+    values.map((value) => (typeof value === "string" ? value.replace(port, "$1") : value))
 
   const wrap = <T extends object>(parse: T): T =>
     new Proxy(parse, {
