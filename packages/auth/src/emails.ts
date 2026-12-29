@@ -138,13 +138,6 @@ export async function sendSigninEmailCode(
   })
 }
 
-export async function sendSignedInNotificationEmail(
-  server: Server,
-  emailAddress: string
-): Promise<void> {
-  await server.emails.sendSignedInNotificationEmail?.(emailAddress)
-}
-
 export async function sendIdentityVerificationEmailCode(
   server: Server,
   emailAddress: string,
@@ -223,16 +216,15 @@ export async function notifySignedIn(
   server: ActionServer,
   emailAddress: string | null
 ): Promise<void> {
-  if (emailAddress === null) {
+  const send = server.emails.sendSignedInNotificationEmail
+
+  if (emailAddress === null || send === undefined) {
     return
   }
 
   try {
-    await sendSignedInNotificationEmail(server, emailAddress)
-
-    if (server.emails.sendSignedInNotificationEmail) {
-      logRequestEmail(server, emailAddress, emailTypeSignedInNotification)
-    }
+    await send(emailAddress)
+    logRequestEmail(server, emailAddress, emailTypeSignedInNotification)
   } catch (error) {
     logActionInternalError(server, `failed to send signed in email: ${String(error)}`)
   }

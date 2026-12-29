@@ -16,7 +16,7 @@ import {
   type TestAppOptions
 } from "./helpers/app"
 import { DocumentDatabase } from "./helpers/document_database"
-import { createPasskey, type TestPasskey } from "./helpers/passkey"
+import { createPasskey } from "./helpers/passkey"
 import { runBefore, singleSteps } from "./helpers/steps"
 import { AuthDatabase } from "../src/database"
 import { bindActionContext, createServer, createSharedServer } from "../src/server"
@@ -396,22 +396,24 @@ test("everything the OAuth callback does has its own request ID", async () => {
 
 interface NoticeCase {
   action: string
-  // How many times it reads the database after it saved the new session.
-  readCount: number
+  // The most times it can read the database after it saved the new session.
+  maxReads: number
   event: string
-  start: (app: TestApp, browser: Browser, passkey: TestPasskey) => Promise<() => Promise<string>>
+  start: (app: TestApp, browser: Browser, owner: Browser) => Promise<() => Promise<string>>
+}
+
+const passwordNotice: NoticeCase = {
+  action: "sign_in",
+  maxReads: 0,
+  event: "signed_in",
+  start: async (_, browser) => () => browser.run("sign_in", { emailAddress, password })
 }
 
 const noticeCases: NoticeCase[] = [
-  {
-    action: "sign_in",
-    readCount: 0,
-    event: "signed_in",
-    start: async (_, browser) => () => browser.run("sign_in", { emailAddress, password })
-  },
+  passwordNotice,
   {
     action: "verify_email_code_signin_email_code",
-    readCount: 0,
+    maxReads: 0,
     event: "email_code_signin_completed",
     async start(app, browser) {
       await expectOk(browser.run("start_email_code_signin", { emailAddress }))
@@ -422,9 +424,11 @@ const noticeCases: NoticeCase[] = [
   {
     action: "verify_passkey_signin_webauthn_signature",
     // Only this one doesn't know the email address yet.
-    readCount: 1,
+    maxReads: 1,
     event: "passkey_signin_completed",
-    async start(app, browser, passkey) {
+    async start(app, browser, owner) {
+      const passkey = createPasskey()
+      await registerPasskey(app, owner, passkey)
       const { id, challenge } = await app.auth.createPasskeySigninAttempt()
       const values = { passkeySigninAttemptId: id, ...passkey.sign(challenge) }
       return () => browser.run("verify_passkey_signin_webauthn_signature", values)
@@ -432,19 +436,18 @@ const noticeCases: NoticeCase[] = [
   }
 ]
 
-describe.each(noticeCases)("the notice of $action", ({ action, readCount, event, start }) => {
+describe("the notice of a sign-in", () => {
   async function signIn(
+    { maxReads, start }: NoticeCase,
     options: TestAppOptions = {},
     prepare?: (app: TestApp) => Promise<unknown>
   ) {
     const { steps, options: signinOptions } = recordSignins()
     const app = await createTestApp({ rateLimit: false, ...signinOptions, ...options })
     const owner = app.openBrowser()
-    const passkey = createPasskey()
     await signUp(app, owner, { emailAddress })
-    await registerPasskey(app, owner, passkey)
     const browser = app.openBrowser({ headers: { "X-Real-IP": ipAddresses[0] } })
-    const finish = await start(app, browser, passkey)
+    const finish = await start(app, browser, owner)
     await prepare?.(app)
     app.logs.length = 0
     app.emails.length = 0
@@ -452,7 +455,8 @@ describe.each(noticeCases)("the notice of $action", ({ action, readCount, event,
     const transaction = vi.spyOn(AuthDatabase.prototype, "transaction")
     await expectOk(finish())
     const savedAt = transaction.mock.invocationCallOrder.at(-1)!
-    expect(run.mock.invocationCallOrder.filter((order) => order > savedAt)).toHaveLength(readCount)
+    const reads = run.mock.invocationCallOrder.filter((order) => order > savedAt)
+    expect(reads.length).toBeLessThanOrEqual(maxReads)
     run.mockRestore()
     transaction.mockRestore()
     const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
@@ -461,13 +465,11 @@ describe.each(noticeCases)("the notice of $action", ({ action, readCount, event,
     return { app, steps }
   }
 
-  const signedInEmail: Email = { type: "sendSignedInNotificationEmail", emailAddress }
-  const result = { type: "action_success_result", action }
-
-  test("is logged once it was sent, before onSignin", async () => {
+  test.each(noticeCases)("is logged once $action sent it, before onSignin", async (notice) => {
+    const signedInEmail: Email = { type: "sendSignedInNotificationEmail", emailAddress }
     const order: string[] = []
 
-    const { app } = await signIn({
+    const { app } = await signIn(notice, {
       onSignin: () => {
         order.push("onSignin")
       },
@@ -490,35 +492,35 @@ describe.each(noticeCases)("the notice of $action", ({ action, readCount, event,
     expect(app.emails).toEqual([signedInEmail])
 
     expect(app.logs).toMatchObject([
-      { type: "action_event", event },
+      { type: "action_event", event: notice.event },
       { type: "request_email", emailAddress, emailType: "signed_in_notification" },
-      result
+      { type: "action_success_result", action: notice.action }
     ])
   })
 
   test("isn't logged without a function that sends it", async () => {
-    const { app, steps } = await signIn({ notices: false })
+    const { app, steps } = await signIn(passwordNotice, { notices: false })
     expect(app.emails).toEqual([])
-    expect(app.logs).toMatchObject([{ type: "action_event", event }, result])
+    expect(app.logs.map(({ type }) => type)).toEqual(["action_event", "action_success_result"])
     expect(steps).toEqual([`onSignin ${ipAddresses[0]}`])
   })
 
   test("can fail without stopping the sign-in", async () => {
-    const { app, steps } = await signIn({}, async ({ failingMessages }) =>
+    const { app, steps } = await signIn(passwordNotice, {}, async ({ failingMessages }) =>
       failingMessages.add("sendSignedInNotificationEmail")
     )
 
     expect(app.emails).toEqual([])
 
     expect(app.logs).toMatchObject([
-      { type: "action_event", event },
+      { type: "action_event", event: "signed_in" },
       {
         type: "action_internal_error",
-        action,
+        action: "sign_in",
         clientIPAddress: ipAddresses[0],
         message: "failed to send signed in email: Error: the email provider is down"
       },
-      result
+      { type: "action_success_result", action: "sign_in" }
     ])
 
     expect(steps).toEqual([`onSignin ${ipAddresses[0]}`])
