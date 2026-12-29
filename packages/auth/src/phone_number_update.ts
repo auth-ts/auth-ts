@@ -3,7 +3,6 @@ import { type Check, DatabaseConstraintError, parent } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError, LastSigninMethodError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import {
-  type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionPhoneNumberUpdate,
   insertUserChange
 } from "./identity_verification"
@@ -41,16 +40,15 @@ export async function createPhoneNumberUpdateSession(
   server: Server,
   sessionId: string
 ): Promise<{
-  phoneNumberUpdateSession: PhoneNumberUpdateSession
+  phoneNumberUpdateSessionId: string
   phoneNumberUpdateSessionSecret: Uint8Array
-  identityVerificationSession: IdentityVerificationSession | null
+  identityVerificationSessionId: string | null
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
   const phoneNumberUpdateSessionSecret = generateSessionSecret()
-  const secretHash = hashSessionSecret(phoneNumberUpdateSessionSecret)
 
-  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+  const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
     await insertUserChange(
       server,
       sessionId,
@@ -59,28 +57,17 @@ export async function createPhoneNumberUpdateSession(
         insertStep: createUserVerificationInsertStep({
           action: "phone_number_update",
           sessionId,
-          secretHash,
+          secretHash: hashSessionSecret(phoneNumberUpdateSessionSecret),
           createdAt: now
-        }),
-        createdAt: now
+        })
       },
       server.identityVerification
     )
 
   return {
-    phoneNumberUpdateSession: {
-      id,
-      sessionId,
-      secretHash,
-      identityVerified: false,
-      newPhoneNumber: null,
-      newPhoneNumberVerificationCodeHash: null,
-      newPhoneNumberVerificationCodeSalt: null,
-      newPhoneNumberVerificationCodeCreatedAt: null,
-      createdAt: now
-    },
+    phoneNumberUpdateSessionId: id,
     phoneNumberUpdateSessionSecret,
-    identityVerificationSession,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   }
 }

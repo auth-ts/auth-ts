@@ -910,10 +910,27 @@ test("the reference only uses types that readers can write", () => {
 
   // It's always there after making new ones.
   expect(actions.confirm_recovery_code_generation.outputs).toEqual(["recoveryCodes: string[]"])
-  expect(Object.keys(actions)).toHaveLength(119)
-  const withoutInput = Object.values(actions).filter(({ calls }) => calls[0].args.length === 0)
-  // One of them is sign_out, which has optional values.
-  expect(withoutInput).toHaveLength(13)
+
+  const withoutInput = Object.entries(actions)
+    .filter(([, { calls }]) => calls[0].args.length === 0)
+    .map(([name]) => name)
+
+  expect(withoutInput.sort()).toEqual([
+    "get_webauthn_credential_ids",
+    // It has optional values.
+    "sign_out",
+    "sign_out_all_accounts",
+    "sign_out_all_devices",
+    "start_account_deletion",
+    "start_email_address_update",
+    "start_passkey_registration",
+    "start_passkey_signin",
+    "start_password_update",
+    "start_phone_number_update",
+    "start_recovery_code_generation",
+    "start_two_factor_registration",
+    "start_username_update"
+  ])
 })
 
 test("the client says which account the page shows when people can switch", () => {

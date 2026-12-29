@@ -1,7 +1,6 @@
 import type { EmailCodeDelivery } from "./code_delivery"
 import { emailTypeSignedInNotification, logActionInternalError, logRequestEmail } from "./logging"
 import type { ActionServer, Server } from "./server"
-import type { User } from "./user"
 
 // Not an interface, because the package doesn't export it, so the declarations of an app can't name it.
 export type PasswordNotifications = {
@@ -139,13 +138,6 @@ export async function sendSigninEmailCode(
   })
 }
 
-export async function sendSignedInNotificationEmail(
-  server: Server,
-  emailAddress: string
-): Promise<void> {
-  await server.emails.sendSignedInNotificationEmail?.(emailAddress)
-}
-
 export async function sendIdentityVerificationEmailCode(
   server: Server,
   emailAddress: string,
@@ -222,26 +214,17 @@ export async function sendOAuthAccountDisconnectedNotificationEmail(
 
 export async function notifySignedIn(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
-  user: User
+  emailAddress: string | null
 ): Promise<void> {
-  if (user.emailAddress === null) {
+  const send = server.emails.sendSignedInNotificationEmail
+
+  if (emailAddress === null || send === undefined) {
     return
   }
 
   try {
-    await sendSignedInNotificationEmail(server, user.emailAddress)
-
-    if (server.emails.sendSignedInNotificationEmail) {
-      logRequestEmail(
-        server,
-        requestId,
-        clientIPAddress,
-        user.emailAddress,
-        emailTypeSignedInNotification
-      )
-    }
+    await send(emailAddress)
+    logRequestEmail(server, emailAddress, emailTypeSignedInNotification)
   } catch (error) {
     logActionInternalError(server, `failed to send signed in email: ${String(error)}`)
   }
@@ -249,8 +232,6 @@ export async function notifySignedIn(
 
 export async function sendNotificationEmail(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   emailAddress: string | null,
   emailType: string,
   send: ((emailAddress: string) => Promise<void>) | undefined
@@ -261,7 +242,7 @@ export async function sendNotificationEmail(
 
   try {
     await send(emailAddress)
-    logRequestEmail(server, requestId, clientIPAddress, emailAddress, emailType)
+    logRequestEmail(server, emailAddress, emailType)
   } catch (error) {
     logActionInternalError(server, `failed to send notification email: ${String(error)}`)
   }

@@ -3,7 +3,6 @@ import type { Check } from "./database_adapter"
 import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import {
-  type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionPasswordUpdate,
   insertUserChange
 } from "./identity_verification"
@@ -45,18 +44,17 @@ export async function createPasswordUpdateSession(
   initialPassword: boolean,
   twoFactor: boolean
 ): Promise<{
-  passwordUpdateSession: PasswordUpdateSession
+  passwordUpdateSessionId: string
   passwordUpdateSessionSecret: Uint8Array
   // Null when only the current password is needed.
-  identityVerificationSession: IdentityVerificationSession | null
+  identityVerificationSessionId: string | null
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
 
   const secret = generateSessionSecret()
-  const secretHash = hashSessionSecret(secret)
 
-  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+  const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
     await insertUserChange(
       server,
       sessionId,
@@ -65,25 +63,17 @@ export async function createPasswordUpdateSession(
         insertStep: createUserVerificationInsertStep({
           action: initialPassword ? "initial_password_update" : "password_update",
           sessionId,
-          secretHash,
+          secretHash: hashSessionSecret(secret),
           createdAt: now
-        }),
-        createdAt: now
+        })
       },
       server.passwordlessIdentityVerification || twoFactor
     )
 
   return {
-    passwordUpdateSession: {
-      id,
-      sessionId,
-      secretHash,
-      identityVerified: false,
-      userPasswordVerified: false,
-      createdAt: now
-    },
+    passwordUpdateSessionId: id,
     passwordUpdateSessionSecret: secret,
-    identityVerificationSession,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   }
 }

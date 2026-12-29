@@ -1180,11 +1180,13 @@ describe("Core hardening controls", () => {
             requestEmail: false,
             requestPhoneMessage: false,
             requestEvent: false
+          },
+          actionContext: {
+            requestId: "req-1",
+            clientIPAddress: "127.0.0.1",
+            actionName: "sign_in"
           }
         },
-        "req-1",
-        "127.0.0.1",
-        "sign_in",
         "bad\r\nline\u2028sep\u2029para"
       )
     } finally {

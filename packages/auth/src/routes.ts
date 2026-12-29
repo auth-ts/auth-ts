@@ -414,14 +414,12 @@ class ActionValues<A extends ActionName> {
 export type ActionHandlers = {
   readonly [A in ActionName]: (
     server: ActionServer,
-    actionValues: ActionValues<A>,
-    requestId: string,
-    clientIPAddress: string
+    actionValues: ActionValues<A>
   ) => Promise<ActionResult<A>>
 }
 
 const actionHandlers: ActionHandlers = {
-  start_signup: (server, actionValues, requestId, clientIPAddress) => {
+  start_signup: (server, actionValues) => {
     const { emailAddress, phoneNumber } = actionValues.getUserIdentifier({
       emailAddress: server.signupEmailAddress,
       phoneNumber: server.signupPhoneNumber
@@ -430,87 +428,53 @@ const actionHandlers: ActionHandlers = {
     server.rememberMe = actionValues.getBooleanOrDefault("rememberMe", true)
 
     return phoneNumber === undefined
-      ? startSignupAction(server, requestId, clientIPAddress, emailAddress)
-      : startPhoneNumberSignupAction(server, requestId, clientIPAddress, phoneNumber)
+      ? startSignupAction(server, emailAddress)
+      : startPhoneNumberSignupAction(server, phoneNumber)
   },
   cancel_signup: (server, actionValues) => {
     const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
     return cancelSignupAction(server, signupSessionToken)
   },
-  send_signup_email_address_verification_code: (
-    server,
-    actionValues,
-    requestId,
-    clientIPAddress
-  ) => {
+  send_signup_email_address_verification_code: (server, actionValues) => {
     const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
 
-    return sendSignupEmailAddressVerificationCodeAction(
-      server,
-      requestId,
-      clientIPAddress,
-      signupSessionToken
-    )
+    return sendSignupEmailAddressVerificationCodeAction(server, signupSessionToken)
   },
-  verify_signup_email_address_verification_code: (
-    server,
-    actionValues,
-    requestId,
-    clientIPAddress
-  ) => {
+  verify_signup_email_address_verification_code: (server, actionValues) => {
     const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
     const verificationCode = actionValues.getString("verificationCode")
 
     return verifySignupEmailAddressVerificationCodeAction(
       server,
-      requestId,
-      clientIPAddress,
       signupSessionToken,
       verificationCode
     )
   },
-  send_signup_phone_number_verification_code: (
-    server,
-    actionValues,
-    requestId,
-    clientIPAddress
-  ) => {
+  send_signup_phone_number_verification_code: (server, actionValues) => {
     const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
 
-    return sendSignupPhoneNumberVerificationCodeAction(
-      server,
-      requestId,
-      clientIPAddress,
-      signupSessionToken
-    )
+    return sendSignupPhoneNumberVerificationCodeAction(server, signupSessionToken)
   },
-  verify_signup_phone_number_verification_code: (
-    server,
-    actionValues,
-    requestId,
-    clientIPAddress
-  ) => {
+  verify_signup_phone_number_verification_code: (server, actionValues) => {
     const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
     const verificationCode = actionValues.getString("verificationCode")
 
     return verifySignupPhoneNumberVerificationCodeAction(
       server,
-      requestId,
-      clientIPAddress,
       signupSessionToken,
       verificationCode
     )
   },
-  set_signup_password: (server, actionValues, requestId, clientIPAddress) => {
+  set_signup_password: (server, actionValues) => {
     const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
     const password = actionValues.getString("password")
 
-    return setSignupPasswordAction(server, requestId, clientIPAddress, signupSessionToken, password)
+    return setSignupPasswordAction(server, signupSessionToken, password)
   },
-  complete_code_signup: (server, actionValues, requestId, clientIPAddress) => {
+  complete_code_signup: (server, actionValues) => {
     const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
 
-    return completeCodeSignupAction(server, requestId, clientIPAddress, signupSessionToken)
+    return completeCodeSignupAction(server, signupSessionToken)
   },
   set_signup_passkey_webauthn_credential: (server, actionValues) => {
     const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
@@ -524,41 +488,23 @@ const actionHandlers: ActionHandlers = {
       webauthnClientDataJSON
     )
   },
-  set_signup_passkey_name: (server, actionValues, requestId, clientIPAddress) => {
+  set_signup_passkey_name: (server, actionValues) => {
     const signupSessionToken = actionValues.getSessionToken("signupSessionToken")
     const passkeyName = actionValues.getString("passkeyName")
 
-    return setSignupPasskeyNameAction(
-      server,
-      requestId,
-      clientIPAddress,
-      signupSessionToken,
-      passkeyName
-    )
+    return setSignupPasskeyNameAction(server, signupSessionToken, passkeyName)
   },
-  sign_in: (server, actionValues, requestId, clientIPAddress) => {
+  sign_in: (server, actionValues) => {
     const identifier = actionValues.getAccountIdentifier(server)
     const password = actionValues.getString("password")
     server.rememberMe = actionValues.getBooleanOrDefault("rememberMe", true)
 
     if (identifier.username !== undefined) {
-      return signInWithUsernameAction(
-        server,
-        requestId,
-        clientIPAddress,
-        identifier.username,
-        password
-      )
+      return signInWithUsernameAction(server, identifier.username, password)
     } else if (identifier.phoneNumber !== undefined) {
-      return signInWithPhoneNumberAction(
-        server,
-        requestId,
-        clientIPAddress,
-        identifier.phoneNumber,
-        password
-      )
+      return signInWithPhoneNumberAction(server, identifier.phoneNumber, password)
     } else {
-      return signInAction(server, requestId, clientIPAddress, identifier.emailAddress, password)
+      return signInAction(server, identifier.emailAddress, password)
     }
   },
   check_username_availability: (server, actionValues) => {
@@ -566,11 +512,11 @@ const actionHandlers: ActionHandlers = {
 
     return checkUsernameAvailabilityAction(server, username)
   },
-  set_username: (server, actionValues, requestId, clientIPAddress) => {
+  set_username: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const username = actionValues.getString("username")
 
-    return setUsernameAction(server, requestId, clientIPAddress, sessionToken, username)
+    return setUsernameAction(server, sessionToken, username)
   },
   sign_out: (server, actionValues) => {
     const sessionId = actionValues.getSignOutSessionId()
@@ -591,61 +537,49 @@ const actionHandlers: ActionHandlers = {
   sign_out_all_accounts: (server) => {
     return signOutAllAccountsAction(server)
   },
-  start_email_code_signin: (server, actionValues, requestId, clientIPAddress) => {
+  start_email_code_signin: (server, actionValues) => {
     const emailAddress = actionValues.getString("emailAddress")
     server.rememberMe = actionValues.getBooleanOrDefault("rememberMe", true)
-    return startEmailCodeSigninAction(server, requestId, clientIPAddress, emailAddress)
+    return startEmailCodeSigninAction(server, emailAddress)
   },
   cancel_email_code_signin: (server, actionValues) => {
     const emailCodeSigninSessionToken = actionValues.getSessionToken("emailCodeSigninSessionToken")
 
     return cancelEmailCodeSigninAction(server, emailCodeSigninSessionToken)
   },
-  verify_email_code_signin_email_code: (server, actionValues, requestId, clientIPAddress) => {
+  verify_email_code_signin_email_code: (server, actionValues) => {
     const emailCodeSigninSessionToken = actionValues.getSessionToken("emailCodeSigninSessionToken")
 
     const emailCode = actionValues.getString("emailCode")
 
-    return verifyEmailCodeSigninEmailCodeAction(
-      server,
-      requestId,
-      clientIPAddress,
-      emailCodeSigninSessionToken,
-      emailCode
-    )
+    return verifyEmailCodeSigninEmailCodeAction(server, emailCodeSigninSessionToken, emailCode)
   },
-  start_phone_code_signin: (server, actionValues, requestId, clientIPAddress) => {
+  start_phone_code_signin: (server, actionValues) => {
     const phoneNumber = actionValues.getString("phoneNumber")
     server.rememberMe = actionValues.getBooleanOrDefault("rememberMe", true)
-    return startPhoneCodeSigninAction(server, requestId, clientIPAddress, phoneNumber)
+    return startPhoneCodeSigninAction(server, phoneNumber)
   },
   cancel_phone_code_signin: (server, actionValues) => {
     const phoneCodeSigninSessionToken = actionValues.getSessionToken("phoneCodeSigninSessionToken")
 
     return cancelPhoneCodeSigninAction(server, phoneCodeSigninSessionToken)
   },
-  verify_phone_code_signin_phone_code: (server, actionValues, requestId, clientIPAddress) => {
+  verify_phone_code_signin_phone_code: (server, actionValues) => {
     const phoneCodeSigninSessionToken = actionValues.getSessionToken("phoneCodeSigninSessionToken")
 
     const phoneCode = actionValues.getString("phoneCode")
 
-    return verifyPhoneCodeSigninPhoneCodeAction(
-      server,
-      requestId,
-      clientIPAddress,
-      phoneCodeSigninSessionToken,
-      phoneCode
-    )
+    return verifyPhoneCodeSigninPhoneCodeAction(server, phoneCodeSigninSessionToken, phoneCode)
   },
-  start_passkey_signin: (server, _actionValues, requestId, clientIPAddress) => {
-    return startPasskeySigninAction(server, requestId, clientIPAddress)
+  start_passkey_signin: (server, _actionValues) => {
+    return startPasskeySigninAction(server)
   },
   cancel_passkey_signin: (server, actionValues) => {
     const passkeySigninAttemptId = actionValues.getString("passkeySigninAttemptId")
 
     return cancelPasskeySigninAction(server, passkeySigninAttemptId)
   },
-  verify_passkey_signin_webauthn_signature: (server, actionValues, requestId, clientIPAddress) => {
+  verify_passkey_signin_webauthn_signature: (server, actionValues) => {
     const passkeySigninAttemptId = actionValues.getString("passkeySigninAttemptId")
     const webauthnCredentialId = actionValues.getBase64("webauthnCredentialId")
     const webauthnAuthenticatorData = actionValues.getBase64("webauthnAuthenticatorData")
@@ -661,8 +595,6 @@ const actionHandlers: ActionHandlers = {
 
     return verifyPasskeySigninWebauthnSignatureAction(
       server,
-      requestId,
-      clientIPAddress,
       passkeySigninAttemptId,
       webauthnCredentialId,
       webauthnAuthenticatorData,
@@ -685,12 +617,7 @@ const actionHandlers: ActionHandlers = {
 
     return cancelIdentityVerificationAction(server, sessionToken, identityVerificationSessionToken)
   },
-  verify_identity_verification_passkey_webauthn_signature: (
-    server,
-    actionValues,
-    requestId,
-    clientIPAddress
-  ) => {
+  verify_identity_verification_passkey_webauthn_signature: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const webauthnCredentialId = actionValues.getBase64("webauthnCredentialId")
     const webauthnAuthenticatorData = actionValues.getBase64("webauthnAuthenticatorData")
@@ -704,8 +631,6 @@ const actionHandlers: ActionHandlers = {
 
     return verifyIdentityVerificationPasskeyWebauthnSignatureAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       identityVerificationSessionToken,
       webauthnCredentialId,
@@ -715,7 +640,7 @@ const actionHandlers: ActionHandlers = {
       webauthnUserHandle
     )
   },
-  issue_identity_verification_email_code: (server, actionValues, requestId, clientIPAddress) => {
+  issue_identity_verification_email_code: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const identityVerificationSessionToken = actionValues.getSessionToken(
@@ -724,8 +649,6 @@ const actionHandlers: ActionHandlers = {
 
     return issueIdentityVerificationEmailCodeAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       identityVerificationSessionToken
     )
@@ -743,7 +666,7 @@ const actionHandlers: ActionHandlers = {
       identityVerificationSessionToken
     )
   },
-  verify_identity_verification_email_code: (server, actionValues, requestId, clientIPAddress) => {
+  verify_identity_verification_email_code: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const emailCode = actionValues.getString("emailCode")
 
@@ -753,14 +676,12 @@ const actionHandlers: ActionHandlers = {
 
     return verifyIdentityVerificationEmailCodeAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       identityVerificationSessionToken,
       emailCode
     )
   },
-  issue_identity_verification_phone_code: (server, actionValues, requestId, clientIPAddress) => {
+  issue_identity_verification_phone_code: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const identityVerificationSessionToken = actionValues.getSessionToken(
@@ -769,8 +690,6 @@ const actionHandlers: ActionHandlers = {
 
     return issueIdentityVerificationPhoneCodeAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       identityVerificationSessionToken
     )
@@ -788,7 +707,7 @@ const actionHandlers: ActionHandlers = {
       identityVerificationSessionToken
     )
   },
-  verify_identity_verification_phone_code: (server, actionValues, requestId, clientIPAddress) => {
+  verify_identity_verification_phone_code: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const phoneCode = actionValues.getString("phoneCode")
 
@@ -798,17 +717,15 @@ const actionHandlers: ActionHandlers = {
 
     return verifyIdentityVerificationPhoneCodeAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       identityVerificationSessionToken,
       phoneCode
     )
   },
-  start_email_address_update: (server, actionValues, requestId, clientIPAddress) => {
+  start_email_address_update: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
-    return startEmailAddressUpdateAction(server, requestId, clientIPAddress, sessionToken)
+    return startEmailAddressUpdateAction(server, sessionToken)
   },
   cancel_email_address_update: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
@@ -819,7 +736,7 @@ const actionHandlers: ActionHandlers = {
 
     return cancelEmailAddressUpdateAction(server, sessionToken, emailAddressUpdateSessionToken)
   },
-  verify_email_address_update_user_password: (server, actionValues, requestId, clientIPAddress) => {
+  verify_email_address_update_user_password: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const password = actionValues.getString("password")
 
@@ -829,19 +746,12 @@ const actionHandlers: ActionHandlers = {
 
     return verifyEmailAddressUpdateUserPasswordAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       emailAddressUpdateSessionToken,
       password
     )
   },
-  set_email_address_update_new_email_address: (
-    server,
-    actionValues,
-    requestId,
-    clientIPAddress
-  ) => {
+  set_email_address_update_new_email_address: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const newEmailAddress = actionValues.getStringOrNull("newEmailAddress")
 
@@ -851,19 +761,12 @@ const actionHandlers: ActionHandlers = {
 
     return setEmailAddressUpdateNewEmailAddressAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       emailAddressUpdateSessionToken,
       newEmailAddress
     )
   },
-  send_email_address_update_new_email_address_verification_code: (
-    server,
-    actionValues,
-    requestId,
-    clientIPAddress
-  ) => {
+  send_email_address_update_new_email_address_verification_code: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const emailAddressUpdateSessionToken = actionValues.getSessionToken(
@@ -872,18 +775,11 @@ const actionHandlers: ActionHandlers = {
 
     return sendEmailAddressUpdateNewEmailAddressVerificationCodeAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       emailAddressUpdateSessionToken
     )
   },
-  verify_email_address_update_new_email_address_verification_code: (
-    server,
-    actionValues,
-    requestId,
-    clientIPAddress
-  ) => {
+  verify_email_address_update_new_email_address_verification_code: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const verificationCode = actionValues.getString("verificationCode")
 
@@ -893,17 +789,15 @@ const actionHandlers: ActionHandlers = {
 
     return verifyEmailAddressUpdateNewEmailAddressVerificationCodeAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       emailAddressUpdateSessionToken,
       verificationCode
     )
   },
-  start_phone_number_update: (server, actionValues, requestId, clientIPAddress) => {
+  start_phone_number_update: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
-    return startPhoneNumberUpdateAction(server, requestId, clientIPAddress, sessionToken)
+    return startPhoneNumberUpdateAction(server, sessionToken)
   },
   cancel_phone_number_update: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
@@ -914,7 +808,7 @@ const actionHandlers: ActionHandlers = {
 
     return cancelPhoneNumberUpdateAction(server, sessionToken, phoneNumberUpdateSessionToken)
   },
-  verify_phone_number_update_user_password: (server, actionValues, requestId, clientIPAddress) => {
+  verify_phone_number_update_user_password: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const password = actionValues.getString("password")
 
@@ -924,14 +818,12 @@ const actionHandlers: ActionHandlers = {
 
     return verifyPhoneNumberUpdateUserPasswordAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       phoneNumberUpdateSessionToken,
       password
     )
   },
-  set_phone_number_update_new_phone_number: (server, actionValues, requestId, clientIPAddress) => {
+  set_phone_number_update_new_phone_number: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const newPhoneNumber = actionValues.getStringOrNull("newPhoneNumber")
 
@@ -941,19 +833,12 @@ const actionHandlers: ActionHandlers = {
 
     return setPhoneNumberUpdateNewPhoneNumberAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       phoneNumberUpdateSessionToken,
       newPhoneNumber
     )
   },
-  send_phone_number_update_new_phone_number_verification_code: (
-    server,
-    actionValues,
-    requestId,
-    clientIPAddress
-  ) => {
+  send_phone_number_update_new_phone_number_verification_code: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const phoneNumberUpdateSessionToken = actionValues.getSessionToken(
@@ -962,18 +847,11 @@ const actionHandlers: ActionHandlers = {
 
     return sendPhoneNumberUpdateNewPhoneNumberVerificationCodeAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       phoneNumberUpdateSessionToken
     )
   },
-  verify_phone_number_update_new_phone_number_verification_code: (
-    server,
-    actionValues,
-    requestId,
-    clientIPAddress
-  ) => {
+  verify_phone_number_update_new_phone_number_verification_code: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const verificationCode = actionValues.getString("verificationCode")
 
@@ -983,17 +861,15 @@ const actionHandlers: ActionHandlers = {
 
     return verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       phoneNumberUpdateSessionToken,
       verificationCode
     )
   },
-  start_passkey_registration: (server, actionValues, requestId, clientIPAddress) => {
+  start_passkey_registration: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
-    return startPasskeyRegistrationAction(server, requestId, clientIPAddress, sessionToken)
+    return startPasskeyRegistrationAction(server, sessionToken)
   },
   cancel_passkey_registration: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
@@ -1022,7 +898,7 @@ const actionHandlers: ActionHandlers = {
       webauthnClientDataJSON
     )
   },
-  set_passkey_registration_passkey_name: (server, actionValues, requestId, clientIPAddress) => {
+  set_passkey_registration_passkey_name: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const passkeyRegistrationSessionToken = actionValues.getSessionToken(
@@ -1033,18 +909,16 @@ const actionHandlers: ActionHandlers = {
 
     return setPasskeyRegistrationPasskeyNameAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       passkeyRegistrationSessionToken,
       passkeyName
     )
   },
-  start_passkey_deletion: (server, actionValues, requestId, clientIPAddress) => {
+  start_passkey_deletion: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const passkeyId = actionValues.getString("passkeyId")
 
-    return startPasskeyDeletionAction(server, requestId, clientIPAddress, sessionToken, passkeyId)
+    return startPasskeyDeletionAction(server, sessionToken, passkeyId)
   },
   cancel_passkey_deletion: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
@@ -1053,30 +927,18 @@ const actionHandlers: ActionHandlers = {
 
     return cancelPasskeyDeletionAction(server, sessionToken, passkeyDeletionSessionToken)
   },
-  confirm_passkey_deletion: (server, actionValues, requestId, clientIPAddress) => {
+  confirm_passkey_deletion: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const passkeyDeletionSessionToken = actionValues.getSessionToken("passkeyDeletionSessionToken")
 
-    return confirmPasskeyDeletionAction(
-      server,
-      requestId,
-      clientIPAddress,
-      sessionToken,
-      passkeyDeletionSessionToken
-    )
+    return confirmPasskeyDeletionAction(server, sessionToken, passkeyDeletionSessionToken)
   },
-  start_session_deletion: (server, actionValues, requestId, clientIPAddress) => {
+  start_session_deletion: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const targetSessionId = actionValues.getTargetSessionId()
 
-    return startSessionDeletionAction(
-      server,
-      requestId,
-      clientIPAddress,
-      sessionToken,
-      targetSessionId
-    )
+    return startSessionDeletionAction(server, sessionToken, targetSessionId)
   },
   cancel_session_deletion: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
@@ -1085,7 +947,7 @@ const actionHandlers: ActionHandlers = {
 
     return cancelSessionDeletionAction(server, sessionToken, sessionDeletionSessionToken)
   },
-  verify_session_deletion_user_password: (server, actionValues, requestId, clientIPAddress) => {
+  verify_session_deletion_user_password: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const sessionDeletionSessionToken = actionValues.getSessionToken("sessionDeletionSessionToken")
@@ -1094,25 +956,17 @@ const actionHandlers: ActionHandlers = {
 
     return verifySessionDeletionUserPasswordAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       sessionDeletionSessionToken,
       password
     )
   },
-  confirm_session_deletion: (server, actionValues, requestId, clientIPAddress) => {
+  confirm_session_deletion: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const sessionDeletionSessionToken = actionValues.getSessionToken("sessionDeletionSessionToken")
 
-    return confirmSessionDeletionAction(
-      server,
-      requestId,
-      clientIPAddress,
-      sessionToken,
-      sessionDeletionSessionToken
-    )
+    return confirmSessionDeletionAction(server, sessionToken, sessionDeletionSessionToken)
   },
   cancel_application_action: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
@@ -1125,7 +979,7 @@ const actionHandlers: ActionHandlers = {
 
     return cancelApplicationAction(server, sessionToken, applicationActionSessionToken, operationId)
   },
-  verify_application_action_user_password: (server, actionValues, requestId, clientIPAddress) => {
+  verify_application_action_user_password: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const applicationActionSessionToken = actionValues.getSessionToken(
@@ -1137,18 +991,16 @@ const actionHandlers: ActionHandlers = {
 
     return verifyApplicationActionUserPassword(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       applicationActionSessionToken,
       operationId,
       password
     )
   },
-  start_account_deletion: (server, actionValues, requestId, clientIPAddress) => {
+  start_account_deletion: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
-    return startAccountDeletionAction(server, requestId, clientIPAddress, sessionToken)
+    return startAccountDeletionAction(server, sessionToken)
   },
   cancel_account_deletion: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
@@ -1157,7 +1009,7 @@ const actionHandlers: ActionHandlers = {
 
     return cancelAccountDeletionAction(server, sessionToken, accountDeletionSessionToken)
   },
-  verify_account_deletion_user_password: (server, actionValues, requestId, clientIPAddress) => {
+  verify_account_deletion_user_password: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const accountDeletionSessionToken = actionValues.getSessionToken("accountDeletionSessionToken")
@@ -1166,30 +1018,22 @@ const actionHandlers: ActionHandlers = {
 
     return verifyAccountDeletionUserPasswordAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       accountDeletionSessionToken,
       password
     )
   },
-  confirm_account_deletion: (server, actionValues, requestId, clientIPAddress) => {
+  confirm_account_deletion: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const accountDeletionSessionToken = actionValues.getSessionToken("accountDeletionSessionToken")
 
-    return confirmAccountDeletionAction(
-      server,
-      requestId,
-      clientIPAddress,
-      sessionToken,
-      accountDeletionSessionToken
-    )
+    return confirmAccountDeletionAction(server, sessionToken, accountDeletionSessionToken)
   },
-  start_password_update: (server, actionValues, requestId, clientIPAddress) => {
+  start_password_update: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
-    return startPasswordUpdateSessionAction(server, requestId, clientIPAddress, sessionToken)
+    return startPasswordUpdateSessionAction(server, sessionToken)
   },
   cancel_password_update: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
@@ -1197,35 +1041,31 @@ const actionHandlers: ActionHandlers = {
 
     return cancelPasswordUpdateSessionAction(server, sessionToken, passwordUpdateSessionToken)
   },
-  verify_password_update_user_password: (server, actionValues, requestId, clientIPAddress) => {
+  verify_password_update_user_password: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const passwordUpdateSessionToken = actionValues.getSessionToken("passwordUpdateSessionToken")
     const password = actionValues.getString("password")
 
     return verifyPasswordUpdateSessionUserPasswordAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       passwordUpdateSessionToken,
       password
     )
   },
-  set_password_update_new_password: (server, actionValues, requestId, clientIPAddress) => {
+  set_password_update_new_password: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const passwordUpdateSessionToken = actionValues.getSessionToken("passwordUpdateSessionToken")
     const newPassword = actionValues.getStringOrNull("newPassword")
 
     return setPasswordUpdateSessionNewPasswordAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       passwordUpdateSessionToken,
       newPassword
     )
   },
-  start_password_reset: (server, actionValues, requestId, clientIPAddress) => {
+  start_password_reset: (server, actionValues) => {
     const identifier = actionValues.getAccountIdentifier({
       emailAddress: server.passwordResetEmailCode,
       phoneNumber: server.passwordResetPhoneCode,
@@ -1235,21 +1075,11 @@ const actionHandlers: ActionHandlers = {
     server.rememberMe = actionValues.getBooleanOrDefault("rememberMe", true)
 
     if (identifier.username !== undefined) {
-      return startUsernamePasswordResetAction(
-        server,
-        requestId,
-        clientIPAddress,
-        identifier.username
-      )
+      return startUsernamePasswordResetAction(server, identifier.username)
     } else if (identifier.phoneNumber !== undefined) {
-      return startPhoneNumberPasswordResetAction(
-        server,
-        requestId,
-        clientIPAddress,
-        identifier.phoneNumber
-      )
+      return startPhoneNumberPasswordResetAction(server, identifier.phoneNumber)
     } else {
-      return startPasswordResetAction(server, requestId, clientIPAddress, identifier.emailAddress)
+      return startPasswordResetAction(server, identifier.emailAddress)
     }
   },
   cancel_password_reset: (server, actionValues) => {
@@ -1257,56 +1087,31 @@ const actionHandlers: ActionHandlers = {
 
     return cancelPasswordResetAction(server, passwordResetSessionToken)
   },
-  verify_password_reset_email_code: (server, actionValues, requestId, clientIPAddress) => {
+  verify_password_reset_email_code: (server, actionValues) => {
     const passwordResetSessionToken = actionValues.getSessionToken("passwordResetSessionToken")
     const emailCode = actionValues.getString("emailCode")
 
-    return verifyPasswordResetEmailCodeAction(
-      server,
-      requestId,
-      clientIPAddress,
-      passwordResetSessionToken,
-      emailCode
-    )
+    return verifyPasswordResetEmailCodeAction(server, passwordResetSessionToken, emailCode)
   },
-  verify_password_reset_phone_code: (server, actionValues, requestId, clientIPAddress) => {
+  verify_password_reset_phone_code: (server, actionValues) => {
     const passwordResetSessionToken = actionValues.getSessionToken("passwordResetSessionToken")
     const phoneCode = actionValues.getString("phoneCode")
 
-    return verifyPasswordResetPhoneCodeAction(
-      server,
-      requestId,
-      clientIPAddress,
-      passwordResetSessionToken,
-      phoneCode
-    )
+    return verifyPasswordResetPhoneCodeAction(server, passwordResetSessionToken, phoneCode)
   },
-  set_password_reset_new_password: (server, actionValues, requestId, clientIPAddress) => {
+  set_password_reset_new_password: (server, actionValues) => {
     const passwordResetSessionToken = actionValues.getSessionToken("passwordResetSessionToken")
     const newPassword = actionValues.getString("newPassword")
 
-    return setPasswordResetNewPasswordAction(
-      server,
-      requestId,
-      clientIPAddress,
-      passwordResetSessionToken,
-      newPassword
-    )
+    return setPasswordResetNewPasswordAction(server, passwordResetSessionToken, newPassword)
   },
-  start_oauth_signin: (server, actionValues, requestId, clientIPAddress) => {
+  start_oauth_signin: (server, actionValues) => {
     const provider = actionValues.getString("provider")
     const redirectURL = actionValues.getStringOrDefault("redirectURL", "/")
     const errorURL = actionValues.getStringOrDefault("errorURL", "/")
     server.rememberMe = actionValues.getBooleanOrDefault("rememberMe", true)
 
-    return startOAuthSigninAction(
-      server,
-      requestId,
-      clientIPAddress,
-      provider,
-      redirectURL,
-      errorURL
-    )
+    return startOAuthSigninAction(server, provider, redirectURL, errorURL)
   },
   cancel_oauth_signin: (server, actionValues) => {
     const oauthSigninSessionToken = actionValues.getSessionToken("oauthSigninSessionToken")
@@ -1333,21 +1138,13 @@ const actionHandlers: ActionHandlers = {
       errorURL
     )
   },
-  start_oauth_account_connection: (server, actionValues, requestId, clientIPAddress) => {
+  start_oauth_account_connection: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const provider = actionValues.getString("provider")
     const redirectURL = actionValues.getStringOrDefault("redirectURL", "/")
     const errorURL = actionValues.getStringOrDefault("errorURL", "/")
 
-    return startOAuthAccountConnectionAction(
-      server,
-      requestId,
-      clientIPAddress,
-      sessionToken,
-      provider,
-      redirectURL,
-      errorURL
-    )
+    return startOAuthAccountConnectionAction(server, sessionToken, provider, redirectURL, errorURL)
   },
   cancel_oauth_account_connection: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
@@ -1375,17 +1172,11 @@ const actionHandlers: ActionHandlers = {
       oauthAccountConnectionSessionToken
     )
   },
-  start_oauth_account_disconnection: (server, actionValues, requestId, clientIPAddress) => {
+  start_oauth_account_disconnection: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const oauthAccountId = actionValues.getString("oauthAccountId")
 
-    return startOAuthAccountDisconnectionAction(
-      server,
-      requestId,
-      clientIPAddress,
-      sessionToken,
-      oauthAccountId
-    )
+    return startOAuthAccountDisconnectionAction(server, sessionToken, oauthAccountId)
   },
   cancel_oauth_account_disconnection: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
@@ -1400,7 +1191,7 @@ const actionHandlers: ActionHandlers = {
       oauthAccountDisconnectionSessionToken
     )
   },
-  confirm_oauth_account_disconnection: (server, actionValues, requestId, clientIPAddress) => {
+  confirm_oauth_account_disconnection: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const oauthAccountDisconnectionSessionToken = actionValues.getSessionToken(
@@ -1409,16 +1200,14 @@ const actionHandlers: ActionHandlers = {
 
     return confirmOAuthAccountDisconnectionAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       oauthAccountDisconnectionSessionToken
     )
   },
-  start_username_update: (server, actionValues, requestId, clientIPAddress) => {
+  start_username_update: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
-    return startUsernameUpdateAction(server, requestId, clientIPAddress, sessionToken)
+    return startUsernameUpdateAction(server, sessionToken)
   },
   cancel_username_update: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
@@ -1426,59 +1215,42 @@ const actionHandlers: ActionHandlers = {
 
     return cancelUsernameUpdateAction(server, sessionToken, usernameUpdateSessionToken)
   },
-  verify_username_update_user_password: (server, actionValues, requestId, clientIPAddress) => {
+  verify_username_update_user_password: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const usernameUpdateSessionToken = actionValues.getSessionToken("usernameUpdateSessionToken")
     const password = actionValues.getString("password")
 
     return verifyUsernameUpdateUserPasswordAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       usernameUpdateSessionToken,
       password
     )
   },
-  set_username_update_new_username: (server, actionValues, requestId, clientIPAddress) => {
+  set_username_update_new_username: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const usernameUpdateSessionToken = actionValues.getSessionToken("usernameUpdateSessionToken")
     const newUsername = actionValues.getStringOrNull("newUsername")
 
     return setUsernameUpdateNewUsernameAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       usernameUpdateSessionToken,
       newUsername
     )
   },
-  rename_passkey: (server, actionValues, requestId, clientIPAddress) => {
+  rename_passkey: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const passkeyId = actionValues.getString("passkeyId")
     const passkeyName = actionValues.getString("passkeyName")
 
-    return renamePasskeyAction(
-      server,
-      requestId,
-      clientIPAddress,
-      sessionToken,
-      passkeyId,
-      passkeyName
-    )
+    return renamePasskeyAction(server, sessionToken, passkeyId, passkeyName)
   },
-  start_passkey_only_update: (server, actionValues, requestId, clientIPAddress) => {
+  start_passkey_only_update: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const passkeyOnly = actionValues.getBoolean("passkeyOnly")
 
-    return startPasskeyOnlyUpdateAction(
-      server,
-      requestId,
-      clientIPAddress,
-      sessionToken,
-      passkeyOnly
-    )
+    return startPasskeyOnlyUpdateAction(server, sessionToken, passkeyOnly)
   },
   cancel_passkey_only_update: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
@@ -1489,25 +1261,19 @@ const actionHandlers: ActionHandlers = {
 
     return cancelPasskeyOnlyUpdateAction(server, sessionToken, passkeyOnlyUpdateSessionToken)
   },
-  confirm_passkey_only_update: (server, actionValues, requestId, clientIPAddress) => {
+  confirm_passkey_only_update: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const passkeyOnlyUpdateSessionToken = actionValues.getSessionToken(
       "passkeyOnlyUpdateSessionToken"
     )
 
-    return confirmPasskeyOnlyUpdateAction(
-      server,
-      requestId,
-      clientIPAddress,
-      sessionToken,
-      passkeyOnlyUpdateSessionToken
-    )
+    return confirmPasskeyOnlyUpdateAction(server, sessionToken, passkeyOnlyUpdateSessionToken)
   },
-  start_recovery_code_generation: (server, actionValues, requestId, clientIPAddress) => {
+  start_recovery_code_generation: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
-    return startRecoveryCodeGenerationAction(server, requestId, clientIPAddress, sessionToken)
+    return startRecoveryCodeGenerationAction(server, sessionToken)
   },
   cancel_recovery_code_generation: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
@@ -1522,7 +1288,7 @@ const actionHandlers: ActionHandlers = {
       recoveryCodeGenerationSessionToken
     )
   },
-  confirm_recovery_code_generation: (server, actionValues, requestId, clientIPAddress) => {
+  confirm_recovery_code_generation: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const recoveryCodeGenerationSessionToken = actionValues.getSessionToken(
@@ -1531,17 +1297,15 @@ const actionHandlers: ActionHandlers = {
 
     return confirmRecoveryCodeGenerationAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       recoveryCodeGenerationSessionToken
     )
   },
-  start_account_recovery: (server, actionValues, requestId, clientIPAddress) => {
+  start_account_recovery: (server, actionValues) => {
     const recoveryCode = actionValues.getString("recoveryCode")
     server.rememberMe = actionValues.getBooleanOrDefault("rememberMe", true)
 
-    return startAccountRecoveryAction(server, requestId, clientIPAddress, recoveryCode)
+    return startAccountRecoveryAction(server, recoveryCode)
   },
   cancel_account_recovery: (server, actionValues) => {
     const accountRecoverySessionToken = actionValues.getSessionToken("accountRecoverySessionToken")
@@ -1561,12 +1325,7 @@ const actionHandlers: ActionHandlers = {
       webauthnClientDataJSON
     )
   },
-  verify_account_recovery_passkey_webauthn_signature: (
-    server,
-    actionValues,
-    requestId,
-    clientIPAddress
-  ) => {
+  verify_account_recovery_passkey_webauthn_signature: (server, actionValues) => {
     const accountRecoverySessionToken = actionValues.getSessionToken("accountRecoverySessionToken")
 
     const webauthnAuthenticatorData = actionValues.getBase64("webauthnAuthenticatorData")
@@ -1576,8 +1335,6 @@ const actionHandlers: ActionHandlers = {
 
     return verifyAccountRecoveryPasskeyWebauthnSignatureAction(
       server,
-      requestId,
-      clientIPAddress,
       accountRecoverySessionToken,
       webauthnAuthenticatorData,
       webauthnClientDataJSON,
@@ -1585,18 +1342,12 @@ const actionHandlers: ActionHandlers = {
       webauthnUserHandle
     )
   },
-  set_account_recovery_passkey_name: (server, actionValues, requestId, clientIPAddress) => {
+  set_account_recovery_passkey_name: (server, actionValues) => {
     const accountRecoverySessionToken = actionValues.getSessionToken("accountRecoverySessionToken")
 
     const passkeyName = actionValues.getString("passkeyName")
 
-    return setAccountRecoveryPasskeyNameAction(
-      server,
-      requestId,
-      clientIPAddress,
-      accountRecoverySessionToken,
-      passkeyName
-    )
+    return setAccountRecoveryPasskeyNameAction(server, accountRecoverySessionToken, passkeyName)
   },
   cancel_two_factor_verification: (server, actionValues) => {
     const twoFactorVerificationSessionToken = actionValues.getSessionToken(
@@ -1605,31 +1356,21 @@ const actionHandlers: ActionHandlers = {
 
     return cancelTwoFactorVerificationAction(server, twoFactorVerificationSessionToken)
   },
-  issue_two_factor_verification_email_code: (server, actionValues, requestId, clientIPAddress) => {
+  issue_two_factor_verification_email_code: (server, actionValues) => {
     const twoFactorVerificationSessionToken = actionValues.getSessionToken(
       "twoFactorVerificationSessionToken"
     )
 
-    return issueTwoFactorVerificationEmailCodeAction(
-      server,
-      requestId,
-      clientIPAddress,
-      twoFactorVerificationSessionToken
-    )
+    return issueTwoFactorVerificationEmailCodeAction(server, twoFactorVerificationSessionToken)
   },
-  issue_two_factor_verification_phone_code: (server, actionValues, requestId, clientIPAddress) => {
+  issue_two_factor_verification_phone_code: (server, actionValues) => {
     const twoFactorVerificationSessionToken = actionValues.getSessionToken(
       "twoFactorVerificationSessionToken"
     )
 
-    return issueTwoFactorVerificationPhoneCodeAction(
-      server,
-      requestId,
-      clientIPAddress,
-      twoFactorVerificationSessionToken
-    )
+    return issueTwoFactorVerificationPhoneCodeAction(server, twoFactorVerificationSessionToken)
   },
-  verify_two_factor_verification_email_code: (server, actionValues, requestId, clientIPAddress) => {
+  verify_two_factor_verification_email_code: (server, actionValues) => {
     const twoFactorVerificationSessionToken = actionValues.getSessionToken(
       "twoFactorVerificationSessionToken"
     )
@@ -1639,14 +1380,12 @@ const actionHandlers: ActionHandlers = {
 
     return verifyTwoFactorVerificationEmailCodeAction(
       server,
-      requestId,
-      clientIPAddress,
       twoFactorVerificationSessionToken,
       emailCode,
       rememberDevice
     )
   },
-  verify_two_factor_verification_phone_code: (server, actionValues, requestId, clientIPAddress) => {
+  verify_two_factor_verification_phone_code: (server, actionValues) => {
     const twoFactorVerificationSessionToken = actionValues.getSessionToken(
       "twoFactorVerificationSessionToken"
     )
@@ -1656,14 +1395,12 @@ const actionHandlers: ActionHandlers = {
 
     return verifyTwoFactorVerificationPhoneCodeAction(
       server,
-      requestId,
-      clientIPAddress,
       twoFactorVerificationSessionToken,
       phoneCode,
       rememberDevice
     )
   },
-  verify_two_factor_verification_totp: (server, actionValues, requestId, clientIPAddress) => {
+  verify_two_factor_verification_totp: (server, actionValues) => {
     const twoFactorVerificationSessionToken = actionValues.getSessionToken(
       "twoFactorVerificationSessionToken"
     )
@@ -1673,19 +1410,12 @@ const actionHandlers: ActionHandlers = {
 
     return verifyTwoFactorVerificationTOTPAction(
       server,
-      requestId,
-      clientIPAddress,
       twoFactorVerificationSessionToken,
       totp,
       rememberDevice
     )
   },
-  verify_two_factor_verification_recovery_code: (
-    server,
-    actionValues,
-    requestId,
-    clientIPAddress
-  ) => {
+  verify_two_factor_verification_recovery_code: (server, actionValues) => {
     const twoFactorVerificationSessionToken = actionValues.getSessionToken(
       "twoFactorVerificationSessionToken"
     )
@@ -1694,18 +1424,11 @@ const actionHandlers: ActionHandlers = {
 
     return verifyTwoFactorVerificationRecoveryCodeAction(
       server,
-      requestId,
-      clientIPAddress,
       twoFactorVerificationSessionToken,
       recoveryCode
     )
   },
-  verify_identity_verification_user_password: (
-    server,
-    actionValues,
-    requestId,
-    clientIPAddress
-  ) => {
+  verify_identity_verification_user_password: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const identityVerificationSessionToken = actionValues.getSessionToken(
@@ -1716,14 +1439,12 @@ const actionHandlers: ActionHandlers = {
 
     return verifyIdentityVerificationUserPasswordAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       identityVerificationSessionToken,
       password
     )
   },
-  verify_identity_verification_totp: (server, actionValues, requestId, clientIPAddress) => {
+  verify_identity_verification_totp: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const identityVerificationSessionToken = actionValues.getSessionToken(
@@ -1734,19 +1455,12 @@ const actionHandlers: ActionHandlers = {
 
     return verifyIdentityVerificationTOTPAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       identityVerificationSessionToken,
       totp
     )
   },
-  verify_identity_verification_recovery_code: (
-    server,
-    actionValues,
-    requestId,
-    clientIPAddress
-  ) => {
+  verify_identity_verification_recovery_code: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const identityVerificationSessionToken = actionValues.getSessionToken(
@@ -1757,17 +1471,15 @@ const actionHandlers: ActionHandlers = {
 
     return verifyIdentityVerificationRecoveryCodeAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       identityVerificationSessionToken,
       recoveryCode
     )
   },
-  start_two_factor_registration: (server, actionValues, requestId, clientIPAddress) => {
+  start_two_factor_registration: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
-    return startTwoFactorRegistrationAction(server, requestId, clientIPAddress, sessionToken)
+    return startTwoFactorRegistrationAction(server, sessionToken)
   },
   cancel_two_factor_registration: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
@@ -1795,7 +1507,7 @@ const actionHandlers: ActionHandlers = {
       twoFactorRegistrationSessionToken
     )
   },
-  issue_two_factor_registration_email_code: (server, actionValues, requestId, clientIPAddress) => {
+  issue_two_factor_registration_email_code: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const twoFactorRegistrationSessionToken = actionValues.getSessionToken(
@@ -1804,13 +1516,11 @@ const actionHandlers: ActionHandlers = {
 
     return issueTwoFactorRegistrationEmailCodeAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       twoFactorRegistrationSessionToken
     )
   },
-  issue_two_factor_registration_phone_code: (server, actionValues, requestId, clientIPAddress) => {
+  issue_two_factor_registration_phone_code: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const twoFactorRegistrationSessionToken = actionValues.getSessionToken(
@@ -1819,13 +1529,11 @@ const actionHandlers: ActionHandlers = {
 
     return issueTwoFactorRegistrationPhoneCodeAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       twoFactorRegistrationSessionToken
     )
   },
-  verify_two_factor_registration_totp: (server, actionValues, requestId, clientIPAddress) => {
+  verify_two_factor_registration_totp: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const twoFactorRegistrationSessionToken = actionValues.getSessionToken(
@@ -1836,14 +1544,12 @@ const actionHandlers: ActionHandlers = {
 
     return verifyTwoFactorRegistrationTOTPAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       twoFactorRegistrationSessionToken,
       totp
     )
   },
-  verify_two_factor_registration_email_code: (server, actionValues, requestId, clientIPAddress) => {
+  verify_two_factor_registration_email_code: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const twoFactorRegistrationSessionToken = actionValues.getSessionToken(
@@ -1854,14 +1560,12 @@ const actionHandlers: ActionHandlers = {
 
     return verifyTwoFactorRegistrationEmailCodeAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       twoFactorRegistrationSessionToken,
       emailCode
     )
   },
-  verify_two_factor_registration_phone_code: (server, actionValues, requestId, clientIPAddress) => {
+  verify_two_factor_registration_phone_code: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const twoFactorRegistrationSessionToken = actionValues.getSessionToken(
@@ -1872,24 +1576,16 @@ const actionHandlers: ActionHandlers = {
 
     return verifyTwoFactorRegistrationPhoneCodeAction(
       server,
-      requestId,
-      clientIPAddress,
       sessionToken,
       twoFactorRegistrationSessionToken,
       phoneCode
     )
   },
-  start_two_factor_deletion: (server, actionValues, requestId, clientIPAddress) => {
+  start_two_factor_deletion: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
     const twoFactorMethod = actionValues.getString("twoFactorMethod")
 
-    return startTwoFactorDeletionAction(
-      server,
-      requestId,
-      clientIPAddress,
-      sessionToken,
-      twoFactorMethod
-    )
+    return startTwoFactorDeletionAction(server, sessionToken, twoFactorMethod)
   },
   cancel_two_factor_deletion: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
@@ -1900,20 +1596,14 @@ const actionHandlers: ActionHandlers = {
 
     return cancelTwoFactorDeletionAction(server, sessionToken, twoFactorDeletionSessionToken)
   },
-  confirm_two_factor_deletion: (server, actionValues, requestId, clientIPAddress) => {
+  confirm_two_factor_deletion: (server, actionValues) => {
     const sessionToken = actionValues.getSessionToken("sessionToken")
 
     const twoFactorDeletionSessionToken = actionValues.getSessionToken(
       "twoFactorDeletionSessionToken"
     )
 
-    return confirmTwoFactorDeletionAction(
-      server,
-      requestId,
-      clientIPAddress,
-      sessionToken,
-      twoFactorDeletionSessionToken
-    )
+    return confirmTwoFactorDeletionAction(server, sessionToken, twoFactorDeletionSessionToken)
   }
 }
 
@@ -2170,7 +1860,7 @@ async function actionRoute(
   try {
     await checkRemovedConfiguration(server)
 
-    result = await actionHandlers[actionName](server, actionValues, requestId, clientIPAddress)
+    result = await actionHandlers[actionName](server, actionValues)
   } catch (error) {
     if (error instanceof InvalidActionValuesError) {
       logActionRejected(
@@ -2208,7 +1898,7 @@ async function actionRoute(
 
   if ("errorCode" in result) {
     const { errorCode, twoFactorVerificationSessionToken } = result
-    logActionErrorResult(server, requestId, clientIPAddress, actionName, errorCode)
+    logActionErrorResult(server, errorCode)
 
     const body = {
       ok: false,
@@ -2230,7 +1920,7 @@ async function actionRoute(
     headers.set("Clear-Site-Data", '"cache"')
   }
 
-  logActionSuccessResult(server, requestId, clientIPAddress, actionName)
+  logActionSuccessResult(server)
 
   const outputValues = replaceSessionTokens(result.values)
 

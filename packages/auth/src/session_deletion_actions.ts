@@ -72,8 +72,6 @@ async function validateActionSessionDeletionSession(
 
 export async function startSessionDeletionAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   // Null for every session of the user except this one.
   targetSessionId: string | null
@@ -106,16 +104,16 @@ export async function startSessionDeletionAction(
     }
   }
 
-  let sessionDeletionSession
+  let sessionDeletionSessionId: string
   let sessionDeletionSessionSecret: Uint8Array
-  let identityVerificationSession
+  let identityVerificationSessionId: string | null
   let identityVerificationSessionSecret: Uint8Array
 
   try {
     ;({
-      sessionDeletionSession,
+      sessionDeletionSessionId,
       sessionDeletionSessionSecret,
-      identityVerificationSession,
+      identityVerificationSessionId,
       identityVerificationSessionSecret
     } = await createSessionDeletionSession(server, session.id, targetSessionId))
   } catch (error) {
@@ -129,26 +127,24 @@ export async function startSessionDeletionAction(
 
   logSessionDeletionStartedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
-    sessionDeletionSession.id,
+    sessionDeletionSessionId,
     targetSessionId,
-    identityVerificationSession?.id ?? null
+    identityVerificationSessionId
   )
 
   const sessionDeletionSessionToken = createSessionToken(
-    sessionDeletionSession.id,
+    sessionDeletionSessionId,
     sessionDeletionSessionSecret
   )
 
-  if (identityVerificationSession === null) {
+  if (identityVerificationSessionId === null) {
     return { values: { sessionDeletionSessionToken } }
   }
 
   const identityVerificationSessionToken = createSessionToken(
-    identityVerificationSession.id,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   )
 
@@ -192,8 +188,6 @@ export async function cancelSessionDeletionAction(
 
 export async function verifySessionDeletionUserPasswordAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   sessionDeletionSessionToken: string,
   password: string
@@ -224,8 +218,6 @@ export async function verifySessionDeletionUserPasswordAction(
   if (errorCode === "incorrect_password") {
     logSessionDeletionUserPasswordVerificationFailedRequestEvent(
       server,
-      requestId,
-      clientIPAddress,
       session.id,
       session.userId,
       sessionDeletionSession.id
@@ -253,8 +245,6 @@ export async function verifySessionDeletionUserPasswordAction(
 
   logSessionDeletionUserPasswordVerifiedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
     sessionDeletionSession.id
@@ -265,8 +255,6 @@ export async function verifySessionDeletionUserPasswordAction(
 
 export async function confirmSessionDeletionAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   sessionDeletionSessionToken: string
 ): Promise<ActionResult<"confirm_session_deletion">> {
@@ -299,8 +287,6 @@ export async function confirmSessionDeletionAction(
 
   logSessionDeletionCompletedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
     sessionDeletionSession.id,

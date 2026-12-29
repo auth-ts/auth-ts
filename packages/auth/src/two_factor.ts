@@ -9,7 +9,7 @@ import {
 } from "./logging"
 import { createId, createIdValues } from "./ids"
 import { hashRecoveryCode, verifyRecoveryCodePattern } from "./recovery_code"
-import type { Server, SharedServer } from "./server"
+import type { ActionServer, Server, SharedServer } from "./server"
 import { createSigninMethodLockStep } from "./signin_method"
 import { toUnixSeconds } from "./time"
 import { verifyTOTP } from "./totp"
@@ -114,9 +114,7 @@ export async function getUserAvailableTwoFactorMethods(
 }
 
 export async function sendTwoFactorEmailCode(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
+  server: ActionServer,
   emailAddress: string,
   emailCode: string
 ): Promise<void> {
@@ -127,13 +125,11 @@ export async function sendTwoFactorEmailCode(
     request: server.request
   })
 
-  logRequestEmail(server, requestId, clientIPAddress, emailAddress, emailTypeTwoFactorEmailCode)
+  logRequestEmail(server, emailAddress, emailTypeTwoFactorEmailCode)
 }
 
 export async function sendTwoFactorPhoneCode(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
+  server: ActionServer,
   phoneNumber: string,
   phoneCode: string
 ): Promise<void> {
@@ -144,13 +140,7 @@ export async function sendTwoFactorPhoneCode(
     request: server.request
   })
 
-  logRequestPhoneMessage(
-    server,
-    requestId,
-    clientIPAddress,
-    phoneNumber,
-    phoneMessageTypeTwoFactorPhoneCode
-  )
+  logRequestPhoneMessage(server, phoneNumber, phoneMessageTypeTwoFactorPhoneCode)
 }
 
 // Returns null for an incorrect code.

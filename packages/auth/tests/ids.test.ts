@@ -51,7 +51,11 @@ describe("the option", () => {
     expect(ids.passkey).toEqual({ storage: "uuid", generate: null })
     expect(ids.session.storage).toBe("text")
     expect(ids.session.generate!()).toBe("session_1")
-    expect(resolveIds({ session: "integer" }).user).toBe(resolveIds(undefined).user)
+
+    // The tables it leaves out keep the default.
+    const { user } = resolveIds({ session: "integer" })
+    expect(user.storage).toBe("text")
+    expect(user.generate!()).toMatch(/^[a-z0-9]{16}$/)
   })
 
   test("makes UUIDs itself where the database can't", () => {

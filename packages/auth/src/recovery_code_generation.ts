@@ -2,7 +2,6 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import type { Check } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
-  type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionRecoveryCodeGeneration,
   insertUserChange
 } from "./identity_verification"
@@ -31,16 +30,15 @@ export async function createRecoveryCodeGenerationSession(
   server: Server,
   sessionId: string
 ): Promise<{
-  recoveryCodeGenerationSession: RecoveryCodeGenerationSession
+  recoveryCodeGenerationSessionId: string
   recoveryCodeGenerationSessionSecret: Uint8Array
-  identityVerificationSession: IdentityVerificationSession
+  identityVerificationSessionId: string
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
   const recoveryCodeGenerationSessionSecret = generateSessionSecret()
-  const secretHash = hashSessionSecret(recoveryCodeGenerationSessionSecret)
 
-  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+  const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
     await insertUserChange(
       server,
       sessionId,
@@ -49,24 +47,17 @@ export async function createRecoveryCodeGenerationSession(
         insertStep: createUserVerificationInsertStep({
           action: "recovery_code_generation",
           sessionId,
-          secretHash,
+          secretHash: hashSessionSecret(recoveryCodeGenerationSessionSecret),
           createdAt: now
-        }),
-        createdAt: now
+        })
       },
       true
     )
 
   return {
-    recoveryCodeGenerationSession: {
-      id,
-      sessionId,
-      secretHash,
-      identityVerified: false,
-      createdAt: now
-    },
+    recoveryCodeGenerationSessionId: id,
     recoveryCodeGenerationSessionSecret,
-    identityVerificationSession,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   }
 }

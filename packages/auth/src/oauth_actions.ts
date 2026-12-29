@@ -158,8 +158,6 @@ async function validateActionOAuthAccountDisconnectionSession(
 
 export async function startOAuthSigninAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   providerName: string,
   redirectURL: string,
   errorURL: string
@@ -181,6 +179,8 @@ export async function startOAuthSigninAction(
   if (resolvedErrorURL === null) {
     return { errorCode: "invalid_error_url" }
   }
+
+  const { clientIPAddress } = server.actionContext
 
   if (
     clientIPAddress !== "" &&
@@ -204,7 +204,7 @@ export async function startOAuthSigninAction(
     return { errorCode: "unexpected_error" }
   }
 
-  logOAuthSigninStartedRequestEvent(server, requestId, clientIPAddress, oauthSigninSession.id)
+  logOAuthSigninStartedRequestEvent(server, oauthSigninSession.id)
 
   const oauthSigninSessionToken = createSessionToken(
     oauthSigninSession.id,
@@ -368,8 +368,6 @@ export async function issueIdentityVerificationOAuthAuthorizationURLAction(
 
 export async function startOAuthAccountConnectionAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   providerName: string,
   redirectURL: string,
@@ -399,16 +397,16 @@ export async function startOAuthAccountConnectionAction(
     return { errorCode: "invalid_error_url" }
   }
 
-  let oauthAccountConnectionSession
+  let oauthAccountConnectionSessionId: string
   let oauthAccountConnectionSessionSecret: Uint8Array
-  let identityVerificationSession
+  let identityVerificationSessionId: string
   let identityVerificationSessionSecret: Uint8Array
 
   try {
     ;({
-      oauthAccountConnectionSession,
+      oauthAccountConnectionSessionId,
       oauthAccountConnectionSessionSecret,
-      identityVerificationSession,
+      identityVerificationSessionId,
       identityVerificationSessionSecret
     } = await createOAuthAccountConnectionSession(
       server,
@@ -432,21 +430,19 @@ export async function startOAuthAccountConnectionAction(
 
   logOAuthAccountConnectionStartedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
-    oauthAccountConnectionSession.id,
-    identityVerificationSession.id
+    oauthAccountConnectionSessionId,
+    identityVerificationSessionId
   )
 
   const oauthAccountConnectionSessionToken = createSessionToken(
-    oauthAccountConnectionSession.id,
+    oauthAccountConnectionSessionId,
     oauthAccountConnectionSessionSecret
   )
 
   const identityVerificationSessionToken = createSessionToken(
-    identityVerificationSession.id,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   )
 
@@ -545,8 +541,6 @@ export async function issueOAuthAccountConnectionAuthorizationURLAction(
 
 export async function startOAuthAccountDisconnectionAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   oauthAccountId: string
 ): Promise<ActionResult<"start_oauth_account_disconnection">> {
@@ -590,16 +584,16 @@ export async function startOAuthAccountDisconnectionAction(
     return { errorCode: "last_signin_method" }
   }
 
-  let oauthAccountDisconnectionSession
+  let oauthAccountDisconnectionSessionId: string
   let oauthAccountDisconnectionSessionSecret: Uint8Array
-  let identityVerificationSession
+  let identityVerificationSessionId: string
   let identityVerificationSessionSecret: Uint8Array
 
   try {
     ;({
-      oauthAccountDisconnectionSession,
+      oauthAccountDisconnectionSessionId,
       oauthAccountDisconnectionSessionSecret,
-      identityVerificationSession,
+      identityVerificationSessionId,
       identityVerificationSessionSecret
     } = await createOAuthAccountDisconnectionSession(server, session.id, oauthAccount.id))
   } catch (error) {
@@ -617,22 +611,20 @@ export async function startOAuthAccountDisconnectionAction(
 
   logOAuthAccountDisconnectionStartedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
-    oauthAccountDisconnectionSession.id,
-    oauthAccountDisconnectionSession.oauthAccountId,
-    identityVerificationSession.id
+    oauthAccountDisconnectionSessionId,
+    oauthAccount.id,
+    identityVerificationSessionId
   )
 
   const oauthAccountDisconnectionSessionToken = createSessionToken(
-    oauthAccountDisconnectionSession.id,
+    oauthAccountDisconnectionSessionId,
     oauthAccountDisconnectionSessionSecret
   )
 
   const identityVerificationSessionToken = createSessionToken(
-    identityVerificationSession.id,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   )
 
@@ -676,8 +668,6 @@ export async function cancelOAuthAccountDisconnectionAction(
 
 export async function confirmOAuthAccountDisconnectionAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   oauthAccountDisconnectionSessionToken: string
 ): Promise<ActionResult<"confirm_oauth_account_disconnection">> {
@@ -735,8 +725,6 @@ export async function confirmOAuthAccountDisconnectionAction(
 
   logOAuthAccountDisconnectionCompletedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
     oauthAccountDisconnectionSession.id,
@@ -753,13 +741,7 @@ export async function confirmOAuthAccountDisconnectionAction(
       )
 
       if (server.emails.sendOAuthAccountDisconnectedNotificationEmail) {
-        logRequestEmail(
-          server,
-          requestId,
-          clientIPAddress,
-          user.emailAddress,
-          emailTypeOAuthAccountDisconnectedNotification
-        )
+        logRequestEmail(server, user.emailAddress, emailTypeOAuthAccountDisconnectedNotification)
       }
     } catch (error) {
       logActionInternalError(

@@ -35,8 +35,8 @@ handle("cancel_password_update", (server, values) => {
   return cancelPasswordUpdateSessionAction(server, sessionToken, updateToken)
 })
 
-handle("start_phone_code_signin", (server, values, requestId, clientIPAddress) =>
-  startPhoneCodeSigninAction(server, requestId, clientIPAddress, values.getString("phoneNumber"))
+handle("start_phone_code_signin", (server, values) =>
+  startPhoneCodeSigninAction(server, values.getString("phoneNumber"))
 )
 
 // The handler of another action, with the same parameters.
@@ -47,9 +47,9 @@ handle("cancel_password_update", (server, values) => {
   return cancelPasskeyDeletionAction(server, sessionToken, updateToken)
 })
 
-handle("start_phone_code_signin", (server, values, requestId, clientIPAddress) =>
+handle("start_phone_code_signin", (server, values) =>
   // @ts-expect-error returns the token of signing in by email
-  startEmailCodeSigninAction(server, requestId, clientIPAddress, values.getString("phoneNumber"))
+  startEmailCodeSigninAction(server, values.getString("phoneNumber"))
 )
 
 handle("sign_out_all_devices", (server, values) =>
@@ -70,11 +70,11 @@ signupValues.getSessionToken("passwordUpdateSessionToken")
 // @ts-expect-error an input of another action
 passwordUpdateValues.getString("newPassword")
 
-handle("set_password_reset_new_password", (server, values, requestId, clientIPAddress) => {
+handle("set_password_reset_new_password", (server, values) => {
   const token = values.getSessionToken("passwordResetSessionToken")
   const newPassword = values.getStringOrNull("newPassword")
   // @ts-expect-error only updating a password can remove it
-  return setPasswordResetNewPasswordAction(server, requestId, clientIPAddress, token, newPassword)
+  return setPasswordResetNewPasswordAction(server, token, newPassword)
 })
 
 // Results
@@ -88,8 +88,10 @@ handle("start_signup", async () => ({ values: {} }))
 handle("cancel_signup", async () => ({ errorCode: "passkey_not_found" }))
 
 // Calls
-void handlers.cancel_signup(server, signupValues, "", "")
+void handlers.cancel_signup(server, signupValues)
 // @ts-expect-error the values of another action
-void handlers.cancel_signup(server, passwordUpdateValues, "", "")
+void handlers.cancel_signup(server, passwordUpdateValues)
+// @ts-expect-error the ID and address of the request are only in `server.actionContext`
+void handlers.cancel_signup(server, signupValues, "", "")
 // @ts-expect-error a name from a request has to be checked first
 export const unchecked: unknown = handlers[requestedName]

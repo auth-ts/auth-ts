@@ -2,7 +2,6 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import { type Check, parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
-  type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionTwoFactorDeletion,
   insertUserChange
 } from "./identity_verification"
@@ -41,13 +40,13 @@ export async function createTwoFactorDeletionSession(
 ): Promise<{
   twoFactorDeletionSessionId: string
   twoFactorDeletionSessionSecret: Uint8Array
-  identityVerificationSession: IdentityVerificationSession
+  identityVerificationSessionId: string
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
   const twoFactorDeletionSessionSecret = generateSessionSecret()
 
-  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+  const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
     await insertUserChange(
       server,
       sessionId,
@@ -65,8 +64,7 @@ export async function createTwoFactorDeletionSession(
             where: { userId: parent("userId"), method: twoFactorMethod }
           },
           createdAt: now
-        }),
-        createdAt: now
+        })
       },
       true
     )
@@ -74,7 +72,7 @@ export async function createTwoFactorDeletionSession(
   return {
     twoFactorDeletionSessionId: id,
     twoFactorDeletionSessionSecret,
-    identityVerificationSession,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   }
 }

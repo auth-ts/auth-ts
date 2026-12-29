@@ -28,18 +28,24 @@ import {
   ItemNotFoundError
 } from "../src/index"
 import { actions } from "./helpers/actions"
-import {
-  allMethodsWithOAuth,
-  createTestApp,
-  type TestApp,
-  type TestAppOptions
-} from "./helpers/app"
+import { allMethodsWithOAuth, createTestApp, type TestApp } from "./helpers/app"
 import { startEveryFlow } from "./helpers/every_flow"
 import { recordSteps, runBefore } from "./helpers/steps"
 import { setTwoFactorMethods } from "./helpers/two_factor"
 
 const emailAddress = "user@example.com"
-const twoFactor: TestAppOptions["twoFactor"] = { methods: ["email_code", "phone_code", "totp"] }
+
+// A new app with everything that startEveryFlow needs.
+const createFullApp = (accountSwitching = false): Promise<TestApp> =>
+  createTestApp({
+    session: { accountSwitching },
+    methods: allMethodsWithOAuth,
+    allowPasskeyOnly: true,
+    phoneNumber: true,
+    username: true,
+    twoFactor: { methods: ["email_code", "phone_code", "totp"] },
+    applicationActions: ["export_data"]
+  })
 
 // What each token is called in errors and logs, and the functions for pages that validate it.
 const flows = {
@@ -172,14 +178,7 @@ const otherToken = `a.${Buffer.alloc(32).toString("base64")}`
 
 describe.each(actions.filter(({ sessions }) => sessions.length > 0))("$name", (action) => {
   test("refuses a session that is missing, made up or for something else", async () => {
-    const app = await createTestApp({
-      methods: allMethodsWithOAuth,
-      allowPasskeyOnly: true,
-      phoneNumber: true,
-      username: true,
-      twoFactor,
-      applicationActions: ["export_data"]
-    })
+    const app = await createFullApp()
 
     const browser = await startEveryFlow(app, emailAddress)
 
@@ -227,14 +226,7 @@ describe.each(Object.keys(flows) as SessionTokenKey[])("%s on a page", (tokenKey
       : [recordRead]
 
   async function startFlow() {
-    const app = await createTestApp({
-      methods: allMethodsWithOAuth,
-      allowPasskeyOnly: true,
-      phoneNumber: true,
-      username: true,
-      twoFactor,
-      applicationActions: ["export_data"]
-    })
+    const app = await createFullApp()
 
     const browser = await startEveryFlow(app, emailAddress)
     const token = browser.cookies.get(cookieName)!
@@ -336,14 +328,7 @@ describe.each(Object.keys(flows) as SessionTokenKey[])("%s on a page", (tokenKey
 const flowActions = actions.filter(({ sessions }) => sessions.length === 2)
 
 test.each(flowActions)("$name refuses another user's session", async ({ sessions, run }) => {
-  const app = await createTestApp({
-    methods: allMethodsWithOAuth,
-    allowPasskeyOnly: true,
-    phoneNumber: true,
-    username: true,
-    twoFactor,
-    applicationActions: ["export_data"]
-  })
+  const app = await createFullApp()
 
   const browser = await startEveryFlow(app, emailAddress)
   const otherBrowser = await startEveryFlow(app, "other@example.com", "+14155550124")
@@ -357,15 +342,7 @@ test.each(flowActions)("$name refuses another user's session", async ({ sessions
 test.each(actions)(
   "$name returns unexpected_error if the database fails",
   async ({ name, options, run }) => {
-    const app = await createTestApp({
-      session: { accountSwitching: options?.includes("accountSwitching") },
-      methods: allMethodsWithOAuth,
-      allowPasskeyOnly: true,
-      phoneNumber: true,
-      username: true,
-      twoFactor,
-      applicationActions: ["export_data"]
-    })
+    const app = await createFullApp(options?.includes("accountSwitching"))
 
     const browser = await startEveryFlow(app, emailAddress)
     const cookies = new Map(browser.cookies)
@@ -384,14 +361,7 @@ const flowSessionActions = actions.filter(
 test.each(flowSessionActions)(
   "$name returns unexpected_error if only the session of its flow can't be read",
   async ({ name, sessions, run }) => {
-    const app = await createTestApp({
-      methods: allMethodsWithOAuth,
-      allowPasskeyOnly: true,
-      phoneNumber: true,
-      username: true,
-      twoFactor,
-      applicationActions: ["export_data"]
-    })
+    const app = await createFullApp()
 
     const browser = await startEveryFlow(app, emailAddress)
     const cookies = new Map(browser.cookies)
@@ -443,15 +413,7 @@ async function saveRows({ database }: TestApp): Promise<() => Promise<void>> {
 test.each(actions)(
   "$name is the action in the logs, whichever step of the database fails",
   async ({ name, options, run }) => {
-    const app = await createTestApp({
-      session: { accountSwitching: options?.includes("accountSwitching") },
-      methods: allMethodsWithOAuth,
-      allowPasskeyOnly: true,
-      phoneNumber: true,
-      username: true,
-      twoFactor,
-      applicationActions: ["export_data"]
-    })
+    const app = await createFullApp(options?.includes("accountSwitching"))
 
     const browser = await startEveryFlow(app, emailAddress)
 
@@ -512,15 +474,7 @@ const withoutConflict = [
 const repeatedActions = actions.filter(({ name }) => !withoutConflict.includes(name))
 
 test.each(repeatedActions)("$name can be sent four times at once", async ({ options, run }) => {
-  const app = await createTestApp({
-    session: { accountSwitching: options?.includes("accountSwitching") },
-    methods: allMethodsWithOAuth,
-    allowPasskeyOnly: true,
-    phoneNumber: true,
-    username: true,
-    twoFactor,
-    applicationActions: ["export_data"]
-  })
+  const app = await createFullApp(options?.includes("accountSwitching"))
 
   const browser = await startEveryFlow(app, emailAddress)
   const cookies = new Map(browser.cookies)
@@ -537,46 +491,29 @@ test.each(repeatedActions)("$name can be sent four times at once", async ({ opti
   expect(app.logs).toEqual([])
 })
 
+// The tests above check each of them, including its name in the logs.
+test("every function for pages that validates a token is in flows", async () => {
+  const { auth } = await createFullApp()
+
+  const names = Object.keys(auth).filter(
+    // This one has its own tests in session_jwt.test.ts and requests.test.ts.
+    (name) => name.startsWith("validateRequest") && name !== "validateRequestSessionJWT"
+  )
+
+  expect(names.sort()).toEqual(
+    Object.values(flows)
+      .map(({ validate }) => validate)
+      .sort()
+  )
+})
+
 test("the functions for pages refuse a visitor without a session", async () => {
-  const app = await createTestApp({
-    methods: allMethodsWithOAuth,
-    allowPasskeyOnly: true,
-    phoneNumber: true,
-    username: true,
-    twoFactor,
-    applicationActions: ["export_data"]
-  })
+  const app = await createFullApp()
 
   const page = new Request("https://example.com/")
 
-  const names = [
-    "validateRequestSessionToken",
-    "validateRequestSignupSessionToken",
-    "validateRequestEmailCodeSigninSessionToken",
-    "validateRequestPhoneCodeSigninSessionToken",
-    "validateRequestPhoneNumberUpdateSessionToken",
-    "validateRequestIdentityVerificationSessionToken",
-    "validateRequestEmailAddressUpdateSessionToken",
-    "validateRequestPasskeyRegistrationSessionToken",
-    "validateRequestPasskeyDeletionSessionToken",
-    "validateRequestSessionDeletionSessionToken",
-    "validateRequestAccountDeletionSessionToken",
-    "validateRequestPasswordUpdateSessionToken",
-    "validateRequestPasswordResetToken",
-    "validateRequestOAuthSigninSessionToken",
-    "validateRequestOAuthAccountConnectionSessionToken",
-    "validateRequestOAuthAccountDisconnectionSessionToken",
-    "validateRequestUsernameUpdateSessionToken",
-    "validateRequestPasskeyOnlyUpdateSessionToken",
-    "validateRequestRecoveryCodeGenerationSessionToken",
-    "validateRequestAccountRecoverySessionToken",
-    "validateRequestTwoFactorVerificationSessionToken",
-    "validateRequestTwoFactorRegistrationSessionToken",
-    "validateRequestTwoFactorDeletionSessionToken"
-  ] as const
-
-  for (const name of names) {
-    await expect(app.auth[name](page)).rejects.toThrow(/^invalid /)
+  for (const { validate, invalidTokenError } of Object.values(flows)) {
+    await expect(app.auth[validate](page), validate).rejects.toThrow(invalidTokenError)
   }
 
   await expect(app.auth.getUser("a")).rejects.toThrow(ItemNotFoundError)
@@ -634,14 +571,7 @@ const finishingActions = actions.filter(({ name }) => lastActions.includes(name)
 test.each(finishingActions)(
   "$name succeeds once when sent four times at once",
   async ({ name, run }) => {
-    const app = await createTestApp({
-      methods: allMethodsWithOAuth,
-      allowPasskeyOnly: true,
-      phoneNumber: true,
-      username: true,
-      twoFactor,
-      applicationActions: ["export_data"]
-    })
+    const app = await createFullApp()
 
     const browser = await startEveryFlow(app, emailAddress)
     await app.database.query("UPDATE verification SET identity_verified = TRUE")

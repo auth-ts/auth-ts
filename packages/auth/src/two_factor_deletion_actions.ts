@@ -5,7 +5,7 @@ import { ItemNotFoundError } from "./errors"
 import {
   emailTypeTwoFactorDeletedNotification,
   logActionInternalError,
-  logRequestEvent
+  logActionEvent
 } from "./logging"
 import {
   requestEventTwoFactorDeletionCompleted,
@@ -91,8 +91,6 @@ async function validateActionTwoFactorDeletionSession(
 
 export async function startTwoFactorDeletionAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   twoFactorMethod: string
 ): Promise<ActionResult<"start_two_factor_deletion">> {
@@ -115,15 +113,15 @@ export async function startTwoFactorDeletionAction(
     const {
       twoFactorDeletionSessionId,
       twoFactorDeletionSessionSecret,
-      identityVerificationSession,
+      identityVerificationSessionId,
       identityVerificationSessionSecret
     } = await createTwoFactorDeletionSession(server, session.id, deletedMethod)
 
-    logRequestEvent(server, requestEventTwoFactorDeletionStarted, requestId, clientIPAddress, {
+    logActionEvent(server, requestEventTwoFactorDeletionStarted, {
       sessionId: session.id,
       userId: session.userId,
       twoFactorDeletionSessionId,
-      identityVerificationSessionId: identityVerificationSession.id
+      identityVerificationSessionId
     })
 
     return {
@@ -133,7 +131,7 @@ export async function startTwoFactorDeletionAction(
           twoFactorDeletionSessionSecret
         ),
         identityVerificationSessionToken: createSessionToken(
-          identityVerificationSession.id,
+          identityVerificationSessionId,
           identityVerificationSessionSecret
         )
       }
@@ -179,8 +177,6 @@ export async function cancelTwoFactorDeletionAction(
 
 export async function confirmTwoFactorDeletionAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   twoFactorDeletionSessionToken: string
 ): Promise<ActionResult<"confirm_two_factor_deletion">> {
@@ -215,7 +211,7 @@ export async function confirmTwoFactorDeletionAction(
     return { errorCode: "unexpected_error" }
   }
 
-  logRequestEvent(server, requestEventTwoFactorDeletionCompleted, requestId, clientIPAddress, {
+  logActionEvent(server, requestEventTwoFactorDeletionCompleted, {
     sessionId: session.id,
     userId: user.id,
     twoFactorDeletionSessionId: twoFactorDeletionSession.id
@@ -225,8 +221,6 @@ export async function confirmTwoFactorDeletionAction(
 
   await sendNotificationEmail(
     server,
-    requestId,
-    clientIPAddress,
     user.emailAddress,
     emailTypeTwoFactorDeletedNotification,
     notifications.sendTwoFactorDeletedNotificationEmail &&

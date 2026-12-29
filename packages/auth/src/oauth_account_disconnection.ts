@@ -2,7 +2,6 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import type { Check } from "./database_adapter"
 import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import {
-  type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionOAuthAccountDisconnection,
   insertUserChange
 } from "./identity_verification"
@@ -32,16 +31,15 @@ export async function createOAuthAccountDisconnectionSession(
   sessionId: string,
   oauthAccountId: string
 ): Promise<{
-  oauthAccountDisconnectionSession: OAuthAccountDisconnectionSession
+  oauthAccountDisconnectionSessionId: string
   oauthAccountDisconnectionSessionSecret: Uint8Array
-  identityVerificationSession: IdentityVerificationSession
+  identityVerificationSessionId: string
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
   const oauthAccountDisconnectionSessionSecret = generateSessionSecret()
-  const secretHash = hashSessionSecret(oauthAccountDisconnectionSessionSecret)
 
-  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+  const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
     await insertUserChange(
       server,
       sessionId,
@@ -50,26 +48,18 @@ export async function createOAuthAccountDisconnectionSession(
         insertStep: createUserVerificationInsertStep({
           action: "oauth_account_disconnection",
           sessionId,
-          secretHash,
+          secretHash: hashSessionSecret(oauthAccountDisconnectionSessionSecret),
           target: { table: "oauthAccount", id: oauthAccountId },
           createdAt: now
-        }),
-        createdAt: now
+        })
       },
       true
     )
 
   return {
-    oauthAccountDisconnectionSession: {
-      id,
-      sessionId,
-      secretHash,
-      oauthAccountId,
-      identityVerified: false,
-      createdAt: now
-    },
+    oauthAccountDisconnectionSessionId: id,
     oauthAccountDisconnectionSessionSecret,
-    identityVerificationSession,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   }
 }

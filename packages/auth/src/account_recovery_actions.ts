@@ -67,10 +67,10 @@ async function validateActionAccountRecoverySession(
 
 export async function startAccountRecoveryAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   recoveryCode: string
 ): Promise<ActionResult<"start_account_recovery">> {
+  const { clientIPAddress } = server.actionContext
+
   // Requests without an IP address would all share one limit.
   if (
     clientIPAddress !== "" &&
@@ -82,7 +82,7 @@ export async function startAccountRecoveryAction(
   }
 
   if (!verifyRecoveryCodePattern(recoveryCode)) {
-    logAccountRecoveryCodeVerificationFailedRequestEvent(server, requestId, clientIPAddress)
+    logAccountRecoveryCodeVerificationFailedRequestEvent(server)
     return { errorCode: "incorrect_recovery_code" }
   }
 
@@ -94,7 +94,7 @@ export async function startAccountRecoveryAction(
     user = await getUser(server, recoveryCodeUser.userId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
-      logAccountRecoveryCodeVerificationFailedRequestEvent(server, requestId, clientIPAddress)
+      logAccountRecoveryCodeVerificationFailedRequestEvent(server)
 
       return { errorCode: "incorrect_recovery_code" }
     }
@@ -143,13 +143,7 @@ export async function startAccountRecoveryAction(
     return { errorCode: "unexpected_error" }
   }
 
-  logAccountRecoveryStartedRequestEvent(
-    server,
-    requestId,
-    clientIPAddress,
-    user.id,
-    accountRecoverySession.id
-  )
+  logAccountRecoveryStartedRequestEvent(server, user.id, accountRecoverySession.id)
 
   return {
     values: {
@@ -294,8 +288,6 @@ export async function setAccountRecoveryPasskeyWebauthnCredentialAction(
 
 export async function verifyAccountRecoveryPasskeyWebauthnSignatureAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   accountRecoverySessionToken: string,
   webauthnAuthenticatorData: Uint8Array,
   webauthnClientDataJSON: Uint8Array,
@@ -373,8 +365,6 @@ export async function verifyAccountRecoveryPasskeyWebauthnSignatureAction(
   if (!signatureValid) {
     logAccountRecoveryPasskeyWebauthnSignatureVerificationFailedRequestEvent(
       server,
-      requestId,
-      clientIPAddress,
       accountRecoverySession.userId,
       accountRecoverySession.id
     )
@@ -406,8 +396,6 @@ export async function verifyAccountRecoveryPasskeyWebauthnSignatureAction(
 
 export async function setAccountRecoveryPasskeyNameAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   accountRecoverySessionToken: string,
   passkeyName: string
 ): Promise<ActionResult<"set_account_recovery_passkey_name">> {
@@ -483,8 +471,6 @@ export async function setAccountRecoveryPasskeyNameAction(
 
   logAccountRecoveryCompletedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     accountRecoverySession.userId,
     accountRecoverySession.id,
     passkeyId,
@@ -493,14 +479,12 @@ export async function setAccountRecoveryPasskeyNameAction(
 
   await sendNotificationEmail(
     server,
-    requestId,
-    clientIPAddress,
     user.emailAddress,
     emailTypeAccountRecoveredNotification,
     server.emails.sendAccountRecoveredNotificationEmail
   )
 
-  await callOnSignin(server, clientIPAddress, user.id, session.id)
+  await callOnSignin(server, user.id, session.id)
 
   return {
     values: {

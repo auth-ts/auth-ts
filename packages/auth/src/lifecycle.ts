@@ -62,11 +62,11 @@ export async function callOnSignup(
 
 export async function callOnSignin(
   server: ActionServer,
-  clientIPAddress: string,
   userId: string,
   sessionId: string
 ): Promise<void> {
   const { onSignin, request } = server
+  const { clientIPAddress } = server.actionContext
 
   try {
     await onSignin?.({ userId, sessionId, clientIPAddress, request })

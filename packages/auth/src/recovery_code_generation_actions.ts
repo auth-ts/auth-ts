@@ -75,8 +75,6 @@ async function validateActionRecoveryCodeGenerationSession(
 
 export async function startRecoveryCodeGenerationAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string
 ): Promise<ActionResult<"start_recovery_code_generation">> {
   const validated = await validateActionSession(server, sessionToken)
@@ -107,16 +105,16 @@ export async function startRecoveryCodeGenerationAction(
     }
   }
 
-  let recoveryCodeGenerationSession
+  let recoveryCodeGenerationSessionId: string
   let recoveryCodeGenerationSessionSecret: Uint8Array
-  let identityVerificationSession
+  let identityVerificationSessionId: string
   let identityVerificationSessionSecret: Uint8Array
 
   try {
     ;({
-      recoveryCodeGenerationSession,
+      recoveryCodeGenerationSessionId,
       recoveryCodeGenerationSessionSecret,
-      identityVerificationSession,
+      identityVerificationSessionId,
       identityVerificationSessionSecret
     } = await createRecoveryCodeGenerationSession(server, session.id))
   } catch (error) {
@@ -134,22 +132,20 @@ export async function startRecoveryCodeGenerationAction(
 
   logRecoveryCodeGenerationStartedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
-    recoveryCodeGenerationSession.id,
-    identityVerificationSession.id
+    recoveryCodeGenerationSessionId,
+    identityVerificationSessionId
   )
 
   return {
     values: {
       recoveryCodeGenerationSessionToken: createSessionToken(
-        recoveryCodeGenerationSession.id,
+        recoveryCodeGenerationSessionId,
         recoveryCodeGenerationSessionSecret
       ),
       identityVerificationSessionToken: createSessionToken(
-        identityVerificationSession.id,
+        identityVerificationSessionId,
         identityVerificationSessionSecret
       )
     }
@@ -193,8 +189,6 @@ export async function cancelRecoveryCodeGenerationAction(
 
 export async function confirmRecoveryCodeGenerationAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   recoveryCodeGenerationSessionToken: string
 ): Promise<ActionResult<"confirm_recovery_code_generation">> {
@@ -242,8 +236,6 @@ export async function confirmRecoveryCodeGenerationAction(
 
   logRecoveryCodeGenerationCompletedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
     recoveryCodeGenerationSession.id
@@ -251,8 +243,6 @@ export async function confirmRecoveryCodeGenerationAction(
 
   await sendNotificationEmail(
     server,
-    requestId,
-    clientIPAddress,
     user.emailAddress,
     emailTypeRecoveryCodesGeneratedNotification,
     server.emails.sendRecoveryCodesGeneratedNotificationEmail

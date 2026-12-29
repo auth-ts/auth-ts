@@ -2,7 +2,6 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import type { Check } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
-  type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionSessionDeletion,
   insertUserChange
 } from "./identity_verification"
@@ -36,16 +35,15 @@ export async function createSessionDeletionSession(
   sessionId: string,
   targetSessionId: string | null
 ): Promise<{
-  sessionDeletionSession: SessionDeletionSession
+  sessionDeletionSessionId: string
   sessionDeletionSessionSecret: Uint8Array
-  identityVerificationSession: IdentityVerificationSession | null
+  identityVerificationSessionId: string | null
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
   const sessionDeletionSessionSecret = generateSessionSecret()
-  const secretHash = hashSessionSecret(sessionDeletionSessionSecret)
 
-  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+  const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
     await insertUserChange(
       server,
       sessionId,
@@ -54,27 +52,18 @@ export async function createSessionDeletionSession(
         insertStep: createUserVerificationInsertStep({
           action: targetSessionId === null ? "other_sessions_deletion" : "session_deletion",
           sessionId,
-          secretHash,
+          secretHash: hashSessionSecret(sessionDeletionSessionSecret),
           target: targetSessionId === null ? null : { table: "session", id: targetSessionId },
           createdAt: now
-        }),
-        createdAt: now
+        })
       },
       server.identityVerification
     )
 
   return {
-    sessionDeletionSession: {
-      id,
-      sessionId,
-      secretHash,
-      targetSessionId,
-      allOtherDevices: targetSessionId === null,
-      identityVerified: false,
-      createdAt: now
-    },
+    sessionDeletionSessionId: id,
     sessionDeletionSessionSecret,
-    identityVerificationSession,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   }
 }

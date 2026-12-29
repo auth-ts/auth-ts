@@ -210,12 +210,13 @@ test("passkey and signinCode have the actions of his passwordless example", () =
 
 test("there are no other actions", () => {
   const actions = new Set(translate([...basicExampleActions, ...passwordlessExampleActions]))
-  expect(actions.size).toBe(48)
   expect(getActions(["password", "passkey", "signinCode"])).toEqual([...actions].sort())
-
-  expect(Object.keys(actionRules)).toHaveLength(119)
 
   expect(getActions(["password", "passkey", "signinCode", "oauth"])).toEqual(
     [...actions, ...oauthActions].sort()
+  )
+
+  expect(Object.keys(actionRules).sort()).toEqual(
+    [...actions, ...oauthActions, ...otherActions].sort()
   )
 })

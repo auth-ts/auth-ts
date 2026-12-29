@@ -91,12 +91,6 @@ interface CallbackResult {
   sessionTokens: Partial<Record<SessionTokenKey, string>>
 }
 
-interface CallbackContext {
-  server: ActionServer
-  requestId: string
-  clientIPAddress: string
-}
-
 class OAuthCallbackError extends Error {
   readonly errorCode: OAuthCallbackErrorCode
 
@@ -114,7 +108,6 @@ export async function handleOAuthCallback(
   encodedProviderName: string
 ): Promise<Response> {
   bindActionContext(server, { requestId, clientIPAddress, actionName: routeOAuthCallback })
-  const context: CallbackContext = { server, requestId, clientIPAddress }
   let providerName: string
 
   try {
@@ -132,7 +125,7 @@ export async function handleOAuthCallback(
   const params = new URL(request.url).searchParams
 
   if (params.getAll("state").length > 1) {
-    return await redirect(context, "/", { errorCode: "invalid_state", sessionTokens: {} })
+    return await redirect(server, "/", { errorCode: "invalid_state", sessionTokens: {} })
   }
 
   const state = params.get("state") ?? ""
@@ -153,36 +146,36 @@ export async function handleOAuthCallback(
     oauthAccountConnectionSession = await getRequestOAuthAccountConnectionSession(server, request)
     identityVerification = await getRequestIdentityVerificationSession(server, request)
   } catch (error) {
-    logCallbackError(context, String(error))
-    return await redirect(context, "/", { errorCode: "unexpected_error", sessionTokens: {} })
+    logActionInternalError(server, String(error))
+    return await redirect(server, "/", { errorCode: "unexpected_error", sessionTokens: {} })
   }
 
   if (oauthSignin !== null && matches(oauthSignin.oauthSigninSession)) {
     const { oauthSigninSession, oauthSigninSessionToken } = oauthSignin
     const { redirectURL, errorURL } = oauthSigninSession
     server.rememberMe = !isTemporarySessionToken(oauthSigninSessionToken)
-    const result = await completeSignin(context, params, provider, oauthSigninSession)
-    return await redirect(context, result.errorCode === undefined ? redirectURL : errorURL, result)
+    const result = await completeSignin(server, params, provider, oauthSigninSession)
+    return await redirect(server, result.errorCode === undefined ? redirectURL : errorURL, result)
   }
 
   if (oauthAccountConnectionSession !== null && matches(oauthAccountConnectionSession)) {
     const { redirectURL, errorURL } = oauthAccountConnectionSession
 
     const result = await completeAccountConnection(
-      context,
+      server,
       params,
       provider,
       oauthAccountConnectionSession
     )
 
-    return await redirect(context, result.errorCode === undefined ? redirectURL : errorURL, result)
+    return await redirect(server, result.errorCode === undefined ? redirectURL : errorURL, result)
   }
 
   if (identityVerification !== null && matches(identityVerification.attempt)) {
     const { identityVerificationSession, attempt } = identityVerification
 
     const result = await completeOAuthIdentityVerification(
-      context,
+      server,
       params,
       provider,
       identityVerificationSession,
@@ -190,13 +183,13 @@ export async function handleOAuthCallback(
     )
 
     return await redirect(
-      context,
+      server,
       result.errorCode === undefined ? attempt.redirectURL : attempt.errorURL,
       result
     )
   }
 
-  return await redirect(context, "/", { errorCode: "invalid_state", sessionTokens: {} })
+  return await redirect(server, "/", { errorCode: "invalid_state", sessionTokens: {} })
 }
 
 async function getRequestOAuthSigninSession(
@@ -264,17 +257,15 @@ async function getRequestIdentityVerificationSession(
 }
 
 async function completeSignin(
-  context: CallbackContext,
+  server: ActionServer,
   params: URLSearchParams,
   provider: OAuthProvider,
   oauthSigninSession: OAuthSigninSession
 ): Promise<CallbackResult> {
-  const { server } = context
-
   try {
     await consumeOAuthSigninSessionState(server, oauthSigninSession.id, oauthSigninSession.state!)
   } catch (error) {
-    return { errorCode: getErrorCode(context, error), sessionTokens: {} }
+    return { errorCode: getErrorCode(server, error), sessionTokens: {} }
   }
 
   try {
@@ -283,22 +274,25 @@ async function completeSignin(
     }
 
     const { oauthUser, tokens } = await getProviderAccount(
-      context,
+      server,
       params,
       provider,
       oauthSigninSession.provider,
       oauthSigninSession.codeVerifier!
     )
 
-    return await signIn(context, provider, oauthSigninSession, oauthUser, tokens)
+    return await signIn(server, provider, oauthSigninSession, oauthUser, tokens)
   } catch (error) {
-    const errorCode = getErrorCode(context, error)
+    const errorCode = getErrorCode(server, error)
 
     try {
       await deleteOAuthSigninSession(server, oauthSigninSession.id)
     } catch (deleteError) {
       if (!(deleteError instanceof ItemNotFoundError)) {
-        logCallbackError(context, `failed to delete oauth signin session: ${String(deleteError)}`)
+        logActionInternalError(
+          server,
+          `failed to delete oauth signin session: ${String(deleteError)}`
+        )
       }
     }
 
@@ -307,13 +301,12 @@ async function completeSignin(
 }
 
 async function signIn(
-  context: CallbackContext,
+  server: ActionServer,
   provider: OAuthProvider,
   oauthSigninSession: OAuthSigninSession,
   oauthUser: OAuthUser,
   tokens: EncryptedOAuthTokens
 ): Promise<CallbackResult> {
-  const { server, requestId, clientIPAddress } = context
   const { label, emailAddress, emailAddressVerified } = oauthUser
 
   const oauthAccount = await findOAuthAccount(server, oauthSigninSession.provider, oauthUser.id)
@@ -325,7 +318,7 @@ async function signIn(
       throw new OAuthCallbackError("passkey_required")
     }
 
-    await checkSigninAllowed(context, user.id)
+    await checkSigninAllowed(server, user.id)
     await checkAccountLimit(server, user.id)
 
     const retainedRefreshToken = await reencryptRetainedRefreshToken(
@@ -347,17 +340,15 @@ async function signIn(
 
     logOAuthSigninCompletedRequestEvent(
       server,
-      requestId,
-      clientIPAddress,
       oauthSigninSession.id,
       oauthAccount.id,
       oauthAccount.userId,
       session.id
     )
 
-    await notifySignedIn(server, requestId, clientIPAddress, user)
+    await notifySignedIn(server, user.emailAddress)
 
-    await callOnSignin(server, clientIPAddress, user.id, session.id)
+    await callOnSignin(server, user.id, session.id)
 
     return signedIn(session, sessionSecret)
   }
@@ -379,7 +370,7 @@ async function signIn(
   }
 
   if (user !== null) {
-    await checkSigninAllowed(context, user.id)
+    await checkSigninAllowed(server, user.id)
   }
 
   await checkAccountLimit(server, user === null ? null : user.id)
@@ -396,18 +387,16 @@ async function signIn(
 
     logOAuthSigninCompletedWithAccountConnectionRequestEvent(
       server,
-      requestId,
-      clientIPAddress,
       oauthSigninSession.id,
       oauthAccountId,
       user.id,
       session.id
     )
 
-    await notifyOAuthAccountConnected(context, user, oauthSigninSession.provider, label)
-    await notifySignedIn(server, requestId, clientIPAddress, user)
+    await notifyOAuthAccountConnected(server, user, oauthSigninSession.provider, label)
+    await notifySignedIn(server, user.emailAddress)
 
-    await callOnSignin(server, clientIPAddress, user.id, session.id)
+    await callOnSignin(server, user.id, session.id)
 
     return signedIn(session, sessionSecret)
   }
@@ -422,7 +411,7 @@ async function signIn(
       providerUserId: oauthUser.id
     })
   } catch (error) {
-    logCallbackError(context, `failed to check if signup is allowed: ${String(error)}`)
+    logActionInternalError(server, `failed to check if signup is allowed: ${String(error)}`)
     throw new OAuthCallbackError("unexpected_error")
   }
 
@@ -440,8 +429,6 @@ async function signIn(
 
   logOAuthSigninCompletedWithSignupRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     oauthSigninSession.id,
     oauthAccountId,
     session.userId,
@@ -463,13 +450,13 @@ async function checkAccountLimit(server: Server, userId: string | null): Promise
   }
 }
 
-async function checkSigninAllowed(context: CallbackContext, userId: string): Promise<void> {
+async function checkSigninAllowed(server: ActionServer, userId: string): Promise<void> {
   let signinAllowed: boolean
 
   try {
-    signinAllowed = await isSigninAllowed(context.server, userId)
+    signinAllowed = await isSigninAllowed(server, userId)
   } catch (error) {
-    logCallbackError(context, `failed to check if signin is allowed: ${String(error)}`)
+    logActionInternalError(server, `failed to check if signin is allowed: ${String(error)}`)
     throw new OAuthCallbackError("unexpected_error")
   }
 
@@ -479,12 +466,11 @@ async function checkSigninAllowed(context: CallbackContext, userId: string): Pro
 }
 
 async function completeAccountConnection(
-  context: CallbackContext,
+  server: ActionServer,
   params: URLSearchParams,
   provider: OAuthProvider,
   oauthAccountConnectionSession: OAuthAccountConnectionSession
 ): Promise<CallbackResult> {
-  const { server, requestId, clientIPAddress } = context
   const sessionTokens: CallbackResult["sessionTokens"] = { oauthAccountConnectionSessionToken: "" }
 
   try {
@@ -494,7 +480,7 @@ async function completeAccountConnection(
       oauthAccountConnectionSession.state!
     )
   } catch (error) {
-    return { errorCode: getErrorCode(context, error), sessionTokens: {} }
+    return { errorCode: getErrorCode(server, error), sessionTokens: {} }
   }
 
   try {
@@ -505,7 +491,7 @@ async function completeAccountConnection(
     }
 
     const { oauthUser, tokens } = await getProviderAccount(
-      context,
+      server,
       params,
       provider,
       oauthAccountConnectionSession.provider,
@@ -548,25 +534,23 @@ async function completeAccountConnection(
 
     logOAuthAccountConnectionCompletedRequestEvent(
       server,
-      requestId,
-      clientIPAddress,
       session.id,
       session.userId,
       oauthAccountConnectionSession.id,
       oauthAccount.id
     )
 
-    await notifyOAuthAccountConnected(context, user, oauthAccount.provider, oauthAccount.label)
+    await notifyOAuthAccountConnected(server, user, oauthAccount.provider, oauthAccount.label)
     return { sessionTokens }
   } catch (error) {
-    const errorCode = getErrorCode(context, error)
+    const errorCode = getErrorCode(server, error)
 
     try {
       await deleteOAuthAccountConnectionSession(server, oauthAccountConnectionSession.id)
     } catch (deleteError) {
       if (!(deleteError instanceof ItemNotFoundError)) {
-        logCallbackError(
-          context,
+        logActionInternalError(
+          server,
           `failed to delete oauth account connection session: ${String(deleteError)}`
         )
       }
@@ -577,14 +561,12 @@ async function completeAccountConnection(
 }
 
 async function completeOAuthIdentityVerification(
-  context: CallbackContext,
+  server: ActionServer,
   params: URLSearchParams,
   provider: OAuthProvider,
   identityVerificationSession: IdentityVerificationSession,
   attempt: IdentityVerificationOAuthAttempt
 ): Promise<CallbackResult> {
-  const { server, requestId, clientIPAddress } = context
-
   // The identity verification session is kept after an error, so the user can try again.
   try {
     await consumeIdentityVerificationSessionOAuthState(
@@ -614,7 +596,7 @@ async function completeOAuthIdentityVerification(
     }
 
     const { oauthUser, tokens } = await getProviderAccount(
-      context,
+      server,
       params,
       provider,
       attempt.provider,
@@ -626,8 +608,6 @@ async function completeOAuthIdentityVerification(
     if (oauthAccount === null || oauthAccount.userId !== session.userId) {
       logIdentityVerificationOAuthVerificationFailedRequestEvent(
         server,
-        requestId,
-        clientIPAddress,
         session.id,
         session.userId,
         identityVerificationSession.id,
@@ -654,13 +634,11 @@ async function completeOAuthIdentityVerification(
         await reencryptRetainedRefreshToken(server, provider, oauthAccount, tokens)
       )
     } catch (error) {
-      logCallbackError(context, `failed to update oauth account: ${String(error)}`)
+      logActionInternalError(server, `failed to update oauth account: ${String(error)}`)
     }
 
     logIdentityVerificationOAuthVerificationCompletedRequestEvent(
       server,
-      requestId,
-      clientIPAddress,
       session.id,
       session.userId,
       identityVerificationSession.id,
@@ -671,12 +649,12 @@ async function completeOAuthIdentityVerification(
 
     return { sessionTokens: { identityVerificationSessionToken: "" } }
   } catch (error) {
-    return { errorCode: getErrorCode(context, error), sessionTokens: {} }
+    return { errorCode: getErrorCode(server, error), sessionTokens: {} }
   }
 }
 
 async function getProviderAccount(
-  context: CallbackContext,
+  server: ActionServer,
   params: URLSearchParams,
   provider: OAuthProvider,
   providerName: string,
@@ -703,7 +681,7 @@ async function getProviderAccount(
   }
 
   const tokens = await exchangeAuthorizationCode(
-    context.server,
+    server,
     providerName,
     provider,
     authorizationCode,
@@ -786,13 +764,11 @@ async function findUserByEmailAddress(server: Server, emailAddress: string): Pro
 }
 
 async function notifyOAuthAccountConnected(
-  context: CallbackContext,
+  server: ActionServer,
   user: User,
   provider: string,
   label: string
 ): Promise<void> {
-  const { server, requestId, clientIPAddress } = context
-
   if (user.emailAddress === null) {
     return
   }
@@ -801,17 +777,11 @@ async function notifyOAuthAccountConnected(
     await sendOAuthAccountConnectedNotificationEmail(server, user.emailAddress, provider, label)
 
     if (server.emails.sendOAuthAccountConnectedNotificationEmail) {
-      logRequestEmail(
-        server,
-        requestId,
-        clientIPAddress,
-        user.emailAddress,
-        emailTypeOAuthAccountConnectedNotification
-      )
+      logRequestEmail(server, user.emailAddress, emailTypeOAuthAccountConnectedNotification)
     }
   } catch (error) {
-    logCallbackError(
-      context,
+    logActionInternalError(
+      server,
       `failed to send oauth account connected notification email: ${String(error)}`
     )
   }
@@ -826,7 +796,7 @@ function signedIn(session: Session, sessionSecret: Uint8Array): CallbackResult {
   }
 }
 
-function getErrorCode(context: CallbackContext, error: unknown): OAuthCallbackErrorCode {
+function getErrorCode(server: ActionServer, error: unknown): OAuthCallbackErrorCode {
   if (error instanceof OAuthCallbackError) {
     return error.errorCode
   }
@@ -839,28 +809,23 @@ function getErrorCode(context: CallbackContext, error: unknown): OAuthCallbackEr
     return "invalid_session_token"
   }
 
-  logCallbackError(context, String(error))
+  logActionInternalError(server, String(error))
   return "unexpected_error"
 }
 
-function logCallbackError(context: CallbackContext, errorMessage: string): void {
-  logActionInternalError(context.server, errorMessage)
-}
-
 async function redirect(
-  context: CallbackContext,
+  server: ActionServer,
   location: string,
   result: CallbackResult
 ): Promise<Response> {
-  const { server, requestId, clientIPAddress } = context
   const { errorCode, sessionTokens } = result
   const url = new URL(location, server.requestOrigin)
 
   if (errorCode === undefined) {
-    logActionSuccessResult(server, requestId, clientIPAddress, routeOAuthCallback)
+    logActionSuccessResult(server)
   } else {
     url.searchParams.set("error", errorCode)
-    logActionErrorResult(server, requestId, clientIPAddress, routeOAuthCallback, errorCode)
+    logActionErrorResult(server, errorCode)
   }
 
   const headers = new Headers({

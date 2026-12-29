@@ -2,7 +2,6 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import type { Check } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
-  type IdentityVerificationSession,
   identityVerificationSessionVerifyingActionAccountDeletion,
   insertUserChange
 } from "./identity_verification"
@@ -29,16 +28,15 @@ export async function createAccountDeletionSession(
   server: Server,
   sessionId: string
 ): Promise<{
-  accountDeletionSession: AccountDeletionSession
+  accountDeletionSessionId: string
   accountDeletionSessionSecret: Uint8Array
-  identityVerificationSession: IdentityVerificationSession | null
+  identityVerificationSessionId: string | null
   identityVerificationSessionSecret: Uint8Array
 }> {
   const now = getCurrentTimeSecondPrecision()
   const accountDeletionSessionSecret = generateSessionSecret()
-  const secretHash = hashSessionSecret(accountDeletionSessionSecret)
 
-  const { id, identityVerificationSession, identityVerificationSessionSecret } =
+  const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
     await insertUserChange(
       server,
       sessionId,
@@ -47,24 +45,17 @@ export async function createAccountDeletionSession(
         insertStep: createUserVerificationInsertStep({
           action: "account_deletion",
           sessionId,
-          secretHash,
+          secretHash: hashSessionSecret(accountDeletionSessionSecret),
           createdAt: now
-        }),
-        createdAt: now
+        })
       },
       server.identityVerification
     )
 
   return {
-    accountDeletionSession: {
-      id,
-      sessionId,
-      secretHash,
-      identityVerified: false,
-      createdAt: now
-    },
+    accountDeletionSessionId: id,
     accountDeletionSessionSecret,
-    identityVerificationSession,
+    identityVerificationSessionId,
     identityVerificationSessionSecret
   }
 }

@@ -889,11 +889,14 @@ describe("cookies", () => {
 })
 
 test("logs what happened, without the operation", async () => {
-  const { app, browser, userId } = await setup({
+  const { app, userId } = await setup({
     methods: allMethodsWithOAuth,
     logs: { requestEvent: true, actionResult: true }
   })
 
+  const clientIPAddress = "192.0.2.1"
+  const browser = app.openBrowser({ headers: { "X-Real-IP": clientIPAddress } })
+  await expectOk(browser.run("sign_in", { emailAddress, password }))
   app.logs.length = 0
   await startApplicationAction(app, browser, "secret-operation")
   const { id: applicationActionSessionId, sessionId } = await getSession(app, browser)
@@ -908,6 +911,21 @@ test("logs what happened, without the operation", async () => {
     "application_action_user_password_verification_failed",
     "application_action_user_password_verified",
     "application_action_completed"
+  ])
+
+  // The app's own server starts and completes it, so those events have request IDs of their own.
+  const requestIds = events.map(({ requestId }) => requestId)
+  expect(requestIds).toEqual(events.map(() => expect.stringMatching(/^[a-z2-9]{32}$/)))
+  expect(new Set(requestIds).size).toBe(4)
+  expect(app.logs.every((log) => log.clientIPAddress === clientIPAddress)).toBe(true)
+
+  expect(
+    app.logs.flatMap(({ type, requestId, action }) =>
+      type === "action_event" ? [] : [[requestId, action]]
+    )
+  ).toEqual([
+    [requestIds[1], "verify_application_action_user_password"],
+    [requestIds[2], "verify_application_action_user_password"]
   ])
 
   expect(events.at(-1)!.tags).toEqual({

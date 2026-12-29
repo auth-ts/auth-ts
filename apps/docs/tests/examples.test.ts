@@ -170,99 +170,96 @@ function createSources(): Sources {
   return { [d1]: create(d1), [neon]: create(neon), [mongodb]: create(mongodb) }
 }
 
-function edit(sources: Sources, app: App, path: string): void {
-  sources[app].set(path, `${sources[app].get(path)}// Changed\n`)
+/** What is different after a change to apps without drift. */
+function findDriftAfter(change: (sources: Sources) => void): string[] {
+  const sources = createSources()
+  change(sources)
+  return findDrift(sources)
+}
+
+function edit(files: Map<string, string>, path: string): void {
+  files.set(path, `${files.get(path)}// Changed\n`)
+}
+
+function rename(files: Map<string, string>, from: string, to: string): void {
+  files.set(to, files.get(from)!)
+  files.delete(from)
 }
 
 test.each(apps)("notices a change in only %s", (app) => {
   const other = app === d1 ? neon : d1
+  const others = apps.filter((name) => name !== app)
+  const accountIsMissing = `${account} is missing from ${app}. Found in: ${others.join(", ")}`
 
-  const edited = createSources()
-  edit(edited, app, account)
-
-  expect(findDrift(edited)).toEqual([
+  expect(findDriftAfter((sources) => edit(sources[app], account))).toEqual([
     `${account} is different in ${app}. Run: git diff --no-index 'examples/${other}/${account}' 'examples/${app}/${account}'`
   ])
 
-  const deleted = createSources()
-  deleted[app].delete(account)
-  const others = apps.filter((name) => name !== app)
+  expect(findDriftAfter((sources) => sources[app].delete(account))).toEqual([accountIsMissing])
 
-  expect(findDrift(deleted)).toEqual([
-    `${account} is missing from ${app}. Found in: ${others.join(", ")}`
-  ])
-
-  const added = createSources()
-  added[app].set("src/lib/new.ts", "")
-
-  expect(findDrift(added)).toEqual(
+  expect(findDriftAfter((sources) => sources[app].set("src/lib/new.ts", ""))).toEqual(
     others.map((name) => `src/lib/new.ts is missing from ${name}. Found in: ${app}`)
   )
 
-  const renamed = createSources()
-  renamed[app].set("src/routes/profile.tsx", renamed[app].get(account)!)
-  renamed[app].delete(account)
-
-  expect(findDrift(renamed)).toEqual([
-    `${account} is missing from ${app}. Found in: ${others.join(", ")}`,
+  expect(
+    findDriftAfter((sources) => rename(sources[app], account, "src/routes/profile.tsx"))
+  ).toEqual([
+    accountIsMissing,
     ...others.map((name) => `src/routes/profile.tsx is missing from ${name}. Found in: ${app}`)
   ])
 })
 
 test("allows the same change in every example", () => {
-  const sources = createSources()
+  const drift = findDriftAfter((sources) => {
+    for (const files of Object.values(sources)) {
+      edit(files, account)
+      edit(files, "src/server.ts")
+      files.set("src/lib/new.ts", "")
+      rename(files, account, "src/routes/profile.tsx")
+    }
+  })
 
-  for (const app of apps) {
-    edit(sources, app, account)
-    edit(sources, app, "src/server.ts")
-    sources[app].set("src/lib/new.ts", "")
-    sources[app].set("src/routes/profile.tsx", sources[app].get(account)!)
-    sources[app].delete(account)
-  }
-
-  expect(findDrift(sources)).toEqual([])
+  expect(drift).toEqual([])
 })
 
 test("quotes the paths in the command it suggests", () => {
-  const sources = createSources()
   const route = "src/routes/rename-passkey/$passkeyId.tsx"
 
-  for (const app of apps) {
-    sources[app].set(route, "// Shared\n")
-  }
+  const drift = findDriftAfter((sources) => {
+    for (const files of Object.values(sources)) {
+      files.set(route, "// Shared\n")
+    }
 
-  edit(sources, neon, route)
+    edit(sources[neon], route)
+  })
 
-  expect(findDrift(sources)).toEqual([
+  expect(drift).toEqual([
     `${route} is different in ${neon}. Run: git diff --no-index 'examples/${d1}/${route}' 'examples/${neon}/${route}'`
   ])
 })
 
 test("allows a checkout with CRLF line endings", () => {
-  const sources = createSources()
-
-  for (const app of apps) {
-    for (const [path, source] of sources[app]) {
-      sources[app].set(path, source.replaceAll("\n", "\r\n"))
+  const drift = findDriftAfter((sources) => {
+    for (const files of Object.values(sources)) {
+      files.forEach((source, path) => files.set(path, source.replaceAll("\n", "\r\n")))
     }
-  }
+  })
 
-  expect(findDrift(sources)).toEqual([])
+  expect(drift).toEqual([])
 })
 
 test("an exception only allows the difference it describes", () => {
-  const sources = createSources()
-  edit(sources, neon, "src/lib/database.ts")
-  expect(findDrift(sources)).toEqual([])
+  expect(findDriftAfter((sources) => edit(sources[neon], "src/lib/database.ts"))).toEqual([])
 
-  edit(sources, neon, "src/server.ts")
-  sources[d1].set("src/lib/mongodb-connection.ts", "")
-  sources[neon].delete("src/lib/auth-schema.ts")
+  const drift = findDriftAfter((sources) => {
+    edit(sources[neon], "src/server.ts")
+    sources[d1].set("src/lib/mongodb-connection.ts", "")
+    sources[neon].delete("src/lib/auth-schema.ts")
+    const auth = sources[d1].get("src/lib/auth.ts")!
+    sources[d1].set("src/lib/auth.ts", auth.replace("plural: true, ", ""))
+  })
 
-  const auth = sources[d1].get("src/lib/auth.ts")!
-  sources[d1].set("src/lib/auth.ts", auth.replace("plural: true, ", ""))
-
-  expect(findDrift(sources)).toEqual([
+  expect(drift).toEqual([
     expect.stringContaining(`src/lib/auth-schema.ts is missing from ${neon}`),
     expect.stringContaining(`src/lib/auth.ts in ${d1} doesn't have the text of its exception`),
     expect.stringContaining(`src/lib/mongodb-connection.ts shouldn't be in ${d1}`),
