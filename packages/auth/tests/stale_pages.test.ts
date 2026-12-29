@@ -38,7 +38,8 @@ const everything: TestAppOptions = {
   logs: { actionResult: true }
 }
 
-// The steps that need the ID of what the page shows, and what it's called.
+// The steps that need the ID of what the page shows, and what it's called. TypeScript checks that no case
+// leaves out a session.
 const steps = actions.flatMap((action) =>
   action.sessions.flatMap((key) => {
     const idKey = getSessionIdKey(key)
@@ -46,30 +47,16 @@ const steps = actions.flatMap((action) =>
   })
 )
 
-test("every step after the first needs an ID", () => {
-  const others = Object.keys(actionRules).filter(
-    (name) => !steps.some((step) => step.name === name)
-  )
-
-  // They start something, only use the signed-in session, or have an ID of their own.
-  expect(
-    others.filter((name) => !/^(start|get|check|set_username$|sign|switch)/.test(name))
-  ).toEqual([
-    "cancel_passkey_signin",
-    "verify_passkey_signin_webauthn_signature",
-    "rename_passkey",
-    "cancel_application_action",
-    "verify_application_action_user_password"
-  ])
-})
+// The cookie of a pending session with the ID "b".
+const token = `b.${Buffer.alloc(32).toString("base64")}`
 
 describe.each(steps)("$name", ({ name, action, idKey, key }) => {
   test("leaves what another tab started since then alone", async () => {
     const app = await createTestApp(everything)
-    const browser = await startEveryFlow(app, emailAddress)
+    const browser = app.openBrowser()
+    browser.cookies.set(`__Host-${sessionTokenCookieNames[key]}`, token)
     const cookies = new Map(browser.cookies)
     const database = recordSteps()
-    app.logs.length = 0
 
     expect(await action.run(browser, { [idKey]: "a" })).toBe("conflict")
 
@@ -88,7 +75,6 @@ describe.each(steps)("$name", ({ name, action, idKey, key }) => {
     const app = await createTestApp(everything)
     const browser = app.openBrowser()
     const database = recordSteps()
-    const token = `b.${Buffer.alloc(32).toString("base64")}`
 
     for (const cookie of [undefined, token]) {
       if (cookie !== undefined) {

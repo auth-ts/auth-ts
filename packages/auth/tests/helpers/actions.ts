@@ -2,19 +2,11 @@ import {
   type ActionName,
   type ActionOption,
   actionRules,
+  type ActionValues,
   type AuthMethod,
-  getSessionIdKey,
   type SessionTokenKey
 } from "../../src/action_definitions"
-import {
-  type Browser,
-  getPageSessionIds,
-  getSessionId,
-  newPassword,
-  oauthURLs,
-  password,
-  type TestInput
-} from "./app"
+import { type Browser, getSessionId, newPassword, oauthURLs, password, type TestInput } from "./app"
 import { createPasskey } from "./passkey"
 
 export interface TestAction {
@@ -22,12 +14,28 @@ export interface TestAction {
   authMethods: readonly AuthMethod[] | null
   options: readonly ActionOption[] | null
   sessions: SessionTokenKey[]
-  // The IDs replace the ones of the browser's cookies.
+  // The browser sends the IDs of its cookies. These replace them, also with undefined.
   run: (browser: Browser, sessionIds?: Record<string, unknown>) => Promise<string>
   runWithPhoneNumber: (browser: Browser) => Promise<string>
 }
 
-type Case = { [A in ActionName]: { sessions: SessionTokenKey[]; values: TestInput<A> } }
+type KeyOfUnion<T> = T extends unknown ? keyof T : never
+
+// These have no ID of their own to send. The signed-in session is matched with getSessionId, and an
+// application action has its operationId.
+type OtherSessionKey = "sessionToken" | "applicationActionSessionToken"
+
+type PendingSessionKey<A extends ActionName> = Exclude<
+  Extract<KeyOfUnion<ActionValues<A>>, SessionTokenKey>,
+  OtherSessionKey
+>
+
+type Case = {
+  [A in ActionName]: {
+    sessions: (OtherSessionKey | PendingSessionKey<A>)[]
+    values: TestInput<A>
+  }
+}
 
 const auth = "sessionToken"
 const signup = "signupSessionToken"
@@ -49,8 +57,8 @@ const twoFactorDeletion = "twoFactorDeletionSessionToken"
 const none = { sessions: [], values: {} }
 
 // The other values of each action, and the sessions it checks, in order. Each needs the ID of its session
-// too, which is added below.
-const cases: Case = {
+// too, which the browser adds.
+const casesByName = {
   start_signup: { sessions: [], values: { emailAddress } },
   cancel_signup: { sessions: [signup], values: {} },
   send_signup_email_address_verification_code: { sessions: [signup], values: {} },
@@ -335,21 +343,16 @@ const cases: Case = {
     sessions: [auth, twoFactorDeletion],
     values: {}
   }
+} satisfies Case
+
+// Fails to compile if a case leaves out a pending session that its action takes.
+type AllSessions<Cases extends Case> = {
+  [A in ActionName]: {
+    sessions: PendingSessionKey<A> extends Cases[A]["sessions"][number] ? unknown : never
+  }
 }
 
-function getActionSessionIds(
-  browser: Browser,
-  sessions: SessionTokenKey[]
-): Record<string, string> {
-  const pageSessionIds = getPageSessionIds(browser)
-
-  return Object.fromEntries(
-    sessions
-      .map((key) => getSessionIdKey(key))
-      .filter((key) => key !== null)
-      .map((key) => [key, pageSessionIds[key] || "a"])
-  )
-}
+const cases: Case = casesByName satisfies AllSessions<typeof casesByName>
 
 export const actions: TestAction[] = Object.entries(cases).map(([key, { sessions, values }]) => {
   const name = key as ActionName
@@ -362,7 +365,6 @@ export const actions: TestAction[] = Object.entries(cases).map(([key, { sessions
     run: (browser, sessionIds) =>
       browser.run(name, {
         ...values,
-        ...getActionSessionIds(browser, sessions),
         ...sessionIds,
         ...(name === "switch_account" && { sessionId: getSessionId(browser) })
       } as never),

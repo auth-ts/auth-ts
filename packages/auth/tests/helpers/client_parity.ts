@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from "node:crypto"
 import { expect } from "vitest"
+import { getSessionIdKey } from "../../src/action_definitions"
 import type { ActionName } from "../../src/client"
 import {
   type Auth,
@@ -42,8 +43,10 @@ async function getCalls(): Promise<Call[]> {
     }
   } as unknown as Browser
 
-  for (const { run } of actions) {
-    await run(browser)
+  for (const { run, sessions } of actions) {
+    // This browser doesn't add the IDs of its cookies.
+    const keys = sessions.map(getSessionIdKey).filter((key) => key !== null)
+    await run(browser, Object.fromEntries(keys.map((key) => [key, "a"])))
   }
 
   return calls.flatMap(({ action, values: { emailAddress, ...values } }) => {
