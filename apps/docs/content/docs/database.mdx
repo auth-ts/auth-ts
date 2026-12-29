@@ -15,6 +15,10 @@ Pass one of these to `createAuth` as `database`:
 
 The [configurator](/docs/configurator) has the files for SQLite, Postgres, Cloudflare D1 and MongoDB. The next steps are for Drizzle, and start with a [connection](/docs/installation#connect-your-database) exported as `db` from `src/lib/database.ts`.
 
+Asynchronous SQLite connections without `batch`, such as Drizzle on OP-SQLite, SQLite Cloud or Turso Database, aren't supported.
+
+`drizzle-orm/sqlite-proxy` needs a `batch` function that runs its statements in order in one transaction, and undoes all of them if one fails. Nothing else can use the connection until it's done, or a query of another request could be undone too.
+
 ## Generate your schema
 
 This finds your `auth.ts`, runs it to read your config, and writes the tables it needs to `auth-schema.ts`, next to it:
