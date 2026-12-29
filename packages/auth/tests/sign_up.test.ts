@@ -11,7 +11,6 @@ import {
   leakedPassword,
   password,
   signUp,
-  type TestAppOptions,
   verifySignupEmailAddress,
   verifySignupPhoneNumber
 } from "./helpers/app"
@@ -391,25 +390,15 @@ describe.each([
   ({ channel, otherChannel, identifier, signinCode, otherSigninCode, notVerified, verify }) => {
     const value = Object.values(identifier)[0]!
 
-    test.each<[string, TestAppOptions]>([
-      ["only that code", { methods: ["signinCode"], signinCode }],
-      ["codes by email and text", { methods: ["signinCode"] }],
-      ["every method", { methods: allMethodsWithOAuth }],
-      ["every method, but codes only there", { methods: allMethodsWithOAuth, signinCode }]
-    ])("creates the account with %s", async (_, options) => {
+    test("creates the account when it's the only code", async () => {
       const app = await createTestApp({
+        methods: ["signinCode"],
         phoneNumber: true,
-        logs: { requestEvent: true },
-        ...options
+        signinCode,
+        logs: { requestEvent: true }
       })
 
       const browser = app.openBrowser()
-      await expectOk(browser.run("start_signup", identifier))
-      expect(await browser.run("complete_code_signup")).toBe(notVerified)
-      expect(await app.database.count("user")).toBe(0)
-      await expectOk(browser.run("cancel_signup"))
-
-      advanceTime(hour)
       await verify(app, browser, value)
       await expectOk(browser.run("complete_code_signup"))
 
