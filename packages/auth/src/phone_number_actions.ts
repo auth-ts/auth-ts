@@ -104,8 +104,6 @@ import { checkUserPhoneNumberAvailability, getUser, getUserByPhoneNumber } from 
 
 export async function startPhoneNumberSignupAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   phoneNumber: string
 ): Promise<ActionResult<"start_signup">> {
   if (!verifyPhoneNumberPattern(phoneNumber)) {
@@ -149,7 +147,6 @@ export async function startPhoneNumberSignupAction(
   if (
     !(await consumePhoneMessageRateLimit(
       server,
-      clientIPAddress,
       server.phoneMessageIntervalRateLimit,
       server.unverifiedPhoneNumberMessageRateLimit,
       phoneNumber
@@ -170,13 +167,7 @@ export async function startPhoneNumberSignupAction(
     return { errorCode: "unexpected_error" }
   }
 
-  logPhoneNumberSignupStartedRequestEvent(
-    server,
-    requestId,
-    clientIPAddress,
-    signupSession.id,
-    signupSession.phoneNumber
-  )
+  logPhoneNumberSignupStartedRequestEvent(server, signupSession.id, signupSession.phoneNumber)
 
   try {
     await sendSignupPhoneNumberVerificationCode(
@@ -195,8 +186,6 @@ export async function startPhoneNumberSignupAction(
 
   logRequestPhoneMessage(
     server,
-    requestId,
-    clientIPAddress,
     signupSession.phoneNumber,
     phoneMessageTypeSignupPhoneNumberVerificationCode
   )
@@ -208,8 +197,6 @@ export async function startPhoneNumberSignupAction(
 
 export async function sendSignupPhoneNumberVerificationCodeAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   signupSessionToken: string
 ): Promise<ActionResult<"send_signup_phone_number_verification_code">> {
   const validated = await validateActionSignupSession(server, signupSessionToken)
@@ -244,7 +231,6 @@ export async function sendSignupPhoneNumberVerificationCodeAction(
   if (
     !(await consumePhoneMessageRateLimit(
       server,
-      clientIPAddress,
       server.phoneMessageIntervalRateLimit,
       server.unverifiedPhoneNumberMessageRateLimit,
       signupSession.phoneNumber
@@ -286,8 +272,6 @@ export async function sendSignupPhoneNumberVerificationCodeAction(
 
   logRequestPhoneMessage(
     server,
-    requestId,
-    clientIPAddress,
     signupSession.phoneNumber,
     phoneMessageTypeSignupPhoneNumberVerificationCode
   )
@@ -297,8 +281,6 @@ export async function sendSignupPhoneNumberVerificationCodeAction(
 
 export async function verifySignupPhoneNumberVerificationCodeAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   signupSessionToken: string,
   verificationCode: string
 ): Promise<ActionResult<"verify_signup_phone_number_verification_code">> {
@@ -336,8 +318,6 @@ export async function verifySignupPhoneNumberVerificationCodeAction(
   ) {
     logSignupPhoneNumberVerificationFailedRequestEvent(
       server,
-      requestId,
-      clientIPAddress,
       signupSession.id,
       signupSession.phoneNumber
     )
@@ -365,13 +345,7 @@ export async function verifySignupPhoneNumberVerificationCodeAction(
     return { errorCode: "unexpected_error" }
   }
 
-  logSignupPhoneNumberVerifiedRequestEvent(
-    server,
-    requestId,
-    clientIPAddress,
-    signupSession.id,
-    signupSession.phoneNumber
-  )
+  logSignupPhoneNumberVerifiedRequestEvent(server, signupSession.id, signupSession.phoneNumber)
 
   await resetRateLimit(server, server.phoneNumberVerificationRateLimit, signupSession.phoneNumber)
 
@@ -380,8 +354,6 @@ export async function verifySignupPhoneNumberVerificationCodeAction(
 
 export async function signInWithPhoneNumberAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   phoneNumber: string,
   password: string
 ): Promise<ActionResult<"sign_in">> {
@@ -402,13 +374,11 @@ export async function signInWithPhoneNumberAction(
     return { errorCode: "unexpected_error" }
   }
 
-  return await signInUserAction(server, requestId, clientIPAddress, user, password)
+  return await signInUserAction(server, user, password)
 }
 
 export async function startPhoneCodeSigninAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   phoneNumber: string
 ): Promise<ActionResult<"start_phone_code_signin">> {
   if (!verifyPhoneNumberPattern(phoneNumber)) {
@@ -435,7 +405,6 @@ export async function startPhoneCodeSigninAction(
   if (
     !(await consumePhoneMessageRateLimit(
       server,
-      clientIPAddress,
       server.phoneMessageIntervalRateLimit,
       server.userPhoneCodeRateLimit,
       user.phoneNumber
@@ -462,8 +431,6 @@ export async function startPhoneCodeSigninAction(
 
   logPhoneCodeSigninStartedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     phoneCodeSigninSession.id,
     phoneCodeSigninSession.userId,
     user.phoneNumber
@@ -476,13 +443,7 @@ export async function startPhoneCodeSigninAction(
     return { errorCode: "unexpected_error" }
   }
 
-  logRequestPhoneMessage(
-    server,
-    requestId,
-    clientIPAddress,
-    user.phoneNumber,
-    phoneMessageTypeSigninPhoneCode
-  )
+  logRequestPhoneMessage(server, user.phoneNumber, phoneMessageTypeSigninPhoneCode)
 
   const phoneCodeSigninSessionToken = createSessionToken(
     phoneCodeSigninSession.id,
@@ -532,8 +493,6 @@ export async function cancelPhoneCodeSigninAction(
 
 export async function verifyPhoneCodeSigninPhoneCodeAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   phoneCodeSigninSessionToken: string,
   phoneCode: string
 ): Promise<ActionResult<"verify_phone_code_signin_phone_code">> {
@@ -590,8 +549,6 @@ export async function verifyPhoneCodeSigninPhoneCodeAction(
   ) {
     logPhoneCodeSigninPhoneCodeVerificationFailedRequestEvent(
       server,
-      requestId,
-      clientIPAddress,
       phoneCodeSigninSession.id,
       phoneCodeSigninSession.userId,
       user.phoneNumber
@@ -637,8 +594,6 @@ export async function verifyPhoneCodeSigninPhoneCodeAction(
 
   logPhoneCodeSigninCompletedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     phoneCodeSigninSession.id,
     phoneCodeSigninSession.userId,
     user.phoneNumber,
@@ -651,17 +606,15 @@ export async function verifyPhoneCodeSigninPhoneCodeAction(
     phoneCodeSigninSession.userId
   )
 
-  await notifySignedIn(server, requestId, clientIPAddress, user)
+  await notifySignedIn(server, user.emailAddress)
 
-  await callOnSignin(server, clientIPAddress, phoneCodeSigninSession.userId, session.id)
+  await callOnSignin(server, phoneCodeSigninSession.userId, session.id)
 
   return { values: { sessionToken: createSessionToken(session.id, sessionSecret) } }
 }
 
 export async function issueIdentityVerificationPhoneCodeAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   identityVerificationSessionToken: string
 ): Promise<ActionResult<"issue_identity_verification_phone_code">> {
@@ -708,7 +661,6 @@ export async function issueIdentityVerificationPhoneCodeAction(
   if (
     !(await consumePhoneMessageRateLimit(
       server,
-      clientIPAddress,
       server.userPhoneMessageIntervalRateLimit,
       server.userPhoneMessageRateLimit,
       session.userId
@@ -744,8 +696,6 @@ export async function issueIdentityVerificationPhoneCodeAction(
 
   logIdentityVerificationPhoneCodeIssuedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
     identityVerificationSession.id,
@@ -765,13 +715,7 @@ export async function issueIdentityVerificationPhoneCodeAction(
     return { errorCode: "unexpected_error" }
   }
 
-  logRequestPhoneMessage(
-    server,
-    requestId,
-    clientIPAddress,
-    userPhoneNumber,
-    phoneMessageTypeIdentityVerificationPhoneCode
-  )
+  logRequestPhoneMessage(server, userPhoneNumber, phoneMessageTypeIdentityVerificationPhoneCode)
 
   return { values: {} }
 }
@@ -817,8 +761,6 @@ export async function revokeIdentityVerificationPhoneCodeAction(
 
 export async function verifyIdentityVerificationPhoneCodeAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   identityVerificationSessionToken: string,
   phoneCode: string
@@ -902,8 +844,6 @@ export async function verifyIdentityVerificationPhoneCodeAction(
   ) {
     logIdentityVerificationPhoneCodeVerificationFailedRequestEvent(
       server,
-      requestId,
-      clientIPAddress,
       session.id,
       session.userId,
       identityVerificationSession.id,
@@ -943,8 +883,6 @@ export async function verifyIdentityVerificationPhoneCodeAction(
 
   logIdentityVerificationPhoneCodeVerificationCompletedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
     identityVerificationSession.id,
@@ -1009,8 +947,6 @@ async function validateActionPhoneNumberUpdateSession(
 
 export async function startPhoneNumberUpdateAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string
 ): Promise<ActionResult<"start_phone_number_update">> {
   const validated = await validateActionSession(server, sessionToken)
@@ -1044,8 +980,6 @@ export async function startPhoneNumberUpdateAction(
 
   logPhoneNumberUpdateStartedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
     phoneNumberUpdateSession.id,
@@ -1105,8 +1039,6 @@ export async function cancelPhoneNumberUpdateAction(
 
 export async function verifyPhoneNumberUpdateUserPasswordAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   phoneNumberUpdateSessionToken: string,
   password: string
@@ -1137,8 +1069,6 @@ export async function verifyPhoneNumberUpdateUserPasswordAction(
   if (errorCode === "incorrect_password") {
     logPhoneNumberUpdateUserPasswordVerificationFailedRequestEvent(
       server,
-      requestId,
-      clientIPAddress,
       session.id,
       session.userId,
       phoneNumberUpdateSession.id
@@ -1166,8 +1096,6 @@ export async function verifyPhoneNumberUpdateUserPasswordAction(
 
   logPhoneNumberUpdateUserPasswordVerifiedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
     phoneNumberUpdateSession.id
@@ -1178,8 +1106,6 @@ export async function verifyPhoneNumberUpdateUserPasswordAction(
 
 export async function setPhoneNumberUpdateNewPhoneNumberAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   phoneNumberUpdateSessionToken: string,
   newPhoneNumber: string | null
@@ -1254,8 +1180,6 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
 
     logPhoneNumberRemovalCompletedRequestEvent(
       server,
-      requestId,
-      clientIPAddress,
       session.id,
       session.userId,
       phoneNumberUpdateSession.id,
@@ -1290,7 +1214,6 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
   if (
     !(await consumePhoneMessageRateLimit(
       server,
-      clientIPAddress,
       server.phoneMessageIntervalRateLimit,
       server.unverifiedPhoneNumberMessageRateLimit,
       newPhoneNumber
@@ -1337,8 +1260,6 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
 
   logRequestPhoneMessage(
     server,
-    requestId,
-    clientIPAddress,
     newPhoneNumber,
     phoneMessageTypePhoneNumberUpdateNewPhoneNumberVerificationCode
   )
@@ -1348,8 +1269,6 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
 
 export async function sendPhoneNumberUpdateNewPhoneNumberVerificationCodeAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   phoneNumberUpdateSessionToken: string
 ): Promise<ActionResult<"send_phone_number_update_new_phone_number_verification_code">> {
@@ -1376,7 +1295,6 @@ export async function sendPhoneNumberUpdateNewPhoneNumberVerificationCodeAction(
   if (
     !(await consumePhoneMessageRateLimit(
       server,
-      clientIPAddress,
       server.phoneMessageIntervalRateLimit,
       server.unverifiedPhoneNumberMessageRateLimit,
       phoneNumberUpdateSession.newPhoneNumber
@@ -1423,8 +1341,6 @@ export async function sendPhoneNumberUpdateNewPhoneNumberVerificationCodeAction(
 
   logRequestPhoneMessage(
     server,
-    requestId,
-    clientIPAddress,
     phoneNumberUpdateSession.newPhoneNumber,
     phoneMessageTypePhoneNumberUpdateNewPhoneNumberVerificationCode
   )
@@ -1434,8 +1350,6 @@ export async function sendPhoneNumberUpdateNewPhoneNumberVerificationCodeAction(
 
 export async function verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   phoneNumberUpdateSessionToken: string,
   verificationCode: string
@@ -1490,8 +1404,6 @@ export async function verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeActio
   ) {
     logPhoneNumberUpdateNewPhoneNumberVerificationFailedRequestEvent(
       server,
-      requestId,
-      clientIPAddress,
       session.id,
       session.userId,
       phoneNumberUpdateSession.id,
@@ -1539,8 +1451,6 @@ export async function verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeActio
 
   logPhoneNumberUpdateCompletedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
     phoneNumberUpdateSession.id,
@@ -1558,8 +1468,6 @@ export async function verifyPhoneNumberUpdateNewPhoneNumberVerificationCodeActio
 
 export async function startPhoneNumberPasswordResetAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   phoneNumber: string,
   startedWithUsername = false
 ): Promise<ActionResult<"start_password_reset">> {
@@ -1587,7 +1495,6 @@ export async function startPhoneNumberPasswordResetAction(
   if (
     !(await consumePhoneMessageRateLimit(
       server,
-      clientIPAddress,
       server.phoneMessageIntervalRateLimit,
       server.userPhoneCodeRateLimit,
       user.phoneNumber
@@ -1619,8 +1526,6 @@ export async function startPhoneNumberPasswordResetAction(
 
   logPhoneNumberPasswordResetStartedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     passwordResetSession.id,
     passwordResetSession.userId,
     user.phoneNumber
@@ -1633,13 +1538,7 @@ export async function startPhoneNumberPasswordResetAction(
     return { errorCode: "unexpected_error" }
   }
 
-  logRequestPhoneMessage(
-    server,
-    requestId,
-    clientIPAddress,
-    user.phoneNumber,
-    phoneMessageTypePasswordResetPhoneCode
-  )
+  logRequestPhoneMessage(server, user.phoneNumber, phoneMessageTypePasswordResetPhoneCode)
 
   const passwordResetSessionToken = createSessionToken(
     passwordResetSession.id,
@@ -1651,8 +1550,6 @@ export async function startPhoneNumberPasswordResetAction(
 
 export async function verifyPasswordResetPhoneCodeAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   passwordResetSessionToken: string,
   phoneCode: string
 ): Promise<ActionResult<"verify_password_reset_phone_code">> {
@@ -1714,8 +1611,6 @@ export async function verifyPasswordResetPhoneCodeAction(
   ) {
     logPasswordResetPhoneCodeVerificationFailedRequestEvent(
       server,
-      requestId,
-      clientIPAddress,
       passwordResetSession.id,
       passwordResetSession.userId,
       userPhoneNumber
@@ -1748,8 +1643,6 @@ export async function verifyPasswordResetPhoneCodeAction(
 
   logPasswordResetPhoneCodeVerifiedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     passwordResetSession.id,
     passwordResetSession.userId,
     userPhoneNumber
@@ -1775,13 +1668,7 @@ export async function verifyPasswordResetPhoneCodeAction(
   }
 
   if (user.twoFactorEnabled && !twoFactorVerified) {
-    return await startTwoFactorVerification(
-      server,
-      requestId,
-      clientIPAddress,
-      user.id,
-      passwordResetSession.id
-    )
+    return await startTwoFactorVerification(server, user.id, passwordResetSession.id)
   }
 
   return { values: {} }

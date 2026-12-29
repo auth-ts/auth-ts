@@ -1,6 +1,6 @@
 import type { PhoneCodeDelivery } from "./code_delivery"
 import { getClientIPAddressRateLimitKey, type RateLimiter } from "./ratelimit"
-import type { Server } from "./server"
+import type { ActionServer, Server } from "./server"
 
 export interface PhoneNumberOptions {
   /**
@@ -82,12 +82,12 @@ export async function sendPasswordResetPhoneCode(
 
 // People pay for texts, so there are limits for the number, the user and the IP address.
 export async function consumePhoneMessageRateLimit(
-  server: Server,
-  clientIPAddress: string,
+  server: ActionServer,
   intervalRateLimit: RateLimiter,
   rateLimit: RateLimiter,
   key: string
 ): Promise<boolean> {
+  const { clientIPAddress } = server.actionContext
   const clientIPAddressRateLimit = server.phoneMessageClientIPAddressRateLimit
   const clientIPAddressKey = getClientIPAddressRateLimitKey(clientIPAddress)
 

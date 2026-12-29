@@ -10,7 +10,7 @@ import { callOnSignin, isSigninAllowed } from "./lifecycle"
 import {
   emailTypeRecoveryCodeUsedNotification,
   logActionInternalError,
-  logRequestEvent
+  logActionEvent
 } from "./logging"
 import { hashPhoneCode, isPhoneCodeExpired } from "./phone_code"
 import { consumePhoneMessageRateLimit } from "./phone_messages"
@@ -22,7 +22,7 @@ import {
   requestEventTwoFactorVerificationFailed,
   requestEventTwoFactorVerificationStarted
 } from "./request_events"
-import { resetRateLimit, type ActionServer, type Server } from "./server"
+import { resetRateLimit, type ActionServer } from "./server"
 import { createSessionToken } from "./session_token"
 import {
   createSentCodeProof,
@@ -52,23 +52,17 @@ type StartedTwoFactorVerification =
 
 export async function startTwoFactorVerification(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   userId: string,
   passwordResetSessionId: null
 ): Promise<StartedTwoFactorVerification>
 export async function startTwoFactorVerification(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   userId: string,
   passwordResetSessionId: string
 ): Promise<StartedTwoFactorVerification | { errorCode: "conflict" }>
 
 export async function startTwoFactorVerification(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   userId: string,
   passwordResetSessionId: string | null
 ): Promise<StartedTwoFactorVerification | { errorCode: "conflict" }> {
@@ -92,7 +86,7 @@ export async function startTwoFactorVerification(
     return { errorCode: "unexpected_error" }
   }
 
-  logRequestEvent(server, requestEventTwoFactorVerificationStarted, requestId, clientIPAddress, {
+  logActionEvent(server, requestEventTwoFactorVerificationStarted, {
     userId,
     twoFactorVerificationSessionId,
     ...(passwordResetSessionId !== null && { passwordResetSessionId })
@@ -151,13 +145,11 @@ function getMethodErrorCode(
 }
 
 function logVerificationFailed(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
+  server: ActionServer,
   { id, userId, passwordResetSessionId }: TwoFactorVerificationSession,
   verificationMethod: string
 ): void {
-  logRequestEvent(server, requestEventTwoFactorVerificationFailed, requestId, clientIPAddress, {
+  logActionEvent(server, requestEventTwoFactorVerificationFailed, {
     userId,
     twoFactorVerificationSessionId: id,
     verificationMethod,
@@ -167,8 +159,6 @@ function logVerificationFailed(
 
 async function completeTwoFactorVerification(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   twoFactorVerificationSession: TwoFactorVerificationSession,
   user: User,
   verificationMethod: string,
@@ -229,7 +219,7 @@ async function completeTwoFactorVerification(
     return { errorCode: "unexpected_error" }
   }
 
-  logRequestEvent(server, requestEventTwoFactorVerificationCompleted, requestId, clientIPAddress, {
+  logActionEvent(server, requestEventTwoFactorVerificationCompleted, {
     userId: user.id,
     twoFactorVerificationSessionId: id,
     verificationMethod,
@@ -244,9 +234,9 @@ async function completeTwoFactorVerification(
     setRememberedDeviceTokenCookie(server, user.id, rememberedDeviceToken)
   }
 
-  logSignedInRequestEvent(server, requestId, clientIPAddress, user.id, session.id)
-  await notifySignedIn(server, requestId, clientIPAddress, user)
-  await callOnSignin(server, clientIPAddress, user.id, session.id)
+  logSignedInRequestEvent(server, user.id, session.id)
+  await notifySignedIn(server, user.emailAddress)
+  await callOnSignin(server, user.id, session.id)
 
   return {
     values: {
@@ -256,18 +246,11 @@ async function completeTwoFactorVerification(
   }
 }
 
-export async function notifyRecoveryCodeUsed(
-  server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
-  user: User
-): Promise<void> {
+export async function notifyRecoveryCodeUsed(server: ActionServer, user: User): Promise<void> {
   const notifications = server.twoFactorNotifications
 
   await sendNotificationEmail(
     server,
-    requestId,
-    clientIPAddress,
     user.emailAddress,
     emailTypeRecoveryCodeUsedNotification,
     notifications.sendRecoveryCodeUsedNotificationEmail &&
@@ -320,8 +303,6 @@ export async function cancelTwoFactorVerificationAction(
 
 export async function issueTwoFactorVerificationEmailCodeAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   twoFactorVerificationSessionToken: string
 ): Promise<ActionResult<"issue_two_factor_verification_email_code">> {
   const validated = await validateActionTwoFactorVerificationSession(
@@ -355,7 +336,7 @@ export async function issueTwoFactorVerificationEmailCodeAction(
       user.emailAddress
     )
 
-    await sendTwoFactorEmailCode(server, requestId, clientIPAddress, user.emailAddress, emailCode)
+    await sendTwoFactorEmailCode(server, user.emailAddress, emailCode)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -370,8 +351,6 @@ export async function issueTwoFactorVerificationEmailCodeAction(
 
 export async function issueTwoFactorVerificationPhoneCodeAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   twoFactorVerificationSessionToken: string
 ): Promise<ActionResult<"issue_two_factor_verification_phone_code">> {
   const validated = await validateActionTwoFactorVerificationSession(
@@ -397,7 +376,6 @@ export async function issueTwoFactorVerificationPhoneCodeAction(
   if (
     !(await consumePhoneMessageRateLimit(
       server,
-      clientIPAddress,
       server.userTwoFactorPhoneMessageIntervalRateLimit,
       server.userTwoFactorPhoneMessageRateLimit,
       user.id
@@ -413,7 +391,7 @@ export async function issueTwoFactorVerificationPhoneCodeAction(
       user.phoneNumber
     )
 
-    await sendTwoFactorPhoneCode(server, requestId, clientIPAddress, user.phoneNumber, phoneCode)
+    await sendTwoFactorPhoneCode(server, user.phoneNumber, phoneCode)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -428,8 +406,6 @@ export async function issueTwoFactorVerificationPhoneCodeAction(
 
 export async function verifyTwoFactorVerificationEmailCodeAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   twoFactorVerificationSessionToken: string,
   emailCode: string,
   rememberDevice: boolean
@@ -461,21 +437,13 @@ export async function verifyTwoFactorVerificationEmailCodeAction(
   }
 
   if (!constantTimeCompare(emailCodeHash, await hashEmailCode(server, emailCode, emailCodeSalt))) {
-    logVerificationFailed(
-      server,
-      requestId,
-      clientIPAddress,
-      twoFactorVerificationSession,
-      "email_code"
-    )
+    logVerificationFailed(server, twoFactorVerificationSession, "email_code")
 
     return { errorCode: "incorrect_email_code" }
   }
 
   return await completeTwoFactorVerification(
     server,
-    requestId,
-    clientIPAddress,
     twoFactorVerificationSession,
     user,
     "email_code",
@@ -486,8 +454,6 @@ export async function verifyTwoFactorVerificationEmailCodeAction(
 
 export async function verifyTwoFactorVerificationPhoneCodeAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   twoFactorVerificationSessionToken: string,
   phoneCode: string,
   rememberDevice: boolean
@@ -522,21 +488,13 @@ export async function verifyTwoFactorVerificationPhoneCodeAction(
     isPhoneCodeExpired(phoneCodeCreatedAt) ||
     !constantTimeCompare(phoneCodeHash, await hashPhoneCode(server, phoneCode, phoneCodeSalt))
   ) {
-    logVerificationFailed(
-      server,
-      requestId,
-      clientIPAddress,
-      twoFactorVerificationSession,
-      "phone_code"
-    )
+    logVerificationFailed(server, twoFactorVerificationSession, "phone_code")
 
     return { errorCode: "incorrect_phone_code" }
   }
 
   const result = await completeTwoFactorVerification(
     server,
-    requestId,
-    clientIPAddress,
     twoFactorVerificationSession,
     user,
     "phone_code",
@@ -553,8 +511,6 @@ export async function verifyTwoFactorVerificationPhoneCodeAction(
 
 export async function verifyTwoFactorVerificationTOTPAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   twoFactorVerificationSessionToken: string,
   totp: string,
   rememberDevice: boolean
@@ -593,15 +549,13 @@ export async function verifyTwoFactorVerificationTOTPAction(
   }
 
   if (proof === null) {
-    logVerificationFailed(server, requestId, clientIPAddress, twoFactorVerificationSession, "totp")
+    logVerificationFailed(server, twoFactorVerificationSession, "totp")
 
     return { errorCode: "incorrect_totp" }
   }
 
   const result = await completeTwoFactorVerification(
     server,
-    requestId,
-    clientIPAddress,
     twoFactorVerificationSession,
     user,
     "totp",
@@ -618,8 +572,6 @@ export async function verifyTwoFactorVerificationTOTPAction(
 
 export async function verifyTwoFactorVerificationRecoveryCodeAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   twoFactorVerificationSessionToken: string,
   recoveryCode: string
 ): Promise<ActionResult<"verify_two_factor_verification_recovery_code">> {
@@ -648,21 +600,13 @@ export async function verifyTwoFactorVerificationRecoveryCodeAction(
   }
 
   if (proof === null) {
-    logVerificationFailed(
-      server,
-      requestId,
-      clientIPAddress,
-      twoFactorVerificationSession,
-      "recovery_code"
-    )
+    logVerificationFailed(server, twoFactorVerificationSession, "recovery_code")
 
     return { errorCode: "incorrect_recovery_code" }
   }
 
   const result = await completeTwoFactorVerification(
     server,
-    requestId,
-    clientIPAddress,
     twoFactorVerificationSession,
     user,
     "recovery_code",
@@ -671,7 +615,7 @@ export async function verifyTwoFactorVerificationRecoveryCodeAction(
   )
 
   if ("values" in result) {
-    await notifyRecoveryCodeUsed(server, requestId, clientIPAddress, user)
+    await notifyRecoveryCodeUsed(server, user)
   }
 
   return result

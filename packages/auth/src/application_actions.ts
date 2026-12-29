@@ -107,8 +107,6 @@ export async function cancelApplicationAction(
 
 export async function verifyApplicationActionUserPassword(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   applicationActionSessionToken: string,
   operationId: string,
@@ -145,8 +143,6 @@ export async function verifyApplicationActionUserPassword(
   if (errorCode === "incorrect_password") {
     logApplicationActionUserPasswordVerificationFailedRequestEvent(
       server,
-      requestId,
-      clientIPAddress,
       session.id,
       session.userId,
       applicationActionSession.id
@@ -174,8 +170,6 @@ export async function verifyApplicationActionUserPassword(
 
   logApplicationActionUserPasswordVerifiedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
     applicationActionSession.id

@@ -30,8 +30,6 @@ export async function checkUsernameAvailabilityAction(
 
 export async function setUsernameAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   username: string
 ): Promise<ActionResult<"set_username">> {
@@ -70,22 +68,13 @@ export async function setUsernameAction(
     return { errorCode: "unexpected_error" }
   }
 
-  logUsernameUpdatedRequestEvent(
-    server,
-    requestId,
-    clientIPAddress,
-    session.id,
-    session.userId,
-    username
-  )
+  logUsernameUpdatedRequestEvent(server, session.id, session.userId, username)
 
   return { values: {} }
 }
 
 export async function signInWithUsernameAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   username: string,
   password: string
 ): Promise<ActionResult<"sign_in">> {
@@ -106,14 +95,12 @@ export async function signInWithUsernameAction(
     return { errorCode: "unexpected_error" }
   }
 
-  return await signInUserAction(server, requestId, clientIPAddress, user, password)
+  return await signInUserAction(server, user, password)
 }
 
 // Sends the code by email if it can, or else by text.
 export async function startUsernamePasswordResetAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   username: string
 ): Promise<ActionResult<"start_password_reset">> {
   if (!verifyUsernamePattern(username)) {
@@ -134,23 +121,11 @@ export async function startUsernamePasswordResetAction(
   }
 
   if (server.passwordResetEmailCode && user.emailAddress !== null) {
-    return await startPasswordResetAction(
-      server,
-      requestId,
-      clientIPAddress,
-      user.emailAddress,
-      true
-    )
+    return await startPasswordResetAction(server, user.emailAddress, true)
   }
 
   if (server.passwordResetPhoneCode && user.phoneNumber !== null) {
-    return await startPhoneNumberPasswordResetAction(
-      server,
-      requestId,
-      clientIPAddress,
-      user.phoneNumber,
-      true
-    )
+    return await startPhoneNumberPasswordResetAction(server, user.phoneNumber, true)
   }
 
   return { errorCode: "user_not_found" }

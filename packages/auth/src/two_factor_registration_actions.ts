@@ -8,7 +8,7 @@ import { ItemNotFoundError } from "./errors"
 import {
   emailTypeTwoFactorRegisteredNotification,
   logActionInternalError,
-  logRequestEvent
+  logActionEvent
 } from "./logging"
 import { hashPhoneCode, isPhoneCodeExpired } from "./phone_code"
 import { consumePhoneMessageRateLimit } from "./phone_messages"
@@ -17,7 +17,7 @@ import {
   requestEventTwoFactorRegistrationStarted,
   requestEventTwoFactorRegistrationVerificationFailed
 } from "./request_events"
-import { resetRateLimit, type ActionServer, type Server } from "./server"
+import { resetRateLimit, type ActionServer } from "./server"
 import { createSessionToken } from "./session_token"
 import { createTOTPKeyURI, encodeTOTPKey, verifyTOTP } from "./totp"
 import { sendTwoFactorEmailCode, sendTwoFactorPhoneCode } from "./two_factor"
@@ -103,8 +103,6 @@ async function validateActionTwoFactorRegistrationSession(
 
 export async function startTwoFactorRegistrationAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string
 ): Promise<ActionResult<"start_two_factor_registration">> {
   const validated = await validateActionSession(server, sessionToken)
@@ -133,7 +131,7 @@ export async function startTwoFactorRegistrationAction(
       identityVerificationSessionSecret
     } = await createTwoFactorRegistrationSession(server, session.id)
 
-    logRequestEvent(server, requestEventTwoFactorRegistrationStarted, requestId, clientIPAddress, {
+    logActionEvent(server, requestEventTwoFactorRegistrationStarted, {
       sessionId: session.id,
       userId: session.userId,
       twoFactorRegistrationSessionId,
@@ -200,31 +198,21 @@ export async function cancelTwoFactorRegistrationAction(
 }
 
 function logVerificationFailed(
-  server: Server,
-  requestId: string,
-  clientIPAddress: string,
+  server: ActionServer,
   session: Session,
   twoFactorRegistrationSessionId: string,
   verificationMethod: TwoFactorMethod
 ): void {
-  logRequestEvent(
-    server,
-    requestEventTwoFactorRegistrationVerificationFailed,
-    requestId,
-    clientIPAddress,
-    {
-      sessionId: session.id,
-      userId: session.userId,
-      twoFactorRegistrationSessionId,
-      verificationMethod
-    }
-  )
+  logActionEvent(server, requestEventTwoFactorRegistrationVerificationFailed, {
+    sessionId: session.id,
+    userId: session.userId,
+    twoFactorRegistrationSessionId,
+    verificationMethod
+  })
 }
 
 async function completeRegistration(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   session: Session,
   twoFactorRegistrationSessionId: string,
   user: User,
@@ -255,7 +243,7 @@ async function completeRegistration(
     return { errorCode: "unexpected_error" }
   }
 
-  logRequestEvent(server, requestEventTwoFactorRegistrationCompleted, requestId, clientIPAddress, {
+  logActionEvent(server, requestEventTwoFactorRegistrationCompleted, {
     sessionId: session.id,
     userId: user.id,
     twoFactorRegistrationSessionId,
@@ -266,8 +254,6 @@ async function completeRegistration(
 
   await sendNotificationEmail(
     server,
-    requestId,
-    clientIPAddress,
     user.emailAddress,
     emailTypeTwoFactorRegisteredNotification,
     notifications.sendTwoFactorRegisteredNotificationEmail &&
@@ -338,8 +324,6 @@ export async function issueTwoFactorRegistrationTOTPKeyAction(
 
 export async function issueTwoFactorRegistrationEmailCodeAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   twoFactorRegistrationSessionToken: string
 ): Promise<ActionResult<"issue_two_factor_registration_email_code">> {
@@ -370,7 +354,7 @@ export async function issueTwoFactorRegistrationEmailCodeAction(
       user.emailAddress
     )
 
-    await sendTwoFactorEmailCode(server, requestId, clientIPAddress, user.emailAddress, emailCode)
+    await sendTwoFactorEmailCode(server, user.emailAddress, emailCode)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -385,8 +369,6 @@ export async function issueTwoFactorRegistrationEmailCodeAction(
 
 export async function issueTwoFactorRegistrationPhoneCodeAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   twoFactorRegistrationSessionToken: string
 ): Promise<ActionResult<"issue_two_factor_registration_phone_code">> {
@@ -409,7 +391,6 @@ export async function issueTwoFactorRegistrationPhoneCodeAction(
   if (
     !(await consumePhoneMessageRateLimit(
       server,
-      clientIPAddress,
       server.userPhoneMessageIntervalRateLimit,
       server.userPhoneMessageRateLimit,
       session.userId
@@ -425,7 +406,7 @@ export async function issueTwoFactorRegistrationPhoneCodeAction(
       user.phoneNumber
     )
 
-    await sendTwoFactorPhoneCode(server, requestId, clientIPAddress, user.phoneNumber, phoneCode)
+    await sendTwoFactorPhoneCode(server, user.phoneNumber, phoneCode)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -440,8 +421,6 @@ export async function issueTwoFactorRegistrationPhoneCodeAction(
 
 export async function verifyTwoFactorRegistrationTOTPAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   twoFactorRegistrationSessionToken: string,
   totp: string
@@ -491,22 +470,13 @@ export async function verifyTwoFactorRegistrationTOTPAction(
   const timeStep = verifyTOTP(totpKey, totp)
 
   if (timeStep === null) {
-    logVerificationFailed(
-      server,
-      requestId,
-      clientIPAddress,
-      session,
-      twoFactorRegistrationSession.id,
-      "totp"
-    )
+    logVerificationFailed(server, session, twoFactorRegistrationSession.id, "totp")
 
     return { errorCode: "incorrect_totp" }
   }
 
   const result = await completeRegistration(
     server,
-    requestId,
-    clientIPAddress,
     session,
     twoFactorRegistrationSession.id,
     user,
@@ -523,8 +493,6 @@ export async function verifyTwoFactorRegistrationTOTPAction(
 
 export async function verifyTwoFactorRegistrationEmailCodeAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   twoFactorRegistrationSessionToken: string,
   emailCode: string
@@ -551,22 +519,13 @@ export async function verifyTwoFactorRegistrationEmailCodeAction(
   }
 
   if (!constantTimeCompare(emailCodeHash, await hashEmailCode(server, emailCode, emailCodeSalt))) {
-    logVerificationFailed(
-      server,
-      requestId,
-      clientIPAddress,
-      session,
-      twoFactorRegistrationSession.id,
-      "email_code"
-    )
+    logVerificationFailed(server, session, twoFactorRegistrationSession.id, "email_code")
 
     return { errorCode: "incorrect_email_code" }
   }
 
   return await completeRegistration(
     server,
-    requestId,
-    clientIPAddress,
     session,
     twoFactorRegistrationSession.id,
     user,
@@ -578,8 +537,6 @@ export async function verifyTwoFactorRegistrationEmailCodeAction(
 
 export async function verifyTwoFactorRegistrationPhoneCodeAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   twoFactorRegistrationSessionToken: string,
   phoneCode: string
@@ -609,22 +566,13 @@ export async function verifyTwoFactorRegistrationPhoneCodeAction(
     isPhoneCodeExpired(phoneCodeCreatedAt) ||
     !constantTimeCompare(phoneCodeHash, await hashPhoneCode(server, phoneCode, phoneCodeSalt))
   ) {
-    logVerificationFailed(
-      server,
-      requestId,
-      clientIPAddress,
-      session,
-      twoFactorRegistrationSession.id,
-      "phone_code"
-    )
+    logVerificationFailed(server, session, twoFactorRegistrationSession.id, "phone_code")
 
     return { errorCode: "incorrect_phone_code" }
   }
 
   const result = await completeRegistration(
     server,
-    requestId,
-    clientIPAddress,
     session,
     twoFactorRegistrationSession.id,
     user,

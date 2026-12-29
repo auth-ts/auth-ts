@@ -72,8 +72,6 @@ async function validateActionSessionDeletionSession(
 
 export async function startSessionDeletionAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   // Null for every session of the user except this one.
   targetSessionId: string | null
@@ -129,8 +127,6 @@ export async function startSessionDeletionAction(
 
   logSessionDeletionStartedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
     sessionDeletionSession.id,
@@ -192,8 +188,6 @@ export async function cancelSessionDeletionAction(
 
 export async function verifySessionDeletionUserPasswordAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   sessionDeletionSessionToken: string,
   password: string
@@ -224,8 +218,6 @@ export async function verifySessionDeletionUserPasswordAction(
   if (errorCode === "incorrect_password") {
     logSessionDeletionUserPasswordVerificationFailedRequestEvent(
       server,
-      requestId,
-      clientIPAddress,
       session.id,
       session.userId,
       sessionDeletionSession.id
@@ -253,8 +245,6 @@ export async function verifySessionDeletionUserPasswordAction(
 
   logSessionDeletionUserPasswordVerifiedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
     sessionDeletionSession.id
@@ -265,8 +255,6 @@ export async function verifySessionDeletionUserPasswordAction(
 
 export async function confirmSessionDeletionAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   sessionDeletionSessionToken: string
 ): Promise<ActionResult<"confirm_session_deletion">> {
@@ -299,8 +287,6 @@ export async function confirmSessionDeletionAction(
 
   logSessionDeletionCompletedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
     sessionDeletionSession.id,

@@ -11,7 +11,8 @@ interface RejectionLogger extends Logger {
 // What the logs of one request have in common. It's set once, when the request is dispatched.
 export interface ActionContext {
   readonly requestId: string
-  // For logs. The one saved with a session is `ipAddress`.
+  // What the header had when the request arrived, for logs, limits and `onSignin`. Empty if it isn't
+  // known. The one saved with a session is `ipAddress`.
   readonly clientIPAddress: string
   readonly actionName: ActionName | "oauth_callback"
 }
@@ -113,15 +114,12 @@ function formatActionName(actionName: string): string {
   return start === actionName ? escaped : `${escaped} (shortened)`
 }
 
-export function logActionSuccessResult(
-  server: Logger,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string
-): void {
+export function logActionSuccessResult(server: ActionLogger): void {
   if (!server.logging.actionResult) {
     return
   }
+
+  const { requestId, clientIPAddress, actionName } = server.actionContext
 
   log({
     type: "action_success_result",
@@ -132,16 +130,12 @@ export function logActionSuccessResult(
   })
 }
 
-export function logActionErrorResult(
-  server: Logger,
-  requestId: string,
-  clientIPAddress: string,
-  actionName: string,
-  errorCode: string
-): void {
+export function logActionErrorResult(server: ActionLogger, errorCode: string): void {
   if (!server.logging.actionResult) {
     return
   }
+
+  const { requestId, clientIPAddress, actionName } = server.actionContext
 
   log({
     type: "action_error_result",
@@ -229,6 +223,8 @@ export interface RequestEventTags {
   applicationAction?: string
 }
 
+// Requests that aren't dispatched as an action, such as those of an application action, pass their own
+// ID and address.
 export function logRequestEvent(
   server: Logger,
   eventName: string,
@@ -248,6 +244,15 @@ export function logRequestEvent(
     event: eventName,
     tags
   })
+}
+
+export function logActionEvent(
+  server: ActionLogger,
+  eventName: string,
+  tags: RequestEventTags
+): void {
+  const { requestId, clientIPAddress } = server.actionContext
+  logRequestEvent(server, eventName, requestId, clientIPAddress, tags)
 }
 
 export const backgroundJobClearData = "clear_data"
@@ -331,15 +336,15 @@ export const emailTypeTwoFactorDeletedNotification = "two_factor_deleted_notific
 export const emailTypeRecoveryCodeUsedNotification = "recovery_code_used_notification"
 
 export function logRequestEmail(
-  server: Logger,
-  requestId: string,
-  clientIPAddress: string,
+  server: ActionLogger,
   emailAddress: string,
   emailType: string
 ): void {
   if (!server.logging.requestEmail) {
     return
   }
+
+  const { requestId, clientIPAddress } = server.actionContext
 
   log({
     type: "request_email",
@@ -361,15 +366,15 @@ export const phoneMessageTypePasswordResetPhoneCode = "password_reset_phone_code
 export const phoneMessageTypeTwoFactorPhoneCode = "two_factor_phone_code"
 
 export function logRequestPhoneMessage(
-  server: Logger,
-  requestId: string,
-  clientIPAddress: string,
+  server: ActionLogger,
   phoneNumber: string,
   phoneMessageType: string
 ): void {
   if (!server.logging.requestPhoneMessage) {
     return
   }
+
+  const { requestId, clientIPAddress } = server.actionContext
 
   log({
     type: "request_phone_message",

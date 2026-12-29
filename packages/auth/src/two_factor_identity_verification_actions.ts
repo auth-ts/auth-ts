@@ -80,8 +80,6 @@ function getTwoFactorErrorCode(
 
 export async function verifyIdentityVerificationUserPasswordAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   identityVerificationSessionToken: string,
   password: string
@@ -116,8 +114,6 @@ export async function verifyIdentityVerificationUserPasswordAction(
     logIdentityVerificationTwoFactorRequestEvent(
       server,
       requestEventIdentityVerificationUserPasswordVerificationFailed,
-      requestId,
-      clientIPAddress,
       user.id,
       identityVerificationSession
     )
@@ -146,8 +142,6 @@ export async function verifyIdentityVerificationUserPasswordAction(
   logIdentityVerificationTwoFactorRequestEvent(
     server,
     requestEventIdentityVerificationUserPasswordVerified,
-    requestId,
-    clientIPAddress,
     user.id,
     identityVerificationSession
   )
@@ -157,8 +151,6 @@ export async function verifyIdentityVerificationUserPasswordAction(
 
 export async function verifyIdentityVerificationTOTPAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   identityVerificationSessionToken: string,
   totp: string
@@ -207,8 +199,6 @@ export async function verifyIdentityVerificationTOTPAction(
     logIdentityVerificationTwoFactorRequestEvent(
       server,
       requestEventIdentityVerificationTOTPVerificationFailed,
-      requestId,
-      clientIPAddress,
       user.id,
       identityVerificationSession
     )
@@ -237,8 +227,6 @@ export async function verifyIdentityVerificationTOTPAction(
   logIdentityVerificationTwoFactorRequestEvent(
     server,
     requestEventIdentityVerificationTOTPVerificationCompleted,
-    requestId,
-    clientIPAddress,
     user.id,
     identityVerificationSession
   )
@@ -250,8 +238,6 @@ export async function verifyIdentityVerificationTOTPAction(
 
 export async function verifyIdentityVerificationRecoveryCodeAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   identityVerificationSessionToken: string,
   recoveryCode: string
@@ -296,8 +282,6 @@ export async function verifyIdentityVerificationRecoveryCodeAction(
     logIdentityVerificationTwoFactorRequestEvent(
       server,
       requestEventIdentityVerificationRecoveryCodeVerificationFailed,
-      requestId,
-      clientIPAddress,
       user.id,
       identityVerificationSession
     )
@@ -326,13 +310,11 @@ export async function verifyIdentityVerificationRecoveryCodeAction(
   logIdentityVerificationTwoFactorRequestEvent(
     server,
     requestEventIdentityVerificationRecoveryCodeVerificationCompleted,
-    requestId,
-    clientIPAddress,
     user.id,
     identityVerificationSession
   )
 
-  await notifyRecoveryCodeUsed(server, requestId, clientIPAddress, user)
+  await notifyRecoveryCodeUsed(server, user)
 
   return { values: { verifiedAction: identityVerificationSession.verifyingAction } }
 }

@@ -75,8 +75,6 @@ async function validateActionRecoveryCodeGenerationSession(
 
 export async function startRecoveryCodeGenerationAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string
 ): Promise<ActionResult<"start_recovery_code_generation">> {
   const validated = await validateActionSession(server, sessionToken)
@@ -134,8 +132,6 @@ export async function startRecoveryCodeGenerationAction(
 
   logRecoveryCodeGenerationStartedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
     recoveryCodeGenerationSession.id,
@@ -193,8 +189,6 @@ export async function cancelRecoveryCodeGenerationAction(
 
 export async function confirmRecoveryCodeGenerationAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   recoveryCodeGenerationSessionToken: string
 ): Promise<ActionResult<"confirm_recovery_code_generation">> {
@@ -242,8 +236,6 @@ export async function confirmRecoveryCodeGenerationAction(
 
   logRecoveryCodeGenerationCompletedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
     recoveryCodeGenerationSession.id
@@ -251,8 +243,6 @@ export async function confirmRecoveryCodeGenerationAction(
 
   await sendNotificationEmail(
     server,
-    requestId,
-    clientIPAddress,
     user.emailAddress,
     emailTypeRecoveryCodesGeneratedNotification,
     server.emails.sendRecoveryCodesGeneratedNotificationEmail

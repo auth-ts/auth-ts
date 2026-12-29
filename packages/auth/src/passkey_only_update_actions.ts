@@ -25,8 +25,6 @@ import { getUser } from "./user"
 
 export async function renamePasskeyAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   passkeyId: string,
   passkeyName: string
@@ -54,14 +52,7 @@ export async function renamePasskeyAction(
     return { errorCode: "unexpected_error" }
   }
 
-  logPasskeyRenamedRequestEvent(
-    server,
-    requestId,
-    clientIPAddress,
-    session.id,
-    session.userId,
-    passkeyId
-  )
+  logPasskeyRenamedRequestEvent(server, session.id, session.userId, passkeyId)
 
   return { values: {} }
 }
@@ -122,8 +113,6 @@ async function validateActionPasskeyOnlyUpdateSession(
 
 export async function startPasskeyOnlyUpdateAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   passkeyOnly: boolean
 ): Promise<ActionResult<"start_passkey_only_update">> {
@@ -200,8 +189,6 @@ export async function startPasskeyOnlyUpdateAction(
 
   logPasskeyOnlyUpdateStartedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
     passkeyOnlyUpdateSession.id,
@@ -256,8 +243,6 @@ export async function cancelPasskeyOnlyUpdateAction(
 
 export async function confirmPasskeyOnlyUpdateAction(
   server: ActionServer,
-  requestId: string,
-  clientIPAddress: string,
   sessionToken: string,
   passkeyOnlyUpdateSessionToken: string
 ): Promise<ActionResult<"confirm_passkey_only_update">> {
@@ -332,8 +317,6 @@ export async function confirmPasskeyOnlyUpdateAction(
 
   logPasskeyOnlyUpdateCompletedRequestEvent(
     server,
-    requestId,
-    clientIPAddress,
     session.id,
     session.userId,
     passkeyOnlyUpdateSession.id,
@@ -347,8 +330,6 @@ export async function confirmPasskeyOnlyUpdateAction(
 
   await sendNotificationEmail(
     server,
-    requestId,
-    clientIPAddress,
     user.emailAddress,
     emailTypePasskeyOnlyUpdatedNotification,
     server.emails.sendPasskeyOnlyUpdatedNotificationEmail &&
