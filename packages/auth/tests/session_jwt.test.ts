@@ -1508,7 +1508,7 @@ describe("options", () => {
     ["an empty secret", { key: "" }, "at least 32 characters"],
     ["a short secret in a list", { key: [secret, "short"] }, "at least 32 characters"],
     ["an empty list", { key: [] }, "must not be empty"],
-    ["a number", { key: 1 }, "at least 32 characters"],
+    ["a number", { key: 1 }, "jwt.key must be a string"],
     [
       "a private key without an algorithm",
       { key: `-----BEGIN PRIVATE KEY-----\n${secret}` },

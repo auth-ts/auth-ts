@@ -1,3 +1,4 @@
+import { resolveBasePath } from "./base_path"
 import type {
   IfSetupKnown,
   InputFor,
@@ -138,8 +139,8 @@ async function cancelBody(response: Response): Promise<void> {
 export function createAuthClient<T = unknown>(options?: AuthClientOptions): TypedAuthClient<T>
 
 export function createAuthClient(options: AuthClientOptions = {}): AuthClient {
-  const { baseURL = "", basePath = "/api/auth" } = options
-  const actionURL = `${baseURL.replace(/\/$/, "")}${basePath}/action`
+  const { baseURL = "", basePath } = options
+  const actionURL = `${baseURL.replace(/\/$/, "")}${resolveBasePath(basePath)}/action`
 
   return {
     async sendAction<A extends ActionName>(

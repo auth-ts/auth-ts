@@ -415,18 +415,17 @@ const notifications = {
   ]
 }
 
-// The types refuse one in the wrong option, but a variable can still have it.
-test("a notification only comes from its own option", async () => {
+test("each option has its own notifications", async () => {
   const names = Object.values(notifications).flat()
   const calls: string[] = []
 
   const options = Object.fromEntries(
-    Object.keys(notifications).map((optionName) => [
+    Object.entries(notifications).map(([optionName, optionNames]) => [
       optionName,
       {
-        sendCode: async () => {},
+        ...(optionName === "emailAddress" && { sendCode: async () => {} }),
         ...Object.fromEntries(
-          names.map((name) => [name, async () => void calls.push(`${optionName}.${name}`)])
+          optionNames.map((name) => [name, async () => void calls.push(`${optionName}.${name}`)])
         )
       }
     ])
@@ -448,13 +447,13 @@ test("a notification only comes from its own option", async () => {
   }
 })
 
-test("sendCode can use the other fields of its option", async () => {
+test("sendCode is called on its option", async () => {
   const sent: string[] = []
 
   const contact = {
-    from: "Example",
     async sendCode({ to, code }: { to: string; code: string }) {
-      sent.push(`${this.from} ${to} ${code}`)
+      expect(this).toBe(contact)
+      sent.push(`${to} ${code}`)
     }
   }
 
@@ -468,7 +467,7 @@ test("sendCode can use the other fields of its option", async () => {
   const request = new Request("https://example.com")
   await emails.sendCode({ to: emailAddress, code: "1", purpose: "signin", request })
   await phoneMessages.sendCode({ to: phoneNumber, code: "2", purpose: "signin", request })
-  expect(sent).toEqual([`Example ${emailAddress} 1`, `Example ${phoneNumber} 2`])
+  expect(sent).toEqual([`${emailAddress} 1`, `${phoneNumber} 2`])
 })
 
 describe("which codes are on", () => {
@@ -951,7 +950,7 @@ describe("createAuth without types", () => {
       const [key] = ["email", "phone", "enable"].filter((other) => other in value)
 
       expect(() => create(configure(value))).toThrow(
-        `${name}.${key} isn't an option. ${name} only takes enabled, emailAddress and phoneNumber`
+        `Unknown option "${name}.${key}". ${name} takes enabled, emailAddress, phoneNumber`
       )
     })
 
@@ -968,7 +967,11 @@ describe("createAuth without types", () => {
         Object.create({ __proto__: null, email: true })
       ]
 
-      for (const value of [[], ["emailAddress"], "false", 1, new Choice(), ...inherited]) {
+      for (const value of [[], ["emailAddress"], new Choice(), () => {}, ...inherited]) {
+        expect(() => create(configure(value))).toThrow(`${name} must be a plain object`)
+      }
+
+      for (const value of ["false", 1]) {
         expect(() => create(configure(value))).toThrow(`${name} must be true, false or an object`)
       }
     })

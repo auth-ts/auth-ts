@@ -227,7 +227,10 @@ test("compares nothing with snapshots that leave out the types", async () => {
 
 test.each([
   ['"serial"', `database.id must be "integer", "uuid", a function`],
-  ['{ users: "integer" }', "database.id has no table 'users'"]
+  ['{ users: "integer" }', "database.id has no table 'users'"],
+  // It could be "integer", which needs other columns.
+  ["env.ID", "database.id comes from a binding that is missing here"],
+  ["{ user: env.ID }", "database.id comes from a binding that is missing here"]
 ])("refuses %s", async (id, error) => {
   await write("auth.ts", withId(id, "sqlite"))
   const { code, output } = await run()

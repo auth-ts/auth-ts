@@ -311,6 +311,8 @@ google: {
 }
 ```
 
+If neither is set, or the variable for `tokenEncryptionKey` is missing, tokens can't be stored or read, and the log says which one is not set. Nobody can sign in with the provider until then. To go back to `clientSecret`, remove `tokenEncryptionKey` instead of setting it to `undefined`.
+
 To rotate the key without invalidating existing tokens, pass an array with the newest key first. Older keys and `clientSecret` are still tried when decrypting, and tokens (including retained refresh tokens) are re-encrypted with the primary key on sign-in or token refresh. Keep older keys in the array until affected accounts have refreshed their tokens or signed in again:
 
 ```ts
@@ -379,7 +381,7 @@ These settings are optional:
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `enabled`                 | `false` turns the provider off for a while. The accounts stay connected, and people can still disconnect them.                                                                            |
 | `automaticLinking`        | `false` stops connecting [by email address](#dont-connect-accounts-automatically).                                                                                                        |
-| `authorizationParams`     | Extra parameters for `authorizationURL`.                                                                                                                                                  |
+| `authorizationParams`     | Extra parameters for `authorizationURL`, as strings.                                                                                                                                      |
 | `tokenEndpointAuthMethod` | `"client_secret_basic"` sends the client secret in a header. By default it goes in the body.                                                                                              |
 | `tokenEncryptionKey`      | Key or array of keys (at least 32 characters each, newest first) used to encrypt and rotate stored OAuth tokens independently of `clientSecret`.                                          |
 | `callbackURL`             | The full URL the provider sends people to, not where they end up in your app. Set it if your proxy doesn't send `X-Forwarded-Proto`, so the provider would get `http` instead of `https`. |

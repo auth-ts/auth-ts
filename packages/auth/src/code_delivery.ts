@@ -1,5 +1,3 @@
-import { checkSwitch, type Feature, resolveFeature } from "./feature_options"
-
 /** Why a code is sent by email, to choose its text. */
 export type EmailCodePurpose =
   | "signup"
@@ -84,31 +82,6 @@ export type CodeChannel = "emailAddress" | "phoneNumber"
 export type CodeChannels = Record<CodeChannel, boolean>
 
 export const codeChannels: readonly CodeChannel[] = ["emailAddress", "phoneNumber"]
-
-/**
- * Without a choice, codes can go everywhere, so a misspelled one must not count as none. This also checks
- * an option that is off, because it may be on the next time the app starts.
- */
-export function resolveCodeOptions(
-  name: string,
-  option: Feature<CodeOptions> | undefined
-): CodeOptions | undefined {
-  const options: CodeOptions | undefined = resolveFeature(name, option)
-
-  for (const key of Object.keys(options ?? {})) {
-    if (key !== "enabled" && !codeChannels.some((channel) => channel === key)) {
-      throw new Error(
-        `${name}.${key} isn't an option. ${name} only takes enabled, emailAddress and phoneNumber`
-      )
-    }
-  }
-
-  for (const channel of codeChannels) {
-    checkSwitch(`${name}.${channel}`, options?.[channel])
-  }
-
-  return options
-}
 
 /** Only the ones that are true. Nothing is on by default. */
 export function getChosenCodeChannels(options: CodeOptions): CodeChannels {

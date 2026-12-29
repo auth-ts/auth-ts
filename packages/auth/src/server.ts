@@ -13,8 +13,7 @@ import {
   checkCodeChannels,
   codeChannels,
   getChosenCodeChannels,
-  getCodeChannels,
-  resolveCodeOptions
+  getCodeChannels
 } from "./code_delivery"
 import { AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
 import type { DatabaseAdapter } from "./database_adapter"
@@ -34,7 +33,7 @@ import type {
   TwoFactorOptions,
   TwoFactorPhoneOptions
 } from "./two_factor_options"
-import { checkSwitch, type Feature, isFeatureConfigured, resolveFeature } from "./feature_options"
+import { type Feature, isFeatureConfigured, resolveFeature } from "./feature_options"
 import { type IdColumns, resolveIds } from "./ids"
 import type { AllowSignin, LifecycleOptions } from "./lifecycle"
 import type { ActionContext, ActionLogger, LoggingOptions } from "./logging"
@@ -47,6 +46,8 @@ import {
   logBackgroundJobRunCompletion
 } from "./logging"
 import type { OAuthProvider } from "./oauth"
+import { checkAuthOptions, checkURL } from "./option_checks"
+import { resolveBasePath } from "./base_path"
 import { generateLongItemId } from "./random"
 import {
   DatabaseLimit,
@@ -274,8 +275,7 @@ export function getAuthDatabase({ database }: Pick<AuthOptions, "database">): Da
   return "findOne" in database ? database : createDrizzleAuthDatabase(database)
 }
 
-// A variable can also have functions of another option, which TypeScript only refuses in a literal. Those
-// must not replace the ones in the right place.
+// Without emailAddress there's nowhere to send any of them.
 function getEmails(options: Record<string, unknown>): Emails {
   const emails: Record<string, unknown> = {}
 
@@ -284,26 +284,16 @@ function getEmails(options: Record<string, unknown>): Emails {
     const send = option?.[name]
 
     if (typeof send === "function") {
+      if (!isFeatureConfigured(options.emailAddress)) {
+        throw new Error(`${optionName}.${name} needs emailAddress. Without it, nothing is sent`)
+      }
+
       // It can use the other fields of its option.
       emails[name] = send.bind(option)
     }
   }
 
   return emails as unknown as Emails
-}
-
-function checkOAuthProviders(oauth: unknown): void {
-  if (oauth !== undefined && oauth !== null && typeof oauth !== "object") {
-    throw new Error("oauth must be an object with a provider for each name")
-  }
-
-  for (const [name, provider] of Object.entries(oauth ?? {})) {
-    if (typeof provider !== "object" || provider === null) {
-      throw new Error(
-        `oauth.${name} must be a provider. To turn it off, set enabled to false in its options`
-      )
-    }
-  }
 }
 
 function checkTwoFactorOptions(
@@ -315,30 +305,47 @@ function checkTwoFactorOptions(
     )
   }
 
-  if (typeof twoFactor?.totp === "boolean") {
+  const totp: unknown = twoFactor?.totp
+
+  // JavaScript can also pass null.
+  if (totp === undefined || totp === null) {
+    return
+  }
+
+  if (typeof totp !== "object" || !("issuer" in totp && "encryptionKey" in totp)) {
     throw new Error("password.twoFactor.totp needs an issuer and an encryptionKey")
   }
 
-  for (const name of ["enabled", ...codeChannels] as const) {
-    checkSwitch(`password.twoFactor.${name}`, twoFactor?.[name])
+  const { issuer } = totp
+
+  if (issuer !== undefined && (typeof issuer !== "string" || issuer === "")) {
+    throw new Error("password.twoFactor.totp.issuer must be a string that isn't empty")
   }
 }
 
 export function createSharedServer(options: AuthOptions): SharedServer {
-  const session = resolveSessionOptions(options.session)
+  checkAuthOptions(options)
+  const session = resolveSessionOptions(options.session ?? undefined)
 
   const passwordOptions: PasswordOptions | undefined = resolveFeature("password", options.password)
   const passkeyOptions: PasskeyOptions | undefined = resolveFeature("passkey", options.passkey)
 
-  const signinCodeOptions = resolveCodeOptions("signinCode", options.signinCode)
+  const signinCodeOptions: CodeOptions | undefined = resolveFeature(
+    "signinCode",
+    options.signinCode
+  )
 
   const usernameOptions = resolveFeature("username", options.username)
-  const passwordResetOptions = resolveCodeOptions("password.reset", passwordOptions?.reset)
+
+  const passwordResetOptions: CodeOptions | undefined = resolveFeature(
+    "password.reset",
+    passwordOptions?.reset
+  )
+
   const password = passwordOptions !== undefined
   const passkey = passkeyOptions !== undefined
   const passkeyOnly = passkeyOptions?.allowPasskeyOnly === true
   const signinCode = signinCodeOptions !== undefined
-  checkOAuthProviders(options.oauth)
   const oauthProviders = options.oauth ?? {}
   const oauth = Object.keys(oauthProviders).length > 0
 
@@ -375,13 +382,11 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     throw new Error("password and signinCode need emailAddress or phoneNumber")
   }
 
-  const emails = emailAddress
-    ? getEmails({
-        emailAddress: options.emailAddress,
-        password: passwordOptions,
-        passkey: passkeyOptions
-      })
-    : ({} as Emails)
+  const emails = getEmails({
+    emailAddress: options.emailAddress,
+    password: passwordOptions,
+    passkey: passkeyOptions
+  })
 
   const phoneMessages = (
     phoneNumber ? { sendCode: options.phoneNumber!.sendCode.bind(options.phoneNumber) } : {}
@@ -419,8 +424,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   // The codes of a second step can always confirm it's the user. These are added to them, for people who
   // haven't set up a second step yet. Everyone else needs one of theirs.
-  const twoFactorIdentityOptions =
-    resolveCodeOptions(
+  const twoFactorIdentityOptions: CodeOptions =
+    resolveFeature(
       "password.twoFactor.identityVerification",
       twoFactorOptions?.identityVerification
     ) ?? {}
@@ -439,8 +444,12 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     )
   }
 
-  checkTOTPEncryptionKey(twoFactorOptions?.totp)
-  checkOAuthTokenEncryptionKeys(oauthProviders)
+  checkEncryptionKey("password.twoFactor.totp.encryptionKey", twoFactorOptions?.totp?.encryptionKey)
+
+  for (const [name, provider] of Object.entries(oauthProviders)) {
+    checkEncryptionKey(`oauth.${name}.tokenEncryptionKey`, provider.tokenEncryptionKey)
+  }
+
   checkCookieDomain(options.cookies?.domain)
   checkCookiePrefix(options.cookies?.prefix)
 
@@ -557,8 +566,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     recoveryCodes: (enabledAuthMethods.passkey && passkeyOnly) || twoFactor,
     recoveryCodeTables: passkeyOnly || twoFactor,
     oauthProviders,
-    configuredOrigin: options.origin === undefined ? null : parseOrigin(options.origin),
-    trustedOrigins: (options.trustedOrigins ?? []).map(parseOrigin),
+    configuredOrigin: options.origin === undefined ? null : parseOrigin("origin", options.origin),
+    trustedOrigins: parseTrustedOrigins(options.trustedOrigins ?? []),
     cookieDomain: options.cookies?.domain ?? null,
     cookiePrefix: options.cookies?.prefix ?? null,
     setCookie: options.setCookie ?? null,
@@ -570,24 +579,29 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     onAccountDeleted: options.onAccountDeleted,
     session,
     jwt: resolveSessionJWTOptions(options.jwt),
-    basePath: options.basePath ?? "/api/auth",
+    basePath: resolveBasePath(options.basePath),
     emails,
     phoneMessages,
     signinCodeChannels,
     passwordResetChannels,
     logging: {
-      internalError: true,
-      backgroundJob: true,
-      actionResult: false,
-      requestEmail: false,
-      requestPhoneMessage: false,
-      requestEvent: false,
-      ...options.logs
+      internalError: options.logs?.internalError ?? true,
+      backgroundJob: options.logs?.backgroundJob ?? true,
+      actionResult: options.logs?.actionResult ?? false,
+      requestEmail: options.logs?.requestEmail ?? false,
+      requestPhoneMessage: options.logs?.requestPhoneMessage ?? false,
+      requestEvent: options.logs?.requestEvent ?? false
     },
     // With true they are in the JSON logs, and with false the app doesn't want them.
     explainRejections: options.logs?.actionResult === undefined && isDevelopment(),
-    clientIPAddressHeader: options.clientIPAddressHeader ?? "X-Real-IP",
-    clientIPCountryHeader: options.clientIPCountryHeader || null,
+    clientIPAddressHeader: parseHeaderName(
+      "clientIPAddressHeader",
+      options.clientIPAddressHeader ?? "X-Real-IP"
+    ),
+    clientIPCountryHeader:
+      (options.clientIPCountryHeader ?? "") === ""
+        ? null
+        : parseHeaderName("clientIPCountryHeader", options.clientIPCountryHeader!),
     cpuIntensiveSemaphore: new Semaphore(
       Math.max(
         1,
@@ -718,31 +732,20 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 }
 
 // A key that isn't there yet, such as during a build, fails when it is first used instead.
-function checkTOTPEncryptionKey(totp: TOTPOptions | undefined): void {
-  const encryptionKey = totp?.encryptionKey
-
+function checkEncryptionKey(name: string, encryptionKey: unknown): void {
   if (encryptionKey === undefined) {
     return
   }
 
-  if (Array.isArray(encryptionKey)) {
-    if (encryptionKey.length < 1) {
-      throw new Error("password.twoFactor.totp.encryptionKey must not be empty")
-    }
+  // With Array.from, a hole in the list counts as a missing key.
+  const keys = Array.isArray(encryptionKey) ? Array.from(encryptionKey) : [encryptionKey]
 
-    for (let i = 0; i < encryptionKey.length; i++) {
-      const key = encryptionKey[i]
-
-      if (!(i in encryptionKey) || typeof key !== "string" || key.length < 32) {
-        throw new Error("password.twoFactor.totp.encryptionKey must have at least 32 characters")
-      }
-    }
-
-    return
+  if (keys.length < 1) {
+    throw new Error(`${name} must not be empty`)
   }
 
-  if (typeof encryptionKey !== "string" || encryptionKey.length < 32) {
-    throw new Error("password.twoFactor.totp.encryptionKey must have at least 32 characters")
+  if (keys.some((key) => typeof key !== "string" || key.length < 32)) {
+    throw new Error(`${name} must have at least 32 characters`)
   }
 }
 
@@ -769,38 +772,6 @@ function checkCookiePrefix(cookiePrefix: string | undefined): void {
     throw new Error(
       "cookies.prefix must be 1 to 64 letters, digits, hyphens and underscores, and start with a letter or digit"
     )
-  }
-}
-
-function checkOAuthTokenEncryptionKeys(oauthProviders: Record<string, OAuthProvider>): void {
-  for (const [providerName, provider] of Object.entries(oauthProviders)) {
-    const { tokenEncryptionKey } = provider
-
-    if (tokenEncryptionKey === undefined) {
-      continue
-    }
-
-    if (Array.isArray(tokenEncryptionKey)) {
-      if (tokenEncryptionKey.length < 1) {
-        throw new Error(`oauth.${providerName}.tokenEncryptionKey must not be empty`)
-      }
-
-      for (let i = 0; i < tokenEncryptionKey.length; i++) {
-        const key = tokenEncryptionKey[i]
-
-        if (!(i in tokenEncryptionKey) || typeof key !== "string" || key.length < 32) {
-          throw new Error(
-            `oauth.${providerName}.tokenEncryptionKey must have at least 32 characters`
-          )
-        }
-      }
-
-      continue
-    }
-
-    if (typeof tokenEncryptionKey !== "string" || tokenEncryptionKey.length < 32) {
-      throw new Error(`oauth.${providerName}.tokenEncryptionKey must have at least 32 characters`)
-    }
   }
 }
 
@@ -877,7 +848,26 @@ function getCallbackOrigin(request: Request): string {
     : getRequestOrigin(request)
 }
 
-function parseOrigin(value: string): string {
+// Reading a header with any other name throws, which would refuse every request.
+function parseHeaderName(name: string, value: string): string {
+  if (typeof value !== "string" || !/^[\w!#$%&'*+.^`|~-]+$/.test(value)) {
+    throw new Error(`${name} must be the name of a header, such as X-Real-IP`)
+  }
+
+  return value
+}
+
+function parseTrustedOrigins(values: string[]): string[] {
+  if (!Array.isArray(values)) {
+    throw new Error("trustedOrigins must be a list of URLs")
+  }
+
+  // map skips the holes of a list, and Array.from doesn't.
+  return Array.from(values, (value, index) => parseOrigin(`trustedOrigins[${index}]`, value))
+}
+
+function parseOrigin(name: string, value: string): string {
+  checkURL(name, value)
   const { protocol, host, origin } = new URL(value)
   // App addresses such as capacitor://localhost have the origin "null".
   return origin === "null" ? `${protocol}//${host}` : origin

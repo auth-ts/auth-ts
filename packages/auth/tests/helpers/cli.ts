@@ -20,7 +20,11 @@ export function runCLI(
       [jiti, cli, ...parameters],
       {
         cwd: directory,
-        env: { ...process.env, DATABASE_URL: "postgresql://user:password@localhost/db" }
+        // Without the other variables of this process, because the CLI would use them as bindings.
+        env: {
+          PATH: process.env.PATH,
+          DATABASE_URL: "postgresql://user:password@localhost/db"
+        }
       },
       (error, stdout, stderr) =>
         resolve({ code: Number(error?.code ?? 0), output: `${stdout}${stderr}`.trim() })
@@ -33,10 +37,18 @@ import { createAuth, createAuthDatabase } from "@auth-ts/auth"
 
 const send = async () => {}
 
+const provider = {
+  clientId: "a",
+  clientSecret: "a",
+  authorizationURL: "https://example.com/authorize",
+  tokenURL: "https://example.com/token",
+  scopes: [],
+  getUser: send
+}
+
 export const auth = createAuth({
   database: createAuthDatabase({
     query: env.DB.query,
-    execute: env.DB.execute,
     transaction: env.DB.transaction
   }),
   emailAddress: {

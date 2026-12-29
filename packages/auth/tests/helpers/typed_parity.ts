@@ -32,8 +32,6 @@ const createAuths = (
 ) => {
   const shared = { database, rateLimit: false } as const
   const emailOptions = { ...shared, emailAddress, password, signinCode }
-  const passwordWithNote = { reset: true, note: "for the app" }
-  const optionsWithNote = { ...shared, phoneNumber, password, note: "for the app" }
 
   return {
     email: createAuth(emailOptions),
@@ -107,13 +105,6 @@ const createAuths = (
       jwt: false,
       oauth: { acme }
     }),
-    ownPropertyInPassword: createAuth({
-      ...shared,
-      emailAddress,
-      password: passwordWithNote,
-      applicationActions: ["export_data"]
-    }),
-    ownPropertyInOptions: createAuth(optionsWithNote),
     conditional: createAuth(
       flag
         ? { ...shared, username: {}, emailAddress, signinCode }
@@ -473,25 +464,6 @@ export const conditionalMethods = async (): Promise<void> => {
   await passkey.sendAction("start_passkey_signin")
   // @ts-expect-error only set while passkeys are off
   await passkey.sendAction("start_passkey_only_update", { passkeyOnly: true })
-}
-
-// The app's own properties leave the configured actions as they are.
-export const ownProperties = async (): Promise<void> => {
-  const nested = createAuthClient<Auths["ownPropertyInPassword"]>()
-  await nested.sendAction("start_password_reset", email)
-  // @ts-expect-error no passkeys
-  await nested.sendAction("start_passkey_signin")
-
-  void (async (auth: Auths["ownPropertyInPassword"]) => {
-    await auth.startApplicationAction(new Request("a"), { action: "export_data" })
-    // @ts-expect-error not in applicationActions
-    await auth.startApplicationAction(new Request("a"), { action: "import_data" })
-  })
-
-  const topLevel = createAuthClient<Auths["ownPropertyInOptions"]>()
-  await topLevel.sendAction("start_password_reset", phone)
-  // @ts-expect-error no passkeys
-  await topLevel.sendAction("start_passkey_signin")
 }
 
 // Senders alone turn nothing on, and an explicit choice is the only thing that's on.

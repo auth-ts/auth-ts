@@ -18,7 +18,8 @@ import {
   SignJWT,
   UnsecuredJWT
 } from "jose"
-import { checkSwitch } from "./feature_options"
+import { isFeatureConfigured } from "./feature_options"
+import { checkURL } from "./option_checks"
 import type { Session } from "./public_results"
 import {
   getRequestSessionToken,
@@ -289,15 +290,16 @@ function checkKeys(path: string, algorithm: SessionJWTAlgorithm, key: string | s
 export function resolveSessionJWTOptions(
   option: SessionJWTOptions | false | undefined
 ): ResolvedSessionJWTOptions | null {
-  if (option === undefined) {
+  // JavaScript can also pass null.
+  if (!isFeatureConfigured(option)) {
     return null
   }
 
-  if ((option as unknown) === true) {
-    throw new Error("jwt needs a key, so it can't be true")
-  }
+  const options = option === false ? { enabled: false } : option
 
-  const options: SessionJWTOptions = option === false ? { enabled: false } : option
+  if (typeof options !== "object" || !(options.enabled === false || "key" in options)) {
+    throw new Error("jwt needs a key. To turn it off, set it to false")
+  }
 
   const {
     enabled = true,
@@ -308,11 +310,13 @@ export function resolveSessionJWTOptions(
     audience
   }: JWTSettings & { key?: string | string[] } = options
 
-  checkSwitch("jwt.enabled", enabled)
   checkAlgorithm("jwt.algorithm", algorithm)
 
-  if (issuer !== undefined && !URL.canParse(issuer)) {
-    throw new Error("jwt.issuer must be a URL")
+  // It can also be a name, such as urn:example:auth. With // it's a URL, and can have a password.
+  const isName = typeof issuer === "string" && /^(urn|did):(?!\/\/)[^\s\p{Cc}]+$/iu.test(issuer)
+
+  if (issuer !== undefined && !isName) {
+    checkURL("jwt.issuer", issuer)
   }
 
   checkText("jwt.audience", audience)
@@ -323,6 +327,10 @@ export function resolveSessionJWTOptions(
     durationSeconds: checkExpirationTime("jwt.expirationTime", expirationTime),
     issuer: issuer ?? null,
     audience: audience ?? null
+  }
+
+  if ([key].flat().some((value: unknown) => value !== undefined && typeof value !== "string")) {
+    throw new Error("jwt.key must be a string or a list of strings")
   }
 
   // The key isn't used while it's off, so it can be missing.

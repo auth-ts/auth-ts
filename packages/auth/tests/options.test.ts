@@ -68,7 +68,7 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
 
     describe.each(identifierSets)(
       "email addresses: $emailAddress, phone numbers: $phoneNumber, usernames: $username, passkey-only: $allowPasskeyOnly, two-step verification: $hasTwoFactor, application actions: $applicationActions, session: $session",
-      (identifiers) => {
+      ({ hasTwoFactor, ...identifiers }) => {
         test.each([
           ["left out", { methods }],
           ["turned off", { methods, disabledMethods: otherMethods }]
@@ -79,8 +79,7 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
             const passkeyOnly = methods.includes("passkey") && identifiers.allowPasskeyOnly
 
             const twoFactorConfigured =
-              identifiers.hasTwoFactor &&
-              (methods.includes("password") || "disabledMethods" in options)
+              hasTwoFactor && (methods.includes("password") || "disabledMethods" in options)
 
             const identityVerification =
               methods.some((method) => method !== "password") || twoFactorConfigured
@@ -386,9 +385,6 @@ test("types which options are required", () => {
     // @ts-expect-error a sign-in code needs somewhere to go
     createAuth({ database, oauth, signinCode: true })
   ).toThrow("password and signinCode need emailAddress or phoneNumber")
-
-  // @ts-expect-error notices need emailAddress
-  createAuth({ database, oauth, passkey: { sendPasskeyDeletedNotificationEmail: async () => {} } })
 
   createAuth({ database, phoneNumber, password: { reset: { phoneNumber: true } } })
   createAuth({ database, phoneNumber, signinCode: true, passkey: true, oauth })

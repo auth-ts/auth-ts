@@ -12,7 +12,7 @@ import {
   logActionInternalError,
   logRequestEmail
 } from "./logging"
-import { createAuthorizationURL, getOAuthProvider, resolveRedirectURL } from "./oauth"
+import { createAuthorizationURL, getOAuthProviderForSignin, resolveRedirectURL } from "./oauth"
 import { getOAuthAccount, getUserOAuthAccounts } from "./oauth_account"
 import {
   createOAuthAccountConnectionSession,
@@ -164,7 +164,7 @@ export async function startOAuthSigninAction(
   redirectURL: string,
   errorURL: string
 ): Promise<ActionResult<"start_oauth_signin">> {
-  const provider = getOAuthProvider(server, providerName)
+  const provider = getOAuthProviderForSignin(server, providerName)
 
   if (provider === null) {
     return { errorCode: "oauth_provider_not_found" }
@@ -300,7 +300,7 @@ export async function issueIdentityVerificationOAuthAuthorizationURLAction(
     return { errorCode: methodErrorCode }
   }
 
-  const provider = getOAuthProvider(server, providerName)
+  const provider = getOAuthProviderForSignin(server, providerName)
 
   if (provider === null) {
     return { errorCode: "oauth_provider_not_found" }
@@ -383,7 +383,7 @@ export async function startOAuthAccountConnectionAction(
 
   const { session } = validated
 
-  if (getOAuthProvider(server, providerName) === null) {
+  if (getOAuthProviderForSignin(server, providerName) === null) {
     return { errorCode: "oauth_provider_not_found" }
   }
 
@@ -505,7 +505,7 @@ export async function issueOAuthAccountConnectionAuthorizationURLAction(
 
   const { oauthAccountConnectionSession } = validated
 
-  const provider = getOAuthProvider(server, oauthAccountConnectionSession.provider)
+  const provider = getOAuthProviderForSignin(server, oauthAccountConnectionSession.provider)
 
   if (provider === null) {
     return { errorCode: "oauth_provider_not_found" }

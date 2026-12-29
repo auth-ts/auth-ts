@@ -93,6 +93,7 @@ async function createDatabase(provider: OAuthProvider): Promise<DocumentDatabase
   })
 
   const tokens = await encryptOAuthTokens(
+    "acme",
     provider,
     { accessToken, refreshToken: null, accessTokenExpiresAt: null },
     `acme:${id}`
