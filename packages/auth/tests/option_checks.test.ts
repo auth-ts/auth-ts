@@ -596,6 +596,51 @@ describe("misspelled options", () => {
     expect(() => createAuth({ ...base, session })).toThrow("Did you mean accountSwitching?")
   })
 
+  test("a misspelled reset doesn't leave password resets on", () => {
+    const message = "password.resett isn't an option. Did you mean reset?"
+
+    expect(() =>
+      // @ts-expect-error it's reset
+      createAuth({ database, emailAddress, phoneNumber, password: { resett: false } })
+    ).toThrow(message)
+
+    // @ts-expect-error it's reset
+    expect(() => createAuth({ database, emailAddress, password: { resett: false } })).toThrow(
+      message
+    )
+
+    // TypeScript allows it in a variable.
+    const password = { enabled: true, resett: false }
+    expect(() => createAuth({ database, emailAddress, phoneNumber, password })).toThrow(message)
+
+    for (const name of ["Reset", "rset", "rezet", "erset"]) {
+      expect(() => createUntyped({ password: { [name]: false } })).toThrow(
+        `password.${name} isn't an option. Did you mean reset?`
+      )
+    }
+  })
+
+  test("reset keeps its default and its choices", () => {
+    const base = { database, emailAddress, phoneNumber } as const
+
+    const getChannels = (options: AuthOptions) => {
+      const { passwordResetChannels } = createSharedServer(options)
+      return [passwordResetChannels.emailAddress, passwordResetChannels.phoneNumber]
+    }
+
+    const both = { emailAddress: true, phoneNumber: true }
+    const email = { emailAddress: true, phoneNumber: false }
+    expect(getChannels({ ...base, password: {} })).toEqual([true, true])
+    expect(getChannels({ ...base, password: { reset: true } })).toEqual([true, true])
+    expect(getChannels({ ...base, password: { reset: both } })).toEqual([true, true])
+    expect(getChannels({ ...base, password: { reset: email } })).toEqual([true, false])
+    expect(getChannels({ ...base, password: { reset: false } })).toEqual([false, false])
+
+    createAuth({ ...base, password: {} })
+    createAuth({ ...base, password: { reset: false } })
+    createAuth({ ...base, password: { reset: email } })
+  })
+
   test("the app's own fields stay allowed", () => {
     const own = {
       note: "a",

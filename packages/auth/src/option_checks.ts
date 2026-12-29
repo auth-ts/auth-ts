@@ -376,8 +376,9 @@ function isMisspelling(name: string, known: string): boolean {
     return true
   }
 
-  // Short names are too close to the app's own, such as auth to oauth.
-  if (known.length < 6) {
+  // Short names are too close to the app's own, such as auth to oauth. But a misspelled reset: false
+  // would leave password resets on.
+  if (known.length < 6 && known !== "reset") {
     return false
   }
 
