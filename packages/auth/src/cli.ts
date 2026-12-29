@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { syncBuiltinESMExports } from "node:module"
 import { basename, dirname, join, relative, resolve } from "node:path"
+import nodeURL from "node:url"
 import { parseArgs } from "node:util"
 import { createJiti } from "jiti"
 import { AuthDatabase } from "./database"
@@ -152,7 +154,7 @@ function getConfigFile(config: string | undefined): string {
 
 // What a binding is in text, such as `https://${env.HOST}/token`. It's new every time, so the app's own
 // text never has it, and it can be part of a host.
-const bindingText = `binding-${crypto.randomUUID()}`
+const bindingText = `binding${crypto.randomUUID().replaceAll("-", "")}`
 
 // Stands in for the bindings, which only exist inside a Worker.
 const placeholder: unknown = new Proxy(class {}, {
@@ -171,7 +173,35 @@ const env: unknown = new Proxy(process.env, {
 })
 
 const hasBinding = (value: unknown): boolean =>
-  value === placeholder || (typeof value === "string" && value.includes(bindingText))
+  value === placeholder ||
+  // The config can change its case.
+  (typeof value === "string" && value.toLowerCase().includes(bindingText))
+
+// A port only takes digits, so a config with a binding there would throw. This leaves the port out.
+function allowBindingAsPort(): void {
+  const port = new RegExp(`:${bindingText}`, "gi")
+
+  const removePorts = (values: unknown[]) =>
+    values.map((value) => (typeof value === "string" ? value.replace(port, "") : value))
+
+  const wrap = <T extends object>(parse: T): T =>
+    new Proxy(parse, {
+      apply: (target, self, values) => Reflect.apply(target as Function, self, removePorts(values)),
+      construct: (target, values, newTarget) =>
+        Reflect.construct(target as Function, removePorts(values), newTarget)
+    })
+
+  // Node 22.0 doesn't have it.
+  if ("parse" in URL) {
+    URL.parse = wrap(URL.parse)
+  }
+
+  URL.canParse = wrap(URL.canParse)
+  globalThis.URL = wrap(URL)
+  // For imports from node:url.
+  Object.assign(nodeURL, { URL: globalThis.URL })
+  syncBuiltinESMExports()
+}
 
 // Text from a binding isn't there yet, so checks such as the length of a key would refuse it.
 // Only looks at the fields of an option, because what is in them can be anything, such as a client of
@@ -243,18 +273,7 @@ async function readConfig(file: string): Promise<SchemaOptions> {
     process.loadEnvFile()
   }
 
-  // A port only takes digits, so the config would throw for a binding there. Leaves the port out instead.
-  globalThis.URL = new Proxy(URL, {
-    construct: (target, values, newTarget) =>
-      Reflect.construct(
-        target,
-        values.map((value) =>
-          typeof value === "string" ? value.replaceAll(`:${bindingText}`, "") : value
-        ),
-        newTarget
-      )
-  })
-
+  allowBindingAsPort()
   const configs: library.AuthOptions[] = []
 
   const jiti = createJiti(file, {

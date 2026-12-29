@@ -802,17 +802,28 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
     .replace('"https://example.com/authorize"', 'String(env.ISSUER).trim() + "/authorize"')
     .replace('"https://example.com/token"', "`https://${env.HOST}/token`")
 
+  // Every way to read a URL has to take one with a binding as its port.
+  const urls = `import nodeURL, { URL as NodeURL } from "node:url"
+const input = "https://example.com:" + env.PORT
+if (!URL.canParse(input) || !URL.canParse(input.toUpperCase())) throw new Error("no URL")
+const urls = [new URL(input), URL.parse(input), new URL("/", input), new NodeURL(input), new nodeURL.URL(input), NodeURL.parse(input), new URL(\`https://app.\${env.DOMAIN}\`)]
+if (!urls.every((url) => url instanceof URL)) throw new Error("another class")
+`
+
   await write(
     "src/lib/auth.ts",
-    config.replace(
-      "rateLimit:",
-      `origin: \`https://\${env.HOST}/app\`,
-      trustedOrigins: [\`https://\${env.HOST}/app\`, env.ORIGIN, new URL("https://example.com:" + env.PORT).origin, new URL(\`https://app.\${env.DOMAIN}\`).origin],
+    config
+      .replace("export const auth", () => `${urls}\nexport const auth`)
+      .replace(
+        "rateLimit:",
+        `origin: \`https://\${env.HOST}/app\`,
+      trustedOrigins: [\`https://\${env.HOST}/app\`, env.ORIGIN, ...urls.map((url) => url.origin)],
+      jwt: { key: env.KEY, algorithm: String(env.JWT_ALG).toUpperCase() },
       session: { expiresIn: Number(env.DAYS) || 60 },
       clientIPAddressHeader: env.IP,
       clientIPCountryHeader: env.COUNTRY,
       ${textAroundBindings}`
-    )
+      )
   )
 
   expect(await run("generate")).toMatchObject({ code: 0 })
@@ -834,6 +845,7 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
       "oauth.google.tokenURL must be a URL"
     ],
     ['origin: "https:///app", rateLimit:', "origin must be a URL"],
+    ['jwt: { key: env.KEY, algorithm: "hs256" }, rateLimit:', "jwt.algorithm must be"],
     ['trustedOrigins: [env.ORIGIN, "b.com"], rateLimit:', "trustedOrigins[1] must be a URL"],
     [
       'trustedOrigins: ["auth-ts-binding.example.com"], rateLimit:',
