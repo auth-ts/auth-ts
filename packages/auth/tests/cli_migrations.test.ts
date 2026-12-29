@@ -22,25 +22,34 @@ test("only compares with the file it replaces", async () => {
 
   await write("auth.ts", withPasskeys())
   expect(await run()).toEqual(wrote)
-  const schema = await read("auth-schema.ts")
   await runDrizzleKit(directory, "sqlite", "auth")
-  await write("backup/auth-schema.ts", schema)
 
-  // An old one has nothing to lose, and neither does a missing one.
+  // The documented check in CI compares with a copy of the schema that was deployed.
+  const deployed = await read("auth-schema.ts")
+  const copy = ["--output", "copy/auth-schema.ts"]
+  await write("copy/auth-schema.ts", deployed)
+  expect(await run(...copy)).toEqual({ code: 0, output: "Wrote copy/auth-schema.ts" })
+  expect(await read("copy/auth-schema.ts")).toBe(deployed)
+
+  // An old schema has nothing to lose, and neither does a missing one.
   await write("auth.ts", withoutPasskeys())
   await write("auth-schema.ts", oldSchema)
   expect(await run()).toEqual(wrote)
+  const schema = await read("auth-schema.ts")
   await rename(join(directory, "auth-schema.ts"), join(directory, "moved.ts"))
   expect(await run()).toEqual(wroteFirst)
-  expect(await run("--output", "new/auth-schema.ts")).toMatchObject({ code: 0 })
+  expect(await read("auth-schema.ts")).toBe(schema)
   await rename(join(directory, "auth-schema.ts"), join(directory, "moved.ts"))
   expect(await run("--allow-removal")).toEqual(wroteFirst)
 
-  // The backup only counts as the output, wherever the config is.
-  const { code, output } = await run("--output", "backup/auth-schema.ts")
+  // Only the deployed one shows what the next migration deletes.
+  const { code, output } = await run(...copy)
   expect(code).toBe(1)
   expect(output).toMatch(/^Your config no longer needs passkey,/)
-  expect(await read("backup/auth-schema.ts")).toBe(schema)
+  expect(await read("copy/auth-schema.ts")).toBe(deployed)
+  expect((await run(...copy, "--allow-removal")).code).toBe(0)
+  expect(await read("copy/auth-schema.ts")).toBe(schema)
+  expect(await runDrizzleKit(directory, "sqlite", "removal")).toMatch(/DROP TABLE .passkey./)
 })
 
 test("doesn't read other files, whatever is in them", async () => {

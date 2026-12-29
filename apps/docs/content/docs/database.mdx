@@ -201,7 +201,7 @@ This is optional. If you know which commit your production database was last mig
 ```bash
 set -e
 copy="$(mktemp -d)/auth-schema.ts"
-git show "${DEPLOYED_COMMIT}:./src/lib/auth-schema.ts" > "$copy"
+git show "${DEPLOYED_COMMIT:?Set DEPLOYED_COMMIT}:./src/lib/auth-schema.ts" > "$copy"
 pnpm exec auth-ts generate --output "$copy"
 ```
 
@@ -225,7 +225,7 @@ Skip this if you never set `allowPasskeyOnly`. To pause it together with passkey
    pnpm exec auth-ts generate --allow-removal
    ```
 
-Two checks protect you if you skip a step. If `allowPasskeyOnly` is gone while someone still only allows passkeys, every action returns `unexpected_error` and the log says why. Without `--allow-removal`, `generate` refuses to drop `passkey_only` or the `recovery_code` table from your Drizzle schema.
+Two checks protect you if you skip a step. If `allowPasskeyOnly` is gone while someone still only allows passkeys, every action returns `unexpected_error` and the log says why. Without `--allow-removal`, `generate` refuses to drop `passkey_only` or the `recovery_code` table from your Drizzle schema. Neither can help if [`auth-schema.ts` was missing or old](#keep-auth-schemats-in-git) and the migration drops the column first. Then those accounts can be opened with their other sign-in methods.
 
 ## Stop using passkeys
 
@@ -272,7 +272,7 @@ To pause it, set `enabled: false` in `twoFactor`. That stops new setups, and peo
 3. **Remove `twoFactor` from `createAuth` and deploy.**
 4. **Delete the columns and tables.** Generate the schema with `--allow-removal`, then create and apply the migration. Applying it drops `two_factor`, which is empty after step 2, and `user.two_factor_enabled`. It also drops `recovery_code` with any codes that are left, unless you allow passkey-only accounts.
 
-If you skip a step, every action returns `unexpected_error` while someone still has two-step verification, and the log says why. Without `--allow-removal`, `generate` refuses to drop `two_factor_enabled` and `two_factor`. Neither can help if you write migrations by hand and drop the column first. Then nothing knows who had it, and their password is enough.
+If you skip a step, every action returns `unexpected_error` while someone still has two-step verification, and the log says why. Without `--allow-removal`, `generate` refuses to drop `two_factor_enabled` and `two_factor`. Neither can help if a migration drops the column first, because you wrote it by hand or [`auth-schema.ts` was missing or old](#keep-auth-schemats-in-git). Then nothing knows who had it, and their password is enough.
 
 ### Remove only one method
 

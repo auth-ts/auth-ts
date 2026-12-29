@@ -291,12 +291,12 @@ function getIdTypes(schema: string, options: SchemaOptions): Map<string, string>
   // Each table starts with its name, and ends where the next one starts. Its columns can be in any
   // order.
   const types = new Map(
-    schema
-      .split(/Table\s*\(\s*(?=["'`])/)
-      .map((table) => [
-        /^["'`]([^"'`]+)["'`]/.exec(table)?.[1],
-        /(?<![\w$.])["'`]?id["'`]?\s*:\s*(\w+)\s*\(/.exec(table)?.[1]
-      ])
+    schema.split(/Table\s*\(\s*(?=["'`])/).flatMap((table) => {
+      const name = /^["'`]([^"'`]+)["'`]/.exec(table)?.[1]
+      const type = /(?<![\w$.])["'`]?id["'`]?\s*:\s*(\w+)\s*\(/.exec(table)?.[1]
+      // A comment can mention a table too.
+      return name === undefined || type === undefined ? [] : [[name, type]]
+    })
   )
 
   return new Map(

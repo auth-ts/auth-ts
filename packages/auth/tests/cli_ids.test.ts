@@ -79,7 +79,7 @@ describe.each(["sqlite", "postgresql"] as const)("on %s", (dialect) => {
     const generated = await read("auth-schema.ts")
 
     // The first table only has another column in front, and the others have theirs last.
-    const schema = generated
+    const schema = `${generated}// See sqliteTable("users") or pgTable("user") above.\n`
       .replace(/^( {2}id: .*\n)( {2}emailAddress: .*\n)/m, "$2$1")
       .replace(/(\{\n)( {2}id: .*),\n([^]*?)\n(?=\})/g, "$1$3,\n$2\n")
 

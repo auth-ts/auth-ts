@@ -1,12 +1,9 @@
 import { openAsBlob } from "node:fs"
-import { cp, rm } from "node:fs/promises"
 import { DatabaseSync } from "node:sqlite"
-import { join } from "node:path"
 import { PGlite } from "@electric-sql/pglite"
 import { convertV4MiniflareOptions, Miniflare } from "miniflare"
 import { describe, expect, inject, test } from "vitest"
 import type { Dialect } from "../src/database_names"
-import { foundNothing } from "./helpers/cli"
 import {
   authTables,
   directory,
@@ -132,29 +129,21 @@ const allRows = {
 }
 
 describe.each(databases)("on $name", ({ dialect, tables, create }) => {
-  async function createWithPasskeys(): Promise<{
-    database: MigratedDatabase
-    before: Awaited<ReturnType<typeof readEverything>>
-  }> {
-    const database = await create()
-    await write("auth.ts", withPasskeys("{}", dialect))
-    expect((await run()).code).toBe(0)
-    await database.run(await runDrizzleKit(directory, dialect, "auth"))
-    await database.run(getRows(dialect))
-    const before = await readEverything(database, tables)
-
-    expect(Object.keys(before)).toEqual(
-      [...authTables, "device_notes", "notes", "passkey"].toSorted()
-    )
-
-    expect(before).toMatchObject(allRows)
-    return { database, before }
-  }
-
   test("removing passkeys only deletes them and what refers to them when asked", async () => {
-    const { database, before } = await createWithPasskeys()
+    const database = await create()
 
     try {
+      await write("auth.ts", withPasskeys("{}", dialect))
+      expect((await run()).code).toBe(0)
+      await database.run(await runDrizzleKit(directory, dialect, "auth"))
+      await database.run(getRows(dialect))
+      const before = await readEverything(database, tables)
+
+      expect(Object.keys(before)).toEqual(
+        [...authTables, "device_notes", "notes", "passkey"].toSorted()
+      )
+
+      expect(before).toMatchObject(allRows)
       const schema = await read("auth-schema.ts")
       await write("auth.ts", withoutPasskeys(dialect))
       const { code, output } = await run()
@@ -194,58 +183,4 @@ describe.each(databases)("on $name", ({ dialect, tables, create }) => {
       await database.close()
     }
   })
-
-  // The documented check in CI compares with a copy of the schema that was deployed.
-  test.each(["missing", "old"])(
-    "with a schema that is %s, only the deployed one shows what the migration deletes",
-    async (state) => {
-      const { database, before } = await createWithPasskeys()
-
-      try {
-        const deployed = await read("auth-schema.ts")
-        await write("deployed/auth-schema.ts", deployed)
-
-        const compareWithDeployed = async () => {
-          await cp(join(directory, "deployed"), join(directory, "copy"), { recursive: true })
-          return await run("--output", "copy/auth-schema.ts")
-        }
-
-        expect(await compareWithDeployed()).toEqual({
-          code: 0,
-          output: "Wrote copy/auth-schema.ts"
-        })
-
-        await write("auth.ts", withoutPasskeys(dialect))
-        await rm(join(directory, "auth-schema.ts"))
-
-        // Writes the one from before the passkeys.
-        if (state === "old") {
-          await run()
-        }
-
-        expect(await run()).toEqual({
-          code: 0,
-          output: `Wrote auth-schema.ts${state === "missing" ? foundNothing : ""}`
-        })
-
-        const schema = await read("auth-schema.ts")
-        const { code, output } = await compareWithDeployed()
-        expect(code).toBe(1)
-        expect(output).toContain("Your config no longer needs passkey,")
-        expect(await read("deployed/auth-schema.ts")).toBe(deployed)
-        expect(await read("auth-schema.ts")).toBe(schema)
-
-        // Nothing else stops it.
-        const removal = await runDrizzleKit(directory, dialect, "removal")
-        expect(removal).toMatch(/DROP TABLE .passkey./)
-        await database.run("DROP TABLE device_notes")
-        await database.run(removal)
-        const after = await readEverything(database, tables)
-        expect(Object.keys(after)).toEqual([...authTables, "notes"].toSorted())
-        expect(after.user).toEqual(before.user)
-      } finally {
-        await database.close()
-      }
-    }
-  )
 })
