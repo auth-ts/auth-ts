@@ -150,17 +150,15 @@ function getConfigFile(config: string | undefined): string {
   return file
 }
 
-// What a binding is in text, such as `https://${env.HOST}/token`. In lowercase, so new URL keeps it.
-const bindingText = "auth-ts-binding"
+// What a binding is in text, such as `https://${env.HOST}/token`. Nobody writes this many tabs, and code
+// that runs with the config takes them for an empty value: new URL also allows them as a port, and
+// Number makes them 0.
+const bindingText = "\t".repeat(32)
 
 // Stands in for the bindings, which only exist inside a Worker.
 const placeholder: unknown = new Proxy(class {}, {
   get: (_, key) =>
-    key === Symbol.toPrimitive
-      ? (hint: string) => (hint === "number" ? "" : bindingText)
-      : key === "then"
-        ? undefined
-        : placeholder,
+    key === Symbol.toPrimitive ? () => bindingText : key === "then" ? undefined : placeholder,
   apply: () => placeholder,
   construct: () => placeholder as object
 })

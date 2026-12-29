@@ -807,7 +807,7 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
     config.replace(
       "rateLimit:",
       `origin: \`https://\${env.HOST}/app\`,
-      trustedOrigins: [\`https://\${env.HOST}/app\`, env.ORIGIN, new URL(\`https://\${env.HOST}\`).origin],
+      trustedOrigins: [\`https://\${env.HOST}/app\`, env.ORIGIN, new URL("https://example.com:" + env.PORT).origin],
       session: { expiresIn: Number(env.DAYS) || 60 },
       clientIPAddressHeader: env.IP,
       clientIPCountryHeader: env.COUNTRY,
@@ -830,7 +830,11 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
       "oauth.google.tokenURL must be a URL"
     ],
     ['origin: "https:///app", rateLimit:', "origin must be a URL"],
-    ['trustedOrigins: [env.ORIGIN, "b.com"], rateLimit:', "trustedOrigins[1] must be a URL"]
+    ['trustedOrigins: [env.ORIGIN, "b.com"], rateLimit:', "trustedOrigins[1] must be a URL"],
+    [
+      'trustedOrigins: ["auth-ts-binding.example.com"], rateLimit:',
+      "trustedOrigins[0] must be a URL"
+    ]
   ] as const) {
     await write(
       "src/lib/auth.ts",
