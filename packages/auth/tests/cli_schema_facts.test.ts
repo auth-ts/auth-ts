@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest"
 import { type Dialect, renameTable } from "../src/database_names"
 import {
   directory,
+  expectCompared,
   read,
   run,
   withoutPasskeys,
@@ -230,6 +231,160 @@ test("protects user data whose names don't match the others", async () => {
   expect(missing.output).toContain("Your config no longer needs password_hash, password_salt,")
   await expect(read("auth-schema.ts")).rejects.toThrow("ENOENT")
 })
+
+describe.each(["sqlite", "postgresql"] as const)(
+  "tables that were renamed by hand on %s",
+  (dialect) => {
+    const getConfig = (database: string, options = "") =>
+      withoutPasskeys(dialect)
+        .replace("dialect:", `${database}dialect:`)
+        .replace("  rateLimit:", `${options}  rateLimit:`)
+
+    test.each([
+      {
+        version: "0.45",
+        database: "",
+        passkey: "passkeys",
+        oauthAccount: "oauthAccounts",
+        publicKey: "cosePublicKey"
+      },
+      {
+        version: "1.0",
+        database: "",
+        passkey: "passkeys",
+        oauthAccount: "oauthAccounts",
+        publicKey: "cosePublicKey"
+      },
+      {
+        version: "0.45",
+        database: names,
+        passkey: "passkey",
+        oauthAccount: "oauth_account",
+        publicKey: "cose_public_key"
+      },
+      {
+        version: "1.0",
+        database: names,
+        passkey: "passkey",
+        oauthAccount: "oauth_account",
+        publicKey: "cose_public_key"
+      }
+    ] as const)(
+      "are protected in a snapshot of Drizzle $version with $passkey and $oauthAccount",
+      async ({ version, database, passkey, oauthAccount, publicKey }) => {
+        const withBoth = getConfig(database, "  passkey: {},\n  oauth: { acme: provider },\n")
+        const withoutBoth = getConfig(database)
+        await write("auth.ts", withoutBoth)
+        expect((await run()).code).toBe(0)
+        const oldSchema = await read("auth-schema.ts")
+
+        await write("auth.ts", withBoth)
+        expect((await run()).code).toBe(0)
+
+        const schema = (await read("auth-schema.ts"))
+          .replace(/Table\("passkeys?"/, `Table("${passkey}"`)
+          .replace(/Table\("oauth(_a|A)ccounts?"/, `Table("${oauthAccount}"`)
+          // One of the columns too.
+          .replace(/"cose(_p|P)ublic(_k|K)ey"/g, `"${publicKey}"`)
+
+        expect(schema).toContain(`Table("${passkey}"`)
+        expect(schema).toContain(`Table("${oauthAccount}"`)
+        await write("auth-schema.ts", schema)
+        await createMigration(version, dialect)
+        const error = "Your config no longer needs oauth_account, passkey, and the next migration"
+
+        await write("auth.ts", withoutBoth)
+        expect((await run()).output).toMatch(new RegExp(`^${error}`))
+        expect(await read("auth-schema.ts")).toBe(schema)
+
+        await rm(join(directory, "auth-schema.ts"))
+        const missing = await run()
+        expect(missing.code).toBe(1)
+        expect(missing.output).toMatch(/^auth-schema\.ts doesn't exist, but migrations\//)
+        expect(missing.output).toContain(error)
+        await expect(read("auth-schema.ts")).rejects.toThrow("ENOENT")
+
+        await write("auth-schema.ts", oldSchema)
+        const stale = await run()
+        expect(stale.code).toBe(1)
+        expect(stale.output).toMatch(/^migrations\/\S+snapshot\.json has tables or columns/)
+        expect(stale.output).toContain(error)
+        expect(await read("auth-schema.ts")).toBe(oldSchema)
+
+        expect(await run("--allow-removal")).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+        await write("auth.ts", withBoth)
+        expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+      }
+    )
+
+    test("keep their keys and the type of their IDs", async () => {
+      const twoFactor = (options: string) =>
+        getConfig("").replace(
+          "password: {",
+          `password: { twoFactor: { emailAddress: true${options} },`
+        )
+
+      const withKeys = twoFactor(`, totp: { issuer: "a", encryptionKey: "${"a".repeat(32)}" }`)
+      await write("auth.ts", withKeys)
+      expect((await run()).code).toBe(0)
+
+      const schema = (await read("auth-schema.ts"))
+        .replace('Table("two_factor"', 'Table("twoFactors"')
+        .replace('"last_used_time_step"', '"lastUsedTimeStep"')
+
+      await write("auth-schema.ts", schema)
+      await createMigration("1.0", dialect)
+      await rm(join(directory, "auth-schema.ts"))
+
+      await write("auth.ts", twoFactor(""))
+      const { code, output } = await run()
+      expect(code).toBe(1)
+      expect(output).toContain("Your config no longer needs two_factor.key, and")
+
+      await write("auth.ts", withKeys.replace("dialect:", 'id: { twoFactor: "integer" }, dialect:'))
+      expect((await run()).output).toContain("the type of the IDs of twoFactor (text to ")
+    })
+
+    test("still need the config to have the name of the users", async () => {
+      await write("auth.ts", getConfig(""))
+      expect((await run()).code).toBe(0)
+      const schema = await read("auth-schema.ts")
+      await write("auth-schema.ts", schema.replace('Table("user"', 'Table("users"'))
+      await createMigration("1.0", dialect)
+
+      for (const plural of [false, true]) {
+        await rm(join(directory, "auth-schema.ts"), { force: true })
+        await write("auth.ts", getConfig(`plural: ${plural}, `))
+        const { code, output } = await run()
+        expect(code).toBe(1)
+        expect(output).toContain("change plural and camelCase in database back")
+      }
+    })
+
+    test("aren't confused with tables of the app", async () => {
+      await write("auth.ts", getConfig(""))
+      expect((await run()).code).toBe(0)
+      const [table, module] = dialect === "sqlite" ? ["sqliteTable", "sqlite"] : ["pgTable", "pg"]
+
+      // With some of the same columns, but not all that ours always have.
+      await write(
+        "app-schema.ts",
+        `import { ${table}, text } from "drizzle-orm/${module}-core"
+const columns = { id: text("id").primaryKey(), userId: text("user_id"), name: text("name"), username: text("username"), createdAt: text("created_at") }
+export const appUsers = ${table}("users", columns)
+export const passkeys = ${table}("passkeys", columns)
+export const oauthAccounts = ${table}("oauthAccounts", columns)
+export const recoveryCodes = ${table}("recovery_codes", columns)
+export const twoFactors = ${table}("twoFactors", columns)
+`
+      )
+
+      await createMigration("1.0", dialect)
+      await rm(join(directory, "auth-schema.ts"))
+      await expectCompared(run())
+    })
+  }
+)
 
 // Written like drizzle-kit does on Postgres, where every migration after the first one only has changes.
 describe("the index of verifications", () => {

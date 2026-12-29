@@ -48,16 +48,19 @@ interface SchemaFacts {
 
 type SchemaCheck = (schema: SchemaFacts) => boolean
 
-// With any names, because someone can have renamed only some of them.
+// Someone can have renamed only some tables and columns, so these are all the names one can have.
+const getColumnNames = (name: string): string[] => [name, toCamelCase(name)]
+const getTableNames = (name: string): string[] => [name, `${name}s`].flatMap(getColumnNames)
+
 const hasTable =
   (name: string): SchemaCheck =>
   ({ tables }) =>
-    [name, `${name}s`].some((table) => tables.has(table) || tables.has(toCamelCase(table)))
+    getTableNames(name).some((table) => tables.has(table))
 
 const hasColumn =
   (name: string): SchemaCheck =>
   ({ columns }) =>
-    columns.has(name) || columns.has(toCamelCase(name))
+    getColumnNames(name).some((column) => columns.has(column))
 
 // Users can't get these back. Everything else that a sign-in method adds is short-lived.
 const userData = {
@@ -586,13 +589,47 @@ function readMigratedSchema(entities: SnapshotEntity[]): SchemaFacts | undefined
     return undefined
   }
 
-  const tableNames = new Set(tables.map(({ name }) => renameTable(name, verification.names)))
+  const { names } = verification
 
-  const columns = entities.flatMap(({ entityType, table, name, type }) =>
-    entityType === "columns" && table !== undefined && tableNames.has(table)
-      ? [{ table, name, type }]
-      : []
+  const columnsByTable = Map.groupBy(
+    entities.filter(({ entityType }) => entityType === "columns"),
+    ({ table }) => table
   )
+
+  const columns = tables.flatMap(({ name, columns: ownColumns }) => {
+    const table = renameTable(name, names)
+    const found = columnsByTable.get(table)
+
+    if (found !== undefined) {
+      return found.map(({ name, type }) => ({ table, name, type }))
+    }
+
+    // The name of this one decides if the config has other names.
+    if (name === "user") {
+      return []
+    }
+
+    // It can have been renamed by hand, but an app can have a table with that name too. Ours has every
+    // column that doesn't depend on the config. This returns the names it had before.
+    for (const other of getTableNames(name)) {
+      const renamed = ownColumns.map((column) => ({
+        column,
+        found: columnsByTable
+          .get(other)
+          ?.find((entity) => getColumnNames(column.name).includes(entity.name))
+      }))
+
+      if (renamed.every(({ column, found }) => found !== undefined || column.isNeeded)) {
+        return renamed.flatMap(({ column, found }) =>
+          found === undefined
+            ? []
+            : [{ table, name: renameColumn(column.name, names), type: found.type }]
+        )
+      }
+    }
+
+    return []
+  })
 
   return {
     tables: new Set(columns.map(({ table }) => table)),
