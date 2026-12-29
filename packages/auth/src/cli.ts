@@ -615,6 +615,12 @@ function getMigratedEntities(
   return [{ file, entities }]
 }
 
+// The types that the library's hashes, keys and times have in a snapshot, whatever the config uses.
+const storedTypes: Partial<Record<string, RegExp>> = {
+  BLOB: /^(blob|bytea)$/i,
+  TIME: /^(integer|bigint)$/i
+}
+
 // Only the library's tables, because an app can have others.
 function readMigratedSchema(entities: SnapshotEntity[]): SchemaFacts | undefined {
   const verification = [false, true]
@@ -642,7 +648,7 @@ function readMigratedSchema(entities: SnapshotEntity[]): SchemaFacts | undefined
   )
 
   // Someone can have renamed some of them by hand, but an app can have tables with these names too.
-  // Ours have every column that doesn't depend on the config.
+  // Ours have every column that doesn't depend on the config, with the type it gave them.
   const found = tables.flatMap(({ name, columns }) => {
     const usual = renameTable(name, verification.names)
 
@@ -650,9 +656,12 @@ function readMigratedSchema(entities: SnapshotEntity[]): SchemaFacts | undefined
       columns.every(
         (column) =>
           column.isNeeded !== undefined ||
-          columnsByTable
-            .get(table)
-            ?.some((entity) => getColumnNames(column.name).includes(entity.name))
+          columnsByTable.get(table)?.some(
+            ({ name, type }) =>
+              getColumnNames(column.name).includes(name) &&
+              // A snapshot can leave it out.
+              (!type || (storedTypes[column.type]?.test(type) ?? true))
+          )
       )
     )
 

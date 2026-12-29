@@ -46,8 +46,13 @@ async function createMigration(version: DrizzleVersion, dialect: Dialect): Promi
   }
 
   await inApp(version, async (app) => {
-    await cp(join(directory, "auth-schema.ts"), join(app, "auth-schema.ts"))
-    const parameters = [`--dialect=${dialect}`, "--schema=./auth-schema.ts", "--out=./migrations"]
+    for (const name of await readdir(directory)) {
+      if (name === "migrations" || name.endsWith("-schema.ts")) {
+        await cp(join(directory, name), join(app, name), { recursive: true })
+      }
+    }
+
+    const parameters = [`--dialect=${dialect}`, "--schema=./*-schema.ts", "--out=./migrations"]
     await execDrizzleKit(version, app, ["generate", ...parameters])
     await cp(join(app, "migrations"), join(directory, "migrations"), { recursive: true })
   })
@@ -522,6 +527,116 @@ export const notes = ${table}("passkey", { id: text("id").primaryKey() })
         expect(output).toContain(error)
       }
     })
+
+    test.each(["0.45", "1.0"] as const)(
+      "aren't confused with tables of the app that have the same columns, in Drizzle %s",
+      async (version) => {
+        const twoFactor = getConfig("").replace(
+          "password: {",
+          "password: { twoFactor: { emailAddress: true },"
+        )
+
+        await write("auth.ts", getConfig(""))
+        expect((await run()).code).toBe(0)
+        const oldSchema = await read("auth-schema.ts")
+        const [table, module] = dialect === "sqlite" ? ["sqliteTable", "sqlite"] : ["pgTable", "pg"]
+
+        const appTables = {
+          sessions: [
+            "user_id",
+            "secret_hash",
+            "created_at",
+            "updated_at",
+            "expires_at",
+            "ip_address",
+            "user_agent"
+          ],
+          passkeys: [
+            "user_id",
+            "webauthn_credential_id",
+            "webauthn_authenticator_id",
+            "cose_public_key",
+            "name",
+            "created_at"
+          ],
+          oauth_accounts: [
+            "user_id",
+            "provider",
+            "provider_user_id",
+            "label",
+            "access_token",
+            "refresh_token",
+            "access_token_expires_at",
+            "refresh_lock_expires_at",
+            "created_at"
+          ],
+          two_factors: ["user_id", "method", "created_at"],
+          recovery_codes: ["user_id", "code_hash", "created_at"],
+          rate_limits: ["key", "count", "reset_at"]
+        }
+
+        await write(
+          "app-schema.ts",
+          `import { ${table}, text } from "drizzle-orm/${module}-core"
+${Object.entries(appTables)
+  .map(
+    ([name, columns]) =>
+      `export const ${name} = ${table}("${name}", { id: text("id").primaryKey(), ${columns.map((column) => `${column}: text("${column}")`).join(", ")} })\n`
+  )
+  .join("")}`
+        )
+
+        await createMigration(version, dialect)
+        expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+        await rm(join(directory, "auth-schema.ts"))
+        expect((await run()).code).toBe(0)
+
+        // Ours are new here, and the app's don't look like renamed ones.
+        await write("auth.ts", twoFactor.replace('"memory"', '"database"'))
+        expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+
+        const schema = (await read("auth-schema.ts"))
+          .replace('Table("two_factor"', 'Table("twoFactors"')
+          .replace('Table("recovery_code"', 'Table("recoveryCodes"')
+
+        expect(schema).toContain('Table("twoFactors"')
+        expect(schema).toContain('Table("recoveryCodes"')
+        await write("auth-schema.ts", schema)
+        await createMigration(version, dialect)
+        await write("auth.ts", getConfig(""))
+
+        const error =
+          "Your config no longer needs recovery_code, two_factor_enabled, two_factor, and"
+
+        await write("auth-schema.ts", oldSchema)
+        const stale = await run()
+        expect(stale.code).toBe(1)
+        expect(stale.output).toContain(error)
+        expect(await read("auth-schema.ts")).toBe(oldSchema)
+
+        await rm(join(directory, "auth-schema.ts"))
+        const missing = await run()
+        expect(missing.code).toBe(1)
+        expect(missing.output).toContain(error)
+        await expect(read("auth-schema.ts")).rejects.toThrow("ENOENT")
+
+        // Without the types it can't tell them apart, so it still protects them.
+        const files = await readdir(join(directory, "migrations"), { recursive: true })
+
+        for (const file of files.filter((file) => file.endsWith("snapshot.json"))) {
+          const snapshot = JSON.parse(await read(join("migrations", file)))
+
+          await write(
+            join("migrations", file),
+            JSON.stringify(snapshot, (key, value) => (key === "type" ? undefined : value))
+          )
+        }
+
+        const untyped = await run()
+        expect(untyped.code).toBe(1)
+        expect(untyped.output).toContain("recovery_code, two_factor_enabled, two_factor, and")
+      }
+    )
 
     test("aren't confused with tables of the app", async () => {
       await write("auth.ts", getConfig(""))
