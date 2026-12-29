@@ -799,7 +799,7 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
   expect(await read("src/lib/auth-schema.ts")).toBe(expected)
 
   const textAroundBindings = getOAuth("callbackURL: `${env.ORIGIN}/callback`,")
-    .replace('"https://example.com/authorize"', "`${env.ISSUER}/authorize`")
+    .replace('"https://example.com/authorize"', 'String(env.ISSUER).trim() + "/authorize"')
     .replace('"https://example.com/token"', "`https://${env.HOST}/token`")
 
   await write(
@@ -807,7 +807,7 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
     config.replace(
       "rateLimit:",
       `origin: \`https://\${env.HOST}/app\`,
-      trustedOrigins: [\`https://\${env.HOST}/app\`, env.ORIGIN, new URL("https://example.com:" + env.PORT).origin],
+      trustedOrigins: [\`https://\${env.HOST}/app\`, env.ORIGIN, new URL("https://example.com:" + env.PORT).origin, new URL(\`https://app.\${env.DOMAIN}\`).origin],
       session: { expiresIn: Number(env.DAYS) || 60 },
       clientIPAddressHeader: env.IP,
       clientIPCountryHeader: env.COUNTRY,
@@ -823,6 +823,10 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
   for (const [options, message] of [
     [
       getOAuth("").replace("https://example.com/token", "localhost:3000/token"),
+      "oauth.google.tokenURL must be a URL"
+    ],
+    [
+      getOAuth("").replace("https://example.com/token", "/token"),
       "oauth.google.tokenURL must be a URL"
     ],
     [

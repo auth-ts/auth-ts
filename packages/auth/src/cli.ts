@@ -150,15 +150,18 @@ function getConfigFile(config: string | undefined): string {
   return file
 }
 
-// What a binding is in text, such as `https://${env.HOST}/token`. Nobody writes this many tabs, and code
-// that runs with the config takes them for an empty value: new URL also allows them as a port, and
-// Number makes them 0.
-const bindingText = "\t".repeat(32)
+// What a binding is in text, such as `https://${env.HOST}/token`. It's new every time, so the app's own
+// text never has it, and it can be part of a host.
+const bindingText = `binding-${crypto.randomUUID()}`
 
 // Stands in for the bindings, which only exist inside a Worker.
 const placeholder: unknown = new Proxy(class {}, {
   get: (_, key) =>
-    key === Symbol.toPrimitive ? () => bindingText : key === "then" ? undefined : placeholder,
+    key === Symbol.toPrimitive
+      ? (hint: string) => (hint === "number" ? "" : bindingText)
+      : key === "then"
+        ? undefined
+        : placeholder,
   apply: () => placeholder,
   construct: () => placeholder as object
 })
@@ -239,6 +242,18 @@ async function readConfig(file: string): Promise<SchemaOptions> {
   if (existsSync(".env")) {
     process.loadEnvFile()
   }
+
+  // A port only takes digits, so the config would throw for a binding there. Leaves the port out instead.
+  globalThis.URL = new Proxy(URL, {
+    construct: (target, values, newTarget) =>
+      Reflect.construct(
+        target,
+        values.map((value) =>
+          typeof value === "string" ? value.replaceAll(`:${bindingText}`, "") : value
+        ),
+        newTarget
+      )
+  })
 
   const configs: library.AuthOptions[] = []
 

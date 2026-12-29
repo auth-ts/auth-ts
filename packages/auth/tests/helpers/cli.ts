@@ -20,7 +20,11 @@ export function runCLI(
       [jiti, cli, ...parameters],
       {
         cwd: directory,
-        env: { ...process.env, DATABASE_URL: "postgresql://user:password@localhost/db" }
+        // Without the other variables of this process, because the CLI would use them as bindings.
+        env: {
+          PATH: process.env.PATH,
+          DATABASE_URL: "postgresql://user:password@localhost/db"
+        }
       },
       (error, stdout, stderr) =>
         resolve({ code: Number(error?.code ?? 0), output: `${stdout}${stderr}`.trim() })
