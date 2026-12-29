@@ -192,7 +192,7 @@ test("a contact needs sendCode", () => {
   createAuth({ database, phoneNumber, password: {} })
 })
 
-test("notices without emailAddress are left out", () => {
+test("notices without emailAddress don't stop the app", () => {
   const sendPasskeyDeletedNotificationEmail = send
 
   // @ts-expect-error there's nowhere to send it. The rest of the setup works, so it still starts.
@@ -206,6 +206,27 @@ test("notices without emailAddress are left out", () => {
   // TypeScript allows it in a variable.
   const passkey = { allowPasskeyOnly: true, sendPasskeyDeletedNotificationEmail }
   createAuth({ database, phoneNumber, signinCode: true, passkey })
+
+  expect(createSharedServer({ database, phoneNumber, signinCode: true, passkey }).emails).toEqual(
+    {}
+  )
+
+  // TypeScript allows the ones of twoFactor, because they can go to an address from a provider.
+  const sendTwoFactorRegisteredNotificationEmail = send
+
+  createAuth({
+    database,
+    phoneNumber,
+    password: { twoFactor: { totp, sendTwoFactorRegisteredNotificationEmail } },
+    oauth: { acme }
+  })
+
+  const twoFactor = { totp, sendTwoFactorRegisteredNotificationEmail }
+  const options = { database, phoneNumber, password: { twoFactor }, oauth: { acme } }
+
+  expect(createSharedServer(options).twoFactorNotifications).toMatchObject({
+    sendTwoFactorRegisteredNotificationEmail
+  })
 })
 
 test("the database is required", () => {
@@ -408,10 +429,23 @@ describe("misspelled options", () => {
   })
 
   test("the app's own fields stay allowed", () => {
-    const own = { note: "a", mailer: {}, appName: "Test", version: 1, logo: "a", key: "a" }
+    const own = {
+      note: "a",
+      mailer: {},
+      appName: "Test",
+      version: 1,
+      logo: "a",
+      key: "a",
+      auth: {},
+      log: send,
+      reset: false,
+      identityVerification: {},
+      twoFactorHint: "a"
+    }
+
     const provider = { ...acme, ...own, label: "Acme" }
     const logs = { requestEvent: true, ...own }
-    const passwordWithFields = { reset: true, ...own }
+    const passwordWithFields = { ...own, reset: true }
 
     const options = {
       ...own,
@@ -429,5 +463,57 @@ describe("misspelled options", () => {
     const passkey = { enabled: true, sendSignedInNotificationEmail: send }
     const { emails } = createSharedServer({ ...base, passkey })
     expect(emails.sendSignedInNotificationEmail).toBeUndefined()
+  })
+})
+
+describe("options in the wrong place", () => {
+  test("twoFactor belongs in password", () => {
+    const message = "twoFactor isn't an option. Did you mean password.twoFactor?"
+    const twoFactor = { emailAddress: true }
+    // @ts-expect-error it's in password
+    expect(() => createAuth({ database, emailAddress, password: true, twoFactor })).toThrow(message)
+    // TypeScript allows it in a variable, and two-step verification would stay off.
+    const options = { database, emailAddress, password: true, twoFactor }
+    expect(() => createAuth(options)).toThrow(message)
+
+    createAuth({ database, emailAddress, password: { twoFactor } })
+  })
+
+  test("so do the others that can't mean anything else", () => {
+    // @ts-expect-error it's in twoFactor
+    expect(() => createAuth({ ...base, password: { reset: true, totp } })).toThrow(
+      "password.totp isn't an option. Did you mean password.twoFactor.totp?"
+    )
+
+    expect(() =>
+      createAuth({
+        ...base,
+        // @ts-expect-error it's in twoFactor
+        password: { twoFactor: { totp }, allowRememberDevice: true }
+      })
+    ).toThrow("Did you mean password.twoFactor.allowRememberDevice?")
+
+    // @ts-expect-error it's in passkey
+    expect(() => createAuth({ ...base, passkey: true, allowPasskeyOnly: true })).toThrow(
+      "allowPasskeyOnly isn't an option. Did you mean passkey.allowPasskeyOnly?"
+    )
+
+    // @ts-expect-error it's in session
+    expect(() => createAuth({ ...base, accountSwitching: true })).toThrow(
+      "accountSwitching isn't an option. Did you mean session.accountSwitching?"
+    )
+
+    // @ts-expect-error each provider has its own
+    expect(() => createAuth({ ...base, oauth: { acme }, automaticLinking: false })).toThrow(
+      "automaticLinking isn't an option. Did you mean automaticLinking in a provider of oauth?"
+    )
+
+    createAuth({
+      ...base,
+      password: { twoFactor: { totp, allowRememberDevice: true } },
+      passkey: { allowPasskeyOnly: true },
+      session: { accountSwitching: true },
+      oauth: { acme: { ...acme, automaticLinking: false } }
+    })
   })
 })

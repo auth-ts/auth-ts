@@ -120,16 +120,17 @@ TypeScript finds most mistakes in your editor. `createAuth` finds them too when 
 
 - **A missing or wrong setting,** such as `oauth.acme.getUser must be a function`. Providers and methods that are off are checked too. `createAuth` never calls your functions to check them.
 - **A value that isn't `true` or `false`,** such as `"false"` from an environment variable, which would count as on.
-- **A misspelled option,** such as `password.enable isn't an option. Did you mean enabled?` This compares names, so it finds a different case and one wrong, missing, extra or swapped letter. Names of up to 4 letters are only compared by case.
+- **A misspelled option,** such as `password.enable isn't an option. Did you mean enabled?` It finds options written in another case, and those with one wrong, missing, extra or swapped letter. Options of up to 5 letters, such as `oauth`, are only compared by case.
+- **One of these options in the wrong place:** `twoFactor`, `totp`, `allowRememberDevice`, `allowPasskeyOnly`, `accountSwitching` and `automaticLinking`. For example, `twoFactor` next to `password` instead of in it says `twoFactor isn't an option. Did you mean password.twoFactor?`
 
-Your options can have other fields of your own in a variable, and `createAuth` ignores them. Only `signinCode`, `password.reset` and `password.twoFactor.identityVerification` refuse all of them.
+`createAuth` ignores every other field it doesn't know, such as `auth` or `appName`. So your options can have fields of your own, which TypeScript also allows in a variable. That includes other options in the wrong place, such as `reset` outside `password`. Only `signinCode`, `password.reset` and `password.twoFactor.identityVerification` refuse every unknown field.
 
 These wait until they're used, and then log an error such as `oauth.google.clientId is not set`:
 
 - **Environment variables that are missing,** because a build may not have them. This is for the client ID, client secret, URLs and scopes of a provider, the `key` of `jwt`, and the `issuer` and `encryptionKey` of `totp`. The setting has to be there, even if its value is `undefined`.
 - **What `getUser` returns,** when someone signs in.
 
-`password.sendPasswordUpdatedEmail`, `password.sendPasswordRemovedEmail` and the emails of `passkey` are never sent without `emailAddress`. TypeScript refuses them there, but your app still starts.
+`password.sendPasswordUpdatedEmail`, `password.sendPasswordRemovedEmail` and the emails of `passkey` are never sent without `emailAddress`. TypeScript refuses them there if you write them directly in `createAuth`, but not in a variable, and your app starts either way. The emails of `password.twoFactor` are allowed, because they can still go to people whose address came from a provider.
 
 ## Password validation
 

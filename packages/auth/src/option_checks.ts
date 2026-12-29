@@ -140,6 +140,17 @@ const provider: Checks<OAuthProvider> = {
   getUser: "function"
 }
 
+// Settings that would change nothing in another place, such as two-step verification that stays off. Only
+// those that can't mean anything else, because names such as key or reset can be the app's own.
+const settingPaths: Record<string, string> = {
+  twoFactor: "password.twoFactor",
+  totp: "password.twoFactor.totp",
+  allowRememberDevice: "password.twoFactor.allowRememberDevice",
+  allowPasskeyOnly: "passkey.allowPasskeyOnly",
+  accountSwitching: "session.accountSwitching",
+  automaticLinking: "automaticLinking in a provider of oauth"
+}
+
 /**
  * Checks what TypeScript would refuse, for JavaScript and for values that aren't what their type says.
  * Never calls a function of the app.
@@ -259,8 +270,12 @@ function checkSettings(path: string, option: unknown, checks: Record<string, Che
   // A variable can have the app's own fields, which TypeScript allows too. So this only refuses those
   // that look like a mistake.
   for (const name of Object.keys(option)) {
-    const intended = Object.hasOwn(checks, name)
-      ? undefined
+    if (Object.hasOwn(checks, name)) {
+      continue
+    }
+
+    const intended = Object.hasOwn(settingPaths, name)
+      ? settingPaths[name]
       : Object.keys(checks).find((known) => isMisspelling(name, known))
 
     if (intended !== undefined) {
@@ -297,8 +312,8 @@ function isMisspelling(name: string, known: string): boolean {
     return true
   }
 
-  // Short names are too close to others, such as logo to logs.
-  if (known.length < 5) {
+  // Short names are too close to the app's own, such as auth to oauth.
+  if (known.length < 6) {
     return false
   }
 
