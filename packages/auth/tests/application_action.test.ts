@@ -472,7 +472,7 @@ describe("confirming it's you", () => {
       browser.run("verify_signup_phone_number_verification_code", { verificationCode })
     )
 
-    await expectOk(browser.run("complete_signup_without_passkey_registration"))
+    await expectOk(browser.run("complete_code_signup"))
     await startApplicationAction(app, browser, "a")
     await verifyIdentityWithPhoneCode(app, browser)
     await complete(app, browser, "a")

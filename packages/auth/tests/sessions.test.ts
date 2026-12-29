@@ -611,7 +611,7 @@ const lastActions = [
   "set_password_update_new_password",
   "set_password_reset_new_password",
   "set_signup_password",
-  "complete_signup_without_passkey_registration",
+  "complete_code_signup",
   "cancel_oauth_signin",
   "cancel_oauth_account_connection",
   "cancel_oauth_account_disconnection",

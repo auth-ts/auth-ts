@@ -691,12 +691,12 @@ export async function setSignupPasswordAction(
   return { values: { sessionToken: createSessionToken(session.id, sessionSecret) } }
 }
 
-export async function completeSignupWithoutPasskeyRegistrationAction(
+export async function completeCodeSignupAction(
   server: ActionServer,
   requestId: string,
   clientIPAddress: string,
   signupSessionToken: string
-): Promise<ActionResult<"complete_signup_without_passkey_registration">> {
+): Promise<ActionResult<"complete_code_signup">> {
   const validated = await validateActionSignupSession(server, signupSessionToken)
 
   if ("errorCode" in validated) {

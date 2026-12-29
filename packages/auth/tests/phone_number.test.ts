@@ -76,9 +76,7 @@ describe.each([
       }
     ])
 
-    expect(await browser.run("complete_signup_without_passkey_registration")).toBe(
-      "phone_number_not_verified"
-    )
+    expect(await browser.run("complete_code_signup")).toBe("phone_number_not_verified")
 
     expect(
       await browser.run("verify_signup_phone_number_verification_code", { verificationCode: "x" })
@@ -90,7 +88,7 @@ describe.each([
       })
     )
 
-    await expectOk(browser.run("complete_signup_without_passkey_registration"))
+    await expectOk(browser.run("complete_code_signup"))
     const userId = await getUserId(app, browser)
     expect(await app.auth.getUser(userId)).toMatchObject({ emailAddress: null, phoneNumber })
     expect(await browser.run("start_signup", { phoneNumber })).toBe("phone_number_already_used")
@@ -814,7 +812,7 @@ describe("codes only go where the options send them", () => {
     const browser = app.openBrowser()
     await verifySignupPhoneNumber(app, browser, phoneNumber)
 
-    await expect(browser.run("complete_signup_without_passkey_registration")).rejects.toThrow("400")
+    await expect(browser.run("complete_code_signup")).rejects.toThrow("400")
     await expectOk(browser.run("set_signup_password", { password }))
     await expectOk(app.openBrowser().run("sign_in", { phoneNumber, password }))
     await expect(browser.run("start_phone_code_signin", { phoneNumber })).rejects.toThrow("400")
@@ -838,7 +836,7 @@ describe("codes only go where the options send them", () => {
     await expect(browser.run("start_signup", { emailAddress })).rejects.toThrow("400")
     await expect(browser.run("start_email_code_signin", { emailAddress })).rejects.toThrow("400")
     await verifySignupPhoneNumber(app, browser, phoneNumber)
-    await expectOk(browser.run("complete_signup_without_passkey_registration"))
+    await expectOk(browser.run("complete_code_signup"))
   })
 })
 

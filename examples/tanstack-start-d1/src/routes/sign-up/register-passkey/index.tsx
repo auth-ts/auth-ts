@@ -100,7 +100,7 @@ function SignUpRegisterPasskeyPage() {
 
   function handleSkip() {
     void run("skip", async () => {
-      const result = await authClient.sendAction("complete_signup_without_passkey_registration", {
+      const result = await authClient.sendAction("complete_code_signup", {
         signupSessionId
       })
 

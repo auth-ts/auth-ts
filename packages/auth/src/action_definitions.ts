@@ -113,7 +113,7 @@ export interface Actions {
       | "conflict"
       | "account_limit_reached"
   }
-  complete_signup_without_passkey_registration: {
+  complete_code_signup: {
     values: { signupSessionToken: string }
     result: { sessionToken: string }
     errorCode:
@@ -1695,7 +1695,7 @@ const actionRulesByName = {
     options: ["emailAddress", "phoneNumber"],
     ends: { success: ["signupSessionToken"] }
   },
-  complete_signup_without_passkey_registration: {
+  complete_code_signup: {
     methods: ["signinCode"],
     options: ["signinEmailCode", "signinPhoneCode"],
     ends: {

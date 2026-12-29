@@ -230,7 +230,7 @@ test.each(steps)(
 )
 
 test.each([
-  ["sign-up", "signupSessionId", "complete_signup_without_passkey_registration"],
+  ["sign-up", "signupSessionId", "complete_code_signup"],
   ["sign-in", "emailCodeSigninSessionId", "verify_email_code_signin_email_code"]
 ])("%s sends back the ID that starting it returned", async (page, idKey, lastAction) => {
   fetch.mockResolvedValueOnce(succeed({ [idKey]: "b" }))
@@ -257,10 +257,7 @@ test("sign-up can finish after only the last step failed", async () => {
   expect(alert).not.toHaveBeenCalled()
   expect(location.href).toBe("/account")
 
-  const attempt = [
-    "verify_signup_email_address_verification_code",
-    "complete_signup_without_passkey_registration"
-  ]
+  const attempt = ["verify_signup_email_address_verification_code", "complete_code_signup"]
 
   expect(sentActions()).toEqual([...attempt, ...attempt])
 })

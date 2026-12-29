@@ -78,7 +78,7 @@ describe.each([
     await signUp(app, app.openBrowser())
     const browser = app.openBrowser()
     await verifySignupPhoneNumber(app, browser, phoneNumber)
-    await expectOk(browser.run("complete_signup_without_passkey_registration"))
+    await expectOk(browser.run("complete_code_signup"))
     const user = { emailAddress: "other@example.com" }
     expect(await signInWithOAuth(app, app.openBrowser(), user)).toBe("ok")
     expect(await app.database.count("user")).toBe(3)
@@ -198,7 +198,7 @@ describe.each([
       })
     )
 
-    await expectOk(phone.run("complete_signup_without_passkey_registration"))
+    await expectOk(phone.run("complete_code_signup"))
     expect(getCalls()).toEqual(Array(3).fill({ ...none, phoneNumber }))
 
     const oauth = { ...none, provider: "acme" }
@@ -344,9 +344,7 @@ describe.each([
 
       expect(await browser.run("set_signup_password", { password })).toBe("signup_not_allowed")
 
-      expect(await browser.run("complete_signup_without_passkey_registration")).toBe(
-        "signup_not_allowed"
-      )
+      expect(await browser.run("complete_code_signup")).toBe("signup_not_allowed")
 
       expect(await passkeyBrowser.run("set_signup_passkey_name", { passkeyName })).toBe(
         "signup_not_allowed"
@@ -388,9 +386,7 @@ describe.each([
       failing = true
       expect(await browser.run("set_signup_password", { password })).toBe("unexpected_error")
 
-      expect(await browser.run("complete_signup_without_passkey_registration")).toBe(
-        "unexpected_error"
-      )
+      expect(await browser.run("complete_code_signup")).toBe("unexpected_error")
 
       await expectCancelled(app, browser)
     })

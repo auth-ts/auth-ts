@@ -305,7 +305,7 @@ describe.each(choices)("rememberMe: %s", (_, input, persistent) => {
         await expectOk(browser.run("set_signup_passkey_webauthn_credential", credential))
         await expectOk(browser.run("set_signup_passkey_name", { passkeyName: "My passkey" }))
       } else {
-        await expectOk(browser.run("complete_signup_without_passkey_registration"))
+        await expectOk(browser.run("complete_code_signup"))
       }
 
       await expectSignedIn(browser, persistent)

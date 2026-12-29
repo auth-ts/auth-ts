@@ -870,7 +870,7 @@ describe("the limit of five accounts", () => {
     expect(await browser.run("start_signup", { emailAddress: "new@example.com" })).toBe(limit)
     expect(await browser.run("start_signup", { phoneNumber: "+14155550199" })).toBe(limit)
     expect(await browser.run("set_signup_password", { password })).toBe(limit)
-    expect(await browser.run("complete_signup_without_passkey_registration")).toBe(limit)
+    expect(await browser.run("complete_code_signup")).toBe(limit)
 
     await expectOk(
       browser.run(

@@ -1,15 +1,19 @@
-import { expect, test } from "vitest"
+import { describe, expect, test } from "vitest"
 import {
   allMethodsWithOAuth,
   createSignupPasskeyCredential,
   createTestApp,
   expectOk,
+  getPageSessionIds,
+  getUserId,
   hour,
   advanceTime,
   leakedPassword,
   password,
   signUp,
-  verifySignupEmailAddress
+  type TestAppOptions,
+  verifySignupEmailAddress,
+  verifySignupPhoneNumber
 } from "./helpers/app"
 import { createSQLiteDatabaseWithoutForeignKeys } from "./helpers/databases"
 import { createPasskey } from "./helpers/passkey"
@@ -141,9 +145,7 @@ test("needs a verified email address before a password, passkey or neither", asy
 
   expect(await browser.run("set_signup_password", { password })).toBe("email_address_not_verified")
 
-  expect(await browser.run("complete_signup_without_passkey_registration")).toBe(
-    "email_address_not_verified"
-  )
+  expect(await browser.run("complete_code_signup")).toBe("email_address_not_verified")
 
   expect(
     await browser.run(
@@ -214,9 +216,7 @@ test("needs a passkey before its name, and takes only one", async () => {
     "passkey_webauthn_credential_set"
   )
 
-  expect(await browser.run("complete_signup_without_passkey_registration")).toBe(
-    "passkey_webauthn_credential_set"
-  )
+  expect(await browser.run("complete_code_signup")).toBe("passkey_webauthn_credential_set")
 })
 
 test("refuses a passkey that another account has", async () => {
@@ -336,9 +336,7 @@ test("checks the email address and the passkey again when the account is made", 
   await signUp(app, app.openBrowser(), { emailAddress, passkey })
   const passkeyName = "Laptop"
 
-  expect(await otherBrowser.run("complete_signup_without_passkey_registration")).toBe(
-    "email_address_already_used"
-  )
+  expect(await otherBrowser.run("complete_code_signup")).toBe("email_address_already_used")
 
   expect(await passkeyBrowser.run("set_signup_passkey_name", { passkeyName })).toBe(
     "email_address_already_used"
@@ -367,4 +365,135 @@ test("doesn't use the OAuth tables when no provider is involved", async () => {
   await expectOk(browser.run("start_signup", { emailAddress: "cancelled@example.com" }))
   await expectOk(browser.run("cancel_signup"))
   expect(await app.database.count("user")).toBe(3)
+})
+
+describe.each([
+  {
+    channel: "email",
+    otherChannel: "text",
+    identifier: { emailAddress: "user@example.com" },
+    signinCode: { emailAddress: true },
+    otherSigninCode: { phoneNumber: true },
+    notVerified: "email_address_not_verified",
+    verify: verifySignupEmailAddress
+  },
+  {
+    channel: "text",
+    otherChannel: "email",
+    identifier: { phoneNumber: "+14155550123" },
+    signinCode: { phoneNumber: true },
+    otherSigninCode: { emailAddress: true },
+    notVerified: "phone_number_not_verified",
+    verify: verifySignupPhoneNumber
+  }
+])(
+  "complete_code_signup with a code by $channel",
+  ({ channel, otherChannel, identifier, signinCode, otherSigninCode, notVerified, verify }) => {
+    const value = Object.values(identifier)[0]!
+
+    test.each<[string, TestAppOptions]>([
+      ["only that code", { methods: ["signinCode"], signinCode }],
+      ["codes by email and text", { methods: ["signinCode"] }],
+      ["every method", { methods: allMethodsWithOAuth }],
+      ["every method, but codes only there", { methods: allMethodsWithOAuth, signinCode }]
+    ])("creates the account with %s", async (_, options) => {
+      const app = await createTestApp({
+        phoneNumber: true,
+        logs: { requestEvent: true },
+        ...options
+      })
+
+      const browser = app.openBrowser()
+      await expectOk(browser.run("start_signup", identifier))
+      expect(await browser.run("complete_code_signup")).toBe(notVerified)
+      expect(await app.database.count("user")).toBe(0)
+      await expectOk(browser.run("cancel_signup"))
+
+      advanceTime(hour)
+      await verify(app, browser, value)
+      await expectOk(browser.run("complete_code_signup"))
+
+      expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
+      expect(await app.database.countOperations("signup")).toBe(0)
+      expect(await app.auth.getUser(await getUserId(app, browser))).toMatchObject(identifier)
+      expect(await browser.run("complete_code_signup")).toBe("invalid_signup_session_token")
+
+      expect(app.logs).toContainEqual(
+        expect.objectContaining({
+          type: "action_event",
+          event: "signup_completed_without_passkey_registration"
+        })
+      )
+    })
+
+    test(`is refused with codes only by ${otherChannel}, and the sign-up goes on`, async () => {
+      const app = await createTestApp({ phoneNumber: true, signinCode: otherSigninCode })
+      const browser = app.openBrowser()
+      const passkeyBrowser = app.openBrowser()
+      await expectOk(browser.run("start_signup", identifier))
+      expect(await browser.run("complete_code_signup")).toBe(notVerified)
+      await expectOk(browser.run("cancel_signup"))
+
+      advanceTime(hour)
+      await verify(app, passkeyBrowser, value)
+      await expect(passkeyBrowser.run("complete_code_signup")).rejects.toThrow("400")
+      const credential = await createSignupPasskeyCredential(app, passkeyBrowser)
+      await expectOk(passkeyBrowser.run("set_signup_passkey_webauthn_credential", credential))
+      await expect(passkeyBrowser.run("complete_code_signup")).rejects.toThrow("400")
+      expect(await app.database.count("user")).toBe(0)
+
+      await expectOk(passkeyBrowser.run("set_signup_passkey_name", { passkeyName: "Laptop" }))
+      expect([...passkeyBrowser.cookies.keys()]).toEqual(["__Host-session_token"])
+
+      const otherIdentifier = channel === "email" ? "other@example.com" : "+14155550199"
+      await verify(app, browser, otherIdentifier)
+      await expect(browser.run("complete_code_signup")).rejects.toThrow("400")
+      await expectOk(browser.run("set_signup_password", { password }))
+      expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
+      expect(await app.database.count("user")).toBe(2)
+      expect(await app.database.countOperations("signup")).toBe(0)
+    })
+
+    test("can't leave out a passkey that is already saved", async () => {
+      const app = await createTestApp({ phoneNumber: true })
+      const browser = app.openBrowser()
+      await verify(app, browser, value)
+      const credential = await createSignupPasskeyCredential(app, browser)
+      await expectOk(browser.run("set_signup_passkey_webauthn_credential", credential))
+      expect(await browser.run("complete_code_signup")).toBe("passkey_webauthn_credential_set")
+      expect(await app.database.count("user")).toBe(0)
+
+      await expectOk(browser.run("set_signup_passkey_name", { passkeyName: "Laptop" }))
+      expect(await app.auth.getUserPasskeyCount(await getUserId(app, browser))).toBe(1)
+      expect(await app.database.countOperations("signup")).toBe(0)
+    })
+  }
+)
+
+test("Pilcrow's name for complete_code_signup is refused, and the sign-up goes on", async () => {
+  const app = await createTestApp({ logs: { actionResult: true } })
+  const browser = app.openBrowser()
+  await verifySignupEmailAddress(app, browser, "user@example.com")
+  const { headers } = browser.openPage()
+  headers.set("Content-Type", "application/json")
+
+  const send = async (action: string) =>
+    await app.auth.handleRequest({
+      request: new Request("https://example.com/api/auth/action", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ action, values: getPageSessionIds(browser) })
+      })
+    })
+
+  const refused = await send("complete_signup_without_passkey_registration")
+  expect(refused.status).toBe(400)
+  expect(refused.headers.getSetCookie()).toEqual([])
+
+  expect(app.logs.at(-1)).toMatchObject({ type: "request_rejected", reason: "unknown_action" })
+  expect(await app.database.count("user")).toBe(0)
+
+  const accepted = await send("complete_code_signup")
+  expect(await accepted.json()).toEqual({ ok: true, requestId: expect.any(String), values: {} })
+  expect(await app.database.count("user")).toBe(1)
 })
