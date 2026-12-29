@@ -5,7 +5,6 @@ import {
   type TableName
 } from "./database_adapter"
 import type { Dialect } from "./database_names"
-import { isPlainObject, mapProperties } from "./feature_options"
 import { generateItemId } from "./random"
 import type { SharedServer } from "./server"
 
@@ -67,11 +66,17 @@ export function hasDerivedCodeIds({ verification }: IdColumns): boolean {
 
 // Never runs a function, because the CLI needs this too.
 export function resolveIds(option: IdOption | undefined, dialect?: Dialect): IdColumns {
-  const checked = checkIds(option)
+  const strategies = isTableOption(option) ? option : { default: option }
 
-  const strategies = (isTableOption(checked) ? checked : { default: checked }) as Partial<
-    Record<IdTable | "default", IdStrategy>
-  >
+  for (const [name, strategy] of Object.entries(strategies)) {
+    if (name !== "default" && !(idTables as readonly string[]).includes(name)) {
+      throw new Error(`database.id has no table '${name}'. It has ${idTables.join(", ")}`)
+    }
+
+    if (strategy !== undefined) {
+      checkStrategy(name, strategy)
+    }
+  }
 
   return Object.fromEntries(
     idTables.map((table) => [
@@ -81,47 +86,24 @@ export function resolveIds(option: IdOption | undefined, dialect?: Dialect): IdC
   ) as Record<IdTable, IdColumn>
 }
 
-function isTableOption(option: unknown): option is Record<string, unknown> {
-  return isPlainObject(option) && !("type" in option)
+function isTableOption(option: IdOption | undefined): option is Exclude<IdOption, IdStrategy> {
+  return typeof option === "object" && option !== null && !("type" in option)
 }
 
-/** Returns a copy that was only read once, so the tables and the app have the same IDs. */
-export function checkIds<Strategy extends IdStrategy>(
-  option: IdOption<Strategy> | undefined
-): IdOption<Strategy> | undefined {
-  const checked = isTableOption(option)
-    ? mapProperties(option, (name, strategy) => {
-        if (name !== "default" && !(idTables as readonly string[]).includes(name)) {
-          throw new Error(`database.id has no table '${name}'. It has ${idTables.join(", ")}`)
-        }
+function checkStrategy(name: string, strategy: unknown): void {
+  const isUUID =
+    typeof strategy === "object" &&
+    strategy !== null &&
+    "type" in strategy &&
+    strategy.type === "uuid" &&
+    "generate" in strategy &&
+    typeof strategy.generate === "function"
 
-        return checkStrategy(name, strategy)
-      })
-    : checkStrategy("default", option)
-
-  return checked as IdOption<Strategy> | undefined
-}
-
-function checkStrategy(name: string, strategy: unknown): unknown {
-  // A table next to them would be ignored.
-  if (isPlainObject(strategy) && Object.getOwnPropertyNames(strategy).length === 2) {
-    const { type, generate } = strategy
-
-    if (type === "uuid" && typeof generate === "function") {
-      return Object.freeze({ type, generate })
-    }
-  } else if (
-    strategy === undefined ||
-    strategy === "integer" ||
-    strategy === "uuid" ||
-    typeof strategy === "function"
-  ) {
-    return strategy
+  if (strategy !== "integer" && strategy !== "uuid" && typeof strategy !== "function" && !isUUID) {
+    throw new Error(
+      `database.id must be "integer", "uuid", a function, or { type: "uuid", generate } for '${name}'`
+    )
   }
-
-  throw new Error(
-    `database.id must be "integer", "uuid", a function, or { type: "uuid", generate } for '${name}'`
-  )
 }
 
 function resolveStrategy(

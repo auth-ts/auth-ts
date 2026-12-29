@@ -331,23 +331,6 @@ export const createDrizzleStableSQLiteProxyDatabase: CreateTestDatabase = (confi
     ...getDatabaseOptions(config)
   }))
 
-// A wrapper that leaves out batch, so the changes go through an asynchronous transaction.
-const withoutBatch =
-  (createDatabase: CreateTestDatabase): CreateTestDatabase =>
-  async (config) => {
-    const created = await createDatabase(config)
-    Object.assign((created.database as { db: object }).db, { batch: undefined })
-    return created
-  }
-
-export const createDrizzleTransactionDatabase: CreateTestDatabase = withoutBatch(
-  createDrizzleSQLiteProxyDatabase
-)
-
-export const createDrizzleStableTransactionDatabase: CreateTestDatabase = withoutBatch(
-  createDrizzleStableSQLiteProxyDatabase
-)
-
 // Has the methods of a Cloudflare D1 binding that Drizzle and the library use.
 export const createDrizzleD1Database: CreateTestDatabase = (config) =>
   createSQLite(config, ({ all, objects, transaction }) => {

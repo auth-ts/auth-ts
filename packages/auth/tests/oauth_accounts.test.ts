@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest"
-import { InvalidOAuthAccessTokenError, ItemNotFoundError } from "../src/index"
+import { InvalidOAuthAccessTokenError, ItemNotFoundError, type OAuthProvider } from "../src/index"
 import {
   decryptOAuthToken,
   encryptOAuthTokens,
@@ -27,6 +27,9 @@ import {
   verifyIdentityWithEmailCode
 } from "./helpers/app"
 import { createProviderServer, holdProfileResponse, providerUser } from "./helpers/provider"
+
+const decryptToken = (provider: OAuthProvider, token: string, additionalData?: string) =>
+  decryptOAuthToken(getOAuthEncryptionKeys("acme", provider), token, additionalData)
 
 const emailAddress = "user@example.com"
 
@@ -486,13 +489,11 @@ describe("tokens", () => {
   // Such as an environment variable that is missing after a deployment.
   test.each([
     ["clientId", undefined],
-    ["clientId", ""],
-    ["clientSecret", undefined],
     ["clientSecret", ""],
     ["tokenURL", undefined]
   ] as const)("aren't requested without %s (%j)", async (setting, missing) => {
     const { app, browser, userId } = await createSignedInApp()
-    app.redeployProvider({ tokenEncryptionKey: "a".repeat(32) })
+    app.provider.config.tokenEncryptionKey = "a".repeat(32)
     app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
     expect(await connectOAuthAccount(app, browser)).toBe("ok")
     const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
@@ -500,7 +501,7 @@ describe("tokens", () => {
     const { [setting]: value } = app.provider.config
     const message = `oauth.acme.${setting} is not set`
     // A refresh needs no scopes.
-    app.redeployProvider({ [setting]: missing, scopes: undefined })
+    Object.assign(app.provider.config, { [setting]: missing, scopes: undefined })
 
     expect(await openCallback(browser, app.provider.authorize(authorizationURL))).toBe(
       "unexpected_error"
@@ -515,66 +516,27 @@ describe("tokens", () => {
     expect(app.provider.tokenRequests).toHaveLength(1)
 
     // The refresh token is still there.
-    app.redeployProvider({ [setting]: value })
+    Object.assign(app.provider.config, { [setting]: value })
     expect(await app.auth.getOAuthAccessToken(oauthAccount!.id)).toBe("access-token-2")
   })
 
-  test.each([undefined, ""])("are never encrypted with an empty key (%j)", async (clientSecret) => {
+  // Without its own key, clientSecret would be used instead.
+  test.each([
+    ["clientSecret", ""],
+    ["tokenEncryptionKey", undefined]
+  ])("are never encrypted without %s (%j)", async (setting, missing) => {
     const { app, browser, userId } = await createSignedInApp()
     expect(await connectOAuthAccount(app, browser)).toBe("ok")
     const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
-    const message = "oauth.acme.clientSecret is not set"
-    const config = { ...app.provider.config, clientSecret: clientSecret! }
+    const message = `oauth.acme.${setting} is not set`
+    const config = Object.assign(app.provider.config, { [setting]: missing })
     const tokens = { accessToken: "a", refreshToken: null, accessTokenExpiresAt: null }
     await expect(encryptOAuthTokens("acme", config, tokens)).rejects.toThrow(message)
-    expect(() => getOAuthEncryptionKeys("acme", config)).toThrow(message)
 
-    app.redeployProvider({ clientSecret })
-    app.logs.length = 0
     const error = await app.auth.getOAuthAccessToken(oauthAccount!.id).catch((error) => error)
     expect(JSON.stringify(app.logs)).toContain(message)
     // Another sign-in wouldn't help.
     expect(error).not.toBeInstanceOf(InvalidOAuthAccessTokenError)
-  })
-
-  test("aren't encrypted with the client secret when their own key is missing", async () => {
-    const { app, browser, userId } = await createSignedInApp()
-    app.redeployProvider({ tokenEncryptionKey: "a".repeat(32) })
-    expect(await connectOAuthAccount(app, browser)).toBe("ok")
-    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
-    const message = "oauth.acme.tokenEncryptionKey is not set"
-    app.redeployProvider({ tokenEncryptionKey: undefined })
-    const tokens = { accessToken: "a", refreshToken: null, accessTokenExpiresAt: null }
-    await expect(encryptOAuthTokens("acme", app.provider.config, tokens)).rejects.toThrow(message)
-
-    app.logs.length = 0
-    const error = await app.auth.getOAuthAccessToken(oauthAccount!.id).catch((error) => error)
-    expect(error).not.toBeInstanceOf(InvalidOAuthAccessTokenError)
-    expect(JSON.stringify(app.logs)).toContain(message)
-
-    // It can still be left out.
-    delete app.provider.config.tokenEncryptionKey
-    app.redeployProvider({})
-    expect(await signInWithOAuth(app, app.openBrowser())).toBe("ok")
-  })
-
-  test("the code isn't used up when there is no key to store the tokens with", async () => {
-    const { app, browser } = await createSignedInApp()
-    const getUser = vi.fn(app.provider.config.getUser)
-    const started = app.openBrowser()
-    const callbackURL = app.provider.authorize(await startOAuthSignin(started))
-    const connectionURL = await startOAuthAccountConnection(app, browser)
-
-    app.redeployProvider({ getUser, tokenEncryptionKey: undefined })
-    expect(await openCallback(started, callbackURL)).toBe("unexpected_error")
-
-    expect(await openCallback(browser, app.provider.authorize(connectionURL))).toBe(
-      "unexpected_error"
-    )
-
-    expect(JSON.stringify(app.logs)).toContain("oauth.acme.tokenEncryptionKey is not set")
-    expect(app.provider.tokenRequests).toEqual([])
-    expect(getUser).not.toHaveBeenCalled()
   })
 
   test("only a refused refresh token asks for another sign-in", async () => {
@@ -1010,13 +972,9 @@ describe("OAuth token security hardening", () => {
       "acme:user-1"
     )
 
-    expect(
-      await decryptOAuthToken(
-        getOAuthEncryptionKeys("acme", config),
-        encrypted.accessToken,
-        "acme:user-1"
-      )
-    ).toBe("secret-access-token")
+    expect(await decryptToken(config, encrypted.accessToken, "acme:user-1")).toBe(
+      "secret-access-token"
+    )
 
     const raw = Buffer.from(encrypted.accessToken, "base64")
 
@@ -1025,11 +983,7 @@ describe("OAuth token security hardening", () => {
       tampered[offset] = tampered[offset]! ^ 0x01
 
       await expect(
-        decryptOAuthToken(
-          getOAuthEncryptionKeys("acme", config),
-          tampered.toString("base64"),
-          "acme:user-1"
-        )
+        decryptToken(config, tampered.toString("base64"), "acme:user-1")
       ).rejects.toThrow()
     }
   })

@@ -448,7 +448,7 @@ export async function getOAuthUser(
   const { userId, provider: providerName, label } = await getOAuthAccount(server, oauthAccountId)
   const accessToken = await getOAuthAccessToken(server, oauthAccountId)
   const provider = getConfiguredOAuthProvider(server, providerName)!
-  const { user, oauthUser } = await getProviderUser(provider, accessToken)
+  const oauthUser = await getProviderUser(provider, accessToken)
 
   await server.database.transaction([
     createSigninMethodLockStep(userId),
@@ -461,5 +461,5 @@ export async function getOAuthUser(
     ...createUserNameAndPictureSteps({ id: oauthAccountId, userId }, userId, oauthUser)
   ])
 
-  return user
+  return oauthUser
 }

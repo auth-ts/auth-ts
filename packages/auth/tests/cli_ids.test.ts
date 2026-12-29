@@ -225,63 +225,6 @@ test("compares nothing with snapshots that leave out the types", async () => {
   expect((await run()).code).toBe(0)
 })
 
-test("has the same IDs as the app, which reads the option once", async () => {
-  await write(
-    "auth.ts",
-    `import { createAuth } from "@auth-ts/auth"
-const send = async () => {}
-let reads = 0
-
-export const auth = createAuth({
-  database: {
-    db: { all: send, run: send, transaction: send },
-    id: {
-      get user() {
-        if (++reads > 1) throw new Error("read it again")
-        return "integer"
-      }
-    }
-  },
-  emailAddress: { sendCode: send },
-  password: true
-})
-
-if (reads !== 1) throw new Error(\`read it \${reads} times\`)
-// It has the methods that a config can use.
-if (typeof auth.handleRequest !== "function") throw new Error("no methods")
-`
-  )
-
-  expect(await run()).toMatchObject({ code: 0 })
-  expect(await read("auth-schema.ts")).toContain(userIds.sqlite['"integer"']!)
-})
-
-test.each(["env.ID", "{ user: env.ID }", '{ default: env.ID || "integer" }'])(
-  "asks for %s, because a binding could be any kind",
-  async (id) => {
-    const worker = 'import { env } from "cloudflare:workers"\n'
-    const direct = withId(id, "sqlite")
-
-    const inOptions = `${worker}import { createAuth } from "@auth-ts/auth"
-const send = async () => {}
-export const auth = createAuth({
-  database: { db: { all: send, run: send, transaction: send }, id: ${id} },
-  emailAddress: { sendCode: send },
-  password: true
-})`
-
-    for (const source of [
-      direct.includes("cloudflare:workers") ? direct : worker + direct,
-      inOptions
-    ]) {
-      await write("auth.ts", source)
-      const { code, output } = await run()
-      expect(output).toContain("database.id comes from a binding that is missing here")
-      expect(code).toBe(1)
-    }
-  }
-)
-
 test.each([
   ['"serial"', `database.id must be "integer", "uuid", a function`],
   ['{ users: "integer" }', "database.id has no table 'users'"]

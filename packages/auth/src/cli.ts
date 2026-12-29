@@ -3,12 +3,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { basename, dirname, join, relative, resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { createJiti } from "jiti"
-import { createAuthMethods } from "./auth"
 import { AuthDatabase } from "./database"
 import * as library from "./index"
 import { type AuthDatabaseNames, renameColumn, renameTable } from "./database_names"
-import { isPlainObject } from "./feature_options"
-import type { ReadOption } from "./option_checks"
+import { isFeatureConfigured, isPlainObject } from "./feature_options"
+import { checkAuthOptions, type ReadOption } from "./option_checks"
 import { createSharedServer, type SharedServer } from "./server"
 import {
   generateDrizzleSchema,
@@ -183,12 +182,12 @@ const optionsFromBindings: Record<string, unknown> = {
 // The tables don't depend on what text and numbers are, and those can be incomplete without the bindings. So
 // they're only checked when the app starts.
 function readOption(path: string, value: unknown, check: Parameters<ReadOption>[2]): unknown {
-  // Except whether this one has a name, which adds a column.
+  // Except whether this one is there, which adds a column. It can be empty only because of a binding.
   if (path === "clientIPCountryHeader") {
-    return value ? "X-Country" : undefined
+    return isFeatureConfigured(value) ? "X-Country" : undefined
   }
 
-  if (check === "text" || check === "number") {
+  if (check === "value") {
     return undefined
   }
 
@@ -218,9 +217,9 @@ async function readConfig(file: string): Promise<SchemaOptions> {
       "@auth-ts/auth": {
         ...library,
         createAuth(options: library.AuthOptions) {
-          const config = createSharedServer(options, readOption)
-          configs.push(config)
-          return createAuthMethods(config)
+          const resolved = checkAuthOptions(options, readOption)
+          configs.push(createSharedServer(resolved))
+          return library.createAuth(resolved)
         }
       },
       "cloudflare:workers": {
@@ -255,15 +254,6 @@ async function readConfig(file: string): Promise<SchemaOptions> {
   if (!(database instanceof AuthDatabase)) {
     throw new CLIError(
       "generate only works with Drizzle and createAuthDatabase. For MongoDB, run createCollections instead."
-    )
-  }
-
-  const { id } = database
-
-  // It looks like a function that makes the IDs, but the app could count them instead.
-  if ((isPlainObject(id) ? Object.values(id) : [id]).includes(placeholder)) {
-    throw new CLIError(
-      "database.id comes from a binding that is missing here, and the tables depend on it. Write it in your config, or add the variable to .env."
     )
   }
 

@@ -67,7 +67,6 @@ import {
 import {
   type EncryptedOAuthTokens,
   encryptOAuthTokens,
-  getOAuthEncryptionKeys,
   reencryptOAuthToken
 } from "./oauth_token_encryption"
 import {
@@ -703,9 +702,6 @@ async function getProviderAccount(
     throw new Error("the provider returned no authorization code")
   }
 
-  // Throws without a key to store the tokens with, before the code is used up.
-  getOAuthEncryptionKeys(providerName, provider)
-
   const tokens = await exchangeAuthorizationCode(
     context.server,
     providerName,
@@ -714,7 +710,7 @@ async function getProviderAccount(
     codeVerifier
   )
 
-  const { oauthUser } = await getProviderUser(provider, tokens.accessToken)
+  const oauthUser = await getProviderUser(provider, tokens.accessToken)
 
   return {
     oauthUser,

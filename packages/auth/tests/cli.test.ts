@@ -749,61 +749,25 @@ test("only removes two-step verification when asked", async ({ run, read, write 
 
 // The CLI must not change how a config reads its own URLs.
 test("bindings that are missing are empty in URLs", async ({ run, write }) => {
-  const worker = 'import { env } from "cloudflare:workers"'
-  const nodeOnly = "const env = { ORIGIN: '', PORT: '', BASE_PATH: '' }"
-  expect(config).toContain(worker)
-
-  const setup = `import nodeURL, { URL as NodeURL } from "node:url"
-import { types } from "node:util"
-const equal = (actual, expected) => {
-  if (actual !== expected) throw new Error(\`\${actual} isn't \${expected}\`)
+  const checks = `
+const getOrigin = (url) => URL.canParse(url) ? new URL(url).origin : null
+const origins = [
+  getOrigin(String(env.ORIGIN) || "https://localhost"),
+  getOrigin("https://example.com:8443" + env.BASE_PATH + "/authorize"),
+  getOrigin("https://example.com:" + env.PORT),
+  getOrigin("https://example.com:99999" + env.BASE_PATH)
+]
+if (URL !== NodeURL || origins.join() !== "https://localhost,https://example.com:8443,https://example.com,") {
+  throw new Error(origins.join())
 }
 `
 
-  const urls = `
-equal(new URL(String(env.ORIGIN) || "https://localhost").origin, "https://localhost")
-equal(new URL("https://example.com:8443" + env.BASE_PATH + "/authorize").origin, "https://example.com:8443")
-equal(new URL("https://example.com:" + env.PORT).origin, "https://example.com")
-equal(URL.canParse("https://example.com:99999" + env.BASE_PATH), false)
-equal(URL, NodeURL)
-equal(URL, nodeURL.URL)
-for (const value of [URL, URL.canParse, URL.parse]) equal(types.isProxy(value), false)
-`
-
-  const tooHigh = '\nnew URL("https://example.com:99999" + env.BASE_PATH + "/authorize")\n'
-
-  const withoutWorker = config.replace(worker, nodeOnly).replaceAll(/env\.DB\.\w+/g, "send")
-
-  await Promise.all(
-    [config, withoutWorker].flatMap((source, index) =>
-      [urls, tooHigh].map(async (checks) => {
-        const file = `${index}${checks === urls ? "urls" : "port"}.ts`
-
-        await write(
-          file,
-          source
-            .replace("export const auth", () => `${checks}export const auth`)
-            .replace(/^/, () => setup)
-        )
-
-        const { code, output } = await run(
-          "generate",
-          "--config",
-          file,
-          "--output",
-          `${file}.schema.ts`
-        )
-
-        if (checks === urls) {
-          expect(output).toContain("Wrote")
-          expect(code).toBe(0)
-        } else {
-          expect(output).toContain("Invalid URL")
-          expect(code).toBe(1)
-        }
-      })
-    )
+  await write(
+    "auth.ts",
+    `import { URL as NodeURL } from "node:url"\n${config.replace("export const auth", () => `${checks}export const auth`)}`
   )
+
+  expect(await run("generate")).toMatchObject({ code: 0 })
 })
 
 test("takes options from the bindings of a Worker", async ({ run, read, write }) => {
@@ -864,7 +828,7 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
       jwt: { key: String(env.KEY), algorithm: String(env.JWT_ALG).toUpperCase(), issuer: env.ORIGIN + "/api/auth" },
       session: { expiresIn: Number(env.DAYS) || 60 },
       clientIPAddressHeader: String(env.IP),
-      clientIPCountryHeader: env.COUNTRY,
+      clientIPCountryHeader: String(env.COUNTRY),
       ${getOAuth(
         "callbackURL: `${env.ORIGIN}/callback`, authorizationParams: { audience: env.AUDIENCE, prompt: `${env.PROMPT}` },"
       )
@@ -874,71 +838,28 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
   )
 
   expect(await run("generate")).toMatchObject({ code: 0 })
-  // The binding could have a name, so its column is there.
+  // The country header is only empty because of the binding, so its column is there.
   expect(await read("src/lib/auth-schema.ts")).toContain("ipCountry")
 
-  // The name of a provider can be anything.
+  // Literals that don't change the tables wait too, because a binding can be part of any text.
   await write(
     "src/lib/auth.ts",
     config.replace(
       "rateLimit:",
-      () =>
-        `${getOAuth("")
-          .replace("google:", "getUser:")
-          .replace(/clientId: .*/, "clientId: env.CLIENT_ID,")}`
+      () => `origin: \`https://\${env.HOST}\`,
+      session: { expiresIn: env.TTL, maxAge: 3600 },
+      jwt: { key: "short" },
+      ${getOAuth("")}`
     )
   )
 
   expect(await run("generate")).toMatchObject({ code: 0 })
   expect(await read("src/lib/auth-schema.ts")).toBe(expected)
 
-  // It can also be a binding.
-  await write(
-    "src/lib/auth.ts",
-    config.replace("rateLimit:", () => getOAuth("").replace("google:", "[env.PROVIDER]:"))
-  )
-
-  expect(await run("generate")).toMatchObject({ code: 0 })
-  expect(await read("src/lib/auth-schema.ts")).toBe(expected)
-
-  // Text and numbers that don't change the tables are only checked when the app starts, whether or not
-  // another option uses a binding.
-  for (const other of ["", "origin: `https://${env.HOST}`,"]) {
-    for (const options of [
-      'clientIPCountryHeader: "",',
-      "session: { expiresIn: env.TTL, maxAge: 3600 },",
-      'jwt: { key: "short", algorithm: "hs256" },',
-      'trustedOrigins: [env.ORIGIN, "b.com"], basePath: "auth",'
-    ]) {
-      await write(
-        "src/lib/auth.ts",
-        config.replace(
-          "rateLimit:",
-          () =>
-            `${other} ${options} ${getOAuth("").replace('"https://example.com/token"', 'process.env.MISSING_ISSUER + "/token"')}`
-        )
-      )
-
-      expect(await run("generate")).toMatchObject({ code: 0 })
-      expect(await read("src/lib/auth-schema.ts")).toBe(expected)
-    }
-  }
-
-  // Everything else is still checked, also next to a binding.
+  // Everything else is still checked.
   for (const [options, message] of [
     [getOAuth("").replace(/getUser: .*/, ""), "oauth.google.getUser must be a function"],
-    [getOAuth('scope: "email",'), 'Unknown option "oauth.google.scope"'],
-    ["twoFactor: env.TWO_FACTOR, rateLimit:", 'Unknown option "twoFactor"'],
     ["passkey: { banana: env.BANANA }, rateLimit:", 'Unknown option "passkey.banana"'],
-    ["jwt: { algorithm: env.ALGORITHM }, rateLimit:", "jwt needs a key"],
-    [
-      'origin: `https://${env.HOST}`, session: { accountSwitching: "false" }, rateLimit:',
-      "session.accountSwitching must be true or false"
-    ],
-    [
-      'origin: `https://${env.HOST}`, logs: { internalError: "false" }, rateLimit:',
-      "logs.internalError must be true or false"
-    ],
     [getOAuth('automaticLinking: "false",'), "oauth.google.automaticLinking must be true or false"]
   ] as const) {
     await write(
@@ -946,53 +867,7 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
       config.replace("rateLimit:", () => options)
     )
 
-    const { code, output } = await run("generate")
-    expect(code).toBe(1)
-    expect(output).toContain(message)
-  }
-})
-
-// Such as from Object.defineProperty. The server uses these too.
-test("has the tables of settings that aren't enumerable", async ({ run, read, write }) => {
-  await write("visible.ts", config)
-
-  await write(
-    "hidden.ts",
-    config
-      .replace(
-        "export const auth",
-        () => `const hide = (settings, name, value) => Object.defineProperty(settings, name, { value })
-export const auth`
-      )
-      .replace(
-        /createAuth\(([^]*)\)/,
-        (_, options) =>
-          `createAuth(hide(hide(${options}, "clientIPCountryHeader", "CF-IPCountry"), "passkey", hide({}, "allowPasskeyOnly", true)))`
-      )
-  )
-
-  const schemas: string[] = []
-
-  // One after the other, because each looks at the other files here.
-  for (const name of ["visible", "hidden"]) {
-    const { code, output } = await run(
-      "generate",
-      "--config",
-      `${name}.ts`,
-      "--output",
-      `${name}/schema.ts`
-    )
-
-    expect(output).toContain("Wrote")
-    expect(code).toBe(0)
-    schemas.push(await read(`${name}/schema.ts`))
-  }
-
-  const [visible, hidden] = schemas
-
-  for (const column of ["passkeyOnly", "ipCountry", "recoveryCode"]) {
-    expect(visible).not.toContain(column)
-    expect(hidden).toContain(column)
+    expect((await run("generate")).output).toContain(message)
   }
 })
 

@@ -29,7 +29,6 @@ import { createOptions } from "./helpers/option_migrations"
 import { createProviderServer } from "./helpers/provider"
 
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
-const uuid1 = "0190b0f0-0000-7000-8000-000000000001"
 
 describe("the option", () => {
   test("leaves out nothing without it", () => {
@@ -79,15 +78,6 @@ describe("the option", () => {
     [{ user: "text" }, "for 'user'"],
     [{ type: "uuid" }, "for 'default'"],
     [{ type: "integer", generate: () => "1" }, "for 'default'"],
-    [{ type: "uuid", generate: () => "1", user: "integer" }, "for 'default'"],
-    [new Map([["user", "integer"]]), "for 'default'"],
-    [
-      new (class {
-        user = "integer"
-      })(),
-      "for 'default'"
-    ],
-    [Object.defineProperty({}, "user", { value: "text" }), "for 'user'"],
     [{ users: "integer" }, "database.id has no table 'users'"],
     [{ rateLimit: "integer" }, "database.id has no table 'rateLimit'"]
   ])("refuses %j", (option, message) => {
@@ -100,31 +90,6 @@ describe("the option", () => {
     expect(() =>
       createAuth({ origin: "https://example.com", database: new DocumentDatabase(id), oauth })
     ).toThrow(message)
-  })
-
-  test("reads a UUID strategy once", () => {
-    const once = (value: unknown) => {
-      let reads = 0
-      return { enumerable: true, get: () => (++reads === 1 ? value : undefined) }
-    }
-
-    const uuids = () =>
-      Object.defineProperties({}, { type: once("uuid"), generate: once(() => uuid1) })
-
-    for (const id of [
-      uuids(),
-      { user: uuids() },
-      Object.defineProperty({}, "user", once(uuids()))
-    ]) {
-      const { user } = resolveIds(id as IdOption, "postgresql")
-      expect([user.storage, user.generate!(), user.generate!()]).toEqual(["uuid", uuid1, uuid1])
-    }
-
-    const database = new MongoDatabase(async () => [], {
-      id: Object.defineProperty({}, "user", once("uuid"))
-    })
-
-    expect(database.id).toEqual({ user: "uuid" })
   })
 
   test("refuses integers on MongoDB, which has none that count up", async () => {

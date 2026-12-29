@@ -19,7 +19,7 @@ import {
   UnsecuredJWT
 } from "jose"
 import { isFeatureConfigured } from "./feature_options"
-import { checkIssuer } from "./option_checks"
+import { checkURL } from "./option_checks"
 import type { Session } from "./public_results"
 import {
   getRequestSessionToken,
@@ -312,8 +312,11 @@ export function resolveSessionJWTOptions(
 
   checkAlgorithm("jwt.algorithm", algorithm)
 
-  if (issuer !== undefined) {
-    checkIssuer("jwt.issuer", issuer)
+  // It can also be a name without a host, such as urn:example:auth.
+  const isName = typeof issuer === "string" && URL.canParse(issuer) && new URL(issuer).host === ""
+
+  if (issuer !== undefined && !isName) {
+    checkURL("jwt.issuer", issuer)
   }
 
   checkText("jwt.audience", audience)
@@ -326,9 +329,7 @@ export function resolveSessionJWTOptions(
     audience: audience ?? null
   }
 
-  const keys: unknown[] = [key].flat()
-
-  if (keys.some((value) => value !== undefined && typeof value !== "string")) {
+  if ([key].flat().some((value: unknown) => value !== undefined && typeof value !== "string")) {
     throw new Error("jwt.key must be a string or a list of strings")
   }
 

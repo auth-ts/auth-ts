@@ -1,6 +1,5 @@
 import { encodeBase64, encodeBase64urlNoPadding, encodeHexLowerCase } from "@oslojs/encoding"
 import { sha256 } from "./crypto"
-import { getOAuthEncryptionKeys } from "./oauth_token_encryption"
 import { checkOAuthSettingsAreSet } from "./option_checks"
 import type { Server, SharedServer } from "./server"
 
@@ -70,8 +69,13 @@ function getCallbackURL(server: Server, providerName: string, provider: OAuthPro
   )
 }
 
-/** Has to come before anything is saved for a sign-in that can't work. */
-export function checkAuthorizationSettings(providerName: string, provider: OAuthProvider): void {
+export function createAuthorizationURL(
+  server: Server,
+  providerName: string,
+  provider: OAuthProvider,
+  state: string,
+  codeVerifier: string
+): string {
   checkOAuthSettingsAreSet(providerName, provider, [
     "clientId",
     "clientSecret",
@@ -86,32 +90,6 @@ export function checkAuthorizationSettings(providerName: string, provider: OAuth
     }
   }
 
-  getOAuthEncryptionKeys(providerName, provider)
-}
-
-/** Whether people can sign in with it. One without its settings is only there for connected accounts. */
-export function canSignInWithProvider(server: SharedServer, providerName: string): boolean {
-  const provider = getOAuthProvider(server, providerName)
-
-  if (provider === null) {
-    return false
-  }
-
-  try {
-    checkAuthorizationSettings(providerName, provider)
-    return true
-  } catch {
-    return false
-  }
-}
-
-export function createAuthorizationURL(
-  server: Server,
-  providerName: string,
-  provider: OAuthProvider,
-  state: string,
-  codeVerifier: string
-): string {
   const codeChallenge = encodeBase64urlNoPadding(sha256(new TextEncoder().encode(codeVerifier)))
   const authorizationURL = new URL(provider.authorizationURL)
 
@@ -255,11 +233,10 @@ async function requestTokens(
   }
 }
 
-/** What getUser returned, which can have fields of the app, and a copy of the ones that were checked. */
 export async function getProviderUser(
   provider: OAuthProvider,
   accessToken: string
-): Promise<{ user: OAuthUser; oauthUser: OAuthUser }> {
+): Promise<OAuthUser> {
   const user = await provider.getUser(accessToken)
 
   const {
@@ -307,7 +284,7 @@ export async function getProviderUser(
     throw new Error("getUser returned an invalid picture URL")
   }
 
-  return { user, oauthUser: { id, label, emailAddress, emailAddressVerified, name, picture } }
+  return user
 }
 
 // Returns null for a URL on any site that isn't ours.

@@ -63,6 +63,9 @@ import { createPasskey } from "./helpers/passkey"
 import { createProviderServer } from "./helpers/provider"
 import { getTOTP, getTOTPKey, verifyTwoFactorRegistration } from "./helpers/two_factor"
 
+const decryptToken = (provider: OAuthProvider, token: string, additionalData?: string) =>
+  decryptOAuthToken(getOAuthEncryptionKeys("acme", provider), token, additionalData)
+
 const emailAddress = "user@example.com"
 const phoneNumber = "+14155550123"
 const newPhoneNumber = "+14155550199"
@@ -1404,29 +1407,13 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
       "acme:user-1"
     )
 
-    expect(
-      await decryptOAuthToken(
-        getOAuthEncryptionKeys("acme", provider),
-        encrypted.accessToken,
-        "acme:user-1"
-      )
-    ).toBe("secret-access-token")
+    expect(await decryptToken(provider, encrypted.accessToken, "acme:user-1")).toBe(
+      "secret-access-token"
+    )
 
-    await expect(
-      decryptOAuthToken(
-        getOAuthEncryptionKeys("acme", provider),
-        encrypted.accessToken,
-        "acme:user-2"
-      )
-    ).rejects.toThrow()
+    await expect(decryptToken(provider, encrypted.accessToken, "acme:user-2")).rejects.toThrow()
 
-    await expect(
-      decryptOAuthToken(
-        getOAuthEncryptionKeys("acme", provider),
-        encrypted.accessToken,
-        "other:user-1"
-      )
-    ).rejects.toThrow()
+    await expect(decryptToken(provider, encrypted.accessToken, "other:user-1")).rejects.toThrow()
   })
 
   test("end-to-end: swapping stored encrypted OAuth tokens between accounts fails decryption", async () => {
@@ -1468,13 +1455,9 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
     // Decrypting with AAD and a newly configured tokenEncryptionKey falls back to clientSecret + non-AAD.
     const withKey1: OAuthProvider = { ...baseProvider, tokenEncryptionKey: key1 }
 
-    expect(
-      await decryptOAuthToken(
-        getOAuthEncryptionKeys("acme", withKey1),
-        legacyEncrypted.accessToken,
-        "acme:user-1"
-      )
-    ).toBe("legacy-token")
+    expect(await decryptToken(withKey1, legacyEncrypted.accessToken, "acme:user-1")).toBe(
+      "legacy-token"
+    )
 
     // Encrypt with key1, then rotate to [key2, key1]: decrypts old key1 token and encrypts new ones with key2.
     const encryptedWithKey1 = await encryptOAuthTokens(
@@ -1486,13 +1469,9 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
 
     const rotated: OAuthProvider = { ...baseProvider, tokenEncryptionKey: [key2, key1] }
 
-    expect(
-      await decryptOAuthToken(
-        getOAuthEncryptionKeys("acme", rotated),
-        encryptedWithKey1.accessToken,
-        "acme:user-1"
-      )
-    ).toBe("key1-token")
+    expect(await decryptToken(rotated, encryptedWithKey1.accessToken, "acme:user-1")).toBe(
+      "key1-token"
+    )
 
     const encryptedWithKey2 = await encryptOAuthTokens(
       "acme",
@@ -1501,21 +1480,13 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
       "acme:user-1"
     )
 
-    expect(
-      await decryptOAuthToken(
-        getOAuthEncryptionKeys("acme", rotated),
-        encryptedWithKey2.accessToken,
-        "acme:user-1"
-      )
-    ).toBe("key2-token")
+    expect(await decryptToken(rotated, encryptedWithKey2.accessToken, "acme:user-1")).toBe(
+      "key2-token"
+    )
 
     // Old config (only key1 + clientSecret) cannot decrypt tokens encrypted with key2.
     await expect(
-      decryptOAuthToken(
-        getOAuthEncryptionKeys("acme", withKey1),
-        encryptedWithKey2.accessToken,
-        "acme:user-1"
-      )
+      decryptToken(withKey1, encryptedWithKey2.accessToken, "acme:user-1")
     ).rejects.toThrow()
   })
 
@@ -1565,7 +1536,7 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
     openDatabases.push(app.database)
 
     // Encrypt initial sign-in tokens under key1 (and return both access_token and refresh_token).
-    app.redeployProvider({ tokenEncryptionKey: key1 })
+    app.provider.config.tokenEncryptionKey = key1
     app.provider.tokenResponse = { refresh_token: "persistent-refresh-token", expires_in: 60 }
 
     const browser = app.openBrowser()
@@ -1628,7 +1599,7 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
     openDatabases.push(app.database)
 
     // First sign-in under key1 stores a refresh token.
-    app.redeployProvider({ tokenEncryptionKey: key1 })
+    app.provider.config.tokenEncryptionKey = key1
     app.provider.tokenResponse = { refresh_token: "signin-refresh-token", expires_in: 60 }
 
     const browser = app.openBrowser()
@@ -1640,7 +1611,7 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
     const [account] = await app.auth.getUserOAuthAccounts(await getUserId(app, browser))
 
     // Rotate to [key2, key1] and perform a repeat sign-in where the provider omits refresh_token.
-    app.redeployProvider({ tokenEncryptionKey: [key2, key1] })
+    app.provider.config.tokenEncryptionKey = [key2, key1]
     app.provider.tokenResponse = { expires_in: 60 }
 
     const browser2 = app.openBrowser()
@@ -1673,7 +1644,7 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
 
     openDatabases.push(app.database)
 
-    app.redeployProvider({ tokenEncryptionKey: key1 })
+    app.provider.config.tokenEncryptionKey = key1
     app.provider.tokenResponse = { refresh_token: "initial-refresh-token", expires_in: 60 }
 
     const browser = app.openBrowser()
@@ -1685,7 +1656,7 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
     const [account] = await app.auth.getUserOAuthAccounts(await getUserId(app, browser))
 
     // Rotate to [key2, key1] and prepare a repeat sign-in whose provider response omits refresh_token.
-    app.redeployProvider({ tokenEncryptionKey: [key2, key1] })
+    app.provider.config.tokenEncryptionKey = [key2, key1]
     app.provider.tokenResponse = { expires_in: 60 }
 
     // Intercept the repeat sign-in's pre-transaction refresh-token read and run a concurrent
@@ -1747,8 +1718,8 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
 
     expect(stored?.refreshToken).not.toBeNull()
 
-    const decrypted = await decryptOAuthToken(
-      getOAuthEncryptionKeys("acme", { ...app.provider.config, tokenEncryptionKey: key2 }),
+    const decrypted = await decryptToken(
+      { ...app.provider.config, tokenEncryptionKey: key2 },
       stored!.refreshToken!,
       "acme:race-user-1"
     )

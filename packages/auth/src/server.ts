@@ -46,7 +46,7 @@ import {
   logBackgroundJobRunCompletion
 } from "./logging"
 import type { OAuthProvider } from "./oauth"
-import { checkAuthOptions, checkURL, type ReadOption } from "./option_checks"
+import { checkAuthOptions, checkURL } from "./option_checks"
 import { resolveBasePath } from "./base_path"
 import { generateLongItemId } from "./random"
 import {
@@ -288,7 +288,8 @@ function getEmails(options: Record<string, unknown>): Emails {
         throw new Error(`${optionName}.${name} needs emailAddress. Without it, nothing is sent`)
       }
 
-      emails[name] = send
+      // It can use the other fields of its option.
+      emails[name] = send.bind(option)
     }
   }
 
@@ -320,15 +321,10 @@ function checkTwoFactorOptions(
   if (issuer !== undefined && (typeof issuer !== "string" || issuer === "")) {
     throw new Error("password.twoFactor.totp.issuer must be a string that isn't empty")
   }
-
-  // The link for the authenticator app can't have one.
-  if (typeof issuer === "string" && /\p{Cs}/u.test(issuer)) {
-    throw new Error("password.twoFactor.totp.issuer has half of a character, such as of an emoji")
-  }
 }
 
-export function createSharedServer(authOptions: AuthOptions, read?: ReadOption): SharedServer {
-  const options = checkAuthOptions(authOptions, read)
+export function createSharedServer(options: AuthOptions): SharedServer {
+  checkAuthOptions(options)
   const session = resolveSessionOptions(options.session ?? undefined)
 
   const passwordOptions: PasswordOptions | undefined = resolveFeature("password", options.password)
@@ -393,7 +389,7 @@ export function createSharedServer(authOptions: AuthOptions, read?: ReadOption):
   })
 
   const phoneMessages = (
-    phoneNumber ? { sendCode: options.phoneNumber!.sendCode } : {}
+    phoneNumber ? { sendCode: options.phoneNumber!.sendCode.bind(options.phoneNumber) } : {}
   ) as PhoneNumberOptions
 
   const signinCodeChannels = getCodeChannels(signinCodeOptions ?? {}, availableChannels)
@@ -794,15 +790,25 @@ function checkOAuthTokenEncryptionKeys(oauthProviders: Record<string, OAuthProvi
       continue
     }
 
-    const keys: unknown[] = Array.isArray(tokenEncryptionKey)
-      ? tokenEncryptionKey
-      : [tokenEncryptionKey]
+    if (Array.isArray(tokenEncryptionKey)) {
+      if (tokenEncryptionKey.length < 1) {
+        throw new Error(`oauth.${providerName}.tokenEncryptionKey must not be empty`)
+      }
 
-    if (keys.length < 1) {
-      throw new Error(`oauth.${providerName}.tokenEncryptionKey must not be empty`)
+      for (let i = 0; i < tokenEncryptionKey.length; i++) {
+        const key = tokenEncryptionKey[i]
+
+        if (!(i in tokenEncryptionKey) || typeof key !== "string" || key.length < 32) {
+          throw new Error(
+            `oauth.${providerName}.tokenEncryptionKey must have at least 32 characters`
+          )
+        }
+      }
+
+      continue
     }
 
-    if (keys.some((key) => typeof key !== "string" || key.length < 32)) {
+    if (typeof tokenEncryptionKey !== "string" || tokenEncryptionKey.length < 32) {
       throw new Error(`oauth.${providerName}.tokenEncryptionKey must have at least 32 characters`)
     }
   }

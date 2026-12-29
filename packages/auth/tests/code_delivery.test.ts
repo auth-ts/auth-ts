@@ -452,7 +452,7 @@ test("sendCode is called on its option", async () => {
 
   const contact = {
     async sendCode({ to, code }: { to: string; code: string }) {
-      expect(this).toEqual({ sendCode: expect.any(Function) })
+      expect(this).toBe(contact)
       sent.push(`${to} ${code}`)
     }
   }

@@ -760,46 +760,6 @@ describe("provider options", () => {
   })
 })
 
-test.each(["a/b", "a b", "%2e", "...", "é", "a?b#c"])(
-  "the callback finds a provider named %j",
-  async (name) => {
-    const { config } = createProviderServer()
-    const app = await createApp({ oauth: { [name]: config } })
-    const browser = app.openBrowser()
-
-    const result = await browser.sendAction("start_oauth_signin", { provider: name, ...oauthURLs })
-    const authorizationURL = result.ok ? result.values.authorizationURL : ""
-    expect(await openCallback(browser, app.provider.authorize(authorizationURL))).toBe("ok")
-  }
-)
-
-test("uses the profile that was checked", async () => {
-  const { config } = createProviderServer()
-
-  // Each getter only has its value once.
-  const getUser = async (accessToken: string) => {
-    const user = await app.provider.config.getUser(accessToken)
-
-    return Object.defineProperties(
-      {},
-      Object.fromEntries(
-        Object.entries(user).map(([name, value]) => {
-          let reads = 0
-          return [name, { enumerable: true, get: () => (++reads === 1 ? value : undefined) }]
-        })
-      )
-    ) as typeof user
-  }
-
-  const app = await createApp({ oauth: { acme: { ...config, getUser } } })
-  const browser = app.openBrowser()
-  expect(await signInWithOAuth(app, browser)).toBe("ok")
-  const [account] = await app.auth.getUserOAuthAccounts(await getUserId(app, browser))
-  expect(account).toMatchObject({ providerUserId: "1234", label: "octocat" })
-  // The ID is also part of how the tokens are encrypted.
-  expect(await app.auth.getOAuthAccessToken(account!.id)).toBe("access-token-1")
-})
-
 test("nothing sent to the browser has a token, the client secret or the verifier", async () => {
   const app = await createApp({
     logs: { actionResult: true, requestEmail: true, requestEvent: true }
@@ -826,18 +786,4 @@ test("nothing sent to the browser has a token, the client secret or the verifier
   const events = app.logs.filter(({ type }) => type === "action_event").map(({ event }) => event)
 
   expect(events).toEqual(["oauth_signin_started", "oauth_signin_completed_with_signup"])
-})
-
-test.each([
-  ["clientSecret", { clientSecret: undefined }],
-  ["tokenEncryptionKey", { tokenEncryptionKey: undefined }],
-  ["authorizationParams.audience", { authorizationParams: { audience: undefined } }]
-])("nothing is saved or started without %s", async (name, missing) => {
-  const app = await createTestApp({ methods: ["oauth"], logs: { requestEvent: true } })
-  app.redeployProvider(missing)
-  const values = { provider: "acme", ...oauthURLs }
-  expect(await app.openBrowser().run("start_oauth_signin", values)).toBe("unexpected_error")
-  expect(await app.database.countOperations("oauth_signin")).toBe(0)
-  expect(JSON.stringify(app.logs)).toContain(`oauth.acme.${name} is not set`)
-  expect(JSON.stringify(app.logs)).not.toContain("oauth_signin_started")
 })

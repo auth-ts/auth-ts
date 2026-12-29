@@ -1,5 +1,5 @@
 import type { Check, UpdateStep } from "./database_adapter"
-import { canSignInWithProvider } from "./oauth"
+import { getOAuthProvider } from "./oauth"
 import type { Server } from "./server"
 
 export interface RemovedSigninMethod {
@@ -19,8 +19,8 @@ export function createOtherSigninMethodCheck(
 ): Check {
   const { password, passkey } = server.enabledAuthMethods
 
-  const providers = Object.keys(server.oauthProviders).filter((provider) =>
-    canSignInWithProvider(server, provider)
+  const providers = Object.keys(server.oauthProviders).filter(
+    (provider) => getOAuthProvider(server, provider) !== null
   )
 
   const user = { id: userId, ...createNotPasskeyOnlyCondition(server) }

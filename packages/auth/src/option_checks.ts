@@ -3,13 +3,7 @@ import type { CodeOptions } from "./code_delivery"
 import type { CookiesOptions } from "./cookies"
 import type { DrizzleDatabaseOptions } from "./drizzle"
 import type { EmailAddressOptions, PasskeyOptions } from "./emails"
-import {
-  checkSwitch,
-  isFeatureConfigured,
-  getMethod,
-  isPlainObject,
-  mapProperties
-} from "./feature_options"
+import { checkSwitch, isFeatureConfigured, isPlainObject } from "./feature_options"
 import type { LoggingOptions } from "./logging"
 import type { OAuthProvider } from "./oauth"
 import type { PhoneNumberOptions } from "./phone_messages"
@@ -18,18 +12,17 @@ import type { SessionOptions } from "./session"
 import type { SessionJWTOptions } from "./session_jwt"
 import type { TOTPOptions, TwoFactorOptions } from "./two_factor_options"
 
-// What a setting takes. An object is an option with settings of its own. Text, also in a list or an object,
-// numbers and null are checked where they're used, or not at all.
+// What a setting takes. An object is an option with settings of its own. A value is text or a number, also in
+// a list. Values and null are checked where they're used, or not at all.
 type Check =
   | "switch"
   | "function"
   | "switch or function"
-  | "text"
-  | "number"
+  | "value"
   | { [name: string]: Check }
   | null
 
-/** Gets each value when it's read, and returns the one to use instead. */
+/** Returns what to use instead of a value, for generate. */
 export type ReadOption = (path: string, value: unknown, check: Check) => unknown
 
 // TypeScript asks for a new setting here too. createAuth refuses every other one.
@@ -52,7 +45,7 @@ const emailAddress: Checks<EmailAddressOptions> = {
 }
 
 const phoneNumber: Checks<PhoneNumberOptions> = { sendCode: null }
-const totp: Checks<TOTPOptions> = { issuer: "text", encryptionKey: "text" }
+const totp: Checks<TOTPOptions> = { issuer: "value", encryptionKey: "value" }
 
 const twoFactor: Checks<TwoFactorOptions> = {
   enabled: "switch",
@@ -87,22 +80,22 @@ const passkey: Checks<PasskeyOptions> = {
 const username: Checks<UsernameOptions> = { enabled: "switch" }
 
 const session: Checks<SessionOptions> = {
-  expiresIn: "number",
-  updateAge: "number",
-  maxAge: "number",
+  expiresIn: "value",
+  updateAge: "value",
+  maxAge: "value",
   accountSwitching: "switch"
 }
 
 const jwt: Checks<SessionJWTOptions> = {
   enabled: "switch",
-  algorithm: "text",
-  key: "text",
-  expirationTime: "text",
-  issuer: "text",
-  audience: "text"
+  algorithm: "value",
+  key: "value",
+  expirationTime: "value",
+  issuer: "value",
+  audience: "value"
 }
 
-const cookies: Checks<CookiesOptions> = { prefix: "text", domain: "text" }
+const cookies: Checks<CookiesOptions> = { prefix: "value", domain: "value" }
 
 const logs: Checks<LoggingOptions> = {
   internalError: "switch",
@@ -115,12 +108,12 @@ const logs: Checks<LoggingOptions> = {
 
 const options: Checks<AuthOptions> = {
   database: null,
-  origin: "text",
-  trustedOrigins: "text",
-  basePath: "text",
-  clientIPAddressHeader: "text",
-  clientIPCountryHeader: "text",
-  applicationActions: "text",
+  origin: "value",
+  trustedOrigins: "value",
+  basePath: "value",
+  clientIPAddressHeader: "value",
+  clientIPCountryHeader: "value",
+  applicationActions: "value",
   rateLimit: null,
   signinCode: codes,
   oauth: null,
@@ -151,22 +144,21 @@ const drizzle: Checks<DrizzleDatabaseOptions> = {
 const provider: Checks<OAuthProvider> = {
   enabled: "switch",
   automaticLinking: "switch",
-  clientId: "text",
-  clientSecret: "text",
-  tokenEncryptionKey: "text",
-  authorizationURL: "text",
-  tokenURL: "text",
-  scopes: "text",
-  authorizationParams: "text",
-  tokenEndpointAuthMethod: "text",
-  callbackURL: "text",
+  clientId: "value",
+  clientSecret: "value",
+  tokenEncryptionKey: "value",
+  authorizationURL: "value",
+  tokenURL: "value",
+  scopes: "value",
+  authorizationParams: "value",
+  tokenEndpointAuthMethod: "value",
+  callbackURL: "value",
   getUser: null
 }
 
 /**
  * Checks what TypeScript would refuse, for JavaScript and for values that aren't what their type says.
- * Never calls a function of the app. Returns a copy with the values that were checked, because a getter
- * could give another one later. Only the database itself is still the one of the app.
+ * Never calls a function of the app. Returns a copy with what `read` returned.
  */
 export function checkAuthOptions(
   authOptions: AuthOptions,
@@ -176,7 +168,11 @@ export function checkAuthOptions(
     throw new Error("createAuth needs an object with your options")
   }
 
-  const settings = checkSettings<AuthOptions>("", authOptions, options, read)
+  const settings = checkSettings("", authOptions, options, read)
+
+  if (!isObject(settings.database)) {
+    throw new Error("database must be { db } with your Drizzle connection, or a database adapter")
+  }
 
   for (const name of ["session", "cookies", "logs"] as const) {
     if (isFeatureConfigured(settings[name]) && !isPlainObject(settings[name])) {
@@ -184,23 +180,19 @@ export function checkAuthOptions(
     }
   }
 
+  checkDatabase(settings.database)
   const { applicationActions } = settings
 
   if (isFeatureConfigured(applicationActions) && !isStringList(applicationActions)) {
     throw new Error("applicationActions must be a list of names")
   }
 
-  const checked = {
-    ...settings,
-    oauth: checkOAuthProviders(settings.oauth, read),
-    database: checkDatabase(settings.database)
-  } as AuthOptions
-
-  return freezeOption(checked, false)
+  settings.oauth = checkOAuthProviders(settings.oauth, read)
+  return settings
 }
 
-function checkDatabase(database: AuthOptions["database"]): AuthOptions["database"] {
-  if (isObject(database) && "findOne" in database) {
+function checkDatabase(database: AuthOptions["database"]): void {
+  if ("findOne" in database) {
     checkMethods("database must be a database adapter", database, [
       "findOne",
       "findMany",
@@ -211,18 +203,21 @@ function checkDatabase(database: AuthOptions["database"]): AuthOptions["database
       "transaction"
     ])
 
-    return database
+    return
   }
 
-  if (!isPlainObject(database)) {
-    throw new Error("database must be { db } with your Drizzle connection, or a database adapter")
-  }
+  checkSettings("database", database, drizzle)
 
-  return checkSettings("database", database as DrizzleDatabaseOptions, drizzle)
+  // createDrizzleAuthDatabase also uses execute to tell Postgres from SQLite.
+  checkMethods(
+    "database.db must be your Drizzle connection",
+    database.db,
+    "execute" in Object(database.db) ? ["execute", "transaction"] : ["all", "run", "transaction"]
+  )
 }
 
 function checkMethods(message: string, value: unknown, methods: string[]): void {
-  const missing = methods.find((method) => getMethod(value, method) === null)
+  const missing = methods.find((method) => typeof Object(value)[method] !== "function")
 
   if (missing !== undefined) {
     throw new Error(`${message}, but it has no ${missing} function`)
@@ -239,16 +234,10 @@ function checkOAuthProviders(oauth: unknown, read: ReadOption): AuthOptions["oau
     throw new Error("oauth must be an object with a provider for each name")
   }
 
-  const providers = mapProperties(oauth, (name, configured) => {
+  const providers: Record<string, any> = {}
+
+  for (const [name, configured] of Object.entries(oauth)) {
     const path = `oauth.${name}`
-
-    // Left to the app by generate, like any other text.
-    const callbackName = read(`${path} name`, name, "text")
-
-    // A URL leaves these out or changes them, so its callback would never be found.
-    if (typeof callbackName === "string" && /^\.{0,2}$|\p{Cs}/u.test(callbackName)) {
-      throw new Error(`oauth can't have a provider named ${JSON.stringify(name)}`)
-    }
 
     if (!isObject(configured)) {
       throw new Error(
@@ -257,6 +246,7 @@ function checkOAuthProviders(oauth: unknown, read: ReadOption): AuthOptions["oau
     }
 
     const value = checkSettings(path, configured, provider, read)
+    providers[name] = value
 
     if (typeof value.getUser !== "function") {
       throw new Error(`${path}.getUser must be a function`)
@@ -274,12 +264,7 @@ function checkOAuthProviders(oauth: unknown, read: ReadOption): AuthOptions["oau
       }
     }
 
-    const { callbackURL, scopes, tokenEndpointAuthMethod } = value
-
-    const authorizationParams = checkAuthorizationParams(
-      `${path}.authorizationParams`,
-      value.authorizationParams
-    )
+    const { callbackURL, scopes, tokenEndpointAuthMethod, authorizationParams } = value
 
     if (isFeatureConfigured(callbackURL)) {
       checkURL(`${path}.callbackURL`, callbackURL, true)
@@ -299,29 +284,19 @@ function checkOAuthProviders(oauth: unknown, read: ReadOption): AuthOptions["oau
       )
     }
 
-    return freezeOption({ ...value, authorizationParams })
-  })
-
-  return providers as AuthOptions["oauth"]
-}
-
-// Their names are up to the provider.
-function checkAuthorizationParams(path: string, params: unknown): unknown {
-  if (!isFeatureConfigured(params)) {
-    return undefined
-  }
-
-  if (!isPlainObject(params)) {
-    throw new Error(`${path} must be an object, such as { prompt: "login" }`)
-  }
-
-  return mapProperties(params, (name, value) => {
-    if (value !== undefined && typeof value !== "string") {
-      throw new Error(`${path}.${name} must be a string`)
+    if (isFeatureConfigured(authorizationParams) && !isPlainObject(authorizationParams)) {
+      throw new Error(`${path}.authorizationParams must be an object, such as { prompt: "login" }`)
     }
 
-    return value
-  })
+    // Their names are up to the provider.
+    for (const [param, text] of Object.entries(authorizationParams ?? {})) {
+      if (text !== undefined && typeof text !== "string") {
+        throw new Error(`${path}.authorizationParams.${param} must be a string`)
+      }
+    }
+  }
+
+  return providers
 }
 
 // Opening one runs or shows what is in it, instead of a website or an app.
@@ -353,20 +328,6 @@ export function checkURL(name: string, value: unknown, isWebsite = false): asser
   }
 }
 
-/** An issuer can also be a name without a host, such as urn:example:auth. */
-export function checkIssuer(name: string, value: unknown): void {
-  const isName =
-    typeof value === "string" &&
-    /^[^:\s\p{Cc}]+:[^\s\p{Cc}/\\][^\s\p{Cc}\\]*$/u.test(value) &&
-    URL.canParse(value) &&
-    new URL(value).host === "" &&
-    !unsafeProtocols.includes(new URL(value).protocol)
-
-  if (!isName) {
-    checkURL(name, value)
-  }
-}
-
 /** Fails when the settings are needed, because a build may not have the environment variables. */
 export function checkOAuthSettingsAreSet(
   name: string,
@@ -389,8 +350,7 @@ function isSetLater(option: object, name: string): boolean {
   return name in option && (option as Record<string, unknown>)[name] === undefined
 }
 
-// Reads each setting once, and returns a copy with what it read. Text, numbers and booleans have their own
-// error where the option is resolved.
+// What isn't an object has its own error where the option is resolved.
 function checkSettings<T>(
   path: string,
   option: T,
@@ -401,29 +361,28 @@ function checkSettings<T>(
     return option
   }
 
-  // Others can inherit settings, or have them in getters of a class, so a misspelled one would be ignored.
+  // A class can inherit settings, so a misspelled one would be ignored.
   if (!isPlainObject(option)) {
     throw new Error(`${path} must be a plain object, not a class, list or function`)
   }
 
   const prefix = path && `${path}.`
+  const settings: Record<string, unknown> = {}
 
-  return mapProperties(option, (name, value) => {
+  for (const name of Object.getOwnPropertyNames(option)) {
     if (!Object.hasOwn(checks, name)) {
       const takes = path && `. ${path} takes ${Object.keys(checks).join(", ")}`
       throw new Error(`Unknown option "${prefix}${name}"${takes}`)
     }
 
-    return checkSetting(`${prefix}${name}`, value, checks[name]!, read)
-  }) as T
+    settings[name] = checkSetting(`${prefix}${name}`, option[name], checks[name]!, read)
+  }
+
+  return settings as T
 }
 
 function checkSetting(path: string, option: unknown, check: Check, read: ReadOption): unknown {
-  const value = read(
-    path,
-    Array.isArray(option) ? Object.freeze(Array.from(option)) : option,
-    check
-  )
+  const value = read(path, option, check)
 
   if (check === "switch") {
     checkSwitch(path, value)
@@ -437,29 +396,17 @@ function checkSetting(path: string, option: unknown, check: Check, read: ReadOpt
       throw new Error(`${path} must be true, false or a function`)
     }
   } else if (typeof check === "object" && check !== null) {
-    const settings = checkSettings(path, value, check, read)
-    return isObject(settings) ? freezeOption(settings) : settings
+    return checkSettings(path, value, check, read)
   }
 
   return value
-}
-
-// Its functions can read their other settings with `this`, but nobody can change one that was checked. The
-// ones next to all options, such as onSignin, get nothing.
-function freezeOption<T extends object>(settings: T, hasThis = true): T {
-  const option: Record<string, unknown> = {}
-
-  for (const [name, value] of Object.entries(settings)) {
-    option[name] = typeof value === "function" ? value.bind(hasThis ? option : undefined) : value
-  }
-
-  return Object.freeze(option) as T
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null
 }
 
+// every skips the holes of a list, and Array.from doesn't.
 function isStringList(value: unknown): boolean {
-  return Array.isArray(value) && value.every((item) => typeof item === "string")
+  return Array.isArray(value) && Array.from(value).every((item) => typeof item === "string")
 }

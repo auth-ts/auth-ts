@@ -9,7 +9,6 @@ export function resolveBasePath(basePath: unknown): string {
   // changes, would never match the path of a request.
   if (
     typeof basePath !== "string" ||
-    !/^(\/[^/\\]|$)/.test(basePath) ||
     new URL(`${basePath}/action`, "https://example.com").pathname !== `${basePath}/action`
   ) {
     throw new Error("basePath must be a path such as /api/auth, or empty for the root")

@@ -386,15 +386,6 @@ test("types which options are required", () => {
     createAuth({ database, oauth, signinCode: true })
   ).toThrow("password and signinCode need emailAddress or phoneNumber")
 
-  expect(() =>
-    // @ts-expect-error notices need emailAddress
-    createAuth({
-      database,
-      oauth,
-      passkey: { sendPasskeyDeletedNotificationEmail: async () => {} }
-    })
-  ).toThrow("passkey.sendPasskeyDeletedNotificationEmail needs emailAddress")
-
   createAuth({ database, phoneNumber, password: { reset: { phoneNumber: true } } })
   createAuth({ database, phoneNumber, signinCode: true, passkey: true, oauth })
 

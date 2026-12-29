@@ -125,7 +125,6 @@ TypeScript finds most mistakes in your editor. `createAuth` finds them too when 
 - **A `basePath` that no request would match,** such as `api/auth`, `/` or one with a query. For the root it's empty. `createAuthClient` checks it too.
 - **An email that is never sent,** such as `password.sendPasswordUpdatedEmail needs emailAddress`. That also goes for the other emails of `password` and `passkey`. Those of `password.twoFactor` are allowed without `emailAddress`, because they can still go to people whose address came from a provider.
 - **A value that isn't `true` or `false`,** such as `"false"` from an environment variable, which would count as on.
-- **A provider without a name,** such as one whose name is in a variable that is missing. `.` and `..` can't be names either, because its callback would never be found.
 - **An option that doesn't exist,** such as `Unknown option "password.resett"`. Names have to match exactly, and the error lists the ones that `password` takes. That also finds an option in the wrong place, such as `twoFactor` next to `password` instead of in it.
 
 So the options can't have fields of your own. TypeScript refuses them if you write them directly in `createAuth`, but allows them in a variable. These can have any name or field:
@@ -135,14 +134,14 @@ So the options can't have fields of your own. TypeScript refuses them if you wri
 
 Each option is a plain object, not a class of your own, because `createAuth` couldn't find a misspelled setting in one. What `sendCode` or `getUser` needs, such as a client, goes in a variable outside of the options.
 
-Your options are only read when your app starts, and so are your providers. To change one, such as to rotate a key, start your app again. A function in an option, such as `password.validate` or a provider's `getUser`, can read the other settings of that option with `this`, but changing one throws an error. The ones next to all options, such as `onSignin`, `setCookie` or `rateLimit`, have no `this`.
-
 These wait until they're used, and then log an error such as `oauth.google.clientId is not set`:
 
 - **Environment variables that are missing,** because a build may not have them. This is for the client ID, client secret, URLs, scopes, `tokenEncryptionKey` and `authorizationParams` of a provider, the `key` of `jwt`, and the `issuer` and `encryptionKey` of `totp`. A required setting has to be there, even if its value is `undefined`. A client ID or secret can also be an empty string. If the start of a URL is missing, such as in `${process.env.ISSUER}/token`, or its host is empty, your app doesn't start.
 - **What `getUser` returns,** when someone signs in.
 
-`auth-ts generate` checks everything that decides which tables you need, and what each option takes. It leaves text and numbers, such as a URL, a key or `expiresIn`, to the check when your app starts, because it runs without the bindings of a Worker. Two of them can change the tables: `database.id` can't come from a binding that is missing, and `clientIPCountryHeader` has its column if it's set. Pass a binding as `env.COUNTRY`, because it's empty in text such as `String(env.COUNTRY)`.
+`auth-ts generate` checks everything that decides which tables you need, and what each option takes. It leaves text and numbers, such as a URL, a key or `expiresIn`, to the check when your app starts, because it runs without the bindings of a Worker. Only `clientIPCountryHeader` can change the tables, so it has its column if it's set, even to an empty string.
+
+A missing binding is an empty string in text. So if your config makes a URL such as `new URL("https://" + env.HOST)` itself, `generate` fails with `Invalid URL`. Add the variable to `.env`.
 
 ## Password validation
 
