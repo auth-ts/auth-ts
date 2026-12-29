@@ -488,6 +488,38 @@ export const notes = ${table}("passkey", { id: text("id").primaryKey() })
       expect(output).toContain("Your config doesn't have the names passkeys (passkey).")
     })
 
+    test("aren't hidden by one of the app that looks the same", async () => {
+      const getTwoFactor = (options: string) =>
+        getConfig("").replace(
+          "password: {",
+          `password: { twoFactor: { emailAddress: true${options} },`
+        )
+
+      await write(
+        "auth.ts",
+        getTwoFactor(`, totp: { issuer: "a", encryptionKey: "${"a".repeat(32)}" }`)
+      )
+
+      expect((await run()).code).toBe(0)
+      const schema = await read("auth-schema.ts")
+      await write("auth-schema.ts", schema.replace('Table("two_factor"', 'Table("twoFactors"'))
+      const [table, module] = dialect === "sqlite" ? ["sqliteTable", "sqlite"] : ["pgTable", "pg"]
+
+      await write(
+        "app-schema.ts",
+        `import { ${table}, integer, text } from "drizzle-orm/${module}-core"
+export const legacy = ${table}("two_factor", { id: text("id").primaryKey(), userId: text("user_id"), method: text("method"), createdAt: integer("created_at") })
+`
+      )
+
+      await createMigration("1.0", dialect)
+      await rm(join(directory, "auth-schema.ts"))
+      await write("auth.ts", getTwoFactor(""))
+      const { code, output } = await run()
+      expect(code).toBe(1)
+      expect(output).toContain("Your config no longer needs two_factor.key, and")
+    })
+
     test("don't hide that the config has other names for the columns", async () => {
       await write("auth.ts", getConfig("camelCase: true, ", "  passkey: {},\n"))
       expect((await run()).code).toBe(0)

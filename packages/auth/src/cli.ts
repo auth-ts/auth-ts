@@ -648,11 +648,12 @@ function readMigratedSchema(entities: SnapshotEntity[]): SchemaFacts | undefined
   )
 
   // Someone can have renamed some of them by hand, but an app can have tables with these names too.
-  // Ours have every column that doesn't depend on the config, with the type it gave them.
+  // Ours have every column that doesn't depend on the config, with the type it gave them. If more
+  // than one does, each can be ours.
   const found = tables.flatMap(({ name, columns }) => {
     const usual = renameTable(name, verification.names)
 
-    const renamed = [usual, ...getTableNames(name)].find((table) =>
+    const matching = getTableNames(name).filter((table) =>
       columns.every(
         (column) =>
           column.isNeeded !== undefined ||
@@ -665,9 +666,10 @@ function readMigratedSchema(entities: SnapshotEntity[]): SchemaFacts | undefined
       )
     )
 
-    const table = renamed ?? usual
-    const entities = columnsByTable.get(table)
-    return entities === undefined ? [] : [{ table, columns: entities }]
+    return (matching.length > 0 ? matching : [usual]).flatMap((table) => {
+      const columns = columnsByTable.get(table)
+      return columns === undefined ? [] : [{ table, columns }]
+    })
   })
 
   return {
