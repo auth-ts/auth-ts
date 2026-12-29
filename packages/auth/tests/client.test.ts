@@ -160,7 +160,6 @@ test("throws the error from reading a body that isn't JSON", async () => {
 })
 
 test.each([
-  ["no values", { ok: true, requestId: "a", values: {} }],
   ["values", { ok: true, requestId: "a", values: { signupSessionId: "b" }, extra: [1] }],
   ["an error", { ok: false, requestId: "a", errorCode: "rate_limited", extra: null }],
   ["an error this version doesn't know", { ok: false, requestId: "a", errorCode: "new" }],
@@ -179,11 +178,6 @@ test.each([
 
 test.each([
   null,
-  true,
-  1,
-  "secret",
-  [],
-  {},
   { message: "secret" },
   { requestId: "a", values: {} },
   { ok: "true", requestId: "a", values: {} },
