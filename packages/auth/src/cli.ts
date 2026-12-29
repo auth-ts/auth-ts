@@ -6,9 +6,8 @@ import { createJiti } from "jiti"
 import { AuthDatabase } from "./database"
 import * as library from "./index"
 import { type AuthDatabaseNames, renameColumn, renameTable } from "./database_names"
-import { isFeatureConfigured, isPlainObject, resolveFeature } from "./feature_options"
-import { resolveRateLimit } from "./ratelimit"
-import { getAuthDatabase } from "./server"
+import { checkAuthOptions, type ReadOption } from "./option_checks"
+import { createSharedServer, type SharedServer } from "./server"
 import {
   generateDrizzleSchema,
   generateSQL,
@@ -177,83 +176,51 @@ const env: unknown = new Proxy(process.env, {
 const canHaveBinding = (value: unknown): boolean =>
   value === placeholder || (bindingInText && typeof value === "string")
 
-const removeBinding = (value: unknown): unknown =>
-  canHaveBinding(value) || (Array.isArray(value) && value.some(canHaveBinding)) ? undefined : value
+const features = [
+  "password",
+  "password.reset",
+  "password.twoFactor.identityVerification",
+  "passkey",
+  "signinCode",
+  "username",
+  "rateLimit"
+]
 
-// Checks such as the length of a key would refuse text that isn't there yet.
-const removeBindings = (option: unknown): unknown =>
-  isPlainObject(option)
-    ? Object.fromEntries(
-        Object.entries(option).map(([name, value]) => [name, removeBinding(value)])
-      )
-    : removeBinding(option)
+// Replaces what a binding can change, so only the rest is checked. The tables come from the same options.
+function readOption(path: string, value: unknown, check: Parameters<ReadOption>[2]): unknown {
+  // The other origins are still checked, and an error has the right index.
+  if (path === "trustedOrigins" && Array.isArray(value)) {
+    return value.map((origin) => (canHaveBinding(origin) ? "https://example.com" : origin))
+  }
 
-// A switch from a binding counts as on, because it could be. The tables only depend on what is there.
-function resolveSwitches(option: unknown, names: string[]): unknown {
-  if (option === placeholder) {
+  // Can be the name of a header where the app runs, which then needs its column.
+  if (path === "clientIPCountryHeader" && canHaveBinding(value)) {
+    return "X-Country"
+  }
+
+  if (check === "text") {
+    // The tables only need to know that there is a provider. So its text can come from a variable that is
+    // missing here too.
+    const isMissing = path.startsWith("oauth.") || [value].flat().some(canHaveBinding)
+    return isMissing ? undefined : value
+  }
+
+  if (value !== placeholder) {
+    return value
+  }
+
+  // Counts as on, because it could be. The tables only depend on what is there.
+  if (check === "switch" || features.includes(path)) {
     return true
   }
 
-  if (!isPlainObject(option)) {
-    return option
+  // Without its key it still has a column.
+  if (path === "password.twoFactor.totp") {
+    return { issuer: undefined, encryptionKey: undefined }
   }
 
-  const switches = names.filter((name) => option[name] === placeholder)
-  return { ...option, ...Object.fromEntries(switches.map((name) => [name, true])) }
-}
-
-const codeSwitches = ["enabled", "emailAddress", "phoneNumber"]
-
-function resolvePassword(option: unknown): unknown {
-  const password = resolveSwitches(option, ["enabled"])
-
-  return isPlainObject(password)
-    ? {
-        ...password,
-        reset: resolveSwitches(password.reset, codeSwitches),
-        twoFactor: resolveTwoFactor(password.twoFactor)
-      }
-    : password
-}
-
-function resolveTwoFactor(option: unknown): unknown {
-  if (!isPlainObject(option)) {
-    return option
-  }
-
-  return {
-    ...(resolveSwitches(option, [...codeSwitches, "allowRememberDevice"]) as object),
-    identityVerification: resolveSwitches(option.identityVerification, codeSwitches),
-    // Without its key it still has a column.
-    totp:
-      option.totp &&
-      (removeBindings(option.totp) ?? { issuer: undefined, encryptionKey: undefined })
-  }
-}
-
-// The tables only need to know that there is a provider. So this can come from a variable that is missing here
-// too, and is checked when the app starts.
-const deferredProviderSettings = [
-  "clientId",
-  "clientSecret",
-  "tokenEncryptionKey",
-  "authorizationURL",
-  "tokenURL",
-  "scopes",
-  "authorizationParams",
-  "tokenEndpointAuthMethod",
-  "callbackURL"
-]
-
-function resolveProvider(option: unknown): unknown {
-  const provider = resolveSwitches(option, ["enabled", "automaticLinking"])
-
-  if (!isPlainObject(provider)) {
-    return option
-  }
-
-  const deferred = deferredProviderSettings.filter((name) => name in provider)
-  return { ...provider, ...Object.fromEntries(deferred.map((name) => [name, undefined])) }
+  const hasNoTables = check === "number" || ["session", "jwt", "cookies", "logs"].includes(path)
+  return hasNoTables ? undefined : value
 }
 
 async function readConfig(file: string): Promise<SchemaOptions> {
@@ -261,7 +228,7 @@ async function readConfig(file: string): Promise<SchemaOptions> {
     process.loadEnvFile()
   }
 
-  const configs: library.AuthOptions[] = []
+  const configs: SharedServer[] = []
 
   const jiti = createJiti(file, {
     fsCache: false,
@@ -270,44 +237,9 @@ async function readConfig(file: string): Promise<SchemaOptions> {
       "@auth-ts/auth": {
         ...library,
         createAuth(options: library.AuthOptions) {
-          // The checks and the tables both use this, so they agree on what a binding turns on.
-          const resolved = {
-            ...options,
-            username: resolveSwitches(options.username, ["enabled"]),
-            password: resolvePassword(options.password),
-            passkey: resolveSwitches(options.passkey, ["enabled", "allowPasskeyOnly"]),
-            signinCode: resolveSwitches(options.signinCode, codeSwitches),
-            rateLimit: resolveSwitches(options.rateLimit, [])
-          } as library.AuthOptions
-
-          const auth = library.createAuth({
-            ...resolved,
-            origin: removeBindings(options.origin),
-            // The other origins are still checked, and an error has the right index.
-            trustedOrigins: Array.isArray(options.trustedOrigins)
-              ? Array.from(options.trustedOrigins, (origin) =>
-                  canHaveBinding(origin) ? "https://example.com" : origin
-                )
-              : removeBindings(options.trustedOrigins),
-            basePath: removeBindings(options.basePath),
-            cookies: removeBindings(options.cookies),
-            session: removeBindings(options.session),
-            jwt: removeBindings(options.jwt),
-            logs: removeBindings(options.logs),
-            applicationActions: removeBindings(options.applicationActions),
-            clientIPAddressHeader: removeBindings(options.clientIPAddressHeader),
-            clientIPCountryHeader: removeBindings(options.clientIPCountryHeader),
-            oauth: isPlainObject(options.oauth)
-              ? Object.fromEntries(
-                  Object.entries(options.oauth).map(([name, provider]) => [
-                    name,
-                    resolveProvider(provider)
-                  ])
-                )
-              : removeBinding(options.oauth)
-          } as library.AuthOptions)
-
-          configs.push(resolved)
+          const checked = checkAuthOptions(options, readOption)
+          const auth = library.createAuth(checked)
+          configs.push(createSharedServer(checked))
           return auth
         }
       },
@@ -338,7 +270,7 @@ async function readConfig(file: string): Promise<SchemaOptions> {
     throw new CLIError(`${relative(process.cwd(), file)} calls createAuth more than once.`)
   }
 
-  const database = getAuthDatabase(config)
+  const { database } = config
 
   if (!(database instanceof AuthDatabase)) {
     throw new CLIError(
@@ -346,34 +278,20 @@ async function readConfig(file: string): Promise<SchemaOptions> {
     )
   }
 
-  const { dialect, names, ids } = database
-
-  const password: library.PasswordOptions | undefined = resolveFeature("password", config.password)
-
-  const passkey: library.PasskeyOptions | undefined = resolveFeature("passkey", config.passkey)
-
   return {
     // Also for false, so turning something off never removes its tables.
-    authMethods: {
-      password: password !== undefined,
-      passkey: passkey !== undefined,
-      signinCode: isFeatureConfigured(config.signinCode),
-      oauth: Object.keys(config.oauth ?? {}).length > 0
-    },
-    passkeyOnly: passkey?.allowPasskeyOnly === true,
-    twoFactor: Boolean(password?.twoFactor),
-    twoFactorTOTP: Boolean(password?.twoFactor?.totp),
-    emailAddress: Boolean(config.emailAddress),
-    phoneNumber: Boolean(config.phoneNumber),
-    username: isFeatureConfigured(config.username),
-    // Empty text can be the name of a header where the app runs, which then needs its column.
-    ipCountry:
-      Boolean(config.clientIPCountryHeader) ||
-      (bindingInText && config.clientIPCountryHeader === ""),
-    dialect,
-    rateLimitsInDatabase: resolveRateLimit(config.rateLimit) === "database",
-    ids,
-    ...names
+    authMethods: config.authMethods,
+    passkeyOnly: config.passkeyOnlyTables,
+    twoFactor: config.twoFactor,
+    twoFactorTOTP: config.twoFactorTOTP,
+    emailAddress: config.emailAddress,
+    phoneNumber: config.phoneNumber,
+    username: config.usernameColumns,
+    ipCountry: config.clientIPCountryHeader !== null,
+    dialect: database.dialect,
+    rateLimitsInDatabase: config.rateLimitsInDatabase,
+    ids: database.ids,
+    ...database.names
   }
 }
 

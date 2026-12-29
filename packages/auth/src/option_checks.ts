@@ -12,9 +12,19 @@ import type { SessionOptions } from "./session"
 import type { SessionJWTOptions } from "./session_jwt"
 import type { TOTPOptions, TwoFactorOptions } from "./two_factor_options"
 
-// What a setting takes. An object is an option with settings of its own, and null is for what is checked
-// where it's used, or not at all.
-type Check = "switch" | "function" | "switch or function" | { [name: string]: Check } | null
+// What a setting takes. An object is an option with settings of its own. Text, also in a list or an object,
+// numbers and null are checked where they're used, or not at all.
+type Check =
+  | "switch"
+  | "function"
+  | "switch or function"
+  | "text"
+  | "number"
+  | { [name: string]: Check }
+  | null
+
+/** Gets each value when it's read, and returns the one to use instead. */
+export type ReadOption = (path: string, value: unknown, check: Check) => unknown
 
 // TypeScript asks for a new setting here too. createAuth refuses every other one.
 type Checks<Options> = Record<KeyOfUnion<Options>, Check>
@@ -36,7 +46,7 @@ const emailAddress: Checks<EmailAddressOptions> = {
 }
 
 const phoneNumber: Checks<PhoneNumberOptions> = { sendCode: null }
-const totp: Checks<TOTPOptions> = { issuer: null, encryptionKey: null }
+const totp: Checks<TOTPOptions> = { issuer: "text", encryptionKey: "text" }
 
 const twoFactor: Checks<TwoFactorOptions> = {
   enabled: "switch",
@@ -71,22 +81,22 @@ const passkey: Checks<PasskeyOptions> = {
 const username: Checks<UsernameOptions> = { enabled: "switch" }
 
 const session: Checks<SessionOptions> = {
-  expiresIn: null,
-  updateAge: null,
-  maxAge: null,
+  expiresIn: "number",
+  updateAge: "number",
+  maxAge: "number",
   accountSwitching: "switch"
 }
 
 const jwt: Checks<SessionJWTOptions> = {
   enabled: "switch",
-  algorithm: null,
-  key: null,
-  expirationTime: null,
-  issuer: null,
-  audience: null
+  algorithm: "text",
+  key: "text",
+  expirationTime: "text",
+  issuer: "text",
+  audience: "text"
 }
 
-const cookies: Checks<CookiesOptions> = { prefix: null, domain: null }
+const cookies: Checks<CookiesOptions> = { prefix: "text", domain: "text" }
 
 const logs: Checks<LoggingOptions> = {
   internalError: "switch",
@@ -99,12 +109,12 @@ const logs: Checks<LoggingOptions> = {
 
 const options: Checks<AuthOptions> = {
   database: null,
-  origin: null,
-  trustedOrigins: null,
-  basePath: null,
-  clientIPAddressHeader: null,
-  clientIPCountryHeader: null,
-  applicationActions: null,
+  origin: "text",
+  trustedOrigins: "text",
+  basePath: "text",
+  clientIPAddressHeader: "text",
+  clientIPCountryHeader: "text",
+  applicationActions: "text",
   rateLimit: null,
   signinCode: codes,
   oauth: null,
@@ -135,29 +145,32 @@ const drizzle: Checks<DrizzleDatabaseOptions> = {
 const provider: Checks<OAuthProvider> = {
   enabled: "switch",
   automaticLinking: "switch",
-  clientId: null,
-  clientSecret: null,
-  tokenEncryptionKey: null,
-  authorizationURL: null,
-  tokenURL: null,
-  scopes: null,
-  authorizationParams: null,
-  tokenEndpointAuthMethod: null,
-  callbackURL: null,
+  clientId: "text",
+  clientSecret: "text",
+  tokenEncryptionKey: "text",
+  authorizationURL: "text",
+  tokenURL: "text",
+  scopes: "text",
+  authorizationParams: "text",
+  tokenEndpointAuthMethod: "text",
+  callbackURL: "text",
   getUser: null
 }
 
 /**
  * Checks what TypeScript would refuse, for JavaScript and for values that aren't what their type says.
  * Never calls a function of the app. Returns a copy with the values that were checked, because a getter
- * could give another one later. The database and the providers belong to the app, so they stay the same.
+ * could give another one later. Only the database itself is still the one of the app.
  */
-export function checkAuthOptions(authOptions: AuthOptions): AuthOptions {
+export function checkAuthOptions(
+  authOptions: AuthOptions,
+  read: ReadOption = (_, value) => value
+): AuthOptions {
   if (!isPlainObject(authOptions)) {
     throw new Error("createAuth needs an object with your options")
   }
 
-  const settings = checkSettings<AuthOptions>("", authOptions, options)
+  const settings = checkSettings<AuthOptions>("", authOptions, options, read)
 
   for (const name of ["session", "cookies", "logs"] as const) {
     if (isFeatureConfigured(settings[name]) && !isPlainObject(settings[name])) {
@@ -171,8 +184,11 @@ export function checkAuthOptions(authOptions: AuthOptions): AuthOptions {
     throw new Error("applicationActions must be a list of names")
   }
 
-  checkOAuthProviders(settings.oauth)
-  return { ...settings, database: checkDatabase(settings.database) }
+  return {
+    ...settings,
+    oauth: checkOAuthProviders(settings.oauth, read),
+    database: checkDatabase(settings.database)
+  } as AuthOptions
 }
 
 function checkDatabase(database: AuthOptions["database"]): AuthOptions["database"] {
@@ -215,16 +231,16 @@ function checkMethods(message: string, value: unknown, methods: string[]): void 
 }
 
 // A provider that is off needs its settings too, for the accounts that are connected.
-function checkOAuthProviders(oauth: unknown): void {
+function checkOAuthProviders(oauth: unknown, read: ReadOption): AuthOptions["oauth"] {
   if (!isFeatureConfigured(oauth)) {
-    return
+    return undefined
   }
 
   if (!isPlainObject(oauth)) {
     throw new Error("oauth must be an object with a provider for each name")
   }
 
-  for (const [name, configured] of Object.entries(oauth)) {
+  const providers = mapProperties(oauth, (name, configured) => {
     const path = `oauth.${name}`
 
     if (!isObject(configured)) {
@@ -233,7 +249,7 @@ function checkOAuthProviders(oauth: unknown): void {
       )
     }
 
-    const value = checkSettings(path, configured, provider)
+    const value = checkSettings(path, configured, provider, read)
 
     if (typeof value.getUser !== "function") {
       throw new Error(`${path}.getUser must be a function`)
@@ -251,11 +267,12 @@ function checkOAuthProviders(oauth: unknown): void {
       }
     }
 
-    const { authorizationParams, callbackURL, scopes, tokenEndpointAuthMethod } = value
+    const { callbackURL, scopes, tokenEndpointAuthMethod } = value
 
-    if (isFeatureConfigured(authorizationParams)) {
-      checkAuthorizationParams(`${path}.authorizationParams`, authorizationParams)
-    }
+    const authorizationParams = checkAuthorizationParams(
+      `${path}.authorizationParams`,
+      value.authorizationParams
+    )
 
     if (isFeatureConfigured(callbackURL)) {
       checkURL(`${path}.callbackURL`, callbackURL, true)
@@ -274,20 +291,40 @@ function checkOAuthProviders(oauth: unknown): void {
         `${path}.tokenEndpointAuthMethod must be client_secret_post or client_secret_basic`
       )
     }
-  }
+
+    return { ...value, authorizationParams }
+  })
+
+  return providers as AuthOptions["oauth"]
 }
 
 // Their names are up to the provider.
-function checkAuthorizationParams(path: string, params: unknown): void {
+function checkAuthorizationParams(path: string, params: unknown): unknown {
+  if (!isFeatureConfigured(params)) {
+    return undefined
+  }
+
   if (!isPlainObject(params)) {
     throw new Error(`${path} must be an object, such as { prompt: "login" }`)
   }
 
-  for (const [name, value] of Object.entries(params)) {
+  return mapProperties(params, (name, value) => {
     if (value !== undefined && typeof value !== "string") {
       throw new Error(`${path}.${name} must be a string`)
     }
-  }
+
+    return value
+  })
+}
+
+// Also has the properties that Object.entries leaves out, such as from Object.defineProperty. Reads each once.
+function mapProperties(
+  object: Record<string, unknown>,
+  change: (name: string, value: unknown) => unknown
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.getOwnPropertyNames(object).map((name) => [name, change(name, object[name])])
+  )
 }
 
 // Opening one runs or shows what is in it, instead of a website or an app.
@@ -319,6 +356,20 @@ export function checkURL(name: string, value: unknown, isWebsite = false): asser
   }
 }
 
+/** An issuer can also be a name without a host, such as urn:example:auth. */
+export function checkIssuer(name: string, value: unknown): void {
+  const isName =
+    typeof value === "string" &&
+    /^[^:\s\p{Cc}]+:[^\s\p{Cc}/\\][^\s\p{Cc}\\]*$/u.test(value) &&
+    URL.canParse(value) &&
+    new URL(value).host === "" &&
+    !unsafeProtocols.includes(new URL(value).protocol)
+
+  if (!isName) {
+    checkURL(name, value)
+  }
+}
+
 /** Fails when the settings are needed, because a build may not have the environment variables. */
 export function checkOAuthSettingsAreSet(
   name: string,
@@ -343,7 +394,12 @@ function isSetLater(option: object, name: string): boolean {
 
 // Reads each setting once, and returns a copy with what it read. Text, numbers and booleans have their own
 // error where the option is resolved.
-function checkSettings<T>(path: string, option: T, checks: Record<string, Check>): T {
+function checkSettings<T>(
+  path: string,
+  option: T,
+  checks: Record<string, Check>,
+  read: ReadOption = (_, value) => value
+): T {
   if (!isObject(option) && typeof option !== "function") {
     return option
   }
@@ -354,22 +410,20 @@ function checkSettings<T>(path: string, option: T, checks: Record<string, Check>
   }
 
   const prefix = path && `${path}.`
-  const settings: Record<string, unknown> = {}
 
-  // Also has the ones that Object.keys leaves out, such as from Object.defineProperty.
-  for (const name of Object.getOwnPropertyNames(option)) {
+  return mapProperties(option, (name, value) => {
     if (!Object.hasOwn(checks, name)) {
       const takes = path && `. ${path} takes ${Object.keys(checks).join(", ")}`
       throw new Error(`Unknown option "${prefix}${name}"${takes}`)
     }
 
-    settings[name] = checkSetting(`${prefix}${name}`, option[name], checks[name]!)
-  }
-
-  return settings as T
+    return checkSetting(`${prefix}${name}`, value, checks[name]!, read)
+  }) as T
 }
 
-function checkSetting(path: string, value: unknown, check: Check): unknown {
+function checkSetting(path: string, option: unknown, check: Check, read: ReadOption): unknown {
+  const value = read(path, Array.isArray(option) ? Array.from(option) : option, check)
+
   if (check === "switch") {
     checkSwitch(path, value)
   } else if (check === "function") {
@@ -381,8 +435,8 @@ function checkSetting(path: string, value: unknown, check: Check): unknown {
     if (value !== undefined && typeof value !== "boolean" && typeof value !== "function") {
       throw new Error(`${path} must be true, false or a function`)
     }
-  } else if (check !== null) {
-    return checkSettings(path, value, check)
+  } else if (typeof check === "object" && check !== null) {
+    return checkSettings(path, value, check, read)
   }
 
   return value
@@ -392,7 +446,6 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null
 }
 
-// every skips the holes of a list, and Array.from doesn't.
 function isStringList(value: unknown): boolean {
-  return Array.isArray(value) && Array.from(value).every((item) => typeof item === "string")
+  return Array.isArray(value) && value.every((item) => typeof item === "string")
 }

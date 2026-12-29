@@ -210,6 +210,7 @@ describe("starting", () => {
     await expectOk(browser.run("start_account_deletion"))
     const callbackURL = app.provider.authorize(await startOAuthIdentityVerification(browser))
     Object.assign(other, { clientSecret: undefined })
+    app.redeployProvider({})
 
     expect(
       await browser.run("issue_identity_verification_oauth_authorization_url", {

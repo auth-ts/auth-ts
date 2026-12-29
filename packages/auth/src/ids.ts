@@ -5,6 +5,7 @@ import {
   type TableName
 } from "./database_adapter"
 import type { Dialect } from "./database_names"
+import { isPlainObject } from "./feature_options"
 import { generateItemId } from "./random"
 import type { SharedServer } from "./server"
 
@@ -66,7 +67,7 @@ export function hasDerivedCodeIds({ verification }: IdColumns): boolean {
 
 // Never runs a function, because the CLI needs this too.
 export function resolveIds(option: IdOption | undefined, dialect?: Dialect): IdColumns {
-  const strategies = isTableOption(option) ? option : { default: option }
+  const strategies = getStrategies(option)
 
   for (const [name, strategy] of Object.entries(strategies)) {
     if (name !== "default" && !(idTables as readonly string[]).includes(name)) {
@@ -86,18 +87,29 @@ export function resolveIds(option: IdOption | undefined, dialect?: Dialect): IdC
   ) as Record<IdTable, IdColumn>
 }
 
-function isTableOption(option: IdOption | undefined): option is Exclude<IdOption, IdStrategy> {
-  return typeof option === "object" && option !== null && !("type" in option)
+// Only a plain object has a strategy for each table. Any other value is checked as one for all of them.
+function getStrategies(
+  option: IdOption | undefined
+): Partial<Record<IdTable | "default", IdStrategy>> {
+  if (!isPlainObject(option) || "type" in option) {
+    return { default: option as IdStrategy | undefined }
+  }
+
+  // Also has the ones that Object.entries leaves out, such as from Object.defineProperty.
+  const strategies = option as Record<string, IdStrategy | undefined>
+
+  return Object.fromEntries(
+    Object.getOwnPropertyNames(strategies).map((name) => [name, strategies[name]])
+  )
 }
 
 function checkStrategy(name: string, strategy: unknown): void {
   const isUUID =
-    typeof strategy === "object" &&
-    strategy !== null &&
-    "type" in strategy &&
+    isPlainObject(strategy) &&
     strategy.type === "uuid" &&
-    "generate" in strategy &&
-    typeof strategy.generate === "function"
+    typeof strategy.generate === "function" &&
+    // A table next to them would be ignored.
+    Object.getOwnPropertyNames(strategy).length === 2
 
   if (strategy !== "integer" && strategy !== "uuid" && typeof strategy !== "function" && !isUUID) {
     throw new Error(

@@ -2,6 +2,7 @@ import { describe, expect, expectTypeOf, test, vi } from "vitest"
 import { type AuthOptions, createAuth, createAuthDatabase } from "../src/index"
 import { createAuthClient } from "../src/client"
 import { getProviderUser } from "../src/oauth"
+import { getOAuthEncryptionKeys } from "../src/oauth_token_encryption"
 import { createSharedServer } from "../src/server"
 import { createTestApp } from "./helpers/app"
 import { DocumentDatabase } from "./helpers/document_database"
@@ -485,7 +486,18 @@ test("jwt takes text, also while it's off", () => {
     "http:evil.com",
     "urn:a b",
     "urn:a\\b",
-    "javascript://a.com"
+    "javascript://a.com",
+    "javascript:alert(1)",
+    "data:text/html,a",
+    "file:etc/passwd",
+    "blob:https://a.com/id",
+    "blob:https://user:secret@a.com/id",
+    "ftp:user:secret@example.com",
+    "ftp:example.com:99999",
+    "ws:user:secret@example.com",
+    "ws:localhost:bad",
+    "ws:[]",
+    " urn:example:auth"
   ]) {
     expect(() => createAuth({ ...base, jwt: { key, issuer } })).toThrow(
       new Error("jwt.issuer must be a URL, such as https://example.com")
@@ -762,6 +774,48 @@ test("uses the values that were checked", () => {
   })
 
   expect(Object.values(reads).every((count) => count === 1)).toBe(true)
+})
+
+test("providers are the ones that were checked", () => {
+  const define = (settings: object, name: string, descriptor: PropertyDescriptor): object =>
+    Object.defineProperty({ ...settings }, name, descriptor)
+
+  const getOnce = (value: unknown) => {
+    let reads = 0
+    return { enumerable: true, get: () => (++reads === 1 ? value : undefined) }
+  }
+
+  // Object.keys leaves these out, but a lookup by name finds them.
+  const hidden = (provider: object) =>
+    ({ database, oauth: define({}, "acme", { value: provider }) }) as AuthOptions
+
+  expect(() => createAuth(hidden({ ...acme, enabled: text }))).toThrow(
+    "oauth.acme.enabled must be true or false"
+  )
+
+  const shared = createSharedServer(hidden(acme))
+  expect(shared.authMethods.oauth).toBe(true)
+  expect(Object.keys(shared.oauthProviders)).toEqual(["acme"])
+
+  const off = define(acme, "enabled", getOnce(false))
+  const { oauthProviders } = createSharedServer({ ...base, oauth: { acme: off } } as AuthOptions)
+  expect(oauthProviders.acme!.enabled).toBe(false)
+  expect(oauthProviders.acme!.enabled).toBe(false)
+
+  const keys = [key]
+  const params = define({}, "audience", getOnce("a"))
+
+  const withKeys = define(
+    { ...acme, authorizationParams: params },
+    "tokenEncryptionKey",
+    getOnce(keys)
+  )
+
+  const { acme: provider } = createSharedServer(hidden(withKeys)).oauthProviders
+  keys[0] = ""
+  expect(getOAuthEncryptionKeys("acme", provider!)).toEqual([key, acme.clientSecret])
+  expect(provider!.authorizationParams).toEqual({ audience: "a" })
+  expect(provider!.authorizationParams).toEqual({ audience: "a" })
 })
 
 test("database has to be a plain object or an adapter", () => {

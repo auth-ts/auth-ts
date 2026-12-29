@@ -790,25 +790,15 @@ function checkOAuthTokenEncryptionKeys(oauthProviders: Record<string, OAuthProvi
       continue
     }
 
-    if (Array.isArray(tokenEncryptionKey)) {
-      if (tokenEncryptionKey.length < 1) {
-        throw new Error(`oauth.${providerName}.tokenEncryptionKey must not be empty`)
-      }
+    const keys: unknown[] = Array.isArray(tokenEncryptionKey)
+      ? tokenEncryptionKey
+      : [tokenEncryptionKey]
 
-      for (let i = 0; i < tokenEncryptionKey.length; i++) {
-        const key = tokenEncryptionKey[i]
-
-        if (!(i in tokenEncryptionKey) || typeof key !== "string" || key.length < 32) {
-          throw new Error(
-            `oauth.${providerName}.tokenEncryptionKey must have at least 32 characters`
-          )
-        }
-      }
-
-      continue
+    if (keys.length < 1) {
+      throw new Error(`oauth.${providerName}.tokenEncryptionKey must not be empty`)
     }
 
-    if (typeof tokenEncryptionKey !== "string" || tokenEncryptionKey.length < 32) {
+    if (keys.some((key) => typeof key !== "string" || key.length < 32)) {
       throw new Error(`oauth.${providerName}.tokenEncryptionKey must have at least 32 characters`)
     }
   }

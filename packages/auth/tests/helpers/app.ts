@@ -229,6 +229,7 @@ export interface TestApp {
   failingMessages: Set<EmailType | TextType>
   logs: Record<string, any>[]
   provider: ProviderServer
+  redeployProvider(changes: object): void
   openBrowser(options?: BrowserOptions): Browser
   lastCode(type: EmailType | TextType): string
 }
@@ -455,9 +456,9 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
   } as AuthOptions
 
   const auth = createAuth(changeOptions(testOptions))
-  const { handleRequest } = auth
+  let { handleRequest } = auth
 
-  auth.handleRequest = async (input) => {
+  const trackedHandleRequest: typeof handleRequest = async (input) => {
     activeRequests.add(input.request)
 
     try {
@@ -465,6 +466,16 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     } finally {
       activeRequests.delete(input.request)
     }
+  }
+
+  auth.handleRequest = trackedHandleRequest
+
+  // The app starts again, with other settings for its provider. They're only read when it starts.
+  function redeployProvider(changes: object): void {
+    Object.assign(provider.config, changes)
+    const redeployed = createAuth(changeOptions(testOptions))
+    handleRequest = redeployed.handleRequest
+    Object.assign(auth, redeployed, { handleRequest: trackedHandleRequest })
   }
 
   function openBrowser({
@@ -568,6 +579,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     failingMessages,
     logs,
     provider,
+    redeployProvider,
     openBrowser,
     lastCode(type) {
       const message = [...emails, ...texts].findLast((message) => message.type === type)

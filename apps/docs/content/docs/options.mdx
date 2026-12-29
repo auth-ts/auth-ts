@@ -134,6 +134,8 @@ So the options can't have fields of your own. TypeScript refuses them if you wri
 
 Each option is a plain object, not a class of your own, because `createAuth` couldn't find a misspelled setting in one. What `sendCode` or `getUser` needs, such as a client, goes in a variable outside of the options.
 
+Your options are only read when your app starts, and so are your providers. To change one, such as to rotate a key, start your app again.
+
 These wait until they're used, and then log an error such as `oauth.google.clientId is not set`:
 
 - **Environment variables that are missing,** because a build may not have them. This is for the client ID, client secret, URLs, scopes, `tokenEncryptionKey` and `authorizationParams` of a provider, the `key` of `jwt`, and the `issuer` and `encryptionKey` of `totp`. A required setting has to be there, even if its value is `undefined`. A client ID or secret can also be an empty string. If the start of a URL is missing, such as in `${process.env.ISSUER}/token`, or its host is empty, your app doesn't start.

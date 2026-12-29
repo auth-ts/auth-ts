@@ -19,7 +19,7 @@ import {
   UnsecuredJWT
 } from "jose"
 import { isFeatureConfigured } from "./feature_options"
-import { checkURL } from "./option_checks"
+import { checkIssuer } from "./option_checks"
 import type { Session } from "./public_results"
 import {
   getRequestSessionToken,
@@ -312,15 +312,8 @@ export function resolveSessionJWTOptions(
 
   checkAlgorithm("jwt.algorithm", algorithm)
 
-  // It can also be a name without a host, such as urn:example:auth.
-  if (
-    issuer !== undefined &&
-    !(
-      typeof issuer === "string" &&
-      /^(?!https?:)[a-z][a-z\d+.-]*:[^\s\p{Cc}/\\][^\s\p{Cc}\\]*$/iu.test(issuer)
-    )
-  ) {
-    checkURL("jwt.issuer", issuer)
+  if (issuer !== undefined) {
+    checkIssuer("jwt.issuer", issuer)
   }
 
   checkText("jwt.audience", audience)

@@ -492,7 +492,7 @@ describe("tokens", () => {
     ["tokenURL", undefined]
   ] as const)("aren't requested without %s (%j)", async (setting, missing) => {
     const { app, browser, userId } = await createSignedInApp()
-    app.provider.config.tokenEncryptionKey = "a".repeat(32)
+    app.redeployProvider({ tokenEncryptionKey: "a".repeat(32) })
     app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
     expect(await connectOAuthAccount(app, browser)).toBe("ok")
     const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
@@ -500,7 +500,7 @@ describe("tokens", () => {
     const { [setting]: value } = app.provider.config
     const message = `oauth.acme.${setting} is not set`
     // A refresh needs no scopes.
-    Object.assign(app.provider.config, { [setting]: missing, scopes: undefined })
+    app.redeployProvider({ [setting]: missing, scopes: undefined })
 
     expect(await openCallback(browser, app.provider.authorize(authorizationURL))).toBe(
       "unexpected_error"
@@ -515,7 +515,7 @@ describe("tokens", () => {
     expect(app.provider.tokenRequests).toHaveLength(1)
 
     // The refresh token is still there.
-    Object.assign(app.provider.config, { [setting]: value })
+    app.redeployProvider({ [setting]: value })
     expect(await app.auth.getOAuthAccessToken(oauthAccount!.id)).toBe("access-token-2")
   })
 
@@ -529,7 +529,7 @@ describe("tokens", () => {
     await expect(encryptOAuthTokens("acme", config, tokens)).rejects.toThrow(message)
     expect(() => getOAuthEncryptionKeys("acme", config)).toThrow(message)
 
-    Object.assign(app.provider.config, { clientSecret })
+    app.redeployProvider({ clientSecret })
     app.logs.length = 0
     const error = await app.auth.getOAuthAccessToken(oauthAccount!.id).catch((error) => error)
     expect(JSON.stringify(app.logs)).toContain(message)
@@ -539,11 +539,11 @@ describe("tokens", () => {
 
   test("aren't encrypted with the client secret when their own key is missing", async () => {
     const { app, browser, userId } = await createSignedInApp()
-    app.provider.config.tokenEncryptionKey = "a".repeat(32)
+    app.redeployProvider({ tokenEncryptionKey: "a".repeat(32) })
     expect(await connectOAuthAccount(app, browser)).toBe("ok")
     const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
     const message = "oauth.acme.tokenEncryptionKey is not set"
-    Object.assign(app.provider.config, { tokenEncryptionKey: undefined })
+    app.redeployProvider({ tokenEncryptionKey: undefined })
     const tokens = { accessToken: "a", refreshToken: null, accessTokenExpiresAt: null }
     await expect(encryptOAuthTokens("acme", app.provider.config, tokens)).rejects.toThrow(message)
 
@@ -554,6 +554,7 @@ describe("tokens", () => {
 
     // It can still be left out.
     delete app.provider.config.tokenEncryptionKey
+    app.redeployProvider({})
     expect(await signInWithOAuth(app, app.openBrowser())).toBe("ok")
   })
 

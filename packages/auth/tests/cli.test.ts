@@ -924,6 +924,14 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
     ['jwt: { key: env.KEY, algorithm: "hs256" }, rateLimit:', "jwt.algorithm must be"],
     ['trustedOrigins: [env.ORIGIN, "b.com"], rateLimit:', "trustedOrigins[1] must be a URL"],
     ["basePath: 123, rateLimit:", "basePath must be a path"],
+    [
+      'origin: `https://${env.HOST}`, session: { accountSwitching: "false" }, rateLimit:',
+      "session.accountSwitching must be true or false"
+    ],
+    [
+      'origin: `https://${env.HOST}`, logs: { internalError: "false" }, rateLimit:',
+      "logs.internalError must be true or false"
+    ],
     [getOAuth('automaticLinking: "false",'), "oauth.google.automaticLinking must be true or false"]
   ] as const) {
     await write(
@@ -939,6 +947,43 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
   await write("src/lib/auth.ts", config.replace("rateLimit:", 'jwt: { key: "short" }, rateLimit:'))
 
   expect((await run("generate")).output).toContain("at least 32 characters")
+})
+
+// Such as from Object.defineProperty. The server uses these too.
+test("has the tables of settings that aren't enumerable", async ({ run, read, write }) => {
+  await write("visible.ts", config)
+
+  await write(
+    "hidden.ts",
+    config
+      .replace(
+        "export const auth",
+        () => `const hide = (settings, name, value) => Object.defineProperty(settings, name, { value })
+export const auth`
+      )
+      .replace(
+        /createAuth\(([^]*)\)/,
+        (_, options) =>
+          `createAuth(hide(hide(${options}, "clientIPCountryHeader", "CF-IPCountry"), "passkey", hide({}, "allowPasskeyOnly", true)))`
+      )
+  )
+
+  const [visible, hidden] = await Promise.all(
+    ["visible", "hidden"].map(async (name) => {
+      const output = `${name}-schema.ts`
+
+      expect(await run("generate", "--config", `${name}.ts`, "--output", output)).toMatchObject({
+        code: 0
+      })
+
+      return await read(output)
+    })
+  )
+
+  for (const column of ["passkeyOnly", "ipCountry", "recoveryCode"]) {
+    expect(visible).not.toContain(column)
+    expect(hidden).toContain(column)
+  }
 })
 
 test("explains what each step does in the help", async ({ directory, run, write }) => {

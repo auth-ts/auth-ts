@@ -1565,7 +1565,7 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
     openDatabases.push(app.database)
 
     // Encrypt initial sign-in tokens under key1 (and return both access_token and refresh_token).
-    app.provider.config.tokenEncryptionKey = key1
+    app.redeployProvider({ tokenEncryptionKey: key1 })
     app.provider.tokenResponse = { refresh_token: "persistent-refresh-token", expires_in: 60 }
 
     const browser = app.openBrowser()
@@ -1628,7 +1628,7 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
     openDatabases.push(app.database)
 
     // First sign-in under key1 stores a refresh token.
-    app.provider.config.tokenEncryptionKey = key1
+    app.redeployProvider({ tokenEncryptionKey: key1 })
     app.provider.tokenResponse = { refresh_token: "signin-refresh-token", expires_in: 60 }
 
     const browser = app.openBrowser()
@@ -1640,7 +1640,7 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
     const [account] = await app.auth.getUserOAuthAccounts(await getUserId(app, browser))
 
     // Rotate to [key2, key1] and perform a repeat sign-in where the provider omits refresh_token.
-    app.provider.config.tokenEncryptionKey = [key2, key1]
+    app.redeployProvider({ tokenEncryptionKey: [key2, key1] })
     app.provider.tokenResponse = { expires_in: 60 }
 
     const browser2 = app.openBrowser()
@@ -1673,7 +1673,7 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
 
     openDatabases.push(app.database)
 
-    app.provider.config.tokenEncryptionKey = key1
+    app.redeployProvider({ tokenEncryptionKey: key1 })
     app.provider.tokenResponse = { refresh_token: "initial-refresh-token", expires_in: 60 }
 
     const browser = app.openBrowser()
@@ -1685,7 +1685,7 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
     const [account] = await app.auth.getUserOAuthAccounts(await getUserId(app, browser))
 
     // Rotate to [key2, key1] and prepare a repeat sign-in whose provider response omits refresh_token.
-    app.provider.config.tokenEncryptionKey = [key2, key1]
+    app.redeployProvider({ tokenEncryptionKey: [key2, key1] })
     app.provider.tokenResponse = { expires_in: 60 }
 
     // Intercept the repeat sign-in's pre-transaction refresh-token read and run a concurrent

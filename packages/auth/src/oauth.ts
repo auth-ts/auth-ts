@@ -89,6 +89,22 @@ export function checkAuthorizationSettings(providerName: string, provider: OAuth
   getOAuthEncryptionKeys(providerName, provider)
 }
 
+/** Whether people can sign in with it. One without its settings is only there for connected accounts. */
+export function canSignInWithProvider(server: SharedServer, providerName: string): boolean {
+  const provider = getOAuthProvider(server, providerName)
+
+  if (provider === null) {
+    return false
+  }
+
+  try {
+    checkAuthorizationSettings(providerName, provider)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function createAuthorizationURL(
   server: Server,
   providerName: string,

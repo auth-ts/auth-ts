@@ -794,7 +794,7 @@ test.each([
   ["authorizationParams.audience", { authorizationParams: { audience: undefined } }]
 ])("nothing is saved or started without %s", async (name, missing) => {
   const app = await createTestApp({ methods: ["oauth"], logs: { requestEvent: true } })
-  Object.assign(app.provider.config, missing)
+  app.redeployProvider(missing)
   const values = { provider: "acme", ...oauthURLs }
   expect(await app.openBrowser().run("start_oauth_signin", values)).toBe("unexpected_error")
   expect(await app.database.countOperations("oauth_signin")).toBe(0)
