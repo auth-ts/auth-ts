@@ -10,10 +10,10 @@ import {
   type CodeChannels,
   type CodeOptions,
   checkChosenCodeChannels,
-  checkCodeChannels,
   codeChannels,
   getChosenCodeChannels,
-  getCodeChannels
+  noCodeChannels,
+  resolveCodeChannels
 } from "./code_delivery"
 import { AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
 import type { DatabaseAdapter } from "./database_adapter"
@@ -392,20 +392,23 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     phoneNumber ? { sendCode: options.phoneNumber!.sendCode.bind(options.phoneNumber) } : {}
   ) as PhoneNumberOptions
 
-  const signinCodeChannels = getCodeChannels(signinCodeOptions ?? {}, availableChannels)
-
-  if (enabledAuthMethods.signinCode) {
-    checkCodeChannels("signinCode", signinCodeOptions ?? {}, availableChannels)
-  }
+  // These keep what was chosen while their method is off, to say why an action is refused.
+  const signinCodeChannels = resolveCodeChannels(
+    "signinCode",
+    signinCodeOptions ?? {},
+    availableChannels,
+    enabledAuthMethods.signinCode
+  )
 
   const passwordResetChannels =
     passwordResetOptions?.enabled === false
-      ? { emailAddress: false, phoneNumber: false }
-      : getCodeChannels(passwordResetOptions ?? {}, availableChannels)
-
-  if (enabledAuthMethods.password && passwordResetOptions?.enabled !== false) {
-    checkCodeChannels("password.reset", passwordResetOptions ?? {}, availableChannels)
-  }
+      ? noCodeChannels
+      : resolveCodeChannels(
+          "password.reset",
+          passwordResetOptions ?? {},
+          availableChannels,
+          enabledAuthMethods.password
+        )
 
   checkTwoFactorOptions(passwordOptions?.twoFactor)
   const twoFactorOptions: Partial<TwoFactorOptions> | undefined = passwordOptions?.twoFactor
@@ -430,19 +433,15 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       twoFactorOptions?.identityVerification
     ) ?? {}
 
-  const twoFactorIdentityVerification = twoFactor && twoFactorIdentityOptions.enabled !== false
-
-  const twoFactorIdentityChannels = twoFactorIdentityVerification
-    ? getCodeChannels(twoFactorIdentityOptions, availableChannels)
-    : { emailAddress: false, phoneNumber: false }
-
-  if (twoFactorIdentityVerification) {
-    checkCodeChannels(
-      "password.twoFactor.identityVerification",
-      twoFactorIdentityOptions,
-      availableChannels
-    )
-  }
+  const twoFactorIdentityChannels =
+    twoFactor && twoFactorIdentityOptions.enabled !== false
+      ? resolveCodeChannels(
+          "password.twoFactor.identityVerification",
+          twoFactorIdentityOptions,
+          availableChannels,
+          true
+        )
+      : noCodeChannels
 
   checkEncryptionKey("password.twoFactor.totp.encryptionKey", twoFactorOptions?.totp?.encryptionKey)
 

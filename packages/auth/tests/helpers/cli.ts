@@ -5,7 +5,7 @@ const packageDirectory = resolve(import.meta.dirname, "../..")
 
 // After writing a schema for the first time.
 export const foundNothing =
-  "\nFound no earlier version of these tables. If your database already has them, read the next migration before you apply it."
+  "\nIt didn't exist, so no previous schema was compared. If your database already has tables, the next migration can delete their data. Review it before you apply it."
 
 export function runCLI(
   directory: string,

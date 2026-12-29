@@ -1,17 +1,13 @@
 import { describe, expect, test, vi } from "vitest"
 import type { ActionName } from "../src/client"
-import {
-  type AuthOptions,
-  createAuth,
-  type EmailCodeDelivery,
-  type EmailCodePurpose,
-  type PhoneCodeDelivery
-} from "../src/index"
+import { type AuthOptions, createAuth, type EmailCodePurpose } from "../src/index"
 import { createSharedServer } from "../src/server"
+import { actions } from "./helpers/actions"
 import {
   advanceTime,
   type Browser,
   createTestApp,
+  type Delivery,
   expectOk,
   getUserId,
   minute,
@@ -37,64 +33,19 @@ const contacts = { emailAddress, phoneNumber }
 const channels = ["emailAddress", "phoneNumber"] as const
 type Channel = (typeof channels)[number]
 
-type Delivery = (EmailCodeDelivery | PhoneCodeDelivery) & { channel: Channel }
-
-interface DeliveryApp {
-  app: TestApp
-  deliveries: Delivery[]
-}
-
-// Keeps what each sendCode received. The test app also checks that the request is the exact one that is
-// being handled.
-async function createDeliveryApp(options: TestAppOptions = {}): Promise<DeliveryApp> {
+async function createDeliveryApp(options: TestAppOptions = {}) {
   const deliveries: Delivery[] = []
+  const requests: Request[] = []
 
   const app = await createTestApp({
     phoneNumber: true,
     rateLimit: false,
-    ...options,
-    changeOptions(given) {
-      const changed = options.changeOptions?.(given) ?? given
-      const { emailAddress: email, phoneNumber: phone } = changed
-
-      return {
-        ...changed,
-        ...(email && {
-          emailAddress: {
-            ...email,
-            async sendCode(delivery) {
-              deliveries.push({ channel: "emailAddress", ...delivery })
-              await email.sendCode(delivery)
-            }
-          }
-        }),
-        ...(phone && {
-          phoneNumber: {
-            ...phone,
-            async sendCode(delivery) {
-              deliveries.push({ channel: "phoneNumber", ...delivery })
-              await phone.sendCode(delivery)
-            }
-          }
-        })
-      } as AuthOptions
-    }
+    deliveries,
+    requests,
+    ...options
   })
 
-  return { app, deliveries }
-}
-
-// The requests that the app handles from now on.
-function recordRequests({ auth }: TestApp): Request[] {
-  const requests: Request[] = []
-  const { handleRequest } = auth
-
-  auth.handleRequest = async (input) => {
-    requests.push(input.request)
-    return await handleRequest(input)
-  }
-
-  return requests
+  return { app, deliveries, requests }
 }
 
 async function signUpWithBoth(app: TestApp, options?: Parameters<typeof signUp>[2]) {
@@ -238,13 +189,13 @@ const cases = channels.flatMap((channel) =>
 test.each(cases)(
   "$channel.sendCode gets $purpose and the request of each call when $name",
   async ({ channel, purpose, flow }) => {
-    const { app, deliveries } = await createDeliveryApp({
+    const { app, deliveries, requests } = await createDeliveryApp({
       twoFactor: { methods: ["email_code", "phone_code"] }
     })
 
     const { browser, actions, values, to = contacts[channel] } = await flow({ app, channel })
     deliveries.length = 0
-    const requests = recordRequests(app)
+    requests.length = 0
 
     for (const [i, action] of actions.entries()) {
       // Sending it again takes no values, unless it is the same action.
@@ -304,8 +255,8 @@ test("calls at the same time each get their own request", async () => {
   const sent = new Map<string, Request>()
   const waiting: (() => void)[] = []
 
-  const app = await createTestApp({
-    rateLimit: false,
+  const { app, requests } = await createDeliveryApp({
+    phoneNumber: false,
     changeOptions: (options) => ({
       ...options,
       emailAddress: {
@@ -321,8 +272,6 @@ test("calls at the same time each get their own request", async () => {
       }
     })
   })
-
-  const requests = recordRequests(app)
 
   await Promise.all(
     languages.map((language) =>
@@ -471,60 +420,51 @@ test("sendCode is called on its option", async () => {
 })
 
 describe("which codes are on", () => {
-  // Whether each action that sends a code to this contact exists.
-  async function getActions(options: TestAppOptions) {
-    const { app, deliveries } = await createDeliveryApp(options)
-    const allowed: string[] = []
-
-    for (const channel of channels) {
-      for (const [name, action, values] of [
-        ["signin", `start_${short[channel]}_code_signin`, { [channel]: contacts[channel] }],
-        ["reset", "start_password_reset", { [channel]: contacts[channel] }],
-        ["identity", `issue_identity_verification_${short[channel]}_code`, {}],
-        ["second step", `issue_two_factor_registration_${short[channel]}_code`, {}],
-        ["second step", `issue_two_factor_verification_${short[channel]}_code`, {}]
-      ] as const) {
-        const isAllowed = await app
-          .openBrowser()
-          .run(action, values as any)
-          .then(
-            () => true,
-            () => false
-          )
-
-        if (isAllowed) allowed.push(`${channel} ${name}`)
-      }
-    }
-
-    expect(deliveries).toEqual([])
-    return [...new Set(allowed)]
+  // What each action that sends a code says to someone who is new. A reset has an action for both.
+  const enabled = {
+    start_email_code_signin: "user_not_found",
+    start_phone_code_signin: "user_not_found",
+    "start_password_reset with an email address": "user_not_found",
+    "start_password_reset with a phone number": "user_not_found",
+    issue_identity_verification_email_code: "invalid_session_token",
+    issue_identity_verification_phone_code: "invalid_session_token",
+    issue_two_factor_registration_email_code: "invalid_session_token",
+    issue_two_factor_registration_phone_code: "invalid_session_token",
+    issue_two_factor_verification_email_code: "invalid_two_factor_verification_session_token",
+    issue_two_factor_verification_phone_code: "invalid_two_factor_verification_session_token"
   }
+
+  type CodeAction = keyof typeof enabled
 
   const onlyPasswords: TestAppOptions = { methods: ["password"] }
 
-  test.each<[string, TestAppOptions, string[]]>([
+  test.each<[string, TestAppOptions, CodeAction[]]>([
     [
       "every contact for both, without a choice",
       { methods: ["password", "signinCode"] },
       [
-        "emailAddress signin",
-        "emailAddress reset",
-        "emailAddress identity",
-        "phoneNumber signin",
-        "phoneNumber reset",
-        "phoneNumber identity"
+        "start_email_code_signin",
+        "start_phone_code_signin",
+        "start_password_reset with an email address",
+        "start_password_reset with a phone number",
+        "issue_identity_verification_email_code",
+        "issue_identity_verification_phone_code"
       ]
     ],
-    ["resets only", onlyPasswords, ["emailAddress reset", "phoneNumber reset"]],
+    [
+      "resets only",
+      onlyPasswords,
+      ["start_password_reset with an email address", "start_password_reset with a phone number"]
+    ],
     [
       "one contact when it is chosen",
       { ...onlyPasswords, passwordReset: { emailAddress: true } },
-      ["emailAddress reset"]
+      ["start_password_reset with an email address"]
     ],
     [
       "one contact when the other is false",
       { ...onlyPasswords, passwordReset: { emailAddress: false, phoneNumber: true } },
-      ["phoneNumber reset"]
+      ["start_password_reset with a phone number"]
     ],
     ["none when resets are false", { ...onlyPasswords, passwordReset: false }, []],
     [
@@ -539,7 +479,21 @@ describe("which codes are on", () => {
         passwordReset: { emailAddress: true },
         twoFactor: { methods: ["phone_code"], identityVerification: false }
       },
-      ["emailAddress reset", "phoneNumber identity", "phoneNumber second step"]
+      [
+        "start_password_reset with an email address",
+        "issue_identity_verification_phone_code",
+        "issue_two_factor_registration_phone_code",
+        "issue_two_factor_verification_phone_code"
+      ]
+    ],
+    [
+      "a second step that nobody new can set up",
+      {
+        ...onlyPasswords,
+        passwordReset: false,
+        twoFactor: { methods: ["email_code"], enabled: false, identityVerification: false }
+      },
+      ["issue_identity_verification_email_code", "issue_two_factor_verification_email_code"]
     ],
     [
       "sign-in by text with resets by email",
@@ -548,10 +502,29 @@ describe("which codes are on", () => {
         passwordReset: { emailAddress: true },
         signinCode: { phoneNumber: true }
       },
-      ["emailAddress reset", "emailAddress identity", "phoneNumber signin", "phoneNumber identity"]
+      [
+        "start_phone_code_signin",
+        "start_password_reset with an email address",
+        "issue_identity_verification_email_code",
+        "issue_identity_verification_phone_code"
+      ]
     ]
   ])("%s", async (_, options, expected) => {
-    expect(await getActions(options)).toEqual(expected)
+    const { app, deliveries } = await createDeliveryApp(options)
+
+    for (const [label, result] of Object.entries(enabled)) {
+      const action = actions.find(({ name }) => name === label.split(" ")[0])!
+      const run = label.endsWith("phone number") ? action.runWithPhoneNumber : action.run
+      const response = expect(run(app.openBrowser()), label)
+
+      if (expected.includes(label as CodeAction)) {
+        await response.resolves.toBe(result)
+      } else {
+        await response.rejects.toThrow("Unexpected response status code 400")
+      }
+    }
+
+    expect(deliveries).toEqual([])
   })
 })
 

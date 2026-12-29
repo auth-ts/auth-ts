@@ -5,7 +5,7 @@ import { parseArgs } from "node:util"
 import { createJiti } from "jiti"
 import { AuthDatabase } from "./database"
 import * as library from "./index"
-import { type AuthDatabaseNames, renameColumn, renameTable } from "./database_names"
+import { renameColumn, renameTable } from "./database_names"
 import { isFeatureConfigured, isPlainObject } from "./feature_options"
 import { checkAuthOptions, type ReadOption } from "./option_checks"
 import { createSharedServer, type SharedServer } from "./server"
@@ -21,6 +21,10 @@ const usage = `Usage: npx @auth-ts/auth generate [options]
 
 Runs the file that calls createAuth, and writes the tables your config needs as a Drizzle schema.
 Then drizzle-kit generate creates a migration from it, and applying that changes your database.
+
+It refuses to leave out user data that the last output has. It only compares with the file it's about
+to replace, and never reads your migrations or database. If that file was deleted, moved or replaced
+with an old one, it can't notice what is lost. Review every migration before you apply it.
 
   --config <file>  The file that calls createAuth. Found automatically if it is named auth.ts.
   --output <file>  Where to write. Defaults to auth-schema.ts next to the config.
@@ -85,7 +89,7 @@ function ignoreErrors<T>(read: () => T): T | undefined {
 // Links can lead to nothing, to themselves or to a folder.
 const isFile = (path: string): boolean => ignoreErrors(() => statSync(path).isFile()) ?? false
 
-function findFiles(directory: string, otherPackages = true): string[] {
+function findFiles(directory: string): string[] {
   const entries = ignoreErrors(() => readdirSync(directory, { withFileTypes: true })) ?? []
 
   return entries.flatMap((entry) => {
@@ -94,10 +98,9 @@ function findFiles(directory: string, otherPackages = true): string[] {
     if (entry.isDirectory()) {
       const skip =
         (entry.name.startsWith(".") && entry.name !== ".config") ||
-        ["node_modules", "dist", "build"].includes(entry.name) ||
-        (!otherPackages && existsSync(join(path, "package.json")))
+        ["node_modules", "dist", "build"].includes(entry.name)
 
-      return skip ? [] : findFiles(path, otherPackages)
+      return skip ? [] : findFiles(path)
     }
 
     return isFile(path) ? [path] : []
@@ -283,379 +286,24 @@ async function readConfig(file: string): Promise<SchemaOptions> {
   }
 }
 
-function findPackageDirectory(file: string): string {
-  const fileDirectory = dirname(resolve(file))
-  let directory = fileDirectory
-
-  while (!existsSync(join(directory, "package.json"))) {
-    if (directory === dirname(directory)) {
-      return fileDirectory
-    }
-
-    directory = dirname(directory)
-  }
-
-  return directory
-}
-
-interface Snapshot {
-  id: string
-  prevId?: string
-  prevIds?: string[]
-  // Drizzle 1.0
-  ddl?: SnapshotEntity[]
-  // Drizzle 1.0 on Postgres, for every migration after the first one.
-  deltas?: (
-    | { op: "create"; row: SnapshotEntity }
-    | { op: "drop"; key: string }
-    | { op: "rename" | "alter"; key: string; set: { name?: string; type?: string } }
-  )[]
-  // Drizzle 0.45
-  tables?: Record<
-    string,
-    {
-      name: string
-      schema?: string
-      columns: Record<string, { name: string; type?: string }>
-      indexes?: Record<string, { name: string }>
-    }
-  >
-}
-
-interface SnapshotEntity {
-  entityType: string
-  schema?: string
-  table?: string
-  name: string
-  type?: string
-}
-
-interface MigratedColumn {
-  /** Written as `table.column`. The index in `singletonIndex` counts as a column too. */
-  name: string
-  type: string | undefined
-}
-
-const toMigratedIndex = ({
-  table,
-  name
-}: Pick<SnapshotEntity, "table" | "name">): MigratedColumn[] =>
-  singletonIndex.test(`uniqueIndex("${name}")`)
-    ? [{ name: `${table}.${name}`, type: "uniqueIndex" }]
-    : []
-
-const toMigratedColumns = (entity: SnapshotEntity): MigratedColumn[] =>
-  !isPublic(entity)
-    ? []
-    : entity.entityType === "columns"
-      ? [toMigratedColumn(entity)]
-      : entity.entityType === "indexes"
-        ? toMigratedIndex(entity)
-        : []
-
-const isSnapshotFile = (file: string): boolean => /^(\d+_)?snapshot\.json$/.test(basename(file))
-
-// Follows links, unlike findFiles, and doesn't look any deeper than drizzle-kit does.
-function findSnapshotFiles(migrations: string): string[] {
-  const list = (directory: string) => ignoreErrors(() => readdirSync(directory)) ?? []
-
-  return list(migrations)
-    .flatMap((folder) =>
-      list(join(migrations, folder)).map((name) => join(migrations, folder, name))
-    )
-    .filter((file) => isSnapshotFile(file) && isFile(file))
-}
-
-const otherApp =
-  "If this app doesn't use the file, move it out of your package or run this in your app's folder."
-
-// Other tools have files with this name too.
-function isSnapshot(value: unknown): value is Snapshot {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "id" in value &&
-    typeof value.id === "string" &&
-    "dialect" in value &&
-    typeof value.dialect === "string" &&
-    /^(sqlite|postgres)/.test(value.dialect)
-  )
-}
-
-const noMigration = "00000000-0000-0000-0000-000000000000"
-
-interface Migration extends Snapshot {
-  file: string
-  previousIds: string[]
-}
-
-function readMigration(file: string): Migration[] {
-  const text = ignoreErrors(() => readFileSync(file, "utf8"))
-  const name = relative(process.cwd(), file)
-
-  if (text === undefined) {
-    throw new CLIError(
-      `${name} can't be read, so this can't tell what the next migration would delete. ${otherApp}`
-    )
-  }
-
-  try {
-    const snapshot: unknown = JSON.parse(text)
-
-    if (!isSnapshot(snapshot)) {
-      return []
-    }
-
-    // Throws if it has something else in it.
-    applyDeltas(getSnapshotColumns(snapshot), snapshot.deltas ?? [])
-
-    const previousIds = (snapshot.prevIds ?? [snapshot.prevId ?? noMigration]).filter(
-      (id) => id !== noMigration
-    )
-
-    return [{ ...snapshot, file, previousIds }]
-  } catch {
-    if (/identity(_v|V)erified|"deltas"/.test(text)) {
-      throw new CLIError(
-        `${name} is broken, so this can't tell what the next migration would delete. Fix it first. ${otherApp}`
-      )
-    }
-
-    return []
-  }
-}
-
-const isPublic = ({ schema }: { schema?: string }): boolean => (schema || "public") === "public"
-
-const toMigratedColumn = ({
-  table,
-  name,
-  type
-}: Omit<SnapshotEntity, "entityType">): MigratedColumn => ({
-  name: `${table}.${name}`,
-  type
-})
-
-function getSnapshotColumns({ ddl = [], tables = {} }: Snapshot): MigratedColumn[] {
-  return [
-    ...ddl.flatMap(toMigratedColumns),
-    ...Object.values(tables)
-      .filter(isPublic)
-      .flatMap(({ name, columns, indexes = {} }) => [
-        ...Object.values(columns).map((column) => toMigratedColumn({ ...column, table: name })),
-        ...Object.values(indexes).flatMap((index) => toMigratedIndex({ ...index, table: name }))
-      ])
-  ]
-}
-
-function applyDeltas(
-  columns: MigratedColumn[],
-  deltas: NonNullable<Snapshot["deltas"]>
-): MigratedColumn[] {
-  for (const delta of deltas) {
-    if (delta.op === "create") {
-      columns = [...columns, ...toMigratedColumns(delta.row)]
-      continue
-    }
-
-    const [entityType, key] = delta.key.split("\0")
-
-    if (!["tables", "columns", "indexes"].includes(entityType!)) {
-      continue
-    }
-
-    // A change to a table is also one to its columns.
-    const [schema, ...path] = JSON.parse(key!) as string[]
-
-    // The name of an index comes without its table.
-    if (entityType === "indexes") {
-      const index = columns.find(
-        ({ name, type }) => type === "uniqueIndex" && name.endsWith(`.${path[0]}`)
-      )
-
-      if (index === undefined) {
-        continue
-      }
-
-      path.unshift(index.name.slice(0, index.name.indexOf(".")))
-    }
-
-    const name = path.join(".")
-
-    const isChanged = (column: MigratedColumn) =>
-      column.name === name || column.name.startsWith(`${name}.`)
-
-    if (schema !== "public") {
-      continue
-    }
-
-    if (delta.op === "drop") {
-      columns = columns.filter((column) => !isChanged(column))
-    } else {
-      const { name: newLastName, type } = delta.set
-      const newName = [...path.slice(0, -1), newLastName ?? path.at(-1)].join(".")
-
-      columns = columns.map((column) =>
-        isChanged(column)
-          ? { name: `${newName}${column.name.slice(name.length)}`, type: type ?? column.type }
-          : column
-      )
-    }
-  }
-
-  return columns
-}
-
-// What the next migration starts from.
-function getMigratedColumns(snapshots: Migration[]): { file: string; columns: MigratedColumn[] }[] {
-  // Git branches can each have a last one.
-  const last = snapshots.filter(
-    ({ id }) => !snapshots.some(({ previousIds }) => previousIds.includes(id))
-  )
-
-  const file = last.at(-1)?.file
-
-  if (file === undefined) {
-    return []
-  }
-
-  if (snapshots.every(({ deltas }) => deltas === undefined)) {
-    return last.map((snapshot) => ({
-      file: snapshot.file,
-      columns: getSnapshotColumns(snapshot)
-    }))
-  }
-
-  const applied = new Set<string>()
-  let columns: MigratedColumn[] = []
-
-  function apply(snapshot: Migration): void {
-    if (applied.has(snapshot.id)) {
-      return
-    }
-
-    applied.add(snapshot.id)
-
-    for (const id of snapshot.previousIds) {
-      const previous = snapshots.find((snapshot) => snapshot.id === id)
-
-      if (previous === undefined) {
-        throw new CLIError(
-          `${relative(process.cwd(), snapshot.file)} continues from a migration that is missing, so this can't tell what the next one would delete. Restore the missing one first. ${otherApp}`
-        )
-      }
-
-      apply(previous)
-    }
-
-    columns = applyDeltas([...columns, ...getSnapshotColumns(snapshot)], snapshot.deltas ?? [])
-  }
-
-  snapshots.forEach(apply)
-  return [{ file, columns }]
-}
-
-// The library's tables, written like the ones in a Drizzle schema. An app can have others.
-function getColumnsSchema(columns: MigratedColumn[]): string | undefined {
-  const names = [false, true]
-    .flatMap((plural) =>
-      [false, true].map((camelCase): AuthDatabaseNames => ({ plural, camelCase }))
-    )
-    .find((names) =>
-      // Other libraries have a table with this name too.
-      columns.some(
-        ({ name }) =>
-          name ===
-          `${renameTable("verification", names)}.${renameColumn("identity_verified", names)}`
-      )
-    )
-
-  return (
-    names &&
-    tables
-      .map(({ name }) => renameTable(name, names))
-      .map((table) => ({
-        table,
-        columns: columns
-          .filter(({ name }) => name.startsWith(`${table}.`))
-          .map(({ name, type }) => ({ name: name.slice(table.length + 1), type }))
-      }))
-      .filter(({ columns }) => columns.length > 0)
-      .map(({ table, columns }) => {
-        const lines = columns.map(({ name, type = "unknown" }) => `  ${name}: ${type}("${name}")`)
-        return `Table("${table}", {\n${lines.join(",\n")}\n})`
-      })
-      .join("\n")
-  )
-}
-
-// The last output can be missing or older than the migrations, and drizzle-kit would then drop
-// everything the config doesn't have. These still know about it.
-function findEarlierSchemas(
-  configFile: string,
-  output: string
-): { file: string; schema: string }[] {
-  const directories = [
-    ...new Set([process.cwd(), findPackageDirectory(configFile), findPackageDirectory(output)])
-  ]
-
-  const isMissing = !existsSync(output)
-  const files = [...new Set(directories.flatMap((path) => findFiles(path, isMissing)))]
-  const generated: { file: string; schema: string }[] = []
-  // Where drizzle-kit writes without an out in its config.
-  const migrations = directories.map((directory) => join(directory, "drizzle"))
-
-  for (const file of files) {
-    const name = join(basename(dirname(file)), basename(file))
-
-    if (!/\.[cm]?[jt]sx?$|(drizzle|config).*\.json$/i.test(name)) {
-      continue
-    }
-
-    const text = ignoreErrors(() => readFileSync(file, "utf8")) ?? ""
-
-    // Only needed instead of the missing one.
-    if (isMissing && new RegExp(`^// ${generatedBy}`, "m").test(text)) {
-      generated.push({ file, schema: text })
-    }
-
-    // Migrations can be outside the package, or in a folder that is skipped otherwise.
-    for (const [, out] of text.matchAll(
-      /\bout["']?\s*:\s*(?:(?:\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/.*[\r\n])\s*)*["'`]([^"'`]+)["'`]/g
-    )) {
-      migrations.push(
-        ...[...directories, dirname(file)].map((directory) => resolve(directory, out!))
-      )
-    }
-  }
-
-  const snapshotFiles = Map.groupBy(
-    new Set([...files.filter(isSnapshotFile), ...migrations.flatMap(findSnapshotFiles)]),
-    (file) => dirname(dirname(file))
-  )
-
-  // An old copy looks the same as the migrations of a database that is behind, so all of them count.
-  const migrated = [...snapshotFiles.values()]
-    .flatMap((files) => getMigratedColumns(files.toSorted().flatMap(readMigration)))
-    .flatMap(({ file, columns }) => {
-      const schema = getColumnsSchema(columns)
-      return schema === undefined ? [] : [{ file, schema }]
-    })
-
-  return [...migrated, ...generated]
-}
-
 // The types of the primary keys by table, which every foreign key to it has too.
 function getIdTypes(schema: string, options: SchemaOptions): Map<string, string> {
-  const pattern = /Table\s*\(\s*["'`]([^"'`]+)["'`]\s*,\s*\{\s*id\s*:\s*(\w+)\s*\(/g
-  const types = new Map([...schema.matchAll(pattern)].map(([, table, type]) => [table!, type!]))
+  // Each table starts with its name, and ends where the next one starts. Its columns can be in any
+  // order.
+  const types = new Map(
+    schema.split(/Table\s*\(\s*(?=["'`])/).flatMap((table) => {
+      const name = /^["'`]([^"'`]+)["'`]/.exec(table)?.[1]
+      const type = /(?<![\w$.])["'`]?id["'`]?\s*:\s*(\w+)\s*\(/.exec(table)?.[1]
+      // A comment can mention a table too.
+      return name === undefined || type === undefined ? [] : [[name, type]]
+    })
+  )
 
   return new Map(
     tables.flatMap(({ name, columns }) => {
       const type = types.get(renameTable(name, options))
       const table = getIdTable(name, columns[0]!)
-      // A snapshot that leaves out the types can't be compared.
-      return table === null || type === undefined || type === "unknown" ? [] : [[table, type]]
+      return table === null || type === undefined ? [] : [[table, type]]
     })
   )
 }
@@ -792,13 +440,8 @@ async function generate(options: {
   const output =
     options.output ?? join(dirname(configFile), sql ? "auth-schema.sql" : "auth-schema.ts")
 
-  const allowRemoval = options["allow-removal"] ?? false
-  let message = ""
-  let currentError: string | undefined
-
   const name = relative(process.cwd(), resolve(output))
   const schema = sql ? generateSQL(schemaOptions) : generateDrizzleSchema(schemaOptions)
-
   const exists = existsSync(output)
 
   if (exists) {
@@ -814,54 +457,10 @@ async function generate(options: {
       )
     }
 
-    currentError = getRemovalError(current, schema, schemaOptions)
-  }
+    const error = getRemovalError(current, schema, schemaOptions)
 
-  if (!sql && !allowRemoval) {
-    const earlierSchemas = findEarlierSchemas(configFile, output)
-
-    const conflicts = new Map<string, string[]>()
-
-    for (const earlier of earlierSchemas) {
-      const error = getRemovalError(earlier.schema, schema, schemaOptions)
-
-      if (error !== undefined && error !== currentError) {
-        conflicts.set(error, [
-          ...(conflicts.get(error) ?? []),
-          relative(process.cwd(), earlier.file)
-        ])
-      }
-    }
-
-    // --allow-removal skips all of them, so this has to name all of them.
-    const errors = [
-      ...(currentError === undefined ? [] : [currentError]),
-      ...[...conflicts].map(([error, files]) => {
-        const verb = files.length > 1 ? "have" : "has"
-
-        return exists
-          ? `${files.join(" and ")} ${verb} tables or columns that your config doesn't. ${error}`
-          : `${name} doesn't exist, but ${files.join(" and ")} ${verb} the tables from before. ${error}`
-      }),
-      ...(exists && currentError === undefined && conflicts.size > 0
-        ? [
-            `If ${name} is an old version, restore the newest one or delete it, and restore your config too.`
-          ]
-        : []),
-      ...(conflicts.size > 0 ? [otherApp] : [])
-    ]
-
-    if (errors.length > 0) {
-      throw new CLIError(errors.join("\n"))
-    }
-
-    const files = earlierSchemas.map(({ file }) => relative(process.cwd(), file)).join(", ")
-
-    if (!exists) {
-      message =
-        files === ""
-          ? "\nFound no earlier version of these tables. If your database already has them, read the next migration before you apply it."
-          : `\nIt didn't exist, so your config was compared with ${files}. If your database has other tables, read the next migration before you apply it.`
+    if (error !== undefined && !options["allow-removal"]) {
+      throw new CLIError(error)
     }
   }
 
@@ -872,7 +471,13 @@ async function generate(options: {
     sql ? schema : `// ${generatedBy}. Run \`npx @auth-ts/auth generate\` to update it.\n${schema}`
   )
 
-  console.log(`Wrote ${name}${message}`)
+  console.log(`Wrote ${name}`)
+
+  if (!exists && !sql) {
+    console.log(
+      "It didn't exist, so no previous schema was compared. If your database already has tables, the next migration can delete their data. Review it before you apply it."
+    )
+  }
 }
 
 try {

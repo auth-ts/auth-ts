@@ -69,7 +69,7 @@ The test doesn't compare anything outside `src`, such as `package.json` and migr
 
 **Logging:** results and internal errors are logged under the right name by themselves. If the action changes something, also log an event from [request_events.ts](packages/auth/src/request_events.ts), as `set_username` does. Checking a name changes nothing, so it has none. Pass the handler's `server` to these functions. Its `actionContext` has the action's name, the request ID and the IP address.
 
-**What is checked:** after step 1, `typecheck` fails until steps 2, 4, 5 and 6 are done. It also finds unknown options and cookies, input keys that the action doesn't have, and values or errors that don't fit its result. [typed_action_rules.ts](packages/auth/tests/helpers/typed_action_rules.ts) and [typed_action_handlers.ts](packages/auth/tests/helpers/typed_action_handlers.ts) list these mistakes. Step 9 fails its test if you forget it. [sessions.test.ts](packages/auth/tests/sessions.test.ts) fails each database step in turn, and expects one error in the logs with the action's name.
+**What is checked:** after step 1, `typecheck` fails until steps 2, 4, 5 and 6 are done. In step 6, it also fails if a cookie other than `sessionToken` and `applicationActionSessionToken` is missing. It finds unknown options and cookies, input keys that the action doesn't have, and values or errors that don't fit its result. [typed_action_rules.ts](packages/auth/tests/helpers/typed_action_rules.ts) and [typed_action_handlers.ts](packages/auth/tests/helpers/typed_action_handlers.ts) list these mistakes. Step 9 fails its test if you forget it. [sessions.test.ts](packages/auth/tests/sessions.test.ts) fails each database step in turn, and expects one error in the logs with the action's name.
 
 **Check yourself:**
 
@@ -301,7 +301,7 @@ Start from each baseline we support and update straight to the current code, inc
 2. **Add the app's own tables,** with rows that refer to users, sessions and other auth.ts tables, some with `ON DELETE CASCADE` and some with `SET NULL`. Keep foreign keys on.
 3. **Update as [the docs](apps/docs/content/docs/database.mdx) say:** `auth-ts generate` with the same config, next to the old `auth-schema.ts` and migrations, then `drizzle-kit generate`, then apply it. Test `drizzle-kit push` where the docs allow it. For apps without Drizzle, run the SQL we tell them to add.
 4. **Compare everything:**
-   - `generate` didn't need `--allow-removal`.
+   - `generate` didn't need `--allow-removal`. It only compares with the old `auth-schema.ts`, so also check that the SQL drops nothing.
    - Every row is still there with the same values, in our tables and the app's. Compare the values, not only the number of rows.
    - Every reference still points to the same row.
    - The tables, indexes and foreign keys are the same as in a new app.

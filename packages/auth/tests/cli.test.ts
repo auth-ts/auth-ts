@@ -900,7 +900,12 @@ test("explains what each step does in the help", async ({ directory, run, write 
 test("runs the config, and only writes the schema", async ({ directory, run, read, write }) => {
   const runsConfig = `import { writeFileSync } from "node:fs"\nwriteFileSync("ran", "yes")\n`
   await write("auth.ts", runsConfig + config)
-  expect((await run("generate", "--allow-removal")).code).toBe(0)
+
+  expect(await run("generate", "--allow-removal")).toEqual({
+    code: 0,
+    output: `Wrote auth-schema.ts${foundNothing}`
+  })
+
   expect(await read("ran")).toBe("yes")
   expect((await readdir(directory)).toSorted()).toEqual(["auth-schema.ts", "auth.ts", "ran"])
 })

@@ -89,6 +89,11 @@ export type TextType =
   | "sendPasswordResetPhoneCode"
   | "sendTwoFactorPhoneCode"
 
+// Everything a sendCode received.
+export type Delivery =
+  | (EmailCodeDelivery & { channel: "emailAddress" })
+  | (PhoneCodeDelivery & { channel: "phoneNumber" })
+
 // Codes are listed under the name of the function in src that sends them, which depends on their purpose.
 const emailCodeTypes: Record<EmailCodePurpose, EmailType> = {
   signup: "sendSignupEmailAddressVerificationCodeEmail",
@@ -155,6 +160,9 @@ export interface TestAppOptions extends Pick<
   id?: IdOption | undefined
   createDatabase?: CreateTestDatabase
   changeOptions?: (options: AuthOptions) => AuthOptions
+  // Every delivery and every request is added to these, in order.
+  deliveries?: Delivery[]
+  requests?: Request[]
 }
 
 export interface BrowserOptions {
@@ -286,6 +294,8 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     id,
     createDatabase = createSQLiteDatabase,
     changeOptions = (options) => options,
+    deliveries,
+    requests,
     ...authOptions
   } = options
 
@@ -374,8 +384,10 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     username: username ? {} : undefined,
     emailAddress: emailAddress
       ? {
-          async sendCode({ to, code, purpose, request }: EmailCodeDelivery) {
+          async sendCode(delivery: EmailCodeDelivery) {
+            const { to, code, purpose, request } = delivery
             expectActiveRequest(request)
+            deliveries?.push({ channel: "emailAddress", ...delivery })
             deliverEmail(emailCodeTypes[purpose], to, [code])
           },
           ...(notices && {
@@ -400,8 +412,10 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       : undefined,
     phoneNumber: phoneNumber
       ? {
-          async sendCode({ to, code, purpose, request }: PhoneCodeDelivery) {
+          async sendCode(delivery: PhoneCodeDelivery) {
+            const { to, code, purpose, request } = delivery
             expectActiveRequest(request)
+            deliveries?.push({ channel: "phoneNumber", ...delivery })
             const type = phoneCodeTypes[purpose]
 
             if (failingMessages.has(type)) {
@@ -459,6 +473,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
 
   auth.handleRequest = async (input) => {
     activeRequests.add(input.request)
+    requests?.push(input.request)
 
     try {
       return await handleRequest(input)

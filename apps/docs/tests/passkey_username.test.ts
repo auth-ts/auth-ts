@@ -1,45 +1,60 @@
-import { readdir, readFile } from "node:fs/promises"
-import { resolve, sep } from "node:path"
+import { resolve } from "node:path"
+import { type ComponentType, createElement, isValidElement, type ReactNode } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
-const examples = ["tanstack-start-d1", "tanstack-start-mongodb", "tanstack-start-neon"] as const
+// The others have the same files, which examples.test.ts checks.
+const source = resolve(import.meta.dirname, "../../../examples/tanstack-start-d1/src")
 
 const accounts = {
   a: { sessionId: "session-a", userId: "user-a", emailAddress: "a@example.com" },
   b: { sessionId: "session-b", userId: "user-b", emailAddress: "b@example.com" }
 }
 
-interface AuthClientModule {
-  authClient: { sendAction: (action: string) => Promise<unknown> }
-  getShownSessionId: () => string | undefined
-  setShownSessionId: (sessionId: string) => void
-}
-
 interface PasskeyUsernameModule {
-  updatePasskeyUsername: (sessionId: string | undefined) => Promise<void>
+  changePasskeyUsername: <Result extends { ok: boolean }>(
+    sendChange: () => Promise<Result>
+  ) => Promise<Result>
 }
 
 // The account that the session cookie belongs to, which every tab shares.
 let active = accounts.a
 let hasPasskeys = true
+// What the pages asked the server for.
+const serverCalls: Promise<unknown>[] = []
 const signal = vi.fn(async () => {})
+const navigate = vi.fn(async () => {})
 
 // Runs the handlers here instead of sending a request.
 vi.mock("@tanstack/react-start", () => ({
   createServerFn: () => {
     const builder = {
       validator: () => builder,
-      handler: (handler: (options: unknown) => unknown) => async (options: unknown) =>
-        await handler(options)
+      handler: (handler: (options: unknown) => Promise<unknown>) => (options: unknown) => {
+        const call = handler(options)
+        serverCalls.push(call)
+        return call
+      }
     }
 
     return builder
   }
 }))
 
+vi.mock("@tanstack/react-start/server", () => ({ getRequest: vi.fn(), deleteCookie: vi.fn() }))
+
+vi.mock("@tanstack/react-router", () => ({
+  createFileRoute: () => (options: object) => ({
+    ...options,
+    useLoaderData: () => ({ userEmailAddress: "a@example.com", userPhoneNumber: "+14155550123" })
+  }),
+  useNavigate: () => navigate
+}))
+
 beforeEach(() => {
   active = accounts.a
   hasPasskeys = true
+  serverCalls.length = 0
   const PublicKeyCredential = { signalCurrentUserDetails: signal }
   vi.stubGlobal("PublicKeyCredential", PublicKeyCredential)
   vi.stubGlobal("window", { PublicKeyCredential, location: { hostname: "example.com" } })
@@ -47,13 +62,14 @@ beforeEach(() => {
 
 afterEach(() => {
   signal.mockClear()
+  navigate.mockClear()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.resetModules()
 })
 
-async function loadExample(example: (typeof examples)[number]) {
-  const lib = resolve(import.meta.dirname, "../../../examples", example, "src/lib")
+async function loadExample() {
+  const lib = `${source}/lib`
 
   vi.doMock(`${lib}/auth.ts`, () => ({
     auth: {
@@ -69,93 +85,172 @@ async function loadExample(example: (typeof examples)[number]) {
     requireSession: async () => ({ session: { id: active.sessionId, userId: active.userId } })
   }))
 
-  const authClientModule = (await import(`${lib}/auth-client.ts`)) as AuthClientModule
+  const { setShownSessionId } = (await import(`${lib}/auth-client.ts`)) as {
+    setShownSessionId: (sessionId: string) => void
+  }
 
-  const { updatePasskeyUsername } = (await import(
+  const { changePasskeyUsername } = (await import(
     `${lib}/passkey-username.ts`
   )) as PasskeyUsernameModule
 
-  authClientModule.setShownSessionId(accounts.a.sessionId)
-  return { ...authClientModule, updatePasskeyUsername }
+  setShownSessionId(accounts.a.sessionId)
+  return { changePasskeyUsername, setShownSessionId }
 }
 
-describe.each(examples)("%s", (example) => {
-  test("updates the name of the user's passkeys", async () => {
-    const { getShownSessionId, updatePasskeyUsername } = await loadExample(example)
-    await updatePasskeyUsername(getShownSessionId())
+// Nothing waits for the update, so without this a test could end before it signals.
+async function finishUpdate(): Promise<void> {
+  await Promise.all(serverCalls)
+  await new Promise((next) => setTimeout(next))
+}
 
-    expect(signal).toHaveBeenCalledExactlyOnceWith({
-      rpId: "example.com",
-      userId: Buffer.from(`handle-${accounts.a.userId}`).toString("base64url"),
-      name: accounts.a.emailAddress,
-      displayName: accounts.a.emailAddress
-    })
+function expectUpdate({ userId, emailAddress }: (typeof accounts)["a"]): void {
+  expect(signal).toHaveBeenCalledExactlyOnceWith({
+    rpId: "example.com",
+    userId: Buffer.from(`handle-${userId}`).toString("base64url"),
+    name: emailAddress,
+    displayName: emailAddress
   })
+}
 
-  test("has nothing to update for someone without passkeys", async () => {
-    const { getShownSessionId, updatePasskeyUsername } = await loadExample(example)
+test("updates the name of the user's passkeys, and returns the result", async () => {
+  const { changePasskeyUsername } = await loadExample()
+  const result = { ok: true, values: {} }
+  expect(await changePasskeyUsername(async () => result)).toBe(result)
+  await finishUpdate()
+  expectUpdate(accounts.a)
+})
+
+test("doesn't wait for the update", async () => {
+  const { changePasskeyUsername } = await loadExample()
+  const { promise, resolve } = Promise.withResolvers<void>()
+  signal.mockImplementationOnce(() => promise)
+  await changePasskeyUsername(async () => ({ ok: true }))
+  expect(signal).not.toHaveBeenCalled()
+  await finishUpdate()
+  expect(signal).toHaveBeenCalledOnce()
+  resolve()
+})
+
+test("has nothing to update for someone without passkeys", async () => {
+  const { changePasskeyUsername } = await loadExample()
+  const errors = vi.spyOn(console, "error")
+  hasPasskeys = false
+  await changePasskeyUsername(async () => ({ ok: true }))
+  await finishUpdate()
+  expect(serverCalls).toHaveLength(1)
+  expect(signal).not.toHaveBeenCalled()
+  expect(errors).not.toHaveBeenCalled()
+})
+
+test("updates nothing when the change fails", async () => {
+  const { changePasskeyUsername } = await loadExample()
+  const result = { ok: false, errorCode: "conflict" }
+  expect(await changePasskeyUsername(async () => result)).toBe(result)
+  const error = new Error("offline")
+  await expect(changePasskeyUsername(() => Promise.reject(error))).rejects.toBe(error)
+  await finishUpdate()
+  expect(serverCalls).toHaveLength(0)
+  expect(signal).not.toHaveBeenCalled()
+})
+
+// This page still shows the first account, or loaded the second one during the request.
+test.each([accounts.a, accounts.b])(
+  "doesn't update another account's passkeys after a switch in another tab, showing $sessionId",
+  async (shown) => {
+    const { changePasskeyUsername, setShownSessionId } = await loadExample()
     const errors = vi.spyOn(console, "error")
-    hasPasskeys = false
-    await updatePasskeyUsername(getShownSessionId())
+
+    // The server saves the change for the first account. Another tab switches before the response.
+    await changePasskeyUsername(async () => {
+      active = accounts.b
+      setShownSessionId(shown.sessionId)
+      return { ok: true }
+    })
+
+    await finishUpdate()
+    expect(serverCalls).toHaveLength(1)
     expect(signal).not.toHaveBeenCalled()
     expect(errors).not.toHaveBeenCalled()
+  }
+)
+
+// The examples don't name passkeys after the username, so changing it doesn't update them.
+describe.each([
+  { page: "update-email-address/set-new-email-address", element: "remove-button" },
+  {
+    page: "update-email-address/verify-new-email-address",
+    element: "verify-verification-code-form"
+  },
+  { page: "update-phone-number/set-new-phone-number", element: "remove-button" },
+  {
+    page: "update-phone-number/verify-new-phone-number",
+    element: "verify-verification-code-form"
+  }
+])("$page", ({ page, element }) => {
+  // Presses the button or sends the form, once the server answers with this.
+  async function submit(response: object): Promise<void> {
+    await loadExample()
+    const fetch = vi.fn(async () => Response.json({ requestId: "a", ...response }))
+    vi.stubGlobal("fetch", fetch)
+    vi.stubGlobal("alert", vi.fn())
+    vi.stubGlobal("confirm", () => true)
+
+    vi.stubGlobal(
+      "FormData",
+      class {
+        get = () => "12345678"
+      }
+    )
+
+    const { Route } = (await import(`${source}/routes/${page}.tsx`)) as {
+      Route: { component: ComponentType }
+    }
+
+    const { onClick, onSubmit } = findProps(Route.component, element)
+
+    ;(onClick ?? onSubmit)!({ preventDefault() {} })
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalled())
+    expect(fetch).toHaveBeenCalledOnce()
+    await finishUpdate()
+  }
+
+  test("updates passkeys after the change", async () => {
+    await submit({ ok: true, values: {} })
+    expectUpdate(accounts.a)
+    expect(navigate).toHaveBeenCalledExactlyOnceWith({ to: "/account" })
   })
 
-  // This page still shows the first account, or loaded the second one during the request.
-  test.each([accounts.a, accounts.b])(
-    "doesn't update another account's passkeys after a switch in another tab, showing $sessionId",
-    async (shown) => {
-      const { authClient, getShownSessionId, setShownSessionId, updatePasskeyUsername } =
-        await loadExample(example)
-
-      // The server saves the change for the first account. Another tab switches before the response.
-      vi.stubGlobal("fetch", async () => {
-        active = accounts.b
-        setShownSessionId(shown.sessionId)
-        return Response.json({ ok: true, requestId: "a", values: {} })
-      })
-
-      const errors = vi.spyOn(console, "error")
-      const sessionId = getShownSessionId()
-
-      await authClient.sendAction("verify_email_address_update_new_email_address_verification_code")
-
-      expect(active).toBe(accounts.b)
-      expect(getShownSessionId()).toBe(shown.sessionId)
-      await updatePasskeyUsername(sessionId)
-
-      expect(signal).not.toHaveBeenCalled()
-      expect(errors).not.toHaveBeenCalled()
-    }
-  )
-
-  // The test above can't see where the pages get the ID. The examples don't name passkeys after the
-  // username, so changing it must not update them.
-  test("updates passkeys only after email and phone changes, for the session before each", async () => {
-    const routes = resolve(import.meta.dirname, "../../../examples", example, "src/routes")
-    const files = await readdir(routes, { recursive: true, encoding: "utf8" })
-    const updates: string[] = []
-
-    for (const file of files.filter((name) => name.endsWith(".tsx"))) {
-      const source = await readFile(resolve(routes, file), "utf8")
-      const calls = source.split("updatePasskeyUsername(").slice(0, -1)
-
-      for (const before of calls) {
-        const change = before.slice(before.lastIndexOf("void run("))
-
-        expect(change, file).toMatch(
-          /getShownSessionId\(\)\s+const result = await authClient\.send/
-        )
-
-        updates.push(file.split(sep).join("/"))
-      }
-    }
-
-    expect(updates.sort()).toEqual([
-      "update-email-address/set-new-email-address.tsx",
-      "update-email-address/verify-new-email-address.tsx",
-      "update-phone-number/set-new-phone-number.tsx",
-      "update-phone-number/verify-new-phone-number.tsx"
-    ])
+  test("doesn't when it fails", async () => {
+    await submit({ ok: false, errorCode: "invalid_session_token" })
+    expect(serverCalls).toHaveLength(0)
+    expect(signal).not.toHaveBeenCalled()
   })
 })
+
+type Handlers = Partial<Record<"onClick" | "onSubmit", (event: object) => void>>
+
+function findProps(component: ComponentType, id: string): Handlers {
+  let found: Handlers | undefined
+
+  function visit(node: ReactNode): void {
+    if (Array.isArray(node)) {
+      node.forEach(visit)
+    } else if (isValidElement<Handlers & { id?: string; children?: ReactNode }>(node)) {
+      if (node.props.id === id) {
+        found = node.props
+      }
+
+      visit(node.props.children)
+    }
+  }
+
+  // Hooks only work while it renders.
+  renderToStaticMarkup(
+    createElement(() => {
+      visit((component as () => ReactNode)())
+      return null
+    })
+  )
+
+  return found ?? expect.fail(`${id} is missing`)
+}

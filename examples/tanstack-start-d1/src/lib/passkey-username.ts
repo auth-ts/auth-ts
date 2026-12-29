@@ -1,6 +1,7 @@
 import type { User } from "@auth-ts/auth"
 import { createServerFn } from "@tanstack/react-start"
 import { auth } from "./auth"
+import { getShownSessionId } from "./auth-client"
 import { requireSession } from "./session"
 
 // The name that password managers show for the user's passkeys.
@@ -29,9 +30,8 @@ const loadPasskeyUser = createServerFn()
       : { webauthnUserHandle: passkey.webauthnUserHandle, username: getPasskeyUsername(user) }
   })
 
-// Password managers may ignore this, so nothing should wait for it or depend on it. Get the session
-// ID before you send the change, because the page can show another account by the time it finishes.
-export async function updatePasskeyUsername(sessionId: string | undefined): Promise<void> {
+// Password managers may ignore this, so nothing should wait for it or depend on it.
+async function updatePasskeyUsername(sessionId: string | undefined): Promise<void> {
   try {
     // Firefox and older browsers don't have it.
     if (!window.PublicKeyCredential?.signalCurrentUserDetails) {
@@ -56,4 +56,19 @@ export async function updatePasskeyUsername(sessionId: string | undefined): Prom
   } catch (error) {
     console.error(error)
   }
+}
+
+// Sends a change of what the user's passkeys are named after, and updates their name if it worked.
+export async function changePasskeyUsername<Result extends { ok: boolean }>(
+  sendChange: () => Promise<Result>
+): Promise<Result> {
+  // The page can show another account by the time the change finishes.
+  const sessionId = getShownSessionId()
+  const result = await sendChange()
+
+  if (result.ok) {
+    void updatePasskeyUsername(sessionId)
+  }
+
+  return result
 }
