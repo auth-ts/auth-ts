@@ -189,6 +189,18 @@ export function createAuthDatabase<
   options: AuthDatabaseOptions & { id?: Id; dialect?: D }
 ): AuthDatabase<DatabaseMakesUserIds<{ id: Id; dialect: D }>> {
   const { dialect = "sqlite", plural = false, camelCase = false, id } = options
+
+  for (const name of ["query", "transaction"] as const) {
+    if (typeof options[name] !== "function") {
+      throw new Error(`createAuthDatabase needs a ${name} function`)
+    }
+  }
+
+  // Any other would run as SQLite.
+  if (dialect !== "sqlite" && dialect !== "postgresql") {
+    throw new Error("dialect in createAuthDatabase must be sqlite or postgresql")
+  }
+
   return new AuthDatabase(options, dialect, { plural, camelCase }, id)
 }
 

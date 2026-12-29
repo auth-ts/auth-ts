@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, test, vi } from "vitest"
-import { type AuthOptions, createAuth } from "../src/index"
+import { type AuthOptions, createAuth, createAuthDatabase } from "../src/index"
 import { getProviderUser } from "../src/oauth"
 import { createSharedServer } from "../src/server"
 import { createTestApp } from "./helpers/app"
@@ -256,24 +256,44 @@ test("a contact needs sendCode", () => {
   createAuth({ database, phoneNumber, password: {} })
 })
 
-test("notices without emailAddress don't stop the app", () => {
-  const sendPasskeyDeletedNotificationEmail = send
+test("notices of password and passkey need emailAddress", () => {
+  const getMessage = (name: string) => `${name} needs emailAddress. Without it, nothing is sent`
+  const deleted = { sendPasskeyDeletedNotificationEmail: send }
+  const updated = { sendPasswordUpdatedEmail: send }
+  const deletedMessage = getMessage("passkey.sendPasskeyDeletedNotificationEmail")
+  const updatedMessage = getMessage("password.sendPasswordUpdatedEmail")
 
-  // @ts-expect-error there's nowhere to send it. The rest of the setup works, so it still starts.
-  createAuth({
-    database,
+  expect(() =>
+    // @ts-expect-error there's nowhere to send it
+    createAuth({
+      database,
+      phoneNumber,
+      signinCode: true,
+      passkey: { sendPasskeyDeletedNotificationEmail: send }
+    })
+  ).toThrow(deletedMessage)
+
+  expect(() =>
+    // @ts-expect-error there's nowhere to send it
+    createAuth({ database, phoneNumber, password: { sendPasswordUpdatedEmail: send } })
+  ).toThrow(updatedMessage)
+
+  // TypeScript allows them in a variable.
+  const passkey = { allowPasskeyOnly: true, ...deleted }
+  const password = { reset: true, ...updated }
+  expect(() => createAuth({ database, phoneNumber, password })).toThrow(updatedMessage)
+  expect(() => createAuth({ database, oauth: { acme }, passkey })).toThrow(deletedMessage)
+  // Also while it's off, because the types refuse that too.
+  const off = { enabled: false, ...deleted }
+  expect(() => createAuth({ database, oauth: { acme }, passkey: off })).toThrow(deletedMessage)
+
+  createAuth({ database, emailAddress, password, passkey })
+
+  createUntyped({
+    emailAddress: undefined,
     phoneNumber,
-    signinCode: true,
-    passkey: { sendPasskeyDeletedNotificationEmail }
+    password: { sendPasswordUpdatedEmail: undefined }
   })
-
-  // TypeScript allows it in a variable.
-  const passkey = { allowPasskeyOnly: true, sendPasskeyDeletedNotificationEmail }
-  createAuth({ database, phoneNumber, signinCode: true, passkey })
-
-  expect(createSharedServer({ database, phoneNumber, signinCode: true, passkey }).emails).toEqual(
-    {}
-  )
 
   // TypeScript allows the ones of twoFactor, because they can go to an address from a provider.
   const sendTwoFactorRegisteredNotificationEmail = send
@@ -328,6 +348,117 @@ test("the database needs the functions that run queries, and they aren't called"
   createAuth({ database: { db: sqlite }, emailAddress, password: true })
   createUntyped({ database: { db: { execute: call, transaction: call } } })
   expect(call).not.toHaveBeenCalled()
+})
+
+test("the database only needs the functions that are used", () => {
+  const call = vi.fn()
+  // The type of Postgres also has refreshMaterializedView, to tell it from SQLite.
+  createUntyped({ database: { db: { execute: call, transaction: call } } })
+  const rows = async () => []
+  const message = (name: string) => `createAuthDatabase needs a ${name} function`
+  // @ts-expect-error query is missing
+  expect(() => createAuthDatabase({ transaction: rows })).toThrow(message("query"))
+  // @ts-expect-error transaction is missing
+  expect(() => createAuthDatabase({ query: rows })).toThrow(message("transaction"))
+  // @ts-expect-error a string
+  expect(() => createAuthDatabase({ query: "a", transaction: rows })).toThrow(message("query"))
+
+  // It would run as SQLite.
+  expect(() =>
+    // @ts-expect-error it's postgresql
+    createAuthDatabase({ query: rows, transaction: rows, dialect: "postgres" })
+  ).toThrow("dialect in createAuthDatabase must be sqlite or postgresql")
+
+  class Driver {
+    query = rows
+    async transaction() {
+      return []
+    }
+  }
+
+  createAuth({ ...base, database: createAuthDatabase(new Driver()) })
+  createAuthDatabase({ query: rows, transaction: rows, dialect: "postgresql" })
+})
+
+test("basePath has to be a path", () => {
+  const message = "basePath must be a path that starts with /, such as /api/auth"
+  // @ts-expect-error a number
+  expect(() => createAuth({ ...base, basePath: 123 })).toThrow(message)
+  // No request would match it.
+  expect(() => createAuth({ ...base, basePath: "api/auth" })).toThrow(message)
+  expect(() => createAuth({ ...base, basePath: "https://a.com/auth" })).toThrow(message)
+
+  for (const basePath of ["/auth", ""]) {
+    expect(createSharedServer({ ...base, basePath }).basePath).toBe(basePath)
+  }
+
+  const basePath: string | undefined = undefined
+  expect(createSharedServer({ ...base, basePath } as AuthOptions).basePath).toBe("/api/auth")
+})
+
+test("authorizationParams has any names, but only strings", async () => {
+  const path = "oauth.acme.authorizationParams"
+
+  expect(() =>
+    // @ts-expect-error a string
+    createAuth({ database, oauth: { acme: { ...acme, authorizationParams: "prompt=login" } } })
+  ).toThrow(`${path} must be an object, such as { prompt: "login" }`)
+
+  expect(() =>
+    // @ts-expect-error a number
+    createAuth({ database, oauth: { acme: { ...acme, authorizationParams: { max_age: 60 } } } })
+  ).toThrow(`${path}.max_age must be a string`)
+
+  // Their entries would be ignored, or have other names.
+  for (const params of [new URLSearchParams("prompt=login"), new Map(), ["prompt=login"], true]) {
+    expect(() =>
+      createUntyped({ oauth: { acme: { ...acme, authorizationParams: params } } })
+    ).toThrow(`${path} must be an object`)
+  }
+
+  createAuth({
+    database,
+    oauth: { acme: { ...acme, authorizationParams: { prompt: "login", "a.b": "", 1: "c" } } }
+  })
+
+  // A build may not have the variable, and the provider must never get "undefined".
+  const authorizationParams = { audience: process.env.MISSING_AUDIENCE! }
+
+  const app = await createTestApp({
+    methods: ["oauth"],
+    oauth: { acme: { ...acme, authorizationParams } }
+  })
+
+  expect(await app.openBrowser().run("start_oauth_signin", { provider: "acme" })).toBe(
+    "unexpected_error"
+  )
+
+  expect(JSON.stringify(app.logs)).toContain(`${path}.audience is not set`)
+})
+
+test("jwt takes text, also while it's off", () => {
+  const keyMessage = "jwt.key must be a string or a list of strings"
+
+  // @ts-expect-error a list
+  expect(() => createAuth({ ...base, jwt: { key, issuer: ["https://a.com"] } })).toThrow(
+    "jwt.issuer must be a URL"
+  )
+
+  // @ts-expect-error a number
+  expect(() => createAuth({ ...base, jwt: { key: 1 } })).toThrow(keyMessage)
+  // @ts-expect-error a number
+  expect(() => createAuth({ ...base, jwt: { enabled: false, key: 1 } })).toThrow(keyMessage)
+  // @ts-expect-error a number in a list
+  expect(() => createAuth({ ...base, jwt: { enabled: false, key: [key, 1] } })).toThrow(keyMessage)
+
+  const missing = process.env.MISSING_KEY!
+  createAuth({ ...base, jwt: false })
+  createAuth({ ...base, jwt: { key: missing } })
+
+  // What the key is only matters once it's on.
+  for (const value of [undefined, missing, "", "short", key, [], [key, "short"], [missing]]) {
+    createUntyped({ jwt: { enabled: false, key: value } })
+  }
 })
 
 test("switches only take true and false", () => {

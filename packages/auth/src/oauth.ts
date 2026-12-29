@@ -88,6 +88,10 @@ export function createAuthorizationURL(
   const authorizationURL = new URL(provider.authorizationURL)
 
   for (const [name, value] of Object.entries(provider.authorizationParams ?? {})) {
+    if (value === undefined) {
+      throw new Error(`oauth.${providerName}.authorizationParams.${name} is not set`)
+    }
+
     authorizationURL.searchParams.set(name, value)
   }
 

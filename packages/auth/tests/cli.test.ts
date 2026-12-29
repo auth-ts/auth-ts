@@ -80,9 +80,6 @@ test.for([
   expect(await read("auth-schema.ts")).toBe(schema)
 })
 
-// A map of the app's own can refer back to itself.
-const mailer = "const mailer: Record<string, unknown> = {}; mailer.config = { mailer }"
-
 test("a binding for passkey-only sign-in or rate limits adds its tables", async ({
   run,
   read,
@@ -96,11 +93,10 @@ test("a binding for passkey-only sign-in or rate limits adds its tables", async 
     await write(
       "auth.ts",
       config
-        .replace("export const auth", `${mailer}\nexport const auth`)
         .replace("password: {", `password: { twoFactor: { totp: ${totp} },`)
         .replace(
           'rateLimit: "memory"',
-          `passkey: ${passkey}, oauth: { acme: { ...provider, authorizationParams: mailer } }, rateLimit: ${value}`
+          `passkey: ${passkey}, oauth: { acme: provider }, rateLimit: ${value}`
         )
     )
 
@@ -751,6 +747,65 @@ test("only removes two-step verification when asked", async ({ run, read, write 
   expect(await read("auth-schema.ts")).not.toMatch(/two_factor|totp|recovery/)
 })
 
+// The CLI must not change how a config reads its own URLs.
+test("bindings that are missing are empty in URLs", async ({ run, write }) => {
+  const worker = 'import { env } from "cloudflare:workers"'
+  const nodeOnly = "const env = { ORIGIN: '', PORT: '', BASE_PATH: '' }"
+  expect(config).toContain(worker)
+
+  const setup = `import nodeURL, { URL as NodeURL } from "node:url"
+import { types } from "node:util"
+const equal = (actual, expected) => {
+  if (actual !== expected) throw new Error(\`\${actual} isn't \${expected}\`)
+}
+`
+
+  const urls = `
+equal(new URL(String(env.ORIGIN) || "https://localhost").origin, "https://localhost")
+equal(new URL("https://example.com:8443" + env.BASE_PATH + "/authorize").origin, "https://example.com:8443")
+equal(new URL("https://example.com:" + env.PORT).origin, "https://example.com")
+equal(URL.canParse("https://example.com:99999" + env.BASE_PATH), false)
+equal(URL, NodeURL)
+equal(URL, nodeURL.URL)
+for (const value of [URL, URL.canParse, URL.parse]) equal(types.isProxy(value), false)
+`
+
+  const tooHigh = '\nnew URL("https://example.com:99999" + env.BASE_PATH + "/authorize")\n'
+
+  const withoutWorker = config.replace(worker, nodeOnly).replaceAll(/env\.DB\.\w+/g, "send")
+
+  await Promise.all(
+    [config, withoutWorker].flatMap((source, index) =>
+      [urls, tooHigh].map(async (checks) => {
+        const file = `${index}${checks === urls ? "urls" : "port"}.ts`
+
+        await write(
+          file,
+          source
+            .replace("export const auth", () => `${checks}export const auth`)
+            .replace(/^/, () => setup)
+        )
+
+        const { code, output } = await run(
+          "generate",
+          "--config",
+          file,
+          "--output",
+          `${file}.schema.ts`
+        )
+
+        if (checks === urls) {
+          expect(output).toContain("Wrote")
+          expect(code).toBe(0)
+        } else {
+          expect(output).toContain("Invalid URL")
+          expect(code).toBe(1)
+        }
+      })
+    )
+  )
+})
+
 test("takes options from the bindings of a Worker", async ({ run, read, write }) => {
   const getOAuth = (options: string) => `
     oauth: {
@@ -798,69 +853,61 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
   expect(await run("generate")).toMatchObject({ code: 0 })
   expect(await read("src/lib/auth-schema.ts")).toBe(expected)
 
-  const textAroundBindings = getOAuth("callbackURL: `${env.ORIGIN}/callback`,")
-    .replace('"https://example.com/authorize"', 'String(env.ISSUER).trim() + "/authorize"')
-    .replace('"https://example.com/token"', "`https://${env.HOST}/token`")
-
-  // Every way to read a URL has to take one with a binding as its port.
-  const urls = `import nodeURL, { URL as NodeURL } from "node:url"
-const input = "https://example.com:" + env.PORT
-if (!URL.canParse(input) || !URL.canParse(input.toUpperCase())) throw new Error("no URL")
-const urls = [new URL(input), URL.parse(input), new URL("/", input), new NodeURL(input), new nodeURL.URL(input), NodeURL.parse(input), new URL(\`https://app.\${env.DOMAIN}\`)]
-if (!urls.every((url) => url instanceof URL)) throw new Error("another class")
-// A colon that isn't before a port stays.
-const password = new URL(\`https://user:\${env.PASSWORD}@[::1]:80\${env.PORT}/a:\${env.ID}?b=//c:\${env.ID}\`)
-if (!password.password || password.host !== "[::1]" || password.href.split(password.password).length !== 4) throw new Error(password.href)
-urls.push(URL.parse("https:" + env.SITE), new URL("https:" + env.SITE + "/a"))
-// Next to the port there can be another binding, or characters that URLs ignore.
-urls.push(new URL(\`https://example.com:\${env.PORT}\${env.BASE_PATH}/authorize\`), new URL(input + "\\n"), new URL(input + "\\n/a"), new URL(input + " \\n "))
-// A port that is there is still checked.
-if (URL.canParse(\`https://example.com:a\${env.PORT}\`) || URL.canParse(input + "\\uFEFF") || new URL(\`https://example.com:8443/\${env.BASE_PATH}\`).port !== "8443") throw new Error("wrong port")
-`
-
+  // A binding is empty in text, so the text around it is only checked when the app starts.
   await write(
     "src/lib/auth.ts",
-    config
-      .replace("export const auth", () => `${urls}\nexport const auth`)
-      .replace(
-        "rateLimit:",
-        `origin: \`https://\${env.HOST}/app\`,
-      trustedOrigins: [\`https://\${env.HOST}/app\`, env.ORIGIN, ...urls.map((url) => url.origin)],
-      jwt: { key: env.KEY, algorithm: String(env.JWT_ALG).toUpperCase() },
+    config.replace(
+      "rateLimit:",
+      () => `origin: \`https://\${env.HOST}/app\`,
+      trustedOrigins: [\`https://\${env.HOST}/app\`, env.ORIGIN],
+      basePath: env.BASE_PATH + "auth",
+      jwt: { key: String(env.KEY), algorithm: String(env.JWT_ALG).toUpperCase(), issuer: env.ORIGIN + "/api/auth" },
       session: { expiresIn: Number(env.DAYS) || 60 },
-      clientIPAddressHeader: env.IP,
+      clientIPAddressHeader: String(env.IP),
       clientIPCountryHeader: env.COUNTRY,
-      ${textAroundBindings}`
+      ${getOAuth(
+        "callbackURL: `${env.ORIGIN}/callback`, authorizationParams: { audience: env.AUDIENCE, prompt: `${env.PROMPT}` },"
       )
+        .replace('"https://example.com/authorize"', 'String(env.ISSUER).trim() + "/authorize"')
+        .replace('"https://example.com/token"', "`https://${env.HOST}/token`")}`
+    )
   )
 
   expect(await run("generate")).toMatchObject({ code: 0 })
   // The binding could have a name, so its column is there.
   expect(await read("src/lib/auth-schema.ts")).toContain("ipCountry")
 
+  // The app doesn't start with these, but the tables are the same.
+  const providerClass = `class Provider {
+  clientId = env.ID
+  clientSecret = "a"
+  authorizationURL = process.env.MISSING_ISSUER + "/authorize"
+  tokenURL = "https://example.com/token"
+  scopes = ["email"]
+  async getUser() { return { id: "1", label: "a", emailAddress: null, emailAddressVerified: false } }
+}
+`
+
+  await write(
+    "src/lib/auth.ts",
+    config
+      .replace("export const auth", () => `${providerClass}\nexport const auth`)
+      .replace("rateLimit:", "oauth: { google: new Provider() }, rateLimit:")
+  )
+
+  expect(await run("generate")).toMatchObject({ code: 0 })
+  expect(await read("src/lib/auth-schema.ts")).toBe(expected)
+
   // Text that is there is still checked, also next to a binding.
   for (const [options, message] of [
-    [
-      getOAuth("").replace("https://example.com/token", "localhost:3000/token"),
-      "oauth.google.tokenURL must be a URL"
-    ],
-    [
-      getOAuth("").replace("https://example.com/token", "/token"),
-      "oauth.google.tokenURL must be a URL"
-    ],
-    [
-      getOAuth("").replace("https://example.com/token", "https:///token"),
-      "oauth.google.tokenURL must be a URL"
-    ],
+    [getOAuth("").replace(/getUser: .*/, ""), "oauth.google.getUser must be a function"],
+    [getOAuth('scope: "email",'), 'Unknown option "oauth.google.scope"'],
     ['origin: "https:///app", rateLimit:', "origin must be a URL"],
     ["twoFactor: env.TWO_FACTOR, rateLimit:", 'Unknown option "twoFactor"'],
     ["passkey: { banana: env.BANANA }, rateLimit:", 'Unknown option "passkey.banana"'],
     ['jwt: { key: env.KEY, algorithm: "hs256" }, rateLimit:', "jwt.algorithm must be"],
     ['trustedOrigins: [env.ORIGIN, "b.com"], rateLimit:', "trustedOrigins[1] must be a URL"],
-    [
-      'trustedOrigins: ["auth-ts-binding.example.com"], rateLimit:',
-      "trustedOrigins[0] must be a URL"
-    ]
+    ["basePath: 123, rateLimit:", "basePath must be a path"]
   ] as const) {
     await write(
       "src/lib/auth.ts",

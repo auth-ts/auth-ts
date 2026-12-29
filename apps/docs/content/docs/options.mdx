@@ -119,24 +119,26 @@ Turning passkeys off never lets them in another way. `false` leaves `allowPasske
 TypeScript finds most mistakes in your editor. `createAuth` finds them too when your app starts, for JavaScript and for settings that are only known then. It says which setting is wrong:
 
 - **A missing or wrong setting,** such as `oauth.acme.getUser must be a function`. Providers and methods that are off are checked too. `createAuth` never calls your functions to check them.
-- **A database that can't run queries,** such as a D1 binding without `drizzle()` around it.
+- **A database that can't run queries,** such as a D1 binding without `drizzle()` around it, or `createAuthDatabase` without `query`.
 - **A URL without a host,** such as `localhost:3000` instead of `http://localhost:3000`. `origin` and `trustedOrigins` can also be app addresses such as `capacitor://localhost`, but not `javascript:`, `data:`, `blob:` or `file:` URLs. The host has to come right after `://`, without a username or password, and a URL can't have spaces. The URLs of a provider start with `https://` or `http://`.
 - **A name that can't be a header,** in `clientIPAddressHeader` and `clientIPCountryHeader`.
+- **A `basePath` that doesn't start with `/`.** It can also be empty.
+- **An email that is never sent,** such as `password.sendPasswordUpdatedEmail needs emailAddress`. That also goes for the other emails of `password` and `passkey`. Those of `password.twoFactor` are allowed without `emailAddress`, because they can still go to people whose address came from a provider.
 - **A value that isn't `true` or `false`,** such as `"false"` from an environment variable, which would count as on.
 - **An option that doesn't exist,** such as `Unknown option "password.resett"`. Names have to match exactly, and the error lists the ones that `password` takes. That also finds an option in the wrong place, such as `twoFactor` next to `password` instead of in it.
 
 So the options can't have fields of your own. TypeScript refuses them if you write them directly in `createAuth`, but allows them in a variable. These can have any name or field:
 
-- The names of your providers in `oauth`, and what is in their `authorizationParams`
+- The names of your providers in `oauth`, and of the parameters in `authorizationParams`, whose values have to be strings
 - Your Drizzle connection or database adapter, and your functions
 - A class of your own for `emailAddress`, `phoneNumber` or a provider, such as one whose `sendCode` uses `this.client`
 
 These wait until they're used, and then log an error such as `oauth.google.clientId is not set`:
 
-- **Environment variables that are missing,** because a build may not have them. This is for the client ID, client secret, URLs and scopes of a provider, the `key` of `jwt`, and the `issuer` and `encryptionKey` of `totp`. The setting has to be there, even if its value is `undefined`. A client ID or secret can also be an empty string. If the start of a URL is missing, such as in `${process.env.ISSUER}/token`, or its host is empty, your app doesn't start.
+- **Environment variables that are missing,** because a build may not have them. This is for the client ID, client secret, URLs, scopes and `authorizationParams` of a provider, the `key` of `jwt`, and the `issuer` and `encryptionKey` of `totp`. A required setting has to be there, even if its value is `undefined`. A client ID or secret can also be an empty string. If the start of a URL is missing, such as in `${process.env.ISSUER}/token`, or its host is empty, your app doesn't start.
 - **What `getUser` returns,** when someone signs in.
 
-`password.sendPasswordUpdatedEmail`, `password.sendPasswordRemovedEmail` and the emails of `passkey` are never sent without `emailAddress`. TypeScript refuses them there if you write them directly in `createAuth`, but not in a variable, and your app starts either way. The emails of `password.twoFactor` are allowed, because they can still go to people whose address came from a provider.
+`auth-ts generate` runs without the bindings of a Worker, which are empty in text such as `https://${env.HOST}`. So it leaves the content of such text, and of everything your providers have, to the check when your app starts.
 
 ## Password validation
 

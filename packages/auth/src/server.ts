@@ -274,8 +274,7 @@ export function getAuthDatabase({ database }: Pick<AuthOptions, "database">): Da
   return "findOne" in database ? database : createDrizzleAuthDatabase(database)
 }
 
-// A variable can also have functions of another option, which TypeScript only refuses in a literal. Those
-// must not replace the ones in the right place.
+// Without emailAddress there's nowhere to send any of them.
 function getEmails(options: Record<string, unknown>): Emails {
   const emails: Record<string, unknown> = {}
 
@@ -284,6 +283,10 @@ function getEmails(options: Record<string, unknown>): Emails {
     const send = option?.[name]
 
     if (typeof send === "function") {
+      if (!isFeatureConfigured(options.emailAddress)) {
+        throw new Error(`${optionName}.${name} needs emailAddress. Without it, nothing is sent`)
+      }
+
       // It can use the other fields of its option.
       emails[name] = send.bind(option)
     }
@@ -378,13 +381,11 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     throw new Error("password and signinCode need emailAddress or phoneNumber")
   }
 
-  const emails = emailAddress
-    ? getEmails({
-        emailAddress: options.emailAddress,
-        password: passwordOptions,
-        passkey: passkeyOptions
-      })
-    : ({} as Emails)
+  const emails = getEmails({
+    emailAddress: options.emailAddress,
+    password: passwordOptions,
+    passkey: passkeyOptions
+  })
 
   const phoneMessages = (
     phoneNumber ? { sendCode: options.phoneNumber!.sendCode.bind(options.phoneNumber) } : {}

@@ -311,7 +311,7 @@ export function resolveSessionJWTOptions(
 
   checkAlgorithm("jwt.algorithm", algorithm)
 
-  if (issuer !== undefined && !URL.canParse(issuer)) {
+  if (issuer !== undefined && !(typeof issuer === "string" && URL.canParse(issuer))) {
     throw new Error("jwt.issuer must be a URL")
   }
 
@@ -323,6 +323,12 @@ export function resolveSessionJWTOptions(
     durationSeconds: checkExpirationTime("jwt.expirationTime", expirationTime),
     issuer: issuer ?? null,
     audience: audience ?? null
+  }
+
+  const keys: unknown[] = [key].flat()
+
+  if (keys.some((value) => value !== undefined && typeof value !== "string")) {
+    throw new Error("jwt.key must be a string or a list of strings")
   }
 
   // The key isn't used while it's off, so it can be missing.

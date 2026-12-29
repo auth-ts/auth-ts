@@ -1,8 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
-import { syncBuiltinESMExports } from "node:module"
 import { basename, dirname, join, relative, resolve } from "node:path"
-import nodeURL from "node:url"
 import { parseArgs } from "node:util"
 import { createJiti } from "jiti"
 import { AuthDatabase } from "./database"
@@ -152,15 +150,18 @@ function getConfigFile(config: string | undefined): string {
   return file
 }
 
-// What a binding is in text, such as `https://${env.HOST}/token`. It's new every time, so the app's own
-// text never has it, and it can be part of a host.
-const bindingText = `binding${crypto.randomUUID().replaceAll("-", "")}`
+// Whether the config has read a binding as text, such as in `https://${env.HOST}/token`. Any of its text can
+// have an empty part then.
+let bindingInText = false
 
 // Stands in for the bindings, which only exist inside a Worker.
 const placeholder: unknown = new Proxy(class {}, {
   get: (_, key) =>
     key === Symbol.toPrimitive
-      ? (hint: string) => (hint === "number" ? "" : bindingText)
+      ? () => {
+          bindingInText = true
+          return ""
+        }
       : key === "then"
         ? undefined
         : placeholder,
@@ -172,63 +173,31 @@ const env: unknown = new Proxy(process.env, {
   get: (variables, key) => (typeof key === "string" && variables[key]) || placeholder
 })
 
-const hasBinding = (value: unknown): boolean =>
-  value === placeholder ||
-  // The config can change its case.
-  (typeof value === "string" && value.toLowerCase().includes(bindingText))
+// What is in text is checked when the app starts, where the bindings are.
+const canHaveBinding = (value: unknown): boolean =>
+  value === placeholder || (bindingInText && typeof value === "string")
 
-// A port only takes digits, so a config with a binding there would throw. This leaves the port out.
-function allowBindingAsPort(): void {
-  // Only at the end of the host, because a binding can also follow the colon of https: or a username.
-  // Another binding can come right after it, such as a path. URLs ignore tabs and line breaks, and
-  // everything up to a space in ASCII at the end.
-  const digits = "[\\d\\t\\r\\n]*"
-
-  const port = new RegExp(
-    `^([^/?#]*//[^/\\\\?#]*):${digits}(?:${bindingText}${digits})+(?=[/\\\\?#]|[\\0- ]*$)`,
-    "i"
-  )
-
-  const removePorts = (values: unknown[]) =>
-    values.map((value) => (typeof value === "string" ? value.replace(port, "$1") : value))
-
-  const wrap = <T extends object>(parse: T): T =>
-    new Proxy(parse, {
-      apply: (target, self, values) => Reflect.apply(target as Function, self, removePorts(values)),
-      construct: (target, values, newTarget) =>
-        Reflect.construct(target as Function, removePorts(values), newTarget)
-    })
-
-  // Node 22.0 doesn't have it.
-  if ("parse" in URL) {
-    URL.parse = wrap(URL.parse)
-  }
-
-  URL.canParse = wrap(URL.canParse)
-  globalThis.URL = wrap(URL)
-  // For imports from node:url.
-  Object.assign(nodeURL, { URL: globalThis.URL })
-  syncBuiltinESMExports()
-}
-
-// Text from a binding isn't there yet, so checks such as the length of a key would refuse it.
-// Only looks at the fields of an option, because what is in them can be anything, and refer back to itself.
-function removeBindings<T>(value: T, depth = 1): T | undefined {
-  if (hasBinding(value) || (Array.isArray(value) && value.some(hasBinding))) {
+// Checks such as the length of a key would refuse text that isn't there yet. Only looks at the fields of an
+// option, because what is in them can be anything, and refer back to itself.
+function removeBindings<T>(value: T, depth = 1, isDeployed = canHaveBinding): T | undefined {
+  if (isDeployed(value) || (Array.isArray(value) && value.some(isDeployed))) {
     return undefined
   }
 
-  if (depth === 0 || !isPlainObject(value)) {
+  if (depth === 0 || typeof value !== "object" || value === null || Array.isArray(value)) {
     return value
   }
 
-  return Object.fromEntries(
+  const fields = Object.fromEntries(
     Object.entries(value).map(([name, option]) => [
       name,
       // A binding can be the function itself, and createAuth has to see that there is one.
-      name === "getUser" ? option : removeBindings(option, depth - 1)
+      name === "getUser" ? option : removeBindings(option, depth - 1, isDeployed)
     ])
-  ) as T
+  )
+
+  // A provider can be a class of the app.
+  return Object.create(Object.getPrototypeOf(value), Object.getOwnPropertyDescriptors(fields))
 }
 
 // A switch from a binding counts as on, because it could be. The tables only depend on what is there.
@@ -279,7 +248,6 @@ async function readConfig(file: string): Promise<SchemaOptions> {
     process.loadEnvFile()
   }
 
-  allowBindingAsPort()
   const configs: library.AuthOptions[] = []
 
   const jiti = createJiti(file, {
@@ -305,9 +273,10 @@ async function readConfig(file: string): Promise<SchemaOptions> {
             // The other origins are still checked, and an error has the right index.
             trustedOrigins: Array.isArray(options.trustedOrigins)
               ? Array.from(options.trustedOrigins, (origin) =>
-                  hasBinding(origin) ? "https://example.com" : origin
+                  canHaveBinding(origin) ? "https://example.com" : origin
                 )
               : removeBindings(options.trustedOrigins),
+            basePath: removeBindings(options.basePath),
             cookies: removeBindings(options.cookies),
             session: removeBindings(options.session),
             jwt: removeBindings(options.jwt),
@@ -315,8 +284,13 @@ async function readConfig(file: string): Promise<SchemaOptions> {
             applicationActions: removeBindings(options.applicationActions),
             clientIPAddressHeader: removeBindings(options.clientIPAddressHeader),
             clientIPCountryHeader: removeBindings(options.clientIPCountryHeader),
-            // Its fields are the providers.
-            oauth: removeBindings(options.oauth, 2)
+            // Its fields are the providers, and authorizationParams has fields too. The tables only need to
+            // know that there is one, so its text can also come from a variable that is missing here.
+            oauth: removeBindings(
+              options.oauth,
+              3,
+              (value) => value === placeholder || typeof value === "string"
+            )
           } as library.AuthOptions)
 
           configs.push(resolved)

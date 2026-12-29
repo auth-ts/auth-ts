@@ -169,7 +169,15 @@ export function checkAuthOptions(authOptions: AuthOptions): void {
   }
 
   checkDatabase(authOptions.database)
-  const { applicationActions } = authOptions
+  const { applicationActions, basePath } = authOptions
+
+  // An empty one is the root.
+  if (
+    isFeatureConfigured(basePath) &&
+    !(typeof basePath === "string" && /^(\/|$)/.test(basePath))
+  ) {
+    throw new Error("basePath must be a path that starts with /, such as /api/auth")
+  }
 
   if (isFeatureConfigured(applicationActions) && !isStringList(applicationActions)) {
     throw new Error("applicationActions must be a list of names")
@@ -248,7 +256,11 @@ function checkOAuthProviders(oauth: unknown): void {
       }
     }
 
-    const { callbackURL, scopes, tokenEndpointAuthMethod } = value
+    const { authorizationParams, callbackURL, scopes, tokenEndpointAuthMethod } = value
+
+    if (isFeatureConfigured(authorizationParams)) {
+      checkAuthorizationParams(`${path}.authorizationParams`, authorizationParams)
+    }
 
     if (isFeatureConfigured(callbackURL)) {
       checkURL(`${path}.callbackURL`, callbackURL, true)
@@ -266,6 +278,19 @@ function checkOAuthProviders(oauth: unknown): void {
       throw new Error(
         `${path}.tokenEndpointAuthMethod must be client_secret_post or client_secret_basic`
       )
+    }
+  }
+}
+
+// Their names are up to the provider.
+function checkAuthorizationParams(path: string, params: unknown): void {
+  if (!isPlainObject(params)) {
+    throw new Error(`${path} must be an object, such as { prompt: "login" }`)
+  }
+
+  for (const [name, value] of Object.entries(params)) {
+    if (value !== undefined && typeof value !== "string") {
+      throw new Error(`${path}.${name} must be a string`)
     }
   }
 }
