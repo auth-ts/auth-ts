@@ -495,11 +495,8 @@ export const notes = ${table}("passkey", { id: text("id").primaryKey() })
           `password: { twoFactor: { emailAddress: true${options} },`
         )
 
-      await write(
-        "auth.ts",
-        getTwoFactor(`, totp: { issuer: "a", encryptionKey: "${"a".repeat(32)}" }`)
-      )
-
+      const totp = `, totp: { issuer: "a", encryptionKey: "${"a".repeat(32)}" }`
+      await write("auth.ts", getTwoFactor(totp))
       expect((await run()).code).toBe(0)
       const schema = await read("auth-schema.ts")
       await write("auth-schema.ts", schema.replace('Table("two_factor"', 'Table("twoFactors"'))
@@ -514,10 +511,39 @@ export const legacy = ${table}("two_factor", { id: text("id").primaryKey(), user
 
       await createMigration("1.0", dialect)
       await rm(join(directory, "auth-schema.ts"))
-      await write("auth.ts", getTwoFactor(""))
+
+      for (const options of [totp, ""]) {
+        await write("auth.ts", getTwoFactor(options))
+        const { code, output } = await run()
+        expect(code).toBe(1)
+        expect(output).toContain("Your config doesn't have the names twoFactors (two_factor).")
+
+        expect(output.includes("Your config no longer needs two_factor.key, and")).toBe(
+          options === ""
+        )
+      }
+    })
+
+    test("don't include one of the app that looks like the one of the users", async () => {
+      await write("auth.ts", getConfig("plural: true, "))
+      expect((await run()).code).toBe(0)
+      const [table, module] = dialect === "sqlite" ? ["sqliteTable", "sqlite"] : ["pgTable", "pg"]
+
+      await write(
+        "app-schema.ts",
+        `import { ${table}, integer, text } from "drizzle-orm/${module}-core"
+export const people = ${table}("user", { id: text("id").primaryKey(), name: text("name"), picture: text("picture"), username: text("username"), createdAt: integer("created_at"), updatedAt: integer("updated_at") })
+`
+      )
+
+      await createMigration("1.0", dialect)
+      expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+
+      await rm(join(directory, "auth-schema.ts"))
+      await write("auth.ts", getConfig(""))
       const { code, output } = await run()
       expect(code).toBe(1)
-      expect(output).toContain("Your config no longer needs two_factor.key, and")
+      expect(output).toContain("change plural and camelCase in database back")
     })
 
     test("don't hide that the config has other names for the columns", async () => {

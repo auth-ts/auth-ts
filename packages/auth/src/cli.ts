@@ -649,11 +649,11 @@ function readMigratedSchema(entities: SnapshotEntity[]): SchemaFacts | undefined
 
   // Someone can have renamed some of them by hand, but an app can have tables with these names too.
   // Ours have every column that doesn't depend on the config, with the type it gave them. If more
-  // than one does, each can be ours.
-  const found = tables.flatMap(({ name, columns }) => {
+  // than one does, only ours has our indexes, because their names are unique in a database.
+  const found = tables.flatMap(({ name, columns, indexes = [] }) => {
     const usual = renameTable(name, verification.names)
 
-    const matching = getTableNames(name).filter((table) =>
+    const matching = [usual, ...getTableNames(name)].filter((table) =>
       columns.every(
         (column) =>
           column.isNeeded !== undefined ||
@@ -666,10 +666,22 @@ function readMigratedSchema(entities: SnapshotEntity[]): SchemaFacts | undefined
       )
     )
 
-    return (matching.length > 0 ? matching : [usual]).flatMap((table) => {
-      const columns = columnsByTable.get(table)
-      return columns === undefined ? [] : [{ table, columns }]
-    })
+    const indexNames = getTableNames(name).flatMap((table) =>
+      indexes.flatMap((index) => getColumnNames(index.name.replace(name, table)))
+    )
+
+    const indexed = matching.find((table) =>
+      entities.some(
+        (entity) =>
+          entity.entityType === "indexes" &&
+          entity.table === table &&
+          indexNames.includes(entity.name)
+      )
+    )
+
+    const table = indexed ?? matching[0] ?? usual
+    const found = columnsByTable.get(table)
+    return found === undefined ? [] : [{ table, columns: found }]
   })
 
   return {
