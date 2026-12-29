@@ -5,7 +5,7 @@ import { parseArgs } from "node:util"
 import { createJiti } from "jiti"
 import { AuthDatabase } from "./database"
 import * as library from "./index"
-import { type AuthDatabaseNames, renameColumn, renameTable } from "./database_names"
+import { type AuthDatabaseNames, renameColumn, renameTable, toCamelCase } from "./database_names"
 import { isFeatureConfigured, isPlainObject } from "./feature_options"
 import { checkAuthOptions, type ReadOption } from "./option_checks"
 import { createSharedServer, type SharedServer } from "./server"
@@ -46,17 +46,18 @@ interface SchemaFacts {
   hasSingletonIndex: boolean
 }
 
-type SchemaCheck = (schema: SchemaFacts, names: AuthDatabaseNames) => boolean
+type SchemaCheck = (schema: SchemaFacts) => boolean
 
+// With any names, because someone can have renamed only some of them.
 const hasTable =
   (name: string): SchemaCheck =>
-  ({ tables }, names) =>
-    tables.has(renameTable(name, names))
+  ({ tables }) =>
+    [name, `${name}s`].some((table) => tables.has(table) || tables.has(toCamelCase(table)))
 
 const hasColumn =
   (name: string): SchemaCheck =>
-  ({ columns }, names) =>
-    columns.has(renameColumn(name, names))
+  ({ columns }) =>
+    columns.has(name) || columns.has(toCamelCase(name))
 
 // Users can't get these back. Everything else that a sign-in method adds is short-lived.
 const userData = {
@@ -106,8 +107,8 @@ function readDrizzleSchema(source: string): SchemaFacts {
 class CLIError extends Error {}
 
 // Every schema has this table and column, whatever the config uses.
-const hasOtherNames: SchemaCheck = (schema, names) =>
-  !hasTable("user")(schema, names) || !hasColumn("created_at")(schema, names)
+const hasOtherNames = ({ tables, columns }: SchemaFacts, names: AuthDatabaseNames): boolean =>
+  !tables.has(renameTable("user", names)) || !columns.has(renameColumn("created_at", names))
 
 // Only the database may be able to read its own folder, for example.
 function ignoreErrors<T>(read: () => T): T | undefined {
@@ -706,7 +707,7 @@ function getRemovalError(
       : undefined
 
   const removed = Object.entries(userData)
-    .filter(([, isIn]) => isIn(current, options) && !isIn(schema, options))
+    .filter(([, isIn]) => isIn(current) && !isIn(schema))
     .map(([name]) => name)
     // Part of the passkeys.
     .filter((name, _, names) => name !== "webauthn_user_handle" || !names.includes("passkey"))
@@ -739,7 +740,7 @@ function getRemovalError(
     const emailAddressRemoved = removed.includes("email_address") && !oauth
 
     const passwordEmailAddress =
-      passwordOption.length > 0 && !options.emailAddress && userData.email_address(current, options)
+      passwordOption.length > 0 && !options.emailAddress && userData.email_address(current)
 
     const emailAddressOption =
       passwordEmailAddress &&

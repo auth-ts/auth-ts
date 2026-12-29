@@ -2,7 +2,14 @@ import { cp, readdir, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { describe, expect, test } from "vitest"
 import { type Dialect, renameTable } from "../src/database_names"
-import { directory, read, run, withPasskeys, write } from "./helpers/cli_migrations"
+import {
+  directory,
+  read,
+  run,
+  withoutPasskeys,
+  withPasskeys,
+  write
+} from "./helpers/cli_migrations"
 import { type DrizzleVersion, execDrizzleKit, inApp, runDrizzleKit } from "./helpers/migrations"
 
 const names = "plural: true, camelCase: true, "
@@ -184,6 +191,44 @@ export const customers = ${table}("customers", { id: integer("id").primaryKey() 
       expect((await run()).code).toBe(0)
     }
   )
+})
+
+// Someone can rename only some of them by hand.
+test("protects user data whose names don't match the others", async () => {
+  const camelCase = (text: string) => text.replace("dialect:", "camelCase: true, dialect:")
+
+  const toSnakeCase = (text: string) =>
+    text.replace(/"password(Hash|Salt)"/g, (name) =>
+      name.replace(/[HS]/, (letter) => `_${letter.toLowerCase()}`)
+    )
+
+  await write("auth.ts", camelCase(withPasskeys()))
+  expect((await run()).code).toBe(0)
+  await runDrizzleKit(directory, "sqlite", "auth")
+
+  const schema = toSnakeCase(await read("auth-schema.ts")).replace('"passkey"', '"passkeys"')
+  expect(schema).toContain('"password_hash"')
+  expect(schema).toContain('Table("passkeys"')
+  await write("auth-schema.ts", schema)
+
+  await write(
+    "auth.ts",
+    camelCase(withoutPasskeys()).replace(/ {2}password: .*\n/, "  signinCode: true,\n")
+  )
+
+  const { code, output } = await run()
+  expect(code).toBe(1)
+  expect(output).toMatch(/^Your config no longer needs password_hash, password_salt, passkey,/)
+  expect(await read("auth-schema.ts")).toBe(schema)
+
+  await rm(join(directory, "auth-schema.ts"))
+  const [folder] = await readdir(join(directory, "migrations"))
+  const file = `migrations/${folder}/snapshot.json`
+  await write(file, toSnakeCase(await read(file)).replaceAll('"passkey"', '"notes"'))
+  const missing = await run()
+  expect(missing.code).toBe(1)
+  expect(missing.output).toContain("Your config no longer needs password_hash, password_salt,")
+  await expect(read("auth-schema.ts")).rejects.toThrow("ENOENT")
 })
 
 // Written like drizzle-kit does on Postgres, where every migration after the first one only has changes.
