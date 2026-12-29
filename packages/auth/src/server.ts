@@ -47,6 +47,7 @@ import {
 } from "./logging"
 import type { OAuthProvider } from "./oauth"
 import { checkAuthOptions, checkURL } from "./option_checks"
+import { resolveBasePath } from "./base_path"
 import { generateLongItemId } from "./random"
 import {
   DatabaseLimit,
@@ -322,8 +323,8 @@ function checkTwoFactorOptions(
   }
 }
 
-export function createSharedServer(options: AuthOptions): SharedServer {
-  checkAuthOptions(options)
+export function createSharedServer(authOptions: AuthOptions): SharedServer {
+  const options = checkAuthOptions(authOptions)
   const session = resolveSessionOptions(options.session ?? undefined)
 
   const passwordOptions: PasswordOptions | undefined = resolveFeature("password", options.password)
@@ -574,7 +575,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     onAccountDeleted: options.onAccountDeleted,
     session,
     jwt: resolveSessionJWTOptions(options.jwt),
-    basePath: options.basePath ?? "/api/auth",
+    basePath: resolveBasePath(options.basePath),
     emails,
     phoneMessages,
     signinCodeChannels,

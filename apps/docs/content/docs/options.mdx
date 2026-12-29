@@ -120,9 +120,9 @@ TypeScript finds most mistakes in your editor. `createAuth` finds them too when 
 
 - **A missing or wrong setting,** such as `oauth.acme.getUser must be a function`. Providers and methods that are off are checked too. `createAuth` never calls your functions to check them.
 - **A database that can't run queries,** such as a D1 binding without `drizzle()` around it, or `createAuthDatabase` without `query`.
-- **A URL without a host,** such as `localhost:3000` instead of `http://localhost:3000`. `origin` and `trustedOrigins` can also be app addresses such as `capacitor://localhost`, but not `javascript:`, `data:`, `blob:` or `file:` URLs. The host has to come right after `://`, without a username or password, and a URL can't have spaces. The URLs of a provider start with `https://` or `http://`.
+- **A URL without a host,** such as `localhost:3000` instead of `http://localhost:3000`. `origin` and `trustedOrigins` can also be app addresses such as `capacitor://localhost`, but not `javascript:`, `data:`, `blob:` or `file:` URLs. The host has to come right after `://`, without a username or password, and a URL can't have spaces. The URLs of a provider start with `https://` or `http://`. The `issuer` of `jwt` can also be a name without a host, such as `urn:example:auth`.
 - **A name that can't be a header,** in `clientIPAddressHeader` and `clientIPCountryHeader`.
-- **A `basePath` that doesn't start with `/`.** It can also be empty.
+- **A `basePath` that no request would match,** such as `api/auth`, `/` or one with a query. For the root it's empty. `createAuthClient` checks it too.
 - **An email that is never sent,** such as `password.sendPasswordUpdatedEmail needs emailAddress`. That also goes for the other emails of `password` and `passkey`. Those of `password.twoFactor` are allowed without `emailAddress`, because they can still go to people whose address came from a provider.
 - **A value that isn't `true` or `false`,** such as `"false"` from an environment variable, which would count as on.
 - **An option that doesn't exist,** such as `Unknown option "password.resett"`. Names have to match exactly, and the error lists the ones that `password` takes. That also finds an option in the wrong place, such as `twoFactor` next to `password` instead of in it.
@@ -136,7 +136,7 @@ Each option is a plain object, not a class of your own, because `createAuth` cou
 
 These wait until they're used, and then log an error such as `oauth.google.clientId is not set`:
 
-- **Environment variables that are missing,** because a build may not have them. This is for the client ID, client secret, URLs, scopes and `authorizationParams` of a provider, the `key` of `jwt`, and the `issuer` and `encryptionKey` of `totp`. A required setting has to be there, even if its value is `undefined`. A client ID or secret can also be an empty string. If the start of a URL is missing, such as in `${process.env.ISSUER}/token`, or its host is empty, your app doesn't start.
+- **Environment variables that are missing,** because a build may not have them. This is for the client ID, client secret, URLs, scopes, `tokenEncryptionKey` and `authorizationParams` of a provider, the `key` of `jwt`, and the `issuer` and `encryptionKey` of `totp`. A required setting has to be there, even if its value is `undefined`. A client ID or secret can also be an empty string. If the start of a URL is missing, such as in `${process.env.ISSUER}/token`, or its host is empty, your app doesn't start.
 - **What `getUser` returns,** when someone signs in.
 
 `auth-ts generate` runs without the bindings of a Worker, which are empty in text such as `https://${env.HOST}`. So it leaves the content of such text, and of everything your providers have, to the check when your app starts.

@@ -177,25 +177,16 @@ const env: unknown = new Proxy(process.env, {
 const canHaveBinding = (value: unknown): boolean =>
   value === placeholder || (bindingInText && typeof value === "string")
 
-// Checks such as the length of a key would refuse text that isn't there yet. Only looks at the fields of an
-// option, because what is in them can be anything, and refer back to itself.
-function removeBindings<T>(value: T, depth = 1, isDeployed = canHaveBinding): T | undefined {
-  if (isDeployed(value) || (Array.isArray(value) && value.some(isDeployed))) {
-    return undefined
-  }
+const removeBinding = (value: unknown): unknown =>
+  canHaveBinding(value) || (Array.isArray(value) && value.some(canHaveBinding)) ? undefined : value
 
-  if (depth === 0 || !isPlainObject(value)) {
-    return value
-  }
-
-  return Object.fromEntries(
-    Object.entries(value).map(([name, option]) => [
-      name,
-      // A binding can be the function itself, and createAuth has to see that there is one.
-      name === "getUser" ? option : removeBindings(option, depth - 1, isDeployed)
-    ])
-  ) as T
-}
+// Checks such as the length of a key would refuse text that isn't there yet.
+const removeBindings = (option: unknown): unknown =>
+  isPlainObject(option)
+    ? Object.fromEntries(
+        Object.entries(option).map(([name, value]) => [name, removeBinding(value)])
+      )
+    : removeBinding(option)
 
 // A switch from a binding counts as on, because it could be. The tables only depend on what is there.
 function resolveSwitches(option: unknown, names: string[]): unknown {
@@ -240,6 +231,31 @@ function resolveTwoFactor(option: unknown): unknown {
   }
 }
 
+// The tables only need to know that there is a provider. So this can come from a variable that is missing here
+// too, and is checked when the app starts.
+const deferredProviderSettings = [
+  "clientId",
+  "clientSecret",
+  "tokenEncryptionKey",
+  "authorizationURL",
+  "tokenURL",
+  "scopes",
+  "authorizationParams",
+  "tokenEndpointAuthMethod",
+  "callbackURL"
+]
+
+function resolveProvider(option: unknown): unknown {
+  const provider = resolveSwitches(option, ["enabled", "automaticLinking"])
+
+  if (!isPlainObject(provider)) {
+    return option
+  }
+
+  const deferred = deferredProviderSettings.filter((name) => name in provider)
+  return { ...provider, ...Object.fromEntries(deferred.map((name) => [name, undefined])) }
+}
+
 async function readConfig(file: string): Promise<SchemaOptions> {
   if (existsSync(".env")) {
     process.loadEnvFile()
@@ -281,13 +297,14 @@ async function readConfig(file: string): Promise<SchemaOptions> {
             applicationActions: removeBindings(options.applicationActions),
             clientIPAddressHeader: removeBindings(options.clientIPAddressHeader),
             clientIPCountryHeader: removeBindings(options.clientIPCountryHeader),
-            // Its fields are the providers, and authorizationParams has fields too. The tables only need to
-            // know that there is one, so its text can also come from a variable that is missing here.
-            oauth: removeBindings(
-              options.oauth,
-              3,
-              (value) => value === placeholder || typeof value === "string"
-            )
+            oauth: isPlainObject(options.oauth)
+              ? Object.fromEntries(
+                  Object.entries(options.oauth).map(([name, provider]) => [
+                    name,
+                    resolveProvider(provider)
+                  ])
+                )
+              : removeBinding(options.oauth)
           } as library.AuthOptions)
 
           configs.push(resolved)
@@ -349,7 +366,10 @@ async function readConfig(file: string): Promise<SchemaOptions> {
     emailAddress: Boolean(config.emailAddress),
     phoneNumber: Boolean(config.phoneNumber),
     username: isFeatureConfigured(config.username),
-    ipCountry: Boolean(config.clientIPCountryHeader),
+    // Empty text can be the name of a header where the app runs, which then needs its column.
+    ipCountry:
+      Boolean(config.clientIPCountryHeader) ||
+      (bindingInText && config.clientIPCountryHeader === ""),
     dialect,
     rateLimitsInDatabase: resolveRateLimit(config.rateLimit) === "database",
     ids,

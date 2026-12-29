@@ -533,6 +533,26 @@ describe("tokens", () => {
     expect(error).not.toBeInstanceOf(InvalidOAuthAccessTokenError)
   })
 
+  test("aren't encrypted with the client secret when their own key is missing", async () => {
+    const { app, browser, userId } = await createSignedInApp()
+    app.provider.config.tokenEncryptionKey = "a".repeat(32)
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    const message = "oauth.acme.tokenEncryptionKey is not set"
+    Object.assign(app.provider.config, { tokenEncryptionKey: undefined })
+    const tokens = { accessToken: "a", refreshToken: null, accessTokenExpiresAt: null }
+    await expect(encryptOAuthTokens("acme", app.provider.config, tokens)).rejects.toThrow(message)
+
+    app.logs.length = 0
+    const error = await app.auth.getOAuthAccessToken(oauthAccount!.id).catch((error) => error)
+    expect(error).not.toBeInstanceOf(InvalidOAuthAccessTokenError)
+    expect(JSON.stringify(app.logs)).toContain(message)
+
+    // It can still be left out.
+    delete app.provider.config.tokenEncryptionKey
+    expect(await signInWithOAuth(app, app.openBrowser())).toBe("ok")
+  })
+
   test("only a refused refresh token asks for another sign-in", async () => {
     const { app, browser, userId } = await createSignedInApp()
     app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
@@ -790,7 +810,13 @@ describe("tokens", () => {
     const redeploy = async (tokenEncryptionKey?: string[]) => {
       const laterApp = await createTestApp({
         methods: allMethodsWithOAuth,
-        oauth: { acme: { ...config, clientSecret: "new-client-secret", tokenEncryptionKey } },
+        oauth: {
+          acme: {
+            ...config,
+            clientSecret: "new-client-secret",
+            ...(tokenEncryptionKey && { tokenEncryptionKey })
+          }
+        },
         createDatabase: async () => app.database
       })
 

@@ -149,40 +149,33 @@ const provider: Checks<OAuthProvider> = {
 
 /**
  * Checks what TypeScript would refuse, for JavaScript and for values that aren't what their type says.
- * Never calls a function of the app.
+ * Never calls a function of the app. Returns a copy with the values that were checked, because a getter
+ * could give another one later. The database and the providers belong to the app, so they stay the same.
  */
-export function checkAuthOptions(authOptions: AuthOptions): void {
+export function checkAuthOptions(authOptions: AuthOptions): AuthOptions {
   if (!isPlainObject(authOptions)) {
     throw new Error("createAuth needs an object with your options")
   }
 
-  checkSettings("", authOptions, options)
+  const settings = checkSettings<AuthOptions>("", authOptions, options)
 
   for (const name of ["session", "cookies", "logs"] as const) {
-    if (isFeatureConfigured(authOptions[name]) && !isPlainObject(authOptions[name])) {
+    if (isFeatureConfigured(settings[name]) && !isPlainObject(settings[name])) {
       throw new Error(`${name} must be an object`)
     }
   }
 
-  checkDatabase(authOptions.database)
-  const { applicationActions, basePath } = authOptions
-
-  // An empty one is the root.
-  if (
-    isFeatureConfigured(basePath) &&
-    !(typeof basePath === "string" && /^(\/|$)/.test(basePath))
-  ) {
-    throw new Error("basePath must be a path that starts with /, such as /api/auth")
-  }
+  const { applicationActions } = settings
 
   if (isFeatureConfigured(applicationActions) && !isStringList(applicationActions)) {
     throw new Error("applicationActions must be a list of names")
   }
 
-  checkOAuthProviders(authOptions.oauth)
+  checkOAuthProviders(settings.oauth)
+  return { ...settings, database: checkDatabase(settings.database) }
 }
 
-function checkDatabase(database: AuthOptions["database"]): void {
+function checkDatabase(database: AuthOptions["database"]): AuthOptions["database"] {
   if (isObject(database) && "findOne" in database) {
     checkMethods("database must be a database adapter", database, [
       "findOne",
@@ -194,21 +187,23 @@ function checkDatabase(database: AuthOptions["database"]): void {
       "transaction"
     ])
 
-    return
+    return database
   }
 
   if (!isPlainObject(database)) {
     throw new Error("database must be { db } with your Drizzle connection, or a database adapter")
   }
 
-  checkSettings("database", database, drizzle)
+  const settings = checkSettings("database", database as DrizzleDatabaseOptions, drizzle)
 
   // createDrizzleAuthDatabase also uses execute to tell Postgres from SQLite.
   checkMethods(
     "database.db must be your Drizzle connection",
-    database.db,
-    "execute" in Object(database.db) ? ["execute", "transaction"] : ["all", "run", "transaction"]
+    settings.db,
+    "execute" in Object(settings.db) ? ["execute", "transaction"] : ["all", "run", "transaction"]
   )
+
+  return settings
 }
 
 function checkMethods(message: string, value: unknown, methods: string[]): void {
@@ -229,16 +224,16 @@ function checkOAuthProviders(oauth: unknown): void {
     throw new Error("oauth must be an object with a provider for each name")
   }
 
-  for (const [name, value] of Object.entries(oauth)) {
+  for (const [name, configured] of Object.entries(oauth)) {
     const path = `oauth.${name}`
 
-    if (!isObject(value)) {
+    if (!isObject(configured)) {
       throw new Error(
         `${path} must be a provider. To turn it off, set enabled to false in its options`
       )
     }
 
-    checkSettings(path, value, provider)
+    const value = checkSettings(path, configured, provider)
 
     if (typeof value.getUser !== "function") {
       throw new Error(`${path}.getUser must be a function`)
@@ -346,44 +341,51 @@ function isSetLater(option: object, name: string): boolean {
   return name in option && (option as Record<string, unknown>)[name] === undefined
 }
 
-// Text, numbers and booleans have their own error where the option is resolved.
-function checkSettings(path: string, option: unknown, checks: Record<string, Check>): void {
+// Reads each setting once, and returns a copy with what it read. Text, numbers and booleans have their own
+// error where the option is resolved.
+function checkSettings<T>(path: string, option: T, checks: Record<string, Check>): T {
   if (!isObject(option) && typeof option !== "function") {
-    return
+    return option
   }
 
-  // Others can have settings that aren't in Object.keys, so a misspelled one would be ignored.
+  // Others can inherit settings, or have them in getters of a class, so a misspelled one would be ignored.
   if (!isPlainObject(option)) {
     throw new Error(`${path} must be a plain object, not a class, list or function`)
   }
 
   const prefix = path && `${path}.`
+  const settings: Record<string, unknown> = {}
 
-  for (const name of Object.keys(option)) {
+  // Also has the ones that Object.keys leaves out, such as from Object.defineProperty.
+  for (const name of Object.getOwnPropertyNames(option)) {
     if (!Object.hasOwn(checks, name)) {
       const takes = path && `. ${path} takes ${Object.keys(checks).join(", ")}`
       throw new Error(`Unknown option "${prefix}${name}"${takes}`)
     }
+
+    settings[name] = checkSetting(`${prefix}${name}`, option[name], checks[name]!)
   }
 
-  for (const [name, check] of Object.entries(checks)) {
-    const value = option[name]
+  return settings as T
+}
 
-    if (check === "switch") {
-      checkSwitch(`${prefix}${name}`, value)
-    } else if (check === "function") {
-      // JavaScript can also pass null.
-      if (isFeatureConfigured(value) && typeof value !== "function") {
-        throw new Error(`${prefix}${name} must be a function`)
-      }
-    } else if (check === "switch or function") {
-      if (value !== undefined && typeof value !== "boolean" && typeof value !== "function") {
-        throw new Error(`${prefix}${name} must be true, false or a function`)
-      }
-    } else if (check !== null) {
-      checkSettings(`${prefix}${name}`, value, check)
+function checkSetting(path: string, value: unknown, check: Check): unknown {
+  if (check === "switch") {
+    checkSwitch(path, value)
+  } else if (check === "function") {
+    // JavaScript can also pass null.
+    if (isFeatureConfigured(value) && typeof value !== "function") {
+      throw new Error(`${path} must be a function`)
     }
+  } else if (check === "switch or function") {
+    if (value !== undefined && typeof value !== "boolean" && typeof value !== "function") {
+      throw new Error(`${path} must be true, false or a function`)
+    }
+  } else if (check !== null) {
+    return checkSettings(path, value, check)
   }
+
+  return value
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

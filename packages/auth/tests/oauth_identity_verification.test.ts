@@ -13,6 +13,7 @@ import {
   origin,
   registerPasskey,
   signInWithOAuth,
+  startOAuthAccountConnection,
   startOAuthIdentityVerification,
   startOAuthSignin,
   type TestApp,
@@ -198,6 +199,27 @@ describe("starting", () => {
       await app.auth.validateRequestIdentityVerificationSessionToken(browser.openPage())
 
     expect(JSON.stringify(identityVerificationSession)).not.toMatch(/oauth/i)
+  })
+
+  test("a provider without its settings leaves the one that was started", async () => {
+    const { config } = createProviderServer()
+    const other = { ...config }
+    const { app, browser } = await createSignedInApp({ oauth: { acme: config, other } })
+    const connectionURL = await startOAuthAccountConnection(app, browser, "other")
+    expect(await openCallback(browser, app.provider.authorize(connectionURL))).toBe("ok")
+    await expectOk(browser.run("start_account_deletion"))
+    const callbackURL = app.provider.authorize(await startOAuthIdentityVerification(browser))
+    Object.assign(other, { clientSecret: undefined })
+
+    expect(
+      await browser.run("issue_identity_verification_oauth_authorization_url", {
+        provider: "other",
+        ...oauthURLs
+      })
+    ).toBe("unexpected_error")
+
+    expect(await openCallback(browser, callbackURL)).toBe("ok")
+    expect(await isIdentityVerified(app)).toBe(true)
   })
 
   test("needs the signed-in session that started the action", async () => {

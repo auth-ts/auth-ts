@@ -787,3 +787,17 @@ test("nothing sent to the browser has a token, the client secret or the verifier
 
   expect(events).toEqual(["oauth_signin_started", "oauth_signin_completed_with_signup"])
 })
+
+test.each([
+  ["clientSecret", { clientSecret: undefined }],
+  ["tokenEncryptionKey", { tokenEncryptionKey: undefined }],
+  ["authorizationParams.audience", { authorizationParams: { audience: undefined } }]
+])("nothing is saved or started without %s", async (name, missing) => {
+  const app = await createTestApp({ methods: ["oauth"], logs: { requestEvent: true } })
+  Object.assign(app.provider.config, missing)
+  const values = { provider: "acme", ...oauthURLs }
+  expect(await app.openBrowser().run("start_oauth_signin", values)).toBe("unexpected_error")
+  expect(await app.database.countOperations("oauth_signin")).toBe(0)
+  expect(JSON.stringify(app.logs)).toContain(`oauth.acme.${name} is not set`)
+  expect(JSON.stringify(app.logs)).not.toContain("oauth_signin_started")
+})

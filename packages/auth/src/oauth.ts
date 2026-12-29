@@ -1,5 +1,6 @@
 import { encodeBase64, encodeBase64urlNoPadding, encodeHexLowerCase } from "@oslojs/encoding"
 import { sha256 } from "./crypto"
+import { getOAuthEncryptionKeys } from "./oauth_token_encryption"
 import { checkOAuthSettingsAreSet } from "./option_checks"
 import type { Server, SharedServer } from "./server"
 
@@ -69,13 +70,8 @@ function getCallbackURL(server: Server, providerName: string, provider: OAuthPro
   )
 }
 
-export function createAuthorizationURL(
-  server: Server,
-  providerName: string,
-  provider: OAuthProvider,
-  state: string,
-  codeVerifier: string
-): string {
+/** Has to come before anything is saved for a sign-in that can't work. */
+export function checkAuthorizationSettings(providerName: string, provider: OAuthProvider): void {
   checkOAuthSettingsAreSet(providerName, provider, [
     "clientId",
     "clientSecret",
@@ -84,14 +80,26 @@ export function createAuthorizationURL(
     "scopes"
   ])
 
-  const codeChallenge = encodeBase64urlNoPadding(sha256(new TextEncoder().encode(codeVerifier)))
-  const authorizationURL = new URL(provider.authorizationURL)
-
   for (const [name, value] of Object.entries(provider.authorizationParams ?? {})) {
     if (value === undefined) {
       throw new Error(`oauth.${providerName}.authorizationParams.${name} is not set`)
     }
+  }
 
+  getOAuthEncryptionKeys(providerName, provider)
+}
+
+export function createAuthorizationURL(
+  server: Server,
+  providerName: string,
+  provider: OAuthProvider,
+  state: string,
+  codeVerifier: string
+): string {
+  const codeChallenge = encodeBase64urlNoPadding(sha256(new TextEncoder().encode(codeVerifier)))
+  const authorizationURL = new URL(provider.authorizationURL)
+
+  for (const [name, value] of Object.entries(provider.authorizationParams ?? {})) {
     authorizationURL.searchParams.set(name, value)
   }
 

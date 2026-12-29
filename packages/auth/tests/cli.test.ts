@@ -877,6 +877,32 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
   // The binding could have a name, so its column is there.
   expect(await read("src/lib/auth-schema.ts")).toContain("ipCountry")
 
+  // The name of a provider can be anything, and the text can be empty here.
+  await write(
+    "src/lib/auth.ts",
+    config.replace(
+      "rateLimit:",
+      () => `clientIPCountryHeader: String(env.COUNTRY),
+      ${getOAuth("")
+        .replace("google:", "getUser:")
+        .replace(/clientId: .*/, "clientId: env.CLIENT_ID,")}`
+    )
+  )
+
+  expect(await run("generate")).toMatchObject({ code: 0 })
+  expect(await read("src/lib/auth-schema.ts")).toContain("ipCountry")
+
+  // Without any binding, empty text is no header.
+  const noHeader = getOAuth("").replace("rateLimit:", 'clientIPCountryHeader: "", rateLimit:')
+
+  await write(
+    "src/lib/auth.ts",
+    config.replace("rateLimit:", () => noHeader)
+  )
+
+  expect(await run("generate")).toMatchObject({ code: 0 })
+  expect(await read("src/lib/auth-schema.ts")).toBe(expected)
+
   // The app doesn't start with this, but the tables are the same.
   await write(
     "src/lib/auth.ts",
@@ -897,7 +923,8 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
     ["passkey: { banana: env.BANANA }, rateLimit:", 'Unknown option "passkey.banana"'],
     ['jwt: { key: env.KEY, algorithm: "hs256" }, rateLimit:', "jwt.algorithm must be"],
     ['trustedOrigins: [env.ORIGIN, "b.com"], rateLimit:', "trustedOrigins[1] must be a URL"],
-    ["basePath: 123, rateLimit:", "basePath must be a path"]
+    ["basePath: 123, rateLimit:", "basePath must be a path"],
+    [getOAuth('automaticLinking: "false",'), "oauth.google.automaticLinking must be true or false"]
   ] as const) {
     await write(
       "src/lib/auth.ts",

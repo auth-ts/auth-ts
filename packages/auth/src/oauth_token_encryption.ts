@@ -12,6 +12,11 @@ const nonceLength = 12
 
 /** Throws if there is no key, because anyone could decrypt with an empty one. */
 export function getOAuthEncryptionKeys(providerName: string, provider: OAuthProvider): string[] {
+  // With clientSecret instead, tokens would be saved with the wrong key.
+  if (Object.hasOwn(provider, "tokenEncryptionKey") && provider.tokenEncryptionKey === undefined) {
+    throw new Error(`oauth.${providerName}.tokenEncryptionKey is not set`)
+  }
+
   const keys = [provider.tokenEncryptionKey ?? [], provider.clientSecret].flat().filter(Boolean)
 
   if (keys.length < 1) {

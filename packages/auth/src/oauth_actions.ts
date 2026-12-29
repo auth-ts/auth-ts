@@ -12,7 +12,12 @@ import {
   logActionInternalError,
   logRequestEmail
 } from "./logging"
-import { createAuthorizationURL, getOAuthProvider, resolveRedirectURL } from "./oauth"
+import {
+  checkAuthorizationSettings,
+  createAuthorizationURL,
+  getOAuthProvider,
+  resolveRedirectURL
+} from "./oauth"
 import { getOAuthAccount, getUserOAuthAccounts } from "./oauth_account"
 import {
   createOAuthAccountConnectionSession,
@@ -191,6 +196,7 @@ export async function startOAuthSigninAction(
     return { errorCode: "rate_limited" }
   }
 
+  checkAuthorizationSettings(providerName, provider)
   let oauthSigninSession
   let oauthSigninSessionSecret: Uint8Array
   let state: string
@@ -331,6 +337,7 @@ export async function issueIdentityVerificationOAuthAuthorizationURLAction(
     return { errorCode: "oauth_account_not_found" }
   }
 
+  checkAuthorizationSettings(providerName, provider)
   let state: string
   let codeVerifier: string
 
@@ -383,7 +390,9 @@ export async function startOAuthAccountConnectionAction(
 
   const { session } = validated
 
-  if (getOAuthProvider(server, providerName) === null) {
+  const provider = getOAuthProvider(server, providerName)
+
+  if (provider === null) {
     return { errorCode: "oauth_provider_not_found" }
   }
 
@@ -399,6 +408,7 @@ export async function startOAuthAccountConnectionAction(
     return { errorCode: "invalid_error_url" }
   }
 
+  checkAuthorizationSettings(providerName, provider)
   let oauthAccountConnectionSession
   let oauthAccountConnectionSessionSecret: Uint8Array
   let identityVerificationSession
@@ -511,6 +521,7 @@ export async function issueOAuthAccountConnectionAuthorizationURLAction(
     return { errorCode: "oauth_provider_not_found" }
   }
 
+  checkAuthorizationSettings(oauthAccountConnectionSession.provider, provider)
   let state: string
   let codeVerifier: string
 

@@ -22,6 +22,7 @@ import {
   renameTable
 } from "./database_names"
 import type { DatabaseMakesUserIds } from "./client_types"
+import { checkSwitch } from "./feature_options"
 import { type IdColumns, type IdOption, resolveIds } from "./ids"
 import { hasWebauthnUserHandles } from "./schema"
 import type { SharedServer } from "./server"
@@ -195,6 +196,9 @@ export function createAuthDatabase<
       throw new Error(`createAuthDatabase needs a ${name} function`)
     }
   }
+
+  checkSwitch("plural in createAuthDatabase", plural)
+  checkSwitch("camelCase in createAuthDatabase", camelCase)
 
   // Any other would run as SQLite.
   if (dialect !== "sqlite" && dialect !== "postgresql") {

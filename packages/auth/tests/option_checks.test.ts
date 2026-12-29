@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, test, vi } from "vitest"
 import { type AuthOptions, createAuth, createAuthDatabase } from "../src/index"
+import { createAuthClient } from "../src/client"
 import { getProviderUser } from "../src/oauth"
 import { createSharedServer } from "../src/server"
 import { createTestApp } from "./helpers/app"
@@ -376,20 +377,47 @@ test("the database only needs the functions that are used", () => {
     }
   }
 
+  // Naming everything another way would find none of the tables.
+  for (const name of ["plural", "camelCase"]) {
+    const options = { query: rows, transaction: rows, [name]: text }
+
+    expect(() => createAuthDatabase(options)).toThrow(
+      `${name} in createAuthDatabase must be true or false`
+    )
+  }
+
   createAuth({ ...base, database: createAuthDatabase(new Driver()) })
   createAuthDatabase({ query: rows, transaction: rows, dialect: "postgresql" })
 })
 
 test("basePath has to be a path", () => {
-  const message = "basePath must be a path that starts with /, such as /api/auth"
+  const message = "basePath must be a path such as /api/auth, or empty for the root"
   // @ts-expect-error a number
   expect(() => createAuth({ ...base, basePath: 123 })).toThrow(message)
   // No request would match it.
   expect(() => createAuth({ ...base, basePath: "api/auth" })).toThrow(message)
-  expect(() => createAuth({ ...base, basePath: "https://a.com/auth" })).toThrow(message)
 
-  for (const basePath of ["/auth", ""]) {
+  // The browser would send //action to another host, and the others never match the path of a request.
+  for (const basePath of [
+    "/",
+    "//a.com",
+    "/\\a.com",
+    "/\t/a.com",
+    "https://a.com/auth",
+    "/auth?a=b",
+    "/auth#a",
+    "/a/../b",
+    "/a b",
+    "/ä",
+    " /auth"
+  ]) {
+    expect(() => createAuth({ ...base, basePath })).toThrow(message)
+    expect(() => createAuthClient({ basePath })).toThrow(message)
+  }
+
+  for (const basePath of ["/auth", "/auth/", "/%20/auth", ""]) {
     expect(createSharedServer({ ...base, basePath }).basePath).toBe(basePath)
+    createAuthClient({ basePath })
   }
 
   const basePath: string | undefined = undefined
@@ -450,6 +478,28 @@ test("jwt takes text, also while it's off", () => {
   expect(() => createAuth({ ...base, jwt: { enabled: false, key: 1 } })).toThrow(keyMessage)
   // @ts-expect-error a number in a list
   expect(() => createAuth({ ...base, jwt: { enabled: false, key: [key, 1] } })).toThrow(keyMessage)
+
+  // Its host is in the public address of the keys, and all of it is in every JWT.
+  for (const issuer of [
+    ...misleadingURLs,
+    "http:evil.com",
+    "urn:a b",
+    "urn:a\\b",
+    "javascript://a.com"
+  ]) {
+    expect(() => createAuth({ ...base, jwt: { key, issuer } })).toThrow(
+      new Error("jwt.issuer must be a URL, such as https://example.com")
+    )
+  }
+
+  for (const issuer of [
+    "https://a.com/api/auth",
+    "urn:example:auth",
+    "did:web:a.com",
+    "ftp://a.com"
+  ]) {
+    createAuth({ ...base, jwt: { key, issuer } })
+  }
 
   const missing = process.env.MISSING_KEY!
   createAuth({ ...base, jwt: false })
@@ -641,6 +691,77 @@ test.each<[string, object, (option: unknown) => object]>([
   for (const value of [fields, Object.assign(Object.create(null), fields)]) {
     expect(() => createUntyped(configure(value))).toThrow(`Unknown option "${name}.`)
   }
+})
+
+test("finds settings that aren't enumerable", () => {
+  const reset = Object.defineProperty({}, "email", { value: true })
+
+  expect(() => createAuth({ database, emailAddress, phoneNumber, password: { reset } })).toThrow(
+    'Unknown option "password.reset.email"'
+  )
+
+  const known = Object.defineProperty({}, "emailAddress", { value: true })
+  const options = { database, emailAddress, phoneNumber, password: { reset: known } }
+  const { passwordResetChannels } = createSharedServer(options)
+  expect(passwordResetChannels).toEqual({ emailAddress: true, phoneNumber: false })
+})
+
+test("uses the values that were checked", () => {
+  const reads: Record<string, number> = {}
+
+  // Each getter only has its value once.
+  const once = (path: string, settings: object): object =>
+    Object.defineProperties(
+      {},
+      Object.fromEntries(
+        Object.entries(settings).map(([name, value]) => [
+          name,
+          {
+            enumerable: true,
+            get() {
+              const key = `${path}${name}`
+              reads[key] = (reads[key] ?? 0) + 1
+              return reads[key] === 1 ? value : "again"
+            }
+          }
+        ])
+      )
+    )
+
+  const shared = createSharedServer(
+    once("", {
+      database: once("database.", {
+        db: { all: send, run: send, transaction: send },
+        plural: true
+      }),
+      emailAddress: once("emailAddress.", { sendCode: send }),
+      password: once("password.", {
+        reset: once("reset.", { enabled: false }),
+        twoFactor: once("twoFactor.", { totp: once("totp.", totp), allowRememberDevice: true })
+      }),
+      jwt: once("jwt.", { key, algorithm: "HS256" }),
+      session: once("session.", { expiresIn: 60, accountSwitching: true }),
+      logs: once("logs.", { actionResult: true }),
+      cookies: once("cookies.", { prefix: "myapp" }),
+      allowSignup: false,
+      basePath: "/auth",
+      rateLimit: false,
+      clientIPCountryHeader: "CF-IPCountry"
+    }) as AuthOptions
+  )
+
+  expect(shared).toMatchObject({
+    allowSignup: false,
+    allowRememberDevice: true,
+    accountSwitching: true,
+    basePath: "/auth",
+    cookiePrefix: "myapp",
+    clientIPCountryHeader: "CF-IPCountry",
+    passwordResetChannels: { emailAddress: false, phoneNumber: false },
+    totp
+  })
+
+  expect(Object.values(reads).every((count) => count === 1)).toBe(true)
 })
 
 test("database has to be a plain object or an adapter", () => {
