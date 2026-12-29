@@ -103,13 +103,36 @@ function createSQLiteDriver(db: SQLiteDatabase): AuthDatabaseDriver {
 
       const results = hasBatch(db)
         ? await db.batch(statements.map((statement) => run(db, statement)))
-        : await db.transaction((tx) => statements.map((statement) => run(tx, statement)))
+        : await db.transaction((tx) =>
+            runInOrder(statements.map((statement) => () => run(tx, statement)))
+          )
 
       return statements.map((statement, index) =>
         returnsRows(statement) ? toRows(results[index]) : []
       )
     }
   }
+}
+
+// A synchronous driver can't take a promise. Others commit as soon as this is done, and Drizzle only runs
+// their queries once they're awaited.
+function runInOrder(queries: (() => unknown)[]): unknown[] | Promise<unknown[]> {
+  const [first, ...rest] = queries
+  const result = first?.()
+
+  if (typeof (result as PromiseLike<unknown> | undefined)?.then !== "function") {
+    return first === undefined ? [] : [result, ...rest.map((query) => query())]
+  }
+
+  return (async () => {
+    const results = [await result]
+
+    for (const query of rest) {
+      results.push(await query())
+    }
+
+    return results
+  })()
 }
 
 // Drizzle's own errors list the query's parameters, which must not reach the logs.
