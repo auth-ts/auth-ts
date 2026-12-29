@@ -83,16 +83,11 @@ export type CodeChannels = Record<CodeChannel, boolean>
 
 export const codeChannels: readonly CodeChannel[] = ["emailAddress", "phoneNumber"]
 
+export const noCodeChannels: CodeChannels = { emailAddress: false, phoneNumber: false }
+
 /** Only the ones that are true. Nothing is on by default. */
 export function getChosenCodeChannels(options: CodeOptions): CodeChannels {
   return { emailAddress: options.emailAddress === true, phoneNumber: options.phoneNumber === true }
-}
-
-/** The same, but without a choice it's everything the app has. */
-export function getCodeChannels(options: CodeOptions, available: CodeChannels): CodeChannels {
-  return options.emailAddress === undefined && options.phoneNumber === undefined
-    ? available
-    : getChosenCodeChannels(options)
 }
 
 export function checkChosenCodeChannels(
@@ -107,17 +102,30 @@ export function checkChosenCodeChannels(
   }
 }
 
-export function checkCodeChannels(
+/**
+ * The same, but without a choice it's everything the app has. `isChecked` is false while the method
+ * that needs these codes is off.
+ */
+export function resolveCodeChannels(
   name: string,
   options: CodeOptions,
-  available: CodeChannels
-): void {
-  checkChosenCodeChannels(name, options, available)
-  const { emailAddress, phoneNumber } = getCodeChannels(options, available)
+  available: CodeChannels,
+  isChecked: boolean
+): CodeChannels {
+  const channels =
+    options.emailAddress === undefined && options.phoneNumber === undefined
+      ? available
+      : getChosenCodeChannels(options)
 
-  if (!emailAddress && !phoneNumber) {
-    throw new Error(
-      `${name} needs emailAddress or phoneNumber set to true. To turn it off, set enabled to false`
-    )
+  if (isChecked) {
+    checkChosenCodeChannels(name, options, available)
+
+    if (!channels.emailAddress && !channels.phoneNumber) {
+      throw new Error(
+        `${name} needs emailAddress or phoneNumber set to true. To turn it off, set enabled to false`
+      )
+    }
   }
+
+  return channels
 }
