@@ -365,6 +365,9 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       : undefined
   }
 
+  // Those of a second step can also go to an address from a provider.
+  const emailNotices = notices && emailAddress
+
   const testOptions = {
     ...authOptions,
     database: database.database,
@@ -412,7 +415,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     password: getMethod("password", {
       reset: passwordReset,
       ...(validatePassword && { validate: validatePassword }),
-      ...(notices && {
+      ...(emailNotices && {
         sendPasswordUpdatedEmail: send("sendPasswordUpdatedEmail"),
         sendPasswordRemovedEmail: send("sendPasswordRemovedEmail")
       }),
@@ -440,7 +443,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     }),
     passkey: getMethod("passkey", {
       ...(allowPasskeyOnly && { allowPasskeyOnly }),
-      ...(notices && {
+      ...(emailNotices && {
         sendPasskeyRegisteredNotificationEmail: send("sendPasskeyRegisteredNotificationEmail"),
         sendPasskeyDeletedNotificationEmail: send("sendPasskeyDeletedNotificationEmail"),
         sendPasskeyOnlyUpdatedNotificationEmail: send("sendPasskeyOnlyUpdatedNotificationEmail"),

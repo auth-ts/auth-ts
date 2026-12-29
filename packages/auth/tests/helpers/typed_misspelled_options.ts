@@ -104,7 +104,7 @@ export const misspelled: Record<OptionWithSettings, () => void> = {
   }
 }
 
-// A variable can have the app's own properties.
+// TypeScript allows other properties in a variable, and createAuth refuses them when the app starts.
 export const ownProperties = (): void => {
   const note = "a"
   const phoneNumberWithNote = { ...phoneNumber, note }

@@ -297,6 +297,14 @@ export async function issueTwoFactorRegistrationTOTPKeyAction(
   }
 
   const { twoFactorRegistrationSession, user } = validated
+  const issuer = server.totp?.issuer
+
+  // Checked first, because authenticator apps save a missing name for good.
+  if (issuer === undefined) {
+    logActionInternalError(server, "password.twoFactor.totp.issuer is not set")
+    return { errorCode: "unexpected_error" }
+  }
+
   let totpKey: Uint8Array
 
   try {
@@ -323,7 +331,7 @@ export async function issueTwoFactorRegistrationTOTPKeyAction(
   return {
     values: {
       totpKey: encodeTOTPKey(totpKey),
-      totpKeyURI: createTOTPKeyURI(server.totp?.issuer ?? "", accountName, totpKey)
+      totpKeyURI: createTOTPKeyURI(issuer, accountName, totpKey)
     }
   }
 }

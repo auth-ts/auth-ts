@@ -6,9 +6,9 @@ import { createJiti } from "jiti"
 import { AuthDatabase } from "./database"
 import * as library from "./index"
 import { type AuthDatabaseNames, renameColumn, renameTable } from "./database_names"
-import { isFeatureConfigured, isPlainObject, resolveFeature } from "./feature_options"
-import { resolveRateLimit } from "./ratelimit"
-import { getAuthDatabase } from "./server"
+import { isFeatureConfigured, isPlainObject } from "./feature_options"
+import { checkAuthOptions, type ReadOption } from "./option_checks"
+import { createSharedServer, type SharedServer } from "./server"
 import {
   generateDrizzleSchema,
   generateSQL,
@@ -162,63 +162,45 @@ const env: unknown = new Proxy(process.env, {
   get: (variables, key) => (typeof key === "string" && variables[key]) || placeholder
 })
 
-// Text from a binding isn't there yet, so checks such as the length of a key would refuse it.
-// Only looks at the fields of an option, because what is in them can be anything, such as a client of
-// the app that refers back to itself.
-function removeBindings<T>(value: T, depth = 1): T | undefined {
-  if (value === placeholder || (Array.isArray(value) && value.includes(placeholder))) {
+// What stands in for an option that is a binding as a whole. The tables only depend on what is there.
+const optionsFromBindings: Record<string, unknown> = {
+  password: true,
+  "password.reset": true,
+  "password.twoFactor.identityVerification": true,
+  // Without its key it still has a column.
+  "password.twoFactor.totp": { issuer: undefined, encryptionKey: undefined },
+  passkey: true,
+  signinCode: true,
+  username: true,
+  rateLimit: true,
+  session: undefined,
+  jwt: undefined,
+  cookies: undefined,
+  logs: undefined
+}
+
+// The tables don't depend on what text and numbers are, and those can be incomplete without the bindings. So
+// they're only checked when the app starts.
+function readOption(path: string, value: unknown, check: Parameters<ReadOption>[2]): unknown {
+  // Except whether this one is there, which adds a column. It can be empty only because of a binding.
+  if (path === "clientIPCountryHeader") {
+    return isFeatureConfigured(value) ? "X-Country" : undefined
+  }
+
+  if (check === "value") {
     return undefined
   }
 
-  if (depth === 0 || !isPlainObject(value)) {
+  if (value !== placeholder) {
     return value
   }
 
-  return Object.fromEntries(
-    Object.entries(value).map(([name, option]) => [name, removeBindings(option, depth - 1)])
-  ) as T
-}
-
-// A switch from a binding counts as on, because it could be. The tables only depend on what is there.
-// The other fields stay as they are, because they can hold anything, such as a client of the app.
-function resolveSwitches(option: unknown, names: string[]): unknown {
-  if (option === placeholder) {
+  // It could be on.
+  if (check === "switch") {
     return true
   }
 
-  if (!isPlainObject(option)) {
-    return option
-  }
-
-  const switches = names.filter((name) => option[name] === placeholder)
-  return { ...option, ...Object.fromEntries(switches.map((name) => [name, true])) }
-}
-
-const codeSwitches = ["enabled", "emailAddress", "phoneNumber"]
-
-function resolvePassword(option: unknown): unknown {
-  const password = resolveSwitches(option, ["enabled"])
-
-  return isPlainObject(password)
-    ? {
-        ...password,
-        reset: resolveSwitches(password.reset, codeSwitches),
-        twoFactor: resolveTwoFactor(password.twoFactor)
-      }
-    : password
-}
-
-function resolveTwoFactor(option: unknown): unknown {
-  if (!isPlainObject(option)) {
-    return option
-  }
-
-  return {
-    ...(resolveSwitches(option, codeSwitches) as object),
-    identityVerification: resolveSwitches(option.identityVerification, codeSwitches),
-    // Without its key it still has a column.
-    totp: option.totp && (removeBindings(option.totp) ?? {})
-  }
+  return Object.hasOwn(optionsFromBindings, path) ? optionsFromBindings[path] : value
 }
 
 async function readConfig(file: string): Promise<SchemaOptions> {
@@ -226,7 +208,7 @@ async function readConfig(file: string): Promise<SchemaOptions> {
     process.loadEnvFile()
   }
 
-  const configs: library.AuthOptions[] = []
+  const configs: SharedServer[] = []
 
   const jiti = createJiti(file, {
     fsCache: false,
@@ -235,29 +217,9 @@ async function readConfig(file: string): Promise<SchemaOptions> {
       "@auth-ts/auth": {
         ...library,
         createAuth(options: library.AuthOptions) {
-          // The checks and the tables both use this, so they agree on what a binding turns on.
-          const resolved = {
-            ...options,
-            username: resolveSwitches(options.username, ["enabled"]),
-            password: resolvePassword(options.password),
-            passkey: resolveSwitches(options.passkey, ["enabled", "allowPasskeyOnly"]),
-            signinCode: resolveSwitches(options.signinCode, codeSwitches),
-            rateLimit: resolveSwitches(options.rateLimit, [])
-          } as library.AuthOptions
-
-          const auth = library.createAuth({
-            ...resolved,
-            origin: removeBindings(options.origin),
-            trustedOrigins: removeBindings(options.trustedOrigins),
-            cookies: removeBindings(options.cookies),
-            session: removeBindings(options.session),
-            jwt: removeBindings(options.jwt),
-            // Its fields are the providers.
-            oauth: removeBindings(options.oauth, 2)
-          } as library.AuthOptions)
-
-          configs.push(resolved)
-          return auth
+          const resolved = checkAuthOptions(options, readOption)
+          configs.push(createSharedServer(resolved))
+          return library.createAuth(resolved)
         }
       },
       "cloudflare:workers": {
@@ -287,7 +249,7 @@ async function readConfig(file: string): Promise<SchemaOptions> {
     throw new CLIError(`${relative(process.cwd(), file)} calls createAuth more than once.`)
   }
 
-  const database = getAuthDatabase(config)
+  const { database } = config
 
   if (!(database instanceof AuthDatabase)) {
     throw new CLIError(
@@ -295,31 +257,29 @@ async function readConfig(file: string): Promise<SchemaOptions> {
     )
   }
 
-  const { dialect, names, ids } = database
+  const { id } = database
 
-  const password: library.PasswordOptions | undefined = resolveFeature("password", config.password)
-
-  const passkey: library.PasskeyOptions | undefined = resolveFeature("passkey", config.passkey)
+  // It looks like a function that makes the IDs, but the app could count them instead.
+  if ((isPlainObject(id) ? Object.values(id) : [id]).includes(placeholder)) {
+    throw new CLIError(
+      "database.id comes from a binding that is missing here, and the tables depend on it. Write it in your config, or add the variable to .env."
+    )
+  }
 
   return {
     // Also for false, so turning something off never removes its tables.
-    authMethods: {
-      password: password !== undefined,
-      passkey: passkey !== undefined,
-      signinCode: isFeatureConfigured(config.signinCode),
-      oauth: Object.keys(config.oauth ?? {}).length > 0
-    },
-    passkeyOnly: passkey?.allowPasskeyOnly === true,
-    twoFactor: Boolean(password?.twoFactor),
-    twoFactorTOTP: Boolean(password?.twoFactor?.totp),
-    emailAddress: Boolean(config.emailAddress),
-    phoneNumber: Boolean(config.phoneNumber),
-    username: isFeatureConfigured(config.username),
-    ipCountry: Boolean(config.clientIPCountryHeader),
-    dialect,
-    rateLimitsInDatabase: resolveRateLimit(config.rateLimit) === "database",
-    ids,
-    ...names
+    authMethods: config.authMethods,
+    passkeyOnly: config.passkeyOnlyTables,
+    twoFactor: config.twoFactor,
+    twoFactorTOTP: config.twoFactorTOTP,
+    emailAddress: config.emailAddress,
+    phoneNumber: config.phoneNumber,
+    username: config.usernameColumns,
+    ipCountry: config.clientIPCountryHeader !== null,
+    dialect: database.dialect,
+    rateLimitsInDatabase: config.rateLimitsInDatabase,
+    ids: database.ids,
+    ...database.names
   }
 }
 

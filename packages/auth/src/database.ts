@@ -22,7 +22,9 @@ import {
   renameTable
 } from "./database_names"
 import type { DatabaseMakesUserIds } from "./client_types"
+import { checkSwitch, isPlainObject } from "./feature_options"
 import { type IdColumns, type IdOption, resolveIds } from "./ids"
+import { checkSettings } from "./option_checks"
 import { hasWebauthnUserHandles } from "./schema"
 import type { SharedServer } from "./server"
 import { toUnixSeconds } from "./time"
@@ -181,6 +183,15 @@ export async function cleanRateLimits(database: DatabaseAdapter): Promise<void> 
   })
 }
 
+const optionNames: Record<keyof AuthDatabaseOptions, null> = {
+  query: null,
+  transaction: null,
+  dialect: null,
+  id: null,
+  plural: null,
+  camelCase: null
+}
+
 /** Connects SQLite or Postgres without Drizzle, through two functions that run SQL. */
 export function createAuthDatabase<
   const Id extends IdOption | undefined = undefined,
@@ -189,6 +200,26 @@ export function createAuthDatabase<
   options: AuthDatabaseOptions & { id?: Id; dialect?: D }
 ): AuthDatabase<DatabaseMakesUserIds<{ id: Id; dialect: D }>> {
   const { dialect = "sqlite", plural = false, camelCase = false, id } = options
+
+  for (const name of ["query", "transaction"] as const) {
+    if (typeof options[name] !== "function") {
+      throw new Error(`createAuthDatabase needs a ${name} function`)
+    }
+  }
+
+  // A class with the two functions can have fields of its own.
+  if (isPlainObject(options)) {
+    checkSettings("createAuthDatabase", options, optionNames)
+  }
+
+  checkSwitch("plural in createAuthDatabase", plural)
+  checkSwitch("camelCase in createAuthDatabase", camelCase)
+
+  // Any other would run as SQLite.
+  if (dialect !== "sqlite" && dialect !== "postgresql") {
+    throw new Error("dialect in createAuthDatabase must be sqlite or postgresql")
+  }
+
   return new AuthDatabase(options, dialect, { plural, camelCase }, id)
 }
 

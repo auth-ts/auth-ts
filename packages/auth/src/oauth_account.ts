@@ -19,7 +19,8 @@ import {
 import {
   decryptOAuthToken,
   type EncryptedOAuthTokens,
-  encryptOAuthTokens
+  encryptOAuthTokens,
+  getOAuthEncryptionKeys
 } from "./oauth_token_encryption"
 import { createIdValues } from "./ids"
 import type { Server, SharedServer } from "./server"
@@ -300,7 +301,12 @@ export async function getOAuthAccessToken(
       accessTokenExpiresAt !== null && Date.now() >= accessTokenExpiresAt.getTime() - refreshWindow
 
     if (!expired) {
-      return await decryptStoredOAuthToken(provider, encryptedAccessToken, additionalData)
+      return await decryptStoredOAuthToken(
+        record.provider,
+        provider,
+        encryptedAccessToken,
+        additionalData
+      )
     }
 
     if (encryptedRefreshToken === null) {
@@ -308,6 +314,7 @@ export async function getOAuthAccessToken(
     }
 
     const refreshToken = await decryptStoredOAuthToken(
+      record.provider,
       provider,
       encryptedRefreshToken,
       additionalData
@@ -330,6 +337,7 @@ export async function getOAuthAccessToken(
         const accessToken = await refreshLockedOAuthAccount(
           server,
           oauthAccountId,
+          record.provider,
           provider,
           additionalData,
           encryptedAccessToken,
@@ -358,12 +366,16 @@ export async function getOAuthAccessToken(
 }
 
 async function decryptStoredOAuthToken(
+  providerName: string,
   provider: OAuthProvider,
   encryptedToken: string,
   additionalData: string
 ): Promise<string> {
+  // Another sign-in can't fix a missing key, so its error isn't an invalid token.
+  const encryptionKeys = getOAuthEncryptionKeys(providerName, provider)
+
   try {
-    return await decryptOAuthToken(provider, encryptedToken, additionalData)
+    return await decryptOAuthToken(encryptionKeys, encryptedToken, additionalData)
   } catch {
     throw new InvalidOAuthAccessTokenError(
       provider.tokenEncryptionKey !== undefined
@@ -377,6 +389,7 @@ async function decryptStoredOAuthToken(
 async function refreshLockedOAuthAccount(
   server: SharedServer,
   oauthAccountId: string,
+  providerName: string,
   provider: OAuthProvider,
   additionalData: string,
   encryptedAccessToken: string,
@@ -385,7 +398,7 @@ async function refreshLockedOAuthAccount(
   let tokens: OAuthTokens
 
   try {
-    tokens = await refreshOAuthTokens(provider, refreshToken)
+    tokens = await refreshOAuthTokens(providerName, provider, refreshToken)
   } catch (error) {
     // GitHub's code for an invalid refresh token is bad_refresh_token.
     if (
@@ -409,6 +422,7 @@ async function refreshLockedOAuthAccount(
 
   // Re-encrypt a retained refresh token under the current primary key so key rotation completes on refresh.
   const encryptedTokens = await encryptOAuthTokens(
+    providerName,
     provider,
     { ...tokens, refreshToken: tokens.refreshToken ?? refreshToken },
     additionalData

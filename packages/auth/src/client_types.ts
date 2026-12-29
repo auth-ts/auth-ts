@@ -231,7 +231,7 @@ type CodeChannelProblem<C> = C extends unknown
         : never)
   : never
 
-// A variable can have the app's own properties elsewhere, but here one could be a misspelled choice.
+// TypeScript allows other properties in a variable elsewhere, but here one could be a misspelled choice.
 type UnknownCodeOption<Name extends string, Codes> = Codes extends object
   ? string extends keyof Codes
     ? never // Also if Codes is any.

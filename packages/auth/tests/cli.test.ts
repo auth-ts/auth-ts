@@ -64,7 +64,7 @@ test.for([
       "auth.ts",
       config
         .replace(/ {2}password: .*\n/, "")
-        .replace("rateLimit:", `oauth: { acme: { getUser: send } }, ${options} rateLimit:`)
+        .replace("rateLimit:", `oauth: { acme: provider }, ${options} rateLimit:`)
     )
 
   await writeConfig(getSwitches("true"))
@@ -80,9 +80,6 @@ test.for([
   expect(await read("auth-schema.ts")).toBe(schema)
 })
 
-// The app's own fields can refer back to each other.
-const mailer = "const mailer: Record<string, unknown> = {}; mailer.config = { mailer }"
-
 test("a binding for passkey-only sign-in or rate limits adds its tables", async ({
   run,
   read,
@@ -91,16 +88,15 @@ test("a binding for passkey-only sign-in or rate limits adds its tables", async 
   const getSchema = async (
     value: string,
     passkey = `{ allowPasskeyOnly: ${value} }`,
-    totp = '{ issuer: "Example", mailer }'
+    totp = '{ issuer: "Example", encryptionKey: undefined }'
   ) => {
     await write(
       "auth.ts",
       config
-        .replace("export const auth", `${mailer}\nexport const auth`)
-        .replace("password: {", `password: { mailer, twoFactor: { totp: ${totp} },`)
+        .replace("password: {", `password: { twoFactor: { totp: ${totp} },`)
         .replace(
           'rateLimit: "memory"',
-          `passkey: ${passkey}, oauth: { acme: { getUser: send, mailer } }, rateLimit: ${value}`
+          `passkey: ${passkey}, oauth: { acme: provider }, rateLimit: ${value}`
         )
     )
 
@@ -124,6 +120,11 @@ test("a binding for passkey-only sign-in or rate limits adds its tables", async 
       'Object.assign(Object.create(null), { issuer: "Example", encryptionKey: env.KEY })'
     )
   ).toBe(schema)
+
+  // Also when all of it is a binding, next to a switch that is one.
+  expect(await getSchema("env.FLAG", undefined, "env.TOTP, allowRememberDevice: env.FLAG")).toBe(
+    schema
+  )
 })
 
 test("finds auth.ts and writes the tables it needs", async ({ run, read, write }) => {
@@ -220,18 +221,9 @@ test("still refuses to remove data with type arguments", async ({ run, read, wri
 })
 
 test("leaves out the columns for codes when the app sends none", async ({ run, read, write }) => {
-  const provider = `{
-    clientId: "",
-    clientSecret: "",
-    authorizationURL: "",
-    tokenURL: "",
-    scopes: [],
-    getUser: send
-  }`
-
   await write(
     "auth.ts",
-    config.replace(/  emailAddress: \{[^]*password: .*\n/, `  oauth: { acme: ${provider} },\n`)
+    config.replace(/  emailAddress: \{[^]*password: .*\n/, "  oauth: { acme: provider },\n")
   )
 
   expect(await run("generate")).toEqual({ code: 0, output: `Wrote auth-schema.ts${foundNothing}` })
@@ -265,7 +257,7 @@ test("keeps the columns of a method that is turned off", async ({ run, read, wri
       .replace("signinCode: {", "signinCode: { enabled: false,")
       .replace("passkey: {", "passkey: { enabled: false,")
       .replace("password: {", "password: { enabled: false,")
-      .replace("rateLimit:", "oauth: { acme: { getUser: send } }, rateLimit:")
+      .replace("rateLimit:", "oauth: { acme: provider }, rateLimit:")
   )
 
   await run("generate")
@@ -287,11 +279,14 @@ test("writes SQL, and never replaces it", async ({ run, read, write }) => {
 })
 
 test("says what to do for a database without a schema", async ({ run, write }) => {
+  const adapter =
+    "{ findOne() {}, findMany() {}, count() {}, insert() {}, update() {}, delete() {}, transaction() {} }"
+
   await write(
     "auth.ts",
     config.replace(
       /database: createAuthDatabase\(\{[^]*?\n {2}\}\)/,
-      "database: { findOne() {} } as never"
+      `database: ${adapter} as never`
     )
   )
 
@@ -378,7 +373,10 @@ test("only removes email addresses when asked", async ({ run, read, write }) => 
   // A provider that is turned off still keeps them.
   await write(
     "auth.ts",
-    phoneConfig.replace("rateLimit:", "oauth: { acme: { enabled: false } }, rateLimit:")
+    phoneConfig.replace(
+      "rateLimit:",
+      "oauth: { acme: { ...provider, enabled: false } }, rateLimit:"
+    )
   )
 
   expect((await run("generate")).code).toBe(0)
@@ -403,7 +401,7 @@ const removableConfig = config
   .replace(
     "rateLimit:",
     `${sendsTexts}username: {},
-  oauth: { acme: { getUser: send } },
+  oauth: { acme: provider },
   signinCode: { emailAddress: true },
   rateLimit:`
   )
@@ -429,8 +427,8 @@ const removals = [
   },
   {
     removed: ["oauth_account"],
-    option: "oauth: { acme: { getUser: send } },",
-    disabled: "oauth: { acme: { enabled: false } },",
+    option: "oauth: { acme: provider },",
+    disabled: "oauth: { acme: { ...provider, enabled: false } },",
     instruction:
       "To keep it, add an oauth provider back, with enabled: false to keep it turned off."
   }
@@ -546,7 +544,7 @@ test.for([
   }
 )
 
-const provider = "  oauth: { acme: { getUser: send } },\n"
+const provider = "  oauth: { acme: provider },\n"
 const sendsEmails = /  emailAddress: \{[^}]*\},\n/.exec(config)![0]
 const passwordOption = "  password: { reset: { emailAddress: true } },\n"
 const phoneNumber = `  ${sendsTexts.trim()}\n`
@@ -641,12 +639,12 @@ test("a provider keeps email addresses and accounts", async ({ run, read, write 
       `  ${sendsTexts}signinCode: { phoneNumber: true },\n  ${oauth}\n`
     )
 
-  await write("auth.ts", phoneOnly("oauth: { acme: { getUser: send }, other: { getUser: send } },"))
+  await write("auth.ts", phoneOnly("oauth: { acme: provider, other: provider },"))
   expect((await run("generate")).code).toBe(0)
   const schema = await read("auth-schema.ts")
 
   // One of two providers.
-  await write("auth.ts", phoneOnly("oauth: { acme: { getUser: send } },"))
+  await write("auth.ts", phoneOnly("oauth: { acme: provider },"))
   expect((await run("generate")).code).toBe(0)
   expect(await read("auth-schema.ts")).toBe(schema)
 
@@ -749,6 +747,29 @@ test("only removes two-step verification when asked", async ({ run, read, write 
   expect(await read("auth-schema.ts")).not.toMatch(/two_factor|totp|recovery/)
 })
 
+// The CLI must not change how a config reads its own URLs.
+test("bindings that are missing are empty in URLs", async ({ run, write }) => {
+  const checks = `
+const getOrigin = (url) => URL.canParse(url) ? new URL(url).origin : null
+const origins = [
+  getOrigin(String(env.ORIGIN) || "https://localhost"),
+  getOrigin("https://example.com:8443" + env.BASE_PATH + "/authorize"),
+  getOrigin("https://example.com:" + env.PORT),
+  getOrigin("https://example.com:99999" + env.BASE_PATH)
+]
+if (URL !== NodeURL || origins.join() !== "https://localhost,https://example.com:8443,https://example.com,") {
+  throw new Error(origins.join())
+}
+`
+
+  await write(
+    "auth.ts",
+    `import { URL as NodeURL } from "node:url"\n${config.replace("export const auth", () => `${checks}export const auth`)}`
+  )
+
+  expect(await run("generate")).toMatchObject({ code: 0 })
+})
+
 test("takes options from the bindings of a Worker", async ({ run, read, write }) => {
   const getOAuth = (options: string) => `
     oauth: {
@@ -779,10 +800,75 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
   expect(await run("generate")).toMatchObject({ code: 0 })
   expect(await read("src/lib/auth-schema.ts")).toBe(expected)
 
-  // Text that is there is still checked.
-  await write("src/lib/auth.ts", config.replace("rateLimit:", 'jwt: { key: "short" }, rateLimit:'))
+  // These switches and names change no tables either, and getUser can be a function of another Worker.
+  const switches = `
+    logs: { requestEvent: env.LOG_EVENTS },
+    session: { accountSwitching: env.ACCOUNT_SWITCHING },
+    allowSignup: env.ALLOW_SIGNUP,
+    applicationActions: [env.ACTION],
+    ${getOAuth("automaticLinking: env.LINKING,")}`
 
-  expect((await run("generate")).output).toContain("at least 32 characters")
+  const usesBinding = config
+    .replace("rateLimit:", switches)
+    .replace(/getUser: async .*/, "getUser: env.USERS.getUser")
+
+  expect(usesBinding).toContain("env.USERS")
+  await write("src/lib/auth.ts", usesBinding)
+  expect(await run("generate")).toMatchObject({ code: 0 })
+  expect(await read("src/lib/auth-schema.ts")).toBe(expected)
+
+  // A binding is empty in text, so the text around it is only checked when the app starts.
+  await write(
+    "src/lib/auth.ts",
+    config.replace(
+      "rateLimit:",
+      () => `origin: \`https://\${env.HOST}/app\`,
+      trustedOrigins: [\`https://\${env.HOST}/app\`, env.ORIGIN],
+      basePath: env.BASE_PATH + "auth",
+      jwt: { key: String(env.KEY), algorithm: String(env.JWT_ALG).toUpperCase(), issuer: env.ORIGIN + "/api/auth" },
+      session: { expiresIn: Number(env.DAYS) || 60 },
+      clientIPAddressHeader: String(env.IP),
+      clientIPCountryHeader: String(env.COUNTRY),
+      ${getOAuth(
+        "callbackURL: `${env.ORIGIN}/callback`, authorizationParams: { audience: env.AUDIENCE, prompt: `${env.PROMPT}` },"
+      )
+        .replace('"https://example.com/authorize"', 'String(env.ISSUER).trim() + "/authorize"')
+        .replace('"https://example.com/token"', "`https://${env.HOST}/token`")}`
+    )
+  )
+
+  expect(await run("generate")).toMatchObject({ code: 0 })
+  // The country header is only empty because of the binding, so its column is there.
+  expect(await read("src/lib/auth-schema.ts")).toContain("ipCountry")
+
+  // Literals that don't change the tables wait too, because a binding can be part of any text.
+  await write(
+    "src/lib/auth.ts",
+    config.replace(
+      "rateLimit:",
+      () => `origin: \`https://\${env.HOST}\`,
+      session: { expiresIn: env.TTL, maxAge: 3600 },
+      jwt: { key: "short" },
+      ${getOAuth("")}`
+    )
+  )
+
+  expect(await run("generate")).toMatchObject({ code: 0 })
+  expect(await read("src/lib/auth-schema.ts")).toBe(expected)
+
+  // Everything else is still checked.
+  for (const [options, message] of [
+    [getOAuth("").replace(/getUser: .*/, ""), "oauth.google.getUser must be a function"],
+    ["passkey: { banana: env.BANANA }, rateLimit:", 'Unknown option "passkey.banana"'],
+    [getOAuth('automaticLinking: "false",'), "oauth.google.automaticLinking must be true or false"]
+  ] as const) {
+    await write(
+      "src/lib/auth.ts",
+      config.replace("rateLimit:", () => options)
+    )
+
+    expect((await run("generate")).output).toContain(message)
+  }
 })
 
 test("explains what each step does in the help", async ({ directory, run, write }) => {

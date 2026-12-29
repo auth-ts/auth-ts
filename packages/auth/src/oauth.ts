@@ -1,5 +1,7 @@
 import { encodeBase64, encodeBase64urlNoPadding, encodeHexLowerCase } from "@oslojs/encoding"
 import { sha256 } from "./crypto"
+import { getOAuthEncryptionKeys } from "./oauth_token_encryption"
+import { checkOAuthSettingsAreSet } from "./option_checks"
 import type { Server, SharedServer } from "./server"
 
 export interface OAuthUser {
@@ -52,6 +54,48 @@ export function getConfiguredOAuthProvider(
 export function getOAuthProvider(server: SharedServer, providerName: string): OAuthProvider | null {
   const provider = getConfiguredOAuthProvider(server, providerName)
   return provider === null || provider.enabled === false ? null : provider
+}
+
+/**
+ * For starting a sign-in or connection. Throws if a setting is missing. Use it before anything is saved,
+ * because a new session or state would replace a pending one.
+ */
+export function getOAuthProviderForSignin(
+  server: SharedServer,
+  providerName: string
+): OAuthProvider | null {
+  const provider = getOAuthProvider(server, providerName)
+
+  if (provider === null) {
+    return null
+  }
+
+  checkOAuthSettingsAreSet(providerName, provider, [
+    "clientId",
+    "clientSecret",
+    "authorizationURL",
+    "tokenURL",
+    "scopes"
+  ])
+
+  getOAuthEncryptionKeys(providerName, provider)
+
+  for (const [name, value] of Object.entries(provider.authorizationParams ?? {})) {
+    if (value === undefined) {
+      throw new Error(`oauth.${providerName}.authorizationParams.${name} is not set`)
+    }
+  }
+
+  return provider
+}
+
+/** Whether people can sign in with it. One without its settings is only there for connected accounts. */
+export function canSignInWithProvider(server: SharedServer, providerName: string): boolean {
+  try {
+    return getOAuthProviderForSignin(server, providerName) !== null
+  } catch {
+    return false
+  }
 }
 
 // 64 characters, for both the state and the PKCE code verifier.
@@ -108,17 +152,18 @@ export async function exchangeAuthorizationCode(
   body.set("code", authorizationCode)
   body.set("redirect_uri", getCallbackURL(server, providerName, provider))
   body.set("code_verifier", codeVerifier)
-  return await requestTokens(provider, body)
+  return await requestTokens(providerName, provider, body)
 }
 
 export async function refreshOAuthTokens(
+  providerName: string,
   provider: OAuthProvider,
   refreshToken: string
 ): Promise<OAuthTokens> {
   const body = new URLSearchParams()
   body.set("grant_type", "refresh_token")
   body.set("refresh_token", refreshToken)
-  return await requestTokens(provider, body)
+  return await requestTokens(providerName, provider, body)
 }
 
 function formEncode(value: string): string {
@@ -139,7 +184,15 @@ function hasControlCharacter(value: string): boolean {
   return false
 }
 
-async function requestTokens(provider: OAuthProvider, body: URLSearchParams): Promise<OAuthTokens> {
+async function requestTokens(
+  providerName: string,
+  provider: OAuthProvider,
+  body: URLSearchParams
+): Promise<OAuthTokens> {
+  // Someone can have an account or a sign-in from before the settings were lost.
+  checkOAuthSettingsAreSet(providerName, provider, ["clientId", "clientSecret", "tokenURL"])
+  // A code only works once, so it isn't used if the tokens can't be saved.
+  getOAuthEncryptionKeys(providerName, provider)
   const headers = new Headers({ Accept: "application/json", "User-Agent": "auth-ts" })
 
   if (provider.tokenEndpointAuthMethod === "client_secret_basic") {
@@ -224,7 +277,7 @@ export async function getProviderUser(
     emailAddressVerified,
     name = null,
     picture = null
-  }: { [K in keyof OAuthUser]: unknown } = user
+  }: { [K in keyof OAuthUser]?: unknown } = user ?? {}
 
   if (typeof id !== "string" || id === "") {
     throw new Error("getUser must return an id")

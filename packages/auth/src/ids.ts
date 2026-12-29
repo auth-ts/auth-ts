@@ -97,7 +97,9 @@ function checkStrategy(name: string, strategy: unknown): void {
     "type" in strategy &&
     strategy.type === "uuid" &&
     "generate" in strategy &&
-    typeof strategy.generate === "function"
+    typeof strategy.generate === "function" &&
+    // A table next to them would be ignored.
+    Object.keys(strategy).length === 2
 
   if (strategy !== "integer" && strategy !== "uuid" && typeof strategy !== "function" && !isUUID) {
     throw new Error(

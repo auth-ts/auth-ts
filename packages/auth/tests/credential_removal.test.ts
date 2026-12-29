@@ -571,6 +571,22 @@ test.each(kinds)("a $name can only be removed by its own update", async ({ name,
   expect((await getCredentials(app, userId))[key]).toBeTruthy()
 })
 
+// Such as while an environment variable is missing after a deployment.
+test("a provider that can't start a sign-in doesn't replace the password", async () => {
+  const app = await createTestApp({ methods: ["password", "oauth"], passwordReset: false })
+  const browser = app.openBrowser()
+  await signUp(app, browser)
+  expect(await connectOAuthAccount(app, browser)).toBe("ok")
+
+  Object.assign(app.provider.config, { tokenEncryptionKey: undefined })
+  await startVerifiedUpdate(app, browser, "password")
+  expect(await remove(browser, "password")).toBe("last_signin_method")
+
+  app.provider.config.tokenEncryptionKey = "a".repeat(32)
+  await startVerifiedUpdate(app, browser, "password")
+  await expectOk(remove(browser, "password"))
+})
+
 test("refuses to remove the last way to sign in", async () => {
   const app = await createTestApp({ methods: ["password"], username: true })
   const browser = app.openBrowser()

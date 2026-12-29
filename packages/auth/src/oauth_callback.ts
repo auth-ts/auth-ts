@@ -714,7 +714,12 @@ async function getProviderAccount(
 
   return {
     oauthUser,
-    tokens: await encryptOAuthTokens(provider, tokens, `${providerName}:${oauthUser.id}`)
+    tokens: await encryptOAuthTokens(
+      providerName,
+      provider,
+      tokens,
+      `${providerName}:${oauthUser.id}`
+    )
   }
 }
 
@@ -740,6 +745,7 @@ async function reencryptRetainedRefreshToken(
 
   try {
     const current = await reencryptOAuthToken(
+      oauthAccount.provider,
       provider,
       record.refreshToken,
       `${oauthAccount.provider}:${oauthAccount.providerUserId}`
