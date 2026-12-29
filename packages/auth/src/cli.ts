@@ -618,7 +618,7 @@ function getMigratedEntities(
 // The types that the library's hashes, keys and times have in a snapshot, whatever the config uses.
 const storedTypes: Partial<Record<string, RegExp>> = {
   BLOB: /^(blob|bytea)$/i,
-  TIME: /^(integer|bigint)$/i
+  TIME: /^(int|integer|int8|bigint)$/i
 }
 
 // Only the library's tables, because an app can have others.

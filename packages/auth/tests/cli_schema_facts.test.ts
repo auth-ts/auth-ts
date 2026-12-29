@@ -542,15 +542,6 @@ export const notes = ${table}("passkey", { id: text("id").primaryKey() })
         const [table, module] = dialect === "sqlite" ? ["sqliteTable", "sqlite"] : ["pgTable", "pg"]
 
         const appTables = {
-          sessions: [
-            "user_id",
-            "secret_hash",
-            "created_at",
-            "updated_at",
-            "expires_at",
-            "ip_address",
-            "user_agent"
-          ],
           passkeys: [
             "user_id",
             "webauthn_credential_id",
@@ -577,11 +568,11 @@ export const notes = ${table}("passkey", { id: text("id").primaryKey() })
 
         await write(
           "app-schema.ts",
-          `import { ${table}, text } from "drizzle-orm/${module}-core"
+          `import { ${table}, integer, text } from "drizzle-orm/${module}-core"
 ${Object.entries(appTables)
   .map(
     ([name, columns]) =>
-      `export const ${name} = ${table}("${name}", { id: text("id").primaryKey(), ${columns.map((column) => `${column}: text("${column}")`).join(", ")} })\n`
+      `export const ${name} = ${table}("${name}", { id: text("id").primaryKey(), ${columns.map((column) => `${column}: ${name === "recovery_codes" && column === "created_at" ? "integer" : "text"}("${column}")`).join(", ")} })\n`
   )
   .join("")}`
         )
@@ -603,38 +594,50 @@ ${Object.entries(appTables)
         expect(schema).toContain('Table("recoveryCodes"')
         await write("auth-schema.ts", schema)
         await createMigration(version, dialect)
-        await write("auth.ts", getConfig(""))
-
-        const error =
-          "Your config no longer needs recovery_code, two_factor_enabled, two_factor, and"
 
         await write("auth-schema.ts", oldSchema)
         const stale = await run()
         expect(stale.code).toBe(1)
-        expect(stale.output).toContain(error)
+
+        expect(stale.output).toContain(
+          "Your config doesn't have the names twoFactors (two_factor), recoveryCodes (recovery_code)."
+        )
+
         expect(await read("auth-schema.ts")).toBe(oldSchema)
 
+        await write("auth.ts", getConfig(""))
         await rm(join(directory, "auth-schema.ts"))
+
+        const error = "recovery_code, two_factor_enabled, two_factor, and the next migration"
+
         const missing = await run()
         expect(missing.code).toBe(1)
         expect(missing.output).toContain(error)
         await expect(read("auth-schema.ts")).rejects.toThrow("ENOENT")
 
-        // Without the types it can't tell them apart, so it still protects them.
         const files = await readdir(join(directory, "migrations"), { recursive: true })
 
-        for (const file of files.filter((file) => file.endsWith("snapshot.json"))) {
-          const snapshot = JSON.parse(await read(join("migrations", file)))
+        // Columns can have the other names of these types, or none in a snapshot that leaves them out.
+        for (const types of [{ integer: "int", bigint: "int8" }, null]) {
+          for (const file of files.filter((file) => file.endsWith("snapshot.json"))) {
+            const snapshot = JSON.parse(await read(join("migrations", file)))
 
-          await write(
-            join("migrations", file),
-            JSON.stringify(snapshot, (key, value) => (key === "type" ? undefined : value))
-          )
+            await write(
+              join("migrations", file),
+              JSON.stringify(snapshot, (key, value) =>
+                key === "type"
+                  ? types === null
+                    ? undefined
+                    : (types[value as "integer"] ?? value)
+                  : value
+              )
+            )
+          }
+
+          const { code, output } = await run()
+          expect(code).toBe(1)
+          expect(output).toContain(error)
         }
-
-        const untyped = await run()
-        expect(untyped.code).toBe(1)
-        expect(untyped.output).toContain("recovery_code, two_factor_enabled, two_factor, and")
       }
     )
 
