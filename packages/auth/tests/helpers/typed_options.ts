@@ -99,8 +99,9 @@ export const cookieSettings = (cookies: CookiesOptions): void => {
   createAuth({ ...options, cookieDomain: "example.com" })
 }
 
-// A variable can have the app's own properties, which don't change what the client suggests. Settings that
-// are only known when the app runs still leave their actions available.
+// TypeScript allows other properties in a variable, which don't change what the client suggests.
+// createAuth refuses them when the app starts. Settings that are only known when the app runs still leave
+// their actions available.
 export const ownProperties = (passkey: PasskeyOptions): void => {
   const withNote = { ...password, note: "a" }
   createAuth({ database, emailAddress, password: withNote })

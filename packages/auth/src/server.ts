@@ -13,8 +13,7 @@ import {
   checkCodeChannels,
   codeChannels,
   getChosenCodeChannels,
-  getCodeChannels,
-  resolveCodeOptions
+  getCodeChannels
 } from "./code_delivery"
 import { AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
 import type { DatabaseAdapter } from "./database_adapter"
@@ -327,10 +326,18 @@ export function createSharedServer(options: AuthOptions): SharedServer {
   const passwordOptions: PasswordOptions | undefined = resolveFeature("password", options.password)
   const passkeyOptions: PasskeyOptions | undefined = resolveFeature("passkey", options.passkey)
 
-  const signinCodeOptions = resolveCodeOptions("signinCode", options.signinCode)
+  const signinCodeOptions: CodeOptions | undefined = resolveFeature(
+    "signinCode",
+    options.signinCode
+  )
 
   const usernameOptions = resolveFeature("username", options.username)
-  const passwordResetOptions = resolveCodeOptions("password.reset", passwordOptions?.reset)
+
+  const passwordResetOptions: CodeOptions | undefined = resolveFeature(
+    "password.reset",
+    passwordOptions?.reset
+  )
+
   const password = passwordOptions !== undefined
   const passkey = passkeyOptions !== undefined
   const passkeyOnly = passkeyOptions?.allowPasskeyOnly === true
@@ -415,8 +422,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   // The codes of a second step can always confirm it's the user. These are added to them, for people who
   // haven't set up a second step yet. Everyone else needs one of theirs.
-  const twoFactorIdentityOptions =
-    resolveCodeOptions(
+  const twoFactorIdentityOptions: CodeOptions =
+    resolveFeature(
       "password.twoFactor.identityVerification",
       twoFactorOptions?.identityVerification
     ) ?? {}

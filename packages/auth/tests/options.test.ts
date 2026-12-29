@@ -68,7 +68,7 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
 
     describe.each(identifierSets)(
       "email addresses: $emailAddress, phone numbers: $phoneNumber, usernames: $username, passkey-only: $allowPasskeyOnly, two-step verification: $hasTwoFactor, application actions: $applicationActions, session: $session",
-      (identifiers) => {
+      ({ hasTwoFactor, ...identifiers }) => {
         test.each([
           ["left out", { methods }],
           ["turned off", { methods, disabledMethods: otherMethods }]
@@ -79,8 +79,7 @@ describe.each(methodSets.map((methods) => ({ name: methods.join(", "), methods }
             const passkeyOnly = methods.includes("passkey") && identifiers.allowPasskeyOnly
 
             const twoFactorConfigured =
-              identifiers.hasTwoFactor &&
-              (methods.includes("password") || "disabledMethods" in options)
+              hasTwoFactor && (methods.includes("password") || "disabledMethods" in options)
 
             const identityVerification =
               methods.some((method) => method !== "password") || twoFactorConfigured

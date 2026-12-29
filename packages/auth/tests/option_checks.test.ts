@@ -561,172 +561,141 @@ test("null counts as left out for whole options", () => {
   })
 })
 
-describe("misspelled options", () => {
+test("reset keeps its default and its choices", () => {
+  const base = { database, emailAddress, phoneNumber } as const
+
+  const getChannels = (options: AuthOptions) => {
+    const { passwordResetChannels } = createSharedServer(options)
+    return [passwordResetChannels.emailAddress, passwordResetChannels.phoneNumber]
+  }
+
+  const both = { emailAddress: true, phoneNumber: true }
+  const email = { emailAddress: true, phoneNumber: false }
+  expect(getChannels({ ...base, password: {} })).toEqual([true, true])
+  expect(getChannels({ ...base, password: { reset: true } })).toEqual([true, true])
+  expect(getChannels({ ...base, password: { reset: both } })).toEqual([true, true])
+  expect(getChannels({ ...base, password: { reset: email } })).toEqual([true, false])
+  expect(getChannels({ ...base, password: { reset: false } })).toEqual([false, false])
+
+  createAuth({ ...base, password: {} })
+  createAuth({ ...base, password: { reset: false } })
+  createAuth({ ...base, password: { reset: email } })
+})
+
+describe("unknown options", () => {
+  const passwordOptions =
+    "enabled, reset, validate, twoFactor, sendPasswordUpdatedEmail, sendPasswordRemovedEmail"
+
+  // The names are only compared exactly, so it doesn't matter how close they are to an option.
   test.each<[object, string]>([
-    [{ allowSignups: false }, "allowSignups isn't an option. Did you mean allowSignup?"],
-    [{ onSignIn: send }, "onSignIn isn't an option. Did you mean onSignin?"],
-    [{ emailAddres: emailAddress }, "Did you mean emailAddress?"],
-    [{ emailAddress: { sendCodes: send } }, "emailAddress.sendCodes isn't an option"],
-    [{ password: { enable: false } }, "password.enable isn't an option. Did you mean enabled?"],
-    [{ password: { twofactor: { totp } } }, "Did you mean twoFactor?"],
+    [{ banana: 1 }, 'Unknown option "banana"'],
+    [{ banana: undefined }, 'Unknown option "banana"'],
+    [{ auth: {} }, 'Unknown option "auth"'],
+    [{ log: send }, 'Unknown option "log"'],
+    [{ allowSignups: false }, 'Unknown option "allowSignups"'],
+    [{ onSignIn: send }, 'Unknown option "onSignIn"'],
+    [{ reset: false }, 'Unknown option "reset"'],
     [
-      { password: { twoFactor: { totp, enable: false } } },
-      "password.twoFactor.enable isn't an option"
+      { password: { resett: false } },
+      `Unknown option "password.resett". password takes ${passwordOptions}`
     ],
-    [{ password: { twoFactor: { totp: { ...totp, issur: "a" } } } }, "Did you mean issuer?"],
-    [{ passkey: { allowPasskeyOnyl: true } }, "Did you mean allowPasskeyOnly?"],
-    [{ username: { enabledd: false } }, "username.enabledd isn't an option"],
-    [{ session: { accountSwitchng: true } }, "Did you mean accountSwitching?"],
-    [{ jwt: { key, algoritm: "ES256" } }, "Did you mean algorithm?"],
-    [{ cookies: { prefx: "myapp" } }, "cookies.prefx isn't an option. Did you mean prefix?"],
-    [{ logs: { requestEvents: true } }, "Did you mean requestEvent?"],
-    [{ database: { db: {}, camelcase: true } }, "Did you mean camelCase?"],
-    [{ oauth: { acme: { ...acme, enable: false } } }, "oauth.acme.enable isn't an option"],
-    [{ oauth: { acme: { ...acme, callbackUrl: "" } } }, "Did you mean callbackURL?"],
     [
-      { oauth: { acme: { ...acme, scope: [] } } },
-      "oauth.acme.scope isn't an option. Did you mean scopes?"
-    ]
+      { password: { banana: {} } },
+      `Unknown option "password.banana". password takes ${passwordOptions}`
+    ],
+    [
+      { signinCode: { banana: true } },
+      'Unknown option "signinCode.banana". signinCode takes enabled, emailAddress, phoneNumber'
+    ],
+    [{ username: { banana: true } }, 'Unknown option "username.banana". username takes enabled'],
+    [{ cookies: { banana: "a" } }, 'Unknown option "cookies.banana". cookies takes prefix, domain'],
+    [
+      { password: { twoFactor: { totp: { ...totp, banana: "a" } } } },
+      'Unknown option "password.twoFactor.totp.banana". password.twoFactor.totp takes issuer, encryptionKey'
+    ],
+    [
+      { database: { db: {}, banana: true } },
+      'Unknown option "database.banana". database takes db, id, plural, camelCase'
+    ],
+    [{ emailAddress: { ...emailAddress, banana: 1 } }, 'Unknown option "emailAddress.banana"'],
+    [{ phoneNumber: { ...phoneNumber, banana: 1 } }, 'Unknown option "phoneNumber.banana"'],
+    [{ password: { reset: { banana: 1 } } }, 'Unknown option "password.reset.banana"'],
+    [{ password: { twoFactor: { banana: 1 } } }, 'Unknown option "password.twoFactor.banana"'],
+    [
+      { password: { twoFactor: { totp, identityVerification: { banana: 1 } } } },
+      'Unknown option "password.twoFactor.identityVerification.banana"'
+    ],
+    [{ passkey: { banana: 1 } }, 'Unknown option "passkey.banana"'],
+    [{ session: { banana: 1 } }, 'Unknown option "session.banana"'],
+    [{ jwt: { key, banana: 1 } }, 'Unknown option "jwt.banana"'],
+    [{ logs: { banana: 1 } }, 'Unknown option "logs.banana"'],
+    [{ oauth: { acme: { ...acme, banana: 1 } } }, 'Unknown option "oauth.acme.banana"'],
+    // Also while it's off.
+    [{ password: { enabled: false, banana: 1 } }, 'Unknown option "password.banana"'],
+    [{ oauth: { acme: { ...acme, enabled: false, banana: 1 } } }, '"oauth.acme.banana"'],
+    // These are options somewhere else.
+    [{ totp }, 'Unknown option "totp"'],
+    [{ passkey: true, allowPasskeyOnly: true }, 'Unknown option "allowPasskeyOnly"'],
+    [{ accountSwitching: true }, 'Unknown option "accountSwitching"'],
+    [{ oauth: { acme }, automaticLinking: false }, 'Unknown option "automaticLinking"'],
+    [{ password: { totp } }, 'Unknown option "password.totp"'],
+    [{ passkey: { sendSignedInNotificationEmail: send } }, "sendSignedInNotificationEmail"]
   ])("%j", (options, message) => {
     expect(() => createUntyped(options)).toThrow(message)
   })
 
-  test("are also found in a variable, where TypeScript allows other fields", () => {
-    const session = { expiresIn: 60, accountSwitchng: true }
-    expect(() => createAuth({ ...base, session })).toThrow("Did you mean accountSwitching?")
-  })
+  test("are refused in a literal by TypeScript, and in a variable when the app starts", () => {
+    const twoFactor = { emailAddress: true }
 
-  test("a misspelled reset doesn't leave password resets on", () => {
-    const message = "password.resett isn't an option. Did you mean reset?"
+    // @ts-expect-error it's in password
+    expect(() => createAuth({ ...base, twoFactor })).toThrow('Unknown option "twoFactor"')
+    const misplaced = { ...base, twoFactor }
+    expect(() => createAuth(misplaced)).toThrow('Unknown option "twoFactor"')
+    createAuth({ ...base, password: { twoFactor } })
+
+    // Resets would stay on, by email and by text.
+    const message = 'Unknown option "password.resett"'
 
     expect(() =>
       // @ts-expect-error it's reset
       createAuth({ database, emailAddress, phoneNumber, password: { resett: false } })
     ).toThrow(message)
 
-    // @ts-expect-error it's reset
-    expect(() => createAuth({ database, emailAddress, password: { resett: false } })).toThrow(
-      message
-    )
-
-    // TypeScript allows it in a variable.
     const password = { enabled: true, resett: false }
     expect(() => createAuth({ database, emailAddress, phoneNumber, password })).toThrow(message)
 
-    for (const name of ["Reset", "rset", "rezet", "erset"]) {
-      expect(() => createUntyped({ password: { [name]: false } })).toThrow(
-        `password.${name} isn't an option. Did you mean reset?`
-      )
-    }
+    // @ts-expect-error it isn't an option
+    expect(() => createAuth({ ...base, session: { banana: 1 } })).toThrow('"session.banana"')
+    const session = { expiresIn: 60, banana: 1 }
+    expect(() => createAuth({ ...base, session })).toThrow('"session.banana"')
   })
 
-  test("reset keeps its default and its choices", () => {
-    const base = { database, emailAddress, phoneNumber } as const
+  test("don't include what belongs to the app", () => {
+    // These have names or fields of the app's own, and some refer back to themselves.
+    const client: Record<string, unknown> = { banana: 1 }
+    client.client = client
+    const call = Object.assign(vi.fn(), client)
+    const adapter = Object.assign(new DocumentDatabase(), client)
+    const db = { all: call, run: call, transaction: call, ...client }
 
-    const getChannels = (options: AuthOptions) => {
-      const { passwordResetChannels } = createSharedServer(options)
-      return [passwordResetChannels.emailAddress, passwordResetChannels.phoneNumber]
-    }
-
-    const both = { emailAddress: true, phoneNumber: true }
-    const email = { emailAddress: true, phoneNumber: false }
-    expect(getChannels({ ...base, password: {} })).toEqual([true, true])
-    expect(getChannels({ ...base, password: { reset: true } })).toEqual([true, true])
-    expect(getChannels({ ...base, password: { reset: both } })).toEqual([true, true])
-    expect(getChannels({ ...base, password: { reset: email } })).toEqual([true, false])
-    expect(getChannels({ ...base, password: { reset: false } })).toEqual([false, false])
-
-    createAuth({ ...base, password: {} })
-    createAuth({ ...base, password: { reset: false } })
-    createAuth({ ...base, password: { reset: email } })
-  })
-
-  test("the app's own fields stay allowed", () => {
-    const own = {
-      note: "a",
-      mailer: {},
-      appName: "Test",
-      version: 1,
-      logo: "a",
-      key: "a",
-      auth: {},
-      log: send,
-      reset: false,
-      identityVerification: {},
-      twoFactorHint: "a"
+    class Provider {
+      banana = 1
+      clientId = "a"
+      clientSecret = "a"
+      authorizationURL = "https://acme.test/authorize"
+      tokenURL = "https://acme.test/token"
+      scopes = []
+      getUser = call
     }
 
-    const provider = { ...acme, ...own, label: "Acme" }
-    const logs = { requestEvent: true, ...own }
-    const passwordWithFields = { ...own, reset: true }
-
-    const options = {
-      ...own,
-      database,
-      emailAddress: { ...emailAddress, ...own },
-      password: passwordWithFields,
-      oauth: { acme: provider },
-      logs
+    const oauth = {
+      banana: { ...acme, authorizationParams: { banana: "a", reset: "a" }, getUser: call },
+      password: new Provider()
     }
 
-    createAuth(options)
-  })
-
-  test("functions of another option stay allowed, but aren't used", () => {
-    const passkey = { enabled: true, sendSignedInNotificationEmail: send }
-    const { emails } = createSharedServer({ ...base, passkey })
-    expect(emails.sendSignedInNotificationEmail).toBeUndefined()
-  })
-})
-
-describe("options in the wrong place", () => {
-  test("twoFactor belongs in password", () => {
-    const message = "twoFactor isn't an option. Did you mean password.twoFactor?"
-    const twoFactor = { emailAddress: true }
-    // @ts-expect-error it's in password
-    expect(() => createAuth({ database, emailAddress, password: true, twoFactor })).toThrow(message)
-    // TypeScript allows it in a variable, and two-step verification would stay off.
-    const options = { database, emailAddress, password: true, twoFactor }
-    expect(() => createAuth(options)).toThrow(message)
-
-    createAuth({ database, emailAddress, password: { twoFactor } })
-  })
-
-  test("so do the others that can't mean anything else", () => {
-    // @ts-expect-error it's in twoFactor
-    expect(() => createAuth({ ...base, password: { reset: true, totp } })).toThrow(
-      "password.totp isn't an option. Did you mean password.twoFactor.totp?"
-    )
-
-    expect(() =>
-      createAuth({
-        ...base,
-        // @ts-expect-error it's in twoFactor
-        password: { twoFactor: { totp }, allowRememberDevice: true }
-      })
-    ).toThrow("Did you mean password.twoFactor.allowRememberDevice?")
-
-    // @ts-expect-error it's in passkey
-    expect(() => createAuth({ ...base, passkey: true, allowPasskeyOnly: true })).toThrow(
-      "allowPasskeyOnly isn't an option. Did you mean passkey.allowPasskeyOnly?"
-    )
-
-    // @ts-expect-error it's in session
-    expect(() => createAuth({ ...base, accountSwitching: true })).toThrow(
-      "accountSwitching isn't an option. Did you mean session.accountSwitching?"
-    )
-
-    // @ts-expect-error each provider has its own
-    expect(() => createAuth({ ...base, oauth: { acme }, automaticLinking: false })).toThrow(
-      "automaticLinking isn't an option. Did you mean automaticLinking in a provider of oauth?"
-    )
-
-    createAuth({
-      ...base,
-      password: { twoFactor: { totp, allowRememberDevice: true } },
-      passkey: { allowPasskeyOnly: true },
-      session: { accountSwitching: true },
-      oauth: { acme: { ...acme, automaticLinking: false } }
-    })
+    createAuth({ database: adapter, oauth })
+    createAuth({ database: { db }, emailAddress: { sendCode: call }, password: true })
+    createUntyped({ password: { validate: call }, rateLimit: call, onSignup: call })
+    expect(call).not.toHaveBeenCalled()
   })
 })

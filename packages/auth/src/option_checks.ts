@@ -1,4 +1,5 @@
 import type { KeyOfUnion } from "./client_types"
+import type { CodeOptions } from "./code_delivery"
 import type { CookiesOptions } from "./cookies"
 import type { DrizzleDatabaseOptions } from "./drizzle"
 import type { EmailAddressOptions, PasskeyOptions } from "./emails"
@@ -15,8 +16,14 @@ import type { TOTPOptions, TwoFactorOptions } from "./two_factor_options"
 // where it's used, or not at all.
 type Check = "switch" | "function" | "switch or function" | { [name: string]: Check } | null
 
-// TypeScript asks for a new setting here too, so a misspelling of it is found.
+// TypeScript asks for a new setting here too. createAuth refuses every other one.
 type Checks<Options> = Record<KeyOfUnion<Options>, Check>
+
+const codes: Checks<CodeOptions> = {
+  enabled: "switch",
+  emailAddress: "switch",
+  phoneNumber: "switch"
+}
 
 const emailAddress: Checks<EmailAddressOptions> = {
   sendCode: null,
@@ -37,7 +44,7 @@ const twoFactor: Checks<TwoFactorOptions> = {
   emailAddress: "switch",
   phoneNumber: "switch",
   totp,
-  identityVerification: null,
+  identityVerification: codes,
   sendTwoFactorRegisteredNotificationEmail: "function",
   sendTwoFactorDeletedNotificationEmail: "function",
   sendRecoveryCodeUsedNotificationEmail: "function"
@@ -45,7 +52,7 @@ const twoFactor: Checks<TwoFactorOptions> = {
 
 const password: Checks<PasswordOptions> = {
   enabled: "switch",
-  reset: null,
+  reset: codes,
   validate: "function",
   twoFactor,
   sendPasswordUpdatedEmail: "function",
@@ -99,7 +106,7 @@ const options: Checks<AuthOptions> = {
   clientIPCountryHeader: null,
   applicationActions: null,
   rateLimit: null,
-  signinCode: null,
+  signinCode: codes,
   oauth: null,
   setCookie: "function",
   allowSignup: "switch or function",
@@ -140,17 +147,6 @@ const provider: Checks<OAuthProvider> = {
   getUser: "function"
 }
 
-// Settings that would change nothing in another place, such as two-step verification that stays off. Only
-// those that can't mean anything else, because names such as key or reset can be the app's own.
-const settingPaths: Record<string, string> = {
-  twoFactor: "password.twoFactor",
-  totp: "password.twoFactor.totp",
-  allowRememberDevice: "password.twoFactor.allowRememberDevice",
-  allowPasskeyOnly: "passkey.allowPasskeyOnly",
-  accountSwitching: "session.accountSwitching",
-  automaticLinking: "automaticLinking in a provider of oauth"
-}
-
 /**
  * Checks what TypeScript would refuse, for JavaScript and for values that aren't what their type says.
  * Never calls a function of the app.
@@ -160,11 +156,11 @@ export function checkAuthOptions(authOptions: AuthOptions): void {
     throw new Error("createAuth needs an object with your options")
   }
 
+  checkSettings("", authOptions, options)
+
   if (!isObject(authOptions.database)) {
     throw new Error("database must be { db } with your Drizzle connection, or a database adapter")
   }
-
-  checkSettings("", authOptions, options)
 
   for (const name of ["session", "cookies", "logs"] as const) {
     if (isFeatureConfigured(authOptions[name]) && !isPlainObject(authOptions[name])) {
@@ -197,7 +193,7 @@ function checkDatabase(database: AuthOptions["database"]): void {
     return
   }
 
-  checkSettings("database.", database, drizzle)
+  checkSettings("database", database, drizzle)
 
   // createDrizzleAuthDatabase also uses execute to tell Postgres from SQLite.
   checkMethods(
@@ -234,7 +230,7 @@ function checkOAuthProviders(oauth: unknown): void {
       )
     }
 
-    checkSettings(`${path}.`, value, provider)
+    checkSettings(path, value, provider)
 
     if (typeof value.getUser !== "function") {
       throw new Error(`${path}.getUser must be a function`)
@@ -331,19 +327,13 @@ function checkSettings(path: string, option: unknown, checks: Record<string, Che
     return
   }
 
-  // A variable can have the app's own fields, which TypeScript allows too. So this only refuses those
-  // that look like a mistake.
-  for (const name of Object.keys(option)) {
-    if (Object.hasOwn(checks, name)) {
-      continue
-    }
+  const prefix = path && `${path}.`
 
-    const intended = Object.hasOwn(settingPaths, name)
-      ? settingPaths[name]
-      : Object.keys(checks).find((known) => isMisspelling(name, known))
-
-    if (intended !== undefined) {
-      throw new Error(`${path}${name} isn't an option. Did you mean ${intended}?`)
+  // A class can have fields of its own, and a list has an error of its own.
+  for (const name of isPlainObject(option) ? Object.keys(option) : []) {
+    if (!Object.hasOwn(checks, name)) {
+      const takes = path && `. ${path} takes ${Object.keys(checks).join(", ")}`
+      throw new Error(`Unknown option "${prefix}${name}"${takes}`)
     }
   }
 
@@ -351,49 +341,20 @@ function checkSettings(path: string, option: unknown, checks: Record<string, Che
     const value = option[name]
 
     if (check === "switch") {
-      checkSwitch(`${path}${name}`, value)
+      checkSwitch(`${prefix}${name}`, value)
     } else if (check === "function") {
       // JavaScript can also pass null.
       if (isFeatureConfigured(value) && typeof value !== "function") {
-        throw new Error(`${path}${name} must be a function`)
+        throw new Error(`${prefix}${name} must be a function`)
       }
     } else if (check === "switch or function") {
       if (value !== undefined && typeof value !== "boolean" && typeof value !== "function") {
-        throw new Error(`${path}${name} must be true, false or a function`)
+        throw new Error(`${prefix}${name} must be true, false or a function`)
       }
     } else if (check !== null) {
-      checkSettings(`${path}${name}.`, value, check)
+      checkSettings(`${prefix}${name}`, value, check)
     }
   }
-}
-
-/** Whether they only differ in case, or by one letter that is wrong, missing, added or swapped. */
-function isMisspelling(name: string, known: string): boolean {
-  const a = name.toLowerCase()
-  const b = known.toLowerCase()
-
-  if (a === b) {
-    return true
-  }
-
-  // Short names are too close to the app's own, such as auth to oauth. But a misspelled reset: false
-  // would leave password resets on.
-  if (known.length < 6 && known !== "reset") {
-    return false
-  }
-
-  let i = 0
-
-  while (a[i] === b[i]) {
-    i++
-  }
-
-  return (
-    a.slice(i + 1) === b.slice(i + 1) ||
-    a.slice(i) === b.slice(i + 1) ||
-    a.slice(i + 1) === b.slice(i) ||
-    (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2))
-  )
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

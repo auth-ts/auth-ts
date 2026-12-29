@@ -415,18 +415,17 @@ const notifications = {
   ]
 }
 
-// The types refuse one in the wrong option, but a variable can still have it.
-test("a notification only comes from its own option", async () => {
+test("each option has its own notifications", async () => {
   const names = Object.values(notifications).flat()
   const calls: string[] = []
 
   const options = Object.fromEntries(
-    Object.keys(notifications).map((optionName) => [
+    Object.entries(notifications).map(([optionName, optionNames]) => [
       optionName,
       {
-        sendCode: async () => {},
+        ...(optionName === "emailAddress" && { sendCode: async () => {} }),
         ...Object.fromEntries(
-          names.map((name) => [name, async () => void calls.push(`${optionName}.${name}`)])
+          optionNames.map((name) => [name, async () => void calls.push(`${optionName}.${name}`)])
         )
       }
     ])
@@ -448,15 +447,18 @@ test("a notification only comes from its own option", async () => {
   }
 })
 
-test("sendCode can use the other fields of its option", async () => {
+test("sendCode can use the fields of its class", async () => {
   const sent: string[] = []
 
-  const contact = {
-    from: "Example",
+  class Contact {
+    from = "Example"
+
     async sendCode({ to, code }: { to: string; code: string }) {
       sent.push(`${this.from} ${to} ${code}`)
     }
   }
+
+  const contact = new Contact()
 
   const { emails, phoneMessages } = createSharedServer({
     database: new DocumentDatabase(),
@@ -951,7 +953,7 @@ describe("createAuth without types", () => {
       const [key] = ["email", "phone", "enable"].filter((other) => other in value)
 
       expect(() => create(configure(value))).toThrow(
-        `${name}.${key} isn't an option. ${name} only takes enabled, emailAddress and phoneNumber`
+        `Unknown option "${name}.${key}". ${name} takes enabled, emailAddress, phoneNumber`
       )
     })
 

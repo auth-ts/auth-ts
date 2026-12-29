@@ -212,8 +212,7 @@ function allowBindingAsPort(): void {
 }
 
 // Text from a binding isn't there yet, so checks such as the length of a key would refuse it.
-// Only looks at the fields of an option, because what is in them can be anything, such as a client of
-// the app that refers back to itself.
+// Only looks at the fields of an option, because what is in them can be anything, and refer back to itself.
 function removeBindings<T>(value: T, depth = 1): T | undefined {
   if (hasBinding(value) || (Array.isArray(value) && value.some(hasBinding))) {
     return undefined
@@ -233,7 +232,6 @@ function removeBindings<T>(value: T, depth = 1): T | undefined {
 }
 
 // A switch from a binding counts as on, because it could be. The tables only depend on what is there.
-// The other fields stay as they are, because they can hold anything, such as a client of the app.
 function resolveSwitches(option: unknown, names: string[]): unknown {
   if (option === placeholder) {
     return true

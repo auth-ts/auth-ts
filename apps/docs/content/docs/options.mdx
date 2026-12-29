@@ -123,10 +123,13 @@ TypeScript finds most mistakes in your editor. `createAuth` finds them too when 
 - **A URL without a host,** such as `localhost:3000` instead of `http://localhost:3000`. `origin` and `trustedOrigins` can also be app addresses such as `capacitor://localhost`, but not `javascript:`, `data:`, `blob:` or `file:` URLs. The host has to come right after `://`, without a username or password, and a URL can't have spaces. The URLs of a provider start with `https://` or `http://`.
 - **A name that can't be a header,** in `clientIPAddressHeader` and `clientIPCountryHeader`.
 - **A value that isn't `true` or `false`,** such as `"false"` from an environment variable, which would count as on.
-- **A misspelled option,** such as `password.enable isn't an option. Did you mean enabled?` It finds options written in another case, and those with one wrong, missing, extra or swapped letter. Options of up to 5 letters, such as `oauth`, are only compared by case, except `password.reset`. A misspelled `reset: false` would leave password resets on, so `password.resett` is refused. That also refuses fields of your own in `password` that are one letter away from it, such as `preset`.
-- **One of these options in the wrong place:** `twoFactor`, `totp`, `allowRememberDevice`, `allowPasskeyOnly`, `accountSwitching` and `automaticLinking`. For example, `twoFactor` next to `password` instead of in it says `twoFactor isn't an option. Did you mean password.twoFactor?`
+- **An option that doesn't exist,** such as `Unknown option "password.resett"`. Names have to match exactly, and the error lists the ones that `password` takes. That also finds an option in the wrong place, such as `twoFactor` next to `password` instead of in it.
 
-`createAuth` ignores every other field it doesn't know, such as `auth` or `appName`. So your options can have fields of your own, which TypeScript also allows in a variable. That includes other options in the wrong place, such as `reset` outside `password`. Only `signinCode`, `password.reset` and `password.twoFactor.identityVerification` refuse every unknown field.
+So the options can't have fields of your own. TypeScript refuses them if you write them directly in `createAuth`, but allows them in a variable. These can have any name or field:
+
+- The names of your providers in `oauth`, and what is in their `authorizationParams`
+- Your Drizzle connection or database adapter, and your functions
+- A class of your own for `emailAddress`, `phoneNumber` or a provider, such as one whose `sendCode` uses `this.client`
 
 These wait until they're used, and then log an error such as `oauth.google.clientId is not set`:
 

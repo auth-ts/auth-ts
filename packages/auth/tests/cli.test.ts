@@ -80,7 +80,7 @@ test.for([
   expect(await read("auth-schema.ts")).toBe(schema)
 })
 
-// The app's own fields can refer back to each other.
+// A map of the app's own can refer back to itself.
 const mailer = "const mailer: Record<string, unknown> = {}; mailer.config = { mailer }"
 
 test("a binding for passkey-only sign-in or rate limits adds its tables", async ({
@@ -91,16 +91,16 @@ test("a binding for passkey-only sign-in or rate limits adds its tables", async 
   const getSchema = async (
     value: string,
     passkey = `{ allowPasskeyOnly: ${value} }`,
-    totp = '{ issuer: "Example", encryptionKey: undefined, mailer }'
+    totp = '{ issuer: "Example", encryptionKey: undefined }'
   ) => {
     await write(
       "auth.ts",
       config
         .replace("export const auth", `${mailer}\nexport const auth`)
-        .replace("password: {", `password: { mailer, twoFactor: { totp: ${totp} },`)
+        .replace("password: {", `password: { twoFactor: { totp: ${totp} },`)
         .replace(
           'rateLimit: "memory"',
-          `passkey: ${passkey}, oauth: { acme: { ...provider, mailer } }, rateLimit: ${value}`
+          `passkey: ${passkey}, oauth: { acme: { ...provider, authorizationParams: mailer } }, rateLimit: ${value}`
         )
     )
 
@@ -853,6 +853,8 @@ if (URL.canParse(\`https://example.com:a\${env.PORT}\`) || URL.canParse(input + 
       "oauth.google.tokenURL must be a URL"
     ],
     ['origin: "https:///app", rateLimit:', "origin must be a URL"],
+    ["twoFactor: env.TWO_FACTOR, rateLimit:", 'Unknown option "twoFactor"'],
+    ["passkey: { banana: env.BANANA }, rateLimit:", 'Unknown option "passkey.banana"'],
     ['jwt: { key: env.KEY, algorithm: "hs256" }, rateLimit:', "jwt.algorithm must be"],
     ['trustedOrigins: [env.ORIGIN, "b.com"], rateLimit:', "trustedOrigins[1] must be a URL"],
     [
