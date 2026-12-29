@@ -391,16 +391,27 @@ describe.each(["sqlite", "postgresql"] as const)(
       await write("auth-schema.ts", quoted)
       expect((await run()).code).toBe(0)
 
-      const schema = quoted.replace(/(Table\("passkey", \{[^]*?)"userId"\)/, '$1"user_id")')
-      expect(schema).toContain('"userId": text("user_id")')
-      await write("auth-schema.ts", schema)
-      const { code, output } = await run()
-      expect(code).toBe(1)
-      expect(output).toContain("Your config doesn't have the names passkey.user_id (userId).")
+      for (const comment of ["", '/* was "userId" */ ', "// The old name\n"]) {
+        const schema = quoted.replace(
+          /(Table\("passkey", \{[^]*?"userId": )(text\()"userId"\)/,
+          `$1${comment}$2${comment}"user_id")`
+        )
+
+        expect(schema).toContain(`text(${comment}"user_id")`)
+        await write("auth-schema.ts", schema)
+        const { code, output } = await run()
+        expect(code).toBe(1)
+        expect(output).toContain("Your config doesn't have the names passkey.user_id (userId).")
+      }
 
       // Without a name of its own, a column has the one of its key.
-      const inferred = quoted.replace(/("passkeyOnly": \w+\()"passkeyOnly"(, )?/, "$1")
+      const inferred = `${quoted
+        .replace(/("passkeyOnly": \w+\()"passkeyOnly"(, )?/, "$1")
+        // This isn't the start of a comment.
+        .replace('text("name")', 'text("name").default("/*")')}// */\n`
+
       expect(inferred).toMatch(/"passkeyOnly": \w+\([^"]/)
+      expect(inferred).toContain('default("/*")')
       await write("auth-schema.ts", inferred)
       await write("auth.ts", getConfig("camelCase: true, ", "  passkey: {},\n"))
       const removed = await run()

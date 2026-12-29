@@ -88,7 +88,13 @@ const singletonIndexName = /^verifications?(_t|T)arget(_i|I)d(_a|A)ction(_i|I)nd
 
 // Reads a Drizzle schema that this command wrote. It can be formatted since then, and its columns can
 // be in another order.
-function readDrizzleSchema(source: string): SchemaFacts {
+function readDrizzleSchema(text: string): SchemaFacts {
+  // Without comments, because they can have the names of columns in quotes too.
+  const source = text.replace(
+    /("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)|\/\*[^]*?\*\/|\/\/.*/g,
+    "$1"
+  )
+
   // Each one starts with its name, and ends where the next one starts.
   const found = source.split(/Table\s*\(\s*(?=["'`])/).flatMap((table) => {
     const name = /^["'`](\w+)["'`]/.exec(table)?.[1]
