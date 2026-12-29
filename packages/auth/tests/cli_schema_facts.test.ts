@@ -379,7 +379,11 @@ describe.each(["sqlite", "postgresql"] as const)(
 
     // A formatter can put the keys in quotes, and they look like the names from the config then.
     test("don't hide a column behind its key", async () => {
-      await write("auth.ts", getConfig("camelCase: true, ", "  passkey: {},\n"))
+      await write(
+        "auth.ts",
+        getConfig("camelCase: true, ", "  passkey: { allowPasskeyOnly: true },\n")
+      )
+
       expect((await run()).code).toBe(0)
 
       const quoted = (await read("auth-schema.ts")).replace(/^( +)(\w+): /gm, '$1"$2": ')
@@ -393,6 +397,15 @@ describe.each(["sqlite", "postgresql"] as const)(
       const { code, output } = await run()
       expect(code).toBe(1)
       expect(output).toContain("Your config doesn't have the names passkey.user_id (userId).")
+
+      // Without a name of its own, a column has the one of its key.
+      const inferred = quoted.replace(/("passkeyOnly": \w+\()"passkeyOnly"(, )?/, "$1")
+      expect(inferred).toMatch(/"passkeyOnly": \w+\([^"]/)
+      await write("auth-schema.ts", inferred)
+      await write("auth.ts", getConfig("camelCase: true, ", "  passkey: {},\n"))
+      const removed = await run()
+      expect(removed.code).toBe(1)
+      expect(removed.output).toMatch(/^Your config no longer needs [^.]*\bpasskey_only\b/)
     })
 
     // --allow-removal skips all of it, so someone who can lose the sessions has to know the rest.
