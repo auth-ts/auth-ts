@@ -78,9 +78,12 @@ function createPostgresDriver(db: PostgresDatabase): AuthDatabaseDriver {
   }
 }
 
-function createSQLiteDriver(db: SQLiteDatabase): AuthDatabaseDriver {
-  // Queries of other requests could run inside its open transaction, and be undone with it.
-  if ("resultKind" in db && db.resultKind === "async" && !hasBatch(db)) {
+function createSQLiteDriver(connection: SQLiteDatabase): AuthDatabaseDriver {
+  // withReplicas of Drizzle 0.45 leaves out batch. Everything here goes to the primary anyway.
+  const db = "$primary" in connection ? (connection.$primary as SQLiteDatabase) : connection
+
+  // Any other would commit its transaction before the changes in it have run.
+  if (!hasBatch(db) && !("resultKind" in db && db.resultKind === "sync")) {
     throw new Error("Drizzle needs a SQLite connection that is synchronous or has batch")
   }
 
@@ -130,7 +133,7 @@ async function withDriverError<T>(result: Promise<T>): Promise<T> {
 }
 
 function hasBatch<T extends object>(db: T): db is T & Batch {
-  return "batch" in db
+  return "batch" in db && typeof db.batch === "function"
 }
 
 function isD1(client: any): client is D1 {
