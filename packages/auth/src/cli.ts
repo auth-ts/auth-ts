@@ -729,11 +729,26 @@ function getRemovalError(
   }
 
   const renamed = getRenamed(current, schema, options)
+  const error = getDataError(current, schema, options)
 
-  if (renamed.length > 0) {
-    return `Your config doesn't have the names ${renamed.join(", ")}. Unless you tell drizzle-kit that they were renamed, the next migration would drop them with their data and create new, empty ones. To keep that data, first rename them to the names in parentheses with a migration. If you can lose it, run this again with --allow-removal.`
+  if (renamed.length === 0) {
+    return error
   }
 
+  // Can happen together with the others, and --allow-removal skips all of them.
+  const rest =
+    error === undefined
+      ? "."
+      : `, but only after you read the rest, because that skips all of it.\n${error}`
+
+  return `Your config doesn't have the names ${renamed.join(", ")}. Unless you tell drizzle-kit that they were renamed, the next migration would drop them with their data and create new, empty ones. To keep that data, first rename them to the names in parentheses with a migration. If you can lose it, run this again with --allow-removal${rest}`
+}
+
+function getDataError(
+  current: SchemaFacts,
+  schema: SchemaFacts,
+  options: SchemaOptions
+): string | undefined {
   const idTypes = getIdTypes(schema, options)
 
   const changedIds = [...getIdTypes(current, options)].filter(

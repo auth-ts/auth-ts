@@ -318,17 +318,15 @@ describe.each(["sqlite", "postgresql"] as const)(
         .replace('"last_used_time_step"', '"lastUsedTimeStep"')
 
       await write("auth-schema.ts", schema)
-      await createMigration("1.0", dialect)
 
       const renamed =
         "Your config doesn't have the names twoFactors (two_factor), lastUsedTimeStep (last_used_time_step)."
 
-      // With the schema that has the same names too.
-      await write("auth.ts", withKeys)
       const current = await run()
       expect(current.code).toBe(1)
       expect(current.output).toContain(renamed)
       expect(await read("auth-schema.ts")).toBe(schema)
+      await createMigration("1.0", dialect)
 
       await write("auth-schema.ts", oldSchema)
       const stale = await run()
@@ -347,6 +345,49 @@ describe.each(["sqlite", "postgresql"] as const)(
       expect(await read("auth-schema.ts")).toBe(oldSchema)
 
       expect(await run("--allow-removal")).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+    })
+
+    // --allow-removal skips all of it, so someone who can lose the sessions has to know the rest.
+    test("don't hide what else the next migration would delete", async () => {
+      const withSessions = async (config: string) => {
+        await write("auth.ts", config)
+        expect((await run("--allow-removal")).code).toBe(0)
+        const schema = await read("auth-schema.ts")
+        await write("auth-schema.ts", schema.replace('Table("session"', 'Table("sessions"'))
+      }
+
+      const renamed =
+        /^Your config doesn't have the names sessions \(session\)\. .* If you can lose it, run this again with --allow-removal, but only after you read the rest, because that skips all of it\.\n/
+
+      await withSessions(getConfig("", "  passkey: { allowPasskeyOnly: true },\n"))
+      await write("auth.ts", getConfig(""))
+      const removed = await run()
+      expect(removed.code).toBe(1)
+      expect(removed.output).toMatch(renamed)
+
+      expect(removed.output).toContain(
+        "Your config no longer needs passkey, recovery_code, passkey_only,"
+      )
+
+      expect(removed.output).toContain("Accounts that only allow passkeys could then be opened")
+
+      await write(
+        "auth.ts",
+        getConfig('id: { user: "integer" }, ', "  passkey: { allowPasskeyOnly: true },\n")
+      )
+
+      const changed = await run()
+      expect(changed.output).toMatch(renamed)
+      expect(changed.output).toContain("Your config changes the type of the IDs of user (text to ")
+
+      await withSessions(getConfig("id: () => crypto.randomUUID(), "))
+      await write("auth.ts", getConfig(""))
+      const withoutIndex = await run()
+      expect(withoutIndex.output).toMatch(renamed)
+
+      expect(withoutIndex.output).toContain(
+        "Your config no longer chooses the IDs of verifications"
+      )
     })
 
     test("are found next to a table of the app that has their name", async () => {
