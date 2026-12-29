@@ -110,14 +110,25 @@ describe("the option", () => {
     await client.close()
   })
 
-  test.each<[Dialect, IdOption | undefined]>([
-    ["sqlite", undefined],
-    ["sqlite", "integer"],
-    ["sqlite", { default: "integer", session: "uuid" }],
-    ["postgresql", undefined],
-    ["postgresql", "integer"],
-    ["postgresql", "uuid"]
-  ])("the schema imports only what it uses, on %s with %j", (dialect, id) => {
+  // Written out here, because the generator chooses them by looking for each name in what it wrote.
+  // An unused one fails with noUnusedLocals.
+  const sqliteImports = "blob, index, integer, sqliteTable, text, uniqueIndex"
+  const postgresImports = "bigint, boolean, customType, index, pgTable, text, uniqueIndex"
+
+  test.each<[Dialect, IdOption | undefined, string]>([
+    ["sqlite", undefined, "blob, index, integer, primaryKey, sqliteTable, text, uniqueIndex"],
+    ["sqlite", "integer", sqliteImports],
+    [
+      "sqlite",
+      { default: "integer", session: "uuid" },
+      "blob, index, integer, primaryKey, sqliteTable, text, uniqueIndex"
+    ],
+    ["sqlite", "uuid", "blob, index, integer, primaryKey, sqliteTable, text, uniqueIndex"],
+    ["postgresql", undefined, postgresImports],
+    ["postgresql", "integer", postgresImports],
+    ["postgresql", { default: "integer", session: "uuid" }, `${postgresImports}, uuid`],
+    ["postgresql", "uuid", `${postgresImports}, uuid`]
+  ])("the schema imports what it uses, on %s with %j", (dialect, id, expected) => {
     const schema = generateDrizzleSchema({
       ...createOptions(
         { emailAddress: true, passkey: true, signinCode: true },
@@ -128,12 +139,13 @@ describe("the option", () => {
       ids: resolveIds(id, dialect)
     })
 
-    // Such as with noUnusedLocals.
-    for (const [, names] of schema.matchAll(/^import \{ (.*) \} from/gm)) {
-      for (const name of names!.split(", ")) {
-        expect(schema.split(new RegExp(`(?<![.\\w])${name}[(<\`]`)).length, name).toBeGreaterThan(1)
-      }
-    }
+    // Without IDs that derive from their action, an index with a condition replaces codes.
+    const helpers = id === undefined ? "isNotNull" : "isNotNull, sql"
+
+    expect(schema.match(/^import .*/gm)).toEqual([
+      `import { ${helpers} } from "drizzle-orm"`,
+      `import { ${expected} } from "drizzle-orm/${dialect === "sqlite" ? "sqlite" : "pg"}-core"`
+    ])
   })
 
   test("never makes an ID for a schema", () => {

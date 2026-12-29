@@ -21,6 +21,7 @@ const slowFiles: Record<string, number> = {
   "option_migrations_postgres_stable.test.ts": 20,
   "declarations.test.ts": 18,
   "cli_migrations_branches.test.ts": 16,
+  "cli_schema_facts.test.ts": 16,
   "generated_ids_signin.test.ts": 16,
   "id_migrations.test.ts": 16,
   "mongo_database.test.ts": 14,
