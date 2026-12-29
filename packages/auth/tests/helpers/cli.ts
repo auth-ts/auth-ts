@@ -33,6 +33,15 @@ import { createAuth, createAuthDatabase } from "@auth-ts/auth"
 
 const send = async () => {}
 
+const provider = {
+  clientId: "a",
+  clientSecret: "a",
+  authorizationURL: "https://example.com/authorize",
+  tokenURL: "https://example.com/token",
+  scopes: [],
+  getUser: send
+}
+
 export const auth = createAuth({
   database: createAuthDatabase({
     query: env.DB.query,

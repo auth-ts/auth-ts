@@ -1,0 +1,433 @@
+import { describe, expect, expectTypeOf, test, vi } from "vitest"
+import { type AuthOptions, createAuth } from "../src/index"
+import { getProviderUser } from "../src/oauth"
+import { createSharedServer } from "../src/server"
+import { createTestApp } from "./helpers/app"
+import { DocumentDatabase } from "./helpers/document_database"
+import { createProviderServer } from "./helpers/provider"
+
+// Each decision is checked twice: typecheck fails if @ts-expect-error has no error, and the test fails if
+// createAuth disagrees.
+const database = new DocumentDatabase()
+const send = vi.fn(async () => {})
+const emailAddress = { sendCode: send }
+const phoneNumber = { sendCode: send }
+const key = "a".repeat(32)
+const totp = { issuer: "Example", encryptionKey: key }
+const acme = createProviderServer().config
+const base = { database, emailAddress, password: true } as const
+const text: any = "false"
+
+const createUntyped = (options: object) => createAuth({ ...base, ...options } as AuthOptions)
+
+describe("OAuth providers", () => {
+  const { getUser, ...withoutGetUser } = acme
+  const { clientId, ...withoutClientId } = acme
+  const { scopes, ...withoutScopes } = acme
+
+  test("need getUser, also while they are off", () => {
+    const message = "oauth.acme.getUser must be a function"
+    // @ts-expect-error getUser is missing
+    expect(() => createAuth({ database, oauth: { acme: withoutGetUser } })).toThrow(message)
+
+    expect(() =>
+      // @ts-expect-error getUser is missing
+      createAuth({ ...base, oauth: { acme: { ...withoutGetUser, enabled: false } } })
+    ).toThrow(message)
+
+    // @ts-expect-error it isn't a function
+    expect(() => createAuth({ database, oauth: { acme: { ...acme, getUser: true } } })).toThrow(
+      message
+    )
+
+    expect(() =>
+      createUntyped({ oauth: { acme, other: { ...acme, getUser: undefined } } })
+    ).toThrow("oauth.other.getUser must be a function")
+
+    createAuth({ database, oauth: { acme } })
+    createAuth({ ...base, oauth: { acme: { ...acme, enabled: false } } })
+    createAuth({ ...base, oauth: { acme: { ...withoutGetUser, getUser } } })
+  })
+
+  test("need their other settings", () => {
+    // @ts-expect-error clientId is missing
+    expect(() => createAuth({ database, oauth: { acme: withoutClientId } })).toThrow(
+      "oauth.acme.clientId must be a string"
+    )
+
+    // @ts-expect-error scopes is missing
+    expect(() => createAuth({ database, oauth: { acme: withoutScopes } })).toThrow(
+      "oauth.acme.scopes must be a list of strings"
+    )
+
+    // @ts-expect-error scopes is a list
+    expect(() => createAuth({ database, oauth: { acme: { ...acme, scopes: "email" } } })).toThrow(
+      "oauth.acme.scopes must be a list of strings"
+    )
+
+    expect(() =>
+      createAuth({
+        database,
+        // @ts-expect-error there are two ways
+        oauth: { acme: { ...acme, tokenEndpointAuthMethod: "client_secret_jwt" } }
+      })
+    ).toThrow(
+      "oauth.acme.tokenEndpointAuthMethod must be client_secret_post or client_secret_basic"
+    )
+
+    createAuth({ database, oauth: { acme: { ...withoutClientId, clientId } } })
+    createAuth({ database, oauth: { acme: { ...withoutScopes, scopes } } })
+
+    createAuth({
+      database,
+      oauth: { acme: { ...acme, tokenEndpointAuthMethod: "client_secret_basic" } }
+    })
+  })
+
+  test("are in an object", () => {
+    // @ts-expect-error they need a name
+    expect(() => createAuth({ ...base, oauth: [acme] })).toThrow("oauth must be an object")
+
+    // Such as a condition in JavaScript. TypeScript refuses undefined in a literal too.
+    expect(() =>
+      // @ts-expect-error leave out the name instead
+      createAuth({ ...base, oauth: { acme: undefined } })
+    ).toThrow("oauth.acme must be a provider")
+
+    createAuth({ ...base, oauth: undefined })
+    createAuth({ ...base, oauth: {} })
+  })
+
+  test("can wait for an environment variable until someone signs in", async () => {
+    const missing = process.env.AUTH_TS_MISSING!
+    expectTypeOf(missing).toEqualTypeOf<string>()
+
+    for (const setting of ["clientId", "clientSecret", "authorizationURL", "tokenURL"] as const) {
+      const oauth = { acme: { ...createProviderServer().config, [setting]: missing } }
+      const app = await createTestApp({ methods: ["oauth"], oauth })
+
+      expect(await app.openBrowser().run("start_oauth_signin", oauthValues)).toBe(
+        "unexpected_error"
+      )
+
+      expect(app.logs).toMatchObject([
+        { type: "action_internal_error", message: `Error: oauth.acme.${setting} is not set` }
+      ])
+    }
+  })
+
+  test("say what getUser forgot to return", async () => {
+    const getUser: any = async () => {}
+
+    await expect(getProviderUser({ ...acme, getUser }, "a")).rejects.toThrow(
+      "getUser must return an id"
+    )
+  })
+})
+
+const oauthValues = { provider: "acme", redirectURL: "/", errorURL: "/" }
+
+test("an authenticator app needs an issuer and a key", () => {
+  const needsBoth = "password.twoFactor.totp needs an issuer and an encryptionKey"
+
+  expect(() =>
+    // @ts-expect-error issuer is missing
+    createAuth({ ...base, password: { twoFactor: { totp: { encryptionKey: key } } } })
+  ).toThrow(needsBoth)
+
+  expect(() =>
+    // @ts-expect-error encryptionKey is missing
+    createAuth({ ...base, password: { twoFactor: { totp: { issuer: "Example" } } } })
+  ).toThrow(needsBoth)
+
+  // @ts-expect-error it's an object
+  expect(() => createAuth({ ...base, password: { twoFactor: { totp: "Example" } } })).toThrow(
+    needsBoth
+  )
+
+  expect(() =>
+    // @ts-expect-error issuer is text
+    createAuth({ ...base, password: { twoFactor: { totp: { ...totp, issuer: true } } } })
+  ).toThrow("password.twoFactor.totp.issuer must be a string that isn't empty")
+
+  // An environment variable can be missing during a build.
+  const encryptionKey = process.env.AUTH_TS_MISSING!
+  createAuth({ ...base, password: { twoFactor: { totp: { issuer: "Example", encryptionKey } } } })
+  createAuth({ ...base, password: { twoFactor: { totp } } })
+  createAuth({ ...base, password: { twoFactor: { totp: undefined, emailAddress: true } } })
+})
+
+test("a JWT needs a key unless it's off", () => {
+  // @ts-expect-error key is missing
+  expect(() => createAuth({ ...base, jwt: {} })).toThrow("jwt needs a key")
+  // @ts-expect-error key is missing
+  expect(() => createAuth({ ...base, jwt: { enabled: true } })).toThrow("jwt needs a key")
+  // @ts-expect-error it's an object
+  expect(() => createAuth({ ...base, jwt: key })).toThrow("jwt needs a key")
+
+  createAuth({ ...base, jwt: { key } })
+  createAuth({ ...base, jwt: { key: process.env.AUTH_TS_MISSING! } })
+  createAuth({ ...base, jwt: { enabled: false } })
+  createAuth({ ...base, jwt: false })
+  createAuth({ ...base, jwt: { key, algorithm: "HS256" } })
+})
+
+test("a contact needs sendCode", () => {
+  const message = "emailAddress needs a sendCode function"
+  // @ts-expect-error sendCode is missing
+  expect(() => createAuth({ database, emailAddress: {}, password: true })).toThrow(message)
+
+  expect(() =>
+    // @ts-expect-error sendCode isn't a function
+    createAuth({ database, emailAddress: { sendCode: "a" }, password: true })
+  ).toThrow(message)
+
+  // Nothing sends codes here, but adding a method later would.
+  expect(() =>
+    // @ts-expect-error sendCode is missing
+    createAuth({ database, emailAddress: {}, oauth: { acme } })
+  ).toThrow(message)
+
+  createAuth({ database, emailAddress, password: {} })
+  createAuth({ database, phoneNumber, password: {} })
+})
+
+test("notices without emailAddress are left out", () => {
+  const sendPasskeyDeletedNotificationEmail = send
+
+  // @ts-expect-error there's nowhere to send it. The rest of the setup works, so it still starts.
+  createAuth({
+    database,
+    phoneNumber,
+    signinCode: true,
+    passkey: { sendPasskeyDeletedNotificationEmail }
+  })
+
+  // TypeScript allows it in a variable.
+  const passkey = { allowPasskeyOnly: true, sendPasskeyDeletedNotificationEmail }
+  createAuth({ database, phoneNumber, signinCode: true, passkey })
+})
+
+test("the database is required", () => {
+  // @ts-expect-error there are no options
+  expect(() => createAuth()).toThrow("createAuth needs an object with your options")
+  // @ts-expect-error database is missing
+  expect(() => createAuth({ emailAddress, password: true })).toThrow("database must be { db }")
+
+  expect(() =>
+    // @ts-expect-error db is missing
+    createAuth({ database: { plural: true }, emailAddress, password: true })
+  ).toThrow("database.db must be your Drizzle connection")
+})
+
+test("switches only take true and false", () => {
+  // Any comes from JSON or an environment variable, for example. "false" would count as on.
+  const configs: [string, () => unknown][] = [
+    [
+      "passkey.allowPasskeyOnly",
+      () => createAuth({ ...base, passkey: { allowPasskeyOnly: text } })
+    ],
+    [
+      "session.accountSwitching",
+      () => createAuth({ ...base, session: { accountSwitching: text } })
+    ],
+    ["logs.requestEvent", () => createAuth({ ...base, logs: { requestEvent: text } })],
+    [
+      "oauth.acme.enabled",
+      () => createAuth({ ...base, oauth: { acme: { ...acme, enabled: text } } })
+    ],
+    [
+      "oauth.acme.automaticLinking",
+      () => createAuth({ ...base, oauth: { acme: { ...acme, automaticLinking: text } } })
+    ],
+    [
+      "password.twoFactor.allowRememberDevice",
+      () => createAuth({ ...base, password: { twoFactor: { totp, allowRememberDevice: text } } })
+    ]
+  ]
+
+  for (const [name, create] of configs) {
+    expect(create).toThrow(`${name} must be true or false`)
+  }
+
+  for (const value of [true, false, undefined]) {
+    createUntyped({
+      passkey: { allowPasskeyOnly: value },
+      session: { accountSwitching: value },
+      logs: { requestEvent: value },
+      oauth: { acme: { ...acme, enabled: value, automaticLinking: value } },
+      password: { twoFactor: { totp, allowRememberDevice: value } }
+    })
+  }
+
+  // @ts-expect-error a string
+  expect(() => createAuth({ ...base, allowSignup: "false" })).toThrow(
+    "allowSignup must be true, false or a function"
+  )
+
+  // @ts-expect-error a string
+  expect(() => createAuth({ ...base, allowSignin: "false" })).toThrow(
+    "allowSignin must be true, false or a function"
+  )
+
+  createAuth({ ...base, allowSignup: false, allowSignin: () => true })
+})
+
+test("functions have to be functions, and aren't called", () => {
+  const notFunctions: [string, object][] = [
+    ["setCookie", { setCookie: true }],
+    ["onSignup", { onSignup: "a" }],
+    ["onSignin", { onSignin: {} }],
+    ["onAccountDeleted", { onAccountDeleted: true }],
+    ["password.validate", { password: { validate: true } }],
+    ["password.sendPasswordUpdatedEmail", { password: { sendPasswordUpdatedEmail: true } }],
+    [
+      "password.twoFactor.sendRecoveryCodeUsedNotificationEmail",
+      { password: { twoFactor: { totp, sendRecoveryCodeUsedNotificationEmail: true } } }
+    ],
+    [
+      "passkey.sendAccountRecoveredNotificationEmail",
+      { passkey: { sendAccountRecoveredNotificationEmail: true } }
+    ],
+    [
+      "emailAddress.sendSignedInNotificationEmail",
+      { emailAddress: { sendCode: send, sendSignedInNotificationEmail: true } }
+    ]
+  ]
+
+  for (const [name, options] of notFunctions) {
+    expect(() => createUntyped(options)).toThrow(`${name} must be a function`)
+  }
+
+  const call = vi.fn()
+
+  createAuth({
+    database,
+    emailAddress: { sendCode: call, sendSignedInNotificationEmail: call },
+    phoneNumber: { sendCode: call },
+    password: { validate: call, sendPasswordUpdatedEmail: call },
+    oauth: { acme: { ...acme, getUser: call } },
+    allowSignup: call,
+    allowSignin: call,
+    onSignup: call,
+    onSignin: call,
+    onAccountDeleted: call,
+    rateLimit: call,
+    setCookie: call
+  })
+
+  expect(call).not.toHaveBeenCalled()
+})
+
+test("names other settings that can't work", () => {
+  // @ts-expect-error there's no such limit
+  expect(() => createAuth({ ...base, rateLimit: "redis" })).toThrow("rateLimit must be true, false")
+  // @ts-expect-error it isn't one switch
+  expect(() => createAuth({ ...base, logs: true })).toThrow("logs must be an object")
+  // @ts-expect-error a number
+  expect(() => createAuth({ ...base, session: 60 })).toThrow("session must be an object")
+  // @ts-expect-error a string
+  expect(() => createAuth({ ...base, cookies: "a" })).toThrow("cookies must be an object")
+
+  // @ts-expect-error a string
+  expect(() => createAuth({ ...base, applicationActions: "export_data" })).toThrow(
+    "applicationActions must be a list of names"
+  )
+
+  // @ts-expect-error a string
+  expect(() => createAuth({ ...base, trustedOrigins: "https://a.com" })).toThrow(
+    "trustedOrigins must be a list of URLs"
+  )
+
+  // TypeScript can't know these.
+  expect(() => createAuth({ ...base, origin: "example.com" })).toThrow("origin must be a URL")
+
+  expect(() => createAuth({ ...base, trustedOrigins: ["https://a.com", "b.com"] })).toThrow(
+    "trustedOrigins[1] must be a URL"
+  )
+})
+
+test("a log that is undefined keeps its default", () => {
+  const debug = process.env.AUTH_TS_MISSING === "true" ? true : undefined
+  const options = { ...base, logs: { internalError: debug, requestEvent: debug } } as AuthOptions
+
+  expect(createSharedServer(options).logging).toMatchObject({
+    internalError: true,
+    requestEvent: false
+  })
+})
+
+test("null counts as left out for whole options", () => {
+  const names = "phoneNumber username passkey signinCode oauth jwt session cookies logs setCookie"
+
+  const leftOut = createSharedServer(base)
+  const options = { ...base, ...Object.fromEntries(names.split(" ").map((name) => [name, null])) }
+  const { authMethods, session, logging, jwt } = createSharedServer(options as AuthOptions)
+
+  expect({ authMethods, session, logging, jwt }).toEqual({
+    authMethods: leftOut.authMethods,
+    session: leftOut.session,
+    logging: leftOut.logging,
+    jwt: null
+  })
+})
+
+describe("misspelled options", () => {
+  test.each<[object, string]>([
+    [{ allowSignups: false }, "allowSignups isn't an option. Did you mean allowSignup?"],
+    [{ onSignIn: send }, "onSignIn isn't an option. Did you mean onSignin?"],
+    [{ emailAddres: emailAddress }, "Did you mean emailAddress?"],
+    [{ emailAddress: { sendCodes: send } }, "emailAddress.sendCodes isn't an option"],
+    [{ password: { enable: false } }, "password.enable isn't an option. Did you mean enabled?"],
+    [{ password: { twofactor: { totp } } }, "Did you mean twoFactor?"],
+    [
+      { password: { twoFactor: { totp, enable: false } } },
+      "password.twoFactor.enable isn't an option"
+    ],
+    [{ password: { twoFactor: { totp: { ...totp, issur: "a" } } } }, "Did you mean issuer?"],
+    [{ passkey: { allowPasskeyOnyl: true } }, "Did you mean allowPasskeyOnly?"],
+    [{ username: { enabledd: false } }, "username.enabledd isn't an option"],
+    [{ session: { accountSwitchng: true } }, "Did you mean accountSwitching?"],
+    [{ jwt: { key, algoritm: "ES256" } }, "Did you mean algorithm?"],
+    [{ cookies: { prefx: "myapp" } }, "cookies.prefx isn't an option. Did you mean prefix?"],
+    [{ logs: { requestEvents: true } }, "Did you mean requestEvent?"],
+    [{ database: { db: {}, camelcase: true } }, "Did you mean camelCase?"],
+    [{ oauth: { acme: { ...acme, enable: false } } }, "oauth.acme.enable isn't an option"],
+    [{ oauth: { acme: { ...acme, callbackUrl: "" } } }, "Did you mean callbackURL?"],
+    [
+      { oauth: { acme: { ...acme, scope: [] } } },
+      "oauth.acme.scope isn't an option. Did you mean scopes?"
+    ]
+  ])("%j", (options, message) => {
+    expect(() => createUntyped(options)).toThrow(message)
+  })
+
+  test("are also found in a variable, where TypeScript allows other fields", () => {
+    const session = { expiresIn: 60, accountSwitchng: true }
+    expect(() => createAuth({ ...base, session })).toThrow("Did you mean accountSwitching?")
+  })
+
+  test("the app's own fields stay allowed", () => {
+    const own = { note: "a", mailer: {}, appName: "Test", version: 1, logo: "a", key: "a" }
+    const provider = { ...acme, ...own, label: "Acme" }
+    const logs = { requestEvent: true, ...own }
+    const passwordWithFields = { reset: true, ...own }
+
+    const options = {
+      ...own,
+      database,
+      emailAddress: { ...emailAddress, ...own },
+      password: passwordWithFields,
+      oauth: { acme: provider },
+      logs
+    }
+
+    createAuth(options)
+  })
+
+  test("functions of another option stay allowed, but aren't used", () => {
+    const passkey = { enabled: true, sendSignedInNotificationEmail: send }
+    const { emails } = createSharedServer({ ...base, passkey })
+    expect(emails.sendSignedInNotificationEmail).toBeUndefined()
+  })
+})

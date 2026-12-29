@@ -114,6 +114,23 @@ Turning passkeys off never lets them in another way. `false` leaves `allowPasske
 
 `allowSignup`, `allowSignin`, `accountSwitching`, `allowPasskeyOnly`, `allowRememberDevice` and `automaticLinking` were always `true` or `false`, and mean what they say.
 
+## Mistakes in your options
+
+TypeScript finds most mistakes in your editor. `createAuth` finds them too when your app starts, for JavaScript and for settings that are only known then. It says which setting is wrong:
+
+- **A missing or wrong setting,** such as `oauth.acme.getUser must be a function`. Providers and methods that are off are checked too. `createAuth` never calls your functions to check them.
+- **A value that isn't `true` or `false`,** such as `"false"` from an environment variable, which would count as on.
+- **A misspelled option,** such as `password.enable isn't an option. Did you mean enabled?` This compares names, so it finds a different case and one wrong, missing, extra or swapped letter. Names of up to 4 letters are only compared by case.
+
+Your options can have other fields of your own in a variable, and `createAuth` ignores them. Only `signinCode`, `password.reset` and `password.twoFactor.identityVerification` refuse all of them.
+
+These wait until they're used, and then log an error such as `oauth.google.clientId is not set`:
+
+- **Environment variables that are missing,** because a build may not have them. This is for the client ID, client secret, URLs and scopes of a provider, the `key` of `jwt`, and the `issuer` and `encryptionKey` of `totp`. The setting has to be there, even if its value is `undefined`.
+- **What `getUser` returns,** when someone signs in.
+
+`password.sendPasswordUpdatedEmail`, `password.sendPasswordRemovedEmail` and the emails of `passkey` are never sent without `emailAddress`. TypeScript refuses them there, but your app still starts.
+
 ## Password validation
 
 Passwords accept printable Unicode characters (10 to 100 UTF-16 code units, no leading or trailing space, rejecting ASCII/C1 control characters `< 0x20`, `0x7f..0x9f` and lone surrogates `0xd800..0xdfff`) and are checked against Have I Been Pwned. Most emoji count as two.

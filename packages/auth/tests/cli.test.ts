@@ -64,7 +64,7 @@ test.for([
       "auth.ts",
       config
         .replace(/ {2}password: .*\n/, "")
-        .replace("rateLimit:", `oauth: { acme: { getUser: send } }, ${options} rateLimit:`)
+        .replace("rateLimit:", `oauth: { acme: provider }, ${options} rateLimit:`)
     )
 
   await writeConfig(getSwitches("true"))
@@ -91,7 +91,7 @@ test("a binding for passkey-only sign-in or rate limits adds its tables", async 
   const getSchema = async (
     value: string,
     passkey = `{ allowPasskeyOnly: ${value} }`,
-    totp = '{ issuer: "Example", mailer }'
+    totp = '{ issuer: "Example", encryptionKey: undefined, mailer }'
   ) => {
     await write(
       "auth.ts",
@@ -100,7 +100,7 @@ test("a binding for passkey-only sign-in or rate limits adds its tables", async 
         .replace("password: {", `password: { mailer, twoFactor: { totp: ${totp} },`)
         .replace(
           'rateLimit: "memory"',
-          `passkey: ${passkey}, oauth: { acme: { getUser: send, mailer } }, rateLimit: ${value}`
+          `passkey: ${passkey}, oauth: { acme: { ...provider, mailer } }, rateLimit: ${value}`
         )
     )
 
@@ -124,6 +124,11 @@ test("a binding for passkey-only sign-in or rate limits adds its tables", async 
       'Object.assign(Object.create(null), { issuer: "Example", encryptionKey: env.KEY })'
     )
   ).toBe(schema)
+
+  // Also when all of it is a binding, next to a switch that is one.
+  expect(await getSchema("env.FLAG", undefined, "env.TOTP, allowRememberDevice: env.FLAG")).toBe(
+    schema
+  )
 })
 
 test("finds auth.ts and writes the tables it needs", async ({ run, read, write }) => {
@@ -220,18 +225,9 @@ test("still refuses to remove data with type arguments", async ({ run, read, wri
 })
 
 test("leaves out the columns for codes when the app sends none", async ({ run, read, write }) => {
-  const provider = `{
-    clientId: "",
-    clientSecret: "",
-    authorizationURL: "",
-    tokenURL: "",
-    scopes: [],
-    getUser: send
-  }`
-
   await write(
     "auth.ts",
-    config.replace(/  emailAddress: \{[^]*password: .*\n/, `  oauth: { acme: ${provider} },\n`)
+    config.replace(/  emailAddress: \{[^]*password: .*\n/, "  oauth: { acme: provider },\n")
   )
 
   expect(await run("generate")).toEqual({ code: 0, output: `Wrote auth-schema.ts${foundNothing}` })
@@ -265,7 +261,7 @@ test("keeps the columns of a method that is turned off", async ({ run, read, wri
       .replace("signinCode: {", "signinCode: { enabled: false,")
       .replace("passkey: {", "passkey: { enabled: false,")
       .replace("password: {", "password: { enabled: false,")
-      .replace("rateLimit:", "oauth: { acme: { getUser: send } }, rateLimit:")
+      .replace("rateLimit:", "oauth: { acme: provider }, rateLimit:")
   )
 
   await run("generate")
@@ -378,7 +374,10 @@ test("only removes email addresses when asked", async ({ run, read, write }) => 
   // A provider that is turned off still keeps them.
   await write(
     "auth.ts",
-    phoneConfig.replace("rateLimit:", "oauth: { acme: { enabled: false } }, rateLimit:")
+    phoneConfig.replace(
+      "rateLimit:",
+      "oauth: { acme: { ...provider, enabled: false } }, rateLimit:"
+    )
   )
 
   expect((await run("generate")).code).toBe(0)
@@ -403,7 +402,7 @@ const removableConfig = config
   .replace(
     "rateLimit:",
     `${sendsTexts}username: {},
-  oauth: { acme: { getUser: send } },
+  oauth: { acme: provider },
   signinCode: { emailAddress: true },
   rateLimit:`
   )
@@ -429,8 +428,8 @@ const removals = [
   },
   {
     removed: ["oauth_account"],
-    option: "oauth: { acme: { getUser: send } },",
-    disabled: "oauth: { acme: { enabled: false } },",
+    option: "oauth: { acme: provider },",
+    disabled: "oauth: { acme: { ...provider, enabled: false } },",
     instruction:
       "To keep it, add an oauth provider back, with enabled: false to keep it turned off."
   }
@@ -546,7 +545,7 @@ test.for([
   }
 )
 
-const provider = "  oauth: { acme: { getUser: send } },\n"
+const provider = "  oauth: { acme: provider },\n"
 const sendsEmails = /  emailAddress: \{[^}]*\},\n/.exec(config)![0]
 const passwordOption = "  password: { reset: { emailAddress: true } },\n"
 const phoneNumber = `  ${sendsTexts.trim()}\n`
@@ -641,12 +640,12 @@ test("a provider keeps email addresses and accounts", async ({ run, read, write 
       `  ${sendsTexts}signinCode: { phoneNumber: true },\n  ${oauth}\n`
     )
 
-  await write("auth.ts", phoneOnly("oauth: { acme: { getUser: send }, other: { getUser: send } },"))
+  await write("auth.ts", phoneOnly("oauth: { acme: provider, other: provider },"))
   expect((await run("generate")).code).toBe(0)
   const schema = await read("auth-schema.ts")
 
   // One of two providers.
-  await write("auth.ts", phoneOnly("oauth: { acme: { getUser: send } },"))
+  await write("auth.ts", phoneOnly("oauth: { acme: provider },"))
   expect((await run("generate")).code).toBe(0)
   expect(await read("auth-schema.ts")).toBe(schema)
 
@@ -776,6 +775,23 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
     ${getOAuth("tokenEncryptionKey: [env.KEY, env.OLD_KEY],")}`
 
   await write("src/lib/auth.ts", config.replace("rateLimit:", options))
+  expect(await run("generate")).toMatchObject({ code: 0 })
+  expect(await read("src/lib/auth-schema.ts")).toBe(expected)
+
+  // These switches and names change no tables either, and getUser can be a function of another Worker.
+  const switches = `
+    logs: { requestEvent: env.LOG_EVENTS },
+    session: { accountSwitching: env.ACCOUNT_SWITCHING },
+    allowSignup: env.ALLOW_SIGNUP,
+    applicationActions: [env.ACTION],
+    ${getOAuth("automaticLinking: env.LINKING,")}`
+
+  const usesBinding = config
+    .replace("rateLimit:", switches)
+    .replace(/getUser: async .*/, "getUser: env.USERS.getUser")
+
+  expect(usesBinding).toContain("env.USERS")
+  await write("src/lib/auth.ts", usesBinding)
   expect(await run("generate")).toMatchObject({ code: 0 })
   expect(await read("src/lib/auth-schema.ts")).toBe(expected)
 

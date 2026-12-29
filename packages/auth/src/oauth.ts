@@ -1,5 +1,6 @@
 import { encodeBase64, encodeBase64urlNoPadding, encodeHexLowerCase } from "@oslojs/encoding"
 import { sha256 } from "./crypto"
+import { checkOAuthSettingsAreSet } from "./option_checks"
 import type { Server, SharedServer } from "./server"
 
 export interface OAuthUser {
@@ -75,6 +76,7 @@ export function createAuthorizationURL(
   state: string,
   codeVerifier: string
 ): string {
+  checkOAuthSettingsAreSet(providerName, provider)
   const codeChallenge = encodeBase64urlNoPadding(sha256(new TextEncoder().encode(codeVerifier)))
   const authorizationURL = new URL(provider.authorizationURL)
 
@@ -224,7 +226,7 @@ export async function getProviderUser(
     emailAddressVerified,
     name = null,
     picture = null
-  }: { [K in keyof OAuthUser]: unknown } = user
+  }: { [K in keyof OAuthUser]?: unknown } = user ?? {}
 
   if (typeof id !== "string" || id === "") {
     throw new Error("getUser must return an id")

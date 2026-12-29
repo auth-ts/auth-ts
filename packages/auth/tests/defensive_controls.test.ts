@@ -428,74 +428,78 @@ describe("TOTP encryption key startup check", () => {
     ).not.toThrow()
   })
 
-  test("defers failure when encryptionKey is undefined until first TOTP encryption use", async () => {
-    const database = trackDatabase(
-      await createSQLiteDatabase({
-        ...baseSchemaConfig,
-        twoFactor: true,
-        twoFactorTOTP: true
+  test.each(["encryptionKey", "issuer"])(
+    "defers failure when %s is undefined until first TOTP encryption use",
+    async (setting) => {
+      const database = trackDatabase(
+        await createSQLiteDatabase({
+          ...baseSchemaConfig,
+          twoFactor: true,
+          twoFactorTOTP: true
+        })
+      )
+
+      const logs: Record<string, unknown>[] = []
+
+      vi.spyOn(console, "log").mockImplementation((line: string) => {
+        logs.push(JSON.parse(line))
       })
-    )
 
-    const logs: Record<string, unknown>[] = []
+      const codes = new Map<string, string>()
 
-    vi.spyOn(console, "log").mockImplementation((line: string) => {
-      logs.push(JSON.parse(line))
-    })
-
-    const codes = new Map<string, string>()
-
-    const auth = createAuth({
-      database: database.database,
-      rateLimit: false,
-      emailAddress: {
-        sendCode: async ({ code, purpose }) => {
-          codes.set(purpose, code)
-        }
-      },
-      password: {
-        reset: { emailAddress: true },
-        twoFactor: {
-          totp: {
-            issuer: "Example",
-            encryptionKey: undefined as unknown as string
+      const auth = createAuth({
+        database: database.database,
+        rateLimit: false,
+        emailAddress: {
+          sendCode: async ({ code, purpose }) => {
+            codes.set(purpose, code)
+          }
+        },
+        password: {
+          reset: { emailAddress: true },
+          twoFactor: {
+            totp: {
+              issuer: "Example",
+              encryptionKey: "a".repeat(32),
+              [setting]: undefined
+            }
           }
         }
-      }
-    })
-
-    vi.stubGlobal("fetch", async () => new Response(`${"0".repeat(35)}:1\r\n`))
-
-    const browser = createBrowserForAuth(auth)
-    await expectOk(browser.run("start_signup", { emailAddress }))
-
-    await expectOk(
-      browser.run("verify_signup_email_address_verification_code", {
-        verificationCode: codes.get("signup")!
       })
-    )
 
-    await expectOk(browser.run("set_signup_password", { password }))
-    await expectOk(browser.run("start_two_factor_registration"))
-    await expectOk(browser.run("issue_identity_verification_email_code"))
+      vi.stubGlobal("fetch", async () => new Response(`${"0".repeat(35)}:1\r\n`))
 
-    await expectOk(
-      browser.run("verify_identity_verification_email_code", {
-        emailCode: codes.get("identity_verification")!
-      })
-    )
+      const browser = createBrowserForAuth(auth)
+      await expectOk(browser.run("start_signup", { emailAddress }))
 
-    const result = await browser.run("issue_two_factor_registration_totp_key")
-    expect(result).toBe("unexpected_error")
+      await expectOk(
+        browser.run("verify_signup_email_address_verification_code", {
+          verificationCode: codes.get("signup")!
+        })
+      )
 
-    expect(logs).toContainEqual(
-      expect.objectContaining({
-        type: "action_internal_error",
-        action: "issue_two_factor_registration_totp_key",
-        message: expect.stringContaining("password.twoFactor.totp.encryptionKey is not set")
-      })
-    )
-  })
+      await expectOk(browser.run("set_signup_password", { password }))
+      await expectOk(browser.run("start_two_factor_registration"))
+      await expectOk(browser.run("issue_identity_verification_email_code"))
+
+      await expectOk(
+        browser.run("verify_identity_verification_email_code", {
+          emailCode: codes.get("identity_verification")!
+        })
+      )
+
+      const result = await browser.run("issue_two_factor_registration_totp_key")
+      expect(result).toBe("unexpected_error")
+
+      expect(logs).toContainEqual(
+        expect.objectContaining({
+          type: "action_internal_error",
+          action: "issue_two_factor_registration_totp_key",
+          message: expect.stringContaining(`password.twoFactor.totp.${setting} is not set`)
+        })
+      )
+    }
+  )
 
   test("defers failure when encryptionKey is undefined until first TOTP decryption use", async () => {
     const setupApp = await createTestApp({

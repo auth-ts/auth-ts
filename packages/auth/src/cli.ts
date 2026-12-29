@@ -175,7 +175,11 @@ function removeBindings<T>(value: T, depth = 1): T | undefined {
   }
 
   return Object.fromEntries(
-    Object.entries(value).map(([name, option]) => [name, removeBindings(option, depth - 1)])
+    Object.entries(value).map(([name, option]) => [
+      name,
+      // A binding can be the function itself, and createAuth has to see that there is one.
+      name === "getUser" ? option : removeBindings(option, depth - 1)
+    ])
   ) as T
 }
 
@@ -214,10 +218,12 @@ function resolveTwoFactor(option: unknown): unknown {
   }
 
   return {
-    ...(resolveSwitches(option, codeSwitches) as object),
+    ...(resolveSwitches(option, [...codeSwitches, "allowRememberDevice"]) as object),
     identityVerification: resolveSwitches(option.identityVerification, codeSwitches),
     // Without its key it still has a column.
-    totp: option.totp && (removeBindings(option.totp) ?? {})
+    totp:
+      option.totp &&
+      (removeBindings(option.totp) ?? { issuer: undefined, encryptionKey: undefined })
   }
 }
 
@@ -252,6 +258,8 @@ async function readConfig(file: string): Promise<SchemaOptions> {
             cookies: removeBindings(options.cookies),
             session: removeBindings(options.session),
             jwt: removeBindings(options.jwt),
+            logs: removeBindings(options.logs),
+            applicationActions: removeBindings(options.applicationActions),
             // Its fields are the providers.
             oauth: removeBindings(options.oauth, 2)
           } as library.AuthOptions)

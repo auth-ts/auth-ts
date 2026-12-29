@@ -18,7 +18,7 @@ import {
   SignJWT,
   UnsecuredJWT
 } from "jose"
-import { checkSwitch } from "./feature_options"
+import { isFeatureConfigured } from "./feature_options"
 import type { Session } from "./public_results"
 import {
   getRequestSessionToken,
@@ -289,15 +289,16 @@ function checkKeys(path: string, algorithm: SessionJWTAlgorithm, key: string | s
 export function resolveSessionJWTOptions(
   option: SessionJWTOptions | false | undefined
 ): ResolvedSessionJWTOptions | null {
-  if (option === undefined) {
+  // JavaScript can also pass null.
+  if (!isFeatureConfigured(option)) {
     return null
   }
 
-  if ((option as unknown) === true) {
-    throw new Error("jwt needs a key, so it can't be true")
-  }
+  const options = option === false ? { enabled: false } : option
 
-  const options: SessionJWTOptions = option === false ? { enabled: false } : option
+  if (typeof options !== "object" || !(options.enabled === false || "key" in options)) {
+    throw new Error("jwt needs a key. To turn it off, set it to false")
+  }
 
   const {
     enabled = true,
@@ -308,7 +309,6 @@ export function resolveSessionJWTOptions(
     audience
   }: JWTSettings & { key?: string | string[] } = options
 
-  checkSwitch("jwt.enabled", enabled)
   checkAlgorithm("jwt.algorithm", algorithm)
 
   if (issuer !== undefined && !URL.canParse(issuer)) {

@@ -34,7 +34,7 @@ import type {
   TwoFactorOptions,
   TwoFactorPhoneOptions
 } from "./two_factor_options"
-import { checkSwitch, type Feature, isFeatureConfigured, resolveFeature } from "./feature_options"
+import { type Feature, isFeatureConfigured, resolveFeature } from "./feature_options"
 import { type IdColumns, resolveIds } from "./ids"
 import type { AllowSignin, LifecycleOptions } from "./lifecycle"
 import type { ActionContext, ActionLogger, LoggingOptions } from "./logging"
@@ -47,6 +47,7 @@ import {
   logBackgroundJobRunCompletion
 } from "./logging"
 import type { OAuthProvider } from "./oauth"
+import { checkAuthOptions } from "./option_checks"
 import { generateLongItemId } from "./random"
 import {
   DatabaseLimit,
@@ -292,20 +293,6 @@ function getEmails(options: Record<string, unknown>): Emails {
   return emails as unknown as Emails
 }
 
-function checkOAuthProviders(oauth: unknown): void {
-  if (oauth !== undefined && oauth !== null && typeof oauth !== "object") {
-    throw new Error("oauth must be an object with a provider for each name")
-  }
-
-  for (const [name, provider] of Object.entries(oauth ?? {})) {
-    if (typeof provider !== "object" || provider === null) {
-      throw new Error(
-        `oauth.${name} must be a provider. To turn it off, set enabled to false in its options`
-      )
-    }
-  }
-}
-
 function checkTwoFactorOptions(
   twoFactor: Partial<TwoFactorOptions> | boolean | null | undefined
 ): void {
@@ -315,17 +302,27 @@ function checkTwoFactorOptions(
     )
   }
 
-  if (typeof twoFactor?.totp === "boolean") {
+  const totp: unknown = twoFactor?.totp
+
+  // JavaScript can also pass null.
+  if (totp === undefined || totp === null) {
+    return
+  }
+
+  if (typeof totp !== "object" || !("issuer" in totp && "encryptionKey" in totp)) {
     throw new Error("password.twoFactor.totp needs an issuer and an encryptionKey")
   }
 
-  for (const name of ["enabled", ...codeChannels] as const) {
-    checkSwitch(`password.twoFactor.${name}`, twoFactor?.[name])
+  const { issuer } = totp
+
+  if (issuer !== undefined && (typeof issuer !== "string" || issuer === "")) {
+    throw new Error("password.twoFactor.totp.issuer must be a string that isn't empty")
   }
 }
 
 export function createSharedServer(options: AuthOptions): SharedServer {
-  const session = resolveSessionOptions(options.session)
+  checkAuthOptions(options)
+  const session = resolveSessionOptions(options.session ?? undefined)
 
   const passwordOptions: PasswordOptions | undefined = resolveFeature("password", options.password)
   const passkeyOptions: PasskeyOptions | undefined = resolveFeature("passkey", options.passkey)
@@ -338,7 +335,6 @@ export function createSharedServer(options: AuthOptions): SharedServer {
   const passkey = passkeyOptions !== undefined
   const passkeyOnly = passkeyOptions?.allowPasskeyOnly === true
   const signinCode = signinCodeOptions !== undefined
-  checkOAuthProviders(options.oauth)
   const oauthProviders = options.oauth ?? {}
   const oauth = Object.keys(oauthProviders).length > 0
 
@@ -557,8 +553,8 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     recoveryCodes: (enabledAuthMethods.passkey && passkeyOnly) || twoFactor,
     recoveryCodeTables: passkeyOnly || twoFactor,
     oauthProviders,
-    configuredOrigin: options.origin === undefined ? null : parseOrigin(options.origin),
-    trustedOrigins: (options.trustedOrigins ?? []).map(parseOrigin),
+    configuredOrigin: options.origin === undefined ? null : parseOrigin("origin", options.origin),
+    trustedOrigins: parseTrustedOrigins(options.trustedOrigins ?? []),
     cookieDomain: options.cookies?.domain ?? null,
     cookiePrefix: options.cookies?.prefix ?? null,
     setCookie: options.setCookie ?? null,
@@ -576,13 +572,12 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     signinCodeChannels,
     passwordResetChannels,
     logging: {
-      internalError: true,
-      backgroundJob: true,
-      actionResult: false,
-      requestEmail: false,
-      requestPhoneMessage: false,
-      requestEvent: false,
-      ...options.logs
+      internalError: options.logs?.internalError ?? true,
+      backgroundJob: options.logs?.backgroundJob ?? true,
+      actionResult: options.logs?.actionResult ?? false,
+      requestEmail: options.logs?.requestEmail ?? false,
+      requestPhoneMessage: options.logs?.requestPhoneMessage ?? false,
+      requestEvent: options.logs?.requestEvent ?? false
     },
     // With true they are in the JSON logs, and with false the app doesn't want them.
     explainRejections: options.logs?.actionResult === undefined && isDevelopment(),
@@ -877,7 +872,19 @@ function getCallbackOrigin(request: Request): string {
     : getRequestOrigin(request)
 }
 
-function parseOrigin(value: string): string {
+function parseTrustedOrigins(values: string[]): string[] {
+  if (!Array.isArray(values)) {
+    throw new Error("trustedOrigins must be a list of URLs")
+  }
+
+  return values.map((value, index) => parseOrigin(`trustedOrigins[${index}]`, value))
+}
+
+function parseOrigin(name: string, value: string): string {
+  if (!URL.canParse(value)) {
+    throw new Error(`${name} must be a URL, such as https://example.com`)
+  }
+
   const { protocol, host, origin } = new URL(value)
   // App addresses such as capacitor://localhost have the origin "null".
   return origin === "null" ? `${protocol}//${host}` : origin

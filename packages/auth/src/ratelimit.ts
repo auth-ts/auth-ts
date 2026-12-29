@@ -18,7 +18,20 @@ export type RateLimitConfig =
 export function resolveRateLimit(
   rateLimit: RateLimitConfig | undefined
 ): Exclude<RateLimitConfig, true> {
-  return rateLimit === undefined || rateLimit === true ? "database" : rateLimit
+  if (rateLimit === undefined || rateLimit === true) {
+    return "database"
+  }
+
+  if (
+    rateLimit !== false &&
+    rateLimit !== "database" &&
+    rateLimit !== "memory" &&
+    typeof rateLimit !== "function"
+  ) {
+    throw new Error('rateLimit must be true, false, "database", "memory" or a function')
+  }
+
+  return rateLimit
 }
 
 export const unlimited: RateLimiter = { check: () => true, consume: () => true }
