@@ -320,7 +320,7 @@ describe.each(["sqlite", "postgresql"] as const)(
       await write("auth-schema.ts", schema)
 
       const renamed =
-        "Your config doesn't have the names twoFactors (two_factor), lastUsedTimeStep (last_used_time_step)."
+        "Your config doesn't have the names twoFactors (two_factor), twoFactors.lastUsedTimeStep (last_used_time_step)."
 
       const current = await run()
       expect(current.code).toBe(1)
@@ -346,6 +346,36 @@ describe.each(["sqlite", "postgresql"] as const)(
 
       expect(await run("--allow-removal")).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
     })
+
+    test.each(["0.45", "1.0"] as const)(
+      "don't hide a column with the usual name in another table, in Drizzle %s",
+      async (version) => {
+        await write("auth.ts", getConfig("", "  passkey: {},\n"))
+        expect((await run()).code).toBe(0)
+
+        const schema = (await read("auth-schema.ts")).replace(
+          /(Table\("passkey", \{[^]*?)"user_id"/,
+          '$1"userId"'
+        )
+
+        expect(schema).toContain('"userId"')
+        expect(schema).toContain('"user_id"')
+        await write("auth-schema.ts", schema)
+        const error = "Your config doesn't have the names passkey.userId (user_id)."
+
+        const current = await run()
+        expect(current.code).toBe(1)
+        expect(current.output).toContain(error)
+        expect(await read("auth-schema.ts")).toBe(schema)
+
+        await createMigration(version, dialect)
+        await rm(join(directory, "auth-schema.ts"))
+        const missing = await run()
+        expect(missing.code).toBe(1)
+        expect(missing.output).toContain(error)
+        await expect(read("auth-schema.ts")).rejects.toThrow("ENOENT")
+      }
+    )
 
     // --allow-removal skips all of it, so someone who can lose the sessions has to know the rest.
     test("don't hide what else the next migration would delete", async () => {
