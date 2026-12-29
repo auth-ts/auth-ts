@@ -66,7 +66,9 @@ describe("URLs", () => {
       ["https://a.com"],
       "https:///a.com/auth",
       "https://user:secret@a.com",
-      "blob:https://user:secret@a.com/b"
+      "blob:https://user:secret@a.com/b",
+      "urn://user:secret@a.com",
+      "did://["
     ]) {
       expect(() => createUntyped({ jwt: { key, issuer } })).toThrow(
         new Error("jwt.issuer must be a URL, such as https://example.com")
