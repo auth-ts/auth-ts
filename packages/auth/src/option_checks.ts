@@ -277,17 +277,28 @@ function checkOAuthProviders(oauth: unknown): void {
 // Opening one runs or shows what is in it, instead of a website or an app.
 const unsafeProtocols = ["javascript:", "data:", "blob:", "file:"]
 
+/**
+ * Whether text is a URL with its host written right after `://`, and without a username or password.
+ * `new URL` alone turns `https:///token` into `https://token`, for example, and ignores spaces around it.
+ */
+export function isURL(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^[a-z][a-z\d+.-]*:\/\/[^\s\p{Cc}/\\?#@]+([/?#][^\s\p{Cc}]*)?$/iu.test(value) &&
+    URL.canParse(value)
+  )
+}
+
 /** Apps have their own protocols, such as capacitor://localhost, but a provider is always a website. */
 export function checkURL(name: string, value: unknown, isWebsite = false): asserts value is string {
-  const url = typeof value === "string" && URL.canParse(value) ? new URL(value) : null
+  const protocol = isURL(value) ? new URL(value).protocol : null
 
   if (
-    url === null ||
-    // localhost:3000 is a URL with the protocol "localhost:".
-    url.host === "" ||
-    unsafeProtocols.includes(url.protocol) ||
-    (isWebsite && !["https:", "http:"].includes(url.protocol))
+    protocol === null ||
+    unsafeProtocols.includes(protocol) ||
+    (isWebsite && !["https:", "http:"].includes(protocol))
   ) {
+    // Without the value, because a URL can have a password.
     throw new Error(`${name} must be a URL, such as https://example.com`)
   }
 }
@@ -299,7 +310,8 @@ export function checkOAuthSettingsAreSet(
   settings: (keyof OAuthProvider)[]
 ): void {
   for (const setting of settings) {
-    if (value[setting] === undefined) {
+    // Apps use "" for a variable that is missing too.
+    if (value[setting] === undefined || value[setting] === "") {
       throw new Error(`oauth.${name}.${setting} is not set`)
     }
   }

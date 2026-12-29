@@ -20,6 +20,47 @@ const text: any = "false"
 
 const createUntyped = (options: object) => createAuth({ ...base, ...options } as AuthOptions)
 
+// new URL accepts these, but takes another host than the one that is written, or ignores a part.
+const misleadingURLs = [
+  "https:///token",
+  "https:/evil.com/token",
+  "https:evil.com/token",
+  "https:////evil.com/token",
+  "https:\\\\evil.com/token",
+  "https://\\evil.com",
+  "https://example.com\\@evil.com",
+  "https://example.com/callback\n",
+  "https://exam\tple.com",
+  " https://example.com",
+  "\0https://example.com",
+  "https://user:secret@example.com/token",
+  "https://:secret@example.com/token",
+  "https://user@example.com",
+  "https://example.com@evil.com",
+  "https://@example.com/token"
+]
+
+test.each(misleadingURLs)("%j is a URL to new URL, but not to an option", (url) => {
+  expect(URL.canParse(url)).toBe(true)
+  const providers = ["authorizationURL", "tokenURL", "callbackURL"]
+
+  const options: [string, object][] = [
+    ["origin", { origin: url }],
+    ["trustedOrigins[0]", { trustedOrigins: [url] }],
+    ...providers.map((name): [string, object] => [
+      `oauth.acme.${name}`,
+      { oauth: { acme: { ...acme, [name]: url } } }
+    ])
+  ]
+
+  for (const [name, option] of options) {
+    // The whole message, because the URL can have a password.
+    expect(() => createUntyped(option)).toThrow(
+      new Error(`${name} must be a URL, such as https://example.com`)
+    )
+  }
+})
+
 describe("OAuth providers", () => {
   const { getUser, ...withoutGetUser } = acme
   const { clientId, ...withoutClientId } = acme
@@ -113,7 +154,10 @@ describe("OAuth providers", () => {
         )
       }
 
-      createUntyped({ oauth: { acme: { ...acme, [setting]: "http://localhost:3000/a" } } })
+      for (const url of ["http://localhost:3000/a", "HTTPS://[::1]:3000", "https://a.com?b=@c"]) {
+        createUntyped({ oauth: { acme: { ...acme, [setting]: url } } })
+      }
+
       createUntyped({ oauth: { acme: { ...acme, [setting]: undefined } } })
     }
   })
@@ -485,6 +529,11 @@ test("proxy headers need a name that can be read", () => {
   // An empty one would throw on every request, but the country is optional.
   expect(() => createAuth({ ...base, clientIPAddressHeader: "" })).toThrow("clientIPAddressHeader")
   createAuth({ ...base, clientIPCountryHeader: "" })
+
+  // These would turn the country off, and the CLI would remove its column.
+  for (const value of [false, 0]) {
+    expect(() => createUntyped({ clientIPCountryHeader: value })).toThrow("clientIPCountryHeader")
+  }
 })
 
 test("a log that is undefined keeps its default", () => {

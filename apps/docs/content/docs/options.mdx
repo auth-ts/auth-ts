@@ -120,7 +120,7 @@ TypeScript finds most mistakes in your editor. `createAuth` finds them too when 
 
 - **A missing or wrong setting,** such as `oauth.acme.getUser must be a function`. Providers and methods that are off are checked too. `createAuth` never calls your functions to check them.
 - **A database that can't run queries,** such as a D1 binding without `drizzle()` around it.
-- **A URL without a host,** such as `localhost:3000` instead of `http://localhost:3000`. `origin` and `trustedOrigins` can also be app addresses such as `capacitor://localhost`, but not `javascript:`, `data:`, `blob:` or `file:` URLs. The URLs of a provider start with `https://` or `http://`.
+- **A URL without a host,** such as `localhost:3000` instead of `http://localhost:3000`. `origin` and `trustedOrigins` can also be app addresses such as `capacitor://localhost`, but not `javascript:`, `data:`, `blob:` or `file:` URLs. The host has to come right after `://`, without a username or password, and a URL can't have spaces. The URLs of a provider start with `https://` or `http://`.
 - **A name that can't be a header,** in `clientIPAddressHeader` and `clientIPCountryHeader`.
 - **A value that isn't `true` or `false`,** such as `"false"` from an environment variable, which would count as on.
 - **A misspelled option,** such as `password.enable isn't an option. Did you mean enabled?` It finds options written in another case, and those with one wrong, missing, extra or swapped letter. Options of up to 5 letters, such as `oauth`, are only compared by case.
@@ -130,7 +130,7 @@ TypeScript finds most mistakes in your editor. `createAuth` finds them too when 
 
 These wait until they're used, and then log an error such as `oauth.google.clientId is not set`:
 
-- **Environment variables that are missing,** because a build may not have them. This is for the client ID, client secret, URLs and scopes of a provider, the `key` of `jwt`, and the `issuer` and `encryptionKey` of `totp`. The setting has to be there, even if its value is `undefined`. If the start of a URL is missing, such as in `${process.env.ISSUER}/token`, your app doesn't start.
+- **Environment variables that are missing,** because a build may not have them. This is for the client ID, client secret, URLs and scopes of a provider, the `key` of `jwt`, and the `issuer` and `encryptionKey` of `totp`. The setting has to be there, even if its value is `undefined`. A client ID or secret can also be an empty string. If the start of a URL is missing, such as in `${process.env.ISSUER}/token`, or its host is empty, your app doesn't start.
 - **What `getUser` returns,** when someone signs in.
 
 `password.sendPasswordUpdatedEmail`, `password.sendPasswordRemovedEmail` and the emails of `passkey` are never sent without `emailAddress`. TypeScript refuses them there if you write them directly in `createAuth`, but not in a variable, and your app starts either way. The emails of `password.twoFactor` are allowed, because they can still go to people whose address came from a provider.

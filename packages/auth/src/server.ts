@@ -585,9 +585,10 @@ export function createSharedServer(options: AuthOptions): SharedServer {
       "clientIPAddressHeader",
       options.clientIPAddressHeader ?? "X-Real-IP"
     ),
-    clientIPCountryHeader: options.clientIPCountryHeader
-      ? parseHeaderName("clientIPCountryHeader", options.clientIPCountryHeader)
-      : null,
+    clientIPCountryHeader:
+      (options.clientIPCountryHeader ?? "") === ""
+        ? null
+        : parseHeaderName("clientIPCountryHeader", options.clientIPCountryHeader!),
     cpuIntensiveSemaphore: new Semaphore(
       Math.max(
         1,

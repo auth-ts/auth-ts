@@ -7,6 +7,7 @@ import { AuthDatabase } from "./database"
 import * as library from "./index"
 import { type AuthDatabaseNames, renameColumn, renameTable } from "./database_names"
 import { isFeatureConfigured, isPlainObject, resolveFeature } from "./feature_options"
+import { isURL } from "./option_checks"
 import { resolveRateLimit } from "./ratelimit"
 import { getAuthDatabase } from "./server"
 import {
@@ -177,7 +178,7 @@ function removeBindings<T>(value: T, depth = 1): T | undefined {
 
   return Object.fromEntries(
     Object.entries(value).map(([name, option]) => {
-      if (name.endsWith("URL") && typeof option === "string" && !URL.canParse(option)) {
+      if (name.endsWith("URL") && typeof option === "string" && !isURL(option)) {
         return [name, undefined]
       }
 

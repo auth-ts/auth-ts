@@ -480,37 +480,40 @@ describe("tokens", () => {
   })
 
   // Such as an environment variable that is missing after a deployment.
-  test.each(["clientId", "clientSecret", "tokenURL"] as const)(
-    "aren't requested without %s",
-    async (setting) => {
-      const { app, browser, userId } = await createSignedInApp()
-      app.provider.config.tokenEncryptionKey = "a".repeat(32)
-      app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
-      expect(await connectOAuthAccount(app, browser)).toBe("ok")
-      const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
-      const authorizationURL = await startOAuthAccountConnection(app, browser)
-      const { [setting]: value } = app.provider.config
-      const message = `oauth.acme.${setting} is not set`
-      // A refresh needs no scopes.
-      Object.assign(app.provider.config, { [setting]: undefined, scopes: undefined })
+  test.each([
+    ["clientId", undefined],
+    ["clientId", ""],
+    ["clientSecret", undefined],
+    ["clientSecret", ""],
+    ["tokenURL", undefined]
+  ] as const)("aren't requested without %s (%j)", async (setting, missing) => {
+    const { app, browser, userId } = await createSignedInApp()
+    app.provider.config.tokenEncryptionKey = "a".repeat(32)
+    app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
+    expect(await connectOAuthAccount(app, browser)).toBe("ok")
+    const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
+    const authorizationURL = await startOAuthAccountConnection(app, browser)
+    const { [setting]: value } = app.provider.config
+    const message = `oauth.acme.${setting} is not set`
+    // A refresh needs no scopes.
+    Object.assign(app.provider.config, { [setting]: missing, scopes: undefined })
 
-      expect(await openCallback(browser, app.provider.authorize(authorizationURL))).toBe(
-        "unexpected_error"
-      )
+    expect(await openCallback(browser, app.provider.authorize(authorizationURL))).toBe(
+      "unexpected_error"
+    )
 
-      expect(JSON.stringify(app.logs)).toContain(message)
-      app.logs.length = 0
-      advanceTime(hour)
-      const error = await app.auth.getOAuthAccessToken(oauthAccount!.id).catch((error) => error)
-      expect(error).not.toBeInstanceOf(InvalidOAuthAccessTokenError)
-      expect(JSON.stringify(app.logs)).toContain(message)
-      expect(app.provider.tokenRequests).toHaveLength(1)
+    expect(JSON.stringify(app.logs)).toContain(message)
+    app.logs.length = 0
+    advanceTime(hour)
+    const error = await app.auth.getOAuthAccessToken(oauthAccount!.id).catch((error) => error)
+    expect(error).not.toBeInstanceOf(InvalidOAuthAccessTokenError)
+    expect(JSON.stringify(app.logs)).toContain(message)
+    expect(app.provider.tokenRequests).toHaveLength(1)
 
-      // The refresh token is still there.
-      Object.assign(app.provider.config, { [setting]: value })
-      expect(await app.auth.getOAuthAccessToken(oauthAccount!.id)).toBe("access-token-2")
-    }
-  )
+    // The refresh token is still there.
+    Object.assign(app.provider.config, { [setting]: value })
+    expect(await app.auth.getOAuthAccessToken(oauthAccount!.id)).toBe("access-token-2")
+  })
 
   test.each([undefined, ""])("are never encrypted with an empty key (%j)", async (clientSecret) => {
     const { app, browser, userId } = await createSignedInApp()
