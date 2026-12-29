@@ -61,13 +61,13 @@ The test doesn't compare anything outside `src`, such as `package.json` and migr
 3. **Write the handler,** here `checkUsernameAvailabilityAction` in [username_actions.ts](packages/auth/src/username_actions.ts). Return an error for everything you expect. For anything else, call `logActionInternalError` and return `unexpected_error`.
 4. **Add it to `actionHandlers`** in [routes.ts](packages/auth/src/routes.ts). Read each value with `actionValues`, which refuses a wrong type with a `400`.
 5. **Describe it** in [action_hints.ts](packages/auth/src/action_hints.ts), on one line. Editors and the reference show this text.
-6. **Add valid values** to `cases` in [helpers/actions.ts](packages/auth/tests/helpers/actions.ts), with the cookies it reads, in order. Shared tests then send it in many setups, with a failing database and four times at once.
+6. **Add valid values** to `cases` in [helpers/actions.ts](packages/auth/tests/helpers/actions.ts), with the cookies it reads, in order. Shared tests then send it in many setups, with a failing database and four times at once. Only the actions in `withoutConflict` in [sessions.test.ts](packages/auth/tests/sessions.test.ts) aren't sent at once, because Pilcrow's basic example has no error for that.
 7. **Test when it's on and off.** Add a condition to `allowed` in [options.test.ts](packages/auth/tests/options.test.ts) if its name doesn't match one that's there, and calls with and without the option to [autocomplete.test.ts](packages/auth/tests/autocomplete.test.ts).
 8. **Test what it does,** as [username.test.ts](packages/auth/tests/username.test.ts) does.
 9. **Add it to a list** in [pilcrow_actions.test.ts](packages/auth/tests/pilcrow_actions.test.ts). The first two are only for the actions in Pilcrow's examples. Ours go in another one, such as `usernameActions`. Explain a new feature in [PILCROW_DIFFERENCES.md](PILCROW_DIFFERENCES.md).
 10. **[Update the docs and examples.](#updating-the-docs-and-examples)**
 
-**Logging:** results and internal errors are logged under the right name by themselves. If the action changes something, also log an event from [request_events.ts](packages/auth/src/request_events.ts), as `set_username` does. Checking a name changes nothing, so it has none.
+**Logging:** results and internal errors are logged under the right name by themselves. If the action changes something, also log an event from [request_events.ts](packages/auth/src/request_events.ts), as `set_username` does. Checking a name changes nothing, so it has none. Pass the handler's `server` to these functions. Its `actionContext` has the action's name, the request ID and the IP address.
 
 **What is checked:** after step 1, `typecheck` fails until steps 2, 4, 5 and 6 are done. It also finds unknown options and cookies, input keys that the action doesn't have, and values or errors that don't fit its result. [typed_action_rules.ts](packages/auth/tests/helpers/typed_action_rules.ts) and [typed_action_handlers.ts](packages/auth/tests/helpers/typed_action_handlers.ts) list these mistakes. Step 9 fails its test if you forget it. [sessions.test.ts](packages/auth/tests/sessions.test.ts) fails each database step in turn, and expects one error in the logs with the action's name.
 
@@ -84,7 +84,7 @@ The test doesn't compare anything outside `src`, such as `package.json` and migr
 A flow is a change that takes several actions. Signing out other devices is one, in [session_deletion.ts](packages/auth/src/session_deletion.ts) and [session_deletion_actions.ts](packages/auth/src/session_deletion_actions.ts). It has `start_session_deletion`, `verify_session_deletion_user_password`, `confirm_session_deletion` and `cancel_session_deletion`. Follow [the steps above](#adding-an-action) for each action, and these for the flow:
 
 1. **Name it.** Add `session_deletion` to `VerifyingAction`, and use `sessionDeletionSessionToken` in the values of its actions. TypeScript then asks for the cookie's name in `sessionTokenCookieNames`, its key in `verifyingActionSessionTokenKeys`, a `cancel_session_deletion` action, and the names it's saved under in `userActions` in [verification.ts](packages/auth/src/verification.ts). This flow has two of those: `session_deletion` for one device and `other_sessions_deletion` for all others.
-2. **Start it.** `createSessionDeletionSession` saves a `verification` that belongs to the user and their session. Its `targetId` is the session to end. If the app has identity checks, an `identity_verification` whose `targetId` is the first record is saved with it. `insertUserVerification` saves both or neither.
+2. **Start it.** `createSessionDeletionSession` saves a `verification` that belongs to the user and their session. Its `targetId` is the session to end. If the app has identity checks, an `identity_verification` whose `targetId` is the first record is saved with it. `insertUserChange` saves both or neither, and returns the IDs and secrets for the cookies.
 3. **Check that it belongs to this session.** A valid token doesn't say who sent it. `validateActionSessionDeletionSession` checks both tokens, and returns `session_mismatch` if the `sessionId` of the flow isn't the current session. Verifying the password, confirming and cancelling all start with it.
 4. **Confirm it's them.** The shared identity check marks the flow as verified by itself. Only a password without a second step needs its own action, `verify_session_deletion_user_password`. It ends with `setUserIdentityVerified`, which also deletes the flow's own `identity_verification` and handles [its cookie](#cookies).
 5. **Finish it.** `completeSessionDeletion` is one transaction. Every change in it checks again that the verification exists and is verified, and the last one deletes it, so it works once. It also ends what the signed-out devices had started, and requests from other devices to sign out the same one.
@@ -126,12 +126,13 @@ An empty list compiles, so test each rule. Check that the cookie is there first,
 
 [session_deletion.test.ts](packages/auth/tests/session_deletion.test.ts) has a test for each step above, on several databases. "only counts for the session that started, and the flow it was for" gives the cookie of one session to another session of the same user, and expects `session_mismatch`. Also add the flow to these:
 
-- **[sessions.test.ts](packages/auth/tests/sessions.test.ts):** `startEveryFlow` and `flows`, which fail without it, and `lastActions`, which doesn't.
+- **[helpers/every_flow.ts](packages/auth/tests/helpers/every_flow.ts):** `startEveryFlow`, which fails without the flow's cookie.
+- **[sessions.test.ts](packages/auth/tests/sessions.test.ts):** `flows`, which TypeScript asks for, and `lastActions`, which nothing asks for.
 - **[identity_verification_cancellation.test.ts](packages/auth/tests/identity_verification_cancellation.test.ts):** `starts`, which TypeScript asks for, and `passwordFlows` if a password is enough.
 - **[helpers/databases.ts](packages/auth/tests/helpers/databases.ts):** `operations`, which TypeScript asks for, and `accountOperations`, so the cleanup is tested.
 - **[identity_verification.test.ts](packages/auth/tests/identity_verification.test.ts) and [user_password_verification.test.ts](packages/auth/tests/user_password_verification.test.ts):** their lists of flows. Nothing notices if it's missing.
 
-[requests.test.ts](packages/auth/tests/requests.test.ts) finds a wrong name in the logs of the new page function by itself. [stale_pages.test.ts](packages/auth/tests/stale_pages.test.ts) sends each action a missing and an outdated ID by itself, but only tests the cookies of related sessions for some flows.
+`flows` in `sessions.test.ts` has the page function and error of each token. With it, the tests check what the function returns and refuses, what it reads, and its name in the logs. They fail if `auth` has a page function for a token that isn't in the list. [stale_pages.test.ts](packages/auth/tests/stale_pages.test.ts) sends each action a missing and an outdated ID by itself, but only tests the cookies of related sessions for some flows.
 
 **Check yourself:** `setVerifyingActionTag` in [request_events.ts](packages/auth/src/request_events.ts) needs a branch for the flow, or the logs of identity checks don't have its ID. No test notices.
 
@@ -182,8 +183,6 @@ Everything else is written by hand:
 | Messages in the demo                              | `src/lib/messages.ts` in all three                                                                                                    | Nothing. It shows a general error.                                  |
 | Pages after an identity check                     | `src/lib/identity.ts` in all three                                                                                                    | Nothing                                                             |
 
-`pilcrow_actions.test.ts` and `config.test.ts` also check how many actions there are. Change those numbers when you add one.
-
 To check a change, run the tests that are about it, and then the docs. The docs have to be built before `typecheck` works:
 
 ```bash
@@ -194,7 +193,7 @@ pnpm --filter docs typecheck
 pnpm --filter docs test
 ```
 
-Replace `username` with your own test, such as `session_deletion` or `account_switching`. For a flow, add `identity_verification` and `requests`. If you only want to see the new reference pages, run `pnpm --filter docs generate`.
+Replace `username` with your own test, such as `session_deletion` or `account_switching`. For a flow, add `identity_verification` and `stale_pages`. If you only want to see the new reference pages, run `pnpm --filter docs generate`.
 
 Before you open a pull request, run `pnpm lint`, `pnpm typecheck` and `pnpm test`. Add a changeset with `pnpm changeset` if apps will notice the change.
 
