@@ -33,6 +33,21 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
   return prototype === null || prototype === Object.prototype
 }
 
+/**
+ * Reads each property once, also the ones that Object.entries leaves out, such as from
+ * Object.defineProperty. Nobody can change the copy, not even a function of the app that gets it as `this`.
+ */
+export function mapProperties<T>(
+  object: Record<string, unknown>,
+  change: (name: string, value: unknown) => T
+): Readonly<Record<string, T>> {
+  return Object.freeze(
+    Object.fromEntries(
+      Object.getOwnPropertyNames(object).map((name) => [name, change(name, object[name])])
+    )
+  )
+}
+
 /** A value such as "false" from an environment variable would otherwise count as on. */
 export function checkSwitch(name: string, value: unknown): void {
   if (value !== undefined && typeof value !== "boolean") {

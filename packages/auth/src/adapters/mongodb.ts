@@ -23,7 +23,14 @@ import {
   type TableName
 } from "../database_adapter"
 import { toCamelCase } from "../database_names"
-import { hasDerivedCodeIds, type IdOption, type IdStrategy, idTables, resolveIds } from "../ids"
+import {
+  checkIds,
+  hasDerivedCodeIds,
+  type IdOption,
+  type IdStrategy,
+  idTables,
+  resolveIds
+} from "../ids"
 import { tables } from "../schema"
 
 type Where = { or?: readonly Where[] } & { [field: string]: unknown }
@@ -108,8 +115,8 @@ export class MongoDatabase implements DatabaseAdapter {
     client: MongoClient | ((steps: readonly Step[]) => Promise<unknown[]>),
     { id }: MongoDatabaseOptions = {}
   ) {
-    resolveMongoIds(id)
-    this.id = id
+    this.id = checkIds(id)
+    resolveMongoIds(this.id)
     this.runSteps = typeof client === "function" ? client : (steps) => runSteps(client, steps)
   }
 

@@ -23,7 +23,7 @@ import {
 } from "./database_names"
 import type { DatabaseMakesUserIds } from "./client_types"
 import { checkSwitch } from "./feature_options"
-import { type IdColumns, type IdOption, resolveIds } from "./ids"
+import { checkIds, type IdColumns, type IdOption, resolveIds } from "./ids"
 import { hasWebauthnUserHandles } from "./schema"
 import type { SharedServer } from "./server"
 import { toUnixSeconds } from "./time"
@@ -70,8 +70,8 @@ export class AuthDatabase<MakesUserIds extends boolean = boolean> implements Dat
     this.driver = driver
     this.dialect = dialect
     this.names = names
-    this.id = id
-    this.ids = resolveIds(id, dialect)
+    this.id = checkIds(id)
+    this.ids = resolveIds(this.id, dialect)
     this.makesUserIds = hasWebauthnUserHandles(this.ids) as MakesUserIds
   }
 

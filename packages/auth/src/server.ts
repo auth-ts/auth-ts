@@ -46,7 +46,7 @@ import {
   logBackgroundJobRunCompletion
 } from "./logging"
 import type { OAuthProvider } from "./oauth"
-import { checkAuthOptions, checkURL } from "./option_checks"
+import { checkAuthOptions, checkURL, type ReadOption } from "./option_checks"
 import { resolveBasePath } from "./base_path"
 import { generateLongItemId } from "./random"
 import {
@@ -323,8 +323,8 @@ function checkTwoFactorOptions(
   }
 }
 
-export function createSharedServer(authOptions: AuthOptions): SharedServer {
-  const options = checkAuthOptions(authOptions)
+export function createSharedServer(authOptions: AuthOptions, read?: ReadOption): SharedServer {
+  const options = checkAuthOptions(authOptions, read)
   const session = resolveSessionOptions(options.session ?? undefined)
 
   const passwordOptions: PasswordOptions | undefined = resolveFeature("password", options.password)

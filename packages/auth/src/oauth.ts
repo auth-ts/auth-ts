@@ -255,10 +255,11 @@ async function requestTokens(
   }
 }
 
+/** What getUser returned, which can have fields of the app, and a copy of the ones that were checked. */
 export async function getProviderUser(
   provider: OAuthProvider,
   accessToken: string
-): Promise<OAuthUser> {
+): Promise<{ user: OAuthUser; oauthUser: OAuthUser }> {
   const user = await provider.getUser(accessToken)
 
   const {
@@ -306,7 +307,7 @@ export async function getProviderUser(
     throw new Error("getUser returned an invalid picture URL")
   }
 
-  return user
+  return { user, oauthUser: { id, label, emailAddress, emailAddressVerified, name, picture } }
 }
 
 // Returns null for a URL on any site that isn't ours.

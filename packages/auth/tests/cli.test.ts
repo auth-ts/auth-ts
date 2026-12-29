@@ -892,6 +892,15 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
   expect(await run("generate")).toMatchObject({ code: 0 })
   expect(await read("src/lib/auth-schema.ts")).toContain("ipCountry")
 
+  // So can the name of a provider.
+  await write(
+    "src/lib/auth.ts",
+    config.replace("rateLimit:", () => getOAuth("").replace("google:", "[env.PROVIDER]:"))
+  )
+
+  expect(await run("generate")).toMatchObject({ code: 0 })
+  expect(await read("src/lib/auth-schema.ts")).toBe(expected)
+
   // Without any binding, empty text is no header.
   const noHeader = getOAuth("").replace("rateLimit:", 'clientIPCountryHeader: "", rateLimit:')
 
@@ -968,17 +977,24 @@ export const auth`
       )
   )
 
-  const [visible, hidden] = await Promise.all(
-    ["visible", "hidden"].map(async (name) => {
-      const output = `${name}-schema.ts`
+  const schemas: string[] = []
 
-      expect(await run("generate", "--config", `${name}.ts`, "--output", output)).toMatchObject({
-        code: 0
-      })
+  // One after the other, because each looks at the other files here.
+  for (const name of ["visible", "hidden"]) {
+    const { code, output } = await run(
+      "generate",
+      "--config",
+      `${name}.ts`,
+      "--output",
+      `${name}/schema.ts`
+    )
 
-      return await read(output)
-    })
-  )
+    expect(output).toContain("Wrote")
+    expect(code).toBe(0)
+    schemas.push(await read(`${name}/schema.ts`))
+  }
+
+  const [visible, hidden] = schemas
 
   for (const column of ["passkeyOnly", "ipCountry", "recoveryCode"]) {
     expect(visible).not.toContain(column)

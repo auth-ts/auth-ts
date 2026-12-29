@@ -710,7 +710,7 @@ async function getProviderAccount(
     codeVerifier
   )
 
-  const oauthUser = await getProviderUser(provider, tokens.accessToken)
+  const { oauthUser } = await getProviderUser(provider, tokens.accessToken)
 
   return {
     oauthUser,

@@ -3,6 +3,7 @@ import type { AuthDatabaseNames } from "./database_names"
 import type { DatabaseStatement } from "./database_statements"
 import { stripErrorParams } from "./error_redaction"
 import type { IdOption } from "./ids"
+import { checkMethods } from "./option_checks"
 
 interface PostgresDatabase {
   execute(query: any): any
@@ -38,7 +39,7 @@ export function createDrizzleAuthDatabase({
   db,
   ...options
 }: DrizzleDatabaseOptions): AuthDatabase {
-  const isPostgres = "execute" in db
+  const isPostgres = isPostgresDatabase(db)
   const driver = isPostgres ? createPostgresDriver(db) : createSQLiteDriver(db)
 
   return createAuthDatabase({
@@ -49,11 +50,21 @@ export function createDrizzleAuthDatabase({
   })
 }
 
+// Only Postgres has execute. A wrapper can have it as undefined.
+function isPostgresDatabase(db: PostgresDatabase | SQLiteDatabase): db is PostgresDatabase {
+  return "execute" in Object(db) && (db as PostgresDatabase).execute !== undefined
+}
+
+const notDrizzle = "database.db must be your Drizzle connection"
+
 function createPostgresDriver(db: PostgresDatabase): AuthDatabaseDriver {
+  const batches = hasBatch(db)
+  checkMethods(notDrizzle, db, batches ? ["execute"] : ["execute", "transaction"])
+
   return {
     query: async (statement, params) => toRows(await db.execute(toSQL({ statement, params }))),
     async transaction(statements) {
-      if (hasBatch(db)) {
+      if (batches) {
         const [, ...results] = await db.batch([
           db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"),
           ...statements.map((statement) => db.execute(toSQL(statement)))
@@ -79,6 +90,15 @@ function createPostgresDriver(db: PostgresDatabase): AuthDatabaseDriver {
 }
 
 function createSQLiteDriver(db: SQLiteDatabase): AuthDatabaseDriver {
+  const d1 = getD1(db)
+  const batches = d1 === null && hasBatch(db)
+
+  checkMethods(
+    notDrizzle,
+    db,
+    d1 !== null || batches ? ["all", "run"] : ["all", "run", "transaction"]
+  )
+
   // Some drivers refuse to read the rows of a statement that has none.
   function run(database: SQLiteDatabase, statement: DatabaseStatement): unknown {
     return returnsRows(statement) ? database.all(toSQL(statement)) : database.run(toSQL(statement))
@@ -90,18 +110,16 @@ function createSQLiteDriver(db: SQLiteDatabase): AuthDatabaseDriver {
       return returnsRows({ statement, params }) ? toRows(result) : []
     },
     async transaction(statements) {
-      const client = "$client" in db ? db.$client : null
-
-      if (isD1(client)) {
+      if (d1 !== null) {
         // Drizzle's own batch cannot send raw queries with parameters to D1.
-        const results = await client.batch(
-          statements.map(({ statement, params }) => client.prepare(statement).bind(...params))
+        const results = await d1.batch(
+          statements.map(({ statement, params }) => d1.prepare(statement).bind(...params))
         )
 
         return results.map(({ results }) => toRows(results))
       }
 
-      const results = hasBatch(db)
+      const results = batches
         ? await db.batch(statements.map((statement) => run(db, statement)))
         : await db.transaction((tx) => statements.map((statement) => run(tx, statement)))
 
@@ -125,11 +143,12 @@ async function withDriverError<T>(result: Promise<T>): Promise<T> {
 }
 
 function hasBatch<T extends object>(db: T): db is T & Batch {
-  return "batch" in db
+  return typeof Object(db).batch === "function"
 }
 
-function isD1(client: any): client is D1 {
-  return typeof client?.batch === "function" && typeof client.prepare === "function"
+function getD1(db: object): D1 | null {
+  const client = Object(db).$client
+  return typeof client?.batch === "function" && typeof client.prepare === "function" ? client : null
 }
 
 function returnsRows({ statement }: DatabaseStatement): boolean {

@@ -3,7 +3,7 @@ import type { CodeOptions } from "./code_delivery"
 import type { CookiesOptions } from "./cookies"
 import type { DrizzleDatabaseOptions } from "./drizzle"
 import type { EmailAddressOptions, PasskeyOptions } from "./emails"
-import { checkSwitch, isFeatureConfigured, isPlainObject } from "./feature_options"
+import { checkSwitch, isFeatureConfigured, isPlainObject, mapProperties } from "./feature_options"
 import type { LoggingOptions } from "./logging"
 import type { OAuthProvider } from "./oauth"
 import type { PhoneNumberOptions } from "./phone_messages"
@@ -184,11 +184,11 @@ export function checkAuthOptions(
     throw new Error("applicationActions must be a list of names")
   }
 
-  return {
+  return Object.freeze({
     ...settings,
     oauth: checkOAuthProviders(settings.oauth, read),
     database: checkDatabase(settings.database)
-  } as AuthOptions
+  } as AuthOptions)
 }
 
 function checkDatabase(database: AuthOptions["database"]): AuthOptions["database"] {
@@ -210,19 +210,10 @@ function checkDatabase(database: AuthOptions["database"]): AuthOptions["database
     throw new Error("database must be { db } with your Drizzle connection, or a database adapter")
   }
 
-  const settings = checkSettings("database", database as DrizzleDatabaseOptions, drizzle)
-
-  // createDrizzleAuthDatabase also uses execute to tell Postgres from SQLite.
-  checkMethods(
-    "database.db must be your Drizzle connection",
-    settings.db,
-    "execute" in Object(settings.db) ? ["execute", "transaction"] : ["all", "run", "transaction"]
-  )
-
-  return settings
+  return checkSettings("database", database as DrizzleDatabaseOptions, drizzle)
 }
 
-function checkMethods(message: string, value: unknown, methods: string[]): void {
+export function checkMethods(message: string, value: unknown, methods: string[]): void {
   const missing = methods.find((method) => typeof Object(value)[method] !== "function")
 
   if (missing !== undefined) {
@@ -242,6 +233,11 @@ function checkOAuthProviders(oauth: unknown, read: ReadOption): AuthOptions["oau
 
   const providers = mapProperties(oauth, (name, configured) => {
     const path = `oauth.${name}`
+
+    // A URL leaves these out or changes them, so its callback would never be found.
+    if (/^\.{0,2}$|\p{Cs}/u.test(name)) {
+      throw new Error(`oauth can't have a provider named ${JSON.stringify(name)}`)
+    }
 
     if (!isObject(configured)) {
       throw new Error(
@@ -292,7 +288,7 @@ function checkOAuthProviders(oauth: unknown, read: ReadOption): AuthOptions["oau
       )
     }
 
-    return { ...value, authorizationParams }
+    return Object.freeze({ ...value, authorizationParams })
   })
 
   return providers as AuthOptions["oauth"]
@@ -315,16 +311,6 @@ function checkAuthorizationParams(path: string, params: unknown): unknown {
 
     return value
   })
-}
-
-// Also has the properties that Object.entries leaves out, such as from Object.defineProperty. Reads each once.
-function mapProperties(
-  object: Record<string, unknown>,
-  change: (name: string, value: unknown) => unknown
-): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.getOwnPropertyNames(object).map((name) => [name, change(name, object[name])])
-  )
 }
 
 // Opening one runs or shows what is in it, instead of a website or an app.
@@ -422,7 +408,11 @@ function checkSettings<T>(
 }
 
 function checkSetting(path: string, option: unknown, check: Check, read: ReadOption): unknown {
-  const value = read(path, Array.isArray(option) ? Array.from(option) : option, check)
+  const value = read(
+    path,
+    Array.isArray(option) ? Object.freeze(Array.from(option)) : option,
+    check
+  )
 
   if (check === "switch") {
     checkSwitch(path, value)

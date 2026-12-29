@@ -5,7 +5,7 @@ import {
   type TableName
 } from "./database_adapter"
 import type { Dialect } from "./database_names"
-import { isPlainObject } from "./feature_options"
+import { isPlainObject, mapProperties } from "./feature_options"
 import { generateItemId } from "./random"
 import type { SharedServer } from "./server"
 
@@ -67,17 +67,11 @@ export function hasDerivedCodeIds({ verification }: IdColumns): boolean {
 
 // Never runs a function, because the CLI needs this too.
 export function resolveIds(option: IdOption | undefined, dialect?: Dialect): IdColumns {
-  const strategies = getStrategies(option)
+  const checked = checkIds(option)
 
-  for (const [name, strategy] of Object.entries(strategies)) {
-    if (name !== "default" && !(idTables as readonly string[]).includes(name)) {
-      throw new Error(`database.id has no table '${name}'. It has ${idTables.join(", ")}`)
-    }
-
-    if (strategy !== undefined) {
-      checkStrategy(name, strategy)
-    }
-  }
+  const strategies = (isTableOption(checked) ? checked : { default: checked }) as Partial<
+    Record<IdTable | "default", IdStrategy>
+  >
 
   return Object.fromEntries(
     idTables.map((table) => [
@@ -87,35 +81,47 @@ export function resolveIds(option: IdOption | undefined, dialect?: Dialect): IdC
   ) as Record<IdTable, IdColumn>
 }
 
-// Only a plain object has a strategy for each table. Any other value is checked as one for all of them.
-function getStrategies(
-  option: IdOption | undefined
-): Partial<Record<IdTable | "default", IdStrategy>> {
-  if (!isPlainObject(option) || "type" in option) {
-    return { default: option as IdStrategy | undefined }
-  }
-
-  // Also has the ones that Object.entries leaves out, such as from Object.defineProperty.
-  const strategies = option as Record<string, IdStrategy | undefined>
-
-  return Object.fromEntries(
-    Object.getOwnPropertyNames(strategies).map((name) => [name, strategies[name]])
-  )
+function isTableOption(option: unknown): option is Record<string, unknown> {
+  return isPlainObject(option) && !("type" in option)
 }
 
-function checkStrategy(name: string, strategy: unknown): void {
-  const isUUID =
-    isPlainObject(strategy) &&
-    strategy.type === "uuid" &&
-    typeof strategy.generate === "function" &&
-    // A table next to them would be ignored.
-    Object.getOwnPropertyNames(strategy).length === 2
+/** Returns a copy that was only read once, so the tables and the app have the same IDs. */
+export function checkIds<Strategy extends IdStrategy>(
+  option: IdOption<Strategy> | undefined
+): IdOption<Strategy> | undefined {
+  const checked = isTableOption(option)
+    ? mapProperties(option, (name, strategy) => {
+        if (name !== "default" && !(idTables as readonly string[]).includes(name)) {
+          throw new Error(`database.id has no table '${name}'. It has ${idTables.join(", ")}`)
+        }
 
-  if (strategy !== "integer" && strategy !== "uuid" && typeof strategy !== "function" && !isUUID) {
-    throw new Error(
-      `database.id must be "integer", "uuid", a function, or { type: "uuid", generate } for '${name}'`
-    )
+        return checkStrategy(name, strategy)
+      })
+    : checkStrategy("default", option)
+
+  return checked as IdOption<Strategy> | undefined
+}
+
+function checkStrategy(name: string, strategy: unknown): unknown {
+  // A table next to them would be ignored.
+  if (isPlainObject(strategy) && Object.getOwnPropertyNames(strategy).length === 2) {
+    const { type, generate } = strategy
+
+    if (type === "uuid" && typeof generate === "function") {
+      return Object.freeze({ type, generate })
+    }
+  } else if (
+    strategy === undefined ||
+    strategy === "integer" ||
+    strategy === "uuid" ||
+    typeof strategy === "function"
+  ) {
+    return strategy
   }
+
+  throw new Error(
+    `database.id must be "integer", "uuid", a function, or { type: "uuid", generate } for '${name}'`
+  )
 }
 
 function resolveStrategy(

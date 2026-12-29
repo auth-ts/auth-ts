@@ -3,10 +3,12 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { basename, dirname, join, relative, resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { createJiti } from "jiti"
+import { createAuthMethods } from "./auth"
 import { AuthDatabase } from "./database"
 import * as library from "./index"
 import { type AuthDatabaseNames, renameColumn, renameTable } from "./database_names"
-import { checkAuthOptions, type ReadOption } from "./option_checks"
+import { isPlainObject } from "./feature_options"
+import type { ReadOption } from "./option_checks"
 import { createSharedServer, type SharedServer } from "./server"
 import {
   generateDrizzleSchema,
@@ -193,6 +195,16 @@ function readOption(path: string, value: unknown, check: Parameters<ReadOption>[
     return value.map((origin) => (canHaveBinding(origin) ? "https://example.com" : origin))
   }
 
+  // The name of a provider is empty then, which createAuth refuses.
+  if (path === "oauth" && bindingInText && isPlainObject(value)) {
+    return Object.fromEntries(
+      Object.getOwnPropertyNames(value).map((name) => [
+        name || "provider-from-binding",
+        value[name]
+      ])
+    )
+  }
+
   // Can be the name of a header where the app runs, which then needs its column.
   if (path === "clientIPCountryHeader" && canHaveBinding(value)) {
     return "X-Country"
@@ -237,10 +249,9 @@ async function readConfig(file: string): Promise<SchemaOptions> {
       "@auth-ts/auth": {
         ...library,
         createAuth(options: library.AuthOptions) {
-          const checked = checkAuthOptions(options, readOption)
-          const auth = library.createAuth(checked)
-          configs.push(createSharedServer(checked))
-          return auth
+          const config = createSharedServer(options, readOption)
+          configs.push(config)
+          return createAuthMethods(config)
         }
       },
       "cloudflare:workers": {
@@ -275,6 +286,15 @@ async function readConfig(file: string): Promise<SchemaOptions> {
   if (!(database instanceof AuthDatabase)) {
     throw new CLIError(
       "generate only works with Drizzle and createAuthDatabase. For MongoDB, run createCollections instead."
+    )
+  }
+
+  const { id } = database
+
+  // It looks like a function that makes the IDs, but the app could count them instead.
+  if ((isPlainObject(id) ? Object.values(id) : [id]).includes(placeholder)) {
+    throw new CLIError(
+      "database.id comes from a binding that is missing here, and the tables depend on it. Write it in your config, or add the variable to .env."
     )
   }
 

@@ -189,6 +189,12 @@ describe("OAuth providers", () => {
       "getUser must return an id"
     )
   })
+
+  test.each(["", ".", "..", "\ud800"])("can't have the name %j", (name) => {
+    expect(() => createAuth({ ...base, oauth: { [name]: acme } })).toThrow(
+      `oauth can't have a provider named ${JSON.stringify(name)}`
+    )
+  })
 })
 
 const oauthValues = { provider: "acme", redirectURL: "/", errorURL: "/" }
@@ -816,6 +822,95 @@ test("providers are the ones that were checked", () => {
   expect(getOAuthEncryptionKeys("acme", provider!)).toEqual([key, acme.clientSecret])
   expect(provider!.authorizationParams).toEqual({ audience: "a" })
   expect(provider!.authorizationParams).toEqual({ audience: "a" })
+})
+
+test("functions of the app can't change the options that were checked", () => {
+  const encryptionKey = [key, "b".repeat(32)]
+
+  const changes: ((settings: any) => void)[] = [
+    ({ tokenEncryptionKey }) => tokenEncryptionKey.pop(),
+    ({ tokenEncryptionKey }) => (tokenEncryptionKey.length = 0),
+    ({ scopes }) => scopes.push("admin"),
+    ({ authorizationParams }) => (authorizationParams.prompt = "none"),
+    (settings) => (settings.automaticLinking = true),
+    (settings) => (settings.enabled = true),
+    (settings) => (settings.tokenURL = "https://evil.com"),
+    (settings) => Object.defineProperty(settings, "tokenEncryptionKey", { get: () => "" }),
+    ({ totp }) => (totp.encryptionKey[0] = "short"),
+    ({ totp }) => (totp.encryptionKey = undefined),
+    ({ totp }) => (totp.issuer = ""),
+    ({ twoFactor }) => (twoFactor.totp.issuer = "")
+  ]
+
+  function changeOptions(this: unknown): any {
+    changes.forEach((change) => expect(() => change(this)).toThrow(TypeError))
+  }
+
+  const provider = {
+    ...acme,
+    enabled: false,
+    automaticLinking: false,
+    tokenEncryptionKey: [key],
+    authorizationParams: { prompt: "login" },
+    getUser: changeOptions
+  }
+
+  const shared = createSharedServer({
+    ...base,
+    password: {
+      twoFactor: {
+        totp: { issuer: "Example", encryptionKey },
+        sendTwoFactorRegisteredNotificationEmail: changeOptions,
+        sendTwoFactorDeletedNotificationEmail: changeOptions,
+        sendRecoveryCodeUsedNotificationEmail: changeOptions
+      },
+      sendPasswordUpdatedEmail: changeOptions,
+      sendPasswordRemovedEmail: changeOptions
+    },
+    oauth: { acme: provider }
+  })
+
+  void shared.oauthProviders.acme!.getUser("a")
+  void shared.twoFactorNotifications.sendTwoFactorRegisteredNotificationEmail!("a", "totp")
+  void shared.twoFactorNotifications.sendTwoFactorDeletedNotificationEmail!("a", "totp", true)
+  void shared.twoFactorNotifications.sendRecoveryCodeUsedNotificationEmail!("a", 1)
+  void shared.emails.sendPasswordUpdatedEmail!("a")
+  void shared.emails.sendPasswordRemovedEmail!("a")
+
+  expect(shared.oauthProviders).toEqual({ acme: provider })
+  expect(shared.totp).toEqual({ issuer: "Example", encryptionKey: [key, "b".repeat(32)] })
+  expect(() => delete shared.oauthProviders.acme).toThrow(TypeError)
+})
+
+test("a connection only needs the functions that the driver uses", async () => {
+  const steps = [{ delete: "session", where: { id: "a" } }] as const
+  const all = vi.fn(async () => [])
+  const run = vi.fn(async () => {})
+  const batch = vi.fn(async (queries: Promise<unknown>[]) => Promise.all(queries))
+  const transaction = vi.fn(async (runAll: (tx: unknown) => unknown) => runAll({ all, run }))
+  const execute = vi.fn(async () => ({ rows: [] }))
+  const refreshMaterializedView = send
+
+  const startTransaction = vi.fn(async (runAll: (tx: unknown) => unknown) => runAll({ execute }))
+
+  for (const [db, used] of [
+    [{ all, run, batch }, batch],
+    [{ all, run, batch: undefined, execute: undefined, transaction }, transaction],
+    [{ execute, batch, refreshMaterializedView }, batch],
+    [
+      { execute, batch: undefined, transaction: startTransaction, refreshMaterializedView },
+      startTransaction
+    ]
+  ] as const) {
+    used.mockClear()
+    const { database } = createSharedServer({ ...base, database: { db } } as unknown as AuthOptions)
+    await database.transaction(steps)
+    expect(used).toHaveBeenCalledOnce()
+  }
+
+  expect(() => createUntyped({ database: { db: { all, run, batch: undefined } } })).toThrow(
+    "it has no transaction function"
+  )
 })
 
 test("database has to be a plain object or an adapter", () => {
