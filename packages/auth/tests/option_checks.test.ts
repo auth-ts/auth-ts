@@ -61,8 +61,13 @@ describe("URLs", () => {
   })
 
   // Its host is in the public address of the keys, and all of it is in every JWT.
-  test("an issuer has a clear host or none", () => {
-    for (const issuer of [["https://a.com"], "https:///a.com/auth", "https://user:secret@a.com"]) {
+  test("an issuer has a clear host, or is a name", () => {
+    for (const issuer of [
+      ["https://a.com"],
+      "https:///a.com/auth",
+      "https://user:secret@a.com",
+      "blob:https://user:secret@a.com/b"
+    ]) {
       expect(() => createUntyped({ jwt: { key, issuer } })).toThrow(
         new Error("jwt.issuer must be a URL, such as https://example.com")
       )
@@ -155,6 +160,7 @@ describe("OAuth providers", () => {
     ["clientId", { clientId: undefined }],
     ["clientSecret", { clientSecret: undefined }],
     ["tokenURL", { tokenURL: undefined }],
+    ["tokenEncryptionKey", { tokenEncryptionKey: undefined }],
     ["authorizationParams.audience", { authorizationParams: { audience: undefined } }]
   ])("can wait for %s until someone signs in", async (name, missing) => {
     const oauth = { acme: { ...acme, ...missing } }

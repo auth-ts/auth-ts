@@ -6,7 +6,7 @@ import { createJiti } from "jiti"
 import { AuthDatabase } from "./database"
 import * as library from "./index"
 import { type AuthDatabaseNames, renameColumn, renameTable } from "./database_names"
-import { isFeatureConfigured, isPlainObject } from "./feature_options"
+import { isFeatureConfigured } from "./feature_options"
 import { checkAuthOptions, type ReadOption } from "./option_checks"
 import { createSharedServer, type SharedServer } from "./server"
 import {

@@ -1,5 +1,6 @@
 import { encodeBase64, encodeBase64urlNoPadding, encodeHexLowerCase } from "@oslojs/encoding"
 import { sha256 } from "./crypto"
+import { getOAuthEncryptionKeys } from "./oauth_token_encryption"
 import { checkOAuthSettingsAreSet } from "./option_checks"
 import type { Server, SharedServer } from "./server"
 
@@ -84,6 +85,8 @@ export function createAuthorizationURL(
     "scopes"
   ])
 
+  getOAuthEncryptionKeys(providerName, provider)
+
   for (const [name, value] of Object.entries(provider.authorizationParams ?? {})) {
     if (value === undefined) {
       throw new Error(`oauth.${providerName}.authorizationParams.${name} is not set`)
@@ -162,6 +165,8 @@ async function requestTokens(
 ): Promise<OAuthTokens> {
   // Someone can have an account or a sign-in from before the settings were lost.
   checkOAuthSettingsAreSet(providerName, provider, ["clientId", "clientSecret", "tokenURL"])
+  // A code only works once, so it isn't used if the tokens can't be saved.
+  getOAuthEncryptionKeys(providerName, provider)
   const headers = new Headers({ Accept: "application/json", "User-Agent": "auth-ts" })
 
   if (provider.tokenEndpointAuthMethod === "client_secret_basic") {

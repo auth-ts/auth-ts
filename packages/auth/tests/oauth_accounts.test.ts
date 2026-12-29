@@ -490,7 +490,8 @@ describe("tokens", () => {
   test.each([
     ["clientId", undefined],
     ["clientSecret", ""],
-    ["tokenURL", undefined]
+    ["tokenURL", undefined],
+    ["tokenEncryptionKey", undefined]
   ] as const)("aren't requested without %s (%j)", async (setting, missing) => {
     const { app, browser, userId } = await createSignedInApp()
     app.provider.config.tokenEncryptionKey = "a".repeat(32)

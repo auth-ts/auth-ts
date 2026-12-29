@@ -312,8 +312,8 @@ export function resolveSessionJWTOptions(
 
   checkAlgorithm("jwt.algorithm", algorithm)
 
-  // It can also be a name without a host, such as urn:example:auth.
-  const isName = typeof issuer === "string" && URL.canParse(issuer) && new URL(issuer).host === ""
+  // It can also be a name, such as urn:example:auth.
+  const isName = typeof issuer === "string" && /^(urn|did):[^\s\p{Cc}]+$/iu.test(issuer)
 
   if (issuer !== undefined && !isName) {
     checkURL("jwt.issuer", issuer)
