@@ -274,10 +274,6 @@ describe.each(["sqlite", "postgresql"] as const)(
       async ({ version, database, passkey, oauthAccount, publicKey }) => {
         const withBoth = getConfig(database, "  passkey: {},\n  oauth: { acme: provider },\n")
         const withoutBoth = getConfig(database)
-        await write("auth.ts", withoutBoth)
-        expect((await run()).code).toBe(0)
-        const oldSchema = await read("auth-schema.ts")
-
         await write("auth.ts", withBoth)
         expect((await run()).code).toBe(0)
 
@@ -291,40 +287,29 @@ describe.each(["sqlite", "postgresql"] as const)(
         expect(schema).toContain(`Table("${oauthAccount}"`)
         await write("auth-schema.ts", schema)
         await createMigration(version, dialect)
-        const error = "Your config no longer needs oauth_account, passkey, and the next migration"
+        await rm(join(directory, "auth-schema.ts"))
 
         await write("auth.ts", withoutBoth)
-        expect((await run()).output).toMatch(new RegExp(`^${error}`))
-        expect(await read("auth-schema.ts")).toBe(schema)
-
-        await rm(join(directory, "auth-schema.ts"))
-        const missing = await run()
-        expect(missing.code).toBe(1)
-        expect(missing.output).toMatch(/^auth-schema\.ts doesn't exist, but migrations\//)
-        expect(missing.output).toContain(error)
+        const { code, output } = await run()
+        expect(code).toBe(1)
+        expect(output).toMatch(/^auth-schema\.ts doesn't exist, but migrations\//)
+        expect(output).toContain("Your config no longer needs oauth_account, passkey, and the next")
         await expect(read("auth-schema.ts")).rejects.toThrow("ENOENT")
-
-        await write("auth-schema.ts", oldSchema)
-        const stale = await run()
-        expect(stale.code).toBe(1)
-        expect(stale.output).toMatch(/^migrations\/\S+snapshot\.json has tables or columns/)
-        expect(stale.output).toContain(error)
-        expect(await read("auth-schema.ts")).toBe(oldSchema)
-
-        expect(await run("--allow-removal")).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
-        await write("auth.ts", withBoth)
-        expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
       }
     )
 
-    test("keep their keys and the type of their IDs", async () => {
-      const twoFactor = (options: string) =>
+    test("are protected when the config still needs them, or the schema is outdated", async () => {
+      const getTwoFactor = (options: string) =>
         getConfig("").replace(
           "password: {",
           `password: { twoFactor: { emailAddress: true${options} },`
         )
 
-      const withKeys = twoFactor(`, totp: { issuer: "a", encryptionKey: "${"a".repeat(32)}" }`)
+      const withKeys = getTwoFactor(`, totp: { issuer: "a", encryptionKey: "${"a".repeat(32)}" }`)
+      await write("auth.ts", getConfig(""))
+      expect((await run()).code).toBe(0)
+      const oldSchema = await read("auth-schema.ts")
+
       await write("auth.ts", withKeys)
       expect((await run()).code).toBe(0)
 
@@ -334,30 +319,94 @@ describe.each(["sqlite", "postgresql"] as const)(
 
       await write("auth-schema.ts", schema)
       await createMigration("1.0", dialect)
-      await rm(join(directory, "auth-schema.ts"))
 
-      await write("auth.ts", twoFactor(""))
-      const { code, output } = await run()
-      expect(code).toBe(1)
-      expect(output).toContain("Your config no longer needs two_factor.key, and")
+      const renamed =
+        "Your config doesn't have the names twoFactors (two_factor), lastUsedTimeStep (last_used_time_step)."
 
-      await write("auth.ts", withKeys.replace("dialect:", 'id: { twoFactor: "integer" }, dialect:'))
-      expect((await run()).output).toContain("the type of the IDs of twoFactor (text to ")
+      // With the schema that has the same names too.
+      await write("auth.ts", withKeys)
+      const current = await run()
+      expect(current.code).toBe(1)
+      expect(current.output).toContain(renamed)
+      expect(await read("auth-schema.ts")).toBe(schema)
+
+      await write("auth-schema.ts", oldSchema)
+      const stale = await run()
+      expect(stale.code).toBe(1)
+      expect(stale.output).toMatch(/^migrations\/\S+snapshot\.json has tables or columns/)
+      expect(stale.output).toContain(renamed)
+
+      await write("auth.ts", getConfig(""))
+      const removed = await run()
+      expect(removed.code).toBe(1)
+
+      expect(removed.output).toContain(
+        "no longer needs recovery_code, two_factor_enabled, two_factor, two_factor.key"
+      )
+
+      expect(await read("auth-schema.ts")).toBe(oldSchema)
+
+      expect(await run("--allow-removal")).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
     })
 
-    test("still need the config to have the name of the users", async () => {
+    test("are found next to a table of the app that has their name", async () => {
+      await write("auth.ts", getConfig("", "  passkey: {},\n"))
+      expect((await run()).code).toBe(0)
+      const schema = await read("auth-schema.ts")
+      await write("auth-schema.ts", schema.replace('Table("passkey"', 'Table("passkeys"'))
+      const [table, module] = dialect === "sqlite" ? ["sqliteTable", "sqlite"] : ["pgTable", "pg"]
+
+      await write(
+        "app-schema.ts",
+        `import { ${table}, text } from "drizzle-orm/${module}-core"
+export const notes = ${table}("passkey", { id: text("id").primaryKey() })
+`
+      )
+
+      await createMigration("1.0", dialect)
+      await rm(join(directory, "auth-schema.ts"))
+      const { code, output } = await run()
+      expect(code).toBe(1)
+      expect(output).toContain("Your config doesn't have the names passkeys (passkey).")
+    })
+
+    test("don't hide that the config has other names for the columns", async () => {
+      await write("auth.ts", getConfig("camelCase: true, ", "  passkey: {},\n"))
+      expect((await run()).code).toBe(0)
+
+      const schema = (await read("auth-schema.ts"))
+        .replace('Table("passkey"', 'Table("passkeys"')
+        .replace('"identityVerified"', '"identity_verified"')
+
+      await write("auth-schema.ts", schema)
+      await createMigration("1.0", dialect)
+      await rm(join(directory, "auth-schema.ts"))
+
+      await write("auth.ts", getConfig("", "  passkey: {},\n"))
+      const { code, output } = await run()
+      expect(code).toBe(1)
+      expect(output).toContain("change plural and camelCase in database back")
+    })
+
+    test("are protected when the one of the users has another name", async () => {
       await write("auth.ts", getConfig(""))
       expect((await run()).code).toBe(0)
       const schema = await read("auth-schema.ts")
       await write("auth-schema.ts", schema.replace('Table("user"', 'Table("users"'))
       await createMigration("1.0", dialect)
 
-      for (const plural of [false, true]) {
+      for (const [plural, error] of [
+        [false, "change plural and camelCase in database back"],
+        [
+          true,
+          "Your config doesn't have the names session (sessions), verification (verifications)."
+        ]
+      ] as const) {
         await rm(join(directory, "auth-schema.ts"), { force: true })
         await write("auth.ts", getConfig(`plural: ${plural}, `))
         const { code, output } = await run()
         expect(code).toBe(1)
-        expect(output).toContain("change plural and camelCase in database back")
+        expect(output).toContain(error)
       }
     })
 

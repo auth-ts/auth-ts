@@ -113,6 +113,28 @@ class CLIError extends Error {}
 const hasOtherNames = ({ tables, columns }: SchemaFacts, names: AuthDatabaseNames): boolean =>
   !tables.has(renameTable("user", names)) || !columns.has(renameColumn("created_at", names))
 
+// Someone can have renamed only some of them by hand, and this returns those the config still needs.
+function getRenamed(current: SchemaFacts, schema: SchemaFacts, names: AuthDatabaseNames): string[] {
+  const compare = (type: "tables" | "columns", options: string[], expected: string): string[] => {
+    const name = options.find((name) => current[type].has(name))
+
+    return name === undefined || current[type].has(expected) || !schema[type].has(expected)
+      ? []
+      : [`${name} (${expected})`]
+  }
+
+  const columns = new Set(tables.flatMap(({ columns }) => columns.map(({ name }) => name)))
+
+  return [
+    ...tables.flatMap(({ name }) =>
+      compare("tables", getTableNames(name), renameTable(name, names))
+    ),
+    ...[...columns].flatMap((name) =>
+      compare("columns", getColumnNames(name), renameColumn(name, names))
+    )
+  ]
+}
+
 // Only the database may be able to read its own folder, for example.
 function ignoreErrors<T>(read: () => T): T | undefined {
   try {
@@ -589,55 +611,36 @@ function readMigratedSchema(entities: SnapshotEntity[]): SchemaFacts | undefined
     return undefined
   }
 
-  const { names } = verification
-
   const columnsByTable = Map.groupBy(
     entities.filter(({ entityType }) => entityType === "columns"),
     ({ table }) => table
   )
 
-  const columns = tables.flatMap(({ name, columns: ownColumns }) => {
-    const table = renameTable(name, names)
-    const found = columnsByTable.get(table)
+  // Someone can have renamed some of them by hand, but an app can have tables with these names too.
+  // Ours have every column that doesn't depend on the config.
+  const columns = tables.flatMap(({ name, columns }) => {
+    const table = renameTable(name, verification.names)
 
-    if (found !== undefined) {
-      return found.map(({ name, type }) => ({ table, name, type }))
-    }
+    const renamed = [table, ...getTableNames(name)].find((table) =>
+      columns.every(
+        (column) =>
+          column.isNeeded !== undefined ||
+          columnsByTable
+            .get(table)
+            ?.some((entity) => getColumnNames(column.name).includes(entity.name))
+      )
+    )
 
-    // The name of this one decides if the config has other names.
-    if (name === "user") {
-      return []
-    }
-
-    // It can have been renamed by hand, but an app can have a table with that name too. Ours has every
-    // column that doesn't depend on the config. This returns the names it had before.
-    for (const other of getTableNames(name)) {
-      const renamed = ownColumns.map((column) => ({
-        column,
-        found: columnsByTable
-          .get(other)
-          ?.find((entity) => getColumnNames(column.name).includes(entity.name))
-      }))
-
-      if (renamed.every(({ column, found }) => found !== undefined || column.isNeeded)) {
-        return renamed.flatMap(({ column, found }) =>
-          found === undefined
-            ? []
-            : [{ table, name: renameColumn(column.name, names), type: found.type }]
-        )
-      }
-    }
-
-    return []
+    return columnsByTable.get(renamed ?? table) ?? []
   })
 
   return {
-    tables: new Set(columns.map(({ table }) => table)),
+    tables: new Set(columns.flatMap(({ table }) => table ?? [])),
     columns: new Set(columns.map(({ name }) => name)),
     // A snapshot that leaves out the types can't be compared.
     idTypes: new Map(
       columns.flatMap(({ table, name, type }): [string, string][] =>
-        name === "id" && type ? [[table, type]] : []
+        name === "id" && type && table !== undefined ? [[table, type]] : []
       )
     ),
     hasSingletonIndex: entities.some(
@@ -723,6 +726,12 @@ function getRemovalError(
   // drizzle-kit takes these for new tables, unless someone answers dozens of questions correctly.
   if (hasOtherNames(current, options)) {
     return "Your config gives the tables or columns other names. Unless you tell drizzle-kit that they were renamed, the next migration would drop the old ones with their data and create new, empty ones. To keep everyone's accounts, change plural and camelCase in database back. If you can lose that data, run this again with --allow-removal. That writes a schema with the new names, and applying the next migration can then permanently delete what the old tables and columns have."
+  }
+
+  const renamed = getRenamed(current, schema, options)
+
+  if (renamed.length > 0) {
+    return `Your config doesn't have the names ${renamed.join(", ")}. Unless you tell drizzle-kit that they were renamed, the next migration would drop them with their data and create new, empty ones. To keep that data, first rename them to the names in parentheses with a migration. If you can lose it, run this again with --allow-removal.`
   }
 
   const idTypes = getIdTypes(schema, options)
