@@ -56,6 +56,17 @@ export function getOAuthProvider(server: SharedServer, providerName: string): OA
   return provider === null || provider.enabled === false ? null : provider
 }
 
+/** Whether people can sign in with it. One without its settings is only there for connected accounts. */
+export function canSignInWithProvider(server: SharedServer, providerName: string): boolean {
+  const provider = getOAuthProvider(server, providerName)
+
+  try {
+    return provider !== null && checkSigninSettings(providerName, provider)
+  } catch {
+    return false
+  }
+}
+
 // 64 characters, for both the state and the PKCE code verifier.
 export function generateOAuthSecret(): string {
   const bytes = new Uint8Array(32)
@@ -70,13 +81,7 @@ function getCallbackURL(server: Server, providerName: string, provider: OAuthPro
   )
 }
 
-export function createAuthorizationURL(
-  server: Server,
-  providerName: string,
-  provider: OAuthProvider,
-  state: string,
-  codeVerifier: string
-): string {
+function checkSigninSettings(providerName: string, provider: OAuthProvider): true {
   checkOAuthSettingsAreSet(providerName, provider, [
     "clientId",
     "clientSecret",
@@ -93,6 +98,17 @@ export function createAuthorizationURL(
     }
   }
 
+  return true
+}
+
+export function createAuthorizationURL(
+  server: Server,
+  providerName: string,
+  provider: OAuthProvider,
+  state: string,
+  codeVerifier: string
+): string {
+  checkSigninSettings(providerName, provider)
   const codeChallenge = encodeBase64urlNoPadding(sha256(new TextEncoder().encode(codeVerifier)))
   const authorizationURL = new URL(provider.authorizationURL)
 

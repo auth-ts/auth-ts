@@ -78,6 +78,7 @@ describe("the option", () => {
     [{ user: "text" }, "for 'user'"],
     [{ type: "uuid" }, "for 'default'"],
     [{ type: "integer", generate: () => "1" }, "for 'default'"],
+    [{ type: "uuid", generate: () => "1", user: "integer" }, "for 'default'"],
     [{ users: "integer" }, "database.id has no table 'users'"],
     [{ rateLimit: "integer" }, "database.id has no table 'rateLimit'"]
   ])("refuses %j", (option, message) => {
