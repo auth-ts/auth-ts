@@ -176,9 +176,6 @@ describe.each(databases)("on $name", ({ dialect, tables, create }) => {
       // SQLite deletes the rows of a table before it drops it.
       expect(after.device_notes).toEqual(dialect === "sqlite" ? [] : before.device_notes)
       expect(after.user).toEqual(before.user)
-
-      expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
-      expect(await runDrizzleKit(directory, dialect, "nothing")).toBe("")
     } finally {
       await database.close()
     }

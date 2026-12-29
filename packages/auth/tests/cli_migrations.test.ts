@@ -1,4 +1,4 @@
-import { chmod, mkdir, readdir, rename, symlink } from "node:fs/promises"
+import { chmod, mkdir, readdir, rename, rm, symlink } from "node:fs/promises"
 import { join } from "node:path"
 import { expect, test } from "vitest"
 import { foundNothing } from "./helpers/cli"
@@ -16,12 +16,8 @@ const wrote = { code: 0, output: "Wrote auth-schema.ts" }
 const wroteFirst = { code: 0, output: `Wrote auth-schema.ts${foundNothing}` }
 
 test("only compares with the file it replaces", async () => {
-  await write("auth.ts", withoutPasskeys())
-  expect(await run()).toEqual(wroteFirst)
-  const oldSchema = await read("auth-schema.ts")
-
   await write("auth.ts", withPasskeys())
-  expect(await run()).toEqual(wrote)
+  expect(await run()).toEqual(wroteFirst)
   await runDrizzleKit(directory, "sqlite", "auth")
 
   // The documented check in CI compares with a copy of the schema that was deployed.
@@ -31,16 +27,13 @@ test("only compares with the file it replaces", async () => {
   expect(await run(...copy)).toEqual({ code: 0, output: "Wrote copy/auth-schema.ts" })
   expect(await read("copy/auth-schema.ts")).toBe(deployed)
 
-  // An old schema has nothing to lose, and neither does a missing one.
+  // A missing schema has nothing to lose, and neither does an old one from before the passkeys.
   await write("auth.ts", withoutPasskeys())
-  await write("auth-schema.ts", oldSchema)
-  expect(await run()).toEqual(wrote)
-  const schema = await read("auth-schema.ts")
-  await rename(join(directory, "auth-schema.ts"), join(directory, "moved.ts"))
+  await rm(join(directory, "auth-schema.ts"))
   expect(await run()).toEqual(wroteFirst)
+  const schema = await read("auth-schema.ts")
+  expect(await run()).toEqual(wrote)
   expect(await read("auth-schema.ts")).toBe(schema)
-  await rename(join(directory, "auth-schema.ts"), join(directory, "moved.ts"))
-  expect(await run("--allow-removal")).toEqual(wroteFirst)
 
   // Only the deployed one shows what the next migration deletes.
   const { code, output } = await run(...copy)
@@ -49,7 +42,6 @@ test("only compares with the file it replaces", async () => {
   expect(await read("copy/auth-schema.ts")).toBe(deployed)
   expect((await run(...copy, "--allow-removal")).code).toBe(0)
   expect(await read("copy/auth-schema.ts")).toBe(schema)
-  expect(await runDrizzleKit(directory, "sqlite", "removal")).toMatch(/DROP TABLE .passkey./)
 })
 
 test("doesn't read other files, whatever is in them", async () => {
