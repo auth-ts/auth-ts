@@ -4,6 +4,7 @@ import { createAuthClient } from "@auth-ts/auth/client"
 import { Code } from "./code"
 
 const sessionId = "p6t2n8c5z4r7b3w9"
+const requestId = "h4k9d2m7x5q8v3j6"
 
 export function Demo() {
   const [sms, channel] = useState(false)
@@ -52,8 +53,8 @@ export function Demo() {
         const ok = step !== 1 || payload.values[input] === pin
 
         const response = ok
-          ? { ok, values: step === 0 ? { [idKey]: sessionId } : {} }
-          : { ok, errorCode: sms ? "incorrect_phone_code" : "incorrect_email_code" }
+          ? { ok, requestId, values: step === 0 ? { [idKey]: sessionId } : {} }
+          : { ok, requestId, errorCode: sms ? "incorrect_phone_code" : "incorrect_email_code" }
 
         show(JSON.stringify({ request: payload, response }, null, 2))
         return Response.json(response)

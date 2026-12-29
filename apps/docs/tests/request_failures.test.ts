@@ -207,6 +207,7 @@ test.each(steps)(
       [() => new Response(null, { status: 429 }), tooMany],
       [() => new Response(null, { status: 502 }), lost],
       [() => new Response("<!doctype html>"), lost],
+      [() => Response.json({ message: "wrong route" }), lost],
       [
         () => {
           throw new TypeError("Failed to fetch")

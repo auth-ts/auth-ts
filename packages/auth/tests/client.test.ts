@@ -159,6 +159,59 @@ test("throws the error from reading a body that isn't JSON", async () => {
   }
 })
 
+test.each([
+  ["values", { ok: true, requestId: "a", values: { signupSessionId: "b" }, extra: [1] }],
+  ["an error", { ok: false, requestId: "a", errorCode: "rate_limited", extra: null }],
+  ["an error this version doesn't know", { ok: false, requestId: "a", errorCode: "new" }],
+  [
+    "a second step",
+    {
+      ok: false,
+      requestId: "a",
+      errorCode: "two_factor_required",
+      twoFactorVerificationSessionId: "b"
+    }
+  ]
+])("returns a result with %s unchanged", async (_name, result) => {
+  expect(await createAuthClient({ fetch: respond(result) }).sendAction("sign_out")).toEqual(result)
+})
+
+test.each([
+  null,
+  { message: "secret" },
+  { requestId: "a", values: {} },
+  { ok: "true", requestId: "a", values: {} },
+  { ok: 1, requestId: "a", values: {} },
+  { ok: null, requestId: "a", errorCode: "secret" },
+  { ok: true, values: {} },
+  { ok: true, requestId: 1, values: {} },
+  { ok: true, requestId: "a" },
+  { ok: true, requestId: "a", values: null },
+  { ok: true, requestId: "a", values: [] },
+  { ok: true, requestId: "a", values: "secret" },
+  { ok: true, requestId: "a", errorCode: "secret" },
+  { ok: false, errorCode: "secret" },
+  { ok: false, requestId: null, errorCode: "secret" },
+  { ok: false, requestId: "a" },
+  { ok: false, requestId: "a", errorCode: null },
+  { ok: false, requestId: "a", errorCode: 1 },
+  { ok: false, requestId: "a", values: {} }
+])("throws a TypeError for JSON that isn't an action result: %j", async (body) => {
+  const fetch = respond(body)
+  const error = await catchError(fetch)
+  expect(error).toBeInstanceOf(TypeError)
+  // Always the same, so nothing from the response ends up in logs.
+  expect(error).toMatchObject({ message: "The response isn't an action result" })
+  expect((error as Error).cause).toBeUndefined()
+  expect(fetch).toHaveBeenCalledOnce()
+})
+
+test("throws the error from reading a body that breaks off", async () => {
+  const failure = new DOMException("This operation was aborted", "AbortError")
+  const body = new ReadableStream({ start: (controller) => controller.error(failure) })
+  expect(await catchError(async () => new Response(body))).toBe(failure)
+})
+
 test("tells the limit of an action from the limit for all requests", async () => {
   const app = await createTestApp({ methods: ["password"] })
   await signUp(app, app.openBrowser())

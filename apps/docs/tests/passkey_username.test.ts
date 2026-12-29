@@ -112,7 +112,7 @@ describe.each(examples)("%s", (example) => {
       vi.stubGlobal("fetch", async () => {
         active = accounts.b
         setShownSessionId(shown.sessionId)
-        return Response.json({ ok: true, values: {} })
+        return Response.json({ ok: true, requestId: "a", values: {} })
       })
 
       const errors = vi.spyOn(console, "error")
