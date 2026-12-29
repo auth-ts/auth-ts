@@ -10,10 +10,15 @@ export interface EncryptedOAuthTokens {
 
 const nonceLength = 12
 
-function getEncryptionKeys(provider: OAuthProvider): string[] {
-  const configured = [provider.tokenEncryptionKey ?? []].flat().filter(Boolean)
-  const keys = Array.from(new Set([...configured, provider.clientSecret].filter(Boolean)))
-  return keys.length > 0 ? keys : [provider.clientSecret]
+/** Throws if there is no key, because anyone could decrypt with an empty one. */
+export function getOAuthEncryptionKeys(providerName: string, provider: OAuthProvider): string[] {
+  const keys = [provider.tokenEncryptionKey ?? [], provider.clientSecret].flat().filter(Boolean)
+
+  if (keys.length < 1) {
+    throw new Error(`oauth.${providerName}.clientSecret is not set`)
+  }
+
+  return Array.from(new Set(keys))
 }
 
 async function deriveKey(secret: string): Promise<CryptoKey> {
@@ -58,11 +63,12 @@ async function encryptOAuthToken(
 }
 
 export async function encryptOAuthTokens(
+  providerName: string,
   provider: OAuthProvider,
   { accessToken, refreshToken, accessTokenExpiresAt }: OAuthTokens,
   additionalData?: string
 ): Promise<EncryptedOAuthTokens> {
-  const [encryptionKey] = getEncryptionKeys(provider)
+  const [encryptionKey] = getOAuthEncryptionKeys(providerName, provider)
   const key = await deriveKey(encryptionKey!)
   const aad = additionalData === undefined ? undefined : new TextEncoder().encode(additionalData)
 
@@ -75,6 +81,7 @@ export async function encryptOAuthTokens(
 
 // Throws if no configured key can decrypt the token.
 export async function decryptOAuthToken(
+  providerName: string,
   provider: OAuthProvider,
   encryptedToken: string,
   additionalData?: string
@@ -82,7 +89,7 @@ export async function decryptOAuthToken(
   const encrypted = Uint8Array.from(decodeBase64(encryptedToken))
   const iv = encrypted.subarray(0, nonceLength)
   const ciphertext = encrypted.subarray(nonceLength)
-  const rawKeys = getEncryptionKeys(provider)
+  const rawKeys = getOAuthEncryptionKeys(providerName, provider)
   const derivedKeys: CryptoKey[] = []
 
   const getDerivedKey = async (index: number): Promise<CryptoKey> => {
@@ -116,12 +123,13 @@ export async function decryptOAuthToken(
 }
 
 export async function reencryptOAuthToken(
+  providerName: string,
   provider: OAuthProvider,
   encryptedToken: string,
   additionalData?: string
 ): Promise<string> {
-  const token = await decryptOAuthToken(provider, encryptedToken, additionalData)
-  const [encryptionKey] = getEncryptionKeys(provider)
+  const token = await decryptOAuthToken(providerName, provider, encryptedToken, additionalData)
+  const [encryptionKey] = getOAuthEncryptionKeys(providerName, provider)
   const key = await deriveKey(encryptionKey!)
   const aad = additionalData === undefined ? undefined : new TextEncoder().encode(additionalData)
   return await encryptOAuthToken(key, token, aad)

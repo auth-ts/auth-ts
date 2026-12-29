@@ -2,7 +2,7 @@ import type { KeyOfUnion } from "./client_types"
 import type { CookiesOptions } from "./cookies"
 import type { DrizzleDatabaseOptions } from "./drizzle"
 import type { EmailAddressOptions, PasskeyOptions } from "./emails"
-import { checkSwitch, isFeatureConfigured } from "./feature_options"
+import { checkSwitch, isFeatureConfigured, isPlainObject } from "./feature_options"
 import type { LoggingOptions } from "./logging"
 import type { OAuthProvider } from "./oauth"
 import type { PhoneNumberOptions } from "./phone_messages"
@@ -156,7 +156,7 @@ const settingPaths: Record<string, string> = {
  * Never calls a function of the app.
  */
 export function checkAuthOptions(authOptions: AuthOptions): void {
-  if (!isObject(authOptions)) {
+  if (!isPlainObject(authOptions)) {
     throw new Error("createAuth needs an object with your options")
   }
 
@@ -167,30 +167,52 @@ export function checkAuthOptions(authOptions: AuthOptions): void {
   checkSettings("", authOptions, options)
 
   for (const name of ["session", "cookies", "logs"] as const) {
-    if (isFeatureConfigured(authOptions[name]) && !isObject(authOptions[name])) {
+    if (isFeatureConfigured(authOptions[name]) && !isPlainObject(authOptions[name])) {
       throw new Error(`${name} must be an object`)
     }
   }
 
-  // An adapter can have anything.
-  if (!("findOne" in authOptions.database)) {
-    checkSettings("database.", authOptions.database, drizzle)
-
-    if (!isFeatureConfigured(authOptions.database.db)) {
-      throw new Error("database.db must be your Drizzle connection")
-    }
-  }
-
+  checkDatabase(authOptions.database)
   const { applicationActions } = authOptions
 
-  if (
-    isFeatureConfigured(applicationActions) &&
-    !(Array.isArray(applicationActions) && applicationActions.every(isString))
-  ) {
+  if (isFeatureConfigured(applicationActions) && !isStringList(applicationActions)) {
     throw new Error("applicationActions must be a list of names")
   }
 
   checkOAuthProviders(authOptions.oauth)
+}
+
+function checkDatabase(database: AuthOptions["database"]): void {
+  if ("findOne" in database) {
+    checkMethods("database must be a database adapter", database, [
+      "findOne",
+      "findMany",
+      "count",
+      "insert",
+      "update",
+      "delete",
+      "transaction"
+    ])
+
+    return
+  }
+
+  checkSettings("database.", database, drizzle)
+
+  // createDrizzleAuthDatabase also uses execute to tell Postgres from SQLite.
+  checkMethods(
+    "database.db must be your Drizzle connection",
+    database.db,
+    "execute" in Object(database.db) ? ["execute", "transaction"] : ["all", "run", "transaction"]
+  )
+}
+
+function checkMethods(message: string, value: unknown, methods: string[]): void {
+  const missing = methods.find((method) => typeof Object(value)[method] !== "function")
+
+  if (missing !== undefined) {
+    throw new Error(`${message}, but it has no ${missing} function`)
+  }
 }
 
 // A provider that is off needs its settings too, for the accounts that are connected.
@@ -199,7 +221,7 @@ function checkOAuthProviders(oauth: unknown): void {
     return
   }
 
-  if (!isObject(oauth) || Array.isArray(oauth)) {
+  if (!isPlainObject(oauth)) {
     throw new Error("oauth must be an object with a provider for each name")
   }
 
@@ -218,15 +240,25 @@ function checkOAuthProviders(oauth: unknown): void {
       throw new Error(`${path}.getUser must be a function`)
     }
 
-    for (const setting of oauthTextSettings) {
-      if (!isSetLater(value, setting) && !isString(value[setting])) {
+    for (const setting of ["clientId", "clientSecret"]) {
+      if (!isSetLater(value, setting) && typeof value[setting] !== "string") {
         throw new Error(`${path}.${setting} must be a string`)
       }
     }
 
-    const { scopes, tokenEndpointAuthMethod } = value
+    for (const setting of ["authorizationURL", "tokenURL"]) {
+      if (!isSetLater(value, setting)) {
+        checkURL(`${path}.${setting}`, value[setting], true)
+      }
+    }
 
-    if (!isSetLater(value, "scopes") && !(Array.isArray(scopes) && scopes.every(isString))) {
+    const { callbackURL, scopes, tokenEndpointAuthMethod } = value
+
+    if (isFeatureConfigured(callbackURL)) {
+      checkURL(`${path}.callbackURL`, callbackURL, true)
+    }
+
+    if (!isSetLater(value, "scopes") && !isStringList(scopes)) {
       throw new Error(`${path}.scopes must be a list of strings`)
     }
 
@@ -242,11 +274,31 @@ function checkOAuthProviders(oauth: unknown): void {
   }
 }
 
-const oauthTextSettings = ["clientId", "clientSecret", "authorizationURL", "tokenURL"] as const
+// Opening one runs or shows what is in it, instead of a website or an app.
+const unsafeProtocols = ["javascript:", "data:", "blob:", "file:"]
 
-/** Fails when someone signs in, because a build may not have the environment variables. */
-export function checkOAuthSettingsAreSet(name: string, value: OAuthProvider): void {
-  for (const setting of [...oauthTextSettings, "scopes"] as const) {
+/** Apps have their own protocols, such as capacitor://localhost, but a provider is always a website. */
+export function checkURL(name: string, value: unknown, isWebsite = false): asserts value is string {
+  const url = typeof value === "string" && URL.canParse(value) ? new URL(value) : null
+
+  if (
+    url === null ||
+    // localhost:3000 is a URL with the protocol "localhost:".
+    url.host === "" ||
+    unsafeProtocols.includes(url.protocol) ||
+    (isWebsite && !["https:", "http:"].includes(url.protocol))
+  ) {
+    throw new Error(`${name} must be a URL, such as https://example.com`)
+  }
+}
+
+/** Fails when the settings are needed, because a build may not have the environment variables. */
+export function checkOAuthSettingsAreSet(
+  name: string,
+  value: OAuthProvider,
+  settings: (keyof OAuthProvider)[]
+): void {
+  for (const setting of settings) {
     if (value[setting] === undefined) {
       throw new Error(`oauth.${name}.${setting} is not set`)
     }
@@ -257,7 +309,7 @@ export function checkOAuthSettingsAreSet(name: string, value: OAuthProvider): vo
  * Whether a setting is there without a value, such as an environment variable during a build. That fails
  * when it's first used instead. A setting that isn't there at all was forgotten.
  */
-export function isSetLater(option: object, name: string): boolean {
+function isSetLater(option: object, name: string): boolean {
   return name in option && (option as Record<string, unknown>)[name] === undefined
 }
 
@@ -335,4 +387,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null
 }
 
-const isString = (value: unknown): value is string => typeof value === "string"
+// every skips the holes of a list, and Array.from doesn't.
+function isStringList(value: unknown): boolean {
+  return Array.isArray(value) && Array.from(value).every((item) => typeof item === "string")
+}

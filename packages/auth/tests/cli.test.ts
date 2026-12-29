@@ -283,11 +283,14 @@ test("writes SQL, and never replaces it", async ({ run, read, write }) => {
 })
 
 test("says what to do for a database without a schema", async ({ run, write }) => {
+  const adapter =
+    "{ findOne() {}, findMany() {}, count() {}, insert() {}, update() {}, delete() {}, transaction() {} }"
+
   await write(
     "auth.ts",
     config.replace(
       /database: createAuthDatabase\(\{[^]*?\n {2}\}\)/,
-      "database: { findOne() {} } as never"
+      `database: ${adapter} as never`
     )
   )
 
@@ -794,6 +797,22 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
   await write("src/lib/auth.ts", usesBinding)
   expect(await run("generate")).toMatchObject({ code: 0 })
   expect(await read("src/lib/auth-schema.ts")).toBe(expected)
+
+  const textAroundBindings = getOAuth("callbackURL: `${env.ORIGIN}/callback`,")
+    .replace('"https://example.com/authorize"', "`${env.ISSUER}/authorize`")
+    .replace('"https://example.com/token"', "`https://${env.HOST}/token`")
+
+  await write(
+    "src/lib/auth.ts",
+    config.replace(
+      "rateLimit:",
+      `clientIPAddressHeader: env.IP, clientIPCountryHeader: env.COUNTRY, ${textAroundBindings}`
+    )
+  )
+
+  expect(await run("generate")).toMatchObject({ code: 0 })
+  // The binding could have a name, so its column is there.
+  expect(await read("src/lib/auth-schema.ts")).toContain("ipCountry")
 
   // Text that is there is still checked.
   await write("src/lib/auth.ts", config.replace("rateLimit:", 'jwt: { key: "short" }, rateLimit:'))

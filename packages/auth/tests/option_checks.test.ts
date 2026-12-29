@@ -94,8 +94,28 @@ describe("OAuth providers", () => {
       createAuth({ ...base, oauth: { acme: undefined } })
     ).toThrow("oauth.acme must be a provider")
 
+    // Its providers would be ignored.
+    expect(() => createUntyped({ oauth: new Map([["acme", acme]]) })).toThrow(
+      "oauth must be an object"
+    )
+
     createAuth({ ...base, oauth: undefined })
     createAuth({ ...base, oauth: {} })
+  })
+
+  test("need URLs of a website", () => {
+    for (const setting of ["authorizationURL", "tokenURL", "callbackURL"]) {
+      const urls = ["", "/token", "acme.test/token", "localhost:3000", "myapp://acme.test", 1]
+
+      for (const url of urls) {
+        expect(() => createUntyped({ oauth: { acme: { ...acme, [setting]: url } } })).toThrow(
+          `oauth.acme.${setting} must be a URL, such as https://example.com`
+        )
+      }
+
+      createUntyped({ oauth: { acme: { ...acme, [setting]: "http://localhost:3000/a" } } })
+      createUntyped({ oauth: { acme: { ...acme, [setting]: undefined } } })
+    }
   })
 
   test("can wait for an environment variable until someone signs in", async () => {
@@ -241,6 +261,31 @@ test("the database is required", () => {
   ).toThrow("database.db must be your Drizzle connection")
 })
 
+test("the database needs the functions that run queries, and they aren't called", () => {
+  const call = vi.fn()
+  const d1 = { prepare: call, batch: call, exec: call, withSession: call, dump: call }
+
+  // @ts-expect-error it's the binding, without drizzle()
+  expect(() => createAuth({ database: { db: d1 }, emailAddress, password: true })).toThrow(
+    "database.db must be your Drizzle connection, but it has no all function"
+  )
+
+  expect(() =>
+    // @ts-expect-error transaction is missing
+    createAuth({ database: { db: { execute: call } }, emailAddress, password: true })
+  ).toThrow("database.db must be your Drizzle connection, but it has no transaction function")
+
+  expect(() =>
+    // @ts-expect-error the other functions are missing
+    createAuth({ database: { findOne: call, findMany: call }, emailAddress, password: true })
+  ).toThrow("database must be a database adapter, but it has no count function")
+
+  const sqlite = { all: call, run: call, transaction: call }
+  createAuth({ database: { db: sqlite }, emailAddress, password: true })
+  createUntyped({ database: { db: { execute: call, transaction: call } } })
+  expect(call).not.toHaveBeenCalled()
+})
+
 test("switches only take true and false", () => {
   // Any comes from JSON or an environment variable, for example. "false" would count as on.
   const configs: [string, () => unknown][] = [
@@ -360,12 +405,86 @@ test("names other settings that can't work", () => {
     "trustedOrigins must be a list of URLs"
   )
 
-  // TypeScript can't know these.
-  expect(() => createAuth({ ...base, origin: "example.com" })).toThrow("origin must be a URL")
+  // Its fields would be ignored, so sessions would never end.
+  // @ts-expect-error a list
+  expect(() => createAuth({ ...base, session: [{ maxAge: 86400 }] })).toThrow(
+    "session must be an object"
+  )
+})
 
-  expect(() => createAuth({ ...base, trustedOrigins: ["https://a.com", "b.com"] })).toThrow(
+test.each(["session", "cookies", "logs"])("%s has to be a plain object", (name) => {
+  for (const value of [[], [{}], new Map(), new Date(), new (class Options {})()]) {
+    expect(() => createUntyped({ [name]: value })).toThrow(`${name} must be an object`)
+  }
+
+  createUntyped({ [name]: {} })
+  createUntyped({ [name]: Object.create(null) })
+})
+
+test("the options have to be a plain object", () => {
+  const message = "createAuth needs an object with your options"
+  expect(() => createAuth([base] as any)).toThrow(message)
+  expect(() => createAuth(new Map(Object.entries(base)) as any)).toThrow(message)
+})
+
+// TypeScript can't know these.
+test.each<unknown>([
+  "",
+  "example.com",
+  "localhost:3000",
+  "javascript:alert(1)",
+  "javascript://example.com/%0Aalert(1)",
+  "data:text/html,a",
+  "file:///a",
+  "file://example.com/a",
+  "blob:https://example.com/a",
+  new URL("https://example.com"),
+  1
+])("%s can't be an origin", (value) => {
+  expect(() => createUntyped({ origin: value })).toThrow("origin must be a URL")
+
+  expect(() => createUntyped({ trustedOrigins: ["https://a.com", value] })).toThrow(
     "trustedOrigins[1] must be a URL"
   )
+})
+
+test("origins can be websites and apps", () => {
+  const trustedOrigins = ["https://example.com/", "http://localhost:3000", "capacitor://localhost"]
+
+  expect(createSharedServer({ ...base, trustedOrigins }).trustedOrigins).toEqual([
+    "https://example.com",
+    "http://localhost:3000",
+    "capacitor://localhost"
+  ])
+
+  // A list can have holes, which most functions skip.
+  const withHole = ["https://a.com"]
+  withHole[2] = "https://b.com"
+
+  expect(() => createAuth({ ...base, trustedOrigins: withHole })).toThrow(
+    "trustedOrigins[1] must be a URL"
+  )
+})
+
+test("proxy headers need a name that can be read", () => {
+  const allowed = "!#$%&'*+-.^_`|~aZ0"
+  expect(new Headers().get(allowed)).toBeNull()
+
+  for (const name of ["clientIPAddressHeader", "clientIPCountryHeader"]) {
+    for (const value of ["X-Real-IP: ", "X Real IP", "X-Réal-IP", "a\n", 1, ["X-Real-IP"]]) {
+      expect(() => createUntyped({ [name]: value })).toThrow(
+        `${name} must be the name of a header, such as X-Real-IP`
+      )
+    }
+
+    createUntyped({ [name]: "CF-Connecting-IP" })
+    createUntyped({ [name]: allowed })
+    createUntyped({ [name]: undefined })
+  }
+
+  // An empty one would throw on every request, but the country is optional.
+  expect(() => createAuth({ ...base, clientIPAddressHeader: "" })).toThrow("clientIPAddressHeader")
+  createAuth({ ...base, clientIPCountryHeader: "" })
 })
 
 test("a log that is undefined keeps its default", () => {

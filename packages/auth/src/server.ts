@@ -47,7 +47,7 @@ import {
   logBackgroundJobRunCompletion
 } from "./logging"
 import type { OAuthProvider } from "./oauth"
-import { checkAuthOptions } from "./option_checks"
+import { checkAuthOptions, checkURL } from "./option_checks"
 import { generateLongItemId } from "./random"
 import {
   DatabaseLimit,
@@ -581,8 +581,13 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     },
     // With true they are in the JSON logs, and with false the app doesn't want them.
     explainRejections: options.logs?.actionResult === undefined && isDevelopment(),
-    clientIPAddressHeader: options.clientIPAddressHeader ?? "X-Real-IP",
-    clientIPCountryHeader: options.clientIPCountryHeader || null,
+    clientIPAddressHeader: parseHeaderName(
+      "clientIPAddressHeader",
+      options.clientIPAddressHeader ?? "X-Real-IP"
+    ),
+    clientIPCountryHeader: options.clientIPCountryHeader
+      ? parseHeaderName("clientIPCountryHeader", options.clientIPCountryHeader)
+      : null,
     cpuIntensiveSemaphore: new Semaphore(
       Math.max(
         1,
@@ -872,19 +877,26 @@ function getCallbackOrigin(request: Request): string {
     : getRequestOrigin(request)
 }
 
+// Reading a header with any other name throws, which would refuse every request.
+function parseHeaderName(name: string, value: string): string {
+  if (typeof value !== "string" || !/^[\w!#$%&'*+.^`|~-]+$/.test(value)) {
+    throw new Error(`${name} must be the name of a header, such as X-Real-IP`)
+  }
+
+  return value
+}
+
 function parseTrustedOrigins(values: string[]): string[] {
   if (!Array.isArray(values)) {
     throw new Error("trustedOrigins must be a list of URLs")
   }
 
-  return values.map((value, index) => parseOrigin(`trustedOrigins[${index}]`, value))
+  // map skips the holes of a list, and Array.from doesn't.
+  return Array.from(values, (value, index) => parseOrigin(`trustedOrigins[${index}]`, value))
 }
 
 function parseOrigin(name: string, value: string): string {
-  if (!URL.canParse(value)) {
-    throw new Error(`${name} must be a URL, such as https://example.com`)
-  }
-
+  checkURL(name, value)
   const { protocol, host, origin } = new URL(value)
   // App addresses such as capacitor://localhost have the origin "null".
   return origin === "null" ? `${protocol}//${host}` : origin

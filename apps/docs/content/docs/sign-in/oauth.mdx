@@ -311,6 +311,8 @@ google: {
 }
 ```
 
+If neither is set, tokens can't be stored or read, and the log says that `clientSecret` is not set.
+
 To rotate the key without invalidating existing tokens, pass an array with the newest key first. Older keys and `clientSecret` are still tried when decrypting, and tokens (including retained refresh tokens) are re-encrypted with the primary key on sign-in or token refresh. Keep older keys in the array until affected accounts have refreshed their tokens or signed in again:
 
 ```ts

@@ -76,7 +76,14 @@ export function createAuthorizationURL(
   state: string,
   codeVerifier: string
 ): string {
-  checkOAuthSettingsAreSet(providerName, provider)
+  checkOAuthSettingsAreSet(providerName, provider, [
+    "clientId",
+    "clientSecret",
+    "authorizationURL",
+    "tokenURL",
+    "scopes"
+  ])
+
   const codeChallenge = encodeBase64urlNoPadding(sha256(new TextEncoder().encode(codeVerifier)))
   const authorizationURL = new URL(provider.authorizationURL)
 
@@ -110,17 +117,18 @@ export async function exchangeAuthorizationCode(
   body.set("code", authorizationCode)
   body.set("redirect_uri", getCallbackURL(server, providerName, provider))
   body.set("code_verifier", codeVerifier)
-  return await requestTokens(provider, body)
+  return await requestTokens(providerName, provider, body)
 }
 
 export async function refreshOAuthTokens(
+  providerName: string,
   provider: OAuthProvider,
   refreshToken: string
 ): Promise<OAuthTokens> {
   const body = new URLSearchParams()
   body.set("grant_type", "refresh_token")
   body.set("refresh_token", refreshToken)
-  return await requestTokens(provider, body)
+  return await requestTokens(providerName, provider, body)
 }
 
 function formEncode(value: string): string {
@@ -141,7 +149,13 @@ function hasControlCharacter(value: string): boolean {
   return false
 }
 
-async function requestTokens(provider: OAuthProvider, body: URLSearchParams): Promise<OAuthTokens> {
+async function requestTokens(
+  providerName: string,
+  provider: OAuthProvider,
+  body: URLSearchParams
+): Promise<OAuthTokens> {
+  // Someone can have an account or a sign-in from before the settings were lost.
+  checkOAuthSettingsAreSet(providerName, provider, ["clientId", "clientSecret", "tokenURL"])
   const headers = new Headers({ Accept: "application/json", "User-Agent": "auth-ts" })
 
   if (provider.tokenEndpointAuthMethod === "client_secret_basic") {

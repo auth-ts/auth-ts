@@ -163,6 +163,7 @@ const env: unknown = new Proxy(process.env, {
 })
 
 // Text from a binding isn't there yet, so checks such as the length of a key would refuse it.
+// Text around one, such as `${env.ISSUER}/token`, isn't a URL yet either.
 // Only looks at the fields of an option, because what is in them can be anything, such as a client of
 // the app that refers back to itself.
 function removeBindings<T>(value: T, depth = 1): T | undefined {
@@ -175,11 +176,14 @@ function removeBindings<T>(value: T, depth = 1): T | undefined {
   }
 
   return Object.fromEntries(
-    Object.entries(value).map(([name, option]) => [
-      name,
+    Object.entries(value).map(([name, option]) => {
+      if (name.endsWith("URL") && typeof option === "string" && !URL.canParse(option)) {
+        return [name, undefined]
+      }
+
       // A binding can be the function itself, and createAuth has to see that there is one.
-      name === "getUser" ? option : removeBindings(option, depth - 1)
-    ])
+      return [name, name === "getUser" ? option : removeBindings(option, depth - 1)]
+    })
   ) as T
 }
 
@@ -260,6 +264,8 @@ async function readConfig(file: string): Promise<SchemaOptions> {
             jwt: removeBindings(options.jwt),
             logs: removeBindings(options.logs),
             applicationActions: removeBindings(options.applicationActions),
+            clientIPAddressHeader: removeBindings(options.clientIPAddressHeader),
+            clientIPCountryHeader: removeBindings(options.clientIPCountryHeader),
             // Its fields are the providers.
             oauth: removeBindings(options.oauth, 2)
           } as library.AuthOptions)
