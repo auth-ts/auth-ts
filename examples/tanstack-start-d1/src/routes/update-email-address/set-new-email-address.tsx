@@ -3,10 +3,10 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
 import { auth } from "../../lib/auth"
-import { authClient, getShownSessionId } from "../../lib/auth-client"
+import { authClient } from "../../lib/auth-client"
 import { getEmailAddressUpdateErrorRedirect } from "../../lib/email-address-update"
 import { getErrorMessage } from "../../lib/messages"
-import { updatePasskeyUsername } from "../../lib/passkey-username"
+import { changePasskeyUsername } from "../../lib/passkey-username"
 import { redirectOnError, redirectTo, requireSession } from "../../lib/session"
 import { useAction } from "../../lib/use-action"
 import stylesheet from "../../styles/update_email_address_set_new_email_address.css?url"
@@ -103,12 +103,12 @@ function UpdateEmailAddressSetNewEmailAddressPage() {
     }
 
     void run("remove", async () => {
-      const sessionId = getShownSessionId()
-
-      const result = await authClient.sendAction("set_email_address_update_new_email_address", {
-        emailAddressUpdateSessionId,
-        newEmailAddress: null
-      })
+      const result = await changePasskeyUsername(() =>
+        authClient.sendAction("set_email_address_update_new_email_address", {
+          emailAddressUpdateSessionId,
+          newEmailAddress: null
+        })
+      )
 
       if (
         !result.ok &&
@@ -123,7 +123,6 @@ function UpdateEmailAddressSetNewEmailAddressPage() {
         return await handleError(result.errorCode)
       }
 
-      void updatePasskeyUsername(sessionId)
       await navigate({ to: "/account" })
     })
   }
