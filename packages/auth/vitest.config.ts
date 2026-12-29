@@ -2,29 +2,41 @@ import { basename } from "node:path"
 import { defineConfig } from "vitest/config"
 import { BaseSequencer, type TestSpecification } from "vitest/node"
 
-// Seconds of CPU time, with the processes they start. All other files take about 5. Only how long
-// CI takes depends on these, and any file that isn't here still runs.
+// Seconds on GitHub next to other files, the median of 12 runs. All other files take about 2. Only how
+// long CI takes depends on these, and any file that isn't here still runs. A slow one that isn't here
+// starts last and runs alone at the end of its shard, so add it.
 const slowFiles: Record<string, number> = {
-  "cli.test.ts": 67,
-  "option_migrations_sqlite.test.ts": 64,
-  "option_migrations_postgres.test.ts": 58,
-  "cli_migrations.test.ts": 51,
-  "cli_migrations_copies.test.ts": 48,
-  "cli_migrations_databases.test.ts": 48,
-  "option_migrations_sqlite_stable.test.ts": 47,
-  "drizzle_push.test.ts": 42,
-  "option_migrations_postgres_stable.test.ts": 42,
-  "declarations.test.ts": 40,
-  "id_migrations.test.ts": 40,
-  "databases.test.ts": 25,
-  "generated_ids_accounts.test.ts": 20,
-  "generated_ids_signin.test.ts": 20,
-  "generated_ids.test.ts": 12,
-  "oauth_signup_ids.test.ts": 12
+  "cli_migrations_databases.test.ts": 66,
+  "cli_migrations_copies.test.ts": 64,
+  "databases.test.ts": 63,
+  "option_migrations_sqlite.test.ts": 61,
+  "generated_ids_signin.test.ts": 57,
+  "cli.test.ts": 54,
+  "cli_migrations.test.ts": 52,
+  "drizzle_push.test.ts": 50,
+  "id_migrations.test.ts": 46,
+  "option_migrations_postgres.test.ts": 46,
+  "declarations.test.ts": 44,
+  "option_migrations_sqlite_stable.test.ts": 41,
+  "cli_ids.test.ts": 39,
+  "option_migrations_postgres_stable.test.ts": 36,
+  "cli_migrations_branches.test.ts": 34,
+  "sessions.test.ts": 34,
+  "generated_ids.test.ts": 31,
+  "generated_ids_accounts.test.ts": 30,
+  "oauth_signup_ids.test.ts": 24,
+  "two_factor.test.ts": 22,
+  "mongo_database.test.ts": 16,
+  "oauth_accounts.test.ts": 15,
+  "database_adapter.test.ts": 14,
+  "two_factor_methods.test.ts": 14,
+  "pending_changes.test.ts": 13,
+  "account_switching.test.ts": 11,
+  "contact_verification.test.ts": 11
 }
 
 function getSeconds({ moduleId }: TestSpecification): number {
-  return slowFiles[basename(moduleId)] ?? 5
+  return slowFiles[basename(moduleId)] ?? 2
 }
 
 function slowestFirst(files: TestSpecification[]): TestSpecification[] {

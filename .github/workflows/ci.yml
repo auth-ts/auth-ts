@@ -149,8 +149,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Version 7 is several times as fast, so the one we use doesn't need its own job.
-        versions: ["5.4", "5.9", "6.0 pinned"]
+        # Version 7 is several times as fast, so the one we use runs with 5.9, the fastest of the others.
+        versions: ["5.4", "5.9 pinned", "6.0"]
     outputs:
       shard-0: ${{ steps.passed.outputs.shard-0 }}
       shard-1: ${{ steps.passed.outputs.shard-1 }}
