@@ -5,6 +5,7 @@ import {
   type Step,
   type StepResults
 } from "@auth-ts/auth/adapters"
+import { sqlAdapter, type SQLAdapterOptions, type SQLDriver } from "@auth-ts/auth/adapters/sql"
 
 // @ts-expect-error the contract is only available from /adapters
 type _RootAdapter = auth.DatabaseAdapter
@@ -15,10 +16,11 @@ type _RootStep = auth.Step
 
 // A third-party adapter that reports transactions before passing them to a SQL database.
 export function withLogging(
-  options: auth.AuthDatabaseOptions,
+  driver: SQLDriver,
+  options: SQLAdapterOptions,
   log: (steps: readonly Step[]) => void
 ): DatabaseAdapter {
-  const sql = auth.createAuthDatabase(options)
+  const sql = sqlAdapter(driver, options)
   return {
     findOne: (table, input) => sql.findOne(table, input),
     findMany: (table, input) => sql.findMany(table, input),

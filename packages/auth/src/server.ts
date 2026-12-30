@@ -15,10 +15,10 @@ import {
   noCodeChannels,
   resolveCodeChannels
 } from "./code_delivery"
-import { AuthDatabase, cleanDatabase, cleanRateLimits } from "./database"
 import type { DatabaseAdapter } from "./database_adapter"
+import { cleanDatabase, cleanRateLimits } from "./database_cleanup"
+import { getSQLDetails } from "./database_names"
 import type { DeviceSession } from "./device_session"
-import { createDrizzleAuthDatabase, type DrizzleDatabaseOptions } from "./drizzle"
 import {
   type EmailAddressOptions,
   emailOptionNames,
@@ -34,7 +34,7 @@ import type {
   TwoFactorPhoneOptions
 } from "./two_factor_options"
 import { type Feature, isFeatureConfigured, resolveFeature } from "./feature_options"
-import { type IdColumns, resolveIds } from "./ids"
+import { hasWebauthnUserHandles, type IdColumns, resolveIds } from "./ids"
 import type { AllowSignin, LifecycleOptions } from "./lifecycle"
 import type { ActionContext, ActionLogger, LoggingOptions } from "./logging"
 import {
@@ -60,7 +60,6 @@ import {
   unlimited
 } from "./ratelimit"
 import type { CookiesOptions, SetCookie } from "./cookies"
-import { hasWebauthnUserHandles } from "./schema"
 import { Semaphore } from "./semaphore"
 import type { AllowSignup } from "./signup"
 import type { ValidatePassword } from "./user"
@@ -68,11 +67,12 @@ import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
 interface BaseAuthOptions extends LifecycleOptions {
   /**
-   * Where accounts are stored: Drizzle as `{ db }`, a `MongoDatabase`, the result of
-   * `createAuthDatabase` for your own SQL functions, or your own `DatabaseAdapter`
-   * from `@auth-ts/auth/adapters`.
+   * Where accounts are stored: `drizzleAdapter(db)` from `@auth-ts/auth/adapters/drizzle`,
+   * `mongodbAdapter(client)` from `@auth-ts/auth/adapters/mongodb`, `sqlAdapter` from
+   * `@auth-ts/auth/adapters/sql` for your own SQL functions, or your own `DatabaseAdapter` from
+   * `@auth-ts/auth/adapters`.
    */
-  database: DrizzleDatabaseOptions | DatabaseAdapter
+  database: DatabaseAdapter
   origin?: string
   trustedOrigins?: string[]
   cookies?: CookiesOptions
@@ -175,6 +175,8 @@ export type AuthOptions = BaseAuthOptions &
 
 export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOptions {
   database: DatabaseAdapter
+  // Options that aren't there, and that nobody in the database depends on.
+  checkedRemovedOptions: Set<string>
   // Who makes the IDs of each table, and how the database stores them.
   ids: IdColumns
   // Passkeys are made with a handle of their own, because the user ID isn't known before.
@@ -270,10 +272,6 @@ export interface Server extends SharedServer {
 
 // What actions and the OAuth callback get. Functions that also run outside of them take a Server.
 export interface ActionServer extends Server, ActionLogger {}
-
-export function getAuthDatabase({ database }: Pick<AuthOptions, "database">): DatabaseAdapter {
-  return "findOne" in database ? database : createDrizzleAuthDatabase(database)
-}
 
 // Without emailAddress there's nowhere to send any of them.
 function getEmails(options: Record<string, unknown>): Emails {
@@ -488,9 +486,9 @@ export function createSharedServer(options: AuthOptions): SharedServer {
   // Nobody can sign up with something they can't sign in with later.
   const passwordOrPasskey = enabledAuthMethods.password || enabledAuthMethods.passkey
 
-  const database = getAuthDatabase(options)
-
-  const ids = database instanceof AuthDatabase ? database.ids : resolveIds(database.id)
+  const { database } = options
+  // Only Postgres makes UUIDs itself.
+  const ids = resolveIds(database.id, getSQLDetails(database)?.dialect)
 
   const rateLimit = resolveRateLimit(options.rateLimit)
   const memoryRateLimits: (Limit | MemoryLimit)[] = []
@@ -527,6 +525,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
 
   return {
     database,
+    checkedRemovedOptions: new Set(),
     ids,
     webauthnUserHandles: hasWebauthnUserHandles(ids),
     authMethods: { password, passkey, signinCode, oauth },

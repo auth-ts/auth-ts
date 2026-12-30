@@ -30,6 +30,6 @@ export const withPasskeys = (passkey = "{}", dialect: Dialect = "sqlite"): strin
   withoutPasskeys(dialect).replace("rateLimit:", `passkey: ${passkey},\n  rateLimit:`)
 
 export const withoutPasskeys = (dialect: Dialect = "sqlite"): string =>
-  config.replace("createAuthDatabase({", `createAuthDatabase({ dialect: "${dialect}",`)
+  config.replace('dialect: "sqlite"', `dialect: "${dialect}"`)
 
 export const authTables: string[] = ["session", "user", "verification"]

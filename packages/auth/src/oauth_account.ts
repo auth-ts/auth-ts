@@ -1,7 +1,6 @@
 import {
   type Check,
   type DatabaseRecords,
-  type InsertStep,
   parent,
   type SilentWriteStep,
   type Where
@@ -22,7 +21,7 @@ import {
   encryptOAuthTokens,
   getOAuthEncryptionKeys
 } from "./oauth_token_encryption"
-import { createIdValues } from "./ids"
+import { createIdValues, type NewRecordStep } from "./ids"
 import type { Server, SharedServer } from "./server"
 import { createSigninMethodLockStep } from "./signin_method"
 import { addSeconds } from "./time"
@@ -147,7 +146,7 @@ export function createOAuthAccountInsertStep(
   when: Check[],
   // Has to match only the user who gets the account.
   user: Where<"user", never> = { id: oauthAccount.userId! }
-): Omit<InsertStep<"oauthAccount">, "result"> {
+): NewRecordStep<"oauthAccount"> {
   const { id, userId, provider, providerUserId, label, createdAt } = oauthAccount
 
   return {

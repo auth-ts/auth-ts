@@ -18,7 +18,9 @@
     ".": "./src/index.ts",
     "./client": "./src/client.ts",
     "./adapters": "./src/adapters.ts",
-    "./adapters/mongodb": "./src/adapters/mongodb.ts"
+    "./adapters/drizzle": "./src/adapters/drizzle.ts",
+    "./adapters/mongodb": "./src/adapters/mongodb.ts",
+    "./adapters/sql": "./src/adapters/sql.ts"
   },
   "publishConfig": {
     "bin": {
@@ -37,9 +39,17 @@
         "types": "./dist/adapters.d.ts",
         "default": "./dist/adapters.js"
       },
+      "./adapters/drizzle": {
+        "types": "./dist/adapters/drizzle.d.ts",
+        "default": "./dist/adapters/drizzle.js"
+      },
       "./adapters/mongodb": {
         "types": "./dist/adapters/mongodb.d.ts",
         "default": "./dist/adapters/mongodb.js"
+      },
+      "./adapters/sql": {
+        "types": "./dist/adapters/sql.d.ts",
+        "default": "./dist/adapters/sql.js"
       }
     }
   },
@@ -67,6 +77,7 @@
     "mongodb": "8.0.0",
     "mongodb-7": "npm:mongodb@7.9.0",
     "mongodb-memory-server-core": "12.1.0",
+    "postgres": "4.4.0",
     "tsdown": "0.23.11",
     "vite": "8.4.6",
     "vitest": "5.1.2"

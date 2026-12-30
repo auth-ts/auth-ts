@@ -10,7 +10,6 @@ import {
 } from "../../src/database_adapter"
 import { toCamelCase } from "../../src/database_names"
 import { tables } from "../../src/schema"
-import { getAuthDatabase } from "../../src/server"
 import type { TestDatabase } from "./databases"
 
 const references = tables.flatMap(({ name, columns }) =>
@@ -63,7 +62,7 @@ export function testReferences(open: () => Promise<TestDatabase>): void {
     const { database, close } = await open()
 
     try {
-      await run(getAuthDatabase({ database }))
+      await run(database)
     } finally {
       await close()
     }

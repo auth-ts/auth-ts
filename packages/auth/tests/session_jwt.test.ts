@@ -8,12 +8,11 @@ import {
 } from "node:crypto"
 import { createLocalJWKSet, jwtVerify } from "jose"
 import { beforeEach, describe, expect, test, vi } from "vitest"
+import type { DatabaseAdapter } from "../src/adapters"
 import {
   type Session,
   type SessionJWTInput,
   type SessionJWTValidation,
-  type AuthDatabase,
-  createAuthDatabase,
   InvalidSessionJWTError,
   InvalidSessionTokenError,
   type SessionJWTAlgorithm,
@@ -170,7 +169,7 @@ let queryCount = 0
 
 const createCountedDatabase: CreateTestDatabase = async (config) => {
   const database = await createSQLiteDatabase(config)
-  const adapter = database.database as ReturnType<typeof createAuthDatabase>
+  const adapter = database.database
 
   return {
     ...database,
@@ -688,7 +687,7 @@ describe("ended sessions", () => {
       )
 
       await check()
-      const database = app.database.database as AuthDatabase
+      const database = app.database.database as DatabaseAdapter
       const transaction = database.transaction.bind(database)
 
       database.transaction = async (steps) => {
@@ -946,7 +945,7 @@ describe("ended sessions", () => {
 
       if (result === "conflict") {
         advanceTime(120 * minute)
-        const database = app.database.database as AuthDatabase
+        const database = app.database.database as DatabaseAdapter
         const findMany = database.findMany.bind(database)
 
         database.findMany = (async (...input: Parameters<typeof findMany>) => {

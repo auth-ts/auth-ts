@@ -1,5 +1,6 @@
 import { drizzle } from "drizzle-orm/d1"
 import { convertV4MiniflareOptions, Miniflare } from "miniflare"
+import { drizzleAdapter } from "../../src/adapters/drizzle"
 import {
   createSchemaSQL,
   createTestDatabase,
@@ -73,10 +74,7 @@ export const createD1Database: CreateTestDatabase = async (config) => {
   return createTestDatabase(
     "sqlite",
     config,
-    {
-      db: drizzle(client as unknown as D1Database),
-      ...getDatabaseOptions(config)
-    },
+    drizzleAdapter(drizzle(client as unknown as D1Database), getDatabaseOptions(config)),
     async (statement) =>
       (await client.prepare(statement).bind().all()).results as Record<string, unknown>[],
     async () => {

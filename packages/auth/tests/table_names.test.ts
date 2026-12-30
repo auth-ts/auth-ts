@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest"
+import { sqlAdapter } from "../src/adapters/sql"
 import type { TableName } from "../src/database_adapter"
 import type { Dialect } from "../src/database_names"
 import { toDialectStatement } from "../src/database_statements"
-import { createAuthDatabase, type DatabaseStatement } from "../src/index"
+import type { SQLStatement } from "../src/adapters/sql"
 import { tables } from "../src/schema"
-import { getAuthDatabase } from "../src/server"
 
 const tableNames: TableName[] = [
   "user",
@@ -102,20 +102,18 @@ describe.each(cases)(
     const [first, second] = isPostgres ? ["$1", "$2"] : ["?", "?"]
 
     test.each(tableNames)("%s", async (table) => {
-      const statements: DatabaseStatement[] = []
+      const statements: SQLStatement[] = []
 
-      const database = getAuthDatabase({
-        database: createAuthDatabase({
-          dialect,
-          plural,
-          camelCase,
+      const database = sqlAdapter(
+        {
           async query(statement, params) {
             statements.push({ statement, params })
             return statement.includes("(*)") ? [[0]] : []
           },
           transaction: () => Promise.reject(new Error("there is no transaction"))
-        })
-      })
+        },
+        { dialect, plural, camelCase }
+      )
 
       // The only table without an ID.
       if (table === "rateLimit") {

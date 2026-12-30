@@ -33,7 +33,8 @@ export function runCLI(
 }
 
 export const config = `import { env } from "cloudflare:workers"
-import { createAuth, createAuthDatabase } from "@auth-ts/auth"
+import { createAuth } from "@auth-ts/auth"
+import { sqlAdapter } from "@auth-ts/auth/adapters/sql"
 
 const send = async () => {}
 
@@ -47,10 +48,10 @@ const provider = {
 }
 
 export const auth = createAuth({
-  database: createAuthDatabase({
-    query: env.DB.query,
-    transaction: env.DB.transaction
-  }),
+  database: sqlAdapter(
+    { query: env.DB.query, transaction: env.DB.transaction },
+    { dialect: "sqlite" }
+  ),
   emailAddress: {
     sendCode: send
   },

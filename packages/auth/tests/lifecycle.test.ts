@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, expectTypeOf, test } from "vitest"
 import type { ActionErrorCode } from "../src/client"
+import type { DatabaseAdapter } from "../src/adapters"
 import {
   type AccountDeletedInfo,
-  type AuthDatabase,
   type AuthOptions,
   createAuth,
   type OAuthCallbackErrorCode,
@@ -819,7 +819,7 @@ test("a method that is off doesn't ask", async () => {
 })
 
 test("has types", () => {
-  const check = (database: AuthDatabase, callbacks: Partial<AuthOptions>) => {
+  const check = (database: DatabaseAdapter, callbacks: Partial<AuthOptions>) => {
     const send = async () => {}
 
     const options = {

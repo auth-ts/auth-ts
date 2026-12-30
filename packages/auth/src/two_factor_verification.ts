@@ -6,12 +6,12 @@ import {
   createSessionInsertInput,
   generateSession
 } from "./session"
-import { type Check, type InsertStep, parent } from "./database_adapter"
+import { type Check, parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
 import { generateEmailCode, hashEmailCode } from "./email_code"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
-import { createId, createIdValues } from "./ids"
+import { createId, createIdValues, type NewRecordStep } from "./ids"
 import { createRememberedDevice } from "./remembered_device"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
@@ -81,7 +81,7 @@ export async function createTwoFactorVerificationSession(
     ...createVerificationTimes(now)
   }
 
-  const insertStep: InsertStep<"verification"> =
+  const insertStep: NewRecordStep<"verification"> =
     passwordResetSessionId === null
       ? {
           insert: "verification",

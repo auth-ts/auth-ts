@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import type { ActionName } from "../src/action_definitions"
-import { AuthDatabase } from "../src/database"
+import { SQLDatabase } from "../src/sql_database"
 import type * as EmailAddressVerification from "../src/email_address_verification"
 import { argon2idKey } from "../src/hashing"
 import type * as PhoneCode from "../src/phone_code"
@@ -375,7 +375,7 @@ describe.each(cases)("$text", ({ createDatabase, names, flow, both }) => {
 
       vi.spyOn(singleSteps, "run").mockRejectedValueOnce(new Error("no connection"))
 
-      vi.spyOn(AuthDatabase.prototype, "transaction").mockRejectedValueOnce(
+      vi.spyOn(SQLDatabase.prototype, "transaction").mockRejectedValueOnce(
         new Error("no connection")
       )
     })

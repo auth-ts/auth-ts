@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest"
-import { AuthDatabase } from "../src/database"
+import { SQLDatabase } from "../src/sql_database"
 import type { OAuthUser } from "../src/index"
 import {
   completeEmailAddressUpdate,
@@ -562,12 +562,12 @@ describe.each([
   })
 
   test("doesn't go back when a later change was saved first", async () => {
-    const transaction = AuthDatabase.prototype.transaction
+    const transaction = SQLDatabase.prototype.transaction
     let savedLater = false
 
     // Every change of the user has to wait for another one, which starts and finishes after it.
-    const spy = vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementation(async function (
-      this: AuthDatabase,
+    const spy = vi.spyOn(SQLDatabase.prototype, "transaction").mockImplementation(async function (
+      this: SQLDatabase,
       steps
     ) {
       if (

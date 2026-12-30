@@ -59,7 +59,7 @@ test("consumers can emit compact declarations from the published entry points", 
             noEmit: true,
             paths: { mongodb: [getDriverTypes(driver)] }
           },
-          files: ["mongodb.ts"]
+          files: ["mongodb.ts", ...typedFixtures.databases]
         })
       )
     }
@@ -169,9 +169,9 @@ test("consumers can emit compact declarations from the published entry points", 
     )
 
     for (const name of [
-      "`{ db }`",
-      "`MongoDatabase`",
-      "`createAuthDatabase`",
+      "`drizzleAdapter(db)`",
+      "`mongodbAdapter(client)`",
+      "`sqlAdapter`",
       "`DatabaseAdapter`",
       "`@auth-ts/auth/adapters`"
     ]) {

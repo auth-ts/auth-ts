@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { expect, test as baseTest } from "vitest"
 import { config, foundNothing, runCLI } from "./helpers/cli"
+import { drizzles } from "./helpers/migrations"
 
 const examplesDirectory = resolve(import.meta.dirname, "../../../examples")
 
@@ -29,6 +30,8 @@ const test = baseTest.extend<Fixtures>({
       await writeFile(join(directory, file), content)
     })
 }).concurrent
+
+const usesOwnSQL = /database: sqlAdapter\([^]*?\n {2}\)/
 
 const getTableNames = (schema: string) =>
   [...schema.matchAll(/sqliteTable\("(\w+)"/g)].map(([, name]) => name)
@@ -282,18 +285,12 @@ test("says what to do for a database without a schema", async ({ run, write }) =
   const adapter =
     "{ findOne() {}, findMany() {}, count() {}, insert() {}, update() {}, delete() {}, transaction() {} }"
 
-  await write(
-    "auth.ts",
-    config.replace(
-      /database: createAuthDatabase\(\{[^]*?\n {2}\}\)/,
-      `database: ${adapter} as never`
-    )
-  )
+  await write("auth.ts", config.replace(usesOwnSQL, `database: ${adapter} as never`))
 
   expect(await run("generate")).toEqual({
     code: 1,
     output:
-      "generate only works with Drizzle and createAuthDatabase. For MongoDB, run createCollections instead."
+      "generate only works with drizzleAdapter and sqlAdapter. For MongoDB, run createCollections instead."
   })
 })
 
@@ -496,8 +493,8 @@ test.for([
   "says how to keep everything that would be removed (%j)",
   async ({ plural, camelCase }, { run, read, write }) => {
     const withNames = removableConfig.replace(
-      "createAuthDatabase({",
-      `createAuthDatabase({ plural: ${plural}, camelCase: ${camelCase},`
+      "dialect:",
+      `plural: ${plural}, camelCase: ${camelCase}, dialect:`
     )
 
     await write("auth.ts", withNames)
@@ -679,7 +676,7 @@ test.for<[string, string]>([
   "only gives the tables other names when asked (from %j to %j)",
   async ([before, after], { run, read, write }) => {
     const setNames = (names: string) =>
-      write("auth.ts", config.replace("createAuthDatabase({", `createAuthDatabase({ ${names}`))
+      write("auth.ts", config.replace("dialect:", `${names} dialect:`))
 
     await setNames(before)
     expect((await run("generate")).code).toBe(0)
@@ -921,6 +918,89 @@ test("says what is wrong", async ({ run, write }) => {
   expect(code).toBe(1)
   expect(output).toContain("Found more than one auth.ts")
   expect(output).toContain("one/auth.ts")
+})
+
+// The adapter has to give the CLI everything that sqlAdapter is told.
+test.for(
+  Object.entries(drizzles).flatMap(([version, { orm }]) =>
+    [
+      { dialect: "sqlite", driver: "d1", client: "env.DB" },
+      {
+        dialect: "postgresql",
+        driver: "neon-http",
+        client: '"postgresql://user:password@localhost/db"'
+      }
+    ].map((connection) => ({ version, orm, ...connection }))
+  )
+)(
+  "writes the same tables for Drizzle $version on $driver",
+  async ({ orm, dialect, driver, client }, { directory, run, read, write }) => {
+    await mkdir(join(directory, "node_modules"))
+    await symlink(orm, join(directory, "node_modules/drizzle-orm"), "dir")
+
+    const options = 'plural: true, camelCase: true, id: { default: "uuid", session: "integer" }'
+
+    await write(
+      "sql/auth.ts",
+      config.replace('dialect: "sqlite"', `dialect: "${dialect}", ${options}`)
+    )
+
+    await write(
+      "src/adapter.ts",
+      `import { env } from "cloudflare:workers"
+import type { DatabaseAdapter } from "@auth-ts/auth/adapters"
+import { drizzleAdapter } from "@auth-ts/auth/adapters/drizzle"
+import { drizzle } from "drizzle-orm/${driver}"
+
+export const database: DatabaseAdapter = drizzleAdapter(drizzle(${client}), { ${options} })
+`
+    )
+
+    // The app keeps its adapter in a file of its own.
+    await write(
+      "src/auth.ts",
+      `import { database } from "./adapter"\n${config.replace(usesOwnSQL, "database")}`
+    )
+
+    expect(await run("generate", "--config", "sql/auth.ts")).toMatchObject({ code: 0 })
+    expect(await run("generate", "--config", "src/auth.ts")).toMatchObject({ code: 0 })
+    const schema = await read("src/auth-schema.ts")
+    expect(schema).toContain(dialect === "sqlite" ? 'sqliteTable("users"' : 'pgTable("users"')
+    expect(schema).toContain('"createdAt"')
+    expect(schema).toBe(await read("sql/auth-schema.ts"))
+  }
+)
+
+// Such as a package in a workspace that has the library in its own node_modules.
+test("knows an adapter from another copy of the library", async ({
+  directory,
+  run,
+  read,
+  write
+}) => {
+  const library = resolve(import.meta.dirname, "..")
+  await symlink(join(library, "node_modules"), join(directory, "node_modules"), "dir")
+  await cp(join(library, "src"), join(directory, "copy"), { recursive: true })
+  await write("sql/auth.ts", config.replace('dialect: "sqlite"', 'dialect: "postgresql"'))
+
+  await write(
+    "src/auth.ts",
+    config
+      .replace('dialect: "sqlite"', 'dialect: "postgresql"')
+      .replace('"@auth-ts/auth/adapters/sql"', '"../copy/adapters/sql"')
+  )
+
+  expect(await run("generate", "--config", "sql/auth.ts")).toMatchObject({ code: 0 })
+  expect(await run("generate", "--config", "src/auth.ts")).toMatchObject({ code: 0 })
+  expect(await read("src/auth-schema.ts")).toContain('pgTable("user"')
+  expect(await read("src/auth-schema.ts")).toBe(await read("sql/auth-schema.ts"))
+})
+
+test("refuses the options from before the adapters", async ({ run, write }) => {
+  await write("auth.ts", config.replace(usesOwnSQL, "database: { db: {} } as never"))
+  const { code, output } = await run("generate")
+  expect(code).toBe(1)
+  expect(output).toContain("database must be an adapter, such as drizzleAdapter(db)")
 })
 
 test.for(["tanstack-start-d1", "tanstack-start-neon"])(

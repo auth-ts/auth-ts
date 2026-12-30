@@ -1,11 +1,7 @@
 import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest"
 import type { ActionName } from "../src/client"
-import {
-  type AuthDatabase,
-  createAuth,
-  InvalidSessionTokenError,
-  type TwoFactorMethod
-} from "../src/index"
+import type { DatabaseAdapter } from "../src/adapters"
+import { createAuth, InvalidSessionTokenError, type TwoFactorMethod } from "../src/index"
 import { createSigninMethodLockStep } from "../src/signin_method"
 import {
   advanceTime,
@@ -669,7 +665,7 @@ describe("adding an account", () => {
 
   test("still works if the other sessions can't be updated", async () => {
     const { app, browser, firstId } = await setup()
-    const database = app.database.database as AuthDatabase
+    const database = app.database.database as DatabaseAdapter
     const transaction = database.transaction.bind(database)
 
     database.transaction = async (steps) => {
@@ -717,7 +713,7 @@ test("signing out doesn't send the token of a session that was ended elsewhere",
   const { app, browser, firstUserId, firstId, secondId } = await setup()
   await expectOk(browser.run("switch_account", { sessionId: firstId }))
   advanceTime(120 * minute)
-  const database = app.database.database as AuthDatabase
+  const database = app.database.database as DatabaseAdapter
   const update = database.update.bind(database)
 
   // Right after the sign-out extended it.
@@ -1193,7 +1189,7 @@ describe("signing out", () => {
   test("of all accounts here signs out all of them or none", async () => {
     const { app, browser } = await setup()
     const cookies = new Map(browser.cookies)
-    const database = app.database.database as AuthDatabase
+    const database = app.database.database as DatabaseAdapter
     vi.spyOn(database, "transaction").mockRejectedValueOnce(new Error("the database is down"))
     expect(await browser.run("sign_out_all_accounts")).toBe("unexpected_error")
     expect(browser.cookies).toEqual(cookies)

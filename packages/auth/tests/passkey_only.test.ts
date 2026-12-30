@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { describe, expect, test, vi } from "vitest"
 import type { AuthMethod } from "../src/action_definitions"
-import { AuthDatabase } from "../src/database"
+import { SQLDatabase } from "../src/sql_database"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -320,8 +320,8 @@ test.each([
   const { userId } = await createAccount(app, false)
 
   const signInAfter = (statement: string) => {
-    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
-      this: AuthDatabase,
+    vi.spyOn(SQLDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: SQLDatabase,
       statements
     ) {
       await app.database.query(statement)
@@ -545,7 +545,7 @@ describe.each(
     const recorded = recordSteps()
 
     const hasColumn = vi.spyOn(
-      AuthDatabase.prototype as unknown as { hasColumn(): Promise<boolean> },
+      SQLDatabase.prototype as unknown as { hasColumn(): Promise<boolean> },
       "hasColumn"
     )
 

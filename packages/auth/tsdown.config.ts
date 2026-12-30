@@ -6,7 +6,9 @@ export default defineConfig({
     "src/client.ts",
     "src/cli.ts",
     "src/adapters.ts",
-    "src/adapters/mongodb.ts"
+    "src/adapters/drizzle.ts",
+    "src/adapters/mongodb.ts",
+    "src/adapters/sql.ts"
   ],
   platform: "neutral",
   dts: true

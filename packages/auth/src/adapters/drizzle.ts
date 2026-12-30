@@ -1,8 +1,12 @@
-import { type AuthDatabase, type AuthDatabaseDriver, createAuthDatabase } from "./database"
-import type { AuthDatabaseNames } from "./database_names"
-import type { DatabaseStatement } from "./database_statements"
-import { stripErrorParams } from "./error_redaction"
-import type { IdOption } from "./ids"
+import type { KeyOfUnion, MakesUserIds } from "../client_types"
+import type { DatabaseAdapter } from "../database_adapter"
+import type { SQLStatement } from "../database_statements"
+import { stripErrorParams } from "../error_redaction"
+import type { IdOption } from "../ids"
+import { checkAdapterSettings, checkMethods } from "../option_checks"
+import { SQLDatabase, type SQLDriver, type SQLSettings } from "../sql_database"
+
+export type { DatabaseAdapter } from "../database_adapter"
 
 interface PostgresDatabase {
   execute(query: any): any
@@ -24,32 +28,80 @@ interface D1 extends Batch {
   prepare(statement: string): { bind(...params: unknown[]): unknown }
 }
 
-export interface DrizzleDatabaseOptions extends AuthDatabaseNames {
-  /** Your Drizzle connection, on SQLite or Postgres. */
-  db: PostgresDatabase | SQLiteDatabase
-  /**
-   * Who makes the IDs: `"integer"`, `"uuid"` or your own function, for every table or for each.
-   * Random strings by default. Generate the tables again before you use another one.
-   */
-  id?: IdOption
+export interface DrizzleAdapterOptions extends SQLSettings {}
+
+/** Connects your Drizzle connection, on SQLite, Cloudflare D1 or Postgres. */
+export function drizzleAdapter(
+  db: PostgresDatabase | SQLiteDatabase,
+  options?: DrizzleAdapterOptions & { id?: undefined }
+): DatabaseAdapter & {
+  /** Whether the database makes the IDs of users, which decides what the client has to send. */
+  readonly makesUserIds: false
+}
+// TypeScript only knows the parameter of an `id` function if `Id` has no default. That takes two signatures.
+export function drizzleAdapter<
+  DB extends PostgresDatabase | SQLiteDatabase,
+  const Id extends IdOption | undefined
+>(
+  db: DB,
+  options: DrizzleAdapterOptions & { id?: Id }
+): DatabaseAdapter & {
+  /** Whether the database makes the IDs of users, which decides what the client has to send. */
+  readonly makesUserIds: MakesUserIds<
+    Id,
+    // Only Postgres makes UUIDs itself, and only its connection has execute.
+    "integer" | ("execute" extends KeyOfUnion<DB> ? "uuid" : never)
+  >
 }
 
-export function createDrizzleAuthDatabase({
-  db,
-  ...options
-}: DrizzleDatabaseOptions): AuthDatabase {
-  const isPostgres = "execute" in db
-  const driver = isPostgres ? createPostgresDriver(db) : createSQLiteDriver(db)
-
-  return createAuthDatabase({
-    ...options,
-    dialect: isPostgres ? "postgresql" : "sqlite",
-    query: (statement, params) => withDriverError(driver.query(statement, params)),
-    transaction: (statements) => withDriverError(driver.transaction(statements))
+export function drizzleAdapter(
+  db: PostgresDatabase | SQLiteDatabase,
+  options: DrizzleAdapterOptions = {}
+): DatabaseAdapter {
+  checkAdapterSettings("drizzleAdapter", options, {
+    id: null,
+    plural: "switch",
+    camelCase: "switch"
   })
+
+  const [dialect, driver] = isPostgres(db)
+    ? (["postgresql", createPostgresDriver(db)] as const)
+    : (["sqlite", createSQLiteDriver(db)] as const)
+
+  return new SQLDatabase(
+    {
+      query: (statement, params) => withDriverError(driver.query(statement, params)),
+      transaction: (statements) => withDriverError(driver.transaction(statements))
+    },
+    dialect,
+    options
+  )
 }
 
-function createPostgresDriver(db: PostgresDatabase): AuthDatabaseDriver {
+// Throws for any other connection. MySQL also has execute, and would only fail at the first query.
+function isPostgres(db: PostgresDatabase | SQLiteDatabase): db is PostgresDatabase {
+  const connection = Object(db)
+  const hasExecute = "execute" in connection
+
+  checkMethods(
+    "drizzleAdapter needs a Drizzle connection on SQLite or Postgres",
+    connection,
+    hasExecute
+      ? ["execute", "transaction", "refreshMaterializedView"]
+      : ["all", "run", "transaction"]
+  )
+
+  // These have the same methods. Drizzle's own `is` finds a class by this symbol too.
+  const kind: unknown = connection.constructor?.[Symbol.for("drizzle:entityKind")]
+
+  if (typeof kind === "string" && /Cockroach|Effect/.test(kind)) {
+    throw new Error(`drizzleAdapter needs a Drizzle connection on SQLite or Postgres, not ${kind}`)
+  }
+
+  return hasExecute
+}
+
+function createPostgresDriver(db: PostgresDatabase): SQLDriver {
   return {
     query: async (statement, params) => toRows(await db.execute(toSQL({ statement, params }))),
     async transaction(statements) {
@@ -78,7 +130,7 @@ function createPostgresDriver(db: PostgresDatabase): AuthDatabaseDriver {
   }
 }
 
-function createSQLiteDriver(connection: SQLiteDatabase): AuthDatabaseDriver {
+function createSQLiteDriver(connection: SQLiteDatabase): SQLDriver {
   // withReplicas of Drizzle 0.45 leaves out batch. Everything here goes to the primary anyway.
   const db = "$primary" in connection ? (connection.$primary as SQLiteDatabase) : connection
 
@@ -88,7 +140,7 @@ function createSQLiteDriver(connection: SQLiteDatabase): AuthDatabaseDriver {
   }
 
   // Some drivers refuse to read the rows of a statement that has none.
-  function run(database: SQLiteDatabase, statement: DatabaseStatement): unknown {
+  function run(database: SQLiteDatabase, statement: SQLStatement): unknown {
     return returnsRows(statement) ? database.all(toSQL(statement)) : database.run(toSQL(statement))
   }
 
@@ -140,12 +192,12 @@ function isD1(client: any): client is D1 {
   return typeof client?.batch === "function" && typeof client.prepare === "function"
 }
 
-function returnsRows({ statement }: DatabaseStatement): boolean {
+function returnsRows({ statement }: SQLStatement): boolean {
   return /^SELECT\b|\bRETURNING\b/.test(statement)
 }
 
 // Drizzle only calls these two methods on a raw query, so drizzle-orm is not needed here.
-function toSQL({ statement, params }: DatabaseStatement): unknown {
+function toSQL({ statement, params }: SQLStatement): unknown {
   const query = { getSQL: () => query, toQuery: () => ({ sql: statement, params }) }
   return query
 }

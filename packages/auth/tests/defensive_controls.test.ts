@@ -5,10 +5,10 @@ import { drizzle as drizzleNodeSQLite } from "drizzle-orm/node-sqlite"
 import { drizzle as drizzlePGlite } from "drizzle-orm/pglite"
 import { convertV4MiniflareOptions, Miniflare } from "miniflare"
 import { afterEach, describe, expect, inject, test, vi } from "vitest"
+import { sqlAdapter } from "../src/adapters/sql"
 import { type ActionName, createAuthClient } from "../src/client"
-import { createAuthDatabase } from "../src/database"
 import { compileStep } from "../src/database_statements"
-import { createDrizzleAuthDatabase } from "../src/drizzle"
+import { drizzleAdapter } from "../src/adapters/drizzle"
 import { stripErrorParams } from "../src/error_redaction"
 import { type Auth, createAuth } from "../src/index"
 import { logActionErrorResult } from "../src/logging"
@@ -194,7 +194,7 @@ describe("Drizzle error parameter redaction", () => {
     expect("params" in (rawError as object)).toBe(true)
     expect((rawError as Error).message).toContain(sentinel)
 
-    const adapter = createDrizzleAuthDatabase({ db })
+    const adapter = drizzleAdapter(db)
 
     const queryError = await adapter
       .findOne("user", { where: { emailAddress: sentinel }, select: ["id"] })
@@ -243,7 +243,7 @@ describe("Drizzle error parameter redaction", () => {
     expect((rawError as Error).name).toBe("DrizzleQueryError")
     expect((rawError as Error).message).toContain(sentinel)
 
-    const adapter = createDrizzleAuthDatabase({ db })
+    const adapter = drizzleAdapter(db)
 
     const queryError = await adapter
       .findOne("user", { where: { emailAddress: sentinel }, select: ["id"] })
@@ -1045,11 +1045,13 @@ describe("Core hardening controls", () => {
     const unsafeValues: unknown[] = ["9007199254740992", 9007199254740992n, "", "NaN", "Infinity"]
 
     for (const unsafe of unsafeValues) {
-      const db = createAuthDatabase({
-        dialect: "postgresql",
-        query: async () => [[unsafe]],
-        transaction: async () => [[[unsafe]]]
-      })
+      const db = sqlAdapter(
+        {
+          query: async () => [[unsafe]],
+          transaction: async () => [[[unsafe]]]
+        },
+        { dialect: "postgresql" }
+      )
 
       await expect(
         db.findOne("user", { where: { id: "u1" }, select: ["createdAt"] })
@@ -1058,11 +1060,13 @@ describe("Core hardening controls", () => {
 
     // Safe string and bigint values coerce cleanly.
     for (const safe of ["1700000000123", 1700000000123n]) {
-      const db = createAuthDatabase({
-        dialect: "postgresql",
-        query: async () => [[safe]],
-        transaction: async () => [[[safe]]]
-      })
+      const db = sqlAdapter(
+        {
+          query: async () => [[safe]],
+          transaction: async () => [[[safe]]]
+        },
+        { dialect: "postgresql" }
+      )
 
       expect(await db.findOne("user", { where: { id: "u1" }, select: ["createdAt"] })).toEqual({
         createdAt: new Date(1700000000123)
@@ -1084,7 +1088,7 @@ describe("Core hardening controls", () => {
     }
   })
 
-  test("redacts .params in AuthDatabase errors and keeps cloneWithoutParams __proto__-safe", async () => {
+  test("redacts .params in SQLDatabase errors and keeps cloneWithoutParams __proto__-safe", async () => {
     const sentinel = "custom-driver-secret-value"
 
     const driverError = Object.assign(new Error("query failed"), {
@@ -1092,15 +1096,17 @@ describe("Core hardening controls", () => {
       code: "E_CUSTOM"
     })
 
-    const db = createAuthDatabase({
-      dialect: "sqlite",
-      query: async () => {
-        throw driverError
+    const db = sqlAdapter(
+      {
+        query: async () => {
+          throw driverError
+        },
+        transaction: async () => {
+          throw driverError
+        }
       },
-      transaction: async () => {
-        throw driverError
-      }
-    })
+      { dialect: "sqlite" }
+    )
 
     const caught = await db
       .findOne("user", { where: { id: "u1" }, select: ["id"] })
@@ -1129,15 +1135,17 @@ describe("Core hardening controls", () => {
       params: [sentinel]
     })
 
-    const constraintDb = createAuthDatabase({
-      dialect: "sqlite",
-      query: async () => {
-        throw constraintErr
+    const constraintDb = sqlAdapter(
+      {
+        query: async () => {
+          throw constraintErr
+        },
+        transaction: async () => {
+          throw constraintErr
+        }
       },
-      transaction: async () => {
-        throw constraintErr
-      }
-    })
+      { dialect: "sqlite" }
+    )
 
     const caughtConstraint = await constraintDb
       .insert("user", { values: { id: "u1", createdAt: new Date(1), updatedAt: new Date(1) } })

@@ -1,6 +1,8 @@
+import { DatabaseSync } from "node:sqlite"
+import { drizzle } from "drizzle-orm/node-sqlite"
 import { describe, expect, test, vi } from "vitest"
 import { createAuthClient } from "../src/client"
-import { type AuthOptions, createAuth, createAuthDatabase } from "../src/index"
+import { type AuthOptions, createAuth } from "../src/index"
 import { createSharedServer } from "../src/server"
 import { createTestApp } from "./helpers/app"
 import { DocumentDatabase } from "./helpers/document_database"
@@ -233,50 +235,38 @@ test("notices of password and passkey need emailAddress", () => {
   createAuth({ database, phoneNumber, password: { twoFactor }, oauth: { acme } })
 })
 
-test("the database needs the functions that run queries, and they aren't called", () => {
-  const call = vi.fn()
+test("the database needs the seven methods, and they aren't called", () => {
   // @ts-expect-error database is missing
-  expect(() => createAuth({ emailAddress, password: true })).toThrow("database must be { db }")
-
-  // @ts-expect-error it's a D1 binding, without drizzle()
-  expect(() => createAuth({ ...base, database: { db: { prepare: call, batch: call } } })).toThrow(
-    "database.db must be your Drizzle connection, but it has no all function"
+  expect(() => createAuth({ emailAddress, password: true })).toThrow(
+    "database must be an adapter, such as drizzleAdapter(db), but it has no findOne function"
   )
 
-  // @ts-expect-error the other functions are missing
-  expect(() => createAuth({ ...base, database: { findOne: call } })).toThrow(
-    "database must be a database adapter, but it has no findMany function"
-  )
+  const call = vi.fn()
+  const names = ["findOne", "findMany", "count", "insert", "update", "delete", "transaction"]
+  const methods = Object.fromEntries(names.map((name) => [name, call]))
+  createUntyped({ database: methods })
 
-  const db = { all: call, run: call, transaction: call, batch: call }
-  createAuth({ ...base, database: { db } })
-  createUntyped({ database: { db: { execute: call, transaction: call } } })
+  for (const name of names) {
+    expect(() => createUntyped({ database: { ...methods, [name]: undefined } })).toThrow(
+      `database must be an adapter, such as drizzleAdapter(db), but it has no ${name} function`
+    )
+  }
+
   expect(call).not.toHaveBeenCalled()
 })
 
-test("createAuthDatabase checks its options", () => {
+test("the database can't be a connection without its adapter", () => {
+  const db = drizzle({ client: new DatabaseSync(":memory:") })
+  const message = "database must be an adapter, such as drizzleAdapter(db)"
+  // @ts-expect-error it's drizzleAdapter(db)
+  expect(() => createAuth({ ...base, database: { db } })).toThrow(message)
+  // @ts-expect-error it's drizzleAdapter(db, { plural: true })
+  expect(() => createAuth({ ...base, database: { db, plural: true } })).toThrow(message)
+  // @ts-expect-error it's drizzleAdapter(db)
+  expect(() => createAuth({ ...base, database: db })).toThrow(message)
   const driver = { query: async () => [], transaction: async () => [] }
-
-  // @ts-expect-error query is missing
-  expect(() => createAuthDatabase({ transaction: driver.transaction })).toThrow(
-    "createAuthDatabase needs a query function"
-  )
-
-  // It would run as SQLite without an error.
-  // @ts-expect-error it's dialect
-  expect(() => createAuthDatabase({ ...driver, dialetc: "postgresql" })).toThrow(
-    'Unknown option "createAuthDatabase.dialetc"'
-  )
-
-  // It would run as SQLite.
-  // @ts-expect-error it's postgresql
-  expect(() => createAuthDatabase({ ...driver, dialect: "postgres" })).toThrow(
-    "dialect in createAuthDatabase must be sqlite or postgresql"
-  )
-
-  expect(() => createAuthDatabase({ ...driver, camelCase: text })).toThrow(
-    "camelCase in createAuthDatabase must be true or false"
-  )
+  // @ts-expect-error it's sqlAdapter(driver, { dialect })
+  expect(() => createAuth({ ...base, database: driver })).toThrow(message)
 })
 
 // Such as from an environment variable. "false" would count as on.
@@ -376,7 +366,6 @@ describe("unknown options", () => {
     ["jwt", { jwt: settings }],
     ["cookies", { cookies: settings }],
     ["logs", { logs: settings }],
-    ["database", { database: settings }],
     ["oauth.acme", { oauth: { acme: settings } }]
   ]
 
@@ -405,9 +394,8 @@ describe("unknown options", () => {
     const client: Record<string, unknown> = { banana: 1 }
     client.client = client
     const call = Object.assign(vi.fn(), client)
-    const db = { all: call, run: call, transaction: call, batch: call, ...client }
-    createAuth({ ...base, database: Object.assign(new DocumentDatabase(), client) })
-    createAuth({ database: { db }, emailAddress: { sendCode: call }, password: true })
+    const database = Object.assign(new DocumentDatabase(), client)
+    createAuth({ database, emailAddress: { sendCode: call }, password: true })
     expect(call).not.toHaveBeenCalled()
   })
 })

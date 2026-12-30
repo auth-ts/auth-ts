@@ -1,4 +1,5 @@
-import { type AuthDatabase, createAuth } from "../../src/index"
+import type { DatabaseAdapter } from "@auth-ts/auth/adapters"
+import { createAuth } from "../../src/index"
 import {
   type ActionErrorCode,
   type ActionInput,
@@ -9,7 +10,7 @@ import {
 } from "../../src/client"
 
 // Only compiled, against the source here and the published package in declarations.test.ts.
-declare const database: AuthDatabase
+declare const database: DatabaseAdapter
 
 const send = async (): Promise<void> => {}
 

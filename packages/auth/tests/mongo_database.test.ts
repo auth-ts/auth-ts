@@ -7,7 +7,7 @@ import {
   MongoError
 } from "mongodb"
 import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test } from "vitest"
-import { createCollections, MongoDatabase, runSteps } from "../src/adapters/mongodb"
+import { createCollections, mongodbAdapter, runSteps } from "../src/adapters/mongodb"
 import { toCamelCase } from "../src/database_names"
 import {
   type DatabaseAdapter,
@@ -198,7 +198,7 @@ test("the indexes are in the database that the adapter uses", async () => {
 test("the methods send steps that a transaction could have", async () => {
   const sent: (readonly Step[])[] = []
 
-  const recorded = new MongoDatabase((steps) => {
+  const recorded = mongodbAdapter((steps) => {
     sent.push(steps)
     return runSteps(client, steps)
   })

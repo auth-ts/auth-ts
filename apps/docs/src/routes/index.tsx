@@ -102,12 +102,13 @@ const accountLinks = [
 ]
 
 const serverExample = `import { createAuth } from "@auth-ts/auth"
+import { drizzleAdapter } from "@auth-ts/auth/adapters/drizzle"
 import { setCookie } from "@tanstack/react-start/server"
 import { db } from "./database"
 import { sendCode } from "./email"
 
 export const auth = createAuth({
-  database: { db },
+  database: drizzleAdapter(db),
   emailAddress: { sendCode },
   signinCode: true,
   setCookie

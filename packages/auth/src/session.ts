@@ -10,14 +10,13 @@ import {
 import {
   type Check,
   DatabaseConstraintError,
-  type InsertInput,
   parent,
   type SelectedFields,
   type UpdateInput,
   type Where
 } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError, PasskeyRequiredError } from "./errors"
-import { createId, createIdValues } from "./ids"
+import { createId, createIdValues, type NewRecordInput } from "./ids"
 import { logActionInternalError } from "./logging"
 import {
   createRememberedDeviceDeletionStep,
@@ -186,7 +185,7 @@ export function createSessionInsertInput(
   when: Check[],
   // Has to match only the user who is signing in.
   user: Where<"user", never> = { id: session.userId! }
-): InsertInput<"session"> {
+): NewRecordInput<"session"> {
   return {
     from: { table: "user", where: user },
     values: {

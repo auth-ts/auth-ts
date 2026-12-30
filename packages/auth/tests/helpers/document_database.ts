@@ -39,6 +39,10 @@ function checkDefined(value: unknown): void {
     throw new Error("undefined in an input")
   }
 
+  if (value instanceof Date && Number.isNaN(value.getTime())) {
+    throw new Error("a date is invalid")
+  }
+
   if (isObject(value)) {
     Object.values(value).forEach(checkDefined)
   }
@@ -77,6 +81,7 @@ export class DocumentDatabase implements DatabaseAdapter {
   // Nothing here waits, so no other call can run in between.
   public transaction: DatabaseAdapter["transaction"] = async (steps) => {
     checkDefined(steps)
+    this.lastInserted = null
     const before = new Map(Array.from(this.db, ([table, documents]) => [table, new Map(documents)]))
 
     try {

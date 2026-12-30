@@ -124,21 +124,15 @@ type UserIds<Id> = Id extends string
     ? Id["user"]
     : Field<Id, "user" | "default">
 
-// The ones that leave the ID to the database. Only Postgres makes UUIDs itself, and it's the only one
-// whose Drizzle connection has execute.
-type DatabaseIds<D> =
-  | "integer"
-  | ("execute" extends KeyOfUnion<Field<D, "db">> ? "uuid" : never)
-  | ("postgresql" extends Field<D, "dialect"> ? "uuid" : never)
+/** Whether the database makes the IDs of users, if it can make `Made`. Also `true` if the type doesn't say. */
+export type MakesUserIds<Id, Made> = [Extract<UserIds<Id>, Made>] extends [never] ? false : true
 
-/** Whether the database makes the IDs of users. Also `true` if the type doesn't say. */
-export type DatabaseMakesUserIds<D> = D extends { makesUserIds: infer B }
+// Your own adapter only has an `id`. auth.ts makes its UUIDs.
+type DatabaseMakesUserIds<D> = D extends { makesUserIds: infer B }
   ? true extends B
     ? true
     : false
-  : [Extract<UserIds<Field<D, "id">>, DatabaseIds<D>>] extends [never]
-    ? false
-    : true
+  : MakesUserIds<Field<D, "id">, "integer">
 
 type NeedsUserHandle<C> = C extends unknown
   ? [On<C, "passkey">] extends [never]

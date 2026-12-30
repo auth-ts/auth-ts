@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest"
-import { type AuthDatabase, InvalidSessionTokenError, type SetCookie } from "../src/index"
+import type { DatabaseAdapter } from "../src/adapters"
+import { InvalidSessionTokenError, type SetCookie } from "../src/index"
 import {
   advanceTime,
   type Browser,
@@ -81,7 +82,7 @@ test("an error while ending the previous session doesn't stop the sign-in", asyn
   const { app, browser, getUserId } = await setup()
   const visitor = app.openBrowser()
   const otherUserId = await signUp(app, visitor, { emailAddress: other })
-  const database = app.database.database as AuthDatabase
+  const database = app.database.database as DatabaseAdapter
   const transaction = database.transaction.bind(database)
 
   database.transaction = async (steps) => {

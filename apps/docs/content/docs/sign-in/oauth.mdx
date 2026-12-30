@@ -219,11 +219,12 @@ You don't need passwords, codes or emails. This is a complete `src/lib/auth.ts` 
 
 ```ts
 import { createAuth } from "@auth-ts/auth"
+import { drizzleAdapter } from "@auth-ts/auth/adapters/drizzle"
 import { setCookie } from "@tanstack/react-start/server"
 import { db } from "./database"
 
 export const auth = createAuth({
-  database: { db },
+  database: drizzleAdapter(db),
   oauth: {
     google: {
       clientId: process.env.GOOGLE_CLIENT_ID!,

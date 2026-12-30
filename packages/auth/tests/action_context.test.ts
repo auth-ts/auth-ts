@@ -18,7 +18,7 @@ import {
 import { DocumentDatabase } from "./helpers/document_database"
 import { createPasskey } from "./helpers/passkey"
 import { runBefore, singleSteps } from "./helpers/steps"
-import { AuthDatabase } from "../src/database"
+import { SQLDatabase } from "../src/sql_database"
 import { bindActionContext, createServer, createSharedServer } from "../src/server"
 
 const emailAddress = "user@example.com"
@@ -452,7 +452,7 @@ describe("the notice of a sign-in", () => {
     app.logs.length = 0
     app.emails.length = 0
     const run = vi.spyOn(singleSteps, "run")
-    const transaction = vi.spyOn(AuthDatabase.prototype, "transaction")
+    const transaction = vi.spyOn(SQLDatabase.prototype, "transaction")
     await expectOk(finish())
     const savedAt = transaction.mock.invocationCallOrder.at(-1)!
     const reads = run.mock.invocationCallOrder.filter((order) => order > savedAt)

@@ -1,13 +1,9 @@
-import {
-  type AuthDatabase,
-  type AuthOptions,
-  createAuth,
-  type OAuthProvider
-} from "../../src/index"
+import type { DatabaseAdapter } from "@auth-ts/auth/adapters"
+import { type AuthOptions, createAuth, type OAuthProvider } from "../../src/index"
 
 // Only compiled, with exactOptionalPropertyTypes on and off, against the source here and the published
 // package in declarations.test.ts.
-declare const database: AuthDatabase
+declare const database: DatabaseAdapter
 declare const oauth: Record<"acme", OAuthProvider>
 
 const send = async (): Promise<void> => {}

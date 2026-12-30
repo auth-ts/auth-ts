@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vitest"
 import type { IdOption } from "../src/ids"
-import { getAuthDatabase } from "../src/server"
 import {
   type Browser,
   createPasskeyRegistrationCredential,
@@ -202,7 +201,7 @@ describe.each(generated)("when the database makes the user IDs, with $name", ({ 
     await expectOk(browser.run("set_passkey_registration_passkey_webauthn_credential", credential))
 
     // The other passkey was saved while this registration was open.
-    await getAuthDatabase({ database: app.database.database } as never).update("passkey", {
+    await app.database.database.update("passkey", {
       where: { userId },
       set: { webauthnUserHandle: null }
     })
@@ -388,10 +387,8 @@ test("passkeys from before the database made the UUIDs keep the user ID", async 
     )
   }
 
-  const { db } = before.database.database as { db: unknown }
-
   const after = await createTestApp({
-    createDatabase: async () => ({ ...before.database, database: { db, id: "uuid" } as never })
+    createDatabase: async () => ({ ...before.database, database: before.database.withIds!("uuid") })
   })
 
   const browser = after.openBrowser()

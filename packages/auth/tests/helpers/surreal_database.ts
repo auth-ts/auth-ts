@@ -79,6 +79,10 @@ const getFieldName = (field: string) => (field === "id" ? "uid" : field)
 
 function encode(value: unknown): unknown {
   if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) {
+      throw new Error("a date is invalid")
+    }
+
     return value.getTime()
   }
 

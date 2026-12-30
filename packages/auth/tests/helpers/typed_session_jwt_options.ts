@@ -1,8 +1,9 @@
-import { type AuthDatabase, createAuth, type SessionJWTOptions } from "../../src/index"
+import type { DatabaseAdapter } from "@auth-ts/auth/adapters"
+import { createAuth, type SessionJWTOptions } from "../../src/index"
 
 // Only compiled, against the source and the published package in declarations.test.ts, each with and
 // without exactOptionalPropertyTypes.
-declare const database: AuthDatabase
+declare const database: DatabaseAdapter
 declare const enabled: boolean
 
 const key = "a session jwt secret with 32 characters"

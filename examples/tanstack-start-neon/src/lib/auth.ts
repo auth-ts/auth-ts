@@ -1,4 +1,5 @@
 import { createAuth } from "@auth-ts/auth"
+import { drizzleAdapter } from "@auth-ts/auth/adapters/drizzle"
 import { setCookie } from "@tanstack/react-start/server"
 import { canSendCodes } from "./codes"
 import { db } from "./database"
@@ -24,7 +25,7 @@ import { sendPhoneCode } from "./text-messages"
 import { totpEncryptionKey } from "./totp"
 
 export const auth = createAuth({
-  database: { db },
+  database: drizzleAdapter(db),
   emailAddress: {
     sendCode: sendEmailCode,
     sendSignedInNotificationEmail,

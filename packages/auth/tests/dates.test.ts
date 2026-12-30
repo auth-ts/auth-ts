@@ -2,13 +2,14 @@ import type { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
 import { drizzle as drizzleStable } from "drizzle-orm-stable/pglite"
 import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest"
+import { drizzleAdapter } from "../src/adapters/drizzle"
+import { sqlAdapter } from "../src/adapters/sql"
 import { type DatabaseAdapter, parent, type Step, type Where } from "../src/adapters"
-import { AuthDatabase } from "../src/database"
+import { SQLDatabase } from "../src/sql_database"
 import type { Dialect } from "../src/database_names"
 import { compileStep, toDialectStatement } from "../src/database_statements"
-import { createAuthDatabase, InvalidOAuthAccessTokenError } from "../src/index"
+import { InvalidOAuthAccessTokenError } from "../src/index"
 import { generateSQL, type SchemaOptions } from "../src/schema"
-import { getAuthDatabase } from "../src/server"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -62,14 +63,13 @@ describe("on Postgres", () => {
   }
 
   const drivers: [string, (client: PGlite) => DatabaseAdapter][] = [
-    ["Drizzle 1.0", (client) => getAuthDatabase({ database: { db: drizzle({ client }) } })],
-    ["Drizzle 0.45", (client) => getAuthDatabase({ database: { db: drizzleStable({ client }) } })],
+    ["Drizzle 1.0", (client) => drizzleAdapter(drizzle({ client }))],
+    ["Drizzle 0.45", (client) => drizzleAdapter(drizzleStable({ client }))],
     [
       "SQL functions",
       (client) =>
-        getAuthDatabase({
-          database: createAuthDatabase({
-            dialect: "postgresql",
+        sqlAdapter(
+          {
             query: async (statement, params) =>
               (await client.query<unknown[]>(statement, params, { rowMode: "array" })).rows,
             transaction: (statements) =>
@@ -86,8 +86,9 @@ describe("on Postgres", () => {
 
                 return results
               })
-          })
-        })
+          },
+          { dialect: "postgresql" }
+        )
     ]
   ]
 
@@ -291,7 +292,7 @@ describe.each([
     await signUp(app, browser)
     const pages = [1, 2, 3].map(() => copyBrowser(app, browser))
     setTime(at(hour))
-    const updates = vi.spyOn(AuthDatabase.prototype, "update")
+    const updates = vi.spyOn(SQLDatabase.prototype, "update")
     const sessions = await Promise.all(pages.map(check))
     const counts = await Promise.all(updates.mock.results.map(({ value }) => value))
     updates.mockRestore()

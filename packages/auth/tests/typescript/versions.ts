@@ -4,7 +4,12 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { promisify } from "node:util"
 import { afterAll, describe, expect, test } from "vitest"
-import { createConsumerApp, emitAndUseDeclarations, runTypeScript } from "../helpers/consumer_app"
+import {
+  createConsumerApp,
+  emitAndUseDeclarations,
+  runTypeScript,
+  typedFixtures
+} from "../helpers/consumer_app"
 
 // The docs name this one too.
 const oldest = "5.4"
@@ -66,6 +71,8 @@ await run(
     "--no-fund",
     resolve(tarball),
     `mongodb@${devDependencies.mongodb}`,
+    `drizzle-orm@${devDependencies["drizzle-orm"]}`,
+    `drizzle-orm-stable@${devDependencies["drizzle-orm-stable"]}`,
     `@types/node@${devDependencies["@types/node"]}`,
     ...versions.map(({ name, range }) => `typescript-${name}@npm:typescript@${range}`)
   ],
@@ -73,12 +80,12 @@ await run(
 )
 
 await writeFile(
-  join(dir, "tsconfig.mongodb.json"),
+  join(dir, "tsconfig.databases.json"),
   JSON.stringify({
     extends: "./tsconfig.json",
-    // The types of the driver need these.
+    // The types of the driver and Drizzle need these.
     compilerOptions: { types: ["node"], skipLibCheck: true },
-    files: ["mongodb.ts"]
+    files: ["mongodb.ts", ...typedFixtures.databases]
   })
 )
 
@@ -149,9 +156,9 @@ describe.concurrent.each(versions)("TypeScript $name", ({ name }) => {
     expect(exact).toEqual({ status: 0, output: "" })
   })
 
-  test("supports the MongoDB adapter, bundlers, adding to the interfaces of the client, and apps without strictNullChecks", async () => {
-    const [mongodb, bundler, merging, looseNull] = await Promise.all(
-      ["mongodb", "bundler", "merging", "loose_null"].map((project) =>
+  test("supports the types of Drizzle and MongoDB, bundlers, adding to the interfaces of the client, and apps without strictNullChecks", async () => {
+    const [databases, bundler, merging, looseNull] = await Promise.all(
+      ["databases", "bundler", "merging", "loose_null"].map((project) =>
         runTypeScript(tsc, dir, [
           "--project",
           `tsconfig.${project}.json`,
@@ -161,7 +168,7 @@ describe.concurrent.each(versions)("TypeScript $name", ({ name }) => {
       )
     )
 
-    expect(mongodb).toEqual({ status: 0, output: "" })
+    expect(databases).toEqual({ status: 0, output: "" })
     expect(bundler).toEqual({ status: 0, output: "" })
     expect(merging).toEqual({ status: 0, output: "" })
     expect(looseNull).toEqual({ status: 0, output: "" })

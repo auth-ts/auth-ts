@@ -485,7 +485,7 @@ test("the generated MongoDB files compile with the driver", () => {
   }
 })
 
-test("the instructions for your own SQL functions match what createAuthDatabase takes", () => {
+test("the instructions for your own SQL functions match what sqlAdapter takes", () => {
   const api = new API()
   const dir = mkdtempSync(resolve("tests/fixture-"))
 
@@ -503,11 +503,11 @@ test("the instructions for your own SQL functions match what createAuthDatabase 
     expect(JSON.stringify([files, install, migrate])).not.toMatch(/drizzle/i)
 
     const sources = {
-      "adapter.ts": `import type { AuthDatabaseDriver } from "@auth-ts/auth"
-declare const driver: AuthDatabaseDriver
+      "adapter.ts": `import type { SQLDriver } from "@auth-ts/auth/adapters/sql"
+declare const driver: SQLDriver
 export const { ${imported} } = driver
 // Fails if the instructions leave out a function.
-export const names: Record<keyof AuthDatabaseDriver, unknown> = { ${imported} }`,
+export const names: Record<keyof SQLDriver, unknown> = { ${imported} }`,
       "database.ts": files["src/lib/database.ts"],
       "auth.ts": files["src/lib/auth.ts"]
     }
@@ -528,6 +528,71 @@ export const names: Record<keyof AuthDatabaseDriver, unknown> = { ${imported} }`
 
     expect(program.getSyntacticDiagnostics()).toEqual([])
     expect(program.getSemanticDiagnostics(paths)).toEqual([])
+  } finally {
+    api.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("the adapters in the database guide have the types of the package", () => {
+  const guide = readFileSync("content/docs/database.mdx", "utf8")
+
+  const getSample = (title: string, text: string) =>
+    Array.from(guide.matchAll(/^```ts title="(.+)"\n([^]*?)^```$/gm), ([, title, sample]) => ({
+      title,
+      sample
+    })).find((sample) => sample.title === title && sample.sample.includes(text))!.sample
+
+  const api = new API()
+  const dir = mkdtempSync(resolve("tests/fixture-"))
+
+  try {
+    const sources = {
+      "own_adapter.ts": getSample("src/lib/adapter.ts", "runSteps"),
+      "store.ts": `import type { FieldName, Step, TableName } from "@auth-ts/auth/adapters"
+export declare function runSteps(steps: readonly Step[]): Promise<unknown[]>
+export declare function hasField<K extends TableName>(table: K, field: FieldName<K>): Promise<boolean>`,
+      "sql.ts": getSample("src/lib/database.ts", "sqlAdapter"),
+      "workers.d.ts": `declare module "cloudflare:workers" {
+  interface Statement {
+    bind(...params: unknown[]): Statement
+    raw(): Promise<unknown[][]>
+  }
+  export const env: {
+    DB: {
+      prepare(statement: string): Statement
+      batch(statements: Statement[]): Promise<{ results: unknown[] }[]>
+    }
+  }
+}`,
+      "auth.ts": `import { createAuth } from "@auth-ts/auth"
+import { database as own } from "./own_adapter"
+import { database as sql } from "./sql"
+
+for (const database of [own, sql]) {
+  createAuth({ database, emailAddress: { sendCode: async () => {} }, password: true })
+}`
+    }
+
+    const paths = Object.entries(sources).map(([name, source]) => {
+      writeFileSync(resolve(dir, name), source)
+      return resolve(dir, name)
+    })
+
+    for (const exactOptionalPropertyTypes of [true, false]) {
+      const program = api.createProgram(paths, {
+        types: ["node"],
+        strict: true,
+        exactOptionalPropertyTypes,
+        skipLibCheck: true,
+        target: ScriptTarget.ESNext,
+        module: ModuleKind.ESNext,
+        moduleResolution: ModuleResolutionKind.Bundler
+      })
+
+      expect(program.getSyntacticDiagnostics()).toEqual([])
+      expect(program.getSemanticDiagnostics(paths)).toEqual([])
+    }
   } finally {
     api.close()
     rmSync(dir, { recursive: true, force: true })
@@ -704,10 +769,11 @@ test("generated server and client compile and filter editor suggestions", () => 
     save(
       "pause",
       `import { createAuth } from "@auth-ts/auth"
+import { drizzleAdapter } from "@auth-ts/auth/adapters/drizzle"
 import { db } from "./database"
 
 createAuth({
-  database: { db },
+  database: drizzleAdapter(db),
   emailAddress: { sendCode: async () => {} },
   password: {
     ${pause}
@@ -836,13 +902,14 @@ test("every generated setup and every Google sample compiles with exact optional
         .map((sample) =>
           sample.includes("database:")
             ? sample
-            : sample.replace("createAuth({", "createAuth({\n  database: { db },")
+            : sample.replace("createAuth({", "createAuth({\n  database: drizzleAdapter(db),")
         )
     ]
 
     writeFileSync(
       path,
       `import { createAuth, type SetCookie } from "@auth-ts/auth"
+import { drizzleAdapter } from "@auth-ts/auth/adapters/drizzle"
 import { createAuthClient } from "@auth-ts/auth/client"
 declare const db: import("drizzle-orm/node-sqlite").NodeSQLiteDatabase
 declare const database: import("@auth-ts/auth/adapters").DatabaseAdapter

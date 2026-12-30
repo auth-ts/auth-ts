@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, expectTypeOf, test, vi } from "vitest"
 import type { ActionErrorCode } from "../src/client"
+import type { DatabaseAdapter } from "../src/adapters"
 import {
-  type AuthDatabase,
   type AuthOptions,
   createAuth,
   type OAuthCallbackErrorCode,
@@ -568,7 +568,7 @@ test("start_oauth_signin works when nobody can sign up", async () => {
 })
 
 test("has types", () => {
-  const check = (database: AuthDatabase, allowSignup: AuthOptions["allowSignup"]) => {
+  const check = (database: DatabaseAdapter, allowSignup: AuthOptions["allowSignup"]) => {
     const send = async () => {}
 
     const options = {

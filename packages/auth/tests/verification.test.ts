@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest"
-import { AuthDatabase } from "../src/database"
+import { SQLDatabase } from "../src/sql_database"
 import { InvalidSignupSessionTokenError } from "../src/signup"
 import {
   advanceTime,
@@ -43,7 +43,7 @@ test("an email signup without phone numbers doesn't look up a phone code", async
   const browser = app.openBrowser()
   await expectOk(browser.run("start_signup", { emailAddress }))
 
-  const findOne = vi.spyOn(AuthDatabase.prototype, "findOne")
+  const findOne = vi.spyOn(SQLDatabase.prototype, "findOne")
   const { signupSession } = await app.auth.validateRequestSignupSessionToken(browser.openPage())
   expect(signupSession.emailAddress).toBe(emailAddress)
   expect(findOne.mock.lastCall![1].include).not.toHaveProperty("phoneCode")
@@ -96,7 +96,7 @@ test("a reset without two-step verification still looks up the user when setting
     })
   )
 
-  const findOne = vi.spyOn(AuthDatabase.prototype, "findOne")
+  const findOne = vi.spyOn(SQLDatabase.prototype, "findOne")
 
   const { passwordResetSession } = await app.auth.validateRequestPasswordResetToken(
     visitor.openPage()
@@ -550,7 +550,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
       `INSERT INTO verification (id, action, target_id, created_at, updated_at, expires_at) VALUES ${values.join(", ")}`
     )
 
-    const transaction = vi.spyOn(AuthDatabase.prototype, "transaction")
+    const transaction = vi.spyOn(SQLDatabase.prototype, "transaction")
 
     const getResults = async () =>
       (await Promise.all(transaction.mock.results.map(({ value }) => value))).flat()

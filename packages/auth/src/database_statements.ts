@@ -10,7 +10,7 @@ import {
   type TableName
 } from "./database_adapter"
 import {
-  type AuthDatabaseNames,
+  type SQLNames,
   type Dialect,
   quoteName,
   renameColumn,
@@ -20,12 +20,12 @@ import {
 import { defaultIds, type IdColumns, type IdStorage, isStorableId } from "./ids"
 import { getIdTable, getIndexCondition, tables } from "./schema"
 
-export interface DatabaseStatement {
+export interface SQLStatement {
   statement: string
   params: unknown[]
 }
 
-export interface CompiledStep extends DatabaseStatement {
+export interface CompiledStep extends SQLStatement {
   readResult: (rows: unknown[][]) => unknown
 }
 
@@ -647,11 +647,7 @@ export function compileStep(
   return { statement: compileDelete(step), params, readResult: readCount }
 }
 
-export function toDialectStatement(
-  statement: string,
-  dialect: Dialect,
-  names: AuthDatabaseNames
-): string {
+export function toDialectStatement(statement: string, dialect: Dialect, names: SQLNames): string {
   let paramCount = 0
   return statement.replace(/'[^']*'|\?|\b[a-z][a-z_]*\b/g, (match) => {
     if (match.startsWith("'")) {

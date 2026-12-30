@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest"
-import { AuthDatabase, type AuthDatabaseDriver } from "../src/database"
+import { SQLDatabase, type SQLDriver } from "../src/sql_database"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -192,16 +192,16 @@ test("leaves out what another request is using on Postgres", async () => {
   const { toSQLDate } = app.database
   const now = Date.now()
 
-  const authTransaction = AuthDatabase.prototype.transaction
+  const authTransaction = SQLDatabase.prototype.transaction
 
   const clean = async (locked: string[]) => {
     const ids = ["none", ...locked].map((id) => `'${id}'`).join(", ")
 
-    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
-      this: AuthDatabase,
+    vi.spyOn(SQLDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: SQLDatabase,
       steps
     ) {
-      const { driver } = this as unknown as { driver: AuthDatabaseDriver }
+      const { driver } = this as unknown as { driver: SQLDriver }
       const { transaction } = driver
 
       vi.spyOn(driver, "transaction").mockImplementationOnce((statements) =>

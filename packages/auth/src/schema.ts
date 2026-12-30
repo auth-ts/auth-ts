@@ -1,6 +1,6 @@
 import type { AuthMethod } from "./action_definitions"
 import {
-  type AuthDatabaseNames,
+  type SQLNames,
   type Dialect,
   quoteName,
   renameColumn,
@@ -11,6 +11,7 @@ import { singletonVerificationActions } from "./database_adapter"
 import {
   defaultIds,
   hasDerivedCodeIds,
+  hasWebauthnUserHandles,
   type IdColumn,
   type IdColumns,
   type IdStorage,
@@ -46,7 +47,7 @@ interface Table {
   indexes?: Index[]
 }
 
-export interface SchemaOptions extends AuthDatabaseNames {
+export interface SchemaOptions extends SQLNames {
   dialect: Dialect
   /** Random strings by default. */
   ids?: IdColumns
@@ -70,11 +71,6 @@ const hasRecoveryCode = ({ passkeyOnly, twoFactor }: SchemaOptions): boolean =>
 
 const hasCode = ({ emailAddress, phoneNumber }: SchemaOptions): boolean =>
   emailAddress || phoneNumber
-
-/** The user ID isn't known before sign-up ends, so passkeys get another value to find the user by. */
-export function hasWebauthnUserHandles({ user }: IdColumns): boolean {
-  return user.generate === null
-}
 
 export const tables: Table[] = [
   {

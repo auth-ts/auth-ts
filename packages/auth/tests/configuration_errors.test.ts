@@ -7,7 +7,7 @@ import { expect, test } from "vitest"
 const root = resolve(import.meta.dirname, "..")
 
 const setup = `
-declare const database: AuthDatabase
+declare const database: DatabaseAdapter
 declare const provider: OAuthProvider
 const send = async () => {}
 const email = { sendCode: send }
@@ -76,9 +76,10 @@ const cases: [options: string, ...messages: string[]][] = [
 async function compile(
   dir: string,
   name: string,
-  entryPoint: string
+  entryPoint: string,
+  adapters: string
 ): Promise<Map<number, string>> {
-  const imports = `import { createAuth, type AuthDatabase, type OAuthProvider } from "${entryPoint}"`
+  const imports = `import { createAuth, type OAuthProvider } from "${entryPoint}"; import type { DatabaseAdapter } from "${adapters}"`
   const start = imports + setup
 
   await writeFile(
@@ -121,8 +122,8 @@ test("the type error names what is missing", async () => {
     await build({ cwd: root, outDir: join(dir, "dist"), logLevel: "silent" })
 
     const compiled = await Promise.all([
-      compile(dir, "source", "../src/index"),
-      compile(dir, "published", "./dist/index.js")
+      compile(dir, "source", "../src/index", "../src/adapters"),
+      compile(dir, "published", "./dist/index.js", "./dist/adapters.js")
     ])
 
     for (const errors of compiled) {

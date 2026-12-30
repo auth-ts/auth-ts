@@ -27,13 +27,18 @@ const exceptions: Record<string, Exception> = {
     apps: [d1, neon]
   },
   "src/lib/auth.ts": {
-    reason: "Each database has its own `database` option.",
+    reason: "Each database has its own adapter.",
     text: {
       [d1]: [
+        'import { drizzleAdapter } from "@auth-ts/auth/adapters/drizzle"\n',
         'import { db } from "./database"\n',
-        "  database: { db, plural: true, camelCase: true },\n"
+        "  database: drizzleAdapter(db, { plural: true, camelCase: true }),\n"
       ],
-      [neon]: ['import { db } from "./database"\n', "  database: { db },\n"],
+      [neon]: [
+        'import { drizzleAdapter } from "@auth-ts/auth/adapters/drizzle"\n',
+        'import { db } from "./database"\n',
+        "  database: drizzleAdapter(db),\n"
+      ],
       [mongodb]: ['import { database } from "./database"\n', "  database,\n"]
     }
   },

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest"
-import { AuthDatabase } from "../src/database"
+import { SQLDatabase } from "../src/sql_database"
 import type { TwoFactorMethod } from "../src/index"
 import { createSigninMethodLockStep } from "../src/signin_method"
 import {
@@ -359,8 +359,8 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     await expectOk(otherBrowser.run("start_account_deletion"))
 
     // The old password was right when this looked, but the result isn't saved yet.
-    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
-      this: AuthDatabase,
+    vi.spyOn(SQLDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: SQLDatabase,
       statements
     ) {
       await expectOk(run())
@@ -379,7 +379,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     const { browser, userId } = await createAccount()
     await app.database.query("UPDATE user SET name = NULL")
     const authorizationURL = await startOAuthAccountConnection(app, browser)
-    const transactions = vi.spyOn(AuthDatabase.prototype, "transaction")
+    const transactions = vi.spyOn(SQLDatabase.prototype, "transaction")
     const callbackURL = app.provider.authorize(authorizationURL, { id: "2", name: "Davey" })
     expect(await openCallback(browser, callbackURL)).toBe("ok")
 
@@ -397,7 +397,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     const { browser } = await createAccount()
     const phone = app.openBrowser()
     await expectOk(phone.run("sign_in", { emailAddress, password }))
-    const transactions = vi.spyOn(AuthDatabase.prototype, "transaction")
+    const transactions = vi.spyOn(SQLDatabase.prototype, "transaction")
 
     const expectLock = async (run: () => Promise<unknown>) => {
       transactions.mockClear()
@@ -519,7 +519,7 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
 
   test("saving the tokens of an account locks the user first", async () => {
     const { userId, oauthAccountId } = await createAccount()
-    const transactions = vi.spyOn(AuthDatabase.prototype, "transaction")
+    const transactions = vi.spyOn(SQLDatabase.prototype, "transaction")
 
     const expectLock = () => {
       const lists = transactions.mock.calls
@@ -548,12 +548,12 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     const { browser } = await createAccount()
     await expectOk(browser.run("start_account_deletion"))
     const run = () => browser.run("verify_account_deletion_user_password", { password })
-    const transaction = AuthDatabase.prototype.transaction
+    const transaction = SQLDatabase.prototype.transaction
     let second = ""
 
     // Both have read the change before one of them saves the result.
-    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
-      this: AuthDatabase,
+    vi.spyOn(SQLDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: SQLDatabase,
       statements
     ) {
       second = await run()
@@ -614,10 +614,10 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     async ({ action, identifier }) => {
       const { userId } = await createAccount()
       await signUp(app, app.openBrowser(), { emailAddress: "neighbor@example.com" })
-      const transaction = AuthDatabase.prototype.transaction
+      const transaction = SQLDatabase.prototype.transaction
 
-      vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
-        this: AuthDatabase,
+      vi.spyOn(SQLDatabase.prototype, "transaction").mockImplementationOnce(async function (
+        this: SQLDatabase,
         statements
       ) {
         await app.database.query(
@@ -660,10 +660,10 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
 
       advanceTime(minute)
       const messages = [app.emails.length, app.texts.length]
-      const transaction = AuthDatabase.prototype.transaction
+      const transaction = SQLDatabase.prototype.transaction
 
-      vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
-        this: AuthDatabase,
+      vi.spyOn(SQLDatabase.prototype, "transaction").mockImplementationOnce(async function (
+        this: SQLDatabase,
         statements
       ) {
         await app.database.query(
@@ -695,11 +695,11 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     await expectOk(visitor.run("start_password_reset", { phoneNumber }))
     const phoneCode = app.lastCode("sendPasswordResetPhoneCode")
     await expectOk(visitor.run("verify_password_reset_phone_code", { phoneCode }))
-    const transaction = AuthDatabase.prototype.transaction
+    const transaction = SQLDatabase.prototype.transaction
 
     // The action has read the user by now.
-    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
-      this: AuthDatabase,
+    vi.spyOn(SQLDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: SQLDatabase,
       statements
     ) {
       await app.database.query("UPDATE user SET email_address = 'new@example.com'")
@@ -733,12 +733,12 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     const verify = (browser: Browser) =>
       browser.run("verify_password_reset_email_code", { emailCode })
 
-    const transaction = AuthDatabase.prototype.transaction
+    const transaction = SQLDatabase.prototype.transaction
     let other = ""
 
     // Both have read the reset before one of them saves that the code was right.
-    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
-      this: AuthDatabase,
+    vi.spyOn(SQLDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: SQLDatabase,
       statements
     ) {
       other = await verify(otherTab)
@@ -848,15 +848,15 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
 
     await expectOk(visitor.run("issue_two_factor_verification_phone_code"))
     const phoneCode = app.lastCode("sendTwoFactorPhoneCode")
-    const transaction = AuthDatabase.prototype.transaction
+    const transaction = SQLDatabase.prototype.transaction
     const otherTab = app.openBrowser()
 
     for (const [name, value] of visitor.cookies) {
       otherTab.cookies.set(name, value)
     }
 
-    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
-      this: AuthDatabase,
+    vi.spyOn(SQLDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: SQLDatabase,
       statements
     ) {
       await expectOk(visitor.run("verify_two_factor_verification_phone_code", { phoneCode }))

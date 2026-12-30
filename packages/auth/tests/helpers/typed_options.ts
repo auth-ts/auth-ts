@@ -1,5 +1,5 @@
+import type { DatabaseAdapter } from "@auth-ts/auth/adapters"
 import {
-  type AuthDatabase,
   type AuthOptions,
   type CodeOptions,
   type CookiesOptions,
@@ -13,7 +13,7 @@ import {
 import { createAuthClient } from "../../src/client"
 
 // Only compiled, against the source here and the published package in declarations.test.ts.
-declare const database: AuthDatabase
+declare const database: DatabaseAdapter
 declare const provider: OAuthProvider
 declare const flag: boolean
 

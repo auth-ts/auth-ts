@@ -1,11 +1,6 @@
 import { DatabaseSync } from "node:sqlite"
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
-import {
-  type AuthDatabaseNames,
-  type Dialect,
-  renameColumn,
-  renameTable
-} from "../../src/database_names"
+import { type SQLNames, type Dialect, renameColumn, renameTable } from "../../src/database_names"
 import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "../../src/schema"
 import { type D1, type D1Database, openD1, runD1Batch } from "./d1"
 import { type DrizzleVersion, generateMigrations } from "./migrations"
@@ -72,7 +67,7 @@ const savedData: Record<Option, string[]> = {
 }
 
 // The tables and columns that a change adds, and removes when it's turned off again.
-export function getChangedData({ on, off }: Change, names: AuthDatabaseNames): string[] {
+export function getChangedData({ on, off }: Change, names: SQLNames): string[] {
   const getSavedData = (options: Options) =>
     (Object.keys(everything) as Option[]).flatMap((option) =>
       options[option] === true ? savedData[option] : []
@@ -93,11 +88,7 @@ export function getChangedData({ on, off }: Change, names: AuthDatabaseNames): s
   })
 }
 
-export function createOptions(
-  options: Options,
-  dialect: Dialect,
-  names: AuthDatabaseNames
-): SchemaOptions {
+export function createOptions(options: Options, dialect: Dialect, names: SQLNames): SchemaOptions {
   const { password, passkey, signinCode, oauth, ...others } = Object.fromEntries(
     Object.keys(everything).map((option) => [option, options[option as Option] === true])
   ) as Record<Option, boolean>
@@ -236,7 +227,7 @@ FROM information_schema.columns WHERE table_schema = 'public' ORDER BY 1, 2`,
 }
 
 // The app's own tables. Creating the table of the users again would empty or change them.
-function createAppTables(names: AuthDatabaseNames): string {
+function createAppTables(names: SQLNames): string {
   const [user, session] = ["user", "session"].map((name) => renameTable(name, names))
   const [userId, sessionId] = ["user_id", "session_id"].map((name) => renameColumn(name, names))
 
@@ -362,7 +353,7 @@ const drivers: Record<Dialect, string[]> = {
 export function testOptionMigrations(
   dialect: Dialect,
   version: DrizzleVersion,
-  names: AuthDatabaseNames
+  names: SQLNames
 ): void {
   const { create } = databases[dialect]
   let d1: D1 | undefined

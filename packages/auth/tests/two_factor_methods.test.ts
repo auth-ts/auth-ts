@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest"
-import { AuthDatabase } from "../src/database"
+import { SQLDatabase } from "../src/sql_database"
 import type { TwoFactorMethod } from "../src/index"
 import { createSigninMethodLockStep } from "../src/signin_method"
 import { createSessionUserLockStep } from "../src/verification"
@@ -299,8 +299,8 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
     await startDeletion(account, "phone_code", "email_code")
 
     // The other browser has read the methods, but not saved its removal yet.
-    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
-      this: AuthDatabase,
+    vi.spyOn(SQLDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: SQLDatabase,
       statements
     ) {
       await expectOk(
@@ -351,8 +351,8 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
       let visitor: Browser | undefined
 
       // The second request has read the password, but not removed it yet.
-      vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
-        this: AuthDatabase,
+      vi.spyOn(SQLDatabase.prototype, "transaction").mockImplementationOnce(async function (
+        this: SQLDatabase,
         statements
       ) {
         await expectOk(browser.run("set_password_update_new_password", { newPassword: null }))
@@ -428,8 +428,8 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
     let visitor: Browser | undefined
 
     // The first request has checked everything, but not saved its password yet.
-    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
-      this: AuthDatabase,
+    vi.spyOn(SQLDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: SQLDatabase,
       statements
     ) {
       await expectOk(
@@ -463,8 +463,8 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
     await startDeletion(account, "email_code", "email_code")
 
     // The other browser has read that two-step verification is on, but not saved anything yet.
-    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
-      this: AuthDatabase,
+    vi.spyOn(SQLDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: SQLDatabase,
       statements
     ) {
       await expectOk(
@@ -502,8 +502,8 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
     await startDeletion(account, "email_code", "email_code")
 
     // The other browser has read that two-step verification is on, but not saved anything yet.
-    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
-      this: AuthDatabase,
+    vi.spyOn(SQLDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: SQLDatabase,
       statements
     ) {
       await expectOk(
@@ -535,8 +535,8 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
     let recoveryCodes: string[] = []
 
     // The setup has checked everything, but not saved the method yet.
-    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
-      this: AuthDatabase,
+    vi.spyOn(SQLDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: SQLDatabase,
       statements
     ) {
       const generated = await otherBrowser.sendAction("confirm_recovery_code_generation")
@@ -571,7 +571,7 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
     const visitor = app.openBrowser()
     await expectOk(visitor.run("start_password_reset", { emailAddress }))
     const emailCode = app.lastCode("sendPasswordResetEmailCodeEmail")
-    const transactions = vi.spyOn(AuthDatabase.prototype, "transaction")
+    const transactions = vi.spyOn(SQLDatabase.prototype, "transaction")
 
     const expectLock = async (
       run: () => Promise<string>,
@@ -733,8 +733,8 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
 
     // Runs every statement, and then one that fails.
     function failTransaction() {
-      vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
-        this: AuthDatabase,
+      vi.spyOn(SQLDatabase.prototype, "transaction").mockImplementationOnce(async function (
+        this: SQLDatabase,
         statements
       ) {
         return await this.transaction([

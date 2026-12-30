@@ -201,11 +201,11 @@ Before you open a pull request, run `pnpm lint`, `pnpm typecheck` and `pnpm test
 
 ## Adding a database adapter
 
-Import the adapter types and helpers from `@auth-ts/auth/adapters`. The rules are in `packages/auth/src/database_adapter.ts` and in [Without SQL](apps/docs/content/docs/database.mdx#without-sql). `packages/auth/src/adapters/mongodb.ts` is a complete one. If yours imports a driver, give it its own path in `exports` and make the driver an optional peer dependency, so other apps don't need it. These tests run on every database, from `packages/auth/tests`:
+Import the adapter types and helpers from `@auth-ts/auth/adapters`. The rules are in `packages/auth/src/database_adapter.ts` and in [Without SQL](apps/docs/content/docs/database.mdx#without-sql). `packages/auth/src/adapters/mongodb.ts` is a complete one. Every adapter implements that one `DatabaseAdapter`. Export a function that takes the connection first and the settings second, and check both there. If yours imports a driver, give it its own path in `exports` and make the driver an optional peer dependency, so other apps don't need it. These tests run on every database, from `packages/auth/tests`:
 
 1. **Create a `TestDatabase`** in `helpers`, like `mongo_database.ts` does. Without SQL, `createDocumentTestDatabase` makes one from your adapter. Each test needs an empty database.
-2. **Add it to `cases`** in `database_adapter.test.ts`, for every method and rule.
-3. **Add it to `referenceCases`** there too if the database or your adapter checks references. These tests read `schema.ts`, so they also notice a missing default or reference.
+2. **Add it to `cases`** in `database_adapter.test.ts`. That runs `testAdapter`, which has every method and rule.
+3. **Add it to `referenceCases`** there too, for `testReferences`, if the database or your adapter checks references. These tests read `schema.ts`, so they also notice a missing default or reference.
 4. **Add it to `documentDatabases`** in `databases.test.ts`, or to `databases` if it uses SQL. This runs whole flows, such as signing up and deleting an account.
 
 Then run them with its name:
@@ -214,15 +214,44 @@ Then run them with its name:
 pnpm --filter @auth-ts/auth exec vitest run database_adapter databases -t "MongoDB"
 ```
 
-If your database can make IDs, or has another type for them, also add it to `generated_ids.test.ts`. See [Generating IDs](#generating-ids).
+If your database can make IDs, or has another type for them, also add it to `generated_ids.test.ts`, for `testIds`. See [Generating IDs](#generating-ids).
 
-They don't prove what happens between several connections. Write your own tests for that on a real server, such as those in `mongo_database.test.ts`:
+For an adapter that stays in your own app, copy it into a clone of this repository and write one file next to the others, such as `my_adapter.test.ts`:
+
+```ts
+import type { IdOption } from "../src/ids"
+import { testAdapter } from "./helpers/adapter_tests"
+import { createDocumentTestDatabase } from "./helpers/databases"
+import { createText, testIds } from "./helpers/id_tests"
+import { createMyAdapter } from "./helpers/my_adapter"
+
+const open = async (id?: IdOption) => {
+  const { adapter, close } = await createMyAdapter({ id })
+  return createDocumentTestDatabase(adapter, close)
+}
+
+testAdapter(() => open())
+testIds(open, "text", createText)
+```
+
+They don't prove what happens between several connections. Write your own tests for that on a real server, such as those in `mongo_database.test.ts` and `postgres_server.test.ts`:
 
 - Two requests write the same record, or use the last attempt of a limit.
 - A session is created while its user is deleted.
 - A cleanup finds a record that another transaction is writing, or stops halfway.
 - The primary changes while requests are saved, with more than one member.
 - Queries use an index.
+
+### Testing on a Postgres server
+
+Most tests on Postgres use PGlite, which has one connection. `postgres_server.test.ts` has the ones that need several, such as two requests with the same code. It's skipped unless you set `AUTH_POSTGRES_URL`, and a `postgres` job runs it on every pull request. The user has to be able to create databases. Each test makes one of its own and removes it again, and never changes any other:
+
+```bash
+docker run --rm --detach --name auth-postgres --env POSTGRES_HOST_AUTH_METHOD=trust \
+  --publish 127.0.0.1:5432:5432 postgres:18
+AUTH_POSTGRES_URL=postgresql://postgres@127.0.0.1:5432/postgres \
+  pnpm --filter @auth-ts/auth test postgres_server
+```
 
 ## Generating IDs
 
@@ -382,7 +411,7 @@ Every pull request runs all tests on Node 26, and a `compatibility` job for 22 a
 - It packs the package once, installs that file in an empty app on 22, 24 and 26, generates a schema and signs a user up and in.
 - It runs the tests that depend on Node most on 22 and 24: password hashing, passkeys, TOTP, encryption and session JWTs. Add a file to that list in `.github/workflows/ci.yml` if it covers code that uses `node:crypto`, WebAssembly or anything else that differs between versions.
 
-A `mongodb` job runs the MongoDB tests on the oldest driver and the oldest server that the package allows.
+A `mongodb` job runs the MongoDB tests on the oldest driver and the oldest server that the package allows. A `postgres` job runs [the tests that need a real server](#testing-on-a-postgres-server).
 
 The Release workflow runs all of the library's tests on 22, 24 and 26, and publishes nothing unless they pass on each. A change can therefore pass a pull request and still fail on 22 or 24 there.
 

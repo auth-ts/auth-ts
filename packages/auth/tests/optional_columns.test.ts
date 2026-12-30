@@ -3,7 +3,6 @@ import { type AuthMethod, sessionTokenCookieNames } from "../src/action_definiti
 import { type Dialect, renameColumn, renameTable } from "../src/database_names"
 import { InvalidSessionTokenError, ItemNotFoundError, type TwoFactorMethod } from "../src/index"
 import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "../src/schema"
-import { getAuthDatabase } from "../src/server"
 import {
   advanceTime,
   type Browser,
@@ -543,7 +542,7 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
 
     const createDatabaseAgain = { createDatabase: async () => app.database }
     const userId = await signUpWithPassword(app, app.openBrowser())
-    const database = getAuthDatabase(app.database)
+    const database = app.database.database
     const record = { userId, createdAt: new Date(1) }
     const bytes = new Uint8Array(16)
 

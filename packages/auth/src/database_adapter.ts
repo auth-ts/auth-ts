@@ -115,8 +115,10 @@ export function parent(field: ParentField["parent"]): ParentField {
 
 /**
  * A field of the record that the step right before this one inserted, if it also matches `where`.
- * There is no value if that step inserted nothing, even if such a record exists. Adapters only need
- * it for user IDs that the database makes.
+ * There is no value if that step inserted nothing, even if such a record exists, or an earlier step or
+ * another transaction inserted one. Adapters only need it if the database makes the IDs of users,
+ * also when it makes no others. It's the `id` of a user, or the `userId` of an account or a session,
+ * whichever comes right before.
  */
 export interface InsertedField {
   inserted: {
@@ -214,7 +216,10 @@ export type FindOneInput<
   S extends readonly FieldName<K>[],
   I extends Include | undefined
 > = FindInput<K, S, I> & {
-  /** Fields in `where` that the database may not have. Then nothing matches. */
+  /**
+   * Fields in `where` that the database may not have, because their option was never turned on. Then
+   * nothing matches. Only the method has it, because looking for a field can take another request.
+   */
   optional?: readonly FieldName<K>[]
 }
 
@@ -235,7 +240,8 @@ export interface InsertInput<K extends TableName> {
   from?: Source
   /**
    * Without foreign keys, also write the user and the session it refers to. Otherwise another
-   * transaction can delete one of them at the same moment.
+   * transaction can delete one of them at the same moment. The same goes for the verification in
+   * `from` when this is one too, because it belongs to that one.
    */
   values: Values<K>
   when?: readonly Check[]
@@ -246,7 +252,10 @@ export interface InsertInput<K extends TableName> {
   onConflict?: readonly { where?: Where<K, never>; set: ConflictAssignments<K> }[]
   /**
    * The unique fields that `onConflict` compares instead of the ID or key. Only `targetId` and
-   * `action` of a verification. See `singletonVerificationActions`.
+   * `action` of a verification. See `singletonVerificationActions`. It's there if the adapter's `id`
+   * has a strategy for verifications. Without one, a code has a fixed ID, and only a transaction that
+   * threw `DatabaseConstraintError` runs once more with it. That replaces a code from before the
+   * strategy was removed.
    */
   conflictFields?: K extends "verification" ? readonly ["targetId", "action"] : never
 }
@@ -297,14 +306,19 @@ export type ReadStep = {
     | ({ count: K } & CountInput<K>)
 }[TableName]
 
-/** With `count`, the result is the number that the method returns. Otherwise it is `undefined`. */
+/**
+ * With `count`, the result is the number that the method returns. Otherwise it is `undefined`, so the
+ * database doesn't have to count.
+ */
 export type WriteResult = { result?: never } | { result: "count"; cleanup?: never }
 
 /**
  * With `id`, the result is the ID of the inserted record, or `null` if it inserted nothing. A step with
- * `onConflict` never asks for it.
+ * `onConflict` can't ask for it, because it could be the ID of a record that was already there.
  */
-export type InsertResult = WriteResult | { result: "id" }
+export type InsertResult =
+  | WriteResult
+  | { result: "id"; onConflict?: never; conflictFields?: never }
 
 export type InsertStep<K extends TableName> = { insert: K } & InsertInput<K> &
   (K extends IdTable ? InsertResult : WriteResult)
@@ -379,8 +393,9 @@ export type StepResults<S extends readonly Step[]> = { -readonly [P in keyof S]:
 
 /**
  * Stores what the library saves. Every value in an input is defined, and every field in it exists.
- * `insert`, `update` and `delete` return how many records they inserted, matched or deleted. Each
- * call is atomic, and so is a transaction. Only a `cleanup` can be saved in parts.
+ * `insert`, `update` and `delete` return how many records they inserted, matched or deleted. A record
+ * that already has the new values still counts. Each call is atomic, and so is a transaction. Only a
+ * `cleanup` can be saved in parts, and it always returns 0.
  */
 export interface DatabaseAdapter {
   /**

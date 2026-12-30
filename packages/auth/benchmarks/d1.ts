@@ -1,5 +1,5 @@
 import { afterAll, expect, test, vi } from "vitest"
-import { createAuthDatabase } from "../src/index"
+import { sqlAdapter } from "../src/adapters/sql"
 import type { IdOption } from "../src/ids"
 import {
   advanceTime,
@@ -85,22 +85,24 @@ async function openDatabase(ids: string) {
     return createTestDatabase(
       "sqlite",
       config,
-      createAuthDatabase({
-        id: config.id,
-        async query(statement, params) {
-          cost.roundTrips++
-          return readRows((await prepare(statement, params).all()) as Result)
+      sqlAdapter(
+        {
+          async query(statement, params) {
+            cost.roundTrips++
+            return readRows((await prepare(statement, params).all()) as Result)
+          },
+          async transaction(list) {
+            cost.roundTrips++
+
+            const results = await d1.batch(
+              list.map(({ statement, params }) => prepare(statement, params))
+            )
+
+            return (results as Result[]).map(readRows)
+          }
         },
-        async transaction(list) {
-          cost.roundTrips++
-
-          const results = await d1.batch(
-            list.map(({ statement, params }) => prepare(statement, params))
-          )
-
-          return (results as Result[]).map(readRows)
-        }
-      }),
+        { dialect: "sqlite", id: config.id }
+      ),
       async (statement) => (await d1.prepare(statement).all()).results,
       close
     )

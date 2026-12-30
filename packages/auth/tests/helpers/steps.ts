@@ -1,10 +1,10 @@
 import { vi } from "vitest"
-import { AuthDatabase } from "../../src/database"
 import type { Step, TableName } from "../../src/database_adapter"
 import { compileStep } from "../../src/database_statements"
+import { SQLDatabase } from "../../src/sql_database"
 
 // Every method except `transaction` runs its step with `run`.
-export const singleSteps = AuthDatabase.prototype as unknown as {
+export const singleSteps = SQLDatabase.prototype as unknown as {
   run(step: Step): Promise<unknown>
 }
 
@@ -15,7 +15,7 @@ export function getStatement(step: Step): string {
 // What was sent to the database, one list for each round trip.
 export function recordSteps() {
   const run = vi.spyOn(singleSteps, "run")
-  const transaction = vi.spyOn(AuthDatabase.prototype, "transaction")
+  const transaction = vi.spyOn(SQLDatabase.prototype, "transaction")
 
   return {
     getSingleSteps: (): Step[] => run.mock.calls.map(([step]) => step),
@@ -38,7 +38,7 @@ export function runBefore(
 ): { hasRun(): boolean; restore(): void } {
   let hasRun = false
   const { run } = singleSteps
-  const { transaction } = AuthDatabase.prototype
+  const { transaction } = SQLDatabase.prototype
 
   const check = async (steps: readonly Step[]) => {
     if (!hasRun && steps.some(matches)) {
@@ -48,14 +48,14 @@ export function runBefore(
   }
 
   const runSpy = vi.spyOn(singleSteps, "run")
-  const transactionSpy = vi.spyOn(AuthDatabase.prototype, "transaction")
+  const transactionSpy = vi.spyOn(SQLDatabase.prototype, "transaction")
 
-  runSpy.mockImplementation(async function (this: AuthDatabase, step) {
+  runSpy.mockImplementation(async function (this: SQLDatabase, step) {
     await check([step])
     return await run.call(this as never, step)
   })
 
-  transactionSpy.mockImplementation(async function (this: AuthDatabase, steps) {
+  transactionSpy.mockImplementation(async function (this: SQLDatabase, steps) {
     await check(steps)
     return await transaction.call(this, steps)
   })

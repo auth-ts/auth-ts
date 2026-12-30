@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest"
-import type { AuthDatabase, TwoFactorMethod } from "../src/index"
+import type { DatabaseAdapter } from "../src/adapters"
+import type { TwoFactorMethod } from "../src/index"
 import {
   advanceTime,
   type Browser,
@@ -756,7 +757,7 @@ describe("signing in on a remembered device", () => {
       const browser = await rememberDevice(account)
       const { run } = singleSteps
 
-      vi.spyOn(singleSteps, "run").mockImplementation(async function (this: AuthDatabase, step) {
+      vi.spyOn(singleSteps, "run").mockImplementation(async function (this: DatabaseAdapter, step) {
         const result = await run.call(this as never, step)
 
         if (JSON.stringify(step).includes("remembered_device")) {

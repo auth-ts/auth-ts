@@ -210,14 +210,6 @@ export type {
   PhoneCodePurpose
 } from "./code_delivery"
 export type { CookieOptions, CookiesOptions, SetCookie } from "./cookies"
-export {
-  type AuthDatabase,
-  type AuthDatabaseDriver,
-  type AuthDatabaseOptions,
-  createAuthDatabase
-} from "./database"
-export type { DatabaseStatement } from "./database_statements"
-export type { DrizzleDatabaseOptions } from "./drizzle"
 export type { EmailAddressOptions, PasskeyOptions } from "./emails"
 export type { PhoneNumberOptions } from "./phone_messages"
 export type {

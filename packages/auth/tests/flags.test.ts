@@ -9,9 +9,9 @@ import { drizzle as drizzleStableD1 } from "drizzle-orm-stable/d1"
 import { drizzle as drizzleStablePGlite } from "drizzle-orm-stable/pglite"
 import { drizzle as drizzleStableSQLiteProxy } from "drizzle-orm-stable/sqlite-proxy"
 import { expect, onTestFinished, test } from "vitest"
+import { drizzleAdapter } from "../src/adapters/drizzle"
 import type { Dialect } from "../src/database_names"
 import { generateDrizzleSchema, generateSQL } from "../src/schema"
-import { getAuthDatabase } from "../src/server"
 import { openD1, runD1Batch } from "./helpers/d1"
 import { type DrizzleVersion, importSchema } from "./helpers/migrations"
 import { openPostgres } from "./helpers/postgres"
@@ -136,7 +136,7 @@ test.each<{ name: string; dialect: Dialect; version: DrizzleVersion; open: () =>
   expect(await laterUsers).toEqual([{ createdAt, updatedAt: later }])
 
   // The library reads what the app wrote.
-  const database = getAuthDatabase({ database: { db } })
+  const database = drizzleAdapter(db)
   const select = ["createdAt", "updatedAt"] as const
 
   expect(await database.findMany("user", { where: { createdAt }, select })).toEqual(

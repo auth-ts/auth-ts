@@ -6,7 +6,8 @@ import { drizzle as drizzleSQLiteProxy } from "drizzle-orm/sqlite-proxy"
 import { drizzle as drizzleStablePGlite } from "drizzle-orm-stable/pglite"
 import { drizzle as drizzleStableSQLiteProxy } from "drizzle-orm-stable/sqlite-proxy"
 import type { VerifyingAction } from "../../src/action_definitions"
-import { type AuthOptions, createAuthDatabase } from "../../src/index"
+import { drizzleAdapter } from "../../src/adapters/drizzle"
+import { sqlAdapter } from "../../src/adapters/sql"
 import {
   type DatabaseAdapter,
   parent,
@@ -33,7 +34,9 @@ export function createSchemaSQL(
 
 export interface TestDatabase {
   ids: IdColumns
-  database: AuthOptions["database"]
+  database: DatabaseAdapter
+  // The same connection with other IDs, like an app that changed its config.
+  withIds?: (id: IdOption) => DatabaseAdapter
   // Dates are a Date in every database.
   query(statement: string): Promise<Record<string, unknown>[]>
   // For a statement of a test.
@@ -131,7 +134,7 @@ type Param = string | number | Uint8Array | null
 export function createTestDatabase(
   dialect: Dialect,
   config: SchemaConfig,
-  database: AuthOptions["database"],
+  database: DatabaseAdapter,
   run: (statement: string) => Promise<Record<string, unknown>[]>,
   close: () => Promise<void>
 ): TestDatabase {
@@ -240,7 +243,7 @@ function checkParamCount(params: unknown[]): void {
 
 function createSQLite(
   config: SchemaConfig,
-  createDatabase: (sqlite: SQLite) => AuthOptions["database"],
+  createDatabase: (sqlite: SQLite, options: DatabaseOptions) => DatabaseAdapter,
   foreignKeys = true
 ): Promise<TestDatabase> {
   const client = new DatabaseSync(":memory:", { enableForeignKeyConstraints: foreignKeys })
@@ -272,22 +275,27 @@ function createSQLite(
     }
   }
 
-  return Promise.resolve(
-    createTestDatabase(
+  const options = getDatabaseOptions(config)
+
+  return Promise.resolve({
+    ...createTestDatabase(
       "sqlite",
       config,
-      createDatabase(sqlite),
+      createDatabase(sqlite, options),
       async (statement) => sqlite.objects(statement, []),
       async () => client.close()
-    )
-  )
+    ),
+    withIds: (id) => createDatabase(sqlite, { ...options, id })
+  })
 }
+
+type DatabaseOptions = Pick<SchemaConfig, "plural" | "camelCase" | "id">
 
 export function getDatabaseOptions({
   plural,
   camelCase,
   id = defaultId
-}: SchemaConfig): Pick<SchemaConfig, "plural" | "camelCase" | "id"> {
+}: SchemaConfig): DatabaseOptions {
   return { plural, camelCase, id }
 }
 
@@ -297,13 +305,15 @@ export function createSQLiteDatabase(
 ): Promise<TestDatabase> {
   return createSQLite(
     config,
-    ({ all, transaction }) =>
-      createAuthDatabase({
-        ...getDatabaseOptions(config),
-        query: async (statement, params) => all(statement, params),
-        transaction: async (statements) =>
-          transaction(() => statements.map(({ statement, params }) => all(statement, params)))
-      }),
+    ({ all, transaction }, options) =>
+      sqlAdapter(
+        {
+          query: async (statement, params) => all(statement, params),
+          transaction: async (statements) =>
+            transaction(() => statements.map(({ statement, params }) => all(statement, params)))
+        },
+        { dialect: "sqlite", ...options }
+      ),
     foreignKeys
   )
 }
@@ -312,18 +322,17 @@ export const createSQLiteDatabaseWithoutForeignKeys: CreateTestDatabase = (confi
   createSQLiteDatabase(config, { foreignKeys: false })
 
 export const createDrizzleNodeSQLiteDatabase: CreateTestDatabase = (config) =>
-  createSQLite(config, ({ client }) => ({
-    db: drizzleNodeSQLite({ client }),
-    ...getDatabaseOptions(config)
-  }))
+  createSQLite(config, ({ client }, options) =>
+    drizzleAdapter(drizzleNodeSQLite({ client }), options)
+  )
 
 export const createDrizzleSQLiteProxyDatabase: CreateTestDatabase = (config) =>
-  createSQLite(config, ({ all, objects, transaction }) => {
+  createSQLite(config, ({ all, objects, transaction }, options) => {
     const read = (statement: string, params: unknown[], rowMode?: "array" | "object") =>
       rowMode === "object" ? objects(statement, params) : all(statement, params)
 
-    return {
-      db: drizzleSQLiteProxy({
+    return drizzleAdapter(
+      drizzleSQLiteProxy({
         all: async (statement: string, params: unknown[], rowMode?: "array" | "object") =>
           read(statement, params, rowMode) as any,
         get: async (statement: string, params: unknown[], rowMode?: "array" | "object") =>
@@ -332,23 +341,25 @@ export const createDrizzleSQLiteProxyDatabase: CreateTestDatabase = (config) =>
         batch: async (queries) =>
           transaction(() => queries.map(({ sql, params, rowMode }) => read(sql, params, rowMode)))
       }),
-      ...getDatabaseOptions(config)
-    }
+      options
+    )
   })
 
 export const createDrizzleStableSQLiteProxyDatabase: CreateTestDatabase = (config) =>
-  createSQLite(config, ({ all, transaction }) => ({
-    db: drizzleStableSQLiteProxy(
-      async (statement, params) => ({ rows: all(statement, params) }),
-      async (queries) =>
-        transaction(() => queries.map(({ sql, params }) => ({ rows: all(sql, params) })))
-    ),
-    ...getDatabaseOptions(config)
-  }))
+  createSQLite(config, ({ all, transaction }, options) =>
+    drizzleAdapter(
+      drizzleStableSQLiteProxy(
+        async (statement, params) => ({ rows: all(statement, params) }),
+        async (queries) =>
+          transaction(() => queries.map(({ sql, params }) => ({ rows: all(sql, params) })))
+      ),
+      options
+    )
+  )
 
 // Has the methods of a Cloudflare D1 binding that Drizzle and the library use.
 export const createDrizzleD1Database: CreateTestDatabase = (config) =>
-  createSQLite(config, ({ all, objects, transaction }) => {
+  createSQLite(config, ({ all, objects, transaction }, options) => {
     interface Statement {
       results(): Record<string, unknown>[]
     }
@@ -367,33 +378,34 @@ export const createDrizzleD1Database: CreateTestDatabase = (config) =>
       rows: all(statement, params)
     }))
 
-    return { db: Object.assign(db, { $client }), ...getDatabaseOptions(config) }
+    return drizzleAdapter(Object.assign(db, { $client }), options)
   })
 
-async function createPostgres(
+export async function createPostgres(
   config: SchemaConfig,
-  createDatabase: (client: PGlite) => AuthOptions["database"]
+  createDatabase: (client: PGlite, options: DatabaseOptions) => DatabaseAdapter
 ): Promise<TestDatabase> {
   const { client, close } = await openPostgres()
   await client.exec(createSchemaSQL(config, "postgresql"))
 
-  return createTestDatabase(
-    "postgresql",
-    config,
-    createDatabase(client),
-    async (statement) => (await client.query<Record<string, unknown>>(statement)).rows,
-    close
-  )
+  const options = getDatabaseOptions(config)
+
+  return {
+    ...createTestDatabase(
+      "postgresql",
+      config,
+      createDatabase(client, options),
+      async (statement) => (await client.query<Record<string, unknown>>(statement)).rows,
+      close
+    ),
+    withIds: (id) => createDatabase(client, { ...options, id })
+  }
 }
 
 export const createDrizzlePostgresDatabase: CreateTestDatabase = (config) =>
-  createPostgres(config, (client) => ({
-    db: drizzlePGlite({ client }),
-    ...getDatabaseOptions(config)
-  }))
+  createPostgres(config, (client, options) => drizzleAdapter(drizzlePGlite({ client }), options))
 
 export const createDrizzleStablePostgresDatabase: CreateTestDatabase = (config) =>
-  createPostgres(config, (client) => ({
-    db: drizzleStablePGlite({ client }),
-    ...getDatabaseOptions(config)
-  }))
+  createPostgres(config, (client, options) =>
+    drizzleAdapter(drizzleStablePGlite({ client }), options)
+  )

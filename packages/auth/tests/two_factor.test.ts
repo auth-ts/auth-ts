@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { argon2idKey } from "../src/hashing"
 import { IdentityNotVerifiedError, type TwoFactorMethod } from "../src/index"
-import { getAuthDatabase } from "../src/server"
 import {
   advanceTime,
   type Browser,
@@ -71,7 +70,7 @@ interface Account extends TwoFactorAccount {
 async function createUser(app: TestApp): Promise<{ browser: Browser; userId: string }> {
   const browser = app.openBrowser()
   const userId = await signUp(app, browser)
-  await getAuthDatabase(app.database).update("user", { where: {}, set: { phoneNumber } })
+  await app.database.database.update("user", { where: {}, set: { phoneNumber } })
   await expectOk(browser.run("set_username", { username: "Davey" }))
   return { browser, userId }
 }
@@ -1399,6 +1398,25 @@ describe("the options", () => {
     expect(laterApp.logs[0]!.message).toContain("createAuth doesn't have password: { twoFactor }")
     await app.database.query("UPDATE user SET two_factor_enabled = FALSE")
     expect(await laterApp.openBrowser().run("sign_in", { emailAddress, password })).toBe("ok")
+  })
+
+  test("each createAuth checks for them, also with an adapter that another one used", async () => {
+    app = await createTestApp(everything)
+    // Nobody has it yet, so this one works.
+    const without = await reopen({ twoFactor: undefined })
+    const visitor = without.openBrowser()
+
+    expect(await visitor.run("sign_in", { emailAddress, password })).toBe("user_not_found")
+
+    await createAccount(app, "totp")
+    const laterApp = await reopen({ twoFactor: undefined })
+    expect(laterApp.database.database).toBe(without.database.database)
+
+    expect(await laterApp.openBrowser().run("sign_in", { emailAddress, password })).toBe(
+      "unexpected_error"
+    )
+
+    expect(laterApp.logs[0]!.message).toContain("createAuth doesn't have password: { twoFactor }")
   })
 
   test("a new encryption key takes over as codes are used", async () => {
