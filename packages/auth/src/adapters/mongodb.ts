@@ -708,7 +708,7 @@ function readFields(table: TableName, document: Document, fields: readonly strin
     fields.map((field) => {
       const value = document[getName(table, field)] ?? null
 
-      // Such as one saved as a number by something else.
+      // An app can write its own users, and MongoDB takes any type.
       if (value !== null && dateFields[table].includes(field) && !(value instanceof Date)) {
         throw new Error(`the field '${field}' is not a date`)
       }

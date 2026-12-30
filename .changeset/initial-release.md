@@ -22,7 +22,7 @@ Start with the [installation guide](https://authts.dev/docs/installation), or co
 - A framework that can pass a Web `Request` to a function and return its `Response`. The guides use TanStack Start.
 - A [database](https://authts.dev/docs/database): SQLite, Postgres or Cloudflare D1 with Drizzle 0.45 or 1.0, SQLite or Postgres with your own SQL functions, MongoDB 7 or newer as a replica set, or any other with your own adapter. The MongoDB adapter needs version 7.9 or newer of the `mongodb` 7 driver, or version 8, which needs Node.js 22.24 or newer.
 
-Every table has random IDs, unless you [choose integers, UUIDs or your own](https://authts.dev/docs/database#ids).
+Every table has random IDs, unless you [choose integers, UUIDs or your own](https://authts.dev/docs/database#ids). [Dates have milliseconds](https://authts.dev/docs/database#how-dates-are-saved), and are a `Date` in your own queries too.
 
 With Drizzle, `auth-ts generate` writes the schema for the options you use. Run it again and apply the migration when you turn a sign-in method on or off. Removing one for good deletes what people saved with it, so [read this first](https://authts.dev/docs/database#add-a-method-later).
 

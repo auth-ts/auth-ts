@@ -797,11 +797,11 @@ test("an invalid date is never saved, and a number isn't read as one", async () 
   const read = () => database.findOne("user", { where: { id: "a" }, select: ["updatedAt"] })
   expect(await read()).toEqual({ updatedAt: new Date(1) })
 
-  // As it was saved before dates had milliseconds.
+  // An app can write its own users.
   await client
     .db()
     .collection<{ _id: string }>("user")
-    .updateOne({ _id: "a" }, { $set: { updatedAt: 1_700_000_000 } })
+    .updateOne({ _id: "a" }, { $set: { updatedAt: Date.now() } })
 
   await expect(read()).rejects.toThrow("the field 'updatedAt' is not a date")
   expect(await database.count("user", { where: { updatedAt: { gt: new Date(0) } } })).toBe(0)

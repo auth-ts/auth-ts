@@ -10,7 +10,7 @@ pnpm update-examples
 
 It updates the tables in the SQL examples:
 
-- **Neon** has no migrations. `pnpm dev` runs `drizzle-kit push`. If that can't change the type of a column, start with an empty branch.
+- **Neon** has no migrations. `pnpm dev` runs `drizzle-kit push`.
 - **D1** has a single migration, which is replaced each time. This also deletes the example's local database, so stop its dev server first.
 
 The MongoDB adapter reads `schema.ts` itself, so it needs no update. It creates new collections and indexes the next time `pnpm dev` runs in the example. It only saves a default in new records, and `createCollections` never changes the ones that exist. A column with a default therefore also needs code that adds the value to them.
