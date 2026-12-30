@@ -2,6 +2,12 @@ import { sessionTokenCookieNames } from "./action_definitions"
 import { type Session, createSessionInsertInput, generateSession } from "./session"
 import { type Check, DatabaseConstraintError, parent, type Where } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
+import {
+  createPendingPasskey,
+  type PasskeyCredential,
+  passkeyCredentialFields,
+  type PendingPasskey
+} from "./passkey"
 import { createId, createIdResult, createIdValues } from "./ids"
 import {
   createRecoveryCodeDeletionStep,
@@ -14,19 +20,17 @@ import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { createVerificationTimes, deleteVerification } from "./verification"
+import { createSignCountCondition } from "./webauthn"
 import { generateChallenge } from "./webauthn/parse"
 
 // Can only register a passkey. It is not a signed-in session.
-export interface AccountRecoverySession {
+export interface AccountRecoverySession extends PendingPasskey {
   id: string
   userId: string
   secretHash: Uint8Array
   webauthnUserHandle: string
   passkeyRegistrationChallenge: Uint8Array | null
   passkeyVerificationChallenge: Uint8Array
-  passkeyWebauthnCredentialId: Uint8Array | null
-  passkeyCOSEPublicKey: Uint8Array | null
-  passkeyWebauthnAuthenticatorId: Uint8Array | null
   passkeyVerified: boolean
   createdAt: Date
 }
@@ -49,9 +53,7 @@ export async function createAccountRecoverySession(
     secretHash: hashSessionSecret(accountRecoverySessionSecret),
     passkeyRegistrationChallenge,
     passkeyVerificationChallenge: passkeyRegistrationChallenge,
-    passkeyWebauthnCredentialId: null,
-    passkeyCOSEPublicKey: null,
-    passkeyWebauthnAuthenticatorId: null,
+    ...createPendingPasskey({}),
     passkeyVerified: false,
     createdAt: new Date()
   }
@@ -101,9 +103,7 @@ export async function getAccountRecoverySession(
       "targetId",
       "secretHash",
       "passkeyVerificationChallenge",
-      "webauthnCredentialId",
-      "cosePublicKey",
-      "webauthnAuthenticatorId",
+      ...passkeyCredentialFields,
       "identityVerified",
       "createdAt"
     ]
@@ -122,9 +122,7 @@ export async function getAccountRecoverySession(
       ? null
       : record.passkeyVerificationChallenge,
     passkeyVerificationChallenge: record.passkeyVerificationChallenge!,
-    passkeyWebauthnCredentialId: record.webauthnCredentialId,
-    passkeyCOSEPublicKey: record.cosePublicKey,
-    passkeyWebauthnAuthenticatorId: record.webauthnAuthenticatorId,
+    ...createPendingPasskey(record),
     passkeyVerified: record.identityVerified,
     createdAt: record.createdAt
   }
@@ -182,9 +180,7 @@ export async function setAccountRecoverySessionPasskeyWebauthnCredential(
   server: Server,
   accountRecoverySessionId: string,
   expectedPasskeyVerificationChallenge: Uint8Array,
-  webauthnCredentialId: Uint8Array,
-  cosePublicKey: Uint8Array,
-  webauthnAuthenticatorId: Uint8Array
+  credential: PasskeyCredential
 ): Promise<void> {
   const count = await server.database.update("verification", {
     where: {
@@ -194,9 +190,7 @@ export async function setAccountRecoverySessionPasskeyWebauthnCredential(
       passkeyVerificationChallenge: expectedPasskeyVerificationChallenge
     },
     set: {
-      cosePublicKey,
-      webauthnCredentialId,
-      webauthnAuthenticatorId,
+      ...credential,
       passkeyVerificationChallenge: generateChallenge(),
       updatedAt: { max: new Date() }
     }
@@ -210,16 +204,18 @@ export async function setAccountRecoverySessionPasskeyWebauthnCredential(
 export async function setAccountRecoverySessionPasskeyAsVerified(
   server: Server,
   accountRecoverySessionId: string,
-  webauthnCredentialId: Uint8Array
+  webauthnCredentialId: Uint8Array,
+  signCount: number
 ): Promise<void> {
   const count = await server.database.update("verification", {
     where: {
       id: accountRecoverySessionId,
       action: "account_recovery",
       webauthnCredentialId,
+      signCount: createSignCountCondition(signCount),
       identityVerified: false
     },
-    set: { identityVerified: true, updatedAt: { max: new Date() } }
+    set: { identityVerified: true, signCount, updatedAt: { max: new Date() } }
   })
 
   if (count < 1) {
@@ -298,6 +294,8 @@ export async function completeAccountRecovery(
           webauthnCredentialId: parent("webauthnCredentialId"),
           cosePublicKey: parent("cosePublicKey"),
           webauthnAuthenticatorId: parent("webauthnAuthenticatorId"),
+          backupEligible: parent("backupEligible"),
+          signCount: parent("signCount"),
           name: passkeyName,
           createdAt: now
         },

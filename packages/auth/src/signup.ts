@@ -11,7 +11,14 @@ import { hashEmailCode } from "./email_code"
 import { generateEmailAddressVerificationCode } from "./email_address_verification"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
-import type { Passkey } from "./passkey"
+import {
+  createPendingPasskey,
+  getPendingPasskeyCredential,
+  type Passkey,
+  type PasskeyCredential,
+  passkeyCredentialFields,
+  type PendingPasskey
+} from "./passkey"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { logActionInternalError } from "./logging"
 import { createId, createIdResult, createIdValues, insertRecord } from "./ids"
@@ -65,7 +72,7 @@ export async function isSignupAllowed(
     : allowSignup
 }
 
-export interface SignupSession {
+export interface SignupSession extends PendingPasskey {
   id: string
   secretHash: Uint8Array
   // Null when the database makes the user IDs. Then there is none before the end of the sign-up.
@@ -83,9 +90,6 @@ export interface SignupSession {
   phoneNumberVerificationCodeCreatedAt: Date | null
   phoneNumberVerified: boolean
   passkeyRegistrationChallenge: Uint8Array | null
-  passkeyWebauthnCredentialId: Uint8Array | null
-  passkeyCOSEPublicKey: Uint8Array | null
-  passkeyWebauthnAuthenticatorId: Uint8Array | null
   createdAt: Date
 }
 
@@ -128,9 +132,7 @@ export async function createSignupSession(
     phoneNumberVerificationCodeCreatedAt: null,
     phoneNumberVerified: false,
     passkeyRegistrationChallenge,
-    passkeyWebauthnCredentialId: null,
-    passkeyCOSEPublicKey: null,
-    passkeyWebauthnAuthenticatorId: null,
+    ...createPendingPasskey({}),
     createdAt: now
   }
 
@@ -206,9 +208,7 @@ export async function createPhoneNumberSignupSession(
     phoneNumberVerificationCodeCreatedAt: now,
     phoneNumberVerified: false,
     passkeyRegistrationChallenge,
-    passkeyWebauthnCredentialId: null,
-    passkeyCOSEPublicKey: null,
-    passkeyWebauthnAuthenticatorId: null,
+    ...createPendingPasskey({}),
     createdAt: now
   }
 
@@ -285,12 +285,7 @@ export async function getSignupSession(
       "codeSalt",
       "identityVerified",
       ...(server.authMethods.passkey
-        ? ([
-            "passkeyVerificationChallenge",
-            "webauthnCredentialId",
-            "cosePublicKey",
-            "webauthnAuthenticatorId"
-          ] as const)
+        ? (["passkeyVerificationChallenge", ...passkeyCredentialFields] as const)
         : [])
     ],
     include: {
@@ -327,9 +322,7 @@ export async function getSignupSession(
     phoneNumberVerificationCodeCreatedAt: phoneCode?.createdAt ?? null,
     phoneNumberVerified: phoneNumberSignup && verified,
     passkeyRegistrationChallenge: record.passkeyVerificationChallenge ?? null,
-    passkeyWebauthnCredentialId: record.webauthnCredentialId ?? null,
-    passkeyCOSEPublicKey: record.cosePublicKey ?? null,
-    passkeyWebauthnAuthenticatorId: record.webauthnAuthenticatorId ?? null,
+    ...createPendingPasskey(record),
     createdAt: record.createdAt
   }
 
@@ -494,9 +487,7 @@ export async function setSignupSessionAsPhoneNumberVerified(
 export async function setSignupSessionPasskeyWebauthnCredential(
   server: Server,
   signupSessionId: string,
-  passkeyWebauthnCredentialId: Uint8Array,
-  passkeyCOSEPublicKey: Uint8Array,
-  passkeyWebauthnAuthenticatorId: Uint8Array
+  credential: PasskeyCredential
 ): Promise<void> {
   const count = await server.database.update("verification", {
     where: {
@@ -504,12 +495,7 @@ export async function setSignupSessionPasskeyWebauthnCredential(
       action: { in: getSignupActions(server) },
       webauthnCredentialId: null
     },
-    set: {
-      webauthnCredentialId: passkeyWebauthnCredentialId,
-      cosePublicKey: passkeyCOSEPublicKey,
-      webauthnAuthenticatorId: passkeyWebauthnAuthenticatorId,
-      updatedAt: { max: new Date() }
-    }
+    set: { ...credential, updatedAt: { max: new Date() } }
   })
 
   if (count < 1) {
@@ -694,14 +680,10 @@ export async function completeSignupWithPasskeyRegistration(
   session: Session
   sessionSecret: Uint8Array
 }> {
-  const {
-    webauthnUserHandle,
-    passkeyWebauthnCredentialId: webauthnCredentialId,
-    passkeyCOSEPublicKey: cosePublicKey,
-    passkeyWebauthnAuthenticatorId: webauthnAuthenticatorId
-  } = signupSession
+  const { webauthnUserHandle } = signupSession
+  const credential = getPendingPasskeyCredential(signupSession)
 
-  if (webauthnCredentialId === null || cosePublicKey === null || webauthnAuthenticatorId === null) {
+  if (credential === null) {
     throw new ItemNotFoundError()
   }
 
@@ -711,12 +693,7 @@ export async function completeSignupWithPasskeyRegistration(
 
   const newPasskeyId = createId(server, "passkey")
 
-  const passkey = {
-    webauthnCredentialId,
-    cosePublicKey,
-    webauthnAuthenticatorId,
-    name: passkeyName
-  }
+  const passkey = { ...credential, name: passkeyName }
 
   const { session, sessionSecret } = generateSession(server, user.id, now)
   const userCondition = createSignupUserCondition(user)

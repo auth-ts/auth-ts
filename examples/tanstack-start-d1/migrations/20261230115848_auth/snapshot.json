@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "0928b5bb-808c-4201-bd95-95a5a5998961",
+  "id": "dbdda20a-2fb3-49db-a33c-1da89c46780d",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -190,6 +190,26 @@
       "table": "passkeys",
       "name": "cosePublicKey",
       "type": "blob",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "passkeys",
+      "name": "backupEligible",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "passkeys",
+      "name": "signCount",
+      "type": "integer",
       "notNull": true,
       "autoincrement": false,
       "default": null,
@@ -738,6 +758,26 @@
     },
     {
       "table": "verifications",
+      "name": "backupEligible",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "verifications",
+      "name": "signCount",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "verifications",
       "name": "totpKey",
       "type": "blob",
       "notNull": false,
@@ -838,6 +878,20 @@
       "columns": [
         {
           "value": "webauthnCredentialId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "passkeys",
+      "name": "passkeysCosePublicKeyIndex",
+      "columns": [
+        {
+          "value": "cosePublicKey",
           "isExpression": false
         }
       ],

@@ -12,6 +12,7 @@ import {
   minute,
   password,
   signInWithOAuth,
+  signInWithPasskey,
   signUp,
   type TestAppOptions,
   verifyIdentityWithEmailCode,
@@ -283,6 +284,88 @@ describe.runIf(postgresURL !== undefined)("on a Postgres server", () => {
         expect(results.filter((result) => result === "ok")).toHaveLength(1)
         expect(results).not.toContain("unexpected_error")
         expect(await app.database.count("session")).toBe(round + 1)
+      }
+    })
+
+    test("copies of a passkey can't use the same counter", async () => {
+      const app = await createApp({})
+      const passkey = createPasskey()
+      await signUp(app, app.openBrowser(), { passkey })
+
+      for (let signCount = 1; signCount <= 5; signCount++) {
+        const results = await Promise.all(
+          Array.from({ length: 5 }, () =>
+            signInWithPasskey(app, app.openBrowser(), passkey, { signCount })
+          )
+        )
+
+        expect(results.filter((result) => result === "ok")).toHaveLength(1)
+        expect(results).not.toContain("unexpected_error")
+        expect(await app.database.count("session")).toBe(signCount + 1)
+      }
+    })
+
+    test("a request that doesn't count can't set the counter back", async () => {
+      const app = await createApp({})
+
+      for (let round = 0; round < 5; round++) {
+        const passkey = createPasskey()
+        const emailAddress = `user${round}@example.com`
+        const userId = await signUp(app, app.openBrowser(), { emailAddress, passkey })
+
+        const results = await Promise.all(
+          [0, 0, 1, 0, 0].map((signCount) =>
+            signInWithPasskey(app, app.openBrowser(), passkey, { signCount })
+          )
+        )
+
+        expect(results[2]).toBe("ok")
+        expect(results).not.toContain("unexpected_error")
+
+        expect(
+          await app.database.database.findOne("passkey", {
+            where: { userId },
+            select: ["signCount"]
+          })
+        ).toEqual({ signCount: 1 })
+      }
+    })
+
+    test("a key can only be registered once", async () => {
+      const app = await createApp({})
+
+      for (let round = 0; round < 5; round++) {
+        const { key } = createPasskey()
+
+        const results = await Promise.all(
+          Array.from({ length: 3 }, async (_, index) => {
+            const browser = app.openBrowser()
+            await signUp(app, browser, { emailAddress: `user${round}${index}@example.com` })
+            await expectOk(browser.run("start_passkey_registration"))
+            await verifyIdentityWithEmailCode(app, browser)
+
+            const result = await browser.run(
+              "set_passkey_registration_passkey_webauthn_credential",
+              await createPasskeyRegistrationCredential(app, browser, createPasskey({ key }))
+            )
+
+            return { browser, result }
+          })
+        ).then((started) =>
+          Promise.all(
+            started.map(async ({ browser, result }) => {
+              expect(result).toBe("ok")
+
+              return await browser.run("set_passkey_registration_passkey_name", {
+                passkeyName: "Laptop"
+              })
+            })
+          )
+        )
+
+        expect(results.filter((result) => result === "ok")).toHaveLength(1)
+        expect(results).not.toContain("unexpected_error")
+        expect(await app.database.count("passkey")).toBe(round + 1)
       }
     })
 

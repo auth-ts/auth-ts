@@ -32,7 +32,8 @@ import {
   verifyIdentityWithEmailCode,
   verifyIdentityWithOAuth,
   verifySignupEmailAddress,
-  verifySignupPhoneNumber
+  verifySignupPhoneNumber,
+  signInWithPasskey
 } from "./helpers/app"
 import { createDrizzlePostgresDatabase, createSQLiteDatabase } from "./helpers/databases"
 import { createPasskey } from "./helpers/passkey"
@@ -474,14 +475,7 @@ describe.each([
     await expectOk(browser.run("confirm_oauth_account_disconnection"))
 
     await registerPasskey(app, browser, passkey)
-    const { id, challenge } = await app.auth.createPasskeySigninAttempt()
-
-    await expectOk(
-      app.openBrowser().run("verify_passkey_signin_webauthn_signature", {
-        passkeySigninAttemptId: id,
-        ...passkey.sign(challenge)
-      })
-    )
+    await expectOk(signInWithPasskey(app, app.openBrowser(), passkey))
 
     await expectOk(browser.run("set_username", { username: "Ada" }))
 

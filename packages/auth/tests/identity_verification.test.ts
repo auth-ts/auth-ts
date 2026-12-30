@@ -204,7 +204,7 @@ test("refuses another account's passkey and a wrong signature", async () => {
   ).toBe("invalid_webauthn_signature")
 
   expect(await browser.run(action, passkey.sign(new Uint8Array(32)))).toBe(
-    "invalid_webauthn_authenticator_data"
+    "invalid_webauthn_client_data_json"
   )
 
   const signature = await signIdentityVerification(app, browser, passkey)

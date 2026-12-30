@@ -48,7 +48,9 @@ const savedData: Record<Option, string[]> = {
     "verification.passkey_verification_challenge",
     "verification.webauthn_credential_id",
     "verification.webauthn_authenticator_id",
-    "verification.cose_public_key"
+    "verification.cose_public_key",
+    "verification.backup_eligible",
+    "verification.sign_count"
   ],
   signinCode: [],
   oauth: [
@@ -261,7 +263,11 @@ export async function fillTables(
 
   for (const table of tables.toSorted((a, b) => order(a) - order(b))) {
     const names = columns.filter((column) => column.table === table)
-    const flags = names.filter((column) => /^(true|false)$/.test(String(column.default)))
+
+    // SQLite has no type for them.
+    const flags = names.filter(
+      (column) => column.type === "BOOLEAN" || /^(true|false)$/.test(String(column.default))
+    )
 
     for (const row of numbers) {
       const values = names.map((name, index) => {

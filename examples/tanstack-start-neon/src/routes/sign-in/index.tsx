@@ -69,6 +69,11 @@ function SignInPage() {
     })
 
     if (!result.ok) {
+      // This browser no longer has its cookie, so the next click starts another one.
+      if (result.errorCode === "passkey_signin_attempt_not_found") {
+        attempt.current = null
+      }
+
       return getErrorMessage(result.errorCode)
     }
 

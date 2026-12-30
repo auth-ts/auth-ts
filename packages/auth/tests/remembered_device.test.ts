@@ -479,6 +479,8 @@ describe("the token", () => {
       webauthn_credential_id: null,
       webauthn_authenticator_id: null,
       cose_public_key: null,
+      backup_eligible: null,
+      sign_count: null,
       totp_key: null,
       state: null,
       code_verifier: null,

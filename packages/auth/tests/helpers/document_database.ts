@@ -23,6 +23,7 @@ export const uniqueFields: [TableName, string[]][] = [
   ["user", ["phoneNumber"]],
   ["user", ["username"]],
   ["passkey", ["webauthnCredentialId"]],
+  ["passkey", ["cosePublicKey"]],
   ["oauthAccount", ["provider", "providerUserId"]],
   ["twoFactor", ["userId", "method"]],
   ["recoveryCode", ["codeHash"]]

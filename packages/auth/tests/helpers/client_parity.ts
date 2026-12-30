@@ -91,7 +91,9 @@ async function createDatabase(provider: OAuthProvider): Promise<DocumentDatabase
       name: "Key",
       webauthnCredentialId: bytes,
       webauthnAuthenticatorId: bytes,
-      cosePublicKey: bytes
+      cosePublicKey: bytes,
+      backupEligible: false,
+      signCount: 0
     }
   })
 

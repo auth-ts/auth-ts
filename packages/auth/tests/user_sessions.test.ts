@@ -14,7 +14,8 @@ import {
   signInWithOAuth,
   signUp,
   type TestApp,
-  verifySignupPhoneNumber
+  verifySignupPhoneNumber,
+  signInWithPasskey
 } from "./helpers/app"
 import { createDrizzlePostgresDatabase, createSQLiteDatabase } from "./helpers/databases"
 import { createPasskey } from "./helpers/passkey"
@@ -103,14 +104,7 @@ describe.each([
       await expectOk(browser.run("verify_phone_code_signin_phone_code", { phoneCode }))
     },
     "a passkey": async (app, browser) => {
-      const attempt = await app.auth.createPasskeySigninAttempt()
-
-      await expectOk(
-        browser.run("verify_passkey_signin_webauthn_signature", {
-          passkeySigninAttemptId: attempt.id,
-          ...passkey.sign(attempt.challenge)
-        })
-      )
+      await expectOk(signInWithPasskey(app, browser, passkey))
     },
     OAuth: (app, browser) => signInWithOAuth(app, browser),
     "a password reset": async (app, browser) => {

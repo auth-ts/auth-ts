@@ -37,6 +37,40 @@ const result = await authClient.sendAction("verify_passkey_signin_webauthn_signa
 })
 ```
 
-`userHandle` says which account the passkey was made for, and the server checks that it still belongs to it. It's always there when you don't pass `allowCredentials`. When you do, as in an [identity check](/docs/account/verify), a security key can leave it out. Then leave out `webauthnUserHandle` too.
+`userHandle` says which account the passkey was made for, and the server checks that it still belongs to it. It's always there when you don't pass `allowCredentials`. When you do, as in an [identity check](/docs/account/verify), a security key can leave it out. Then leave out `webauthnUserHandle` too. A sign-in always needs it, so don't pass `allowCredentials` here.
 
-If the prompt rejects with `NotAllowedError`, keep the other methods available. Prefer calling `start_passkey_signin` lazily on the client rather than calling [`auth.createPasskeySigninAttempt`](/docs/reference/server#createpasskeysigninattempt) in an unauthenticated `GET` loader, because `createPasskeySigninAttempt` writes a database row on every call without per-IP rate limiting.
+If the prompt rejects with `NotAllowedError`, keep the other methods available.
+
+## One attempt for each tab
+
+An attempt only works in the browser that started it. `start_passkey_signin` sets an `HttpOnly` cookie for it, so nobody can start one, sign it with their own passkey and get someone else to finish it. The cookie lasts an hour, like the attempt.
+
+Every attempt has its own cookie. Several tabs can offer passkeys in the autofill at the same time, and finishing one doesn't end the others. A browser keeps the 10 that started last.
+
+Attempts that start at the same moment don't know about each other, so for a while there can be a few more than 10. The next one that starts deletes the oldest again. It never deletes one of the 10 newest.
+
+When an attempt is gone, `verify_passkey_signin_webauthn_signature` returns `passkey_signin_attempt_not_found`. Start a new one then, and don't use the old challenge again.
+
+## Start on the server
+
+Prefer calling `start_passkey_signin` lazily on the client rather than calling [`auth.createPasskeySigninAttempt`](/docs/reference/server#createpasskeysigninattempt) in an unauthenticated `GET` loader, because `createPasskeySigninAttempt` writes a database row on every call without per-IP rate limiting. If you do use it, pass the request of the page:
+
+```ts
+const { id, challenge, headers } = await auth.createPasskeySigninAttempt(request)
+```
+
+Without [`setCookie`](/docs/sessions#what-the-browser-keeps), add `headers` to your response, because the attempt's cookie is in there. Give the page the `id` as its `passkeySigninAttemptId`, and the `challenge` in Base64.
+
+## When a passkey is refused
+
+Many security keys count how often they were used, and send that number with each signature. It has to be higher than the last one the server saved. If it isn't, the action returns `invalid_webauthn_authenticator_data`. So does a passkey that changes between one that can be synced and one that stays on its device, and any other authenticator data that isn't right.
+
+**The error alone doesn't mean that the passkey was copied.** A copy is one reason for a counter that doesn't go up. [WebAuthn names two others](https://www.w3.org/TR/webauthn-3/#sctn-sign-counter): an authenticator that isn't working properly, and requests that arrive in a different order than they were signed. The server can't tell them apart, so it refuses all of them. An authenticator that doesn't count always sends `0`, and that's fine.
+
+Have the person try again first, with a new attempt. If their passkey is still refused:
+
+1. **Get in another way.** They can use another passkey, or any other method their account has. If the account [only allows passkeys](/docs/account/passkey-only) and they have no other passkey that works, they can [recover it with a recovery code](/docs/account/recover). That replaces all of its passkeys, so they can skip the other steps.
+2. **[Add a passkey](/docs/account/add-passkey)** on another device or in another password manager, and sign in with it once. The one that has the refused passkey may not make a second one for the same account.
+3. **[Delete the refused passkey](/docs/account/delete-passkey)** when the new one works.
+
+**Never ask someone to delete a passkey before another way in works.** If an account only allows passkeys, the server doesn't delete the last one, but it can't stop someone from removing it from their device. Without a passkey that works or a recovery code, nobody can get back into that account.

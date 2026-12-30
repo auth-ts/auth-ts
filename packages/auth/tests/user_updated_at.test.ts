@@ -34,14 +34,15 @@ import {
   verifyIdentityWithEmailCode,
   verifySignupEmailAddress,
   verifySignupPhoneNumber,
-  getTwoFactorDeletionValues
+  getTwoFactorDeletionValues,
+  signInWithPasskey
 } from "./helpers/app"
 import {
   createDrizzleD1Database,
   createDrizzlePostgresDatabase,
   createSQLiteDatabase
 } from "./helpers/databases"
-import { createPasskey, type TestPasskey } from "./helpers/passkey"
+import { createPasskey } from "./helpers/passkey"
 import { getTOTP, verifySecondStep, verifyTwoFactorRegistration } from "./helpers/two_factor"
 
 const emailAddress = "user@example.com"
@@ -173,17 +174,6 @@ describe.each([
     await expectOk(
       browser.run("verify_password_reset_email_code", {
         emailCode: app.lastCode("sendPasswordResetEmailCodeEmail")
-      })
-    )
-  }
-
-  async function signInWithPasskey(browser: Browser, passkey: TestPasskey): Promise<void> {
-    const { id, challenge } = await app.auth.createPasskeySigninAttempt()
-
-    await expectOk(
-      browser.run("verify_passkey_signin_webauthn_signature", {
-        passkeySigninAttemptId: id,
-        ...passkey.sign(challenge)
       })
     )
   }
@@ -382,7 +372,7 @@ describe.each([
 
     await expectUnchanged(userId, async () => {
       const visitor = app.openBrowser()
-      await signInWithPasskey(visitor, passkey)
+      await signInWithPasskey(app, visitor, passkey)
       expect(await visitor.run("sign_in", { emailAddress, password })).toBe("passkey_required")
     })
 

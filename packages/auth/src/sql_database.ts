@@ -31,7 +31,7 @@ import {
   toDialectStatement
 } from "./database_statements"
 import { stripErrorParams } from "./error_redaction"
-import { hasWebauthnUserHandles, type IdColumns, type IdOption, resolveIds } from "./ids"
+import { type IdColumns, type IdOption, resolveIds } from "./ids"
 
 export interface SQLDriver {
   /** Returns the rows, each with its values in the order of the columns. */
@@ -52,7 +52,6 @@ export interface SQLSettings extends SQLNames {
 /** What `drizzleAdapter` and `sqlAdapter` return. */
 export class SQLDatabase implements DatabaseAdapter {
   public readonly id: IdOption | undefined
-  public readonly makesUserIds: boolean
   private driver: SQLDriver
   private dialect: Dialect
   private names: SQLNames
@@ -68,7 +67,6 @@ export class SQLDatabase implements DatabaseAdapter {
     this.names = { plural, camelCase }
     this.id = id
     this.ids = resolveIds(id, dialect)
-    this.makesUserIds = hasWebauthnUserHandles(this.ids)
     const details: SQLDetails = { dialect, names: this.names }
     Object.assign(this, { [sqlDetails]: details })
   }

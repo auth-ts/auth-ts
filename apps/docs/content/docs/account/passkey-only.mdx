@@ -35,6 +35,8 @@ Set `sendPasskeyOnlyUpdatedNotificationEmail` to send a notice about each change
 
 A recovery code lets them [register a new passkey](/docs/account/recover). **Without their passkeys and their recovery codes, there is no way back in.** Your support team can't verify them with an email or a text, because that is what they turned off. Suggest a second passkey on another device, and codes kept somewhere else.
 
+The same goes for a passkey that they still have, but that [the server refuses](/docs/sign-in/passkey#when-a-passkey-is-refused). Don't ask them to delete it before another one works.
+
 ## If you turn passkeys off
 
 With `passkey: { enabled: false, allowPasskeyOnly: true }`, people who only allow passkeys can't sign in until you turn it back on. They never fall back to a password or a code. Before you remove `allowPasskeyOnly`, read [how to stop allowing it](/docs/database#stop-allowing-passkey-only-accounts).

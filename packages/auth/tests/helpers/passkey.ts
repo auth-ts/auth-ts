@@ -2,15 +2,24 @@ import { createHash, generateKeyPairSync, type KeyObject, randomBytes, sign } fr
 
 export type PasskeyAlgorithm = "ES256" | "EdDSA" | "RS256"
 
+interface PasskeyKey {
+  privateKey: KeyObject
+  cosePublicKey: Uint8Array
+}
+
 export interface PasskeyOptions {
   algorithm?: PasskeyAlgorithm
   origin?: string
+  /** From another passkey, for one that has the same key under another credential ID. */
+  key?: PasskeyKey
 }
 
 interface AuthenticatorDataOptions {
   relyingPartyId?: string
   flags?: number
   extensions?: Uint8Array
+  /** 0 by default, as from an authenticator that doesn't count. */
+  signCount?: number
 }
 
 export interface CredentialOptions extends AuthenticatorDataOptions {
@@ -19,7 +28,7 @@ export interface CredentialOptions extends AuthenticatorDataOptions {
   userHandle?: string
 }
 
-interface SignatureOptions extends AuthenticatorDataOptions {
+export interface SignatureOptions extends AuthenticatorDataOptions {
   clientData?: Record<string, unknown>
 }
 
@@ -33,11 +42,12 @@ export interface PasskeySignature {
   webauthnAuthenticatorData: string
   webauthnClientDataJSON: string
   webauthnSignature: string
-  webauthnUserHandle?: string
+  webauthnUserHandle: string
 }
 
 export interface TestPasskey {
   credentialId: string
+  key: PasskeyKey
   createCredential(challenge?: Uint8Array | string, options?: CredentialOptions): PasskeyCredential
   sign(challenge: Uint8Array | string, options?: SignatureOptions): PasskeySignature
 }
@@ -51,10 +61,7 @@ function encodeBase64(value: Uint8Array): string {
   return Buffer.from(value).toString("base64")
 }
 
-function createKey(algorithm: PasskeyAlgorithm): {
-  privateKey: KeyObject
-  cosePublicKey: Uint8Array
-} {
+function createKey(algorithm: PasskeyAlgorithm): PasskeyKey {
   const decode = (value: string | undefined) => Buffer.from(value!, "base64url")
 
   if (algorithm === "ES256") {
@@ -92,11 +99,12 @@ function createKey(algorithm: PasskeyAlgorithm): {
 
 export function createPasskey({
   algorithm = "ES256",
-  origin = "https://example.com"
+  origin = "https://example.com",
+  key = createKey(algorithm)
 }: PasskeyOptions = {}): TestPasskey {
-  const { privateKey, cosePublicKey } = createKey(algorithm)
+  const { privateKey, cosePublicKey } = key
   const credentialId = randomBytes(16)
-  let userHandle: string | undefined
+  let userHandle = ""
 
   function createAuthenticatorData(
     defaultFlags: number,
@@ -106,9 +114,13 @@ export function createPasskey({
     const { relyingPartyId = new URL(origin).hostname, extensions = new Uint8Array() } = options
     const flags = (options.flags ?? defaultFlags) | (extensions.length > 0 ? extensionData : 0)
 
+    const signCount = Buffer.alloc(4)
+    signCount.writeUInt32BE(options.signCount ?? 0)
+
     return Buffer.concat([
       createHash("sha256").update(relyingPartyId).digest(),
-      Buffer.from([flags, 0, 0, 0, 0]),
+      Buffer.from([flags]),
+      signCount,
       credential,
       extensions
     ])
@@ -116,8 +128,9 @@ export function createPasskey({
 
   return {
     credentialId: encodeBase64(credentialId),
+    key,
     createCredential(challenge = new Uint8Array(32), options = {}) {
-      ;({ userHandle } = options)
+      userHandle = options.userHandle ?? ""
 
       const challengeBytes =
         typeof challenge === "string" ? Buffer.from(challenge, "base64") : Buffer.from(challenge)
@@ -182,9 +195,7 @@ export function createPasskey({
         webauthnAuthenticatorData: encodeBase64(authenticatorData),
         webauthnClientDataJSON: encodeBase64(clientDataJSON),
         webauthnSignature: encodeBase64(signature),
-        ...(userHandle !== undefined && {
-          webauthnUserHandle: encodeBase64(Buffer.from(userHandle))
-        })
+        webauthnUserHandle: encodeBase64(Buffer.from(userHandle))
       }
     }
   }

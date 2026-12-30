@@ -109,6 +109,8 @@ export const verification = pgTable(
     webauthnCredentialId: bytea("webauthn_credential_id"),
     webauthnAuthenticatorId: bytea("webauthn_authenticator_id"),
     cosePublicKey: bytea("cose_public_key"),
+    backupEligible: boolean("backup_eligible"),
+    signCount: bigint("sign_count", { mode: "number" }),
     totpKey: bytea("totp_key"),
     state: text("state"),
     codeVerifier: text("code_verifier"),
@@ -132,12 +134,15 @@ export const passkey = pgTable(
     webauthnCredentialId: bytea("webauthn_credential_id").notNull(),
     webauthnAuthenticatorId: bytea("webauthn_authenticator_id").notNull(),
     cosePublicKey: bytea("cose_public_key").notNull(),
+    backupEligible: boolean("backup_eligible").notNull(),
+    signCount: bigint("sign_count", { mode: "number" }).notNull(),
     name: text("name").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3, mode: "date" }).notNull()
   },
   (table) => [
     index("passkey_user_id_index").on(table.userId),
-    uniqueIndex("passkey_webauthn_credential_id_index").on(table.webauthnCredentialId)
+    uniqueIndex("passkey_webauthn_credential_id_index").on(table.webauthnCredentialId),
+    uniqueIndex("passkey_cose_public_key_index").on(table.cosePublicKey)
   ]
 )
 

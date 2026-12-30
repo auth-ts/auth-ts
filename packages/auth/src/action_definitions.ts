@@ -340,7 +340,7 @@ export interface Actions {
       webauthnAuthenticatorData: string
       webauthnClientDataJSON: string
       webauthnSignature: string
-      webauthnUserHandle?: string
+      webauthnUserHandle: string
       rememberMe?: boolean
     }
     result: { sessionToken: string }

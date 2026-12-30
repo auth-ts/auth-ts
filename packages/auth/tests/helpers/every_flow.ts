@@ -3,6 +3,7 @@ import { sessionTokenCookieNames } from "../../src/action_definitions"
 import { encodeId } from "../../src/session_token"
 import {
   type Browser,
+  createPasskeySigninAttempt,
   expectOk,
   getSessionId,
   oauthURLs,
@@ -61,8 +62,10 @@ export async function startEveryFlow(
   await expectOk(browser.run("start_signup", { emailAddress: `new-${emailAddress}` }))
   browser.cookies.delete(`__Host-session_token_${encodeId(getSessionId(browser))}`)
 
+  const { id } = await createPasskeySigninAttempt(app, browser)
+
   expect([...browser.cookies.keys()].sort()).toEqual(
-    Object.values(sessionTokenCookieNames)
+    [...Object.values(sessionTokenCookieNames), `passkey_signin_attempt_token_${encodeId(id)}`]
       .map((name) => `__Host-${name}`)
       .sort()
   )

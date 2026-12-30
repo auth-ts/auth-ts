@@ -98,7 +98,7 @@ function getRows(dialect: Dialect): string {
   const [blob, time] = dialect === "sqlite" ? ["X'01'", "1"] : ["'\\x01'", "TO_TIMESTAMP(1)"]
 
   return `INSERT INTO "user" (id, email_address, created_at, updated_at) VALUES ('ada', 'ada@example.com', ${time}, ${time}), ('bob', 'bob@example.com', ${time}, ${time});
-INSERT INTO passkey (id, user_id, webauthn_credential_id, webauthn_authenticator_id, cose_public_key, name, created_at) VALUES ('key', 'ada', ${blob}, ${blob}, ${blob}, 'Laptop', ${time});
+INSERT INTO passkey (id, user_id, webauthn_credential_id, webauthn_authenticator_id, cose_public_key, backup_eligible, sign_count, name, created_at) VALUES ('key', 'ada', ${blob}, ${blob}, ${blob}, FALSE, 0, 'Laptop', ${time});
 CREATE TABLE notes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES "user"(id) ON DELETE CASCADE, body TEXT NOT NULL);
 CREATE TABLE device_notes (id TEXT PRIMARY KEY, passkey_id TEXT NOT NULL REFERENCES passkey(id) ON DELETE CASCADE, body TEXT NOT NULL);
 INSERT INTO notes VALUES ('note1', 'ada', 'one'), ('note2', 'bob', 'two');

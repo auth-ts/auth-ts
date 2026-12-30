@@ -15,7 +15,8 @@ import {
   signUp,
   type TestApp,
   type TestAppOptions,
-  verifyIdentityWithOAuth
+  verifyIdentityWithOAuth,
+  signInWithPasskey
 } from "./helpers/app"
 import {
   createDrizzlePostgresDatabase,
@@ -117,15 +118,8 @@ describe("an app that sends no emails", () => {
     const passkey = createPasskey()
     expect(await signInWithOAuth(app, browser, { emailAddress: null })).toBe("ok")
     await addPasskey(app, browser, passkey)
-    const { id, challenge } = await app.auth.createPasskeySigninAttempt()
     const phone = app.openBrowser()
-
-    await expectOk(
-      phone.run("verify_passkey_signin_webauthn_signature", {
-        passkeySigninAttemptId: id,
-        ...passkey.sign(challenge)
-      })
-    )
+    await expectOk(signInWithPasskey(app, phone, passkey))
 
     expect(await getUserId(app, phone)).toBe(await getUserId(app, browser))
     await expectOk(phone.run("start_account_deletion"))
@@ -216,14 +210,7 @@ describe("a user without an email address", () => {
     expect(await signInWithOAuth(app, browser, user)).toBe("ok")
     expect(await signInWithOAuth(app, browser, user)).toBe("ok")
     const passkeyId = await addPasskey(app, browser, passkey)
-    const { id, challenge } = await app.auth.createPasskeySigninAttempt()
-
-    await expectOk(
-      app.openBrowser().run("verify_passkey_signin_webauthn_signature", {
-        passkeySigninAttemptId: id,
-        ...passkey.sign(challenge)
-      })
-    )
+    await expectOk(signInWithPasskey(app, app.openBrowser(), passkey))
 
     await expectOk(browser.run("start_passkey_deletion", { passkeyId }))
     expect(await verifyIdentityWithOAuth(app, browser)).toBe("ok")

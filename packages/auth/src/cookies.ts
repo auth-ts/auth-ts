@@ -12,6 +12,7 @@ import { activateDeviceSession } from "./device_session"
 import { rememberedDeviceDurationSeconds } from "./remembered_device"
 import type { ActionServer, Server } from "./server"
 import { toUnixSeconds } from "./time"
+import { verificationDurationSeconds } from "./verification"
 import {
   createTemporarySessionToken,
   decodeId,
@@ -63,6 +64,11 @@ const endedSessionCookiePrefix = "session_ended_"
 const maxEndedSessionCount = 20
 // Followed by the user ID, so each account in a browser is remembered separately.
 export const rememberedDeviceTokenCookiePrefix = "remembered_device_token_"
+// Followed by the ID of a passkey sign-in, with its token and the time it started. Every open sign-in
+// page can have started one for the browser's autofill, so a new one doesn't replace the others.
+const passkeySigninAttemptTokenCookiePrefix = "passkey_signin_attempt_token_"
+// Only the oldest are deleted, so that they don't pile up when the page is opened again and again.
+const maxPasskeySigninAttemptCount = 10
 
 // Browsers only accept a cookie with one of these names over HTTPS, and with `__Host-` also only for
 // this host.
@@ -149,6 +155,50 @@ export function endPendingSession(
   if (getSessionId(getServerCookie(server, name)) === sessionId) {
     server.sessionCookies.set(name, "")
   }
+}
+
+export function getPasskeySigninAttemptToken(server: Server, attemptId: string): string | null {
+  const name = passkeySigninAttemptTokenCookiePrefix + encodeId(attemptId)
+  return readPasskeySigninAttemptCookie(server, name)?.token ?? null
+}
+
+// The time isn't secret or checked. It only shows which ones are the oldest.
+function readPasskeySigninAttemptCookie(
+  server: Server,
+  name: string
+): { token: string; startedAt: number } | null {
+  const match = getServerCookie(server, name)?.match(/^(.+)\.(\d+)$/)
+  return match ? { token: match[1]!, startedAt: Number(match[2]) } : null
+}
+
+export function setPasskeySigninAttemptToken(
+  server: Server,
+  attemptId: string,
+  attemptToken: string,
+  startedAt: Date
+): void {
+  // Browsers can send them in any order. Two from the same millisecond are sorted by name, so that
+  // every response deletes the same ones.
+  const names = getCookieNamesWithId(server, passkeySigninAttemptTokenCookiePrefix)
+    .map((name) => ({
+      name,
+      startedAt: readPasskeySigninAttemptCookie(server, name)?.startedAt ?? 0
+    }))
+    .sort((a, b) => b.startedAt - a.startedAt || (a.name < b.name ? 1 : -1))
+    .map(({ name }) => name)
+
+  for (const name of names.slice(maxPasskeySigninAttemptCount - 1)) {
+    server.sessionCookies.set(name, "")
+  }
+
+  server.sessionCookies.set(
+    passkeySigninAttemptTokenCookiePrefix + encodeId(attemptId),
+    `${attemptToken}.${startedAt.getTime()}`
+  )
+}
+
+export function endPasskeySigninAttemptToken(server: Server, attemptId: string): void {
+  endCookie(server, passkeySigninAttemptTokenCookiePrefix + encodeId(attemptId))
 }
 
 // With accountSwitching on, extending a session never sets session_token, so a slow response
@@ -364,25 +414,31 @@ export async function sendSessionTokenCookies(
   server: Server,
   sessionTokens: Partial<Record<SessionTokenKey, string>>
 ): Promise<Headers> {
+  return await sendCookies(server, [
+    // With setCookie, validateRequestSessionToken has already renewed this one.
+    ...(server.setCookie === null ? getExtendedSessionCookies(server) : []),
+    ...Object.entries(sessionTokens).map(
+      ([key, sessionToken]) =>
+        [sessionTokenCookieNames[key as SessionTokenKey], sessionToken] as const
+    )
+  ])
+}
+
+// The same for any other cookies.
+export async function sendCookies(
+  server: Server,
+  cookies: Iterable<readonly [name: string, value: string]>
+): Promise<Headers> {
   const headers = new Headers()
 
-  // With setCookie, validateRequestSessionToken has already renewed this one.
-  if (server.setCookie === null) {
-    for (const [name, value] of getExtendedSessionCookies(server)) {
-      headers.append("Set-Cookie", serializeCookie(server, name, value))
-    }
-  }
-
-  for (const [key, sessionToken] of Object.entries(sessionTokens)) {
-    const name = sessionTokenCookieNames[key as SessionTokenKey]
-
+  for (const [name, value] of cookies) {
     if (server.setCookie === null) {
-      headers.append("Set-Cookie", serializeCookie(server, name, sessionToken))
+      headers.append("Set-Cookie", serializeCookie(server, name, value))
     } else {
       await server.setCookie(
         getCookieName(server, name),
-        sessionToken,
-        createCookieOptions(server, name, sessionToken)
+        value,
+        createCookieOptions(server, name, value)
       )
     }
   }
@@ -439,6 +495,10 @@ function getCookieMaxAge({ jwt, session }: Server, name: string, value: string):
 
   if (name.startsWith(rememberedDeviceTokenCookiePrefix)) {
     return rememberedDeviceDurationSeconds
+  }
+
+  if (name.startsWith(passkeySigninAttemptTokenCookiePrefix)) {
+    return verificationDurationSeconds
   }
 
   // As long as its last JWT, and a minute more for a request that was running when it ended.

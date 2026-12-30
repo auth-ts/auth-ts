@@ -120,10 +120,7 @@ export interface MongoDBAdapterOptions {
 export function mongodbAdapter(
   client: MongoClient | ((steps: readonly Step[]) => Promise<unknown[]>),
   options: MongoDBAdapterOptions = {}
-): DatabaseAdapter & {
-  /** Whether the database makes the IDs of users, which decides what the client has to send. */
-  readonly makesUserIds: false
-} {
+): DatabaseAdapter {
   if (typeof client !== "function") {
     checkMethods("mongodbAdapter needs a MongoClient, or a function that runs the steps", client, [
       "db",
@@ -144,7 +141,6 @@ export function mongodbAdapter(
 
   return {
     id: options.id,
-    makesUserIds: false,
     // Every field exists in MongoDB, so `optional` needs no check, and a step can't have it.
     findOne: (table, { optional: _optional, ...input }) => run({ findOne: table, ...input }),
     findMany: (table, input) => run({ findMany: table, ...input }),
