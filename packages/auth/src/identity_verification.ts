@@ -601,7 +601,8 @@ export async function completeIdentityVerification(
         set: verifiedIdentityValues(verifyingAction, passwordVerified),
         result: "count"
       },
-      ...(passkey
+      // At 0, the check above only passes if the saved one is 0 too, so there is nothing to change.
+      ...(passkey && usedPasskey!.signCount !== 0
         ? [
             {
               update: "passkey",

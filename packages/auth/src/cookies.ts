@@ -64,8 +64,8 @@ const endedSessionCookiePrefix = "session_ended_"
 const maxEndedSessionCount = 20
 // Followed by the user ID, so each account in a browser is remembered separately.
 export const rememberedDeviceTokenCookiePrefix = "remembered_device_token_"
-// Followed by the ID of a passkey sign-in. Every open sign-in page can have started one for the
-// browser's autofill, so a new one doesn't replace the others.
+// Followed by the ID of a passkey sign-in, with its token and the time it started. Every open sign-in
+// page can have started one for the browser's autofill, so a new one doesn't replace the others.
 const passkeySigninAttemptTokenCookiePrefix = "passkey_signin_attempt_token_"
 // Only the oldest are deleted, so that they don't pile up when the page is opened again and again.
 const maxPasskeySigninAttemptCount = 10
@@ -158,24 +158,42 @@ export function endPendingSession(
 }
 
 export function getPasskeySigninAttemptToken(server: Server, attemptId: string): string | null {
-  return getServerCookie(server, passkeySigninAttemptTokenCookiePrefix + encodeId(attemptId))
+  const name = passkeySigninAttemptTokenCookiePrefix + encodeId(attemptId)
+  return readPasskeySigninAttemptCookie(server, name)?.token ?? null
+}
+
+// The time isn't secret or checked. It only shows which ones are the oldest.
+function readPasskeySigninAttemptCookie(
+  server: Server,
+  name: string
+): { token: string; startedAt: number } | null {
+  const match = getServerCookie(server, name)?.match(/^(.+)\.(\d+)$/)
+  return match ? { token: match[1]!, startedAt: Number(match[2]) } : null
 }
 
 export function setPasskeySigninAttemptToken(
   server: Server,
   attemptId: string,
-  attemptToken: string
+  attemptToken: string,
+  startedAt: Date
 ): void {
-  // Browsers send the oldest cookies first.
+  // Browsers can send them in any order. Two from the same millisecond are sorted by name, so that
+  // every response deletes the same ones.
   const names = getCookieNamesWithId(server, passkeySigninAttemptTokenCookiePrefix)
+    .map((name) => ({
+      name,
+      startedAt: readPasskeySigninAttemptCookie(server, name)?.startedAt ?? 0
+    }))
+    .sort((a, b) => b.startedAt - a.startedAt || (a.name < b.name ? 1 : -1))
+    .map(({ name }) => name)
 
-  for (const name of names.slice(0, -(maxPasskeySigninAttemptCount - 1))) {
+  for (const name of names.slice(maxPasskeySigninAttemptCount - 1)) {
     server.sessionCookies.set(name, "")
   }
 
   server.sessionCookies.set(
     passkeySigninAttemptTokenCookiePrefix + encodeId(attemptId),
-    attemptToken
+    `${attemptToken}.${startedAt.getTime()}`
   )
 }
 

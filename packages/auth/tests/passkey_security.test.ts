@@ -1,7 +1,9 @@
-import { afterAll, beforeAll, describe, expect, test } from "vitest"
-import { DatabaseConstraintError } from "../src/adapters"
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest"
+import { type DatabaseAdapter, DatabaseConstraintError } from "../src/adapters"
 import { encodeId } from "../src/session_token"
 import {
+  advanceTime,
+  applyResponse,
   type Browser,
   copyBrowser,
   createAccountRecoveryPasskeyCredential,
@@ -449,8 +451,9 @@ describe("a passkey sign-in belongs to the browser that started it", () => {
     const browser = app.openBrowser()
     const attempt = await createPasskeySigninAttempt(app, browser)
     const token = browser.cookies.get(cookiePrefix + encodeId(attempt.id))!
-    const [id, secret] = token.split(".")
+    const [id, secret, time] = token.split(".")
     expect(id).toBe(attempt.id)
+    expect(time).toBe(String(attempt.createdAt.getTime()))
     const visitor = app.openBrowser()
     const own = await createPasskeySigninAttempt(app, visitor)
     const [, ownSecret] = visitor.cookies.get(cookiePrefix + encodeId(own.id))!.split(".")
@@ -459,11 +462,14 @@ describe("a passkey sign-in belongs to the browser that started it", () => {
       undefined,
       "",
       attempt.id,
-      `${attempt.id}.`,
-      `${attempt.id}.a`,
-      `${attempt.id}.${ownSecret}`,
-      `${own.id}.${ownSecret}`,
-      `${own.id}.${secret}`
+      `${attempt.id}.${time}`,
+      `${attempt.id}..${time}`,
+      `${attempt.id}.a.${time}`,
+      `${attempt.id}.${ownSecret}.${time}`,
+      `${own.id}.${ownSecret}.${time}`,
+      `${own.id}.${secret}.${time}`,
+      // Without the time.
+      `${attempt.id}.${secret}`
     ]) {
       if (value !== undefined) {
         visitor.cookies.set(cookiePrefix + encodeId(attempt.id), value)
@@ -555,24 +561,139 @@ describe("a passkey sign-in belongs to the browser that started it", () => {
     expect(copy.cookies.size).toBe(0)
   })
 
-  test("a browser keeps the ten newest", async () => {
+  const getAttemptCookieName = ({ id }: { id: string }) => cookiePrefix + encodeId(id)
+
+  // Pages and actions both start them.
+  async function startAttempt(app: TestApp, browser: Browser, onServer: boolean) {
+    if (onServer) {
+      return await createPasskeySigninAttempt(app, browser)
+    }
+
+    const result = await browser.sendAction("start_passkey_signin")
+
+    if (!result.ok) {
+      throw new Error(result.errorCode)
+    }
+
+    return {
+      id: result.values.passkeySigninAttemptId,
+      challenge: Buffer.from(result.values.webauthnChallenge, "base64")
+    }
+  }
+
+  function sortCookies(browser: Browser, compare: (a: string, b: string) => number) {
+    const cookies = [...browser.cookies].sort(([a], [b]) => compare(a, b))
+    browser.cookies.clear()
+    cookies.forEach(([name, value]) => browser.cookies.set(name, value))
+  }
+
+  function reverseCookies(browser: Browser) {
+    const time = (name: string) => Number(browser.cookies.get(name)!.split(".")[2])
+    sortCookies(browser, (a, b) => time(b) - time(a))
+  }
+
+  // Browsers can send cookies in any order.
+  test.each<[string, (browser: Browser) => void]>([
+    ["the oldest first", () => {}],
+    ["the newest first", reverseCookies],
+    ["by name", (browser) => sortCookies(browser, (a, b) => (a < b ? -1 : 1))],
+    ["by name, backwards", (browser) => sortCookies(browser, (a, b) => (a < b ? 1 : -1))]
+  ])("a browser that sends %s keeps the ten newest", async (_, sort) => {
+    const app = await createApp()
+    const passkey = createPasskey()
+    await signUp(app, app.openBrowser(), { passkey })
+    const browser = app.openBrowser()
+    const attempts: Awaited<ReturnType<typeof startAttempt>>[] = []
+
+    for (let index = 0; index < 14; index++) {
+      advanceTime(1)
+      attempts.push(await startAttempt(app, browser, index % 2 === 0))
+
+      expect(getAttemptCookies(browser).toSorted()).toEqual(
+        attempts.slice(-10).map(getAttemptCookieName).toSorted()
+      )
+
+      sort(browser)
+    }
+
+    expect(await verify(browser, passkey, attempts[3]!)).toBe("passkey_signin_attempt_not_found")
+    expect(await verify(browser, passkey, attempts[4]!)).toBe("ok")
+    expect(await verify(browser, passkey, attempts[13]!)).toBe("ok")
+  })
+
+  test("a cookie without a time is the first to go", async () => {
+    const app = await createApp()
+    const browser = app.openBrowser()
+
+    for (let index = 0; index < 9; index++) {
+      await createPasskeySigninAttempt(app, browser)
+    }
+
+    browser.cookies.set(`${cookiePrefix}zzz`, "broken")
+    await createPasskeySigninAttempt(app, browser)
+    expect(getAttemptCookies(browser)).toHaveLength(10)
+    expect(browser.cookies.has(`${cookiePrefix}zzz`)).toBe(false)
+  })
+
+  test("attempts from the same millisecond are deleted in one order", async () => {
+    const app = await createApp()
+    const browser = app.openBrowser()
+    advanceTime(0)
+
+    for (let index = 0; index < 10; index++) {
+      await createPasskeySigninAttempt(app, browser)
+    }
+
+    const names = getAttemptCookies(browser)
+    const other = copyBrowser(app, browser)
+    sortCookies(browser, (a, b) => (a < b ? -1 : 1))
+    sortCookies(other, (a, b) => (a < b ? 1 : -1))
+
+    const kept = await Promise.all(
+      [browser, other].map(async (browser) => {
+        const attempt = await createPasskeySigninAttempt(app, browser)
+        expect(browser.cookies.has(getAttemptCookieName(attempt))).toBe(true)
+        return names.filter((name) => browser.cookies.has(name)).toSorted()
+      })
+    )
+
+    expect(kept[0]).toHaveLength(9)
+    expect(kept[0]).toEqual(kept[1])
+  })
+
+  // None of them has the cookies of the others in its request yet.
+  test("attempts that start at once can go over ten until the next one", async () => {
     const app = await createApp()
     const passkey = createPasskey()
     await signUp(app, app.openBrowser(), { passkey })
     const browser = app.openBrowser()
     const attempts = []
 
-    for (let index = 0; index < 12; index++) {
+    for (let index = 0; index < 10; index++) {
       attempts.push(await createPasskeySigninAttempt(app, browser))
+      advanceTime(1)
     }
 
-    expect(getAttemptCookies(browser)).toEqual(
-      attempts.slice(2).map(({ id }) => cookiePrefix + encodeId(id))
+    const tabs = [1, 2, 3].map(() => copyBrowser(app, browser))
+
+    const started = await Promise.all(tabs.map((tab, index) => startAttempt(app, tab, index === 0)))
+
+    tabs.forEach((tab) => applyResponse(browser, tab))
+
+    expect(getAttemptCookies(browser).toSorted()).toEqual(
+      [...attempts.slice(1), ...started].map(getAttemptCookieName).toSorted()
     )
 
-    expect(await verify(browser, passkey, attempts[1]!)).toBe("passkey_signin_attempt_not_found")
-    expect(await verify(browser, passkey, attempts[2]!)).toBe("ok")
-    expect(await verify(browser, passkey, attempts[11]!)).toBe("ok")
+    advanceTime(1)
+    const last = await createPasskeySigninAttempt(app, browser)
+
+    expect(getAttemptCookies(browser).toSorted()).toEqual(
+      [...attempts.slice(4), ...started, last].map(getAttemptCookieName).toSorted()
+    )
+
+    for (const attempt of [...started, last]) {
+      expect(await verify(browser, passkey, attempt)).toBe("ok")
+    }
   })
 
   test("the user handle has to be there and be the user's", async () => {
@@ -639,6 +760,66 @@ describe.each(databases)("the counter of a passkey on %s", (_, createDatabase) =
 
     await app.database.close()
   })
+
+  // The two that don't count can be too late, but the other one never is.
+  test("isn't set back by a request that doesn't count", async () => {
+    const app = await createApp(createDatabase)
+    const { passkey, userId } = await signUpWith(app, { signCount: 0 })
+
+    const signins = await Promise.all(
+      [0, 0, 1].map(async (signCount) => {
+        const visitor = app.openBrowser()
+        const { id, challenge } = await createPasskeySigninAttempt(app, visitor)
+        const signature = passkey.sign(challenge, { signCount })
+        return { visitor, values: { passkeySigninAttemptId: id, ...signature } }
+      })
+    )
+
+    const results = await Promise.all(
+      signins.map(({ visitor, values }) =>
+        visitor.run("verify_passkey_signin_webauthn_signature", values)
+      )
+    )
+
+    expect(results[2]).toBe("ok")
+
+    for (const result of results.slice(0, 2)) {
+      expect(["ok", "conflict", "invalid_webauthn_authenticator_data"]).toContain(result)
+    }
+
+    expect(await getSignCount(app, userId)).toBe(1)
+    expect(await signIn(app, passkey, { signCount: 0 })).toBe("invalid_webauthn_authenticator_data")
+    await app.database.close()
+  })
+
+  // It's read before the transaction, so only the database can notice this.
+  test.each(verifications)(
+    "can't be 0 if it changed after it was read, for %s",
+    async (_, verify) => {
+      const app = await createApp(createDatabase)
+      const { browser, passkey, userId } = await signUpWith(app, { signCount: 0 })
+      const database = app.database.database as DatabaseAdapter
+      const transaction = database.transaction.bind(database)
+
+      database.transaction = async (steps) => {
+        if (
+          steps.some((step) => "when" in step && JSON.stringify(step.when).includes("signCount"))
+        ) {
+          database.transaction = transaction
+          await transaction([{ update: "passkey", where: { userId }, set: { signCount: 1 } }])
+        }
+
+        return await transaction(steps)
+      }
+
+      const sessionCount = await app.database.count("session")
+      expect(await verify(app, browser, passkey, { signCount: 0 })).toBe("conflict")
+      expect(database.transaction).toBe(transaction)
+      expect(await app.database.count("session")).toBe(sessionCount)
+      expect(await getSignCount(app, userId)).toBe(1)
+      await app.database.close()
+    }
+  )
 
   test("is only used once by requests at the same time", async () => {
     const app = await createApp(createDatabase)
@@ -733,6 +914,27 @@ describe.each(databases)("the counter of a passkey on %s", (_, createDatabase) =
     expect(await signIn(app, passkey, { signCount: 9 })).toBe("ok")
     await app.database.close()
   })
+})
+
+test.each(verifications)("a counter that stays at 0 isn't written by %s", async (_, verify) => {
+  const app = await createApp()
+  const { browser, passkey } = await signUpWith(app, { signCount: 0 })
+  const transaction = vi.spyOn(app.database.database, "transaction")
+
+  for (const [signCount, writes] of [
+    [0, []],
+    [1, [{ signCount: 1 }]],
+    [5, [{ signCount: 5 }]]
+  ] as const) {
+    transaction.mockClear()
+    expect(await verify(app, browser, passkey, { signCount })).toBe("ok")
+
+    expect(
+      transaction.mock.calls
+        .flatMap(([steps]) => steps)
+        .flatMap((step) => ("update" in step && step.update === "passkey" ? [step.set] : []))
+    ).toEqual(writes)
+  }
 })
 
 test("a counter from registering a passkey while signed in is saved", async () => {

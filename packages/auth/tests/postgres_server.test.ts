@@ -305,6 +305,32 @@ describe.runIf(postgresURL !== undefined)("on a Postgres server", () => {
       }
     })
 
+    test("a request that doesn't count can't set the counter back", async () => {
+      const app = await createApp({})
+
+      for (let round = 0; round < 5; round++) {
+        const passkey = createPasskey()
+        const emailAddress = `user${round}@example.com`
+        const userId = await signUp(app, app.openBrowser(), { emailAddress, passkey })
+
+        const results = await Promise.all(
+          [0, 0, 1, 0, 0].map((signCount) =>
+            signInWithPasskey(app, app.openBrowser(), passkey, { signCount })
+          )
+        )
+
+        expect(results[2]).toBe("ok")
+        expect(results).not.toContain("unexpected_error")
+
+        expect(
+          await app.database.database.findOne("passkey", {
+            where: { userId },
+            select: ["signCount"]
+          })
+        ).toEqual({ signCount: 1 })
+      }
+    })
+
     test("a key can only be registered once", async () => {
       const app = await createApp({})
 

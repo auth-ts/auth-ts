@@ -120,8 +120,9 @@ export function validatePasskeyVerificationWebauthnAuthenticator(
 }
 
 /**
- * Which saved counters a new one can follow. It has to be higher, or there may be a copy of the
- * passkey. Authenticators that don't count always send 0, as password managers do.
+ * Which saved counters a new one can follow. It has to be higher. Otherwise there may be a copy of
+ * the passkey, but its authenticator can also have a bug, or an older request can arrive later. An
+ * authenticator that doesn't count always sends 0.
  */
 export function createSignCountCondition(signCount: number): Condition<number, never> {
   return signCount === 0 ? 0 : { lt: signCount }

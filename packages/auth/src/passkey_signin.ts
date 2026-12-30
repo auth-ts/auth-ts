@@ -53,7 +53,7 @@ export async function createPasskeySigninAttempt(server: Server): Promise<Passke
     throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
-  setPasskeySigninAttemptToken(server, id!, createSessionToken(id!, secret))
+  setPasskeySigninAttemptToken(server, id!, createSessionToken(id!, secret), now)
 
   return { id: id!, challenge, createdAt: now }
 }
@@ -139,7 +139,7 @@ export async function completePasskeySignin(
 
   try {
     ;[, id] = await server.database.transaction([
-      // Two copies of a passkey can have the same counter, and only the first one can use it.
+      // Two requests can have the same counter, and only the first one can use it.
       createSigninMethodLockStep(userId),
       {
         insert: "session",
@@ -149,12 +149,17 @@ export async function completePasskeySignin(
         ]),
         result: "id"
       },
-      {
-        update: "passkey",
-        where: passkey,
-        when: [{ exists: "verification", where: attempt }],
-        set: { signCount }
-      },
+      // The session was only added if the saved one is 0 too, so there is nothing to change.
+      ...(signCount === 0
+        ? []
+        : [
+            {
+              update: "passkey",
+              where: passkey,
+              when: [{ exists: "verification", where: attempt }],
+              set: { signCount }
+            } as const
+          ]),
       { delete: "verification", where: attempt }
     ])
   } catch (error) {
