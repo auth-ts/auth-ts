@@ -113,6 +113,11 @@ const cases: Case[] = [
             `ALTER TABLE user ADD COLUMN ${column} ${type} NOT NULL DEFAULT FALSE`
           )
         }
+
+        // Nobody has a method yet, so only the types of the columns matter.
+        await database.query(
+          "CREATE TABLE two_factor AS SELECT id, id AS user_id, name AS method FROM user WHERE FALSE"
+        )
       }
     }
   ]),
@@ -510,6 +515,77 @@ describe.each([
       })
     ).toBe("invalid_two_factor_verification_session_token")
 
+    await app.database.close()
+  })
+
+  test("a password reset can move between the apps", async () => {
+    const app = await createTestApp({
+      ...withoutOptions,
+      createDatabase,
+      twoFactor: { methods: ["email_code"] }
+    })
+
+    const oldApp = await createTestApp({
+      ...withoutOptions,
+      createDatabase: async () => app.database
+    })
+
+    const browser = app.openBrowser()
+    const userId = await signUp(app, browser)
+    await app.database.database.update("user", { where: { id: userId }, set: { phoneNumber } })
+    await expectOk(oldApp.openBrowser().run("sign_in", { emailAddress, password }))
+
+    const isVerified = async ({ auth }: TestApp, visitor: Browser) => {
+      const { passwordResetSession } = await auth.validateRequestPasswordResetToken(
+        visitor.openPage()
+      )
+
+      expect(passwordResetSession.identityVerified).toBe(true)
+      return passwordResetSession.twoFactorVerified
+    }
+
+    const moveTo = ({ openBrowser }: TestApp, { cookies }: Browser) => {
+      const next = openBrowser()
+      cookies.forEach((value, name) => next.cookies.set(name, value))
+      return next
+    }
+
+    const verifyReset = async (resetApp: TestApp) => {
+      const visitor = resetApp.openBrowser()
+      await expectOk(visitor.run("start_password_reset", { emailAddress }))
+
+      const result = await visitor.run("verify_password_reset_email_code", {
+        emailCode: resetApp.lastCode("sendPasswordResetEmailCodeEmail")
+      })
+
+      return { visitor, result }
+    }
+
+    // Another code to the same address would prove nothing new.
+    await expectOk(browser.run("start_two_factor_registration"))
+    await verifyIdentityWithEmailCode(app, browser)
+    await verifyTwoFactorRegistration(app, browser, "email_code")
+
+    for (const resetApp of [app, oldApp]) {
+      const { visitor, result } = await verifyReset(resetApp)
+      expect(result).toBe("ok")
+      expect(await isVerified(app, visitor)).toBe(true)
+      expect(await isVerified(oldApp, visitor)).toBe(true)
+      const saving = moveTo(oldApp, visitor)
+      await expectOk(saving.run("set_password_reset_new_password", { newPassword: password }))
+    }
+
+    // A code to the phone doesn't replace the one to the email address.
+    const phone = oldApp.openBrowser()
+    await expectOk(phone.run("start_password_reset", { phoneNumber }))
+
+    expect(
+      await phone.run("verify_password_reset_phone_code", {
+        phoneCode: oldApp.lastCode("sendPasswordResetPhoneCode")
+      })
+    ).toBe("two_factor_required")
+
+    expect(await isVerified(oldApp, phone)).toBe(false)
     await app.database.close()
   })
 

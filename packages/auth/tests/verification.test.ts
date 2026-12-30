@@ -85,40 +85,6 @@ test("a pending phone signup keeps its code while new phone signups are off", as
   )
 })
 
-test("a reset without two-step verification still looks up the user when setting the password", async () => {
-  app = await createTestApp()
-  await signUp(app, app.openBrowser())
-  const visitor = app.openBrowser()
-  await expectOk(visitor.run("start_password_reset", { emailAddress }))
-
-  await expectOk(
-    visitor.run("verify_password_reset_email_code", {
-      emailCode: app.lastCode("sendPasswordResetEmailCodeEmail")
-    })
-  )
-
-  const findOne = vi.spyOn(SQLDatabase.prototype, "findOne")
-
-  const { passwordResetSession } = await app.auth.validateRequestPasswordResetToken(
-    visitor.openPage()
-  )
-
-  expect(passwordResetSession.twoFactorVerified).toBe(false)
-  expect(findOne.mock.lastCall![1].include).not.toHaveProperty("twoFactor")
-
-  findOne.mockClear()
-  await expectOk(visitor.run("set_password_reset_new_password", { newPassword }))
-  const reset = findOne.mock.calls.find(([table]) => table === "verification")
-
-  // Another app with the same database can have the options.
-  expect(Object.keys(reset![1].include!)).toEqual([
-    "twoFactor",
-    "user",
-    "passkeyOnlyUser",
-    "twoFactorUser"
-  ])
-})
-
 test("removing two-step verification hides the reset proof but keeps the identity check's password proof", async () => {
   app = await createTestApp({ twoFactor: { methods: ["email_code"] } })
   const browser = app.openBrowser()

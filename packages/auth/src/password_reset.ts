@@ -5,12 +5,7 @@ import {
   createSessionInsertInput,
   generateSession
 } from "./session"
-import {
-  createPasskeyOnlyCondition,
-  createRequirementIncludes,
-  createTwoFactorCondition,
-  readRequirements
-} from "./account_requirements"
+import { createPasskeyOnlyCondition, createTwoFactorCondition } from "./account_requirements"
 import { type Check, DatabaseConstraintError, parent } from "./database_adapter"
 import { generateEmailCode } from "./email_code"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
@@ -204,20 +199,24 @@ export async function getPasswordReset(
       "codeSalt"
     ],
     include: {
-      ...((server.twoFactor || withUser) && {
-        twoFactor: {
-          table: "verification",
-          where: createTwoFactorVerifiedCondition(passwordResetSessionId),
-          select: ["id"]
-        }
-      }),
+      twoFactor: {
+        table: "verification",
+        where: createTwoFactorVerifiedCondition(passwordResetSessionId),
+        select: ["id"]
+      },
       ...(withUser && {
         user: {
           table: "user",
           where: { id: parent("userId") },
           select: server.twoFactor ? ["twoFactorEnabled"] : []
-        },
-        ...createRequirementIncludes(server, parent("userId"))
+        }
+      }),
+      ...(!server.twoFactor && {
+        twoFactorUser: {
+          table: "user",
+          where: { id: parent("userId"), ...createTwoFactorCondition(server, true) },
+          select: ["id"]
+        }
       })
     }
   })
@@ -232,6 +231,7 @@ export async function getPasswordReset(
     action === "username_password_reset" || action === "username_phone_number_password_reset"
 
   const sentByEmail = getPasswordResetMethod(action) === "email_code"
+  const { user, twoFactorUser = null } = record
 
   return {
     id: passwordResetSessionId,
@@ -243,9 +243,12 @@ export async function getPasswordReset(
     phoneCodeSalt: sentByEmail ? null : record.codeSalt,
     startedWithUsername,
     identityVerified: record.identityVerified,
-    twoFactorVerified: Boolean(record.twoFactor),
+    // Without the option, it only means something for an account that needs a second step.
+    twoFactorVerified: record.twoFactor !== null && (server.twoFactor || twoFactorUser !== null),
     createdAt: record.createdAt,
-    ...(withUser && { user: record.user ? readRequirements(record.user, record) : null })
+    ...(withUser && {
+      user: user ? { twoFactorEnabled: user.twoFactorEnabled ?? twoFactorUser !== null } : null
+    })
   }
 }
 
@@ -371,13 +374,17 @@ export async function setPasswordResetSessionAsUserIdentityVerified(
   const set = { identityVerified: true, updatedAt: { max: new Date() } }
 
   if (!server.twoFactor) {
-    const count = await server.database.update("verification", { where, set })
+    const enrolled = { id: userId, ...createTwoFactorCondition(server, true) }
+    const when: Check[] = [{ missing: "user", where: enrolled }]
 
-    if (count < 1) {
-      throw new ItemNotFoundError()
+    if ((await server.database.update("verification", { where, when, set })) > 0) {
+      return { twoFactorVerified: false }
     }
 
-    return { twoFactorVerified: false }
+    // The table with the methods only has to exist if someone has one.
+    if ((await server.database.count("user", { where: enrolled })) < 1) {
+      throw new ItemNotFoundError()
+    }
   }
 
   const [, , count, twoFactorCount] = await replaceSingletonVerifications(server, [
@@ -390,7 +397,7 @@ export async function setPasswordResetSessionAsUserIdentityVerified(
       passwordResetSessionId,
       { userId, identityVerified: false },
       [
-        { exists: "user", where: { id: userId, twoFactorEnabled: true } },
+        { exists: "user", where: { id: userId, ...createTwoFactorCondition(server, true) } },
         { exists: "twoFactor", where: { userId, method: verificationMethod } },
         { missing: "twoFactor", where: { userId, method: { not: verificationMethod } } }
       ]
