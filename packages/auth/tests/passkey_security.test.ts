@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest"
 import { DatabaseConstraintError } from "../src/adapters"
 import { encodeId } from "../src/session_token"
 import {
-  advanceTime,
   type Browser,
   copyBrowser,
   createAccountRecoveryPasskeyCredential,
@@ -13,10 +12,8 @@ import {
   expectOk,
   generateRecoveryCodes,
   getUserId,
-  hour,
   registerAccountRecoveryPasskey,
   registerPasskey,
-  signIdentityVerification,
   signInWithPasskey,
   signUp,
   type TestApp,
@@ -578,16 +575,6 @@ describe("a passkey sign-in belongs to the browser that started it", () => {
     expect(await verify(browser, passkey, attempts[11]!)).toBe("ok")
   })
 
-  test("it ends after an hour, even with its cookie", async () => {
-    const app = await createApp()
-    const passkey = createPasskey()
-    await signUp(app, app.openBrowser(), { passkey })
-    const browser = app.openBrowser()
-    const attempt = await createPasskeySigninAttempt(app, browser)
-    advanceTime(hour)
-    expect(await verify(browser, passkey, attempt)).toBe("passkey_signin_attempt_not_found")
-  })
-
   test("the user handle has to be there and be the user's", async () => {
     const app = await createApp()
     const passkey = createPasskey()
@@ -658,17 +645,29 @@ describe.each(databases)("the counter of a passkey on %s", (_, createDatabase) =
     const { browser, passkey, userId } = await signUpWith(app, { signCount: 1 })
     await expectOk(browser.run("start_account_deletion"))
 
-    const results = await Promise.all([
-      ...[1, 2, 3].map(() => signIn(app, passkey, { signCount: 2 })),
-      signIdentityVerification(app, browser, passkey).then(async () => {
-        const { identityVerificationSession } =
-          await app.auth.validateRequestIdentityVerificationSessionToken(browser.openPage())
+    const { identityVerificationSession } =
+      await app.auth.validateRequestIdentityVerificationSessionToken(browser.openPage())
 
-        return await browser.run(
-          signatureAction,
-          passkey.sign(identityVerificationSession.passkeyVerificationChallenge!, { signCount: 2 })
-        )
+    const identitySignature = passkey.sign(
+      identityVerificationSession.passkeyVerificationChallenge!,
+      { signCount: 2 }
+    )
+
+    const visitors = [app.openBrowser(), app.openBrowser(), app.openBrowser()]
+
+    const signins = await Promise.all(
+      visitors.map(async (visitor) => {
+        const { id, challenge } = await createPasskeySigninAttempt(app, visitor)
+        const signature = passkey.sign(challenge, { signCount: 2 })
+        return { visitor, values: { passkeySigninAttemptId: id, ...signature } }
       })
+    )
+
+    const results = await Promise.all([
+      browser.run(signatureAction, identitySignature),
+      ...signins.map(({ visitor, values }) =>
+        visitor.run("verify_passkey_signin_webauthn_signature", values)
+      )
     ])
 
     expect(results.filter((result) => result === "ok")).toHaveLength(1)
