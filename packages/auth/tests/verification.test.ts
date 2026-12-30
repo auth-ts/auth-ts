@@ -109,7 +109,14 @@ test("a reset without two-step verification still looks up the user when setting
   findOne.mockClear()
   await expectOk(visitor.run("set_password_reset_new_password", { newPassword }))
   const reset = findOne.mock.calls.find(([table]) => table === "verification")
-  expect(Object.keys(reset![1].include!)).toEqual(["user"])
+
+  // Another app with the same database can have the options.
+  expect(Object.keys(reset![1].include!)).toEqual([
+    "twoFactor",
+    "user",
+    "passkeyOnlyUser",
+    "twoFactorUser"
+  ])
 })
 
 test("removing two-step verification hides the reset proof but keeps the identity check's password proof", async () => {

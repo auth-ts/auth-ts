@@ -153,6 +153,11 @@ test("refuses what an adapter doesn't have to support", async () => {
     { count: "user", where: { twoFactorEnabled: { gt: 0 } } },
     // @ts-expect-error or added to
     { update: "user", where: { id: "a" }, set: { twoFactorEnabled: { increment: 1 } } },
+    // @ts-expect-error only a flag has a value when its field is missing
+    { count: "user", where: { name: { optional: "Ada" } } },
+    // @ts-expect-error and only flags can be compared with it
+    { count: "user", where: { passkeyOnly: { optional: 1 } } },
+    { count: "user", where: { passkeyOnly: { optional: true } } },
     // The key of an authenticator app isn't the key of its record.
     { update: "twoFactor", where: { id: "a" }, set: { key: null } },
     // @ts-expect-error a cleanup leaves some out, so there is nothing to count
@@ -186,7 +191,7 @@ test("refuses what an adapter doesn't have to support", async () => {
     }
   ]
 
-  expect(steps).toHaveLength(23)
+  expect(steps).toHaveLength(26)
 
   const { database, close } = await createSQLiteDatabase(everything)
 

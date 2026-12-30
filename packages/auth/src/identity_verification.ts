@@ -1,6 +1,7 @@
 import { type Session, validateActionSession } from "./session"
 import { logActionInternalError } from "./logging"
 import { sessionTokenCookieNames, type VerifyingAction } from "./action_definitions"
+import { createRequirementIncludes, readRequirements } from "./account_requirements"
 import {
   type Check,
   DatabaseConstraintError,
@@ -307,7 +308,8 @@ export async function getIdentityVerificationSession(
           ...(server.twoFactor ? (["twoFactorEnabled"] as const) : []),
           ...(server.passkeyOnlyTables ? (["passkeyOnly"] as const) : [])
         ]
-      }
+      },
+      ...createRequirementIncludes(server, parent("userId"))
     }
   })
 
@@ -316,11 +318,11 @@ export async function getIdentityVerificationSession(
   }
 
   const { user, emailCode = null, phoneCode = null } = record
+  const { passkeyOnly, twoFactorEnabled } = readRequirements(user, record)
   const verifyingAction = record.identifier as VerifyingAction
 
   const passkeyRequired =
-    user.passkeyOnly === true ||
-    verifyingAction === identityVerificationSessionVerifyingActionPasskeyOnlyUpdate
+    passkeyOnly || verifyingAction === identityVerificationSessionVerifyingActionPasskeyOnlyUpdate
 
   const identityVerificationSession: IdentityVerificationSession = {
     id: identityVerificationSessionId,
@@ -331,7 +333,7 @@ export async function getIdentityVerificationSession(
     passkeyVerificationChallenge: record.passkeyVerificationChallenge ?? null,
     userPasswordVerified: record.userPassword !== null,
     twoFactorMethods:
-      user.twoFactorEnabled && !passkeyRequired
+      twoFactorEnabled && !passkeyRequired
         ? await getUserAvailableTwoFactorMethods(server, user.id)
         : [],
     emailCodeHash: emailCode?.codeHash ?? null,

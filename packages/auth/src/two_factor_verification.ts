@@ -6,6 +6,7 @@ import {
   createSessionInsertInput,
   generateSession
 } from "./session"
+import { createPasskeyOnlyCondition } from "./account_requirements"
 import { type Check, parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
@@ -21,7 +22,7 @@ import {
   hashSessionSecret,
   validateFlowSessionToken
 } from "./session_token"
-import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
+import { createSigninMethodLockStep } from "./signin_method"
 import { getUserAvailableTwoFactorMethods, type TwoFactorProof } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
 import {
@@ -310,7 +311,7 @@ export async function completeTwoFactorVerificationForSignin(
       insert: "session",
       ...createSessionInsertInput(server, session, [sessionExists, ...proof.when], {
         id: userId,
-        ...createNotPasskeyOnlyCondition(server)
+        ...createPasskeyOnlyCondition(server, false)
       }),
       result: "id"
     },

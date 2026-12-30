@@ -759,6 +759,11 @@ function compileCondition(name: string, condition: unknown, parent: Parent): Doc
       return compileParentCondition(name, "$eq", value as string, parent)
     }
 
+    // A record can also have no value.
+    if (operator === "optional") {
+      return [{ [name]: value === true ? { $eq: true } : { $ne: true } }]
+    }
+
     if (operator !== "not") {
       // Any other name would reach MongoDB as one of its own operators.
       if (!operators.includes(operator)) {

@@ -70,7 +70,8 @@ import {
   ItemConflictError,
   ItemNotFoundError,
   LastSigninMethodError,
-  PasskeyRequiredError
+  PasskeyRequiredError,
+  TwoFactorRequiredError
 } from "./errors"
 import {
   completeIdentityVerification,
@@ -1091,8 +1092,8 @@ export async function signInUserAction(
       return { errorCode: "passkey_required" }
     }
 
-    // It was forgotten in the meantime.
-    if (error instanceof ItemNotFoundError && rememberedDevice !== null) {
+    // It was turned on in the meantime, or the device was forgotten.
+    if (error instanceof TwoFactorRequiredError) {
       return await startTwoFactorVerification(server, user.id, null)
     }
 

@@ -130,6 +130,10 @@ function compileStep(step: Step, index: number, addParam: (value: unknown) => st
         return withValue(`${name} = ${addParam(encode(condition))}`)
       }
 
+      if ("optional" in condition) {
+        return `(${name} ?? false) = ${addParam(condition.optional)}`
+      }
+
       const operators = Object.entries(condition).map(([operator, value]) => {
         if (operator === "parent") {
           return `${name} = ${toValue({ parent: value }, parent)}`

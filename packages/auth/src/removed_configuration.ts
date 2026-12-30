@@ -15,9 +15,9 @@ const removableOptions = [
   }
 ] as const
 
-// Taking an option out of the config would otherwise let weaker methods into accounts that chose
-// more. Each `createAuth` looks them up once, since only the option can add such an account. Another one
-// can share the adapter and have the option.
+// Says why accounts that need an option can't sign in, after it was taken out of the config. Each
+// `createAuth` only looks once, so this doesn't protect anyone who turns it on later in another app with
+// the same database. Every sign-in does that itself, with the conditions in account_requirements.ts.
 export async function checkRemovedConfiguration(server: Server): Promise<void> {
   const { database, checkedRemovedOptions } = server
 

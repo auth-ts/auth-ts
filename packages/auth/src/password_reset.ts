@@ -5,6 +5,12 @@ import {
   createSessionInsertInput,
   generateSession
 } from "./session"
+import {
+  createPasskeyOnlyCondition,
+  createRequirementIncludes,
+  createTwoFactorCondition,
+  readRequirements
+} from "./account_requirements"
 import { type Check, DatabaseConstraintError, parent } from "./database_adapter"
 import { generateEmailCode } from "./email_code"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
@@ -19,8 +25,8 @@ import {
   hashSessionSecret,
   parseSessionToken
 } from "./session_token"
-import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
-import { createTwoFactorVerificationSessionsDeletionSteps } from "./two_factor"
+import { createSigninMethodLockStep } from "./signin_method"
+import { createTwoFactorVerificationSessionsDeletionStep } from "./two_factor"
 import { hashUserPassword } from "./user"
 import {
   createPasswordResetTwoFactorInsertStep,
@@ -54,7 +60,7 @@ export interface PasswordResetSession {
 
 // Only looked up for the action that saves the new password. Null if the user is gone.
 interface PasswordResetUser {
-  user?: { twoFactorEnabled?: boolean } | null
+  user?: { twoFactorEnabled: boolean } | null
 }
 
 export async function hashPasswordResetEmailCode(
@@ -198,7 +204,7 @@ export async function getPasswordReset(
       "codeSalt"
     ],
     include: {
-      ...(server.twoFactor && {
+      ...((server.twoFactor || withUser) && {
         twoFactor: {
           table: "verification",
           where: createTwoFactorVerifiedCondition(passwordResetSessionId),
@@ -210,7 +216,8 @@ export async function getPasswordReset(
           table: "user",
           where: { id: parent("userId") },
           select: server.twoFactor ? ["twoFactorEnabled"] : []
-        }
+        },
+        ...createRequirementIncludes(server, parent("userId"))
       })
     }
   })
@@ -236,9 +243,9 @@ export async function getPasswordReset(
     phoneCodeSalt: sentByEmail ? null : record.codeSalt,
     startedWithUsername,
     identityVerified: record.identityVerified,
-    twoFactorVerified: server.twoFactor && Boolean(record.twoFactor),
+    twoFactorVerified: Boolean(record.twoFactor),
     createdAt: record.createdAt,
-    ...(withUser && { user: record.user })
+    ...(withUser && { user: record.user ? readRequirements(record.user, record) : null })
   }
 }
 
@@ -429,24 +436,20 @@ export async function completePasswordReset(
 
   const verified: Check[] = [
     { exists: "verification", where },
-    ...(server.twoFactor
-      ? [
+    {
+      anyOf: [
+        [
           {
-            anyOf: [
-              [
-                {
-                  exists: "verification",
-                  where: createTwoFactorVerifiedCondition(passwordResetSessionId)
-                }
-              ],
-              [{ exists: "user", where: { id: userId, twoFactorEnabled: false } }]
-            ]
-          } as const
-        ]
-      : [])
+            exists: "verification",
+            where: createTwoFactorVerifiedCondition(passwordResetSessionId)
+          }
+        ],
+        [{ exists: "user", where: { id: userId, ...createTwoFactorCondition(server, false) } }]
+      ]
+    }
   ]
 
-  const user = { id: userId, ...createNotPasskeyOnlyCondition(server) }
+  const user = { id: userId, ...createPasskeyOnlyCondition(server, false) }
   const when: Check[] = [{ exists: "session", where: createNewSessionCondition(session) }]
 
   let count
@@ -476,7 +479,7 @@ export async function completePasswordReset(
         ...createSessionInsertInput(server, session, verified, user),
         ...createIdResult(session.id)
       },
-      ...createTwoFactorVerificationSessionsDeletionSteps(server, userId, when),
+      createTwoFactorVerificationSessionsDeletionStep(userId, when),
       createUserActionsDeletionStep(userId, null, when),
       createVerificationDeletionStep(where, when)
     ])

@@ -380,6 +380,10 @@ function matches(document: Document, { or, ...fields }: Where, parent: Document)
 }
 
 function matchesCondition(value: unknown, condition: unknown, parent: Document): boolean {
+  if (isObject(condition) && "optional" in condition) {
+    return (value ?? false) === condition.optional
+  }
+
   if (condition === null || value === null) {
     return condition === null && value === null
   }

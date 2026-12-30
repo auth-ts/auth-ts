@@ -1,4 +1,5 @@
 import type { VerifyingAction } from "./action_definitions"
+import { createPasskeyOnlyCondition, createTwoFactorCondition } from "./account_requirements"
 import { type Check, type InsertStep, parent, type SilentWriteStep } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
@@ -236,19 +237,25 @@ export function createTwoFactorInsertSteps(
 }
 
 // Ends pending second steps and forgets devices, since they belong to the credentials before a change.
-export function createTwoFactorVerificationSessionsDeletionSteps(
-  server: Server,
+export function createTwoFactorVerificationSessionsDeletionStep(
   userId: string,
   when: Check[]
-): SilentWriteStep[] {
+): SilentWriteStep {
+  return createVerificationDeletionStep(
+    { userId, action: { in: ["two_factor_verification", "remembered_device"] } },
+    when
+  )
+}
+
+// Without the option, its table may not exist. Then any method could be the one.
+export function createTwoFactorMethodCheck(
+  server: Server,
+  userId: string,
+  method: TwoFactorMethod
+): Check {
   return server.twoFactor
-    ? [
-        createVerificationDeletionStep(
-          { userId, action: { in: ["two_factor_verification", "remembered_device"] } },
-          when
-        )
-      ]
-    : []
+    ? { exists: "twoFactor", where: { userId, method } }
+    : { exists: "user", where: { id: userId, ...createTwoFactorCondition(server, true) } }
 }
 
 // Runs when the enrolled methods change. Everything here was allowed or checked with the methods
@@ -285,7 +292,10 @@ export function createPasswordRemovalCleanupSteps(
   when: Check[]
 ): SilentWriteStep[] {
   if (!server.twoFactor) {
-    return [createUserActionsDeletionStep(userId, passwordUpdateSessionId, when)]
+    return [
+      createTwoFactorVerificationSessionsDeletionStep(userId, when),
+      createUserActionsDeletionStep(userId, passwordUpdateSessionId, when)
+    ]
   }
 
   return [
@@ -300,8 +310,15 @@ export function createTwoFactorRecoveryCodesDeletionSteps(
   userId: string,
   when: Check[]
 ): SilentWriteStep[] {
+  if (server.passkeyOnlyTables) {
+    return []
+  }
+
   // Passkey-only accounts use the same codes.
-  return server.passkeyOnlyTables ? [] : [{ delete: "recoveryCode", where: { userId }, when }]
+  const user = { id: userId, ...createPasskeyOnlyCondition(server, false) }
+  return [
+    { delete: "recoveryCode", where: { userId }, when: [{ exists: "user", where: user }, ...when] }
+  ]
 }
 
 export async function completeIdentityVerificationWithTwoFactor(

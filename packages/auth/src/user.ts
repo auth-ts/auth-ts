@@ -1,6 +1,11 @@
 import { constantTimeCompare, sha1 } from "./crypto"
 import { encodeHexLowerCase } from "@oslojs/encoding"
-import { DatabaseConstraintError, type Where } from "./database_adapter"
+import {
+  type AccountRequirements,
+  createRequirementIncludes,
+  readRequirements
+} from "./account_requirements"
+import { DatabaseConstraintError, parent, type Where } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError, UsernameAlreadySetError } from "./errors"
 import { argon2idKey } from "./hashing"
 import type { Server, SharedServer } from "./server"
@@ -15,7 +20,7 @@ export interface PasswordValidationInfo {
 
 export type ValidatePassword = (info: PasswordValidationInfo) => boolean | Promise<boolean>
 
-export interface User {
+export interface User extends AccountRequirements {
   id: string
   // Null until the user has a verified email address.
   emailAddress: string | null
@@ -159,7 +164,8 @@ async function findUser(server: SharedServer, where: Where<"user">): Promise<Use
       ...(server.authMethods.password ? (["passwordHash", "passwordSalt"] as const) : []),
       ...(server.passkeyOnlyTables ? (["passkeyOnly"] as const) : []),
       ...(server.twoFactor ? (["twoFactorEnabled"] as const) : [])
-    ]
+    ],
+    include: createRequirementIncludes(server, parent("id"))
   })
 
   if (user === null) {
@@ -176,8 +182,7 @@ async function findUser(server: SharedServer, where: Where<"user">): Promise<Use
     picture: user.picture,
     passwordHash: user.passwordHash ?? null,
     passwordSalt: user.passwordSalt ?? null,
-    passkeyOnly: user.passkeyOnly ?? false,
-    twoFactorEnabled: user.twoFactorEnabled ?? false,
+    ...readRequirements(user, user),
     createdAt: user.createdAt,
     updatedAt: user.updatedAt
   }

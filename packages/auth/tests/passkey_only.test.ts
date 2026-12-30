@@ -618,7 +618,16 @@ describe.each(
       .map((step) => getStatement(step).replace(/'[^']*'/g, "''"))
 
     recorded.restore()
-    expect(statements.filter((statement) => /passkey_only|recovery/.test(statement))).toEqual([])
+
+    // The column is only named where it may be missing.
+    const optional = /\(SELECT \(SELECT "?passkey_only"? FROM .+? AS "?missing"?\)/g
+
+    expect(
+      statements.filter((statement) =>
+        /passkey_only|recovery/.test(statement.replace(optional, "false"))
+      )
+    ).toEqual([])
+
     await app.database.close()
   })
 })

@@ -286,6 +286,49 @@ describe.runIf(postgresURL !== undefined)("on a Postgres server", () => {
       }
     })
 
+    test.each([
+      { column: "passkey_only", password: "passkey_required", emailCode: "conflict" },
+      { column: "two_factor_enabled", password: "two_factor_required", emailCode: "ok" }
+    ])("signing in waits for a change of $column by an app with the option", async (expected) => {
+      let server: PostgresServerDatabase | null = null
+
+      const app = await createApp({
+        async createDatabase(config) {
+          server = await createPostgresServerDatabase({
+            ...config,
+            passkeyOnly: true,
+            twoFactor: true
+          })
+
+          const { close } = server
+          onTestFinished(() => close())
+          return server
+        }
+      })
+
+      const { whileWriting, waitForBlocked } = server!
+      await signUp(app, app.openBrowser())
+      const browser = app.openBrowser()
+      await expectOk(browser.run("start_email_code_signin", { emailAddress }))
+      const emailCode = app.lastCode("sendSigninEmailCode")
+      let results: Promise<string[]> | null = null
+
+      await whileWriting(
+        `UPDATE "user" SET ${expected.column} = true; DELETE FROM session`,
+        async () => {
+          results = Promise.all([
+            app.openBrowser().run("sign_in", { emailAddress, password }),
+            browser.run("verify_email_code_signin_email_code", { emailCode })
+          ])
+
+          await waitForBlocked(2)
+        }
+      )
+
+      expect(await results).toEqual([expected.password, expected.emailCode])
+      expect(await app.database.count("session")).toBe(expected.emailCode === "ok" ? 1 : 0)
+    })
+
     test("signing in while the account is deleted leaves no session", async () => {
       const app = await createApp({})
 

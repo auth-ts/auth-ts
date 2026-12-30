@@ -133,6 +133,16 @@ export function compileStep(
       : readAsText(reference)
   }
 
+  // SQL refuses a column that doesn't exist. But a name without a table belongs to the closest query
+  // that has it. Here that is the record if it has the column, and otherwise the query around it, where
+  // it's always false.
+  function readOptional(table: TableName, alias: string, field: string): string {
+    const column = getColumnName(table, field)
+    const key = getKeyName(table)
+
+    return `(SELECT (SELECT ${column} FROM ${getTableName(table)} AS stored WHERE stored.${key} = ${alias}.${key}) FROM (SELECT FALSE AS ${column}) AS missing)`
+  }
+
   // Never changes the side with an index. `targetId` is always text, whatever it refers to.
   function convert(reference: Reference, storage: IdStorage): string {
     if (storage === "text" || storage === reference.storage) {
@@ -285,7 +295,9 @@ export function compileStep(
     getParent: GetParent
   ): string {
     const conditions = Object.entries(fields).map(([field, condition]) =>
-      compileCondition(getReference(table, alias, field), condition, getParent)
+      isOperator(condition) && "optional" in condition
+        ? `${readOptional(table, alias, field)} = ${addParam(condition.optional)}`
+        : compileCondition(getReference(table, alias, field), condition, getParent)
     )
 
     if (or !== undefined) {

@@ -1,5 +1,6 @@
 import { sessionTokenCookieNames, type VerifyingAction } from "./action_definitions"
 import { endCookie, getServerCookie, getSessionId } from "./cookies"
+import { createPasskeyOnlyCondition } from "./account_requirements"
 import {
   type Check,
   DatabaseConstraintError,
@@ -20,7 +21,7 @@ import {
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { createId, createIdValues, hasDerivedCodeIds, type NewRecordStep } from "./ids"
 import type { Server, SharedServer } from "./server"
-import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
+import { createSigninMethodLockStep } from "./signin_method"
 import { addSeconds } from "./time"
 
 type SignupAction = "signup" | "phone_number_signup"
@@ -214,7 +215,7 @@ export async function insertUserCodeVerification(
         insert: "verification",
         from: {
           table: "user",
-          where: { id: userId, ...contact, ...createNotPasskeyOnlyCondition(server) }
+          where: { id: userId, ...contact, ...createPasskeyOnlyCondition(server, false) }
         },
         values: { ...values, ...createIdValues(createId(server, "verification")), userId },
         result: "id"

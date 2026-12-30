@@ -7,6 +7,7 @@ import {
   renewedSessionTokenCookieName,
   temporarySessionTokenCookieName
 } from "./cookies"
+import { createPasskeyOnlyCondition, createTwoFactorCondition } from "./account_requirements"
 import {
   type Check,
   DatabaseConstraintError,
@@ -15,7 +16,12 @@ import {
   type UpdateInput,
   type Where
 } from "./database_adapter"
-import { ItemConflictError, ItemNotFoundError, PasskeyRequiredError } from "./errors"
+import {
+  ItemConflictError,
+  ItemNotFoundError,
+  PasskeyRequiredError,
+  TwoFactorRequiredError
+} from "./errors"
 import { createId, createIdValues, type NewRecordInput } from "./ids"
 import { logActionInternalError } from "./logging"
 import {
@@ -29,12 +35,9 @@ import {
   hashSessionSecret,
   parseSessionToken
 } from "./session_token"
-import {
-  createNotPasskeyOnlyCondition,
-  createPasskeyOnlyLockSteps,
-  createSigninMethodLockStep
-} from "./signin_method"
+import { createSigninMethodLockStep } from "./signin_method"
 import { addSeconds } from "./time"
+import { getUser } from "./user"
 import {
   createSessionUserLockStep,
   createSessionVerificationsCondition,
@@ -203,7 +206,7 @@ export function createSessionInsertInput(
   }
 }
 
-// Passkey sign-in has its own function, so this one refuses passkey-only accounts.
+// Only for a sign-in with a password. The others save their session together with what they use up.
 export async function createSession(
   server: Server,
   userId: string,
@@ -230,38 +233,29 @@ export async function createSession(
             }
           }
         ],
-    { id: userId, ...createNotPasskeyOnlyCondition(server) }
+    {
+      id: userId,
+      ...createPasskeyOnlyCondition(server, false),
+      ...(rememberedDeviceId === null && createTwoFactorCondition(server, false))
+    }
   )
 
-  let id: string | null = null
-  let passkeyOnlyCount = 0
+  let id: string | null
 
   try {
-    if (server.passkeyOnlyTables || rememberedDeviceId !== null || session.id === null) {
-      const lockSteps = createPasskeyOnlyLockSteps(server, userId)
-
-      const results = await server.database.transaction([
-        ...lockSteps,
-        { insert: "session", ...insertInput, result: "id" },
-        ...(rememberedDeviceId === null
-          ? []
-          : [
-              {
-                update: "verification",
-                where: { id: rememberedDeviceId, action: "remembered_device" },
-                ...createRememberedDeviceTarget(session)
-              } as const
-            ]),
-        ...(server.passkeyOnlyTables
-          ? [{ count: "user", where: { id: userId, passkeyOnly: true } } as const]
-          : [])
-      ])
-
-      id = results[lockSteps.length] as string | null
-      passkeyOnlyCount = server.passkeyOnlyTables ? (results.at(-1) as number) : 0
-    } else if ((await server.database.insert("session", insertInput)) > 0) {
-      id = session.id
-    }
+    ;[, id] = await server.database.transaction([
+      createSigninMethodLockStep(userId),
+      { insert: "session", ...insertInput, result: "id" },
+      ...(rememberedDeviceId === null
+        ? []
+        : [
+            {
+              update: "verification",
+              where: { id: rememberedDeviceId, action: "remembered_device" },
+              ...createRememberedDeviceTarget(session)
+            } as const
+          ])
+    ])
   } catch (error) {
     if (error instanceof DatabaseConstraintError) {
       throw new ItemConflictError()
@@ -270,12 +264,15 @@ export async function createSession(
     throw new Error(`failed to insert into session table: ${String(error)}`)
   }
 
+  // Something changed since the user was read.
   if (id === null) {
-    if (passkeyOnlyCount > 0) {
+    const { passkeyOnly, twoFactorEnabled } = await getUser(server, userId)
+
+    if (passkeyOnly) {
       throw new PasskeyRequiredError()
     }
 
-    throw new ItemNotFoundError()
+    throw twoFactorEnabled ? new TwoFactorRequiredError() : new ItemNotFoundError()
   }
 
   return { session: { ...session, id, userId }, sessionSecret }

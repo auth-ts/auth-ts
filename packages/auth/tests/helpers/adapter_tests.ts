@@ -307,6 +307,57 @@ export function testAdapter(open: () => Promise<TestDatabase>): void {
       expect(passkeyOnly).toBe(true)
     }))
 
+  test("compares a flag that may be missing", () =>
+    use(async (database) => {
+      await database.transaction([
+        createUser("a", { passkeyOnly: true }),
+        createUser("b", { twoFactorEnabled: true }),
+        createSession("1", "a", at(5)),
+        createSession("2", "b", at(9))
+      ])
+
+      const where = { passkeyOnly: { optional: true } } as const
+
+      const results = await database.transaction([
+        { findMany: "user", where, select: ["id"] },
+        { count: "user", where: { passkeyOnly: { optional: false } } },
+        {
+          count: "user",
+          where: { passkeyOnly: { optional: false }, twoFactorEnabled: { optional: true } }
+        },
+        {
+          findMany: "session",
+          where: {},
+          select: ["id"],
+          include: {
+            user: { table: "user", where: { id: parent("userId"), ...where }, select: [] }
+          },
+          orderBy: [["id", "asc"]]
+        },
+        {
+          delete: "session",
+          where: {},
+          when: [{ missing: "user", where: { id: "a", ...where } }],
+          result: "count"
+        },
+        { update: "user", where, set: { passkeyOnly: false }, result: "count" },
+        { count: "user", where }
+      ])
+
+      expect(results).toStrictEqual([
+        [{ id: "a" }],
+        1,
+        1,
+        [
+          { id: "1", user: {} },
+          { id: "2", user: null }
+        ],
+        0,
+        1,
+        0
+      ])
+    }))
+
   test("sorts, and finds related records", () =>
     use(async (database, toId) => {
       await database.transaction([

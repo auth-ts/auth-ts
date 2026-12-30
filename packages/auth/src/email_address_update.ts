@@ -17,6 +17,7 @@ import {
   parseSessionToken
 } from "./session_token"
 import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
+import { createTwoFactorMethodCheck } from "./two_factor"
 import {
   anyUserActions,
   createUserVerificationInsertStep,
@@ -324,14 +325,10 @@ export async function completeEmailAddressUpdate(
         },
         when
       ),
-      ...(server.twoFactor
-        ? [
-            createVerificationDeletionStep({ userId, action: "remembered_device" }, [
-              ...when,
-              { exists: "twoFactor", where: { userId, method: "email_code" } }
-            ])
-          ]
-        : []),
+      createVerificationDeletionStep({ userId, action: "remembered_device" }, [
+        ...when,
+        createTwoFactorMethodCheck(server, userId, "email_code")
+      ]),
       {
         update: "user",
         where: {

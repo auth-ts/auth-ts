@@ -638,7 +638,7 @@ export const database: DatabaseAdapter = {
 }
 ```
 
-- **`optional`** has fields that your database may not have, because their option was never turned on. `findOne` returns `null` without them, and a step in a transaction never has it. If your database can look for any field, leave `hasField` out.
+- **`optional`** has fields that your database may not have, because their option was never turned on. `findOne` returns `null` without them, and a step in a transaction never has it. The [`optional` in a `where`](#what-the-steps-contain) is something else. If your database can look for any field, leave `hasField` out.
 - **A `cleanup`** deletes expired records and has nothing to count, so the method returns `0`. See the [rules](#rules).
 
 `runSteps` returns this for each step, in the same order:
@@ -665,7 +665,7 @@ An `insert` with `onConflict` never asks for the ID, because it could be the one
 
 The library never sends a function to run inside a transaction, so a database that takes a list of statements works too. Every condition is in the input:
 
-- **`where`** compares fields. `{ expiresAt: { gt: new Date() } }` has an operator and `{ id: "a" }` doesn't. A `Date` is a value, so compare its time, not the object. All of them have to match, and at least one of `or`.
+- **`where`** compares fields. `{ expiresAt: { gt: new Date() } }` has an operator and `{ id: "a" }` doesn't. A `Date` is a value, so compare its time, not the object. All of them have to match, and at least one of `or`. `{ passkeyOnly: { optional: true } }` compares a flag that your database may not have, because no app with the option used it yet. It counts as `false` then, and also if the record has no value. Look for the field every time, because it can be added while your app runs.
 - **`when`** looks at other records: one has to exist, none may exist, or there have to be fewer than a number. `anyOf` has groups of these, and one group has to pass.
 - **`from`** is a record that has to exist. Otherwise nothing is saved.
 - **`parent("userId")`** is a value from another record: the one in `from`, or else the one that is found, updated or deleted.

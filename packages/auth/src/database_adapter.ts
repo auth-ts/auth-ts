@@ -145,6 +145,12 @@ export type Condition<V, P = ParentField> =
   | P
   | { not: V | P }
   | { in: readonly NonNullable<V>[] }
+  /**
+   * For a field that the database may not have, because its option was never turned on. It counts as
+   * `false` then, and also if the record has no value. The database can get the field at any time, so
+   * don't remember that it's missing.
+   */
+  | (V extends boolean ? { optional: V } : never)
   | (V extends number | Date ? { lt: V } | { lte: V } | { gt: V } | { gte: V } : never)
 
 /** Every field has to match, and at least one of `or`. `P` is `never` where there is no parent. */
@@ -218,7 +224,8 @@ export type FindOneInput<
 > = FindInput<K, S, I> & {
   /**
    * Fields in `where` that the database may not have, because their option was never turned on. Then
-   * nothing matches. Only the method has it, because looking for a field can take another request.
+   * nothing matches, and it doesn't have to look at every record to say so. Only the method has it,
+   * because looking for a field can take another request.
    */
   optional?: readonly FieldName<K>[]
 }

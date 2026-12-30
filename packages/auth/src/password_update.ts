@@ -1,4 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
+import { createPasskeyOnlyCondition } from "./account_requirements"
 import type { Check } from "./database_adapter"
 import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import { generateHashingSalt } from "./hashing"
@@ -9,14 +10,10 @@ import {
 import type { Server } from "./server"
 import { getServerCookie, getSessionId } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
-import {
-  createNotPasskeyOnlyCondition,
-  createOtherSigninMethodCheck,
-  createSigninMethodLockStep
-} from "./signin_method"
+import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
 import {
   createPasswordRemovalCleanupSteps,
-  createTwoFactorVerificationSessionsDeletionSteps
+  createTwoFactorVerificationSessionsDeletionStep
 } from "./two_factor"
 import { hashUserPassword } from "./user"
 import {
@@ -167,7 +164,7 @@ export async function completePasswordUpdateSession(
   const session = { id: passwordUpdateSessionId, userId, identityVerified: true }
 
   const when: Check[] = [
-    { exists: "user", where: { id: userId, ...createNotPasskeyOnlyCondition(server) } },
+    { exists: "user", where: { id: userId, ...createPasskeyOnlyCondition(server, false) } },
     {
       anyOf: [
         [{ exists: "verification", where: { ...session, action: "password_update" } }],
@@ -186,7 +183,7 @@ export async function completePasswordUpdateSession(
       createSigninMethodLockStep(userId),
       // Before the password is saved, while the checks still show whether it will be. If another
       // request saved a first password already, sign-ins with that one have to stay.
-      ...createTwoFactorVerificationSessionsDeletionSteps(server, userId, when),
+      createTwoFactorVerificationSessionsDeletionStep(userId, when),
       // A first password replaces nothing.
       createUserActionsDeletionStep(userId, passwordUpdateSessionId, [
         { exists: "user", where: { id: userId, passwordHash: { not: null } } },
@@ -227,7 +224,7 @@ export async function completePasswordRemoval(
   const userWithPassword = {
     id: userId,
     passwordHash: { not: null },
-    ...createNotPasskeyOnlyCondition(server)
+    ...createPasskeyOnlyCondition(server, false)
   }
 
   const verified = {
