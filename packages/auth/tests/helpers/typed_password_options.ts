@@ -1,12 +1,8 @@
-import {
-  type AuthDatabase,
-  createAuth,
-  type PasswordOptions,
-  type PasswordPhoneOptions
-} from "../../src/index"
+import type { DatabaseAdapter } from "@auth-ts/auth/adapters"
+import { createAuth, type PasswordOptions, type PasswordPhoneOptions } from "../../src/index"
 
 // Only compiled, against the source here and the published package in declarations.test.ts.
-declare const database: AuthDatabase
+declare const database: DatabaseAdapter
 
 const send = async (): Promise<void> => {}
 

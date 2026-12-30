@@ -27,6 +27,7 @@ import {
   InvalidUsernameUpdateSessionTokenError,
   ItemNotFoundError
 } from "../src/index"
+import { decodeId, encodeId } from "../src/session_token"
 import { actions } from "./helpers/actions"
 import { allMethodsWithOAuth, createTestApp, type TestApp } from "./helpers/app"
 import { startEveryFlow } from "./helpers/every_flow"
@@ -242,7 +243,7 @@ describe.each(Object.keys(flows) as SessionTokenKey[])("%s on a page", (tokenKey
       app,
       browser,
       token,
-      id: token.split(".")[0]!,
+      id: decodeId(token.split(".")[0]!)!,
       steps: recordSteps(),
       run: async (): Promise<object> => await app.auth[validate](browser.openPage())
     }
@@ -265,7 +266,7 @@ describe.each(Object.keys(flows) as SessionTokenKey[])("%s on a page", (tokenKey
   test("refuses a malformed token without reading the database", async () => {
     const { app, browser, token, id, steps, run } = await startFlow()
 
-    for (const malformed of ["", id, `${id}.!`, `${token}.a`]) {
+    for (const malformed of ["", encodeId(id), `${encodeId(id)}.!`, `${token}.a`]) {
       browser.cookies.set(cookieName, malformed)
       const error = await run().catch((error: unknown) => error)
       expect(error).toBeInstanceOf(invalidTokenError)
@@ -291,8 +292,8 @@ describe.each(Object.keys(flows) as SessionTokenKey[])("%s on a page", (tokenKey
     }
 
     await expectInvalid(`a.${token.split(".")[1]}`, [recordRead])
-    await expectInvalid(`${id}.${Buffer.alloc(32).toString("base64")}`, reads)
-    await expectInvalid(`${id}.${Buffer.alloc(31).toString("base64")}`, reads)
+    await expectInvalid(`${encodeId(id)}.${Buffer.alloc(32).toString("base64")}`, reads)
+    await expectInvalid(`${encodeId(id)}.${Buffer.alloc(31).toString("base64")}`, reads)
     const now = app.database.toSQLDate(Date.now())
     await app.database.query(`UPDATE ${table} SET expires_at = ${now} WHERE id = '${id}'`)
     await expectInvalid(token, [recordRead])

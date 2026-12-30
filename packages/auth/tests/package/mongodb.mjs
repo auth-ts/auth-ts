@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { DatabaseConstraintError } from "@auth-ts/auth/adapters"
-import { MongoDatabase, runSteps } from "@auth-ts/auth/adapters/mongodb"
+import { mongodbAdapter, runSteps } from "@auth-ts/auth/adapters/mongodb"
 import { MongoServerError } from "mongodb"
 import driver from "mongodb/package.json" with { type: "json" }
 
@@ -13,8 +13,8 @@ const client = {
 }
 
 for (const database of [
-  new MongoDatabase(client),
-  new MongoDatabase((steps) => runSteps(client, steps))
+  mongodbAdapter(client),
+  mongodbAdapter((steps) => runSteps(client, steps))
 ]) {
   await assert.rejects(
     database.insert("user", { values: { id: "a", createdAt: 1, updatedAt: 1 } }),

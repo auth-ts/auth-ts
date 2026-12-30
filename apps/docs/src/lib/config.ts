@@ -99,7 +99,7 @@ export function configure(c: Config) {
   const mongo = c.database === "MongoDB"
   const custom = c.database === "Your own SQL functions"
   const id = getIdChoices(c.database).includes(c.ids) ? ids[c.ids] : null
-  const mongoOptions = id === null ? "" : `, { id: ${id} }`
+  const idOptions = id === null ? "" : `, { id: ${id} }`
   const oauth = c.google || c.github
   const { email, phone } = getContacts(c)
 
@@ -119,13 +119,9 @@ export function configure(c: Config) {
   const secondStepMissing =
     c.password && c.twoFactor && !second.totp && !second.email && !second.phone
 
-  const parts = [
-    mongo
-      ? "database"
-      : custom
-        ? "database: authDatabase"
-        : `database: { db${id === null ? "" : `, id: ${id}`} }`
-  ]
+  const drizzle = !mongo && !custom
+
+  const parts = [drizzle ? `database: drizzleAdapter(db${idOptions})` : "database"]
 
   const guides: FlowKey[] = []
 
@@ -244,24 +240,18 @@ import { drizzle } from "drizzle-orm/d1"
 
 export const db = drizzle(env.DB)`
         : mongo
-          ? `import { MongoDatabase } from "@auth-ts/auth/adapters/mongodb"
+          ? `import { mongodbAdapter } from "@auth-ts/auth/adapters/mongodb"
 import { MongoClient } from "mongodb"
 
 const client = new MongoClient(process.env.MONGODB_URI!)
-export const database = new MongoDatabase(client${mongoOptions})`
-          : `import { createAuthDatabase } from "@auth-ts/auth"
+export const database = mongodbAdapter(client${idOptions})`
+          : `import { sqlAdapter } from "@auth-ts/auth/adapters/sql"
 import { query, transaction } from "./adapter"
 
-export const authDatabase = createAuthDatabase({
-  dialect: "sqlite",${
-    id === null
-      ? ""
-      : `
-  id: ${id},`
-  }
-  query,
-  transaction
-})`
+export const database = sqlAdapter(
+  { query, transaction },
+  { dialect: "sqlite"${id === null ? "" : `, id: ${id}`} }
+)`
 
   const install =
     "pnpm add @auth-ts/auth" +
@@ -300,8 +290,8 @@ docker exec auth-mongodb mongosh --quiet --eval 'rs.initiate({ _id: "rs0", membe
 
   const files: Record<string, string> = {
     "src/lib/auth.ts": `import { createAuth } from "@auth-ts/auth"
-import { setCookie } from "@tanstack/react-start/server"
-import { ${mongo ? "database" : custom ? "authDatabase" : "db"} } from "./database"
+${drizzle ? 'import { drizzleAdapter } from "@auth-ts/auth/adapters/drizzle"\n' : ""}import { setCookie } from "@tanstack/react-start/server"
+import { ${drizzle ? "db" : "database"} } from "./database"
 
 export const auth = createAuth({
   ${parts.join(",\n  ")}
@@ -340,7 +330,7 @@ import { MongoClient } from "mongodb"
 const client = new MongoClient(process.env.MONGODB_URI!)
 
 try {
-  await createCollections(client${mongoOptions})
+  await createCollections(client${idOptions})
 } finally {
   await client.close()
 }`

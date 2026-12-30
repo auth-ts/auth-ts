@@ -5,17 +5,26 @@ description: "Connect your database and create what auth.ts stores in it."
 
 Pass one of these to `createAuth` as `database`:
 
-| Your database                    | What to pass                                                                            | How to create the tables                           |
-| -------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| SQLite or Postgres, Drizzle      | `{ db }`, with your Drizzle connection                                                  | [Generate a Drizzle schema](#generate-your-schema) |
-| MongoDB                          | [`new MongoDatabase(client)`](#mongodb)                                                 | [`createCollections`](#mongodb)                    |
-| SQLite, your own SQL functions   | [`createAuthDatabase({ query, transaction })`](#without-drizzle)                        | [Generate SQL](#without-drizzle)                   |
-| Postgres, your own SQL functions | [`createAuthDatabase({ query, transaction, dialect: "postgresql" })`](#without-drizzle) | [Generate SQL](#without-drizzle)                   |
-| Any other                        | [Your own `DatabaseAdapter`](#without-sql)                                              | Up to your adapter                                 |
+| Your database                       | What to pass                                             | How to create the tables                           |
+| ----------------------------------- | -------------------------------------------------------- | -------------------------------------------------- |
+| SQLite, D1 or Postgres with Drizzle | `drizzleAdapter(db)`, with your Drizzle connection       | [Generate a Drizzle schema](#generate-your-schema) |
+| MongoDB                             | [`mongodbAdapter(client)`](#mongodb)                     | [`createCollections`](#mongodb)                    |
+| SQLite or Postgres without Drizzle  | [`sqlAdapter(functions, { dialect })`](#without-drizzle) | [Generate SQL](#without-drizzle)                   |
+| Any other                           | [Your own `DatabaseAdapter`](#without-sql)               | Up to your adapter                                 |
+
+Each comes from its own path, so your app only loads the one it uses:
+
+```ts
+import { drizzleAdapter } from "@auth-ts/auth/adapters/drizzle"
+import { mongodbAdapter } from "@auth-ts/auth/adapters/mongodb"
+import { sqlAdapter } from "@auth-ts/auth/adapters/sql"
+```
+
+They take your connection first and their settings second, such as [names](#table-and-column-names) and [IDs](#ids).
 
 The [configurator](/docs/configurator) has the files for SQLite, Postgres, Cloudflare D1 and MongoDB. The next steps are for Drizzle, and start with a [connection](/docs/installation#connect-your-database) exported as `db` from `src/lib/database.ts`.
 
-Asynchronous SQLite connections without `batch`, such as Drizzle on OP-SQLite, SQLite Cloud or Turso Database, aren't supported.
+`drizzleAdapter` finds out from the connection whether it's SQLite or Postgres. It refuses every other one, such as MySQL. Asynchronous SQLite connections without `batch`, such as Drizzle on OP-SQLite, SQLite Cloud or Turso Database, aren't supported either.
 
 `drizzle-orm/sqlite-proxy` needs a `batch` function that runs its statements in order in one transaction, and undoes all of them if one fails. Nothing else can use the connection until it's done, or a query of another request could be undone too.
 
@@ -323,11 +332,11 @@ The next migration also drops three indexes of `verification` and creates them a
 
 ## Table and column names
 
-With Drizzle and `createAuthDatabase`, names are singular and in snake_case by default, such as `recovery_code` and `email_address`. Two options change that:
+With `drizzleAdapter` and `sqlAdapter`, names are singular and in snake_case by default, such as `recovery_code` and `email_address`. Two options change that:
 
 ```ts
 export const auth = createAuth({
-  database: { db, plural: true, camelCase: true }
+  database: drizzleAdapter(db, { plural: true, camelCase: true })
   // your other settings
 })
 ```
@@ -345,11 +354,11 @@ The flag isn't a way to start again with an empty database. `camelCase` alone do
 
 ## IDs
 
-Every record has an ID of 16 random characters by default. `id` in `database` changes that for new records, and for the types of the columns:
+Every record has an ID of 16 random characters by default. `id` in the settings of the adapter changes that for new records, and for the types of the columns:
 
 ```ts
 export const auth = createAuth({
-  database: { db, id: "uuid" }
+  database: drizzleAdapter(db, { id: "uuid" })
   // your other settings
 })
 ```
@@ -365,20 +374,19 @@ export const auth = createAuth({
 Your function gets the name of the table, so each can have a prefix:
 
 ```ts
-database: { db, id: (table) => `${table}_${nanoid()}` }
+database: drizzleAdapter(db, { id: (table) => `${table}_${nanoid()}` })
 ```
 
 You can also choose for each table. `default` is for the ones you leave out, and they stay random strings without it:
 
 ```ts
-database: {
-  db,
+database: drizzleAdapter(db, {
   id: {
     default: "uuid",
     user: "integer",
     session: () => nanoid()
   }
-}
+})
 ```
 
 The tables are `user`, `session`, `verification`, `passkey`, `oauthAccount`, `twoFactor` and `recoveryCode`, also with `plural` or `camelCase`. Rate limits have no ID.
@@ -450,28 +458,33 @@ Changing the type is different, for example from text to integers, or to UUIDs o
 
 ## Without Drizzle
 
-`createAuthDatabase` takes two functions that run SQL. This one uses Cloudflare D1:
+`sqlAdapter` takes two functions that run SQL, and the `dialect` they run it on. These use Cloudflare D1:
 
-```ts
-import { createAuthDatabase } from "@auth-ts/auth"
+```ts title="src/lib/database.ts"
+import { sqlAdapter } from "@auth-ts/auth/adapters/sql"
 import { env } from "cloudflare:workers"
 
-export const authDatabase = createAuthDatabase({
-  query: (statement, params) =>
-    env.DB.prepare(statement)
-      .bind(...params)
-      .raw(),
-  async transaction(statements) {
-    const results = await env.DB.batch(
-      statements.map(({ statement, params }) => env.DB.prepare(statement).bind(...params))
-    )
+export const database = sqlAdapter(
+  {
+    query: (statement, params) =>
+      env.DB.prepare(statement)
+        .bind(...params)
+        .raw(),
+    async transaction(statements) {
+      const results = await env.DB.batch(
+        statements.map(({ statement, params }) => env.DB.prepare(statement).bind(...params))
+      )
 
-    return results.map(({ results }) => results.map((row) => Object.values(row as object)))
-  }
-})
+      return results.map(({ results }) => results.map((row) => Object.values(row as object)))
+    }
+  },
+  { dialect: "sqlite" }
+)
 ```
 
-Pass it to `createAuth` as `database: authDatabase`. It also takes `plural`, `camelCase`, [`id`](#ids) and `dialect`, which is `"sqlite"` unless you set it to `"postgresql"`. On Postgres, run `transaction` with repeatable read isolation, so a one-time code can't be used twice at the same moment. Postgres then sometimes refuses a transaction with the error code `40001` or `40P01`. Throw that error as it is, and auth.ts tries again.
+Pass `database` to `createAuth`. For Postgres, `dialect` is `"postgresql"`. The settings also have `plural`, `camelCase` and [`id`](#ids).
+
+On Postgres, run `transaction` with repeatable read isolation, so a one-time code can't be used twice at the same moment. Postgres then sometimes refuses a transaction or a single write with the error code `40001` or `40P01`. Throw that error as it is, and auth.ts tries again, up to five times in total. It never sends anything again after another error, such as a lost connection, because the write could have been saved.
 
 To get the tables as SQL:
 
@@ -500,11 +513,11 @@ pnpm add mongodb
 On a server that keeps running, such as Node.js, pass it your client:
 
 ```ts title="src/lib/database.ts"
-import { MongoDatabase } from "@auth-ts/auth/adapters/mongodb"
+import { mongodbAdapter } from "@auth-ts/auth/adapters/mongodb"
 import { MongoClient } from "mongodb"
 
 const client = new MongoClient(process.env.MONGODB_URI!)
-export const database = new MongoDatabase(client)
+export const database = mongodbAdapter(client)
 ```
 
 Pass `database` to `createAuth`. It uses the database in the connection string, or `dbName` if you set that option on the client. It needs MongoDB 7 or newer, and transactions, so the server has to run as a [replica set](https://www.mongodb.com/docs/manual/replication/). Atlas clusters are.
@@ -530,11 +543,11 @@ node --env-file=.env scripts/push.ts
 
 It creates the collections for every option. When you turn one on later, skip the steps that say to create the tables again.
 
-For [other IDs](#ids), pass the same `id` to both: `new MongoDatabase(client, { id: "uuid" })` and `createCollections(client, { id: "uuid" })`. They're always strings, and MongoDB can't make integers.
+For [other IDs](#ids), pass the same `id` to both: `mongodbAdapter(client, { id: "uuid" })` and `createCollections(client, { id: "uuid" })`. They're always strings, and MongoDB can't make integers.
 
 Without the indexes, nothing keeps email addresses and usernames unique, and there's no error that tells you.
 
-A Cloudflare Worker can't use a connection again in another request. The [MongoDB example](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-mongodb) keeps the client in a Durable Object, calls `runSteps` there, and passes `MongoDatabase` a function instead.
+A Cloudflare Worker can't use a connection again in another request. The [MongoDB example](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-mongodb) keeps the client in a Durable Object, calls `runSteps` there, and passes `mongodbAdapter` a function instead.
 
 ### How records are stored
 
@@ -572,7 +585,7 @@ import {
 } from "@auth-ts/auth/adapters"
 ```
 
-An adapter has seven methods:
+Pass it to `createAuth` as it is, such as `database: myAdapter`. An adapter has seven methods:
 
 | Method                | What it does                                                                     | Returns                                         |
 | --------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------- |
@@ -583,7 +596,59 @@ An adapter has seven methods:
 | `delete`              | Deletes every record that matches.                                               | How many it deleted                             |
 | `transaction`         | Runs a list of the calls above in order.                                         | The result of each                              |
 
-In a transaction, a write only has a result if its step has `result`. With `"count"` it's the number above, also when that is `0`. With `"id"`, an `insert` returns the ID of the new record, or `null` if nothing was saved. The others return `undefined` in their place in the list, so your database doesn't have to count them. A `delete` with `cleanup` never counts: it returns `0`, or `undefined` in a transaction.
+### One function for all of them
+
+A step of a transaction has everything that the method takes, so the other six can each run one step. Then you only write `runSteps`, which runs a list of steps in one transaction and returns one result for each:
+
+```ts title="src/lib/adapter.ts"
+import type { DatabaseAdapter, Step, StepResults } from "@auth-ts/auth/adapters"
+import { hasField, runSteps } from "./store"
+
+// A step has the result that its method returns.
+async function run<T>(step: object): Promise<T> {
+  const [result] = await runSteps([step as Step])
+  return result as T
+}
+
+export const database: DatabaseAdapter = {
+  async findOne(table, { optional = [], ...input }) {
+    for (const field of optional) {
+      if (!(await hasField(table, field))) {
+        return null
+      }
+    }
+
+    return await run({ findOne: table, ...input })
+  },
+  findMany: (table, input) => run({ findMany: table, ...input }),
+  count: (table, input) => run({ count: table, ...input }),
+  // The methods always count. A step only does if it asks for it.
+  insert: (table, input) => run({ insert: table, ...input, result: "count" }),
+  update: (table, input) => run({ update: table, ...input, result: "count" }),
+  async delete(table, input) {
+    if (input.cleanup) {
+      await run({ delete: table, ...input })
+      return 0
+    }
+
+    return await run({ delete: table, ...input, result: "count" })
+  },
+  transaction: async <const S extends readonly Step[]>(steps: S) =>
+    (await runSteps(steps)) as StepResults<S>
+}
+```
+
+- **`optional`** has fields that your database may not have, because their option was never turned on. `findOne` returns `null` without them, and a step in a transaction never has it. If your database can look for any field, leave `hasField` out.
+- **A `cleanup`** deletes expired records and has nothing to count, so the method returns `0`. See the [rules](#rules).
+
+`runSteps` returns this for each step, in the same order:
+
+| Step                                        | Result                                                      |
+| ------------------------------------------- | ----------------------------------------------------------- |
+| `findOne`, `findMany`, `count`              | What the method returns                                     |
+| A write without `result`, such as a cleanup | `undefined`, so your database doesn't have to count         |
+| A write with `result: "count"`              | The number that the method returns, also when it's `0`      |
+| An `insert` with `result: "id"`             | The ID of the new record as a string, or `null` without one |
 
 ```ts
 const [, deleted] = await database.transaction([
@@ -592,7 +657,11 @@ const [, deleted] = await database.transaction([
 ])
 ```
 
-`DatabaseRecords` has the type of every record. You decide how to store and name them. Flags such as `passkeyOnly` are always `true` or `false`, and dates such as `createdAt` are always a `Date`, in what you get and in what you return. Keep their milliseconds. Only `resetAt` of a rate limit is a number.
+An `insert` with `onConflict` never asks for the ID, because it could be the one of an older record.
+
+### What the steps contain
+
+`DatabaseRecords` has the type of every record. You decide how to store and name them. Flags such as `passkeyOnly` are always `true` or `false`, and dates such as `createdAt` are always a `Date`, in what you get and in what you return. Keep their milliseconds. Only `resetAt` of a rate limit is a number, so auth.ts can add to it.
 
 The library never sends a function to run inside a transaction, so a database that takes a list of statements works too. Every condition is in the input:
 
@@ -600,24 +669,33 @@ The library never sends a function to run inside a transaction, so a database th
 - **`when`** looks at other records: one has to exist, none may exist, or there have to be fewer than a number. `anyOf` has groups of these, and one group has to pass.
 - **`from`** is a record that has to exist. Otherwise nothing is saved.
 - **`parent("userId")`** is a value from another record: the one in `from`, or else the one that is found, updated or deleted.
+- **`inserted("user", "id")`** is a value from the record that the step right before it inserted, if that also matches the conditions you pass. Otherwise there is none, and you can throw an error. An earlier step or another transaction never counts.
 
-- **`inserted("user", "id")`** is a value from the record that the step right before inserted, if that also matches the conditions you pass. Otherwise there is none, and you can throw an error. You only need it if your database makes the IDs of users.
+You only need `inserted` if your database makes the IDs of users, even if it makes no others. auth.ts doesn't know the ID of a new user then, so it asks for `id` of the user, and for `userId` of the connected account or session, whichever step comes right before.
+
+### IDs of an adapter
 
 An adapter with other [IDs](#ids) has them in `id`, such as `readonly id = "uuid"`. auth.ts makes the UUIDs and calls your functions, so an `insert` has the `id` in `values`. Only with `"integer"` it's missing. Then your database makes one, never uses it again, and returns it as a string.
 
-If `id` has a strategy for `verification`, or a `default`, also keep `targetId` with `action` unique for the actions in `singletonVerificationActions`. An `insert` that replaces one of them then has `conflictFields`, and compares those two instead of the ID. The record that is already there keeps its ID. Without a strategy, save the `id` of a `verification` as text, because a code has the ID of what it belongs to with its `action`.
+If `id` has a strategy for `verification`, or a `default`, also keep `targetId` with `action` unique for the actions in `singletonVerificationActions`. An `insert` that replaces one of them then has `conflictFields`, and compares those two instead of the ID. The record that is already there keeps its ID.
 
-The types in your editor describe the rest. These rules keep accounts safe:
+Without a strategy, a code has the ID of what it belongs to with its `action`, so save the `id` of a `verification` as text. `onConflict` compares the ID then. Only after a `DatabaseConstraintError`, auth.ts runs the transaction once more with `conflictFields`. That replaces a code from before you removed the strategy, which has another ID. If you never had one, you can throw an error for `conflictFields`.
+
+### Rules
+
+The types in your editor describe the rest. They keep accounts safe:
 
 - **Check and save in one step.** If two requests use the same code at the same moment, only one `delete` can count `1`. Records that a foreign key deletes with it don't count.
-- **Undo a transaction if any part fails.** A step that matches nothing isn't a failure, and the ones after it still run.
+- **Run the steps in order.** Each one sees what the ones before it changed. A step that matches nothing isn't a failure, and the ones after it still run.
+- **Undo a transaction if any part fails.**
+- **Count what matched,** also if an `update` sets the values that a record already has, or has an empty `set`. Some databases only count what is different.
 - **Make transactions that write the same record wait for each other,** also for an `update` with an empty `set`. The later one has to see everything the earlier one changed. If your database refuses one of them instead, run it again. If it skips a write that changes nothing, also change a value of your own, such as a random ID.
-- **Don't save anything for a user or session that is being deleted.** Foreign keys do this for you. Without them, also write the user and session that a new record refers to, in the same transaction. Then a transaction that deletes one of them has to wait. Throw `DatabaseConstraintError` if one doesn't exist.
+- **Don't save anything for a record that is being deleted.** Without foreign keys, also write the user and session that a new record refers to, in the same transaction. Then a transaction that deletes one of them has to wait. Throw `DatabaseConstraintError` if one doesn't exist. Foreign keys do all of this for you. A verification can also belong to another one, and no foreign key knows that. When an `insert` of one has the other in `from`, write that one too, so it can't be deleted at the same moment.
 - **Leave out the records another transaction is writing in a `cleanup`.** The next one finds them. A transaction with only cleanups can delete in parts, and an error doesn't have to undo the finished ones. Next to other steps it does, and you can run the transaction again instead of leaving any out.
 - **Keep unique values unique,** and throw `DatabaseConstraintError` when one is taken: every `id` and rate limit `key`, the user's `emailAddress`, `phoneNumber` and `username`, the passkey's `webauthnCredentialId`, `provider` with `providerUserId`, a two-step method's `userId` with `method`, and the recovery code's `codeHash`. Any number of records can have `null`. If your adapter calls another service, such as a Durable Object, the error loses its class on the way. Return it as data and throw a new one.
 - **Use these defaults** when a value is left out: `false` for `twoFactorEnabled`, `passkeyOnly` and `identityVerified`, and `null` for the others. Throw an error if one that can't be `null` is missing, such as an `id`, and don't save anything. You can also refuse a `set` that makes one `null` before you know whether a record matches. The types don't allow it, and the library never sends one.
 - **Follow `cascade` when you delete a verification.** It also deletes the ones whose `targetId` is its ID and whose `action` is in `relatedVerificationActions`, and what belongs to those.
 
-The [MongoDB adapter](https://github.com/auth-ts/auth-ts/blob/main/packages/auth/src/adapters/mongodb.ts) is a complete one.
+The [MongoDB adapter](https://github.com/auth-ts/auth-ts/blob/main/packages/auth/src/adapters/mongodb.ts) is a complete one. To test yours, run [the tests that ours have to pass](https://github.com/auth-ts/auth-ts/blob/main/CONTRIBUTING.md#adding-a-database-adapter).
 
-There's no schema to generate, so `auth-ts generate` only works with Drizzle and `createAuthDatabase`.
+There's no schema to generate, so `auth-ts generate` only works with `drizzleAdapter` and `sqlAdapter`.

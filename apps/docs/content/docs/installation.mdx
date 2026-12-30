@@ -17,10 +17,10 @@ The examples use [TanStack Start](https://tanstack.com/start) with Drizzle on Cl
 
 Skip the Drizzle steps. Choose **MongoDB** in the [configurator](/docs/configurator) and copy all of its files, including `auth.ts` and the script that creates the collections. Run the commands it shows, then continue with [your first sign-in](/docs/first-sign-in).
 
-To write them yourself, add `src/lib/database.ts` and `scripts/push.ts` from [the MongoDB guide](/docs/database#mongodb). `database.ts` exports `database` instead of `db` there, so change two lines of the `auth.ts` below:
+To write them yourself, add `src/lib/database.ts` and `scripts/push.ts` from [the MongoDB guide](/docs/database#mongodb). `database.ts` exports `database` instead of `db` there, so change the `auth.ts` below:
 
-- Replace `import { db } from "./database"` with `import { database } from "./database"`.
-- Replace `database: { db },` with `database,`.
+- Replace the imports of `drizzleAdapter` and `db` with `import { database } from "./database"`.
+- Replace `database: drizzleAdapter(db),` with `database,`.
 
 ### Drizzle
 
@@ -46,17 +46,18 @@ Add `auth.sqlite` to `.gitignore`, because it holds your users' data. For Postgr
 
 ### Another database
 
-To use SQLite or Postgres without Drizzle, pass [two functions that run SQL](/docs/database#without-drizzle). For any other database, write [an adapter](/docs/database#without-sql). Pass either one as `database` in the `auth.ts` below, in place of `{ db }`.
+To use SQLite or Postgres without Drizzle, pass [two functions that run SQL](/docs/database#without-drizzle) to `sqlAdapter`. For any other database, write [an adapter](/docs/database#without-sql). Pass either one as `database` in the `auth.ts` below, in place of `drizzleAdapter(db)`.
 
 ## Create the auth server
 
 ```ts title="src/lib/auth.ts"
 import { createAuth } from "@auth-ts/auth"
+import { drizzleAdapter } from "@auth-ts/auth/adapters/drizzle"
 import { setCookie } from "@tanstack/react-start/server"
 import { db } from "./database"
 
 export const auth = createAuth({
-  database: { db },
+  database: drizzleAdapter(db),
   emailAddress: {
     sendCode: async ({ to, code, purpose }) => {
       console.log(to, `Your ${purpose} code is: ${code}`)
@@ -122,12 +123,13 @@ The client knows your methods from the type of what you pass to `createAuth`. If
 ```diff title="src/lib/auth.ts"
 -import { createAuth } from "@auth-ts/auth"
 +import { type AuthOptions, createAuth } from "@auth-ts/auth"
+ import { drizzleAdapter } from "@auth-ts/auth/adapters/drizzle"
  import { setCookie } from "@tanstack/react-start/server"
  import { db } from "./database"
 
 -export const auth = createAuth({
 +const options = {
-   database: { db },
+   database: drizzleAdapter(db),
    // Keep emailAddress and signinCode as they are.
    setCookie
 -})

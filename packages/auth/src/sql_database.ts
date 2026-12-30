@@ -15,64 +15,62 @@ import {
   type UpdateInput
 } from "./database_adapter"
 import {
-  type AuthDatabaseNames,
   type Dialect,
   quoteName,
   renameColumn,
-  renameTable
+  renameTable,
+  type SQLDetails,
+  sqlDetails,
+  type SQLNames
 } from "./database_names"
-import type { DatabaseMakesUserIds } from "./client_types"
-import { checkSwitch, isPlainObject } from "./feature_options"
-import { type IdColumns, type IdOption, resolveIds } from "./ids"
-import { checkSettings } from "./option_checks"
-import { hasWebauthnUserHandles } from "./schema"
-import type { SharedServer } from "./server"
-import { createCleanupSteps } from "./verification"
 import {
   compileStep,
-  type DatabaseStatement,
   getColumnName,
   getTableName,
+  type SQLStatement,
   toDialectStatement
 } from "./database_statements"
 import { stripErrorParams } from "./error_redaction"
+import { hasWebauthnUserHandles, type IdColumns, type IdOption, resolveIds } from "./ids"
 
-export interface AuthDatabaseDriver {
+export interface SQLDriver {
   /** Returns the rows, each with its values in the order of the columns. */
   query(statement: string, params: unknown[]): Promise<unknown[][]>
   /** Runs the statements in order, and undoes all of them if one fails. Returns the rows of each. */
-  transaction(statements: DatabaseStatement[]): Promise<unknown[][][]>
+  transaction(statements: SQLStatement[]): Promise<unknown[][][]>
 }
 
-export interface AuthDatabaseOptions extends AuthDatabaseDriver, AuthDatabaseNames {
-  /** `"sqlite"` unless you set it. */
-  dialect?: Dialect
-  /** Who makes the IDs, for every table or for each. Random strings by default. */
+/** The settings that Drizzle and your own SQL functions have in common. */
+export interface SQLSettings extends SQLNames {
+  /**
+   * Who makes the IDs: `"integer"`, `"uuid"` or your own function, for every table or for each.
+   * Random strings by default. Generate the tables again before you use another one.
+   */
   id?: IdOption
 }
 
-/** The adapter for Drizzle and `createAuthDatabase`. */
-export class AuthDatabase<MakesUserIds extends boolean = boolean> implements DatabaseAdapter {
-  public readonly dialect: Dialect
-  public readonly names: AuthDatabaseNames
+/** What `drizzleAdapter` and `sqlAdapter` return. */
+export class SQLDatabase implements DatabaseAdapter {
   public readonly id: IdOption | undefined
-  public readonly ids: IdColumns
-  /** Also in the type, because it decides what the client has to send. */
-  public readonly makesUserIds: MakesUserIds
-  private driver: AuthDatabaseDriver
+  public readonly makesUserIds: boolean
+  private driver: SQLDriver
+  private dialect: Dialect
+  private names: SQLNames
+  private ids: IdColumns
 
   constructor(
-    driver: AuthDatabaseDriver,
+    driver: SQLDriver,
     dialect: Dialect,
-    names: AuthDatabaseNames,
-    id?: IdOption
+    { id, plural = false, camelCase = false }: SQLSettings
   ) {
     this.driver = driver
     this.dialect = dialect
-    this.names = names
+    this.names = { plural, camelCase }
     this.id = id
     this.ids = resolveIds(id, dialect)
-    this.makesUserIds = hasWebauthnUserHandles(this.ids) as MakesUserIds
+    this.makesUserIds = hasWebauthnUserHandles(this.ids)
+    const details: SQLDetails = { dialect, names: this.names }
+    Object.assign(this, { [sqlDetails]: details })
   }
 
   public async findOne<
@@ -136,10 +134,11 @@ export class AuthDatabase<MakesUserIds extends boolean = boolean> implements Dat
   private async run(step: Step): Promise<unknown> {
     const { statement, params, readResult } = compileStep(step, this.dialect, this.ids)
 
-    const rows = await withConstraintError(() =>
+    const query = () =>
       this.driver.query(toDialectStatement(statement, this.dialect, this.names), params)
-    )
 
+    const isWrite = "insert" in step || "update" in step || "delete" in step
+    const rows = await withConstraintError(isWrite ? () => retryConflicts(query) : query)
     return readResult(rows)
   }
 
@@ -163,65 +162,9 @@ export class AuthDatabase<MakesUserIds extends boolean = boolean> implements Dat
   }
 }
 
-// Expired rows are ignored everywhere, so this only keeps the tables small.
-export async function cleanDatabase({
-  database,
-  allowRememberDevice,
-  session
-}: SharedServer): Promise<void> {
-  await database.transaction(createCleanupSteps(allowRememberDevice, new Date(), session.maxAge))
-}
-
-// Waits a day, because the clock of another server can be behind.
-export async function cleanRateLimits(database: DatabaseAdapter): Promise<void> {
-  await database.delete("rateLimit", {
-    where: { resetAt: { lte: Date.now() - 24 * 60 * 60 * 1000 } },
-    cleanup: true
-  })
-}
-
-const optionNames: Record<keyof AuthDatabaseOptions, null> = {
-  query: null,
-  transaction: null,
-  dialect: null,
-  id: null,
-  plural: null,
-  camelCase: null
-}
-
-/** Connects SQLite or Postgres without Drizzle, through two functions that run SQL. */
-export function createAuthDatabase<
-  const Id extends IdOption | undefined = undefined,
-  D extends Dialect = "sqlite"
->(
-  options: AuthDatabaseOptions & { id?: Id; dialect?: D }
-): AuthDatabase<DatabaseMakesUserIds<{ id: Id; dialect: D }>> {
-  const { dialect = "sqlite", plural = false, camelCase = false, id } = options
-
-  for (const name of ["query", "transaction"] as const) {
-    if (typeof options[name] !== "function") {
-      throw new Error(`createAuthDatabase needs a ${name} function`)
-    }
-  }
-
-  // A class with the two functions can have fields of its own.
-  if (isPlainObject(options)) {
-    checkSettings("createAuthDatabase", options, optionNames)
-  }
-
-  checkSwitch("plural in createAuthDatabase", plural)
-  checkSwitch("camelCase in createAuthDatabase", camelCase)
-
-  // Any other would run as SQLite.
-  if (dialect !== "sqlite" && dialect !== "postgresql") {
-    throw new Error("dialect in createAuthDatabase must be sqlite or postgresql")
-  }
-
-  return new AuthDatabase(options, dialect, { plural, camelCase }, id)
-}
-
 // Postgres undoes a transaction that changes the same row as another one, or that waits for one
-// that is waiting for it, and expects a retry.
+// that is waiting for it, and expects a retry. A single write is a transaction too. With these codes
+// nothing was saved. After any other error, such as a lost connection, it could have been.
 async function retryConflicts<T>(run: () => Promise<T>): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {

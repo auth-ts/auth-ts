@@ -1,15 +1,10 @@
-import {
-  type AuthDatabase,
-  type AuthOptions,
-  createAuth,
-  type DrizzleDatabaseOptions,
-  type OAuthProvider,
-  type OAuthUser
-} from "../../src/index"
+import type { DatabaseAdapter } from "@auth-ts/auth/adapters"
+import { drizzleAdapter } from "@auth-ts/auth/adapters/drizzle"
+import { type AuthOptions, createAuth, type OAuthProvider, type OAuthUser } from "../../src/index"
 import { createAuthClient } from "../../src/client"
 
 // Only compiled, against the source here and the published package in declarations.test.ts.
-declare const database: AuthDatabase
+declare const database: DatabaseAdapter
 declare const google: OAuthProvider
 declare const github: OAuthProvider
 declare const flag: boolean
@@ -200,11 +195,11 @@ export const extraFields = async (
 
 export const eitherConfiguration = async (
   mixed:
-    | { database: AuthDatabase; oauth: { google: LabeledProvider } }
-    | { database: AuthDatabase; oauth: { github: OAuthProvider & { displayName: string } } },
+    | { database: DatabaseAdapter; oauth: { google: LabeledProvider } }
+    | { database: DatabaseAdapter; oauth: { github: OAuthProvider & { displayName: string } } },
   mixedFields:
-    | { database: AuthDatabase; oauth: { google: OAuthProvider & { displayName: string } } }
-    | { database: AuthDatabase; oauth: { google: Pick<LabeledProvider, keyof OAuthProvider> } }
+    | { database: DatabaseAdapter; oauth: { google: OAuthProvider & { displayName: string } } }
+    | { database: DatabaseAdapter; oauth: { google: Pick<LabeledProvider, keyof OAuthProvider> } }
 ): Promise<void> => {
   const oauthOptions = { database, oauth: { google } }
   const options = flag ? oauthOptions : { database, emailAddress, password }
@@ -279,7 +274,7 @@ export const actionsWrapper = async <Names extends readonly ("export" | "import"
 declare const brand: unique symbol
 
 interface LabeledConfiguration {
-  database: AuthDatabase
+  database: DatabaseAdapter
   oauth: { google: LabeledProvider }
   applicationActions: ["export"]
 }
@@ -296,10 +291,10 @@ export const brandedConfiguration = async (
 
 type EitherConfiguration =
   | LabeledConfiguration
-  | { database: AuthDatabase; oauth: { github: LabeledProvider } }
+  | { database: DatabaseAdapter; oauth: { github: LabeledProvider } }
 
 interface NamedConfiguration {
-  database: AuthDatabase
+  database: DatabaseAdapter
   oauth: { google: OAuthProvider & { displayName: string } }
   applicationActions: ["export"]
 }
@@ -342,13 +337,13 @@ export const namedConfiguration = async (options: LabeledConfiguration): Promise
 
   await widened.startApplicationAction(new Request("a"), { action: "import" })
 
-  createAuth<IndexedProviders, { database: AuthDatabase; oauth: IndexedProviders }>({
+  createAuth<IndexedProviders, { database: DatabaseAdapter; oauth: IndexedProviders }>({
     database,
     // @ts-expect-error google is required
     oauth: {}
   })
 
-  createAuth<IndexedProviders, { database: AuthDatabase; oauth: IndexedProviders }>({
+  createAuth<IndexedProviders, { database: DatabaseAdapter; oauth: IndexedProviders }>({
     database,
     // @ts-expect-error google was named as always on
     oauth: { google: { ...labeled, enabled: false } }
@@ -415,22 +410,22 @@ export const optionsWrapper = <Options extends { basePath: string }>(options: Op
 export const configurationUnion = (
   options:
     | {
-        database: AuthDatabase
+        database: DatabaseAdapter
         oauth: { google: OAuthProvider & { displayName: string } } | { github: OAuthProvider }
       }
-    | { database: AuthDatabase; oauth: { google: Pick<LabeledProvider, keyof OAuthProvider> } }
+    | { database: DatabaseAdapter; oauth: { google: Pick<LabeledProvider, keyof OAuthProvider> } }
 ): void => {
   // @ts-expect-error the user type would lose plan
   createAuth(options)
 }
 
 export const databaseOptions = (
-  db: DrizzleDatabaseOptions["db"],
+  db: Parameters<typeof drizzleAdapter>[0],
   shared: { basePath: string; environment: string }
 ): void => {
-  createAuth({ ...shared, database: { db, camelCase: true }, oauth: { google } })
+  createAuth({ ...shared, database: drizzleAdapter(db, { camelCase: true }), oauth: { google } })
   // @ts-expect-error camelCase
-  createAuth({ ...shared, database: { db, camelcase: true }, oauth: { google } })
+  createAuth({ ...shared, database: drizzleAdapter(db, { camelcase: true }), oauth: { google } })
 }
 
 const configurationWrapper = <Options extends AuthOptions>(options: Options) =>

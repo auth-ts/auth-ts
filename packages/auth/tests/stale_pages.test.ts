@@ -5,6 +5,7 @@ import {
   type SessionTokenKey,
   sessionTokenCookieNames
 } from "../src/action_definitions"
+import { decodeId } from "../src/session_token"
 import { actions } from "./helpers/actions"
 import {
   advanceTime,
@@ -118,7 +119,7 @@ test("starting something returns the IDs of its cookies, and never their tokens"
           )
 
           if (idKey !== null && token !== undefined && wasSet) {
-            ids[idKey] = token.split(".")[0]!
+            ids[idKey] = decodeId(token.split(".")[0]!)!
           }
         }
 
@@ -259,7 +260,7 @@ describe.each(Object.entries(flows))("two tabs in one browser: %s", (name, flow)
       advanceTime(minute)
       const result = await flow.start(browser, other)
       const id = getPageSessionIds(browser)[flow.idKey]!
-      expect(id).toMatch(/^[a-z2-9]+$/)
+      expect(id).toMatch(/^[a-z0-9-]+$/)
       expect(result.ok ? result.values : result).toHaveProperty(flow.idKey, id)
       return { [flow.idKey]: id }
     }
@@ -360,7 +361,7 @@ test("signing in without staying signed in takes the ID from the start", async (
   const { emailCodeSigninSessionId } = result.ok ? result.values : expect.fail()
   const [token] = [...browser.cookies.values()]
   expect(token).toMatch(/\.temporary$/)
-  expect(emailCodeSigninSessionId).toBe(token!.split(".")[0])
+  expect(emailCodeSigninSessionId).toBe(decodeId(token!.split(".")[0]!))
 
   await expectOk(
     browser.run("verify_email_code_signin_email_code", {

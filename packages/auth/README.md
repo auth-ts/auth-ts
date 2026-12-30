@@ -77,11 +77,12 @@ Add `auth.sqlite` to `.gitignore`, because it holds your users' data.
 
 ```ts
 import { createAuth } from "@auth-ts/auth"
+import { drizzleAdapter } from "@auth-ts/auth/adapters/drizzle"
 import { setCookie } from "@tanstack/react-start/server"
 import { db } from "./database"
 
 export const auth = createAuth({
-  database: { db },
+  database: drizzleAdapter(db),
   emailAddress: {
     sendCode: async ({ to, code, purpose }) => {
       console.log(to, `Your ${purpose} code is: ${code}`)

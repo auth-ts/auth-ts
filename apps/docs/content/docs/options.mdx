@@ -119,7 +119,7 @@ Turning passkeys off never lets them in another way. `false` leaves `allowPasske
 TypeScript finds most mistakes in your editor. `createAuth` finds them too when your app starts, for JavaScript and for settings that are only known then. It says which setting is wrong:
 
 - **A missing or wrong setting,** such as `oauth.acme.getUser must be a function`. Providers and methods that are off are checked too. `createAuth` never calls your functions to check them.
-- **A database that can't run queries,** such as a D1 binding without `drizzle()` around it, or `createAuthDatabase` without `query`.
+- **A database that can't run queries,** such as a Drizzle connection without `drizzleAdapter()` around it. `drizzleAdapter`, `mongodbAdapter` and `sqlAdapter` also check what you pass them, such as a D1 binding without `drizzle()` or a MySQL connection.
 - **A URL without a host,** such as `localhost:3000` instead of `http://localhost:3000`. `origin` and `trustedOrigins` can also be app addresses such as `capacitor://localhost`, but not `javascript:`, `data:`, `blob:` or `file:` URLs. The host has to come right after `://`, without a username or password, and a URL can't have spaces. The URLs of a provider start with `https://` or `http://`. The `issuer` of `jwt` can also be a name that starts with `urn:` or `did:`, such as `urn:example:auth`.
 - **A name that can't be a header,** in `clientIPAddressHeader` and `clientIPCountryHeader`.
 - **A `basePath` that no request would match,** such as `api/auth`, `/` or one with a query. For the root it's empty. `createAuthClient` checks it too.

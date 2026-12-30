@@ -4,7 +4,7 @@ import { PGlite, types } from "@electric-sql/pglite"
 import { drizzle as drizzlePGlite } from "drizzle-orm/pglite"
 import { afterEach, describe, expect, inject, test, vi } from "vitest"
 import { type DatabaseAdapter, DatabaseConstraintError } from "../src/database_adapter"
-import { createDrizzleAuthDatabase } from "../src/drizzle"
+import { drizzleAdapter } from "../src/adapters/drizzle"
 import {
   createAuth,
   InvalidSessionTokenError,
@@ -1856,7 +1856,7 @@ describe("9. Drizzle withDriverError strips .params while preserving constraint 
       refreshMaterializedView: () => {}
     }
 
-    const directAdapter = createDrizzleAuthDatabase({ db: directDb })
+    const directAdapter = drizzleAdapter(directDb)
 
     const caughtDirect = await directAdapter
       .findOne("user", { where: { emailAddress: sentinel }, select: ["id"] })
@@ -1898,7 +1898,7 @@ describe("9. Drizzle withDriverError strips .params while preserving constraint 
       refreshMaterializedView: () => {}
     }
 
-    const wrappedAdapter = createDrizzleAuthDatabase({ db: wrappedDb })
+    const wrappedAdapter = drizzleAdapter(wrappedDb)
 
     const caughtWrapped = await wrappedAdapter
       .findOne("user", { where: { emailAddress: sentinel }, select: ["id"] })
@@ -1943,7 +1943,7 @@ describe("9. Drizzle withDriverError strips .params while preserving constraint 
     )
 
     const db = drizzlePGlite({ client, paramsInErrors: true })
-    const adapter = createDrizzleAuthDatabase({ db })
+    const adapter = drizzleAdapter(db)
     const now = new Date()
 
     await adapter.insert("user", {
@@ -1985,7 +1985,7 @@ describe("9. Drizzle withDriverError strips .params while preserving constraint 
       refreshMaterializedView: () => {}
     }
 
-    const plainAdapter = createDrizzleAuthDatabase({ db: plainDb })
+    const plainAdapter = drizzleAdapter(plainDb)
 
     const caughtPlain = await plainAdapter
       .findOne("user", { where: { emailAddress: sentinel }, select: ["id"] })
@@ -2024,7 +2024,7 @@ describe("9. Drizzle withDriverError strips .params while preserving constraint 
       refreshMaterializedView: () => {}
     }
 
-    const cyclicAdapter = createDrizzleAuthDatabase({ db: cyclicDb })
+    const cyclicAdapter = drizzleAdapter(cyclicDb)
 
     const caughtCyclic = await cyclicAdapter
       .findOne("user", { where: { emailAddress: sentinel }, select: ["id"] })

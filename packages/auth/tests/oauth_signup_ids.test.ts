@@ -1,9 +1,9 @@
 import { createRequire } from "node:module"
 import { DatabaseSync } from "node:sqlite"
 import { describe, expect, test } from "vitest"
+import { sqlAdapter } from "../src/adapters/sql"
 import type { Dialect } from "../src/database_names"
-import type { DatabaseStatement } from "../src/database_statements"
-import { createAuthDatabase } from "../src/index"
+import type { SQLStatement } from "../src/database_statements"
 import {
   createTestApp,
   getUserId,
@@ -12,7 +12,7 @@ import {
   startOAuthSignin,
   type TestApp
 } from "./helpers/app"
-import { type D1Database, openD1 } from "./helpers/d1"
+import { type D1Database, keepStatements, openD1 } from "./helpers/d1"
 import { createSchemaSQL, createTestDatabase, toSQLDate } from "./helpers/databases"
 import { openPostgres } from "./helpers/postgres"
 
@@ -24,7 +24,7 @@ import { openPostgres } from "./helpers/postgres"
 
 interface Engine {
   dialect: Dialect
-  run(statements: DatabaseStatement[]): Promise<unknown[][][]>
+  run(statements: SQLStatement[]): Promise<unknown[][][]>
   query(statement: string): Promise<Record<string, unknown>[]>
   close(): Promise<void>
   // Which server ran the last transaction, and what each statement cost. Only Cloudflare D1 says that.
@@ -33,7 +33,8 @@ interface Engine {
 
 const { AUTH_D1_CONFIG: hostedConfig, AUTH_D1_WRANGLER: wrangler } = process.env
 
-function createD1Engine(d1: D1Database, close: () => Promise<void>): Engine {
+function createD1Engine(database: D1Database, close: () => Promise<void>): Engine {
+  const d1 = keepStatements(database)
   let meta: unknown[] = []
 
   return {
@@ -52,7 +53,7 @@ function createD1Engine(d1: D1Database, close: () => Promise<void>): Engine {
       return results.map((result) => result.results.map((row) => Object.values(row)))
     },
     query: async (statement) =>
-      (await d1.prepare(statement).all<Record<string, unknown>>()).results,
+      (await d1.prepare(statement).bind().all<Record<string, unknown>>()).results,
     close,
     getMeta: () => meta
   }
@@ -155,17 +156,16 @@ const getInsertedRows = (rows: unknown[][]) => rows.filter(([id]) => id !== null
 const lastSafeInteger = 9007199254740992n
 
 type Intercept = (
-  statements: DatabaseStatement[],
+  statements: SQLStatement[],
   run: Engine["run"]
 ) => Promise<unknown[][][]> | unknown[][][]
 
 describe.each(Object.entries(engines))("on %s", (_, open) => {
   let engine: Engine
-  let transactions: DatabaseStatement[][] = []
+  let transactions: SQLStatement[][] = []
   let intercept: Intercept | null = null
 
-  const isSignup = ([first]: DatabaseStatement[]) =>
-    /INSERT INTO "?user"? \(/.test(first!.statement)
+  const isSignup = ([first]: SQLStatement[]) => /INSERT INTO "?user"? \(/.test(first!.statement)
 
   async function createApp(): Promise<TestApp> {
     transactions = []
@@ -216,19 +216,20 @@ describe.each(Object.entries(engines))("on %s", (_, open) => {
         return createTestDatabase(
           dialect,
           config,
-          createAuthDatabase({
-            dialect,
-            id: config.id,
-            query: async (statement, params) => (await engine.run([{ statement, params }]))[0]!,
-            async transaction(statements) {
-              if (!isSignup(statements)) {
-                return await engine.run(statements)
-              }
+          sqlAdapter(
+            {
+              query: async (statement, params) => (await engine.run([{ statement, params }]))[0]!,
+              async transaction(statements) {
+                if (!isSignup(statements)) {
+                  return await engine.run(statements)
+                }
 
-              transactions.push(statements)
-              return await (intercept ?? ((list, run) => run(list)))(statements, engine.run)
-            }
-          }),
+                transactions.push(statements)
+                return await (intercept ?? ((list, run) => run(list)))(statements, engine.run)
+              }
+            },
+            { dialect, id: config.id }
+          ),
           engine.query,
           engine.close
         )

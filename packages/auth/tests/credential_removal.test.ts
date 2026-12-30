@@ -29,7 +29,6 @@ import {
   createDrizzlePostgresDatabase,
   createSQLiteDatabase
 } from "./helpers/databases"
-import { getAuthDatabase } from "../src/server"
 import { createPasskey } from "./helpers/passkey"
 import { setTwoFactorMethods } from "./helpers/two_factor"
 import { createProviderServer } from "./helpers/provider"
@@ -80,7 +79,7 @@ const kinds = [
 type Kind = (typeof kinds)[number]["name"]
 
 async function getCredentials(app: TestApp, id: string) {
-  const user = await getAuthDatabase(app.database).findOne("user", {
+  const user = await app.database.database.findOne("user", {
     where: { id },
     select: ["passwordHash", "username", "emailAddress", "phoneNumber", "displayUsername"]
   })
@@ -464,7 +463,7 @@ test("removal checks the password proof again in the transaction", async () => {
   const interleaving = runBefore(
     (step) => "update" in step && step.update === "user" && step.set.passwordHash === null,
     () =>
-      getAuthDatabase(app.database).update("verification", {
+      app.database.database.update("verification", {
         where: { id },
         set: { identifier: null }
       })

@@ -1,16 +1,11 @@
 import { expect, expectTypeOf, test } from "vitest"
-import {
-  createAuth,
-  type AuthDatabase,
-  type OAuthProvider,
-  type OAuthUser,
-  type SessionOptions
-} from "../src/index"
+import type { DatabaseAdapter } from "../src/adapters"
+import { createAuth, type OAuthProvider, type OAuthUser, type SessionOptions } from "../src/index"
 import { createAuthClient } from "../src/client"
 
 test("a typed client suggests only configured actions", () => {
   const check = async (
-    database: AuthDatabase,
+    database: DatabaseAdapter,
     oauthProvider: OAuthProvider,
     oauthUser: OAuthUser
   ) => {
@@ -355,7 +350,7 @@ test("a typed client suggests only configured actions", () => {
 })
 
 test("a typed client only completes a sign-up with a code when signinCode is configured", () => {
-  const check = async (database: AuthDatabase, oauthProvider: OAuthProvider) => {
+  const check = async (database: DatabaseAdapter, oauthProvider: OAuthProvider) => {
     const emailAddress = { sendCode: async () => {} }
     const phoneNumber = { sendCode: async () => {} }
     const contacts = { database, emailAddress, phoneNumber }
@@ -411,7 +406,7 @@ test("a typed client only completes a sign-up with a code when signinCode is con
 })
 
 test("a typed client suggests only the configured second steps", () => {
-  const check = async (database: AuthDatabase) => {
+  const check = async (database: DatabaseAdapter) => {
     const send = async () => {}
 
     const emailAddress = {
@@ -580,7 +575,7 @@ test("a typed client suggests only the configured second steps", () => {
 })
 
 test("a typed client only switches accounts when that is configured", () => {
-  const check = async (database: AuthDatabase) => {
+  const check = async (database: DatabaseAdapter) => {
     const send = async () => {}
 
     const options = {
@@ -642,7 +637,7 @@ test("a typed client only switches accounts when that is configured", () => {
 })
 
 test("a typed client only remembers devices when that is configured", () => {
-  const check = async (database: AuthDatabase) => {
+  const check = async (database: DatabaseAdapter) => {
     const send = async () => {}
 
     const options = {

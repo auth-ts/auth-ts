@@ -52,8 +52,8 @@ import {
 } from "./helpers/surreal_database"
 
 const databases = {
-  "createAuthDatabase on SQLite": createSQLiteDatabase,
-  "createAuthDatabase on SQLite without foreign keys": createSQLiteDatabaseWithoutForeignKeys,
+  "sqlAdapter on SQLite": createSQLiteDatabase,
+  "sqlAdapter on SQLite without foreign keys": createSQLiteDatabaseWithoutForeignKeys,
   "Drizzle 1.0 on node:sqlite": createDrizzleNodeSQLiteDatabase,
   "Drizzle 1.0 on the SQLite proxy": createDrizzleSQLiteProxyDatabase,
   "Drizzle 0.45 on the SQLite proxy": createDrizzleStableSQLiteProxyDatabase,

@@ -27,11 +27,12 @@ This is a complete `src/lib/auth.ts` for an app where people sign up with a phon
 
 ```ts
 import { createAuth } from "@auth-ts/auth"
+import { drizzleAdapter } from "@auth-ts/auth/adapters/drizzle"
 import { setCookie } from "@tanstack/react-start/server"
 import { db } from "./database"
 
 export const auth = createAuth({
-  database: { db },
+  database: drizzleAdapter(db),
   phoneNumber: {
     sendCode: async ({ to, code, purpose }) => {
       console.log(to, `Your ${purpose} code is: ${code}`)

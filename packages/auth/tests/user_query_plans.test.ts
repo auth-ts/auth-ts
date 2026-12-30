@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest"
-import { AuthDatabase } from "../src/database"
+import { SQLDatabase } from "../src/sql_database"
 import type { Dialect } from "../src/database_names"
-import { compileStep, type DatabaseStatement } from "../src/database_statements"
+import { compileStep, type SQLStatement } from "../src/database_statements"
 import {
   type Browser,
   createTestApp,
@@ -108,11 +108,7 @@ function toLiteral(param: unknown): string {
 }
 
 // The access to the user table in the plan of each statement.
-async function getUserAccess(
-  app: TestApp,
-  prefix: string,
-  { statement, params }: DatabaseStatement
-) {
+async function getUserAccess(app: TestApp, prefix: string, { statement, params }: SQLStatement) {
   let index = 0
 
   const query = statement.replace(/'[^']*'|\?/g, (match: string) =>
@@ -155,7 +151,7 @@ describe.each([
     await createOtherUsers(app, otherUserCount)
     await app.database.query("ANALYZE")
 
-    const transaction = vi.spyOn(AuthDatabase.prototype, "transaction")
+    const transaction = vi.spyOn(SQLDatabase.prototype, "transaction")
     await expectOk(complete())
 
     const statements = transaction.mock.calls.flatMap(([list]) =>
@@ -208,8 +204,8 @@ describe.each([
     const sessionCount = await app.database.count("session")
 
     // The action has already checked the user when this runs.
-    vi.spyOn(AuthDatabase.prototype, "transaction").mockImplementationOnce(async function (
-      this: AuthDatabase,
+    vi.spyOn(SQLDatabase.prototype, "transaction").mockImplementationOnce(async function (
+      this: SQLDatabase,
       statements
     ) {
       await app.database.query(`UPDATE user SET two_factor_enabled = TRUE WHERE id = '${userId}'`)

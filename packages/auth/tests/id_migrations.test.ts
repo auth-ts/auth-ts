@@ -1,6 +1,9 @@
+import type { SQL } from "drizzle-orm"
+import type { PgTransactionConfig } from "drizzle-orm/pg-core"
+import { drizzle } from "drizzle-orm/pglite"
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
+import { drizzleAdapter } from "../src/adapters/drizzle"
 import type { Dialect } from "../src/database_names"
-import type { DrizzleDatabaseOptions } from "../src/drizzle"
 import { type IdOption, type IdStorage, resolveIds } from "../src/ids"
 import { generateDrizzleSchema, generateSQL } from "../src/schema"
 import {
@@ -18,6 +21,7 @@ import { type D1, openD1 } from "./helpers/d1"
 import {
   type CreateTestDatabase,
   createDrizzlePostgresDatabase,
+  createPostgres,
   createDrizzleNodeSQLiteDatabase
 } from "./helpers/databases"
 import { type DrizzleVersion, generateMigrations } from "./helpers/migrations"
@@ -205,7 +209,8 @@ describe.each(switched)("an app with users on $name", ({ dialect, createDatabase
     expect(others!.trim()).toBe("")
     expect(reverted!.trim()).toMatch(/^DROP INDEX [`"]verification_target_id_action_index[`"];?$/)
 
-    const before = await createTestApp({ createDatabase })
+    // Random strings, like the first migration.
+    const before = await createTestApp({ createDatabase, id: {} })
     const browser = before.openBrowser()
     const userId = await signUp(before, browser)
     await registerPasskey(before, browser, createPasskey())
@@ -227,7 +232,7 @@ describe.each(switched)("an app with users on $name", ({ dialect, createDatabase
     const after = await createTestApp({
       createDatabase: async () => ({
         ...before.database,
-        database: { ...before.database.database, id } as never
+        database: before.database.withIds!(id)
       })
     })
 
@@ -260,33 +265,34 @@ describe.each(switched)("an app with users on $name", ({ dialect, createDatabase
 })
 
 // A server can have its messages in another language. Only the code stays the same.
-const createGermanPostgresDatabase: CreateTestDatabase = async (config) => {
-  const created = await createDrizzlePostgresDatabase(config)
-  const { db, ...options } = created.database as DrizzleDatabaseOptions
-  const client = db as Extract<typeof db, { execute: unknown }>
+const createGermanPostgresDatabase: CreateTestDatabase = (config) =>
+  createPostgres(config, (client, options) => {
+    const db = drizzle({ client })
 
-  const translate = async <T>(run: () => Promise<T>): Promise<T> => {
-    try {
-      return await run()
-    } catch (error) {
-      const { code } = ((error as Error).cause ?? error) as { code?: string }
-      throw Object.assign(new Error("doppelter Schlüsselwert verletzt Unique-Constraint"), { code })
-    }
-  }
+    const translate = async <T>(run: () => PromiseLike<T>): Promise<T> => {
+      try {
+        return await run()
+      } catch (error) {
+        const { code } = ((error as Error).cause ?? error) as { code?: string }
 
-  return {
-    ...created,
-    database: {
-      ...options,
-      db: {
-        execute: (query: unknown) => translate(async () => await client.execute(query)),
-        transaction: (run: (tx: unknown) => Promise<unknown>, config: unknown) =>
-          translate(() => client.transaction(run, config)),
-        refreshMaterializedView: undefined
+        throw Object.assign(new Error("doppelter Schlüsselwert verletzt Unique-Constraint"), {
+          code
+        })
       }
     }
-  }
-}
+
+    return drizzleAdapter(
+      {
+        execute: (query: SQL) => translate(() => db.execute(query)),
+        transaction: <T>(
+          run: Parameters<typeof db.transaction<T>>[0],
+          config: PgTransactionConfig
+        ) => translate(() => db.transaction(run, config)),
+        refreshMaterializedView: db.refreshMaterializedView
+      },
+      options
+    )
+  })
 
 describe.each([
   ...switched,
@@ -319,7 +325,7 @@ describe.each([
           rateLimit: false,
           createDatabase: async () => ({
             ...first.database,
-            database: { ...first.database.database, id } as never
+            database: first.database.withIds!(id)
           })
         })
       )

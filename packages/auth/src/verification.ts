@@ -18,7 +18,7 @@ import {
   type Where
 } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
-import { createId, createIdValues, hasDerivedCodeIds } from "./ids"
+import { createId, createIdValues, hasDerivedCodeIds, type NewRecordStep } from "./ids"
 import type { Server, SharedServer } from "./server"
 import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
 import { addSeconds } from "./time"
@@ -166,7 +166,7 @@ export function createUserVerificationInsertStep({
   identifier,
   check,
   createdAt
-}: UserVerification): InsertStep<"verification"> {
+}: UserVerification): NewRecordStep<"verification"> {
   return {
     insert: "verification",
     from: { table: "session", where: { id: sessionId } },

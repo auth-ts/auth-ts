@@ -23,8 +23,18 @@ import {
   type TableName
 } from "../database_adapter"
 import { toCamelCase } from "../database_names"
-import { hasDerivedCodeIds, type IdOption, type IdStrategy, idTables, resolveIds } from "../ids"
+import {
+  hasDerivedCodeIds,
+  type IdColumns,
+  type IdOption,
+  type IdStrategy,
+  idTables,
+  resolveIds
+} from "../ids"
+import { checkAdapterSettings, checkMethods } from "../option_checks"
 import { tables } from "../schema"
+
+export type { DatabaseAdapter } from "../database_adapter"
 
 type Where = { or?: readonly Where[] } & { [field: string]: unknown }
 type InsertStep = Extract<Step, { insert: TableName }>
@@ -95,7 +105,7 @@ const duplicateKey = 11000
 
 type MongoIdOption = IdOption<Exclude<IdStrategy, "integer">>
 
-export interface MongoDatabaseOptions {
+export interface MongoDBAdapterOptions {
   /**
    * Who makes the IDs: `"uuid"` or your own function, for every table or for each. Random strings by
    * default. MongoDB can't make integers. Pass the same option to `createCollections`.
@@ -107,64 +117,63 @@ export interface MongoDatabaseOptions {
  * Pass a client that is connected to a replica set, and close it yourself. If the client is somewhere
  * else, such as in a Durable Object, pass a function that calls `runSteps` there.
  */
-export class MongoDatabase implements DatabaseAdapter {
-  public readonly id: MongoIdOption | undefined
-  private runSteps: (steps: readonly Step[]) => Promise<unknown[]>
-
-  constructor(
-    client: MongoClient | ((steps: readonly Step[]) => Promise<unknown[]>),
-    { id }: MongoDatabaseOptions = {}
-  ) {
-    resolveMongoIds(id)
-    this.id = id
-    this.runSteps = typeof client === "function" ? client : (steps) => runSteps(client, steps)
+export function mongodbAdapter(
+  client: MongoClient | ((steps: readonly Step[]) => Promise<unknown[]>),
+  options: MongoDBAdapterOptions = {}
+): DatabaseAdapter & {
+  /** Whether the database makes the IDs of users, which decides what the client has to send. */
+  readonly makesUserIds: false
+} {
+  if (typeof client !== "function") {
+    checkMethods("mongodbAdapter needs a MongoClient, or a function that runs the steps", client, [
+      "db",
+      "withSession"
+    ])
   }
 
-  // Every field exists in MongoDB, so `optional` needs no check, and a step can't have it.
-  public findOne: DatabaseAdapter["findOne"] = (table, { optional: _optional, ...input }) =>
-    this.run({ findOne: table, ...input } as Step)
+  resolveMongoIds("mongodbAdapter", options)
 
-  public findMany: DatabaseAdapter["findMany"] = (table, input) =>
-    this.run({ findMany: table, ...input } as Step)
-
-  public count: DatabaseAdapter["count"] = (table, input) =>
-    this.run({ count: table, ...input } as Step)
-
-  public insert: DatabaseAdapter["insert"] = (table, input) =>
-    this.run({ insert: table, ...input, result: "count" } as Step)
-
-  public update: DatabaseAdapter["update"] = (table, input) =>
-    this.run({ update: table, ...input, result: "count" } as Step)
-
-  public delete: DatabaseAdapter["delete"] = async (table, { cleanup, ...input }) => {
-    if (cleanup === true) {
-      await this.run({ delete: table, ...input, cleanup } as Step)
-      return 0
-    }
-
-    return await this.run({ delete: table, ...input, result: "count" } as Step)
-  }
-
-  public transaction: DatabaseAdapter["transaction"] = async <const S extends readonly Step[]>(
-    steps: S
-  ) => (await this.runSteps(steps)) as StepResults<S>
+  const runAll =
+    typeof client === "function" ? client : (steps: readonly Step[]) => runSteps(client, steps)
 
   // The result of a step has the type that its method returns.
-  private async run<T>(step: Step): Promise<T> {
-    const [result] = await this.runSteps([step])
+  async function run<T>(step: object): Promise<T> {
+    const [result] = await runAll([step as Step])
     return result as T
+  }
+
+  return {
+    id: options.id,
+    makesUserIds: false,
+    // Every field exists in MongoDB, so `optional` needs no check, and a step can't have it.
+    findOne: (table, { optional: _optional, ...input }) => run({ findOne: table, ...input }),
+    findMany: (table, input) => run({ findMany: table, ...input }),
+    count: (table, input) => run({ count: table, ...input }),
+    insert: (table, input) => run({ insert: table, ...input, result: "count" }),
+    update: (table, input) => run({ update: table, ...input, result: "count" }),
+    async delete(table, input) {
+      // There's nothing to count.
+      if (input.cleanup === true) {
+        await run({ delete: table, ...input })
+        return 0
+      }
+
+      return await run({ delete: table, ...input, result: "count" })
+    },
+    transaction: async <const S extends readonly Step[]>(steps: S) =>
+      (await runAll(steps)) as StepResults<S>
   }
 }
 
 /**
- * Creates the collections and indexes that are missing, in the database that `MongoDatabase` uses
+ * Creates the collections and indexes that are missing, in the database that `mongodbAdapter` uses
  * with this client. It never changes or deletes any data.
  */
 export async function createCollections(
   client: MongoClient,
-  { id }: MongoDatabaseOptions = {}
+  options: MongoDBAdapterOptions = {}
 ): Promise<void> {
-  const ids = resolveMongoIds(id)
+  const ids = resolveMongoIds("createCollections", options)
 
   // Without this, a client with `w: 0` wouldn't notice that an index can't be created.
   const database = client.db(undefined, { writeConcern: { w: "majority" } })
@@ -196,8 +205,9 @@ export async function createCollections(
   }
 }
 
-function resolveMongoIds(id: IdOption | undefined): ReturnType<typeof resolveIds> {
-  const ids = resolveIds(id)
+function resolveMongoIds(name: string, options: MongoDBAdapterOptions): IdColumns {
+  checkAdapterSettings(name, options, { id: null })
+  const ids = resolveIds(options.id)
   const table = idTables.find((name) => ids[name].generate === null)
 
   if (table !== undefined) {

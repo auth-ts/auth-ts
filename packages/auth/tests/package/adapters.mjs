@@ -21,6 +21,7 @@ const database = withLogging(
       return [[["a"]]]
     }
   },
+  { dialect: "sqlite" },
   (steps) => transactions.push(steps)
 )
 

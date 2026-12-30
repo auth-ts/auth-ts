@@ -1,8 +1,8 @@
 import { describe, expect, test, vi } from "vitest"
 import type { SetCookie } from "../src/cookies"
+import type { DatabaseAdapter } from "../src/adapters"
 import {
   type ApplicationAction,
-  type AuthDatabase,
   IdentityNotVerifiedError,
   InvalidApplicationActionSessionTokenError,
   InvalidSessionTokenError
@@ -381,7 +381,7 @@ test("the database checks the time again when it is completed", async () => {
   advanceTime(1000)
   const { run } = singleSteps
 
-  vi.spyOn(singleSteps, "run").mockImplementation(async function (this: AuthDatabase, step) {
+  vi.spyOn(singleSteps, "run").mockImplementation(async function (this: DatabaseAdapter, step) {
     if ("delete" in step && step.delete === "verification") {
       expect(step.where.expiresAt).toEqual({ gt: new Date() })
       advanceTime(hour)
@@ -940,7 +940,7 @@ test("logs what happened, without the operation", async () => {
 
 test("nothing starts for a session that has just been deleted", async () => {
   const { app, browser } = await setup({ createDatabase: createSQLiteDatabaseWithoutForeignKeys })
-  const database = app.database.database as AuthDatabase
+  const database = app.database.database as DatabaseAdapter
   const transaction = database.transaction.bind(database)
 
   vi.spyOn(database, "transaction").mockImplementationOnce(async (statements) => {

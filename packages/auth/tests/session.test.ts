@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest"
 import { type CookiesOptions, InvalidSessionTokenError, type SetCookie } from "../src/index"
+import { decodeId, encodeId } from "../src/session_token"
 import {
   advanceTime,
   type Browser,
@@ -34,8 +35,14 @@ test("never returns a session token in a result", async () => {
   const browser = app.openBrowser()
 
   const result = await browser.sendAction("start_signup", { emailAddress: "user@example.com" })
-  const [signupSessionId, secret] = browser.cookies.get("__Host-signup_session_token")!.split(".")
-  expect(result).toEqual({ ok: true, requestId: expect.any(String), values: { signupSessionId } })
+  const [id, secret] = browser.cookies.get("__Host-signup_session_token")!.split(".")
+
+  expect(result).toEqual({
+    ok: true,
+    requestId: expect.any(String),
+    values: { signupSessionId: decodeId(id!) }
+  })
+
   expect(JSON.stringify(result)).not.toContain(secret)
 })
 
@@ -372,7 +379,10 @@ describe("the names of the cookies", () => {
     await browser.run("sign_in", { emailAddress: "a@example.com", password })
     await expectOk(verifySecondStep(app, browser, "email_code", "", { rememberDevice: true }))
 
-    expect(browser.cookies.has(`__Host-shop.remembered_device_token_${userId}`)).toBe(true)
+    expect(browser.cookies.has(`__Host-shop.remembered_device_token_${encodeId(userId)}`)).toBe(
+      true
+    )
+
     expect([...browser.cookies]).toEqual(expect.arrayContaining(otherCookies))
   })
 })

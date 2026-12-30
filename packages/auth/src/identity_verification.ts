@@ -4,14 +4,13 @@ import { sessionTokenCookieNames, type VerifyingAction } from "./action_definiti
 import {
   type Check,
   DatabaseConstraintError,
-  type InsertStep,
   parent,
   type SilentWriteStep
 } from "./database_adapter"
 import { generateEmailCode, hashEmailCode } from "./email_code"
 import { EmailAddressNotSetError, ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
-import { createId, createIdResult, createIdValues } from "./ids"
+import { createId, createIdResult, createIdValues, type NewRecordStep } from "./ids"
 import type { ActionServer, Server, SharedServer } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
@@ -164,7 +163,7 @@ export async function verifyActionUserPassword(
 interface NewUserChange {
   verifyingAction: VerifyingAction
   // Has the hash of a new secret, but no ID.
-  insertStep: InsertStep<"verification">
+  insertStep: NewRecordStep<"verification">
   // These run before the change is inserted.
   steps?: SilentWriteStep[]
 }
@@ -252,7 +251,7 @@ function createIdentityVerificationSessionInsertStep(
   verifyingAction: VerifyingAction,
   id: string | null,
   secret: Uint8Array
-): InsertStep<"verification"> {
+): NewRecordStep<"verification"> {
   return {
     insert: "verification",
     from: { table: "verification", where: change.where },

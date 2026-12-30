@@ -64,6 +64,11 @@ export function hasDerivedCodeIds({ verification }: IdColumns): boolean {
   return verification.generate === generateItemId
 }
 
+/** The user ID isn't known before sign-up ends, so passkeys get another value to find the user by. */
+export function hasWebauthnUserHandles({ user }: IdColumns): boolean {
+  return user.generate === null
+}
+
 // Never runs a function, because the CLI needs this too.
 export function resolveIds(option: IdOption | undefined, dialect?: Dialect): IdColumns {
   const strategies = isTableOption(option) ? option : { default: option }
@@ -211,6 +216,14 @@ export function createIdValues(id: string | null): { id?: string } {
   return id === null ? {} : { id }
 }
 
+/** Inserts a new record and never changes one, so its ID can be the result. */
+export type NewRecordInput<K extends IdTable> = Omit<
+  InsertInput<K>,
+  "onConflict" | "conflictFields"
+>
+
+export type NewRecordStep<K extends IdTable> = { insert: K } & NewRecordInput<K>
+
 /** For a step that has no other use for its result. */
 export function createIdResult(id: string | null): { result: "id" } | { result?: never } {
   return id === null ? { result: "id" } : {}
@@ -220,7 +233,7 @@ export function createIdResult(id: string | null): { result: "id" } | { result?:
 export async function insertRecord<K extends IdTable>(
   server: Pick<SharedServer, "ids" | "database">,
   table: K,
-  input: InsertInput<K>
+  input: NewRecordInput<K>
 ): Promise<string | null> {
   const id = createId(server, table)
 

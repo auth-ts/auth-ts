@@ -9,7 +9,7 @@ const root = resolve(import.meta.dirname, "../..")
  * The typed_*.ts files here that also have to compile against the published package. The package's own
  * typecheck compiles them against the source. A new one goes in `exact`, unless it needs `loose`.
  */
-export const typedFixtures: Record<"exact" | "loose", string[]> = {
+export const typedFixtures: Record<"exact" | "loose" | "databases", string[]> = {
   /** Compiled with exactOptionalPropertyTypes on and off. */
   exact: [
     "typed_actions.ts",
@@ -23,7 +23,9 @@ export const typedFixtures: Record<"exact" | "loose", string[]> = {
     "typed_session_jwt_options.ts"
   ],
   /** Only compiled with it off, because these set optional properties to undefined on purpose. */
-  loose: ["typed_identifiers.ts", "typed_options.ts"]
+  loose: ["typed_identifiers.ts", "typed_options.ts"],
+  /** Needs Drizzle and the MongoDB driver, whose types only compile with skipLibCheck. */
+  databases: ["typed_databases.ts"]
 }
 
 // Newer targets and the types of Node would hide what an app has to add on an older TypeScript.
@@ -41,7 +43,9 @@ const compilerOptions = {
  * stop the compiler of whoever imports them.
  */
 const uses = `
-import { createAuth, type AuthDatabase, type AuthDatabaseOptions } from "@auth-ts/auth"
+import { createAuth } from "@auth-ts/auth"
+import type { DatabaseAdapter } from "@auth-ts/auth/adapters"
+import type { SQLDriver } from "@auth-ts/auth/adapters/sql"
 import { readUserId, withLogging } from "./typed_adapter.js"
 import {
   createAuthClient,
@@ -62,7 +66,7 @@ import type { direct } from "./wrapper.js"
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 const check = <_T extends true>(): void => {}
 
-declare const database: AuthDatabase
+declare const database: DatabaseAdapter
 const send = async (): Promise<void> => {}
 const emailOptions = {
   database,
@@ -72,8 +76,8 @@ const emailOptions = {
   signinCode: { emailAddress: true }
 }
 
-declare const sql: AuthDatabaseOptions
-const adapter = withLogging(sql, steps => steps.length)
+declare const driver: SQLDriver
+const adapter = withLogging(driver, { dialect: "sqlite" }, steps => steps.length)
 void readUserId(adapter, "a")
 const withAdapter = createAuth({ ...emailOptions, database: adapter })
 void withAdapter.validateRequestEmailCodeSigninSessionToken(new Request("https://example.com"))
@@ -248,11 +252,11 @@ export async function createConsumerApp(dir: string): Promise<void> {
   await writeFile(
     join(dir, "auth.ts"),
     `
+import type { DatabaseAdapter } from "@auth-ts/auth/adapters"
 import {
   createAuth,
   type AccountDeletedInfo,
   type Auth,
-  type AuthDatabase,
   type JWKS,
   type CookieOptions,
   type CookiesOptions,
@@ -270,7 +274,7 @@ import {
   type ValidatedSession
 } from "@auth-ts/auth"
 
-declare const database: AuthDatabase
+declare const database: DatabaseAdapter
 const send = async () => {}
 
 export const isInvited = async ({ emailAddress }: SignupInfo) => emailAddress !== null
@@ -367,9 +371,9 @@ export const exportData = async (request: Request, operationId: string) => {
   await writeFile(
     join(dir, "wrapper.ts"),
     `
+import type { DatabaseAdapter } from "@auth-ts/auth/adapters"
 import {
   createAuth,
-  type AuthDatabase,
   type AuthOptions,
   type ConfiguredAuth,
   type OAuthProvider,
@@ -378,7 +382,7 @@ import {
   type SessionJWTOptions
 } from "@auth-ts/auth"
 
-declare const database: AuthDatabase
+declare const database: DatabaseAdapter
 declare const acme: OAuthProvider
 const send = async () => {}
 
@@ -444,15 +448,15 @@ export const withPassword = createAuth({ database, emailAddress, phoneNumber, pa
     join(dir, "mongodb.ts"),
     `
 import { createAuth } from "@auth-ts/auth"
-import { createCollections, MongoDatabase, runSteps } from "@auth-ts/auth/adapters/mongodb"
+import { createCollections, mongodbAdapter, runSteps } from "@auth-ts/auth/adapters/mongodb"
 import { MongoClient } from "mongodb"
 
 const client = new MongoClient("mongodb://localhost")
 const send = async () => {}
-export const database = new MongoDatabase(client)
-export const remote = new MongoDatabase((steps) => runSteps(client, steps))
+export const database = mongodbAdapter(client)
+export const remote = mongodbAdapter((steps) => runSteps(client, steps))
 // @ts-expect-error pass the client, not its database
-export const wrong = new MongoDatabase(client.db())
+export const wrong = mongodbAdapter(client.db())
 export const auth = createAuth({
   database,
   emailAddress: {
@@ -620,10 +624,11 @@ export const incomplete: AuthClient = createAuthClient()
   await writeFile(
     join(dir, "loose_null.ts"),
     `
-import { createAuth, type AuthDatabase } from "@auth-ts/auth"
+import { createAuth } from "@auth-ts/auth"
+import type { DatabaseAdapter } from "@auth-ts/auth/adapters"
 import { createAuthClient, type ActionName } from "@auth-ts/auth/client"
 
-declare const database: AuthDatabase
+declare const database: DatabaseAdapter
 const send = async () => {}
 
 export const auth = createAuth({
@@ -668,7 +673,7 @@ void configured.sendAction("start_username_update")
   const appFiles = ["auth.ts", "client.ts", "send.ts", "wrapper.ts"]
   const files = [...typedFixtures.exact, ...typedFixtures.loose]
 
-  for (const file of files) {
+  for (const file of [...files, ...typedFixtures.databases]) {
     const source = await readFile(join(root, "tests/helpers", file), "utf8")
 
     await writeFile(
@@ -693,9 +698,10 @@ void configured.sendAction("start_username_update")
   await writeFile(
     join(dir, "exact.ts"),
     `
-import { createAuth, type AuthDatabase, type AuthOptions, type OAuthProvider } from "@auth-ts/auth"
+import { createAuth, type AuthOptions, type OAuthProvider } from "@auth-ts/auth"
+import type { DatabaseAdapter } from "@auth-ts/auth/adapters"
 
-declare const database: AuthDatabase
+declare const database: DatabaseAdapter
 
 export const wrapper = <Options extends AuthOptions>(options: Options): void => {
   createAuth(options)

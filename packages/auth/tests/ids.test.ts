@@ -5,9 +5,10 @@ import { drizzle as drizzleNodeSQLite } from "drizzle-orm/node-sqlite"
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
 import { MongoClient } from "mongodb"
 import { describe, expect, test, vi } from "vitest"
-import { createCollections, MongoDatabase } from "../src/adapters/mongodb"
+import { sqlAdapter } from "../src/adapters/sql"
+import { createCollections, mongodbAdapter } from "../src/adapters/mongodb"
 import { singletonVerificationActions } from "../src/database_adapter"
-import { createAuth, createAuthDatabase } from "../src/index"
+import { createAuth } from "../src/index"
 import type { Dialect } from "../src/database_names"
 import { type IdOption, idTables, resolveIds } from "../src/ids"
 import { generateDrizzleSchema, generateSQL } from "../src/schema"
@@ -89,7 +90,7 @@ describe("the option", () => {
     const id = option as IdOption
     expect(() => resolveIds(id)).toThrow(message)
     const driver = { query: async () => [], transaction: async () => [] }
-    expect(() => createAuthDatabase({ ...driver, id })).toThrow(message)
+    expect(() => sqlAdapter(driver, { dialect: "sqlite", id })).toThrow(message)
     const oauth = { acme: createProviderServer().config }
 
     expect(() =>
@@ -102,7 +103,7 @@ describe("the option", () => {
 
     for (const id of ["integer", { twoFactor: "integer" }] as const) {
       // @ts-expect-error TypeScript refuses it too
-      expect(() => new MongoDatabase(client, { id })).toThrow(/integer/)
+      expect(() => mongodbAdapter(client, { id })).toThrow(/integer/)
       // @ts-expect-error TypeScript refuses it too
       await expect(createCollections(client, { id })).rejects.toThrow(/integer/)
     }

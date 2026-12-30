@@ -3,9 +3,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { basename, dirname, join, relative, resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { createJiti } from "jiti"
-import { AuthDatabase } from "./database"
+import * as adapters from "./adapters"
+import * as drizzle from "./adapters/drizzle"
+import * as sql from "./adapters/sql"
+import { getSQLDetails, renameColumn, renameTable } from "./database_names"
 import * as library from "./index"
-import { renameColumn, renameTable } from "./database_names"
 import { isFeatureConfigured, isPlainObject } from "./feature_options"
 import { checkAuthOptions, type ReadOption } from "./option_checks"
 import { createSharedServer, type SharedServer } from "./server"
@@ -225,6 +227,9 @@ async function readConfig(file: string): Promise<SchemaOptions> {
           return library.createAuth(resolved)
         }
       },
+      "@auth-ts/auth/adapters": adapters,
+      "@auth-ts/auth/adapters/drizzle": drizzle,
+      "@auth-ts/auth/adapters/sql": sql,
       "cloudflare:workers": {
         env,
         DurableObject: class {},
@@ -252,15 +257,15 @@ async function readConfig(file: string): Promise<SchemaOptions> {
     throw new CLIError(`${relative(process.cwd(), file)} calls createAuth more than once.`)
   }
 
-  const { database } = config
+  const details = getSQLDetails(config.database)
 
-  if (!(database instanceof AuthDatabase)) {
+  if (details === undefined) {
     throw new CLIError(
-      "generate only works with Drizzle and createAuthDatabase. For MongoDB, run createCollections instead."
+      "generate only works with drizzleAdapter and sqlAdapter. For MongoDB, run createCollections instead."
     )
   }
 
-  const { id } = database
+  const { id } = config.database
 
   // It looks like a function that makes the IDs, but the app could count them instead.
   if ((isPlainObject(id) ? Object.values(id) : [id]).includes(placeholder)) {
@@ -279,10 +284,10 @@ async function readConfig(file: string): Promise<SchemaOptions> {
     phoneNumber: config.phoneNumber,
     username: config.usernameColumns,
     ipCountry: config.clientIPCountryHeader !== null,
-    dialect: database.dialect,
+    dialect: details.dialect,
     rateLimitsInDatabase: config.rateLimitsInDatabase,
-    ids: database.ids,
-    ...database.names
+    ids: config.ids,
+    ...details.names
   }
 }
 

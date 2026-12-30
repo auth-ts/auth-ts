@@ -1,12 +1,9 @@
 import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest"
 import type { ActionName } from "../src/client"
-import {
-  type AuthDatabase,
-  createAuth,
-  InvalidSessionTokenError,
-  type TwoFactorMethod
-} from "../src/index"
+import type { DatabaseAdapter } from "../src/adapters"
+import { createAuth, InvalidSessionTokenError, type TwoFactorMethod } from "../src/index"
 import { createSigninMethodLockStep } from "../src/signin_method"
+import { encodeId } from "../src/session_token"
 import {
   advanceTime,
   applyResponse,
@@ -182,7 +179,11 @@ describe.each([
     expect(await getUserId(app, browser)).toBe(secondUserId)
 
     expect(getAuthCookies(browser)).toEqual(
-      [mainCookie, `${mainCookie}_${firstId}`, `${mainCookie}_${secondId}`].sort()
+      [
+        mainCookie,
+        `${mainCookie}_${encodeId(firstId)}`,
+        `${mainCookie}_${encodeId(secondId)}`
+      ].sort()
     )
 
     await expectOk(browser.run("set_username", { username: "Second_Name" }))
@@ -261,7 +262,9 @@ describe.each([
       expect(await getAccounts(app, browser)).toEqual([active ? `*${first}` : first])
 
       expect(getAuthCookies(browser)).toEqual(
-        active ? [mainCookie, `${mainCookie}_${firstId}`] : [`${mainCookie}_${firstId}`]
+        active
+          ? [mainCookie, `${mainCookie}_${encodeId(firstId)}`]
+          : [`${mainCookie}_${encodeId(firstId)}`]
       )
 
       expect(await app.auth.getUserSessions(secondUserId)).toHaveLength(1)
@@ -469,7 +472,7 @@ describe("cookies", () => {
     browser.cookies.set(`${mainCookie}_junk`, "junk")
     expect(await getAccounts(app, browser)).toEqual([`*${third}`, first])
     await expectOk(browser.run("switch_account", { sessionId: firstId }))
-    expect(browser.cookies.has(`${mainCookie}_${secondId}`)).toBe(false)
+    expect(browser.cookies.has(`${mainCookie}_${encodeId(secondId)}`)).toBe(false)
     expect(browser.cookies.has(`${mainCookie}_junk`)).toBe(false)
     expect(getAuthCookies(browser)).toHaveLength(3)
   })
@@ -478,12 +481,12 @@ describe("cookies", () => {
     const { app, browser, firstId, secondId } = await setup()
     const other = app.openBrowser()
     await signUp(app, other, { emailAddress: third })
-    const wrongSecret = `${firstId}.${Buffer.alloc(32).toString("base64")}`
+    const wrongSecret = `${encodeId(firstId)}.${Buffer.alloc(32).toString("base64")}`
 
     for (const [name, value] of [
-      [`${mainCookie}_${firstId}`, firstId],
-      [`${mainCookie}_${firstId}`, wrongSecret],
-      [`${mainCookie}_a`, browser.cookies.get(`${mainCookie}_${firstId}`)!]
+      [`${mainCookie}_${encodeId(firstId)}`, encodeId(firstId)],
+      [`${mainCookie}_${encodeId(firstId)}`, wrongSecret],
+      [`${mainCookie}_a`, browser.cookies.get(`${mainCookie}_${encodeId(firstId)}`)!]
     ] as const) {
       const cookies = other.cookies.get(name)
       expect(cookies).toBeUndefined()
@@ -669,7 +672,7 @@ describe("adding an account", () => {
 
   test("still works if the other sessions can't be updated", async () => {
     const { app, browser, firstId } = await setup()
-    const database = app.database.database as AuthDatabase
+    const database = app.database.database as DatabaseAdapter
     const transaction = database.transaction.bind(database)
 
     database.transaction = async (steps) => {
@@ -689,7 +692,7 @@ describe("adding an account", () => {
 
 test("switching repairs the broken cookie of the previous account", async () => {
   const { app, browser, firstId, secondId } = await setup()
-  browser.cookies.set(`${mainCookie}_${secondId}`, "broken")
+  browser.cookies.set(`${mainCookie}_${encodeId(secondId)}`, "broken")
   await expectOk(browser.run("switch_account", { sessionId: firstId }))
   expect(await getAccounts(app, browser)).toEqual([`*${first}`, second])
   await expectOk(browser.run("switch_account", { sessionId: secondId }))
@@ -698,15 +701,15 @@ test("switching repairs the broken cookie of the previous account", async () => 
 
 test("switching keeps accounts above the limit of cookies that are checked", async () => {
   const { app, browser, firstId, secondId } = await setup()
-  const token = browser.cookies.get(`${mainCookie}_${firstId}`)!
-  browser.cookies.delete(`${mainCookie}_${firstId}`)
+  const token = browser.cookies.get(`${mainCookie}_${encodeId(firstId)}`)!
+  browser.cookies.delete(`${mainCookie}_${encodeId(firstId)}`)
 
   for (let index = 0; index < 25; index++) {
     const fake = `fake${index}.${Buffer.alloc(32).toString("base64")}`
     browser.cookies.set(`${mainCookie}_fake${index}`, fake)
   }
 
-  browser.cookies.set(`${mainCookie}_${firstId}`, token)
+  browser.cookies.set(`${mainCookie}_${encodeId(firstId)}`, token)
   expect(await getAccounts(app, browser)).toEqual([`*${second}`])
   await expectOk(browser.run("switch_account", { sessionId: secondId }))
   // The ones that were checked are gone, so there is room for it.
@@ -717,7 +720,7 @@ test("signing out doesn't send the token of a session that was ended elsewhere",
   const { app, browser, firstUserId, firstId, secondId } = await setup()
   await expectOk(browser.run("switch_account", { sessionId: firstId }))
   advanceTime(120 * minute)
-  const database = app.database.database as AuthDatabase
+  const database = app.database.database as DatabaseAdapter
   const update = database.update.bind(database)
 
   // Right after the sign-out extended it.
@@ -729,11 +732,11 @@ test("signing out doesn't send the token of a session that was ended elsewhere",
 
   browser.setCookies.length = 0
   expect(await browser.run("sign_out")).toBe("conflict")
-  expect(browser.setCookies.filter((text) => text.includes(`=${firstId}.`))).toEqual([])
+  expect(browser.setCookies.filter((text) => text.includes(`=${encodeId(firstId)}.`))).toEqual([])
   // The user may have switched in the meantime, so the response can't end the active session.
   expect(browser.setCookies.filter((text) => text.startsWith(`${mainCookie}=`))).toEqual([])
-  expect(browser.cookies.has(`${mainCookie}_${firstId}`)).toBe(false)
-  expect(browser.cookies.has(`${mainCookie}_${secondId}`)).toBe(true)
+  expect(browser.cookies.has(`${mainCookie}_${encodeId(firstId)}`)).toBe(false)
+  expect(browser.cookies.has(`${mainCookie}_${encodeId(secondId)}`)).toBe(true)
 })
 
 describe("account recovery", () => {
@@ -950,7 +953,7 @@ describe("the limit of five accounts", () => {
     await app.database.query(`UPDATE session SET expires_at = 1 WHERE id = '${ids[1]}'`)
     await signUp(app, browser, { emailAddress: "new@example.com" })
     expect(await getAccounts(app, browser)).toHaveLength(5)
-    expect(browser.cookies.has(`${mainCookie}_${ids[1]}`)).toBe(false)
+    expect(browser.cookies.has(`${mainCookie}_${encodeId(ids[1]!)}`)).toBe(false)
   })
 })
 
@@ -1106,7 +1109,11 @@ describe("renewing cookies", () => {
     const token = browser.cookies.get(mainCookie)!
 
     expect(setCookie.mock.calls).toEqual([
-      [`${mainCookie}_${secondId}`, token, expect.objectContaining({ maxAge: 400 * 86400 })],
+      [
+        `${mainCookie}_${encodeId(secondId)}`,
+        token,
+        expect.objectContaining({ maxAge: 400 * 86400 })
+      ],
       [renewedCookie, token, expect.objectContaining({ maxAge: 400 * 86400, httpOnly: true })]
     ])
 
@@ -1147,7 +1154,7 @@ describe("signing out", () => {
     const { app, browser, firstId } = await setup()
     await expectOk(browser.run("sign_out"))
     expect(await getAccounts(app, browser)).toEqual([first])
-    expect(getAuthCookies(browser)).toEqual([`${mainCookie}_${firstId}`])
+    expect(getAuthCookies(browser)).toEqual([`${mainCookie}_${encodeId(firstId)}`])
 
     await expect(app.auth.validateRequestSessionToken(browser.openPage())).rejects.toThrow(
       InvalidSessionTokenError
@@ -1163,7 +1170,7 @@ describe("signing out", () => {
     const { app, browser, firstId, secondId } = await setup()
     await expectOk(browser.run("sign_out", { sessionId: secondId }))
     expect(await getAccounts(app, browser)).toEqual([first])
-    expect(getAuthCookies(browser)).toEqual([`${mainCookie}_${firstId}`])
+    expect(getAuthCookies(browser)).toEqual([`${mainCookie}_${encodeId(firstId)}`])
   })
 
   test("of another account keeps the current one and its unfinished changes", async () => {
@@ -1193,7 +1200,7 @@ describe("signing out", () => {
   test("of all accounts here signs out all of them or none", async () => {
     const { app, browser } = await setup()
     const cookies = new Map(browser.cookies)
-    const database = app.database.database as AuthDatabase
+    const database = app.database.database as DatabaseAdapter
     vi.spyOn(database, "transaction").mockRejectedValueOnce(new Error("the database is down"))
     expect(await browser.run("sign_out_all_accounts")).toBe("unexpected_error")
     expect(browser.cookies).toEqual(cookies)
@@ -1293,7 +1300,7 @@ describe("unfinished account changes", () => {
 
     for (const sessionId of [firstId, secondId]) {
       const cookies = new Map(browser.cookies)
-      browser.cookies.set(mainCookie, cookies.get(`${mainCookie}_${sessionId}`)!)
+      browser.cookies.set(mainCookie, cookies.get(`${mainCookie}_${encodeId(sessionId)}`)!)
 
       expect(await browser.run("confirm_account_deletion")).toBe(
         "invalid_account_deletion_session_token"
@@ -1324,7 +1331,7 @@ describe("unfinished account changes", () => {
 
     for (const sessionId of [firstId, secondId]) {
       const page = copyBrowser(app, browser)
-      page.cookies.set(mainCookie, browser.cookies.get(`${mainCookie}_${sessionId}`)!)
+      page.cookies.set(mainCookie, browser.cookies.get(`${mainCookie}_${encodeId(sessionId)}`)!)
       const username = sessionId === firstId ? "first" : "second"
       await expectOk(page.run("set_username", { username }))
       await registerPasskey(app, page)

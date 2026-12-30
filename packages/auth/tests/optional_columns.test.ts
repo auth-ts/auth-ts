@@ -3,7 +3,7 @@ import { type AuthMethod, sessionTokenCookieNames } from "../src/action_definiti
 import { type Dialect, renameColumn, renameTable } from "../src/database_names"
 import { InvalidSessionTokenError, ItemNotFoundError, type TwoFactorMethod } from "../src/index"
 import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "../src/schema"
-import { getAuthDatabase } from "../src/server"
+import { toNamedId } from "./helpers/named_ids"
 import {
   advanceTime,
   type Browser,
@@ -543,14 +543,16 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
 
     const createDatabaseAgain = { createDatabase: async () => app.database }
     const userId = await signUpWithPassword(app, app.openBrowser())
-    const database = getAuthDatabase(app.database)
+    const database = app.database.database
     const record = { userId, createdAt: new Date(1) }
     const bytes = new Uint8Array(16)
+    const id = toNamedId("a", app.database.ids.passkey.storage)
+    await app.database.acceptOwnIds()
 
     await database.insert("passkey", {
       values: {
         ...record,
-        id: "a",
+        id,
         name: "Laptop",
         webauthnCredentialId: bytes,
         webauthnAuthenticatorId: bytes,
@@ -561,7 +563,7 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
     await database.insert("oauthAccount", {
       values: {
         ...record,
-        id: "a",
+        id,
         provider: "acme",
         providerUserId: "1",
         label: "a",
@@ -570,7 +572,7 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
       }
     })
 
-    await database.insert("recoveryCode", { values: { ...record, id: "a", codeHash: bytes } })
+    await database.insert("recoveryCode", { values: { ...record, id, codeHash: bytes } })
 
     const { auth } = await createTestApp({
       ...options,
@@ -581,10 +583,10 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
     })
 
     expect(await auth.getUserPasskeyCount(userId)).toBe(1)
-    expect(await auth.getUserPasskeys(userId)).toMatchObject([{ id: "a", name: "Laptop" }])
-    expect(await auth.getPasskey("a")).toMatchObject({ userId })
+    expect(await auth.getUserPasskeys(userId)).toMatchObject([{ id, name: "Laptop" }])
+    expect(await auth.getPasskey(id)).toMatchObject({ userId })
     expect(await auth.getUserOAuthAccounts(userId)).toMatchObject([{ provider: "acme" }])
-    expect(await auth.getOAuthAccount("a")).toMatchObject({ userId })
+    expect(await auth.getOAuthAccount(id)).toMatchObject({ userId })
     // This one has neither option that saves recovery codes.
     expect(await auth.getUserRecoveryCodeCount(userId)).toBe(0)
 

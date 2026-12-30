@@ -5,12 +5,12 @@ import { join, resolve } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { promisify } from "node:util"
 import { expect, test } from "vitest"
-import { type AuthDatabaseNames, renameColumn, renameTable } from "../src/database_names"
+import { type SQLNames, renameColumn, renameTable } from "../src/database_names"
 import { generateDrizzleSchema, generateSQL, type SchemaOptions } from "../src/schema"
 
 const exampleDirectory = resolve(import.meta.dirname, "../../../examples/tanstack-start-d1")
 
-function createOptions(names: AuthDatabaseNames): SchemaOptions {
+function createOptions(names: SQLNames): SchemaOptions {
   return {
     dialect: "sqlite",
     ...names,
@@ -91,7 +91,7 @@ FROM pragma_index_list(?) AS list, pragma_index_info(list.name) AS info GROUP BY
   }))
 }
 
-function expectTablesOfSQL(migration: string, names: AuthDatabaseNames): void {
+function expectTablesOfSQL(migration: string, names: SQLNames): void {
   const migrated = new DatabaseSync(":memory:")
   migrated.exec(migration)
   const expected = new DatabaseSync(":memory:")

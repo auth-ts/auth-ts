@@ -1,7 +1,6 @@
 import type { KeyOfUnion } from "./client_types"
 import type { CodeOptions } from "./code_delivery"
 import type { CookiesOptions } from "./cookies"
-import type { DrizzleDatabaseOptions } from "./drizzle"
 import type { EmailAddressOptions, PasskeyOptions } from "./emails"
 import { checkSwitch, isFeatureConfigured, isPlainObject } from "./feature_options"
 import type { LoggingOptions } from "./logging"
@@ -134,13 +133,6 @@ const options: Checks<AuthOptions> = {
   logs
 }
 
-const drizzle: Checks<DrizzleDatabaseOptions> = {
-  db: null,
-  id: null,
-  plural: "switch",
-  camelCase: "switch"
-}
-
 const provider: Checks<OAuthProvider> = {
   enabled: "switch",
   automaticLinking: "switch",
@@ -170,9 +162,15 @@ export function checkAuthOptions(
 
   const settings = checkSettings("", authOptions, options, read)
 
-  if (!isObject(settings.database)) {
-    throw new Error("database must be { db } with your Drizzle connection, or a database adapter")
-  }
+  checkMethods("database must be an adapter, such as drizzleAdapter(db)", settings.database, [
+    "findOne",
+    "findMany",
+    "count",
+    "insert",
+    "update",
+    "delete",
+    "transaction"
+  ])
 
   for (const name of ["session", "cookies", "logs"] as const) {
     if (isFeatureConfigured(settings[name]) && !isPlainObject(settings[name])) {
@@ -180,7 +178,6 @@ export function checkAuthOptions(
     }
   }
 
-  checkDatabase(settings.database)
   const { applicationActions } = settings
 
   if (isFeatureConfigured(applicationActions) && !isStringList(applicationActions)) {
@@ -191,32 +188,20 @@ export function checkAuthOptions(
   return settings
 }
 
-function checkDatabase(database: AuthOptions["database"]): void {
-  if ("findOne" in database) {
-    checkMethods("database must be a database adapter", database, [
-      "findOne",
-      "findMany",
-      "count",
-      "insert",
-      "update",
-      "delete",
-      "transaction"
-    ])
-
-    return
+/** For the settings of an adapter, which is made before `createAuth` runs. */
+export function checkAdapterSettings<Options extends object>(
+  name: string,
+  options: Options,
+  checks: Checks<Options>
+): void {
+  if (!isObject(options)) {
+    throw new Error(`the options of ${name} must be an object`)
   }
 
-  checkSettings("database", database, drizzle)
-
-  // createDrizzleAuthDatabase also uses execute to tell Postgres from SQLite.
-  checkMethods(
-    "database.db must be your Drizzle connection",
-    database.db,
-    "execute" in Object(database.db) ? ["execute", "transaction"] : ["all", "run", "transaction"]
-  )
+  checkSettings(name, options, checks)
 }
 
-function checkMethods(message: string, value: unknown, methods: string[]): void {
+export function checkMethods(message: string, value: unknown, methods: string[]): void {
   const missing = methods.find((method) => typeof Object(value)[method] !== "function")
 
   if (missing !== undefined) {
@@ -351,7 +336,7 @@ function isSetLater(option: object, name: string): boolean {
 }
 
 // What isn't an object has its own error where the option is resolved.
-export function checkSettings<T>(
+function checkSettings<T>(
   path: string,
   option: T,
   checks: Record<string, Check>,
