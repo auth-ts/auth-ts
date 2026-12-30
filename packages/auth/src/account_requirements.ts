@@ -26,8 +26,9 @@ export function withOptionalFlags(
     transaction: (steps: readonly Step[]) => database.transaction(steps.map(add))
   }
 
-  // Everything else that an adapter has stays the same, such as what the CLI reads.
-  return Object.assign(Object.create(database), methods)
+  // Everything else that an adapter has stays the same, such as what the CLI reads. Assigning the
+  // methods would fail for one that is frozen.
+  return Object.create(database, Object.getOwnPropertyDescriptors(methods))
 }
 
 /** Logs why someone was refused, if their account needs an option that this app doesn't have. */

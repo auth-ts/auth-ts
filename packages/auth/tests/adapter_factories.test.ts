@@ -9,8 +9,9 @@ import { GelDatabase, GelDialect } from "drizzle-orm-stable/gel-core"
 import { drizzle as drizzleStableMySQL } from "drizzle-orm-stable/mysql-proxy"
 import { drizzle as drizzleStableNeon } from "drizzle-orm-stable/neon-http"
 import { MongoClient } from "mongodb"
-import { describe, expect, test, vi } from "vitest"
-import { DatabaseConstraintError } from "../src/adapters"
+import { describe, expect, onTestFinished, test, vi } from "vitest"
+import { withOptionalFlags } from "../src/account_requirements"
+import { type DatabaseAdapter, DatabaseConstraintError, type Step } from "../src/adapters"
 import { drizzleAdapter } from "../src/adapters/drizzle"
 import { mongodbAdapter } from "../src/adapters/mongodb"
 import { sqlAdapter } from "../src/adapters/sql"
@@ -18,6 +19,9 @@ import { getSQLDetails } from "../src/database_names"
 import type { IdOption } from "../src/ids"
 import { createAuth } from "../src/index"
 import * as root from "../src/index"
+import { keepStatements, openD1, runD1Batch } from "./helpers/d1"
+import { createSchemaSQL } from "./helpers/databases"
+import { createText } from "./helpers/id_tests"
 
 const url = "postgresql://user:password@localhost/db"
 const d1 = { prepare: vi.fn(), batch: vi.fn() } as never
@@ -281,4 +285,164 @@ test("an adapter can be in several createAuth calls", () => {
   const options = { database, emailAddress: { sendCode: vi.fn() }, password: true } as const
   expect(createAuth(options)).toBeDefined()
   expect(createAuth({ ...options, passkey: true })).toBeDefined()
+})
+
+describe("an adapter that can't be changed", () => {
+  // Its methods need the adapter itself, not only something that has it as a prototype.
+  class FrozenAdapter {
+    readonly id = { user: () => "made" }
+    #sent: unknown[][] = []
+
+    constructor() {
+      Object.freeze(this)
+    }
+
+    #send(...call: unknown[]): any {
+      this.#sent.push(call)
+      return null
+    }
+
+    takeSent = () => this.#sent.splice(0)
+    findOne(...input: unknown[]) {
+      return this.#send("findOne", ...input)
+    }
+    findMany(...input: unknown[]) {
+      return this.#send("findMany", ...input)
+    }
+    count(...input: unknown[]) {
+      return this.#send("count", ...input)
+    }
+    insert(...input: unknown[]) {
+      return this.#send("insert", ...input)
+    }
+    update(...input: unknown[]) {
+      return this.#send("update", ...input)
+    }
+    delete(...input: unknown[]) {
+      return this.#send("delete", ...input)
+    }
+    transaction(...input: unknown[]) {
+      return this.#send("transaction", ...input)
+    }
+  }
+
+  Object.freeze(FrozenAdapter.prototype)
+
+  const options = {
+    emailAddress: { sendCode: async () => {} },
+    signinCode: true,
+    setCookie() {}
+  } as const
+
+  test("gets each step with the flags that an app doesn't have", async () => {
+    const adapter = new FrozenAdapter()
+    const database = adapter as unknown as DatabaseAdapter
+    const one = { ...options, database, passkey: { allowPasskeyOnly: true } } as const
+    const apps = [createAuth({ ...options, database }), createAuth(one)]
+    const flags: unknown[] = []
+
+    for (const auth of apps) {
+      await expect(auth.getUser("a")).rejects.toThrow()
+      const [[method, table, input]] = adapter.takeSent() as [[string, string, Step]]
+      expect([method, table]).toEqual(["findOne", "user"])
+      flags.push(input.optionalFlags)
+    }
+
+    expect(flags).toEqual([["passkeyOnly", "twoFactorEnabled"], ["twoFactorEnabled"]])
+  })
+
+  test("runs every method on itself, and keeps what else it has", async () => {
+    const adapter = new FrozenAdapter()
+    const database = adapter as unknown as DatabaseAdapter
+    const optionalFlags = ["passkeyOnly"] as const
+    const wrapped = withOptionalFlags(database, optionalFlags)
+    const where = { id: "a" }
+
+    for (const method of ["findOne", "findMany", "count", "insert", "update", "delete"] as const) {
+      await (wrapped[method] as any)("user", { where })
+      expect(adapter.takeSent()).toEqual([[method, "user", { where, optionalFlags }]])
+    }
+
+    const steps = [{ update: "user", where, set: {} }] as const
+    await wrapped.transaction(steps)
+    expect(adapter.takeSent()).toEqual([["transaction", [{ ...steps[0], optionalFlags }]]])
+    expect(steps[0]).not.toHaveProperty("optionalFlags")
+    expect(wrapped.id).toBe(adapter.id)
+    expect(withOptionalFlags(database, [])).toBe(database)
+
+    const drizzle = Object.freeze(drizzleAdapter(drizzleD1(d1), { id: "integer", plural: true }))
+    const wrappedDrizzle = withOptionalFlags(drizzle, optionalFlags)
+    expect(getSQLDetails(wrappedDrizzle)).toEqual(getSQLDetails(drizzle))
+    expect(getSQLDetails(wrappedDrizzle)?.names.plural).toBe(true)
+    expect(wrappedDrizzle).toMatchObject({ id: "integer", makesUserIds: true })
+  })
+
+  test("can be a frozen copy of one of ours", () => {
+    const database = Object.freeze({ ...mongodbAdapter(async () => []) })
+    expect(() => createAuth({ ...options, database })).not.toThrow()
+  })
+})
+
+describe("steps that only lock", () => {
+  const lock = { update: "user", where: { id: "a" }, set: {} } as const
+  const count = { count: "user", where: {} } as const
+  const times = { createdAt: new Date(1), updatedAt: new Date(1) }
+  const insert = { insert: "user", values: { id: "a", ...times }, result: "id" } as const
+
+  test("aren't sent to D1", async () => {
+    const { databases, close } = await openD1(1)
+    onTestFinished(close)
+    const [binding] = databases
+
+    const schema = createSchemaSQL(
+      {
+        id: createText,
+        authMethods: { password: false, passkey: false, signinCode: true, oauth: false },
+        passkeyOnly: false,
+        twoFactor: false,
+        twoFactorTOTP: false,
+        emailAddress: true,
+        phoneNumber: false,
+        username: false,
+        ipCountry: false,
+        rateLimitsInDatabase: false
+      },
+      "sqlite"
+    )
+
+    await runD1Batch(binding!, schema.split(";\n"))
+    const kept = keepStatements(binding!)
+    const batch = vi.fn(kept.batch)
+    const database = drizzleAdapter(drizzleD1({ ...kept, batch } as never))
+
+    // D1 refuses a batch without statements.
+    expect(await database.transaction([])).toStrictEqual([])
+    expect(await database.transaction([lock])).toStrictEqual([undefined])
+    expect(await database.transaction([lock, lock])).toStrictEqual([undefined, undefined])
+    expect(batch).not.toHaveBeenCalled()
+
+    const counted = { ...lock, result: "count" } as const
+    const change = { ...lock, set: { name: "Ada" } } as const
+
+    expect(
+      await database.transaction([lock, insert, lock, count, change, counted, lock])
+    ).toStrictEqual([undefined, "a", undefined, 1, undefined, 1, undefined])
+
+    expect(batch.mock.calls.map(([statements]) => statements.length)).toEqual([4])
+    expect(await database.transaction([counted])).toStrictEqual([1])
+    expect(await database.update("user", { where: lock.where, set: {} })).toBe(1)
+
+    expect(await database.findMany("user", { where: {}, select: ["name"] })).toEqual([
+      { name: "Ada" }
+    ])
+  })
+
+  test("are sent to every other database, but never nothing at all", async () => {
+    const transaction = vi.fn(async (statements: unknown[]) => statements.map(() => []))
+    const database = sqlAdapter({ ...driver, transaction }, { dialect: "sqlite" })
+    expect(await database.transaction([])).toStrictEqual([])
+    expect(transaction).not.toHaveBeenCalled()
+    expect(await database.transaction([lock, lock])).toStrictEqual([undefined, undefined])
+    expect(transaction.mock.calls.map(([statements]) => statements.length)).toEqual([2])
+  })
 })

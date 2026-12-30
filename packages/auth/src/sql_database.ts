@@ -111,9 +111,11 @@ export class SQLDatabase implements DatabaseAdapter {
         params
       }))
 
-    const results = await withConstraintError(() =>
-      retryConflicts(() => this.driver.transaction(statements))
-    )
+    // D1 refuses a batch without statements.
+    const results =
+      statements.length < 1
+        ? []
+        : await withConstraintError(() => retryConflicts(() => this.driver.transaction(statements)))
 
     let index = 0
 
