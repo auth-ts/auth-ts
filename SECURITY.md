@@ -19,6 +19,23 @@ We fix security problems of any severity when they come up, and publish the fix 
 
 Please keep the details private until a fix is available, and agree with us on when to publish them.
 
+## Security testing
+
+### Passkeys and WebAuthn
+
+On December 30, 2026, we tested the passkey flows of the [TanStack Start example for D1](https://github.com/auth-ts/auth-ts/tree/14c4b93c1ae59d42f5df0436c586177f82f27fc4/examples/tanstack-start-d1) at commit [`14c4b93c`](https://github.com/auth-ts/auth-ts/commit/14c4b93c1ae59d42f5df0436c586177f82f27fc4). **All 163 attack cases were refused with the expected error.** None of them changed a user, session or passkey, or set an unexpected cookie.
+
+The cases include the scenarios that apply here from [The State of Passkeys: Studying the Adoption and Security of Passkeys on the Web](https://www.usenix.org/conference/usenixsecurity26/presentation/jannett) (USENIX Security 2026), and additional checks of our own, such as for key algorithms and user handles.
+
+**This was internal testing. It isn't an independent security audit or an endorsement,** by the authors of the paper or anyone else. The example ran on a local server with a local database and simulated authenticators. We didn't test hosted services, real browsers or physical devices. The result is only for that commit, and doesn't rule out other problems.
+
+The script of that run isn't in the repository. These regression tests are, and they run in CI for every pull request. They cover many of the same checks, but aren't the 163 cases:
+
+- [`passkey_security.test.ts`](https://github.com/auth-ts/auth-ts/blob/14c4b93c1ae59d42f5df0436c586177f82f27fc4/packages/auth/tests/passkey_security.test.ts): keys, browsers, frames, signature counters and synced passkeys.
+- [`passkeys.test.ts`](https://github.com/auth-ts/auth-ts/blob/14c4b93c1ae59d42f5df0436c586177f82f27fc4/packages/auth/tests/passkeys.test.ts): algorithms, invalid passkey data and credential protection.
+- [`passkey_user_handles.test.ts`](https://github.com/auth-ts/auth-ts/blob/14c4b93c1ae59d42f5df0436c586177f82f27fc4/packages/auth/tests/passkey_user_handles.test.ts): user handles.
+- [`postgres_server.test.ts`](https://github.com/auth-ts/auth-ts/blob/14c4b93c1ae59d42f5df0436c586177f82f27fc4/packages/auth/tests/postgres_server.test.ts): requests at the same moment, on a Postgres server.
+
 ## Secret and key rotation
 
 If a secret or encryption key is exposed, rotate it immediately:
