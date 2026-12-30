@@ -10,7 +10,6 @@ import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   createUserActionsDeletionStep,
   createUserVerificationInsertStep,
@@ -35,7 +34,7 @@ export async function createRecoveryCodeGenerationSession(
   identityVerificationSessionId: string
   identityVerificationSessionSecret: Uint8Array
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
   const recoveryCodeGenerationSessionSecret = generateSessionSecret()
 
   const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
@@ -70,7 +69,7 @@ export async function getRecoveryCodeGenerationSession(
     where: {
       id: recoveryCodeGenerationSessionId,
       action: "recovery_code_generation",
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: ["sessionId", "secretHash", "identityVerified", "createdAt"]
   })
@@ -84,7 +83,7 @@ export async function getRecoveryCodeGenerationSession(
     sessionId: record.sessionId!,
     secretHash: record.secretHash!,
     identityVerified: record.identityVerified,
-    createdAt: fromUnixSeconds(record.createdAt)
+    createdAt: record.createdAt
   }
 
   return recoveryCodeGenerationSession
@@ -155,12 +154,7 @@ export async function completeRecoveryCodeGeneration(
     ...(server.passkeyOnly ? [] : [twoFactorEnabled])
   ]
 
-  const { recoveryCodes, steps } = createRecoveryCodes(
-    server,
-    userId,
-    when,
-    getCurrentTimeSecondPrecision()
-  )
+  const { recoveryCodes, steps } = createRecoveryCodes(server, userId, when, new Date())
 
   const [, user] = await server.database.transaction([
     createSigninMethodLockStep(userId),

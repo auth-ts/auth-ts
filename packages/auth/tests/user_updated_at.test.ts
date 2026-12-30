@@ -48,7 +48,7 @@ const emailAddress = "user@example.com"
 const newEmailAddress = "new@example.com"
 const phoneNumber = "+14155550123"
 const newPhoneNumber = "+14155550199"
-const signedUpAt = new Date("2027-01-01")
+const signedUpAt = new Date("2027-01-01T00:00:00.123Z")
 
 describe.each([
   ["SQLite", createSQLiteDatabase, undefined],
@@ -205,13 +205,12 @@ describe.each([
         expectOk(signInWithOAuth(app, browser, { name: "Ada", picture: "https://acme.test/a.png" }))
     ]
   ])("a new user with %s was updated when they were created", async (_, run) => {
-    // Both are in whole seconds.
-    vi.setSystemTime(signedUpAt.getTime() + 999)
+    advanceTime(1)
     const browser = app.openBrowser()
     await run(browser)
     const user = await app.auth.getUser(await getUserId(app, browser))
-    expect(user.createdAt).toEqual(signedUpAt)
-    expect(user.updatedAt).toEqual(signedUpAt)
+    expect(user.createdAt).toEqual(new Date(signedUpAt.getTime() + 1))
+    expect(user.updatedAt).toEqual(user.createdAt)
   })
 
   test("a finished sign-up is dated when it finished", async () => {
@@ -577,7 +576,7 @@ describe.each([
         advanceTime(minute)
 
         await app.database.query(
-          `UPDATE user SET updated_at = ${Math.floor(Date.now() / 1000)} WHERE email_address IS NOT NULL OR phone_number IS NOT NULL OR username IS NOT NULL`
+          `UPDATE user SET updated_at = ${app.database.toSQLDate(Date.now())} WHERE email_address IS NOT NULL OR phone_number IS NOT NULL OR username IS NOT NULL`
         )
 
         savedLater = true

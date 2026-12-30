@@ -19,7 +19,6 @@ import { generateItemId } from "./random"
 import type { ActionServer, Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import type { User } from "./user"
 import {
   checkUserEmailAddressAvailability,
@@ -30,7 +29,7 @@ import {
   createPhoneNumberVerificationCodeCheck,
   createPhoneNumberVerificationCodeInsertStep,
   createVerificationDeletionStep,
-  createVerificationExpiration,
+  createVerificationTimes,
   deleteVerification,
   replaceSingletonVerifications
 } from "./verification"
@@ -98,7 +97,7 @@ export async function createSignupSession(
   signupSessionSecret: Uint8Array
   emailAddressVerificationCode: string
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const secret = generateSessionSecret()
   const secretHash = hashSessionSecret(secret)
@@ -149,8 +148,7 @@ export async function createSignupSession(
         ...(server.authMethods.passkey && {
           passkeyVerificationChallenge: signupSession.passkeyRegistrationChallenge
         }),
-        createdAt: toUnixSeconds(signupSession.createdAt),
-        expiresAt: toUnixSeconds(createVerificationExpiration(signupSession.createdAt))
+        ...createVerificationTimes(signupSession.createdAt)
       }
     })
   } catch (error) {
@@ -176,7 +174,7 @@ export async function createPhoneNumberSignupSession(
   signupSessionSecret: Uint8Array
   phoneNumberVerificationCode: string
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const id = createId(server, "verification")
   const secret = generateSessionSecret()
@@ -229,8 +227,7 @@ export async function createPhoneNumberSignupSession(
           ...(server.authMethods.passkey && {
             passkeyVerificationChallenge: signupSession.passkeyRegistrationChallenge
           }),
-          createdAt: toUnixSeconds(signupSession.createdAt),
-          expiresAt: toUnixSeconds(createVerificationExpiration(signupSession.createdAt))
+          ...createVerificationTimes(signupSession.createdAt)
         },
         ...createIdResult(id)
       },
@@ -276,7 +273,7 @@ export async function getSignupSession(
     where: {
       id: signupSessionId,
       action: { in: getSignupActions(server) },
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: [
       "secretHash",
@@ -327,14 +324,13 @@ export async function getSignupSession(
     phoneNumber: phoneNumberSignup ? record.identifier : null,
     phoneNumberVerificationCodeHash: phoneCode?.codeHash ?? null,
     phoneNumberVerificationCodeSalt: phoneCode?.codeSalt ?? null,
-    phoneNumberVerificationCodeCreatedAt:
-      phoneCode === null ? null : fromUnixSeconds(phoneCode.createdAt),
+    phoneNumberVerificationCodeCreatedAt: phoneCode?.createdAt ?? null,
     phoneNumberVerified: phoneNumberSignup && verified,
     passkeyRegistrationChallenge: record.passkeyVerificationChallenge ?? null,
     passkeyWebauthnCredentialId: record.webauthnCredentialId ?? null,
     passkeyCOSEPublicKey: record.cosePublicKey ?? null,
     passkeyWebauthnAuthenticatorId: record.webauthnAuthenticatorId ?? null,
-    createdAt: fromUnixSeconds(record.createdAt)
+    createdAt: record.createdAt
   }
 
   return signupSession
@@ -410,7 +406,8 @@ export async function replaceSignupSessionEmailAddressVerificationCode(
     where: { id: signupSessionId, action: "signup", identityVerified: false },
     set: {
       codeHash: emailAddressVerificationCodeHash,
-      codeSalt: emailAddressVerificationCodeSalt
+      codeSalt: emailAddressVerificationCodeSalt,
+      updatedAt: { max: new Date() }
     }
   })
 
@@ -433,7 +430,7 @@ export async function setSignupSessionAsEmailAddressVerified(
       identityVerified: false,
       codeHash: emailAddressVerificationCodeHash
     },
-    set: { identityVerified: true }
+    set: { identityVerified: true, updatedAt: { max: new Date() } }
   })
 
   if (count < 1) {
@@ -486,7 +483,7 @@ export async function setSignupSessionAsPhoneNumberVerified(
     when: [
       createPhoneNumberVerificationCodeCheck(signupSessionId, phoneNumberVerificationCodeHash)
     ],
-    set: { identityVerified: true }
+    set: { identityVerified: true, updatedAt: { max: new Date() } }
   })
 
   if (count < 1) {
@@ -510,7 +507,8 @@ export async function setSignupSessionPasskeyWebauthnCredential(
     set: {
       webauthnCredentialId: passkeyWebauthnCredentialId,
       cosePublicKey: passkeyCOSEPublicKey,
-      webauthnAuthenticatorId: passkeyWebauthnAuthenticatorId
+      webauthnAuthenticatorId: passkeyWebauthnAuthenticatorId,
+      updatedAt: { max: new Date() }
     }
   })
 
@@ -584,8 +582,8 @@ function createSignupUserInsertStep(
         passwordHash: user.passwordHash,
         passwordSalt: user.passwordSalt
       }),
-      createdAt: toUnixSeconds(user.createdAt),
-      updatedAt: toUnixSeconds(user.updatedAt)
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt
     },
     result: "id"
   }
@@ -618,7 +616,7 @@ function createSignupSessionCondition(
     identifier: emailAddress ?? phoneNumber,
     ...(targetUserId === null && {
       secretHash,
-      expiresAt: { gt: toUnixSeconds(now) },
+      expiresAt: { gt: now },
       ...createVerifiedSignupCondition(server, signupSession)
     })
   }
@@ -637,7 +635,7 @@ export async function completeSignupWithoutPasskeyRegistration(
   signupSession: SignupSession,
   userPassword: string | null
 ): Promise<{ user: User; session: Session; sessionSecret: Uint8Array }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   let userPasswordHash: Uint8Array | null = null
   let userPasswordSalt: Uint8Array | null = null
@@ -707,7 +705,7 @@ export async function completeSignupWithPasskeyRegistration(
     throw new ItemNotFoundError()
   }
 
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const user = createSignupUser(signupSession, null, null, now)
 
@@ -740,7 +738,7 @@ export async function completeSignupWithPasskeyRegistration(
           ...createIdValues(newPasskeyId),
           userId: user.id ?? parent("id"),
           ...(server.webauthnUserHandles && { webauthnUserHandle }),
-          createdAt: toUnixSeconds(now)
+          createdAt: now
         },
         when,
         ...createIdResult(newPasskeyId)

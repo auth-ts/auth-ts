@@ -8,9 +8,8 @@ import type { Server, SharedServer } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createNotPasskeyOnlyCondition, createPasskeyOnlyLockSteps } from "./signin_method"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
-  createVerificationExpiration,
+  createVerificationTimes,
   deleteVerification,
   insertUserCodeVerification
 } from "./verification"
@@ -33,7 +32,7 @@ export async function createEmailCodeSigninSessionFromUserEmailAddress(
   emailCodeSigninSessionSecret: Uint8Array
   emailCode: string
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const secret = generateSessionSecret()
   const secretHash = hashSessionSecret(secret)
@@ -51,8 +50,7 @@ export async function createEmailCodeSigninSessionFromUserEmailAddress(
       secretHash,
       codeHash: emailCodeHash,
       codeSalt: emailCodeSalt,
-      createdAt: toUnixSeconds(now),
-      expiresAt: toUnixSeconds(createVerificationExpiration(now))
+      ...createVerificationTimes(now)
     }
   )
 
@@ -76,7 +74,7 @@ export async function getEmailCodeSigninSession(
     where: {
       id: emailCodeSigninSessionId,
       action: "email_code_signin",
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: ["userId", "secretHash", "codeHash", "codeSalt", "createdAt"]
   })
@@ -91,7 +89,7 @@ export async function getEmailCodeSigninSession(
     secretHash: record.secretHash!,
     emailCodeHash: record.codeHash!,
     emailCodeSalt: record.codeSalt!,
-    createdAt: fromUnixSeconds(record.createdAt)
+    createdAt: record.createdAt
   }
 
   return emailCodeSigninSession
@@ -173,7 +171,7 @@ export async function completeEmailCodeSigninSession(
   emailCodeSigninSessionId: string,
   userId: string
 ): Promise<{ session: Session; sessionSecret: Uint8Array }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const { session, sessionSecret } = generateSession(server, userId, now)
 

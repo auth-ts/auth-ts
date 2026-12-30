@@ -76,7 +76,7 @@ async function openDatabase(ids: string) {
       ...others.flatMap((id) => [
         prepare("INSERT INTO user (id, created_at, updated_at) VALUES (?, 0, 0)", [id]),
         prepare(
-          "INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at) VALUES (?, ?, x'00', 0, 0, 99999999999)",
+          "INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at) VALUES (?, ?, x'00', 0, 0, 9999999999999)",
           [id, id]
         )
       ])
@@ -249,7 +249,7 @@ test.each(Object.entries(ids))("Cloudflare D1, IDs: %s", async (name, id) => {
   await d1.batch(
     Array.from({ length: 300 }, (_, index) =>
       prepare(
-        "INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at) VALUES (?, ?, x'00', 0, 0, 99999999999)",
+        "INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at) VALUES (?, ?, x'00', 0, 0, 9999999999999)",
         [name === "integer" ? 1_000_000 + index : `many${index}`, userId]
       )
     )

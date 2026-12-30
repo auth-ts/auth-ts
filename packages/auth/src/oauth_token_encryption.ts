@@ -1,11 +1,10 @@
 import { decodeBase64, encodeBase64 } from "@oslojs/encoding"
 import type { OAuthProvider, OAuthTokens } from "./oauth"
-import { toUnixSeconds } from "./time"
 
 export interface EncryptedOAuthTokens {
   accessToken: string
   refreshToken: string | null
-  accessTokenExpiresAt: number | null
+  accessTokenExpiresAt: Date | null
 }
 
 const nonceLength = 12
@@ -80,7 +79,7 @@ export async function encryptOAuthTokens(
   return {
     accessToken: await encryptOAuthToken(key, accessToken, aad),
     refreshToken: refreshToken === null ? null : await encryptOAuthToken(key, refreshToken, aad),
-    accessTokenExpiresAt: accessTokenExpiresAt === null ? null : toUnixSeconds(accessTokenExpiresAt)
+    accessTokenExpiresAt
   }
 }
 

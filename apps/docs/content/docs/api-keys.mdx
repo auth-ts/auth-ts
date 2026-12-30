@@ -67,7 +67,7 @@ function hasSession(sessionId: string, userId: string) {
         and(
           eq(session.id, sessionId),
           eq(session.userId, userId),
-          gt(session.expiresAt, Math.floor(Date.now() / 1000))
+          gt(session.expiresAt, new Date())
         )
       )
   )

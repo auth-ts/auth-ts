@@ -1,5 +1,5 @@
-export function getCurrentTimeSecondPrecision(): Date {
-  return new Date(Math.floor(Date.now() / 1000) * 1000)
+export function addSeconds(date: Date, seconds: number): Date {
+  return new Date(date.getTime() + seconds * 1000)
 }
 
 export function toUnixSeconds(date: Date): number {

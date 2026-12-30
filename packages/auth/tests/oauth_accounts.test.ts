@@ -631,7 +631,7 @@ describe("tokens", () => {
     expect(await connectOAuthAccount(app, browser)).toBe("ok")
     const [oauthAccount] = await app.auth.getUserOAuthAccounts(userId)
     advanceTime(hour)
-    const lockExpiresAt = Math.floor(Date.now() / 1000) + 30
+    const lockExpiresAt = app.database.toSQLDate(Date.now() + 30 * 1000)
     await app.database.query(`UPDATE oauth_account SET refresh_lock_expires_at = ${lockExpiresAt}`)
 
     const requestCount = app.provider.tokenRequests.length
@@ -906,7 +906,7 @@ describe("OAuth token security hardening", () => {
     expect(await connectOAuthAccount(app, browser)).toBe("ok")
 
     const [row] = await app.database.query("SELECT access_token_expires_at FROM oauth_account")
-    expect(row!.access_token_expires_at).toBe(Math.floor(Date.now() / 1000) + expectedSeconds)
+    expect(row!.access_token_expires_at).toEqual(new Date(Date.now() + expectedSeconds * 1000))
   })
 
   test.each([0, -1, -100])("refreshes a token that already expired (%j)", async (expiresIn) => {

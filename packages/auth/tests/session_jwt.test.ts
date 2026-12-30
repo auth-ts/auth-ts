@@ -1024,7 +1024,7 @@ describe("ended sessions", () => {
     )
 
     const [session] = await app.database.query("SELECT expires_at FROM session")
-    advanceTime((session!.expires_at as number) * 1000 - Date.now() - 2 * minute)
+    advanceTime(Number(session!.expires_at) - Date.now() - 2 * minute)
     await check()
     expect(setCookie.mock.lastCall![2].maxAge).toBeLessThanOrEqual(120)
     advanceTime(2 * minute)
@@ -1238,7 +1238,7 @@ test("it still extends the session once updateAge has passed", async () => {
   const { app, browser, check } = await setup()
 
   const getExpiration = async () =>
-    (await app.database.query("SELECT expires_at FROM session"))[0]!.expires_at as number
+    Number((await app.database.query("SELECT expires_at FROM session"))[0]!.expires_at)
 
   const created = await getExpiration()
 
@@ -1247,7 +1247,7 @@ test("it still extends the session once updateAge has passed", async () => {
     await check(browser)
   }
 
-  expect(await getExpiration()).toBeGreaterThanOrEqual(created + 60 * 60)
+  expect(await getExpiration()).toBeGreaterThanOrEqual(created + 60 * minute)
 })
 
 test("a page that can't set cookies still gets the user", async () => {

@@ -67,7 +67,7 @@ test("everything takes eight tables", () => {
   ])
 
   const columns = getTables(options).flatMap((table) => getColumns(options, table))
-  expect(columns).toHaveLength(73)
+  expect(columns).toHaveLength(75)
 })
 
 test("a user takes up to 13 columns", () => {
@@ -101,7 +101,7 @@ test("a user takes up to 13 columns", () => {
 
 test.each<[Dialect, string]>([
   ["sqlite", "INTEGER"],
-  ["postgresql", "BIGINT"]
+  ["postgresql", "TIMESTAMPTZ(3)"]
 ])("a user's timestamps are always there and stored the same in %s", (dialect, type) => {
   const sql = generateSQL(createOptions(["password"], { dialect })).replaceAll('"', "")
   const [user] = sql.split(";")
@@ -119,6 +119,7 @@ const alwaysNeeded = [
   "session_id",
   "secret_hash",
   "created_at",
+  "updated_at",
   "expires_at",
   "identity_verified",
   "identifier"
@@ -370,7 +371,11 @@ describe.each(cases)("$dialect, plural: $plural, camelCase: $camelCase", (names)
 
             return [
               column.name,
-              column.getSQLType().toUpperCase(),
+              // The two versions of Drizzle put a space in it or not.
+              column
+                .getSQLType()
+                .toUpperCase()
+                .replace(/^TIMESTAMP ?\(3\) WITH TIME ZONE$/, "TIMESTAMPTZ(3)"),
               column.notNull && "NOT NULL",
               (column.primary ||
                 primaryKeys.some(({ columns }) =>
@@ -525,7 +530,9 @@ type ColumnType<V> = null extends V
       ? "INTEGER"
       : V extends boolean
         ? "BOOLEAN"
-        : "BLOB"
+        : V extends Date
+          ? "TIME"
+          : "BLOB"
 
 // TypeScript checks that these are the fields of the records.
 const fields: {
@@ -543,16 +550,16 @@ const fields: {
     passwordSalt: "BLOB NULL",
     twoFactorEnabled: "BOOLEAN",
     passkeyOnly: "BOOLEAN",
-    createdAt: "INTEGER",
-    updatedAt: "INTEGER"
+    createdAt: "TIME",
+    updatedAt: "TIME"
   },
   session: {
     id: "TEXT",
     userId: "TEXT",
     secretHash: "BLOB",
-    createdAt: "INTEGER",
-    updatedAt: "INTEGER",
-    expiresAt: "INTEGER",
+    createdAt: "TIME",
+    updatedAt: "TIME",
+    expiresAt: "TIME",
     ipAddress: "TEXT NULL",
     ipCountry: "TEXT NULL",
     userAgent: "TEXT NULL"
@@ -564,8 +571,9 @@ const fields: {
     userId: "TEXT NULL",
     sessionId: "TEXT NULL",
     secretHash: "BLOB NULL",
-    createdAt: "INTEGER",
-    expiresAt: "INTEGER",
+    createdAt: "TIME",
+    updatedAt: "TIME",
+    expiresAt: "TIME",
     identityVerified: "BOOLEAN",
     identifier: "TEXT NULL",
     codeHash: "BLOB NULL",
@@ -588,7 +596,7 @@ const fields: {
     cosePublicKey: "BLOB",
     webauthnUserHandle: "TEXT NULL",
     name: "TEXT",
-    createdAt: "INTEGER"
+    createdAt: "TIME"
   },
   oauthAccount: {
     id: "TEXT",
@@ -598,9 +606,10 @@ const fields: {
     label: "TEXT",
     accessToken: "TEXT",
     refreshToken: "TEXT NULL",
-    accessTokenExpiresAt: "INTEGER NULL",
-    refreshLockExpiresAt: "INTEGER NULL",
-    createdAt: "INTEGER"
+    accessTokenExpiresAt: "TIME NULL",
+    refreshLockExpiresAt: "TIME NULL",
+    createdAt: "TIME",
+    updatedAt: "TIME"
   },
   twoFactor: {
     id: "TEXT",
@@ -608,13 +617,13 @@ const fields: {
     method: "TEXT",
     key: "BLOB NULL",
     lastUsedTimeStep: "INTEGER NULL",
-    createdAt: "INTEGER"
+    createdAt: "TIME"
   },
   recoveryCode: {
     id: "TEXT",
     userId: "TEXT",
     codeHash: "BLOB",
-    createdAt: "INTEGER"
+    createdAt: "TIME"
   },
   rateLimit: {
     key: "TEXT",
@@ -631,7 +640,7 @@ test("the records have the fields of the tables", () => {
         Object.fromEntries(
           columns.map((column) => [
             toCamelCase(column.name),
-            `${column.type === "TIME" ? "INTEGER" : column.type}${column.notNull === true ? "" : " NULL"}`
+            `${column.type === "BIGINT" ? "INTEGER" : column.type}${column.notNull === true ? "" : " NULL"}`
           ])
         )
       ])

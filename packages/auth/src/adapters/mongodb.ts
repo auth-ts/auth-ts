@@ -53,6 +53,13 @@ const requiredFields = Object.fromEntries(
   ])
 ) as Record<TableName, string[]>
 
+const dateFields = Object.fromEntries(
+  tables.map(({ name, columns }) => [
+    toCamelCase(name),
+    columns.filter((column) => column.type === "TIME").map((column) => toCamelCase(column.name))
+  ])
+) as Record<TableName, string[]>
+
 const references = tables.flatMap(({ name, columns }) =>
   columns
     .filter((column) => column.references !== undefined)
@@ -663,6 +670,11 @@ function getValue(value: unknown): unknown {
     throw new Error("a value is undefined")
   }
 
+  // MongoDB would save 1970 instead.
+  if (value instanceof Date && Number.isNaN(value.getTime())) {
+    throw new Error("a date is invalid")
+  }
+
   return value
 }
 
@@ -679,7 +691,12 @@ function readValue(value: unknown, from: Source | undefined, parent: Document): 
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !(value instanceof Uint8Array)
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !(value instanceof Uint8Array) &&
+    !(value instanceof Date)
+  )
 }
 
 function isParentField(value: unknown): value is ParentField {
@@ -690,6 +707,12 @@ function readFields(table: TableName, document: Document, fields: readonly strin
   return Object.fromEntries(
     fields.map((field) => {
       const value = document[getName(table, field)] ?? null
+
+      // An app can write its own users, and MongoDB takes any type.
+      if (value !== null && dateFields[table].includes(field) && !(value instanceof Date)) {
+        throw new Error(`the field '${field}' is not a date`)
+      }
+
       return [field, value instanceof Binary ? Uint8Array.from(value.value()) : value]
     })
   )
@@ -732,7 +755,8 @@ function compileCondition(name: string, condition: unknown, parent: Parent): Doc
         throw new Error(`'${operator}' is not an operator`)
       }
 
-      return [{ [name]: { [`$${operator}`]: getValue(value) } }]
+      const compared = operator === "in" ? (value as unknown[]).map(getValue) : getValue(value)
+      return [{ [name]: { [`$${operator}`]: compared } }]
     }
 
     return isParentField(value)
@@ -864,7 +888,7 @@ function compileSet(table: TableName, set: Document, writeId: ObjectId): Documen
     } else if (!isObject(value)) {
       $set[name] = getValue(value)
     } else if ("max" in value) {
-      $max[name] = value.max
+      $max[name] = getValue(value.max)
     } else if (!("increment" in value)) {
       throw new Error(`${field} has an unknown value`)
     } else {

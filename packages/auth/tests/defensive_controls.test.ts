@@ -1057,7 +1057,7 @@ describe("Core hardening controls", () => {
     }
 
     // Safe string and bigint values coerce cleanly.
-    for (const safe of ["1700000000", 1700000000n]) {
+    for (const safe of ["1700000000123", 1700000000123n]) {
       const db = createAuthDatabase({
         dialect: "postgresql",
         query: async () => [[safe]],
@@ -1065,7 +1065,7 @@ describe("Core hardening controls", () => {
       })
 
       expect(await db.findOne("user", { where: { id: "u1" }, select: ["createdAt"] })).toEqual({
-        createdAt: 1700000000
+        createdAt: new Date(1700000000123)
       })
     }
 
@@ -1075,7 +1075,7 @@ describe("Core hardening controls", () => {
         compileStep(
           {
             findOne: "user",
-            where: { createdAt: { [op]: 1 } as never },
+            where: { createdAt: { [op]: new Date(1) } as never },
             select: ["id"]
           },
           "sqlite"
@@ -1140,7 +1140,7 @@ describe("Core hardening controls", () => {
     })
 
     const caughtConstraint = await constraintDb
-      .insert("user", { values: { id: "u1", createdAt: 1, updatedAt: 1 } })
+      .insert("user", { values: { id: "u1", createdAt: new Date(1), updatedAt: new Date(1) } })
       .catch((error: unknown) => error)
 
     expect(serializeError(caughtConstraint)).not.toContain(sentinel)

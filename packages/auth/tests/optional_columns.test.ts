@@ -173,11 +173,11 @@ describe.each(Object.entries(configurations))("%s", (_, configuration) => {
   })
 })
 
-test("everything takes 73 columns", () => {
+test("everything takes 75 columns", () => {
   const sql = generateSQL(createSchemaOptions(configurations.everything!, "sqlite"))
   const tables = [...sql.matchAll(/CREATE TABLE "?\w+"? \(\n([^;]*?)\n\)/g)]
   expect(tables).toHaveLength(8)
-  expect(tables.flatMap(([, body]) => body!.split("\n"))).toHaveLength(73)
+  expect(tables.flatMap(([, body]) => body!.split("\n"))).toHaveLength(75)
 })
 
 const databases = [
@@ -544,7 +544,7 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
     const createDatabaseAgain = { createDatabase: async () => app.database }
     const userId = await signUpWithPassword(app, app.openBrowser())
     const database = getAuthDatabase(app.database)
-    const record = { userId, createdAt: 1 }
+    const record = { userId, createdAt: new Date(1) }
     const bytes = new Uint8Array(16)
 
     await database.insert("passkey", {
@@ -565,7 +565,8 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
         provider: "acme",
         providerUserId: "1",
         label: "a",
-        accessToken: "a"
+        accessToken: "a",
+        updatedAt: record.createdAt
       }
     })
 

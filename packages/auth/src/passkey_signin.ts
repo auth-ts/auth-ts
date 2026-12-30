@@ -5,8 +5,7 @@ import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { insertRecord } from "./ids"
 import type { Server, SharedServer } from "./server"
 import { createSessionToken, parseSessionToken } from "./session_token"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
-import { createVerificationExpiration, deleteVerification } from "./verification"
+import { createVerificationTimes, deleteVerification } from "./verification"
 import { generateChallenge } from "./webauthn/parse"
 
 export interface PasskeySigninAttempt {
@@ -19,7 +18,7 @@ export interface PasskeySigninAttempt {
 export async function createPasskeySigninAttempt(
   server: SharedServer
 ): Promise<PasskeySigninAttempt> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const challenge = generateChallenge()
   let id
@@ -29,8 +28,7 @@ export async function createPasskeySigninAttempt(
       values: {
         action: "passkey_signin",
         passkeyVerificationChallenge: challenge,
-        createdAt: toUnixSeconds(now),
-        expiresAt: toUnixSeconds(createVerificationExpiration(now))
+        ...createVerificationTimes(now)
       }
     })
   } catch (error) {
@@ -67,7 +65,7 @@ export async function getPasskeySigninAttempt(
     where: {
       id,
       action: "passkey_signin",
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: ["passkeyVerificationChallenge", "createdAt"]
   })
@@ -82,7 +80,7 @@ export async function getPasskeySigninAttempt(
     throw new ItemNotFoundError()
   }
 
-  return { id, challenge, createdAt: fromUnixSeconds(record.createdAt) }
+  return { id, challenge, createdAt: record.createdAt }
 }
 
 export async function deletePasskeySigninAttempt(
@@ -98,7 +96,7 @@ export async function completePasskeySignin(
   userId: string,
   passkeyId: string
 ): Promise<{ session: Session; sessionSecret: Uint8Array }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const { session, sessionSecret } = generateSession(server, userId, now)
 

@@ -11,7 +11,6 @@ import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   createUserVerificationInsertStep,
   createVerificationDeletionStep,
@@ -42,7 +41,7 @@ export async function createPasskeyRegistrationSession(
   identityVerificationSessionId: string
   identityVerificationSessionSecret: Uint8Array
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const passkeyRegistrationSessionSecret = generateSessionSecret()
   const passkeyRegistrationChallenge = generateChallenge()
@@ -88,7 +87,7 @@ export async function getPasskeyRegistrationSession(
     where: {
       id: passkeyRegistrationSessionId,
       action: "passkey_registration",
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: [
       "userId",
@@ -118,7 +117,7 @@ export async function getPasskeyRegistrationSession(
     passkeyCOSEPublicKey: record.cosePublicKey,
     passkeyWebauthnCredentialId: record.webauthnCredentialId,
     passkeyWebauthnAuthenticatorId: record.webauthnAuthenticatorId,
-    createdAt: fromUnixSeconds(record.createdAt)
+    createdAt: record.createdAt
   }
 
   return passkeyRegistrationSession
@@ -185,7 +184,12 @@ export async function setPasskeyRegistrationSessionPasskeyWebauthnCredential(
       webauthnCredentialId: null,
       webauthnAuthenticatorId: null
     },
-    set: { cosePublicKey, webauthnCredentialId, webauthnAuthenticatorId }
+    set: {
+      cosePublicKey,
+      webauthnCredentialId,
+      webauthnAuthenticatorId,
+      updatedAt: { max: new Date() }
+    }
   })
 
   if (count < 1) {
@@ -213,7 +217,7 @@ export async function completePasskeyRegistration(
     throw new ItemNotFoundError()
   }
 
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const passkeyId = createId(server, "passkey")
 
@@ -262,7 +266,7 @@ export async function completePasskeyRegistration(
           ...createIdValues(passkeyId),
           ...passkey,
           ...(server.webauthnUserHandles && { webauthnUserHandle }),
-          createdAt: toUnixSeconds(now)
+          createdAt: now
         },
         when: [{ count: "passkey", where: { userId }, lt: maxPasskeyCountLimit }, ...sameHandle],
         result: "id"

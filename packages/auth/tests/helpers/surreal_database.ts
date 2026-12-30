@@ -74,23 +74,34 @@ export async function startSurreal(): Promise<SurrealServer> {
 }
 
 // SurrealDB has its own IDs, so the ID of a record is a unique field here. A field without a value
-// isn't stored. Bytes are text, because this sends JSON.
+// isn't stored. Bytes are text and dates are milliseconds, because this sends JSON.
 const getFieldName = (field: string) => (field === "id" ? "uid" : field)
 
 function encode(value: unknown): unknown {
+  if (value instanceof Date) {
+    return value.getTime()
+  }
+
   return value instanceof Uint8Array ? `bytes:${Buffer.from(value).toString("hex")}` : value
 }
 
-const byteFields = new Set(
+const fieldTypes = new Map(
   tables.flatMap((table) =>
-    table.columns
-      .filter(({ type }) => type === "BLOB")
-      .map((column) => `${toCamelCase(table.name)}.${toCamelCase(column.name)}`)
+    table.columns.map((column) => [
+      `${toCamelCase(table.name)}.${toCamelCase(column.name)}`,
+      column.type
+    ])
   )
 )
 
 function decode(table: TableName, field: string, value: unknown): unknown {
-  return typeof value === "string" && byteFields.has(`${table}.${field}`)
+  const type = fieldTypes.get(`${table}.${field}`)
+
+  if (typeof value === "number" && type === "TIME") {
+    return new Date(value)
+  }
+
+  return typeof value === "string" && type === "BLOB"
     ? new Uint8Array(Buffer.from(value.slice(6), "hex"))
     : (value ?? null)
 }
@@ -127,7 +138,7 @@ function compileStep(step: Step, index: number, addParam: (value: unknown) => st
 
         return operator === "in"
           ? `${name} IN ${addParam((value as unknown[]).map(encode))}`
-          : `${name} ${comparisons[operator as keyof typeof comparisons]} ${addParam(value)}`
+          : `${name} ${comparisons[operator as keyof typeof comparisons]} ${addParam(encode(value))}`
       })
 
       return withValue(operators.join(" AND "))
@@ -179,7 +190,7 @@ function compileStep(step: Step, index: number, addParam: (value: unknown) => st
         }
 
         return "max" in value
-          ? `${name} = math::max([${name}, ${addParam(value.max)}])`
+          ? `${name} = math::max([${name}, ${addParam(encode(value.max))}])`
           : `${name} = ${name} + ${addParam(value.increment)}`
       })
       .join(", ")

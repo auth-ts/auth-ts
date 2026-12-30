@@ -13,8 +13,7 @@ import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
-import { createVerificationExpiration, deleteVerification } from "./verification"
+import { createVerificationTimes, deleteVerification } from "./verification"
 import { generateChallenge } from "./webauthn/parse"
 
 // Can only register a passkey. It is not a signed-in session.
@@ -54,7 +53,7 @@ export async function createAccountRecoverySession(
     passkeyCOSEPublicKey: null,
     passkeyWebauthnAuthenticatorId: null,
     passkeyVerified: false,
-    createdAt: getCurrentTimeSecondPrecision()
+    createdAt: new Date()
   }
 
   const [, id] = await server.database.transaction([
@@ -70,8 +69,7 @@ export async function createAccountRecoverySession(
         userId,
         secretHash: accountRecoverySession.secretHash,
         passkeyVerificationChallenge: accountRecoverySession.passkeyVerificationChallenge,
-        createdAt: toUnixSeconds(accountRecoverySession.createdAt),
-        expiresAt: toUnixSeconds(createVerificationExpiration(accountRecoverySession.createdAt))
+        ...createVerificationTimes(accountRecoverySession.createdAt)
       },
       when: [
         { exists: "recoveryCode", where: { userId, codeHash: hashRecoveryCode(recoveryCode) } }
@@ -96,7 +94,7 @@ export async function getAccountRecoverySession(
     where: {
       id: accountRecoverySessionId,
       action: "account_recovery",
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: [
       "userId",
@@ -128,7 +126,7 @@ export async function getAccountRecoverySession(
     passkeyCOSEPublicKey: record.cosePublicKey,
     passkeyWebauthnAuthenticatorId: record.webauthnAuthenticatorId,
     passkeyVerified: record.identityVerified,
-    createdAt: fromUnixSeconds(record.createdAt)
+    createdAt: record.createdAt
   }
 
   return accountRecoverySession
@@ -199,7 +197,8 @@ export async function setAccountRecoverySessionPasskeyWebauthnCredential(
       cosePublicKey,
       webauthnCredentialId,
       webauthnAuthenticatorId,
-      passkeyVerificationChallenge: generateChallenge()
+      passkeyVerificationChallenge: generateChallenge(),
+      updatedAt: { max: new Date() }
     }
   })
 
@@ -220,7 +219,7 @@ export async function setAccountRecoverySessionPasskeyAsVerified(
       webauthnCredentialId,
       identityVerified: false
     },
-    set: { identityVerified: true }
+    set: { identityVerified: true, updatedAt: { max: new Date() } }
   })
 
   if (count < 1) {
@@ -238,7 +237,7 @@ export async function completeAccountRecovery(
   session: Session
   sessionSecret: Uint8Array
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   if (passkeyWebauthnCredentialId === null) {
     throw new ItemNotFoundError()
@@ -300,7 +299,7 @@ export async function completeAccountRecovery(
           cosePublicKey: parent("cosePublicKey"),
           webauthnAuthenticatorId: parent("webauthnAuthenticatorId"),
           name: passkeyName,
-          createdAt: toUnixSeconds(now)
+          createdAt: now
         },
         when: [passkeyOnly],
         result: "id"

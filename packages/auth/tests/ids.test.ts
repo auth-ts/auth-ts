@@ -113,7 +113,8 @@ describe("the option", () => {
   // Written out here, because the generator chooses them by looking for each name in what it wrote.
   // An unused one fails with noUnusedLocals.
   const sqliteImports = "blob, index, integer, sqliteTable, text, uniqueIndex"
-  const postgresImports = "bigint, boolean, customType, index, pgTable, text, uniqueIndex"
+
+  const postgresImports = "boolean, customType, index, pgTable, text, timestamp, uniqueIndex"
 
   test.each<[Dialect, IdOption | undefined, string]>([
     ["sqlite", undefined, "blob, index, integer, primaryKey, sqliteTable, text, uniqueIndex"],
@@ -125,8 +126,8 @@ describe("the option", () => {
     ],
     ["sqlite", "uuid", "blob, index, integer, primaryKey, sqliteTable, text, uniqueIndex"],
     ["postgresql", undefined, postgresImports],
-    ["postgresql", "integer", postgresImports],
-    ["postgresql", { default: "integer", session: "uuid" }, `${postgresImports}, uuid`],
+    ["postgresql", "integer", `bigint, ${postgresImports}`],
+    ["postgresql", { default: "integer", session: "uuid" }, `bigint, ${postgresImports}, uuid`],
     ["postgresql", "uuid", `${postgresImports}, uuid`]
   ])("the schema imports what it uses, on %s with %j", (dialect, id, expected) => {
     const schema = generateDrizzleSchema({

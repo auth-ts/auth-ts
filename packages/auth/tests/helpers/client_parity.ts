@@ -74,7 +74,7 @@ async function isAcceptedBy(auth: Pick<Auth, "handleRequest">, call: Call): Prom
 
 const userId = "user"
 const id = "a"
-const createdAt = 0
+const createdAt = new Date(0)
 const accessToken = "token"
 const bytes = new Uint8Array([1])
 
@@ -107,6 +107,7 @@ async function createDatabase(provider: OAuthProvider): Promise<DocumentDatabase
       id,
       userId,
       createdAt,
+      updatedAt: createdAt,
       provider: "acme",
       providerUserId: id,
       label: "Ada",

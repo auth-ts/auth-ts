@@ -25,7 +25,7 @@ import {
 import { createIdValues } from "./ids"
 import type { Server, SharedServer } from "./server"
 import { createSigninMethodLockStep } from "./signin_method"
-import { fromUnixSeconds, toUnixSeconds } from "./time"
+import { addSeconds } from "./time"
 
 export interface OAuthAccount {
   id: string
@@ -49,7 +49,7 @@ function createOAuthAccount(
   record: Pick<DatabaseRecords["oauthAccount"], (typeof oauthAccountFields)[number]>
 ): OAuthAccount {
   const { id, userId, provider, providerUserId, label, createdAt } = record
-  return { id, userId, provider, providerUserId, label, createdAt: fromUnixSeconds(createdAt) }
+  return { id, userId, provider, providerUserId, label, createdAt }
 }
 
 export async function getOAuthAccount(
@@ -160,7 +160,8 @@ export function createOAuthAccountInsertStep(
       providerUserId,
       label,
       ...createOAuthTokenValues(tokens),
-      createdAt: toUnixSeconds(createdAt)
+      createdAt,
+      updatedAt: createdAt
     },
     when
   }
@@ -183,7 +184,11 @@ export function createOAuthAccountUpdateSteps(
       update: "oauthAccount",
       where: { id, userId },
       when,
-      set: { label: oauthUser.label, ...createOAuthTokenValues(tokens) }
+      set: {
+        label: oauthUser.label,
+        ...createOAuthTokenValues(tokens),
+        updatedAt: { max: new Date() }
+      }
     },
     ...(tokens.refreshToken === null && retainedRefreshToken !== null
       ? [
@@ -191,6 +196,7 @@ export function createOAuthAccountUpdateSteps(
             update: "oauthAccount",
             where: { id, userId, refreshToken: retainedRefreshToken.previous },
             when,
+            // The step before this one already set updatedAt.
             set: { refreshToken: retainedRefreshToken.current }
           } as const
         ]
@@ -220,7 +226,7 @@ export function createUserNameAndPictureSteps(
   { name, picture }: OAuthUser,
   when: Check[] = []
 ): SilentWriteStep[] {
-  const updatedAt = { max: toUnixSeconds(new Date()) }
+  const updatedAt = { max: new Date() }
 
   const checks: Check[] = [{ exists: "oauthAccount", where: oauthAccount }, ...when]
 
@@ -285,11 +291,12 @@ export async function getOAuthAccessToken(
     }
 
     const additionalData = `${record.provider}:${record.providerUserId}`
-    const encryptedAccessToken = record.accessToken
-    const encryptedRefreshToken = record.refreshToken
 
-    const accessTokenExpiresAt =
-      record.accessTokenExpiresAt === null ? null : fromUnixSeconds(record.accessTokenExpiresAt)
+    const {
+      accessToken: encryptedAccessToken,
+      refreshToken: encryptedRefreshToken,
+      accessTokenExpiresAt
+    } = record
 
     firstAccessToken ??= encryptedAccessToken
     const replaced = encryptedAccessToken !== firstAccessToken
@@ -320,8 +327,8 @@ export async function getOAuthAccessToken(
       additionalData
     )
 
-    const now = toUnixSeconds(new Date())
-    const lockExpiresAt = now + refreshLockSeconds
+    const now = new Date()
+    const lockExpiresAt = addSeconds(now, refreshLockSeconds)
 
     const lockCount = await server.database.update("oauthAccount", {
       where: {
@@ -407,7 +414,7 @@ async function refreshLockedOAuthAccount(
     ) {
       const count = await server.database.update("oauthAccount", {
         where: { id: oauthAccountId, accessToken: encryptedAccessToken },
-        set: { refreshToken: null }
+        set: { refreshToken: null, updatedAt: { max: new Date() } }
       })
 
       if (count < 1) {
@@ -431,7 +438,7 @@ async function refreshLockedOAuthAccount(
   // Keeps the tokens of a sign-in that finished first.
   await server.database.update("oauthAccount", {
     where: { id: oauthAccountId, accessToken: encryptedAccessToken },
-    set: createOAuthTokenValues(encryptedTokens)
+    set: { ...createOAuthTokenValues(encryptedTokens), updatedAt: { max: new Date() } }
   })
 
   if (tokens.accessTokenExpiresAt !== null && tokens.accessTokenExpiresAt.getTime() <= Date.now()) {
@@ -453,11 +460,15 @@ export async function getOAuthUser(
   await server.database.transaction([
     createSigninMethodLockStep(userId),
     // Keeps the label of a sign-in that finished first.
-    {
-      update: "oauthAccount",
-      where: { id: oauthAccountId, label },
-      set: { label: oauthUser.label }
-    },
+    ...(oauthUser.label === label
+      ? []
+      : [
+          {
+            update: "oauthAccount",
+            where: { id: oauthAccountId, label },
+            set: { label: oauthUser.label, updatedAt: { max: new Date() } }
+          } as const
+        ]),
     ...createUserNameAndPictureSteps({ id: oauthAccountId, userId }, userId, oauthUser)
   ])
 

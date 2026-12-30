@@ -645,7 +645,8 @@ export async function validateRequestSessionJWT(server: Server): Promise<Validat
   const now = toUnixSeconds(new Date())
   const expiresAt = createCookieJWTExpiration(server, session, now)
 
-  // A new second began since the check, and the session is due to be extended or has ended.
+  // The times of a JWT are rounded down, so this can already be the second in which the session is
+  // due to be extended or ends.
   if (expiresAt <= now) {
     return validatedSession
   }
@@ -741,7 +742,7 @@ export async function createSessionJWT(
 ): Promise<string> {
   const now = toUnixSeconds(new Date())
 
-  // It ended after it was checked.
+  // A JWT can't last for a part of a second, so this includes the one in which the session ends.
   if (toUnixSeconds(session.expiresAt) <= now) {
     throw new InvalidSessionTokenError()
   }

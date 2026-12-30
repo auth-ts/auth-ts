@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "57478f7b-0731-409a-858e-cb1bc0dc70e2",
+  "id": "0928b5bb-808c-4201-bd95-95a5a5998961",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -129,6 +129,16 @@
     {
       "table": "oauthAccounts",
       "name": "createdAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "oauthAccounts",
+      "name": "updatedAt",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
@@ -619,6 +629,16 @@
     {
       "table": "verifications",
       "name": "createdAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "verifications",
+      "name": "updatedAt",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,

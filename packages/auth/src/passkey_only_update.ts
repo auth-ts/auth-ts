@@ -8,7 +8,6 @@ import {
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   createUserVerificationInsertStep,
   createVerificationDeletionStep,
@@ -36,7 +35,7 @@ export async function createPasskeyOnlyUpdateSession(
   identityVerificationSessionId: string
   identityVerificationSessionSecret: Uint8Array
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
   const passkeyOnlyUpdateSessionSecret = generateSessionSecret()
 
   const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
@@ -71,7 +70,7 @@ export async function getPasskeyOnlyUpdateSession(
     where: {
       id: passkeyOnlyUpdateSessionId,
       action: { in: getUserActions("passkey_only_update") },
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: ["sessionId", "secretHash", "action", "identityVerified", "createdAt"]
   })
@@ -86,7 +85,7 @@ export async function getPasskeyOnlyUpdateSession(
     secretHash: record.secretHash!,
     passkeyOnly: record.action === "passkey_only_update",
     identityVerified: record.identityVerified,
-    createdAt: fromUnixSeconds(record.createdAt)
+    createdAt: record.createdAt
   }
 
   return passkeyOnlyUpdateSession
@@ -167,7 +166,7 @@ export async function completePasskeyOnlyUpdate(
             ] as const)
           : [])
       ],
-      set: { passkeyOnly, updatedAt: { max: toUnixSeconds(new Date()) } },
+      set: { passkeyOnly, updatedAt: { max: new Date() } },
       result: "count"
     },
     ...(passkeyOnly

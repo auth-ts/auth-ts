@@ -72,19 +72,19 @@ test.each(["sqlite", "postgresql"] as const)(
   "tables of the app can look like ours on %s",
   async (dialect) => {
     const table = dialect === "sqlite" ? "sqliteTable" : "pgTable"
-    const [blob, integer] = dialect === "sqlite" ? ["blob", "integer"] : ["bytea", "bigint"]
-    const mode = dialect === "sqlite" ? "" : ', { mode: "number" }'
+    const [blob, time] = dialect === "sqlite" ? ["blob", "integer"] : ["bytea", "timestamp"]
+    const mode = dialect === "sqlite" ? ', { mode: "timestamp_ms" }' : ", { withTimezone: true }"
 
     const columns = `{
   id: text("id").primaryKey(),
   userId: text("user_id"),
   codeHash: ${blob}("code_hash"),
-  createdAt: ${integer}("created_at"${mode})
+  createdAt: ${time}("created_at"${mode})
 }`
 
     await write(
       "app-schema.ts",
-      `import { ${blob}, ${integer}, ${table}, text } from "drizzle-orm/${dialect === "sqlite" ? "sqlite" : "pg"}-core"
+      `import { ${blob}, ${time}, ${table}, text } from "drizzle-orm/${dialect === "sqlite" ? "sqlite" : "pg"}-core"
 export const discounts = ${table}("recovery_codes", ${columns})
 export const backups = ${table}("recovery_code", ${columns})
 `

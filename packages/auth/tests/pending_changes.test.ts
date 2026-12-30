@@ -537,6 +537,8 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
 
     await expectOk(signInWithOAuth(app, app.openBrowser()))
     expectLock()
+    // Reading the account only saves it when the label is another one.
+    await app.database.query("UPDATE oauth_account SET label = 'old'")
     await app.auth.getOAuthUser(oauthAccountId)
     expectLock()
     transactions.mockRestore()

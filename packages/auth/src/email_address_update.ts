@@ -17,7 +17,6 @@ import {
   parseSessionToken
 } from "./session_token"
 import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   anyUserActions,
   createUserVerificationInsertStep,
@@ -51,7 +50,7 @@ export async function createEmailAddressUpdateSession(
   identityVerificationSessionId: string | null
   identityVerificationSessionSecret: Uint8Array
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
   const emailAddressUpdateSessionSecret = generateSessionSecret()
 
   const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
@@ -87,7 +86,7 @@ export async function getEmailAddressUpdateSession(
     where: {
       id: emailAddressUpdateSessionId,
       action: "email_address_update",
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: [
       "sessionId",
@@ -121,7 +120,7 @@ export async function getEmailAddressUpdateSession(
     newEmailAddress: record.identifier,
     newEmailAddressVerificationCodeHash: record.codeHash,
     newEmailAddressVerificationCodeSalt: record.codeSalt,
-    createdAt: fromUnixSeconds(record.createdAt),
+    createdAt: record.createdAt,
     ...(withAvailability && { newEmailAddressAvailable: record.newEmailAddressUser === null })
   }
 }
@@ -225,7 +224,8 @@ export async function setEmailAddressUpdateSessionNewEmailAddress(
     set: {
       identifier: newEmailAddress,
       codeHash: newEmailAddressVerificationCodeHash,
-      codeSalt: newEmailAddressVerificationCodeSalt
+      codeSalt: newEmailAddressVerificationCodeSalt,
+      updatedAt: { max: new Date() }
     }
   })
 
@@ -257,7 +257,8 @@ export async function replaceEmailAddressUpdateSessionNewEmailAddressVerificatio
     },
     set: {
       codeHash: newEmailAddressVerificationCodeHash,
-      codeSalt: newEmailAddressVerificationCodeSalt
+      codeSalt: newEmailAddressVerificationCodeSalt,
+      updatedAt: { max: new Date() }
     }
   })
 
@@ -338,7 +339,7 @@ export async function completeEmailAddressUpdate(
           or: [{ emailAddress: null }, { emailAddress: { not: newEmailAddress } }]
         },
         when: verified,
-        set: { emailAddress: newEmailAddress, updatedAt: { max: toUnixSeconds(new Date()) } }
+        set: { emailAddress: newEmailAddress, updatedAt: { max: new Date() } }
       },
       createVerificationDeletionStep(completable, verified)
     ])
@@ -397,7 +398,7 @@ export async function completeEmailAddressRemoval(
       update: "user",
       where: { id: userId },
       when,
-      set: { emailAddress: null, updatedAt: { max: toUnixSeconds(new Date()) } },
+      set: { emailAddress: null, updatedAt: { max: new Date() } },
       result: "count"
     },
     { ...createVerificationDeletionStep(removable), result: "count" }

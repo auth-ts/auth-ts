@@ -539,15 +539,15 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
 
   test("deleting many rows doesn't count them", async () => {
     const { browser } = await setup()
-    const expiresAt = Math.floor(Date.now() / 1000) + 60 * 60
+    const times = [0, 0, Date.now() + hour].map(app.database.toSQLDate).join(", ")
 
     const values = Array.from({ length: 500 }, (_, index) => [
-      `('reset${index}', 'password_reset', NULL, 0, ${expiresAt})`,
-      `('step${index}', 'password_reset_two_factor', 'reset${index}', 0, ${expiresAt})`
+      `('reset${index}', 'password_reset', NULL, ${times})`,
+      `('step${index}', 'password_reset_two_factor', 'reset${index}', ${times})`
     ]).flat()
 
     await app.database.query(
-      `INSERT INTO verification (id, action, target_id, created_at, expires_at) VALUES ${values.join(", ")}`
+      `INSERT INTO verification (id, action, target_id, created_at, updated_at, expires_at) VALUES ${values.join(", ")}`
     )
 
     const transaction = vi.spyOn(AuthDatabase.prototype, "transaction")

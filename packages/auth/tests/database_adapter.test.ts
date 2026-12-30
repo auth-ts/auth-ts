@@ -47,6 +47,9 @@ import { advanceTime, minute } from "./helpers/app"
 import { testReferences } from "./helpers/reference_tests"
 import { getStatement } from "./helpers/steps"
 
+// Dates that are a millisecond apart, so no database can round them.
+const at = (milliseconds: number) => new Date(milliseconds)
+
 let mongo: MongoServer | null = null
 let surreal: SurrealServer | null = null
 
@@ -207,7 +210,7 @@ test("a step from somewhere else can be counted", async () => {
 
 test("a field that may not be selected may not be there", async () => {
   const database: DatabaseAdapter = new DocumentDatabase()
-  await database.insert("user", { values: { id: "a", createdAt: 1, updatedAt: 1 } })
+  await database.insert("user", { values: { id: "a", createdAt: at(1), updatedAt: at(1) } })
   const where = { id: "a" }
 
   async function find(select: FieldName<"user">[], withId: boolean) {
@@ -237,8 +240,8 @@ test("a field that may not be selected may not be there", async () => {
       select: [withId ? "id" : "createdAt", "updatedAt"]
     })
 
-    const createdAt: number = some.createdAt + either.createdAt
-    const updatedAt: number = first!.updatedAt
+    const createdAt: Date[] = [some.createdAt, either.createdAt]
+    const updatedAt: Date = first!.updatedAt
 
     const ids: string[] = [
       // @ts-expect-error it can be missing
@@ -259,14 +262,14 @@ test("a field that may not be selected may not be there", async () => {
   const missing = undefined
 
   expect(await find(["createdAt"], false)).toEqual({
-    createdAt: 2,
-    updatedAt: 1,
+    createdAt: [at(1), at(1)],
+    updatedAt: at(1),
     ids: [missing, missing, missing, missing, missing]
   })
 
   expect(await find(["id"], true)).toEqual({
-    createdAt: 2,
-    updatedAt: 1,
+    createdAt: [at(1), at(1)],
+    updatedAt: at(1),
     ids: ["a", "a", "a", "a", "a"]
   })
 
@@ -285,7 +288,7 @@ test("a field that may not be selected may not be there", async () => {
 test("a related record that may not be asked for may not be there", async () => {
   const { database, close } = await createSQLiteDatabase(everything)
   const adapter = getAuthDatabase({ database })
-  await adapter.insert("user", { values: { id: "a", createdAt: 1, updatedAt: 1 } })
+  await adapter.insert("user", { values: { id: "a", createdAt: at(1), updatedAt: at(1) } })
   const where = { id: "a" }
   const include = { user: { table: "user", where, select: ["id"] } } as const
 
@@ -390,12 +393,12 @@ describe.each(cases)("$name", ({ open }) => {
 
   const createUser = (id: string, values: Values<"user"> = {}): Step => ({
     insert: "user",
-    values: { id, createdAt: 1, updatedAt: 1, ...values }
+    values: { id, createdAt: at(1), updatedAt: at(1), ...values }
   })
 
-  const createSession = (id: string, userId: string, expiresAt = 100): Step => ({
+  const createSession = (id: string, userId: string, expiresAt = at(100)): Step => ({
     insert: "session",
-    values: { id, userId, secretHash: bytes(1), createdAt: 1, updatedAt: 1, expiresAt }
+    values: { id, userId, secretHash: bytes(1), createdAt: at(1), updatedAt: at(1), expiresAt }
   })
 
   const createVerification = (
@@ -404,7 +407,7 @@ describe.each(cases)("$name", ({ open }) => {
     values: Values<"verification"> = {}
   ): Step => ({
     insert: "verification",
-    values: { id, action, createdAt: 1, expiresAt: 100, ...values }
+    values: { id, action, createdAt: at(1), updatedAt: at(1), expiresAt: at(100), ...values }
   })
 
   async function getIds(
@@ -422,7 +425,7 @@ describe.each(cases)("$name", ({ open }) => {
 
   test("returns every kind of value as it was stored", () =>
     use(async (database) => {
-      const accessTokenExpiresAt = 2 ** 40
+      const accessTokenExpiresAt = at(2 ** 40 + 123)
 
       const values = {
         id: "a",
@@ -433,7 +436,8 @@ describe.each(cases)("$name", ({ open }) => {
         accessToken: "",
         refreshToken: null,
         accessTokenExpiresAt,
-        createdAt: 0
+        createdAt: at(0),
+        updatedAt: at(1)
       }
 
       await database.transaction([
@@ -453,7 +457,8 @@ describe.each(cases)("$name", ({ open }) => {
           "refreshToken",
           "accessTokenExpiresAt",
           "refreshLockExpiresAt",
-          "createdAt"
+          "createdAt",
+          "updatedAt"
         ]
       }))!
 
@@ -480,9 +485,9 @@ describe.each(cases)("$name", ({ open }) => {
   test("matches conditions", () =>
     use(async (database) => {
       await database.transaction([
-        createUser("a", { name: "Ada", createdAt: 1, passwordHash: bytes(1) }),
-        createUser("b", { name: "Grace", createdAt: 2, passwordHash: bytes(2) }),
-        createUser("c", { createdAt: 3 })
+        createUser("a", { name: "Ada", createdAt: at(1), passwordHash: bytes(1) }),
+        createUser("b", { name: "Grace", createdAt: at(2), passwordHash: bytes(2) }),
+        createUser("c", { createdAt: at(3) })
       ])
 
       const find = async (
@@ -500,17 +505,21 @@ describe.each(cases)("$name", ({ open }) => {
       expect(await find({ name: { not: "Ada" } })).toBe("b")
       expect(await find({ id: { in: ["c", "a", "d"] } })).toBe("ac")
       expect(await find({ id: { in: [] } })).toBe("")
-      expect(await find({ createdAt: { lt: 2 } })).toBe("a")
-      expect(await find({ createdAt: { lte: 2 } })).toBe("ab")
-      expect(await find({ createdAt: { gt: 2 } })).toBe("c")
-      expect(await find({ createdAt: { gte: 2 } })).toBe("bc")
+      expect(await find({ createdAt: { lt: at(2) } })).toBe("a")
+      expect(await find({ createdAt: { lte: at(2) } })).toBe("ab")
+      expect(await find({ createdAt: { gt: at(2) } })).toBe("c")
+      expect(await find({ createdAt: { gte: at(2) } })).toBe("bc")
       expect(await find({ passwordHash: bytes(2) })).toBe("b")
-      expect(await find({ createdAt: { gt: 1, lt: 3 } })).toBe("b")
-      expect(await find({ createdAt: { not: 2, in: [1, 2, 4] } })).toBe("a")
-      expect(await find({ createdAt: { gt: 1 }, name: { not: null } })).toBe("b")
+      expect(await find({ createdAt: { gt: at(1), lt: at(3) } })).toBe("b")
+      expect(await find({ createdAt: { not: at(2), in: [at(1), at(2), at(4)] } })).toBe("a")
+      expect(await find({ createdAt: { gt: at(1) }, name: { not: null } })).toBe("b")
       expect(await find({ or: [{ name: "Ada" }, { name: null }] })).toBe("ac")
-      expect(await find({ createdAt: { gt: 1 }, or: [{ name: "Ada" }, { name: null }] })).toBe("c")
-      expect(await find({ or: [{ createdAt: 1, or: [{ id: "a" }, { id: "b" }] }] })).toBe("a")
+
+      expect(await find({ createdAt: { gt: at(1) }, or: [{ name: "Ada" }, { name: null }] })).toBe(
+        "c"
+      )
+
+      expect(await find({ or: [{ createdAt: at(1), or: [{ id: "a" }, { id: "b" }] }] })).toBe("a")
       expect(await find({ or: [] })).toBe("")
       expect(await database.count("user", { where: { name: { not: null } } })).toBe(2)
       expect(await database.count("user", { where: { id: "d" } })).toBe(0)
@@ -573,7 +582,14 @@ describe.each(cases)("$name", ({ open }) => {
       ])
 
       const from = { table: "user", where: { id: "b", passkeyOnly: true } } as const
-      const values = { id: "y", action: "account_deletion", createdAt: 1, expiresAt: 100 }
+
+      const values = {
+        id: "y",
+        action: "account_deletion",
+        createdAt: at(1),
+        updatedAt: at(1),
+        expiresAt: at(100)
+      }
 
       const results = await database.transaction([
         {
@@ -588,7 +604,10 @@ describe.each(cases)("$name", ({ open }) => {
           values: { ...values, identityVerified: false },
           onConflict: [
             { where: { identityVerified: true }, set: { identityVerified: false } },
-            { where: { identityVerified: false }, set: { identityVerified: true, expiresAt: 5 } }
+            {
+              where: { identityVerified: false },
+              set: { identityVerified: true, expiresAt: at(5) }
+            }
           ],
           result: "count"
         },
@@ -650,9 +669,9 @@ describe.each(cases)("$name", ({ open }) => {
       await database.transaction([
         createUser("a", { name: "Ada" }),
         createUser("b"),
-        createSession("1", "a", 5),
-        createSession("2", "b", 9),
-        createSession("3", "a", 9)
+        createSession("1", "a", at(5)),
+        createSession("2", "b", at(9)),
+        createSession("3", "a", at(9))
       ])
 
       expect(
@@ -666,9 +685,9 @@ describe.each(cases)("$name", ({ open }) => {
           ]
         })
       ).toEqual([
-        { id: "2", expiresAt: 9, user: { name: null } },
-        { id: "3", expiresAt: 9, user: { name: "Ada" } },
-        { id: "1", expiresAt: 5, user: { name: "Ada" } }
+        { id: "2", expiresAt: at(9), user: { name: null } },
+        { id: "3", expiresAt: at(9), user: { name: "Ada" } },
+        { id: "1", expiresAt: at(5), user: { name: "Ada" } }
       ])
 
       const missing = await database.findOne("user", {
@@ -748,6 +767,22 @@ describe.each(cases)("$name", ({ open }) => {
       expect(await getIds(database, "user")).toEqual(["no"])
     }))
 
+  test("matches long lists of dates to the millisecond", () =>
+    use(async (database) => {
+      const time = Date.parse("2027-01-01T00:00:00.123Z")
+
+      await database.transaction(
+        [0, 149, 150].map((offset) =>
+          createUser(String(offset), { createdAt: new Date(time + offset) })
+        )
+      )
+
+      const dates = Array.from({ length: 150 }, (_, index) => new Date(time + index))
+      expect(await database.count("user", { where: { createdAt: { in: dates } } })).toBe(2)
+      expect(await database.delete("user", { where: { createdAt: { in: dates } } })).toBe(2)
+      expect(await getIds(database, "user")).toEqual(["150"])
+    }))
+
   test("checks other records", () =>
     use(async (database) => {
       await database.transaction([
@@ -802,7 +837,7 @@ describe.each(cases)("$name", ({ open }) => {
 
   test("inserts from another record", () =>
     use(async (database) => {
-      await database.transaction([createUser("a"), createSession("1", "a", 50)])
+      await database.transaction([createUser("a"), createSession("1", "a", at(50))])
 
       const insert = (id: string, sessionId: string, userId: string) =>
         database.insert("verification", {
@@ -812,7 +847,8 @@ describe.each(cases)("$name", ({ open }) => {
             action: "application",
             userId: parent("userId"),
             sessionId,
-            createdAt: 1,
+            createdAt: at(1),
+            updatedAt: at(1),
             expiresAt: parent("expiresAt")
           },
           when: [{ exists: "user", where: { id: userId } }]
@@ -827,7 +863,9 @@ describe.each(cases)("$name", ({ open }) => {
           where: {},
           select: ["id", "userId", "expiresAt", "identityVerified", "targetId"]
         })
-      ).toEqual([{ id: "x", userId: "a", expiresAt: 50, identityVerified: false, targetId: null }])
+      ).toEqual([
+        { id: "x", userId: "a", expiresAt: at(50), identityVerified: false, targetId: null }
+      ])
     }))
 
   test("changes a record that already exists when it is inserted", () =>
@@ -868,7 +906,7 @@ describe.each(cases)("$name", ({ open }) => {
   test("an empty change of a record that already exists still counts", () =>
     use(async (database) => {
       await database.transaction([createUser("a", { name: "Ada" })])
-      const values = { id: "a", createdAt: 2, updatedAt: 2 }
+      const values = { id: "a", createdAt: at(2), updatedAt: at(2) }
 
       const insert = (onConflict: { where?: { name: string }; set: object }[]) =>
         database.insert("user", { values, onConflict })
@@ -880,7 +918,7 @@ describe.each(cases)("$name", ({ open }) => {
 
       expect(
         await database.findOne("user", { where: { id: "a" }, select: ["name", "createdAt"] })
-      ).toEqual({ name: "Ada", createdAt: 1 })
+      ).toEqual({ name: "Ada", createdAt: at(1) })
     }))
 
   test("a unique value can only be used once", () =>
@@ -891,7 +929,7 @@ describe.each(cases)("$name", ({ open }) => {
 
       await expect(
         database.insert("user", {
-          values: { id: "c", username: "ada", createdAt: 1, updatedAt: 1 }
+          values: { id: "c", username: "ada", createdAt: at(1), updatedAt: at(1) }
         })
       ).rejects.toThrow(DatabaseConstraintError)
 
@@ -915,8 +953,8 @@ describe.each(cases)("$name", ({ open }) => {
   test("updates", () =>
     use(async (database) => {
       await database.transaction([
-        createUser("a", { updatedAt: 5 }),
-        createUser("b", { updatedAt: 5 }),
+        createUser("a", { updatedAt: at(5) }),
+        createUser("b", { updatedAt: at(5) }),
         createSession("1", "a")
       ])
 
@@ -931,25 +969,29 @@ describe.each(cases)("$name", ({ open }) => {
       const where = { id: parent("userId") }
 
       expect(
-        await database.update("user", { from, where, set: { name: "x", updatedAt: { max: 3 } } })
+        await database.update("user", {
+          from,
+          where,
+          set: { name: "x", updatedAt: { max: at(3) } }
+        })
       ).toBe(1)
 
       expect(await getUsers()).toEqual([
-        { name: "x", updatedAt: 5 },
-        { name: null, updatedAt: 5 }
+        { name: "x", updatedAt: at(5) },
+        { name: null, updatedAt: at(5) }
       ])
 
       expect(
         await database.update("user", {
           where: { name: null },
           when: [{ missing: "session", where: { userId: parent("id") } }],
-          set: { name: "y", updatedAt: { max: 8 } }
+          set: { name: "y", updatedAt: { max: at(8) } }
         })
       ).toBe(1)
 
       expect(await getUsers()).toEqual([
-        { name: "x", updatedAt: 5 },
-        { name: "y", updatedAt: 8 }
+        { name: "x", updatedAt: at(5) },
+        { name: "y", updatedAt: at(8) }
       ])
 
       const missing = { table: "session", where: { id: "none" } } as const
@@ -1016,7 +1058,10 @@ describe.each(cases)("$name", ({ open }) => {
       expect(await database.delete("verification", { where })).toBe(1)
 
       expect(
-        await database.delete("verification", { where: { expiresAt: { lte: 100 } }, cleanup: true })
+        await database.delete("verification", {
+          where: { expiresAt: { lte: at(100) } },
+          cleanup: true
+        })
       ).toBe(0)
 
       expect(await getIds(database, "verification")).toEqual([])
@@ -1025,8 +1070,12 @@ describe.each(cases)("$name", ({ open }) => {
   test("a transaction runs its steps in order", () =>
     use(async (database) => {
       const results = await database.transaction([
-        { insert: "user", values: { id: "a", createdAt: 1, updatedAt: 1 }, result: "count" },
-        { insert: "user", values: { id: "b", createdAt: 1, updatedAt: 1 } },
+        {
+          insert: "user",
+          values: { id: "a", createdAt: at(1), updatedAt: at(1) },
+          result: "count"
+        },
+        { insert: "user", values: { id: "b", createdAt: at(1), updatedAt: at(1) } },
         { update: "user", where: { id: "a" }, set: { name: "Ada" } },
         { update: "user", where: { id: "c" }, set: { name: "Ada" }, result: "count" },
         { update: "user", where: { id: "c" }, set: { name: "Ada" } },
@@ -1036,10 +1085,10 @@ describe.each(cases)("$name", ({ open }) => {
         {
           update: "user",
           where: { id: "a" },
-          set: { updatedAt: { increment: 2 } },
+          set: { updatedAt: { max: at(3) } },
           result: "count"
         },
-        { delete: "user", where: { updatedAt: 3 } },
+        { delete: "user", where: { updatedAt: at(3) } },
         { findOne: "user", where: { id: "a" }, select: ["id"] },
         { delete: "user", where: {}, result: "count" }
       ])
@@ -1087,10 +1136,10 @@ describe.each(cases)("$name", ({ open }) => {
         ...userIds.map((id) => createUser(id)),
         createVerification("change", "account_deletion"),
         createVerification("identity", "identity_verification", { targetId: "change" }),
-        createVerification("old", "account_deletion", { expiresAt: 1 })
+        createVerification("old", "account_deletion", { expiresAt: at(1) })
       ])
 
-      const values = { id: "a", createdAt: 2, updatedAt: 2 }
+      const values = { id: "a", createdAt: at(2), updatedAt: at(2) }
 
       expect(
         await database.transaction([
@@ -1102,7 +1151,7 @@ describe.each(cases)("$name", ({ open }) => {
             onConflict: [{ where: { name: null }, set: {} }],
             result: "count"
           },
-          { delete: "verification", where: { expiresAt: { lte: 1 } }, cleanup: true },
+          { delete: "verification", where: { expiresAt: { lte: at(1) } }, cleanup: true },
           { delete: "verification", where: { id: "change" }, cascade: true, result: "count" },
           // Some databases also delete its sessions, which aren't counted.
           { delete: "user", where: { id: "a" }, result: "count" },

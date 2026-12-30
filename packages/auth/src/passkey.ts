@@ -2,7 +2,6 @@ import type { SelectedFields } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
-import { fromUnixSeconds } from "./time"
 
 export interface Passkey {
   id: string
@@ -58,7 +57,7 @@ function createPasskey(
   return {
     ...record,
     webauthnUserHandle: record.webauthnUserHandle ?? record.userId,
-    createdAt: fromUnixSeconds(record.createdAt)
+    createdAt: record.createdAt
   }
 }
 

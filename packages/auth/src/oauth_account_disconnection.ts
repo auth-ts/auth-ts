@@ -9,7 +9,6 @@ import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   createUserActionsDeletionStep,
   createUserVerificationInsertStep,
@@ -36,7 +35,7 @@ export async function createOAuthAccountDisconnectionSession(
   identityVerificationSessionId: string
   identityVerificationSessionSecret: Uint8Array
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
   const oauthAccountDisconnectionSessionSecret = generateSessionSecret()
 
   const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
@@ -72,7 +71,7 @@ export async function getOAuthAccountDisconnectionSession(
     where: {
       id: oauthAccountDisconnectionSessionId,
       action: "oauth_account_disconnection",
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: ["sessionId", "secretHash", "targetId", "identityVerified", "createdAt"]
   })
@@ -87,7 +86,7 @@ export async function getOAuthAccountDisconnectionSession(
     secretHash: record.secretHash!,
     oauthAccountId: record.targetId!,
     identityVerified: record.identityVerified,
-    createdAt: fromUnixSeconds(record.createdAt)
+    createdAt: record.createdAt
   }
 
   return oauthAccountDisconnectionSession

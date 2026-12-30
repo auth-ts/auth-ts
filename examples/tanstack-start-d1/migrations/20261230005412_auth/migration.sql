@@ -9,6 +9,7 @@ CREATE TABLE `oauthAccounts` (
 	`accessTokenExpiresAt` integer,
 	`refreshLockExpiresAt` integer,
 	`createdAt` integer NOT NULL,
+	`updatedAt` integer NOT NULL,
 	CONSTRAINT `fk_oauthAccounts_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
 );
 --> statement-breakpoint
@@ -84,6 +85,7 @@ CREATE TABLE `verifications` (
 	`sessionId` text,
 	`secretHash` blob,
 	`createdAt` integer NOT NULL,
+	`updatedAt` integer NOT NULL,
 	`expiresAt` integer NOT NULL,
 	`identityVerified` integer DEFAULT false NOT NULL,
 	`identifier` text,

@@ -26,8 +26,7 @@ import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
-import { createVerificationExpiration, deleteVerification } from "./verification"
+import { createVerificationTimes, deleteVerification } from "./verification"
 
 export interface OAuthSigninSession {
   id: string
@@ -51,7 +50,7 @@ export async function createOAuthSigninSession(
   state: string
   codeVerifier: string
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const secret = generateSessionSecret()
   const state = generateOAuthSecret()
@@ -79,8 +78,7 @@ export async function createOAuthSigninSession(
         codeVerifier: oauthSigninSession.codeVerifier,
         redirectUrl: oauthSigninSession.redirectURL,
         errorUrl: oauthSigninSession.errorURL,
-        createdAt: toUnixSeconds(oauthSigninSession.createdAt),
-        expiresAt: toUnixSeconds(createVerificationExpiration(oauthSigninSession.createdAt))
+        ...createVerificationTimes(oauthSigninSession.createdAt)
       }
     })
   } catch (error) {
@@ -107,7 +105,7 @@ export async function getOAuthSigninSession(
     where: {
       id: oauthSigninSessionId,
       action: "oauth_signin",
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: [
       "secretHash",
@@ -132,7 +130,7 @@ export async function getOAuthSigninSession(
     codeVerifier: record.codeVerifier,
     redirectURL: record.redirectUrl!,
     errorURL: record.errorUrl!,
-    createdAt: fromUnixSeconds(record.createdAt)
+    createdAt: record.createdAt
   }
 
   return oauthSigninSession
@@ -188,7 +186,7 @@ export async function consumeOAuthSigninSessionState(
 ): Promise<void> {
   const count = await server.database.update("verification", {
     where: { id: oauthSigninSessionId, action: "oauth_signin", state },
-    set: { state: null, codeVerifier: null }
+    set: { state: null, codeVerifier: null, updatedAt: { max: new Date() } }
   })
 
   if (count < 1) {
@@ -241,7 +239,7 @@ export async function completeOAuthSigninWithAccountConnection(
     oauthSigninSession,
     userId,
     oauthUser,
-    getCurrentTimeSecondPrecision()
+    new Date()
   )
 
   const when = [createOAuthSigninSessionCheck(oauthSigninSession.id)]
@@ -274,7 +272,7 @@ export async function completeOAuthSigninWithSignup(
   oauthUser: OAuthUser,
   tokens: EncryptedOAuthTokens
 ): Promise<{ oauthAccountId: string; session: Session; sessionSecret: Uint8Array }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const userId = createId(server, "user")
   const oauthAccount = createNewOAuthAccount(server, oauthSigninSession, userId, oauthUser, now)
@@ -283,8 +281,8 @@ export async function completeOAuthSigninWithSignup(
     emailAddress,
     name: oauthUser.name || null,
     picture: oauthUser.picture || null,
-    createdAt: toUnixSeconds(now),
-    updatedAt: toUnixSeconds(now)
+    createdAt: now,
+    updatedAt: now
   }
 
   if (userId === null) {
@@ -359,7 +357,7 @@ async function createDatabaseIdUserFromOAuthSignin(
     action: "oauth_signin",
     secretHash: oauthSigninSession.secretHash,
     identifier: oauthSigninSession.provider,
-    expiresAt: { gt: toUnixSeconds(now) }
+    expiresAt: { gt: now }
   }
 
   const from = { table: "verification", where: signinSession } as const
@@ -443,7 +441,7 @@ async function createSessionFromOAuthSignin(
   // Only has the IDs that the database made.
   accountResults: (string | undefined)[]
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const { session, sessionSecret } = generateSession(server, userId, now)
 

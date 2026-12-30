@@ -18,10 +18,9 @@ import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   createVerificationDeletionStep,
-  createVerificationExpiration,
+  createVerificationTimes,
   deleteUserVerification
 } from "./verification"
 
@@ -50,7 +49,7 @@ export async function createOAuthAccountConnectionSession(
   identityVerificationSessionId: string
   identityVerificationSessionSecret: Uint8Array
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const oauthAccountConnectionSessionSecret = generateSessionSecret()
 
@@ -71,8 +70,7 @@ export async function createOAuthAccountConnectionSession(
             identifier: provider,
             redirectUrl: redirectURL,
             errorUrl: errorURL,
-            createdAt: toUnixSeconds(now),
-            expiresAt: toUnixSeconds(createVerificationExpiration(now))
+            ...createVerificationTimes(now)
           }
         }
       },
@@ -95,7 +93,7 @@ export async function getOAuthAccountConnectionSession(
     where: {
       id: oauthAccountConnectionSessionId,
       action: "oauth_account_connection",
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: [
       "sessionId",
@@ -124,7 +122,7 @@ export async function getOAuthAccountConnectionSession(
     codeVerifier: record.codeVerifier,
     redirectURL: record.redirectUrl!,
     errorURL: record.errorUrl!,
-    createdAt: fromUnixSeconds(record.createdAt)
+    createdAt: record.createdAt
   }
 
   return oauthAccountConnectionSession
@@ -189,7 +187,7 @@ export async function issueOAuthAccountConnectionSessionState(
       action: "oauth_account_connection",
       identityVerified: true
     },
-    set: { state, codeVerifier }
+    set: { state, codeVerifier, updatedAt: { max: new Date() } }
   })
 
   if (count < 1) {
@@ -206,7 +204,7 @@ export async function consumeOAuthAccountConnectionSessionState(
 ): Promise<void> {
   const count = await server.database.update("verification", {
     where: { id: oauthAccountConnectionSessionId, action: "oauth_account_connection", state },
-    set: { state: null, codeVerifier: null }
+    set: { state: null, codeVerifier: null, updatedAt: { max: new Date() } }
   })
 
   if (count < 1) {
@@ -221,7 +219,7 @@ export async function completeOAuthAccountConnection(
   oauthUser: OAuthUser,
   tokens: EncryptedOAuthTokens
 ): Promise<OAuthAccount> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const oauthAccount = {
     id: createId(server, "oauthAccount"),

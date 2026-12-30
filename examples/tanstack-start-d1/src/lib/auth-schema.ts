@@ -24,8 +24,8 @@ export const users = sqliteTable(
     passwordSalt: blob("passwordSalt", { mode: "buffer" }),
     twoFactorEnabled: integer("twoFactorEnabled", { mode: "boolean" }).notNull().default(false),
     passkeyOnly: integer("passkeyOnly", { mode: "boolean" }).notNull().default(false),
-    createdAt: integer("createdAt").notNull(),
-    updatedAt: integer("updatedAt").notNull()
+    createdAt: integer("createdAt", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updatedAt", { mode: "timestamp_ms" }).notNull()
   },
   (table) => [
     primaryKey({ columns: [table.id] }),
@@ -43,9 +43,9 @@ export const sessions = sqliteTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }).notNull(),
-    createdAt: integer("createdAt").notNull(),
-    updatedAt: integer("updatedAt").notNull(),
-    expiresAt: integer("expiresAt").notNull(),
+    createdAt: integer("createdAt", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updatedAt", { mode: "timestamp_ms" }).notNull(),
+    expiresAt: integer("expiresAt", { mode: "timestamp_ms" }).notNull(),
     ipAddress: text("ipAddress"),
     ipCountry: text("ipCountry"),
     userAgent: text("userAgent")
@@ -66,8 +66,9 @@ export const verifications = sqliteTable(
     userId: text("userId").references(() => users.id, { onDelete: "cascade" }),
     sessionId: text("sessionId").references(() => sessions.id, { onDelete: "cascade" }),
     secretHash: blob("secretHash", { mode: "buffer" }),
-    createdAt: integer("createdAt").notNull(),
-    expiresAt: integer("expiresAt").notNull(),
+    createdAt: integer("createdAt", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updatedAt", { mode: "timestamp_ms" }).notNull(),
+    expiresAt: integer("expiresAt", { mode: "timestamp_ms" }).notNull(),
     identityVerified: integer("identityVerified", { mode: "boolean" }).notNull().default(false),
     identifier: text("identifier"),
     codeHash: blob("codeHash", { mode: "buffer" }),
@@ -101,7 +102,7 @@ export const passkeys = sqliteTable(
     webauthnAuthenticatorId: blob("webauthnAuthenticatorId", { mode: "buffer" }).notNull(),
     cosePublicKey: blob("cosePublicKey", { mode: "buffer" }).notNull(),
     name: text("name").notNull(),
-    createdAt: integer("createdAt").notNull()
+    createdAt: integer("createdAt", { mode: "timestamp_ms" }).notNull()
   },
   (table) => [
     primaryKey({ columns: [table.id] }),
@@ -122,9 +123,10 @@ export const oauthAccounts = sqliteTable(
     label: text("label").notNull(),
     accessToken: text("accessToken").notNull(),
     refreshToken: text("refreshToken"),
-    accessTokenExpiresAt: integer("accessTokenExpiresAt"),
-    refreshLockExpiresAt: integer("refreshLockExpiresAt"),
-    createdAt: integer("createdAt").notNull()
+    accessTokenExpiresAt: integer("accessTokenExpiresAt", { mode: "timestamp_ms" }),
+    refreshLockExpiresAt: integer("refreshLockExpiresAt", { mode: "timestamp_ms" }),
+    createdAt: integer("createdAt", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updatedAt", { mode: "timestamp_ms" }).notNull()
   },
   (table) => [
     primaryKey({ columns: [table.id] }),
@@ -143,7 +145,7 @@ export const twoFactors = sqliteTable(
     method: text("method").notNull(),
     key: blob("key", { mode: "buffer" }),
     lastUsedTimeStep: integer("lastUsedTimeStep"),
-    createdAt: integer("createdAt").notNull()
+    createdAt: integer("createdAt", { mode: "timestamp_ms" }).notNull()
   },
   (table) => [
     primaryKey({ columns: [table.id] }),
@@ -159,7 +161,7 @@ export const recoveryCodes = sqliteTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     codeHash: blob("codeHash", { mode: "buffer" }).notNull(),
-    createdAt: integer("createdAt").notNull()
+    createdAt: integer("createdAt", { mode: "timestamp_ms" }).notNull()
   },
   (table) => [
     primaryKey({ columns: [table.id] }),

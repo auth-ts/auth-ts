@@ -156,7 +156,7 @@ describe.each(cases)("$text codes on $name", ({ createDatabase, channels, names 
     expect(await countCodes()).toEqual([1, 1])
 
     // Turning a method off keeps its storage.
-    await app.database.query("UPDATE verification SET expires_at = 0")
+    await app.database.query(`UPDATE verification SET expires_at = ${app.database.toSQLDate(0)}`)
 
     const paused = await createTestApp({
       ...options,

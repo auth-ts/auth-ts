@@ -123,6 +123,16 @@ export function compileStep(
     return storage === "text" ? sql : `CAST(${sql} AS TEXT)`
   }
 
+  // Drivers return dates of Postgres in different ways, some without a time zone. Only for a result, so
+  // that conditions and the order still use the index.
+  function readSelected(table: TableName, alias: string, field: string): string {
+    const reference = getReference(table, alias, field)
+
+    return dialect === "postgresql" && getColumn(table, field).type === "TIME"
+      ? `CAST(EXTRACT(EPOCH FROM ${reference.sql}) * 1000 AS BIGINT)`
+      : readAsText(reference)
+  }
+
   // Never changes the side with an index. `targetId` is always text, whatever it refers to.
   function convert(reference: Reference, storage: IdStorage): string {
     if (storage === "text" || storage === reference.storage) {
@@ -140,9 +150,22 @@ export function compileStep(
       throw new Error("a value is undefined")
     }
 
-    // Only Postgres has booleans.
-    params.push(typeof value === "boolean" && dialect === "sqlite" ? Number(value) : value)
+    params.push(toParam(value))
     return "?"
+  }
+
+  // SQLite has no booleans or dates. A date is text on Postgres, because some drivers would send it in
+  // their own time zone or without its milliseconds.
+  function toParam(value: unknown): unknown {
+    if (value instanceof Date) {
+      if (Number.isNaN(value.getTime())) {
+        throw new Error("a date is invalid")
+      }
+
+      return dialect === "sqlite" ? value.getTime() : value.toISOString()
+    }
+
+    return typeof value === "boolean" && dialect === "sqlite" ? Number(value) : value
   }
 
   function compileValue(value: unknown, storage: IdStorage, getParent: GetParent): string {
@@ -251,7 +274,7 @@ export function compileStep(
     return dialect === "sqlite" &&
       values.length > maxListParams &&
       !values.some((value) => value instanceof Uint8Array)
-      ? `${column} IN (SELECT ${storage === "integer" ? "CAST(value AS INTEGER)" : "value"} FROM JSON_EACH(${addParam(JSON.stringify(values))}))`
+      ? `${column} IN (SELECT ${storage === "integer" ? "CAST(value AS INTEGER)" : "value"} FROM JSON_EACH(${addParam(JSON.stringify(values.map(toParam)))}))`
       : `${column} IN (${values.map(addParam).join(", ")})`
   }
 
@@ -373,9 +396,7 @@ export function compileStep(
 
     // Some drivers return a row as an object, so every name has to be different.
     const list = selected
-      .flatMap((item) =>
-        item.fields.map((field) => readAsText(getReference(item.table, item.alias, field)))
-      )
+      .flatMap((item) => item.fields.map((field) => readSelected(item.table, item.alias, field)))
       .map((column, index) => `${column} AS value${index}`)
 
     const joins = includes.map(
@@ -650,7 +671,12 @@ export function toDialectStatement(
 }
 
 function isOperator(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !(value instanceof Uint8Array)
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !(value instanceof Uint8Array) &&
+    !(value instanceof Date)
+  )
 }
 
 function isParentField(value: unknown): value is ParentField {
@@ -686,25 +712,28 @@ function readValue<K extends TableName>(table: K, field: FieldName<K> | string, 
     return Uint8Array.from(value as number[])
   }
 
-  // Postgres drivers return bigint columns as strings or bigints.
-  if (
-    (typeof value === "string" || typeof value === "bigint") &&
-    ["INTEGER", "TIME"].includes(type)
-  ) {
-    if (typeof value === "string" && value.trim() === "") {
-      throw new Error(`the field '${field}' is not a safe integer`)
+  if (type === "TIME" && value !== null) {
+    const date = new Date(readInteger(field, value))
+
+    if (Number.isNaN(date.getTime())) {
+      throw new Error(`the field '${field}' is not a date`)
     }
 
-    const parsed = Number(value)
-
-    if (!Number.isSafeInteger(parsed)) {
-      throw new Error(`the field '${field}' is not a safe integer`)
-    }
-
-    return parsed
+    return date
   }
 
-  return value
+  return ["INTEGER", "BIGINT"].includes(type) && value !== null ? readInteger(field, value) : value
+}
+
+// Postgres drivers return bigint columns as strings or bigints.
+function readInteger(field: string, value: unknown): number {
+  const parsed = typeof value === "string" && value.trim() === "" ? NaN : Number(value)
+
+  if (!Number.isSafeInteger(parsed)) {
+    throw new Error(`the field '${field}' is not a safe integer`)
+  }
+
+  return parsed
 }
 
 // Anything unexpected has to be an error. Taken for false, it could turn off a second step.

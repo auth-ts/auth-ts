@@ -742,7 +742,12 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
           // There is no such user.
           {
             insert: "recoveryCode",
-            values: { id: "a", userId: "nobody", codeHash: new Uint8Array(1), createdAt: 0 }
+            values: {
+              id: "a",
+              userId: "nobody",
+              codeHash: new Uint8Array(1),
+              createdAt: new Date(0)
+            }
           }
         ])
       })

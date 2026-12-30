@@ -30,7 +30,7 @@ import { ItemNotFoundError } from "./errors"
 import { logActionInternalError } from "./logging"
 import type { ActionServer, Server } from "./server"
 import { encodeId, hashSessionSecret, parseSessionToken } from "./session_token"
-import { toUnixSeconds } from "./time"
+import { addSeconds } from "./time"
 
 export interface DeviceSession {
   id: string
@@ -99,13 +99,15 @@ async function validateDeviceSessionTokens(
     return []
   }
 
-  const now = toUnixSeconds(new Date())
+  const now = new Date()
 
   const records = await server.database.findMany("session", {
     where: {
       id: { in: [...sessionTokens.keys()] },
       expiresAt: { gt: now },
-      ...(server.session.maxAge !== null && { createdAt: { gt: now - server.session.maxAge } })
+      ...(server.session.maxAge !== null && {
+        createdAt: { gt: addSeconds(now, -server.session.maxAge) }
+      })
     },
     select: ["id", "userId", "secretHash"],
     include: {

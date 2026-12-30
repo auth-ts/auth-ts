@@ -19,7 +19,7 @@ import {
 
 interface Column {
   name: string
-  type: "TEXT" | "BLOB" | "INTEGER" | "BOOLEAN" | "TIME"
+  type: "TEXT" | "BLOB" | "INTEGER" | "BIGINT" | "BOOLEAN" | "TIME"
   notNull?: boolean
   primaryKey?: boolean
   references?: string
@@ -147,6 +147,7 @@ export const tables: Table[] = [
       { name: "session_id", type: "TEXT", references: "session" },
       { name: "secret_hash", type: "BLOB" },
       { name: "created_at", type: "TIME", notNull: true },
+      { name: "updated_at", type: "TIME", notNull: true },
       { name: "expires_at", type: "TIME", notNull: true },
       { name: "identity_verified", type: "BOOLEAN", notNull: true, default: false },
       { name: "identifier", type: "TEXT" },
@@ -225,7 +226,8 @@ export const tables: Table[] = [
       { name: "refresh_token", type: "TEXT" },
       { name: "access_token_expires_at", type: "TIME" },
       { name: "refresh_lock_expires_at", type: "TIME" },
-      { name: "created_at", type: "TIME", notNull: true }
+      { name: "created_at", type: "TIME", notNull: true },
+      { name: "updated_at", type: "TIME", notNull: true }
     ],
     indexes: [
       { name: "oauth_account_user_id_index", columns: ["user_id"] },
@@ -276,8 +278,8 @@ export const tables: Table[] = [
     columns: [
       { name: "key", type: "TEXT", notNull: true, primaryKey: true },
       { name: "count", type: "INTEGER", notNull: true },
-      // In milliseconds, unlike the other times.
-      { name: "reset_at", type: "TIME", notNull: true }
+      // Unix milliseconds. Not a date, because requests add to it.
+      { name: "reset_at", type: "BIGINT", notNull: true }
     ]
   }
 ]
@@ -347,13 +349,22 @@ function getTables(options: SchemaOptions): NeededTable[] {
 }
 
 const sqlColumnTypes: Record<Dialect, Record<Column["type"], string>> = {
-  sqlite: { TEXT: "TEXT", BLOB: "BLOB", INTEGER: "INTEGER", BOOLEAN: "INTEGER", TIME: "INTEGER" },
+  // Dates are Unix milliseconds on SQLite.
+  sqlite: {
+    TEXT: "TEXT",
+    BLOB: "BLOB",
+    INTEGER: "INTEGER",
+    BIGINT: "INTEGER",
+    BOOLEAN: "INTEGER",
+    TIME: "INTEGER"
+  },
   postgresql: {
     TEXT: "TEXT",
     BLOB: "BYTEA",
     INTEGER: "INTEGER",
+    BIGINT: "BIGINT",
     BOOLEAN: "BOOLEAN",
-    TIME: "BIGINT"
+    TIME: "TIMESTAMPTZ(3)"
   }
 }
 
@@ -453,8 +464,9 @@ const drizzleDialects: Record<
       TEXT: (name) => `text("${name}")`,
       BLOB: (name) => `blob("${name}", { mode: "buffer" })`,
       INTEGER: (name) => `integer("${name}")`,
+      BIGINT: (name) => `integer("${name}")`,
       BOOLEAN: (name) => `integer("${name}", { mode: "boolean" })`,
-      TIME: (name) => `integer("${name}")`
+      TIME: (name) => `integer("${name}", { mode: "timestamp_ms" })`
     },
     ids: {
       integer: (name) => `integer("${name}")`,
@@ -470,6 +482,7 @@ const drizzleDialects: Record<
       "integer",
       "pgTable",
       "text",
+      "timestamp",
       "uniqueIndex",
       "uuid"
     ],
@@ -485,8 +498,9 @@ const bytea = customType<{ data: Uint8Array }>({
       TEXT: (name) => `text("${name}")`,
       BLOB: (name) => `bytea("${name}")`,
       INTEGER: (name) => `integer("${name}")`,
+      BIGINT: (name) => `bigint("${name}", { mode: "number" })`,
       BOOLEAN: (name) => `boolean("${name}")`,
-      TIME: (name) => `bigint("${name}", { mode: "number" })`
+      TIME: (name) => `timestamp("${name}", { withTimezone: true, precision: 3, mode: "date" })`
     },
     ids: {
       integer: (name) => `bigint("${name}", { mode: "bigint" })`,

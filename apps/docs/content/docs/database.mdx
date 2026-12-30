@@ -64,7 +64,7 @@ Run all three again when you turn a sign-in method on or off, or update `@auth-t
 
 On SQLite and D1 with Drizzle 0.45, don't use `drizzle-kit push` once you have users. When you turn on two-factor or passkey-only accounts, it takes their default of `false` for a missing one. It then asks to delete every user, and with `--force` it doesn't ask. `generate` and `migrate` keep them, and on D1 so does `cf d1 migrations apply`.
 
-With `drizzle-orm/sqlite-proxy` on Drizzle 1.0, also pass the `codecs` of the driver behind it, such as `nodeSQLiteCodecs` from `drizzle-orm/node-sqlite` or `d1Codecs` from `drizzle-orm/d1`. Without them, your own queries get `0` and `1` for flags such as `passkeyOnly`. auth.ts works either way.
+With `drizzle-orm/sqlite-proxy` on Drizzle 1.0, also pass the `codecs` of the driver behind it, such as `nodeSQLiteCodecs` from `drizzle-orm/node-sqlite` or `d1Codecs` from `drizzle-orm/d1`. Without them, your own queries get `0` and `1` for flags such as `passkeyOnly`, and numbers for dates. auth.ts works either way.
 
 Continue to [your first sign-in](/docs/first-sign-in).
 
@@ -104,19 +104,31 @@ auth.ts updates `updated_at` when it changes the email address, phone number, us
 There's no trigger, so set it yourself when your own code changes a user. Do it in the same query, and leave `created_at` alone:
 
 ```ts
-await db
-  .update(user)
-  .set({ name, updatedAt: Math.floor(Date.now() / 1000) })
-  .where(eq(user.id, session.userId))
+await db.update(user).set({ name, updatedAt: new Date() }).where(eq(user.id, session.userId))
 ```
 
-Both columns are in whole seconds since 1970, like every time in these tables except the ones in `rate_limit`. If you write the SQL yourself, use `unixepoch()` on SQLite and D1:
+If you write the SQL yourself, use this on SQLite and D1:
 
 ```sql
-UPDATE "user" SET name = 'Ada', updated_at = unixepoch() WHERE id = 'the user ID'
+UPDATE "user" SET name = 'Ada', updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER) WHERE id = 'the user ID'
 ```
 
-On Postgres, use `floor(extract(epoch FROM now()))` instead. If your own code creates users, set both columns to the same time.
+On Postgres, use `now()` instead. If your own code creates users, set both columns to the same time.
+
+## How dates are saved
+
+Every date has milliseconds, and is a `Date` in JavaScript. That includes your own queries with `auth-schema.ts`, such as `gt(session.expiresAt, new Date())`.
+
+| Database         | Column                                | With Drizzle                                                    |
+| ---------------- | ------------------------------------- | --------------------------------------------------------------- |
+| SQLite and D1    | `INTEGER`, in milliseconds since 1970 | `integer("created_at", { mode: "timestamp_ms" })`               |
+| Postgres         | `TIMESTAMPTZ(3)`                      | `timestamp("created_at", { withTimezone: true, precision: 3 })` |
+| MongoDB          | A BSON date                           |                                                                 |
+| Your own adapter | You decide                            |                                                                 |
+
+`reset_at` in `rate_limit` isn't one of them. It's a number of milliseconds that auth.ts calculates with, in every database.
+
+`oauth_account.updated_at` is when the tokens or name of a connected account last changed, and `verification.updated_at` when an operation did. Only the database has them. Locking an account while its tokens are refreshed isn't a change.
 
 ## Add a method later
 
@@ -263,11 +275,11 @@ To pause it, set `enabled: false` in `twoFactor`. That stops new setups, and peo
 2. **Decide about anyone left.** After this, their password is enough to get in, so tell them first. This SQL also permanently deletes every method people set up, with the keys of their authenticator apps, right away and before any migration. Run both together:
 
    ```sql
-   UPDATE "user" SET two_factor_enabled = false, updated_at = unixepoch() WHERE two_factor_enabled = true;
+   UPDATE "user" SET two_factor_enabled = false, updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER) WHERE two_factor_enabled = true;
    DELETE FROM two_factor;
    ```
 
-   On Postgres, use `floor(extract(epoch FROM now()))` instead of `unixepoch()`.
+   On Postgres, use `now()` instead of `CAST(unixepoch('subsec') * 1000 AS INTEGER)`.
 
 3. **Remove `twoFactor` from `createAuth` and deploy.**
 4. **Delete the columns and tables.** Generate the schema with `--allow-removal`, then create and apply the migration. Applying it drops `two_factor`, which is empty after step 2, and `user.two_factor_enabled`. It also drops `recovery_code` with any codes that are left, unless you allow passkey-only accounts.
@@ -529,6 +541,7 @@ A Cloudflare Worker can't use a connection again in another request. The [MongoD
 Each collection has the name of its record in `DatabaseRecords`: `user`, `session`, `verification`, `passkey`, `oauthAccount`, `twoFactor`, `recoveryCode` and `rateLimit`. The names can't be changed. If your database already has a collection with one of them, give auth.ts a client with another database, and get your own with `client.db("name")`.
 
 - **`_id`** is the `id` of a record, and the `key` of a rate limit. It's always a string.
+- **A date** is a BSON date. Other values, such as numbers, are refused when auth.ts reads them.
 - **A field without a value is left out.** It's never `null`.
 - **`writeId`** changes whenever auth.ts writes the record. Leave it alone.
 
@@ -538,10 +551,7 @@ When your own code [changes a user](#change-users-in-your-own-code), remove a fi
 await client
   .db()
   .collection<{ _id: string }>("user")
-  .updateOne(
-    { _id: session.userId },
-    { $set: { updatedAt: Math.floor(Date.now() / 1000) }, $unset: { name: "" } }
-  )
+  .updateOne({ _id: session.userId }, { $set: { updatedAt: new Date() }, $unset: { name: "" } })
 ```
 
 If your own code creates users, also set `twoFactorEnabled` and `passkeyOnly` to `false`.
@@ -582,11 +592,11 @@ const [, deleted] = await database.transaction([
 ])
 ```
 
-`DatabaseRecords` has the type of every record. You decide how to store and name them. Flags such as `passkeyOnly` are always `true` or `false`, in what you get and in what you return.
+`DatabaseRecords` has the type of every record. You decide how to store and name them. Flags such as `passkeyOnly` are always `true` or `false`, and dates such as `createdAt` are always a `Date`, in what you get and in what you return. Keep their milliseconds. Only `resetAt` of a rate limit is a number.
 
 The library never sends a function to run inside a transaction, so a database that takes a list of statements works too. Every condition is in the input:
 
-- **`where`** compares fields. `{ expiresAt: { gt: 5 } }` has an operator and `{ id: "a" }` doesn't. All of them have to match, and at least one of `or`.
+- **`where`** compares fields. `{ expiresAt: { gt: new Date() } }` has an operator and `{ id: "a" }` doesn't. A `Date` is a value, so compare its time, not the object. All of them have to match, and at least one of `or`.
 - **`when`** looks at other records: one has to exist, none may exist, or there have to be fewer than a number. `anyOf` has groups of these, and one group has to pass.
 - **`from`** is a record that has to exist. Otherwise nothing is saved.
 - **`parent("userId")`** is a value from another record: the one in `from`, or else the one that is found, updated or deleted.
