@@ -445,6 +445,12 @@ describe.each(cases)("an app without the options ($name)", ({ options, migrate }
     )
 
     await verifyIdentityWithPasskey(app, browser, passkey)
+
+    // Only the password itself is enough to remove it.
+    expect(await browser.run("set_password_update_new_password", { newPassword: null })).toBe(
+      "user_identity_not_verified"
+    )
+
     await expectOk(browser.run("set_password_update_new_password", { newPassword }))
   })
 

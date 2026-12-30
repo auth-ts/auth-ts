@@ -758,11 +758,13 @@ function compileWhere(
   { or, ...fields }: Where,
   parent: Parent = { table, path: "$" }
 ): Document {
-  const conditions = Object.entries(fields).flatMap(([field, condition]) =>
-    condition === false && isUserFlag(table, field)
-      ? [{ [field]: { $in: [false, null] } }]
-      : compileCondition(getName(table, field), condition, parent)
-  )
+  const conditions = Object.entries(fields).flatMap(([field, condition]) => {
+    const compiled = compileCondition(getName(table, field), condition, parent)
+
+    return isUserFlag(table, field) && matchesFalse(condition)
+      ? compiled.map((filter) => ({ $or: [filter, { [field]: null }] }))
+      : compiled
+  })
 
   if (or !== undefined) {
     conditions.push(
@@ -773,6 +775,16 @@ function compileWhere(
   }
 
   return conditions.length < 1 ? {} : { $and: conditions }
+}
+
+function matchesFalse(condition: unknown): boolean {
+  return isObject(condition)
+    ? Object.entries(condition).every(([operator, value]) =>
+        operator === "in"
+          ? (value as unknown[]).includes(false)
+          : operator === "not" && value === true
+      )
+    : condition === false
 }
 
 // A comparison only matches a field that has a value, but `$ne` also matches one that has none.

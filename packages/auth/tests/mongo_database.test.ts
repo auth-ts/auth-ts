@@ -369,13 +369,29 @@ test("a user without the flags has none of them, and only a boolean is one", asy
       const read = (where: object) =>
         database.findMany("user", { where, select: ["id", flag], ...options })
 
-      expect(await read({ [flag]: false })).toEqual([
+      const both = [
         { id: "a", [flag]: false },
         { id: "b", [flag]: false }
-      ])
+      ]
+
+      for (const condition of [false, { in: [false] }, { in: [true, false] }]) {
+        expect(await read({ [flag]: condition })).toEqual(both)
+      }
+
+      expect(await read({ [flag]: { not: true } })).toMatchObject(
+        // `not` matches every other value, also one that isn't a boolean.
+        [...both, { id: "c" }]
+      )
 
       // Nobody gets in because of a value that means nothing.
-      expect(await read({ [flag]: true })).toEqual([])
+      for (const condition of [
+        true,
+        { in: [true] },
+        { in: [] },
+        { not: false, in: [true, false] }
+      ]) {
+        expect(await read({ [flag]: condition })).toEqual([])
+      }
     }
   }
 })
