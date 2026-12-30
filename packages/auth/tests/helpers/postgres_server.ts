@@ -25,6 +25,8 @@ export interface PostgresServerDatabase extends TestDatabase {
   waitForBlocked(count?: number): Promise<void>
 }
 
+const maxWait = 5000
+
 /** Makes a new database on the server, and removes it again. */
 export async function createPostgresServerDatabase(
   config: SchemaConfig
@@ -35,7 +37,9 @@ export async function createPostgresServerDatabase(
   const clients: postgres.Sql[] = []
 
   function open(max: number): postgres.Sql {
-    const client = postgres(postgresURL!, { database: name, max, onnotice: () => {} })
+    // Waiting for a lock fails before the test times out, so that whileWriting can end its transaction.
+    const connection = { lock_timeout: maxWait }
+    const client = postgres(postgresURL!, { database: name, max, connection, onnotice: () => {} })
     clients.push(client)
     return client
   }
@@ -65,6 +69,8 @@ export async function createPostgresServerDatabase(
       })
     },
     async waitForBlocked(count = 1) {
+      const deadline = Date.now() + maxWait
+
       for (;;) {
         const [row] = await admin`
           SELECT count(*)::int AS count FROM pg_stat_activity
@@ -72,6 +78,10 @@ export async function createPostgresServerDatabase(
 
         if (row!.count >= count) {
           return
+        }
+
+        if (Date.now() > deadline) {
+          throw new Error(`${row!.count} connections wait for a lock, instead of ${count}`)
         }
 
         await new Promise((resolve) => setTimeout(resolve, 5))

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "vitest"
+import { afterEach, describe, expect, onTestFinished, test } from "vitest"
 import { type DatabaseAdapter, parent, type Step } from "../src/adapters"
 import type { IdOption } from "../src/ids"
 import { DatabaseLimit } from "../src/ratelimit"
@@ -237,16 +237,17 @@ describe.runIf(postgresURL !== undefined)("on a Postgres server", () => {
     { name: "random", id: undefined },
     { name: "integer", id: "integer" }
   ])("requests on different connections, IDs: $name", ({ id }) => {
-    async function createApp(options: TestAppOptions) {
-      const app = await createTestApp({
+    const createApp = (options: TestAppOptions) =>
+      createTestApp({
         id,
         rateLimit: false,
-        createDatabase: createPostgresServerDatabase,
+        async createDatabase(config) {
+          const database = await createPostgresServerDatabase(config)
+          onTestFinished(() => database.close())
+          return database
+        },
         ...options
       })
-
-      return app
-    }
 
     test("a code signs in once", async () => {
       const app = await createApp({})
@@ -267,8 +268,6 @@ describe.runIf(postgresURL !== undefined)("on a Postgres server", () => {
         expect(results).not.toContain("unexpected_error")
         expect(await app.database.count("session")).toBe(round + 1)
       }
-
-      await app.database.close()
     })
 
     test("signing in while the account is deleted leaves no session", async () => {
@@ -303,8 +302,6 @@ describe.runIf(postgresURL !== undefined)("on a Postgres server", () => {
         expect(await app.database.count("user")).toBe(0)
         expect(await app.database.count("session")).toBe(0)
       }
-
-      await app.database.close()
     })
 
     test("two removals at once leave a way to sign in", async () => {
@@ -353,8 +350,6 @@ describe.runIf(postgresURL !== undefined)("on a Postgres server", () => {
 
         expect(left).toBe(1)
       }
-
-      await app.database.close()
     })
   })
 })

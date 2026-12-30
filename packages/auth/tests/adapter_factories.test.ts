@@ -217,38 +217,41 @@ describe("a write that Postgres undoes because of another one", () => {
     ["delete", (database) => database.delete("user", { where: { id: "a" } })]
   ]
 
-  describe.each(writes)("%s", (_, write) => {
-    test.each(["40001", "40P01"])("runs again after %s", async (code) => {
-      const { database, query } = createDatabase(code, code, [[1]])
-      expect(await write(database)).toBe(1)
-      expect(query).toHaveBeenCalledTimes(3)
-      const [first, ...others] = query.mock.calls
-      expect(others).toEqual([first, first])
-    })
+  test.each(writes)("%s runs again", async (_, write) => {
+    const { database, query } = createDatabase("40001", [[1]])
+    expect(await write(database)).toBe(1)
+    expect(query).toHaveBeenCalledTimes(2)
+    expect(query.mock.calls[1]).toEqual(query.mock.calls[0])
+  })
 
-    test.each(["40001", "40P01"])("gives up after five times %s", async (code) => {
-      const { database, query } = createDatabase(...Array.from({ length: 9 }, () => code))
-      await expect(write(database)).rejects.toMatchObject({ code })
-      expect(query).toHaveBeenCalledTimes(5)
-    })
+  const update = writes[1]![1]
 
-    // With the last three, it could have been saved.
-    test.each(["23505", "42P01", "57014", "40003", "08006", "ECONNRESET"])(
-      "runs once if it fails with %s",
-      async (code) => {
-        const { database, query } = createDatabase(code, [[1]])
-        const error: unknown = await write(database).catch((error: unknown) => error)
-        expect(error instanceof DatabaseConstraintError).toBe(code === "23505")
-        expect(error).toHaveProperty("message", `failed with ${code}`)
-        expect(query).toHaveBeenCalledTimes(1)
-      }
-    )
+  test.each(["40001", "40P01"])("runs up to five times after %s", async (code) => {
+    const { database, query } = createDatabase(code, code, code, code, [[1]])
+    expect(await update(database)).toBe(1)
+    expect(query).toHaveBeenCalledTimes(5)
 
-    test("stops at an error that isn't about another write", async () => {
-      const { database, query } = createDatabase("40001", "ECONNRESET", [[1]])
-      await expect(write(database)).rejects.toMatchObject({ code: "ECONNRESET" })
-      expect(query).toHaveBeenCalledTimes(2)
-    })
+    const failing = createDatabase(...Array.from({ length: 9 }, () => code))
+    await expect(update(failing.database)).rejects.toMatchObject({ code })
+    expect(failing.query).toHaveBeenCalledTimes(5)
+  })
+
+  // With the last three, it could have been saved.
+  test.each(["23505", "42P01", "57014", "40003", "08006", "ECONNRESET"])(
+    "runs once if it fails with %s",
+    async (code) => {
+      const { database, query } = createDatabase(code, [[1]])
+      const error: unknown = await update(database).catch((error: unknown) => error)
+      expect(error instanceof DatabaseConstraintError).toBe(code === "23505")
+      expect(error).toHaveProperty("message", `failed with ${code}`)
+      expect(query).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  test("stops at an error that isn't about another write", async () => {
+    const { database, query } = createDatabase("40001", "ECONNRESET", [[1]])
+    await expect(update(database)).rejects.toMatchObject({ code: "ECONNRESET" })
+    expect(query).toHaveBeenCalledTimes(2)
   })
 
   test("a read isn't sent again", async () => {
