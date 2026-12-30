@@ -1,9 +1,11 @@
 import { expect, test } from "vitest"
+import { hasWebauthnUserHandles } from "../src/ids"
 import {
   allMethodsWithOAuth,
   createSignupPasskeyCredential,
   createTestApp,
   expectOk,
+  getUserId,
   openCallback,
   password,
   signUp,
@@ -150,9 +152,16 @@ test("WebAuthn registration can resume with its challenge and IDs, and saved pas
 
   expect(signupSession.passkeyWebauthnAuthenticatorId).toBeInstanceOf(Uint8Array)
   await expectOk(browser.run("set_signup_passkey_name", { passkeyName: "Home" }))
-  const [passkey] = await app.auth.getUserPasskeys(signupSession.targetUserId!)
+  const userId = await getUserId(app, browser)
+  const isUserIdKnown = !hasWebauthnUserHandles(app.database.ids)
+  expect(signupSession.targetUserId).toBe(isUserIdKnown ? userId : null)
+  const [passkey] = await app.auth.getUserPasskeys(userId)
   expectFields(passkey!, "id", "userId", "webauthnUserHandle", "name", "createdAt")
-  expect(passkey!.webauthnUserHandle).toBe(passkey!.userId)
+
+  expect(passkey!.webauthnUserHandle).toBe(
+    isUserIdKnown ? userId : signupSession.webauthnUserHandle
+  )
+
   expect(await app.auth.getPasskey(passkey!.id)).toStrictEqual(passkey)
 
   expect(await browser.sendAction("get_webauthn_credential_ids")).toMatchObject({

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest"
 import { sessionTokenCookieNames, type SessionTokenKey } from "../src/action_definitions"
+import { decodeId } from "../src/session_token"
 import {
   type Browser,
   createTestApp,
@@ -138,7 +139,9 @@ describe.each(flows)("verifying the password for $name", (flow) => {
       ["sessionId", "userId", flow.cookie.replace("Token", "Id")].sort()
     )
 
-    expect(event!.tags[flow.cookie.replace("Token", "Id")]).toBe(cookies.get(cookie)!.split(".")[0])
+    expect(event!.tags[flow.cookie.replace("Token", "Id")]).toBe(
+      decodeId(cookies.get(cookie)!.split(".")[0]!)
+    )
   })
 
   test("a wrong password", async () => {

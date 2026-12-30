@@ -321,7 +321,7 @@ describe.each(generated)("when the database makes the user IDs, with $name", ({ 
 let count = 0
 
 describe.each<{ name: string; options: TestAppOptions }>([
-  { name: "the default", options: {} },
+  { name: "random strings", options: { id: {} } },
   { name: "custom text", options: { id: () => `é_${(count += 1)}` } },
   { name: "UUIDs on SQLite", options: { id: "uuid" } },
   {

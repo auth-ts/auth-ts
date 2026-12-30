@@ -262,13 +262,19 @@ Most IDs are known before a record is saved. With `"integer"`, and `"uuid"` on P
 - **Use `inserted` only right after the insert,** when nothing else can find the record. A sign-up with a provider that sends no email address needs it, because the user has nothing unique yet. It returns nothing if that insert saved nothing, even if an earlier one did.
 - **Send IDs to the browser as strings,** and put them in tokens with `encodeId`.
 
-To run any test with other IDs, set `AUTH_TEST_ID`:
+Every test also passes with other IDs. Set `AUTH_TEST_ID` to `integer` or `uuid` to run them, and leave out `sign_in` for all of them:
 
 ```bash
 AUTH_TEST_ID=integer pnpm --filter @auth-ts/auth test sign_in
 ```
 
-Tests that write a made-up ID into the tables themselves fail with it. `generated_ids_signin.test.ts` and `generated_ids_accounts.test.ts` list the files that always run with integers too. Add yours if it covers a new flow.
+MongoDB and SurrealDB have nothing that counts up, so they keep random strings with `integer`. To keep a test working with every type:
+
+- **Name the records it writes itself** with `toNamedId("a", storage)`, or use `nameIds` for a whole adapter. Call `acceptOwnIds()` first, because Postgres refuses an integer that it didn't make.
+- **Use `encodeId` and `decodeId`** for an ID in a cookie or token. A UUID looks different there.
+- **Pass `id: {}`** if the test is about random strings.
+
+`generated_ids_signin.test.ts` and `generated_ids_accounts.test.ts` list the files that always run with integers too. Add yours if it covers a new flow.
 
 ### Testing generated IDs on a hosted D1
 

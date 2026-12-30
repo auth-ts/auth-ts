@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { InvalidSessionTokenError, type SetCookie } from "../src/index"
+import { encodeId } from "../src/session_token"
 import {
   advanceTime,
   applyResponse,
@@ -551,7 +552,7 @@ describe("remembered devices", () => {
     const owner = await setup()
     await registerTwoFactor(owner)
     const userId = await getUserId(app, owner)
-    const deviceCookie = `__Host-remembered_device_token_${userId}`
+    const deviceCookie = `__Host-remembered_device_token_${encodeId(userId)}`
     const browser = app.openBrowser()
     expect(await signIn(browser, { rememberMe: false })).toBe("two_factor_required")
     await expectOk(verifySecondStep(app, browser, "email_code", "", { rememberDevice: true }))
@@ -614,8 +615,8 @@ describe("several accounts in one browser", () => {
 
     const expectCookies = (activeId: string, otherId: string) => {
       expectActiveCookiesSet(browser, maxAges[activeId] !== null)
-      expectCookie(browser, `${mainCookie}_${activeId}`, maxAges[activeId]!)
-      expectCookie(browser, `${mainCookie}_${otherId}`, maxAges[otherId]!)
+      expectCookie(browser, `${mainCookie}_${encodeId(activeId)}`, maxAges[activeId]!)
+      expectCookie(browser, `${mainCookie}_${encodeId(otherId)}`, maxAges[otherId]!)
     }
 
     expectCookies(secondId, firstId)
@@ -655,7 +656,7 @@ describe("several accounts in one browser", () => {
       expect(browser.setCookies).toHaveLength(persistent ? 2 : 0)
 
       if (persistent) {
-        expectCookie(browser, `${mainCookie}_${id}`, authMaxAge)
+        expectCookie(browser, `${mainCookie}_${encodeId(id)}`, authMaxAge)
         expectCookie(browser, renewedCookie, authMaxAge)
       }
     }
@@ -684,10 +685,10 @@ describe("several accounts in one browser", () => {
     const { browser, firstId } = await signInToBoth({}, { rememberMe: false })
     await expectOk(signIn(browser, { rememberMe: false }))
     expectActiveCookiesSet(browser, false)
-    expect(browser.cookies.has(`${mainCookie}_${firstId}`)).toBe(false)
+    expect(browser.cookies.has(`${mainCookie}_${encodeId(firstId)}`)).toBe(false)
     await expectOk(signIn(browser, {}, second))
     expectCookie(browser, mainCookie, authMaxAge)
-    expectCookie(browser, `${mainCookie}_${getSessionId(browser)}`, authMaxAge)
+    expectCookie(browser, `${mainCookie}_${encodeId(getSessionId(browser))}`, authMaxAge)
     browser.close()
     expect(await getAccounts(browser)).toEqual([`*${second}`])
   })
@@ -700,13 +701,13 @@ describe("several accounts in one browser", () => {
     const deleted = createAttributes(0).join("; ")
 
     expect(browser.setCookies.sort()).toEqual(
-      [mainCookie, renewedCookie, temporaryCookie, `${mainCookie}_${secondId}`]
+      [mainCookie, renewedCookie, temporaryCookie, `${mainCookie}_${encodeId(secondId)}`]
         .map((name) => `${name}=; ${deleted}`)
         .sort()
     )
 
     expect([...browser.cookies.keys()].sort()).toEqual(
-      [notRememberedCookie, `${mainCookie}_${firstId}`].sort()
+      [notRememberedCookie, `${mainCookie}_${encodeId(firstId)}`].sort()
     )
 
     await expectOk(signIn(browser, { rememberMe: false }, second))
@@ -719,7 +720,7 @@ describe("several accounts in one browser", () => {
   test("a temporary account can be signed out while another is active", async () => {
     const { browser, firstId, secondId } = await signInToBoth({ rememberMe: false }, {})
     await expectOk(browser.run("sign_out", { sessionId: firstId }))
-    expect(browser.cookies.has(`${mainCookie}_${firstId}`)).toBe(false)
+    expect(browser.cookies.has(`${mainCookie}_${encodeId(firstId)}`)).toBe(false)
     expect(getSessionId(browser)).toBe(secondId)
     expect(await getAccounts(browser)).toEqual([`*${second}`])
   })

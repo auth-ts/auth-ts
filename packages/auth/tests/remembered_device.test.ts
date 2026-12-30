@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest"
 import type { DatabaseAdapter } from "../src/adapters"
 import type { TwoFactorMethod } from "../src/index"
+import { decodeId, encodeId } from "../src/session_token"
 import {
   advanceTime,
   type Browser,
@@ -110,7 +111,7 @@ async function rememberDevice(account: Account, method?: TwoFactorMethod): Promi
   return browser
 }
 
-const getCookieName = ({ userId }: Account) => `__Host-remembered_device_token_${userId}`
+const getCookieName = ({ userId }: Account) => `__Host-remembered_device_token_${encodeId(userId)}`
 const countDevices = () => app.database.countOperations("remembered_device")
 
 function getDevices(): Promise<Record<string, unknown>[]> {
@@ -444,9 +445,9 @@ describe("the token", () => {
     })
 
     expect(result).toMatchObject({ ok: true, values: { verifiedAction: "signin" } })
-    const cookieName = `__Secure-remembered_device_token_${account.userId}`
+    const cookieName = `__Secure-remembered_device_token_${encodeId(account.userId)}`
     const token = browser.cookies.get(cookieName)!
-    const [id, secret] = token.split(".")
+    const [encodedId, secret] = token.split(".")
 
     expect(browser.setCookies).toContain(
       `${cookieName}=${token}; Max-Age=2592000; HttpOnly; SameSite=Lax; Path=/; Domain=example.com; Secure`
@@ -464,7 +465,7 @@ describe("the token", () => {
     expect(updatedAt).toEqual(createdAt)
 
     expect(columns).toEqual({
-      id,
+      id: decodeId(encodedId!),
       action: "remembered_device",
       target_id: getSessionId(browser),
       user_id: account.userId,
@@ -491,8 +492,8 @@ describe("the token", () => {
 
     // Any text can have a short number in it.
     if (app.database.ids.verification.storage === "text") {
-      expect(token).not.toContain(getSessionId(browser))
-      expect(JSON.stringify([result, app.logs])).not.toContain(id)
+      expect(token).not.toContain(encodeId(getSessionId(browser)))
+      expect(JSON.stringify([result, app.logs])).not.toContain(columns.id)
     }
   })
 
@@ -672,7 +673,11 @@ describe("the token", () => {
     const [device] = await getDevices()
     const account = await createAccount()
     const browser = app.openBrowser()
-    browser.cookies.set("__Host-remembered_device_token_other", `${device!.id as string}.AAAA`)
+
+    browser.cookies.set(
+      "__Host-remembered_device_token_other",
+      `${encodeId(device!.id as string)}.AAAA`
+    )
 
     for (let index = 0; index < 4; index++) {
       browser.cookies.set(`__Host-remembered_device_token_other${index}`, "a.AAAA")
@@ -1116,7 +1121,10 @@ describe("account switching", () => {
     const tab = copyBrowser(browser)
     await expectOk(signIn(tab))
 
-    tab.cookies.set(`__Host-session_token_${firstId}`, browser.cookies.get("__Host-session_token")!)
+    tab.cookies.set(
+      `__Host-session_token_${encodeId(firstId)}`,
+      browser.cookies.get("__Host-session_token")!
+    )
 
     const elsewhere = await rememberDevice(first)
     await expectOk(tab.run("sign_out", { forgetDevice: true }))

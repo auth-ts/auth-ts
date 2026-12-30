@@ -12,7 +12,7 @@ import {
   startOAuthSignin,
   type TestApp
 } from "./helpers/app"
-import { type D1Database, openD1 } from "./helpers/d1"
+import { type D1Database, keepStatements, openD1 } from "./helpers/d1"
 import { createSchemaSQL, createTestDatabase, toSQLDate } from "./helpers/databases"
 import { openPostgres } from "./helpers/postgres"
 
@@ -33,7 +33,8 @@ interface Engine {
 
 const { AUTH_D1_CONFIG: hostedConfig, AUTH_D1_WRANGLER: wrangler } = process.env
 
-function createD1Engine(d1: D1Database, close: () => Promise<void>): Engine {
+function createD1Engine(database: D1Database, close: () => Promise<void>): Engine {
+  const d1 = keepStatements(database)
   let meta: unknown[] = []
 
   return {
@@ -52,7 +53,7 @@ function createD1Engine(d1: D1Database, close: () => Promise<void>): Engine {
       return results.map((result) => result.results.map((row) => Object.values(row)))
     },
     query: async (statement) =>
-      (await d1.prepare(statement).all<Record<string, unknown>>()).results,
+      (await d1.prepare(statement).bind().all<Record<string, unknown>>()).results,
     close,
     getMeta: () => meta
   }

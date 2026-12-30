@@ -11,6 +11,7 @@ import {
 import { DatabaseLimit, DatabaseRefillLimit, Limit } from "../../src/ratelimit"
 import { advanceTime, minute } from "./app"
 import type { TestDatabase } from "./databases"
+import { nameIds, toNamedId } from "./named_ids"
 
 // Dates that are a millisecond apart, so no database can round them.
 const at = (milliseconds: number) => new Date(milliseconds)
@@ -18,11 +19,15 @@ const bytes = (...values: number[]) => new Uint8Array(values)
 
 /** What every adapter has to do. `open` starts with an empty database that has every table. */
 export function testAdapter(open: () => Promise<TestDatabase>): void {
-  async function use(run: (database: DatabaseAdapter) => Promise<void>): Promise<void> {
-    const { database, close } = await open()
+  async function use(
+    run: (database: DatabaseAdapter, toId: (name: string) => string) => Promise<void>
+  ): Promise<void> {
+    const { database, ids, acceptOwnIds, close } = await open()
+    const { storage } = ids.user
 
     try {
-      await run(database)
+      await acceptOwnIds()
+      await run(nameIds(database, storage), (name) => toNamedId(name, storage))
     } finally {
       await close()
     }
@@ -303,7 +308,7 @@ export function testAdapter(open: () => Promise<TestDatabase>): void {
     }))
 
   test("sorts, and finds related records", () =>
-    use(async (database) => {
+    use(async (database, toId) => {
       await database.transaction([
         createUser("a", { name: "Ada" }),
         createUser("b"),
@@ -342,7 +347,7 @@ export function testAdapter(open: () => Promise<TestDatabase>): void {
 
       expect(missing).toEqual({ id: "a", verification: null })
 
-      await database.insert("rateLimit", { values: { key: "a", count: 2, resetAt: 1 } })
+      await database.insert("rateLimit", { values: { key: toId("a"), count: 2, resetAt: 1 } })
 
       expect(
         await database.findMany("user", {

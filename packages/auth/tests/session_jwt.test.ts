@@ -21,6 +21,7 @@ import {
   type SetCookie
 } from "../src/index"
 import { resolveSessionJWTOptions } from "../src/session_jwt"
+import { encodeId } from "../src/session_token"
 import {
   advanceTime,
   applyResponse,
@@ -600,11 +601,11 @@ describe("ended sessions", () => {
       }
 
       const names = [...browser.cookies.keys()]
-      expect(names).toContain(`__Host-session_ended_${sessionId}`)
-      expect(names).not.toContain(`__Host-session_token_${sessionId}`)
+      expect(names).toContain(`__Host-session_ended_${encodeId(sessionId)}`)
+      expect(names).not.toContain(`__Host-session_token_${encodeId(sessionId)}`)
       // The other account stays signed in.
-      expect(names).not.toContain(`__Host-session_ended_${other.id}`)
-      expect(names).toContain(`__Host-session_token_${other.id}`)
+      expect(names).not.toContain(`__Host-session_ended_${encodeId(other.id)}`)
+      expect(names).toContain(`__Host-session_token_${encodeId(other.id)}`)
 
       if (action === "confirm_session_deletion" || action === "confirm_passkey_only_update") {
         expect(await context.check()).toBeGreaterThan(0)
@@ -734,7 +735,7 @@ describe("ended sessions", () => {
 
       // Not the session on the phone, and no tokens are left.
       expect([...browser.cookies.keys()].sort()).toEqual(
-        [first.id, active.id].map((id) => `__Host-session_ended_${id}`).sort()
+        [first.id, active.id].map((id) => `__Host-session_ended_${encodeId(id)}`).sort()
       )
 
       for (const { cookies } of [first, active]) {
@@ -777,7 +778,7 @@ describe("ended sessions", () => {
       await expectOk(browser.run("sign_out"))
 
       const cookie = browser.setCookies.find((text) =>
-        text.startsWith(`__Host-session_ended_${id}=`)
+        text.startsWith(`__Host-session_ended_${encodeId(id)}=`)
       )
 
       expect(cookie).toContain(`Max-Age=${seconds + 60};`)
@@ -870,7 +871,7 @@ describe("ended sessions", () => {
       .map((name) => name.slice(prefix.length))
 
     expect(ids.sort()).toEqual(
-      [session.id, ...Array.from({ length: 19 }, (_, age) => `ended${age}`)].sort()
+      [encodeId(session.id), ...Array.from({ length: 19 }, (_, age) => `ended${age}`)].sort()
     )
   })
 
@@ -913,12 +914,12 @@ describe("ended sessions", () => {
     const page = app.openBrowser()
     await expectOk(page.run("sign_in", { emailAddress: "user@example.com", password }))
     applyResponse(browser, page)
-    browser.cookies.set(`__Host-session_token_${other.id}`, `${other.id}.a`)
+    browser.cookies.set(`__Host-session_token_${encodeId(other.id)}`, `${encodeId(other.id)}.a`)
     await expectOk(browser.run("sign_out_all_devices"))
     expect(app.logs).toEqual([])
-    expect(browser.cookies.has(`__Host-session_ended_${session.id}`)).toBe(true)
-    expect(browser.cookies.has(`__Host-session_token_${session.id}`)).toBe(false)
-    expect(browser.cookies.has(`__Host-session_token_${other.id}`)).toBe(false)
+    expect(browser.cookies.has(`__Host-session_ended_${encodeId(session.id)}`)).toBe(true)
+    expect(browser.cookies.has(`__Host-session_token_${encodeId(session.id)}`)).toBe(false)
+    expect(browser.cookies.has(`__Host-session_token_${encodeId(other.id)}`)).toBe(false)
   })
 
   test.each([
@@ -961,7 +962,7 @@ describe("ended sessions", () => {
         .map((name) => name.slice(prefix.length))
 
       expect(ids.sort()).toEqual(
-        [session.id, ...Array.from({ length: 19 }, (_, age) => `ended${age}`)].sort()
+        [encodeId(session.id), ...Array.from({ length: 19 }, (_, age) => `ended${age}`)].sort()
       )
     }
   )
@@ -979,7 +980,7 @@ describe("ended sessions", () => {
     await expectOk(browser.run("sign_out_all_devices"))
     const ended = browser.setCookies.filter((text) => text.startsWith("__Host-session_ended_"))
     expect(ended).toHaveLength(20)
-    expect(browser.cookies.has(`__Host-session_ended_${session.id}`)).toBe(true)
+    expect(browser.cookies.has(`__Host-session_ended_${encodeId(session.id)}`)).toBe(true)
   })
 
   test("signing out deletes a JWT that arrives in the meantime", async () => {

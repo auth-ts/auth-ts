@@ -209,7 +209,8 @@ describe.each(switched)("an app with users on $name", ({ dialect, createDatabase
     expect(others!.trim()).toBe("")
     expect(reverted!.trim()).toMatch(/^DROP INDEX [`"]verification_target_id_action_index[`"];?$/)
 
-    const before = await createTestApp({ createDatabase })
+    // Random strings, like the first migration.
+    const before = await createTestApp({ createDatabase, id: {} })
     const browser = before.openBrowser()
     const userId = await signUp(before, browser)
     await registerPasskey(before, browser, createPasskey())

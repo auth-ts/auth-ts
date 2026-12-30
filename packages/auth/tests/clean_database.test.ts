@@ -1,5 +1,6 @@
 import { expect, test, vi } from "vitest"
 import { SQLDatabase, type SQLDriver } from "../src/sql_database"
+import { toNamedId } from "./helpers/named_ids"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -191,11 +192,13 @@ test("leaves out what another request is using on Postgres", async () => {
   const userId = await signUp(app, browser)
   const { toSQLDate } = app.database
   const now = Date.now()
+  const names = ["action", "current", "deletion", "expired", "extended", "unused", "used"]
+  const toId = (name: string) => toNamedId(name, app.database.ids.session.storage)
 
   const authTransaction = SQLDatabase.prototype.transaction
 
   const clean = async (locked: string[]) => {
-    const ids = ["none", ...locked].map((id) => `'${id}'`).join(", ")
+    const ids = ["none", ...locked].map((name) => `'${toId(name)}'`).join(", ")
 
     vi.spyOn(SQLDatabase.prototype, "transaction").mockImplementationOnce(async function (
       this: SQLDatabase,
@@ -220,46 +223,49 @@ test("leaves out what another request is using on Postgres", async () => {
     vi.restoreAllMocks()
   }
 
+  // The names of those that are left, without the session of the user.
   const getRows = async (table: string) => {
-    const rows = await app.database.query(`SELECT id FROM ${table} WHERE id LIKE 'test_%'`)
-    return rows.map(({ id }) => String(id)).sort()
+    const ids = (await app.database.query(`SELECT id FROM ${table}`)).map(({ id }) => id)
+    return names.filter((name) => ids.includes(toId(name)))
   }
 
   const insertSession = (id: string, expiresAt: number) =>
     app.database.query(
-      `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at) SELECT '${id}', '${userId}', secret_hash, ${toSQLDate(0)}, ${toSQLDate(0)}, ${toSQLDate(expiresAt)} FROM session LIMIT 1`
+      `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at) SELECT '${toId(id)}', '${userId}', secret_hash, ${toSQLDate(0)}, ${toSQLDate(0)}, ${toSQLDate(expiresAt)} FROM session LIMIT 1`
     )
 
   const insertVerification = (
     id: string,
     sessionId: string,
     expiresAt: number,
-    targetId = "NULL"
+    targetId: string | null = null
   ) =>
     app.database.query(
-      `INSERT INTO verification (id, action, user_id, session_id, target_id, created_at, updated_at, expires_at) VALUES ('${id}', '${targetId === "NULL" ? "application" : "session_deletion"}', '${userId}', '${sessionId}', ${targetId}, ${toSQLDate(0)}, ${toSQLDate(0)}, ${toSQLDate(expiresAt)})`
+      `INSERT INTO verification (id, action, user_id, session_id, target_id, created_at, updated_at, expires_at) VALUES ('${toId(id)}', '${targetId === null ? "application" : "session_deletion"}', '${userId}', '${toId(sessionId)}', ${targetId === null ? "NULL" : `'${toId(targetId)}'`}, ${toSQLDate(0)}, ${toSQLDate(0)}, ${toSQLDate(expiresAt)})`
     )
+
+  await app.database.acceptOwnIds()
 
   // A request that started before it expired can still extend this session, and another device is
   // confirming that it wants to sign it out.
-  await insertSession("test_current", now + hour)
-  await insertSession("test_extended", now - 1)
-  await insertVerification("test_action", "test_extended", now + hour)
-  await insertVerification("test_deletion", "test_current", now + hour, "'test_extended'")
-  await clean(["test_deletion"])
-  expect(await getRows("session")).toEqual(["test_current", "test_extended"])
-  expect(await getRows("verification")).toEqual(["test_action", "test_deletion"])
+  await insertSession("current", now + hour)
+  await insertSession("extended", now - 1)
+  await insertVerification("action", "extended", now + hour)
+  await insertVerification("deletion", "current", now + hour, "extended")
+  await clean(["deletion"])
+  expect(await getRows("session")).toEqual(["current", "extended"])
+  expect(await getRows("verification")).toEqual(["action", "deletion"])
   await app.database.query("DELETE FROM verification")
 
   // Deleting this session would wait for the request that uses its verification.
-  await insertSession("test_expired", now - 2 * hour)
-  await insertVerification("test_used", "test_expired", now)
-  await insertVerification("test_unused", "test_expired", now)
-  await clean(["test_used"])
-  expect(await getRows("session")).toEqual(["test_current", "test_expired", "test_extended"])
-  expect(await getRows("verification")).toEqual(["test_used"])
+  await insertSession("expired", now - 2 * hour)
+  await insertVerification("used", "expired", now)
+  await insertVerification("unused", "expired", now)
+  await clean(["used"])
+  expect(await getRows("session")).toEqual(["current", "expired", "extended"])
+  expect(await getRows("verification")).toEqual(["used"])
   await clean([])
-  expect(await getRows("session")).toEqual(["test_current", "test_extended"])
+  expect(await getRows("session")).toEqual(["current", "extended"])
   expect(await getRows("verification")).toEqual([])
   await app.database.close()
 })
@@ -335,7 +341,7 @@ test("cleans up after a method that is turned off", async () => {
   await signUp(app, browser)
 
   await app.database.query(
-    "INSERT INTO verification (id, action, user_id, secret_hash, code_hash, code_salt, created_at, updated_at, expires_at) SELECT 'a', 'email_code_signin', id, x'00', x'00', x'00', 0, 0, 3600000 FROM user"
+    `INSERT INTO verification (id, action, user_id, secret_hash, code_hash, code_salt, created_at, updated_at, expires_at) SELECT '${toNamedId("a", app.database.ids.verification.storage)}', 'email_code_signin', id, x'00', x'00', x'00', 0, 0, 3600000 FROM user`
   )
 
   await app.auth.cleanDatabase()

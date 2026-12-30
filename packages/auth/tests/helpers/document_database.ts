@@ -10,8 +10,8 @@ import {
   type Step,
   type TableName
 } from "../../src/database_adapter"
-import type { IdOption } from "../../src/ids"
-import { createDocumentTestDatabase, type TestDatabase } from "./databases"
+import { type IdOption, resolveIds } from "../../src/ids"
+import { createDocumentTestDatabase, defaultId, type TestDatabase } from "./databases"
 
 type Document = Record<string, unknown>
 type Documents = Map<string, Document>
@@ -204,12 +204,21 @@ export class DocumentDatabase implements DatabaseAdapter {
       const documents = this.findMatching(table, step.where, step.when)
 
       if ("findMany" in step) {
+        const hasIntegers =
+          table !== "rateLimit" && resolveIds(this.id)[table].storage === "integer"
+
+        // Integers are in the order of their numbers, like in SQL.
+        const read = (document: Document, field: string) =>
+          (hasIntegers && field === "id"
+            ? BigInt(document.id as string)
+            : document[field]) as string
+
         documents.sort((a, b) => {
           for (const [field, direction] of step.orderBy ?? []) {
             const [first, second] = direction === "asc" ? [a, b] : [b, a]
 
             if (!isEqual(first[field], second[field])) {
-              return (first[field] as string) < (second[field] as string) ? -1 : 1
+              return read(first, field) < read(second, field) ? -1 : 1
             }
           }
 
@@ -430,6 +439,6 @@ export function isParentField(value: unknown): value is { parent: string } {
 }
 
 export const createDocumentDatabase = async ({
-  id
+  id = defaultId
 }: { id?: IdOption | undefined } = {}): Promise<TestDatabase> =>
   createDocumentTestDatabase(new DocumentDatabase(id), async () => {})

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { SQLDatabase } from "../src/sql_database"
 import { InvalidSignupSessionTokenError } from "../src/signup"
+import { toNamedId } from "./helpers/named_ids"
 import {
   advanceTime,
   allMethodsWithOAuth,
@@ -541,9 +542,12 @@ describe.each(Object.entries(databases))("on %s", (_, createDatabase) => {
     const { browser } = await setup()
     const times = [0, 0, Date.now() + hour].map(app.database.toSQLDate).join(", ")
 
+    const toId = (name: string) => toNamedId(name, app.database.ids.verification.storage)
+    await app.database.acceptOwnIds()
+
     const values = Array.from({ length: 500 }, (_, index) => [
-      `('reset${index}', 'password_reset', NULL, ${times})`,
-      `('step${index}', 'password_reset_two_factor', 'reset${index}', ${times})`
+      `('${toId(`reset${index}`)}', 'password_reset', NULL, ${times})`,
+      `('${toId(`step${index}`)}', 'password_reset_two_factor', '${toId(`reset${index}`)}', ${times})`
     ]).flat()
 
     await app.database.query(

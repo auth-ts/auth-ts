@@ -20,6 +20,7 @@ import {
 import type { SchemaConfig } from "./helpers/databases"
 import { createText, testIds } from "./helpers/id_tests"
 import { createPasskey } from "./helpers/passkey"
+import { nameIds, toNamedId } from "./helpers/named_ids"
 import {
   createPostgresServerDatabase,
   type PostgresServerDatabase,
@@ -67,10 +68,22 @@ describe.runIf(postgresURL !== undefined)("on a Postgres server", () => {
       opened = null
     })
 
-    async function open(): Promise<PostgresServerDatabase> {
+    async function open() {
       opened = await createPostgresServerDatabase(everything)
-      await opened.database.insert("user", { values: { id: "a", ...times } })
-      return opened
+      const { database, connect, ids, acceptOwnIds, whileWriting, waitForBlocked } = opened
+      const { storage } = ids.user
+      await acceptOwnIds()
+
+      const named = {
+        database: nameIds(database, storage),
+        connect: () => nameIds(connect(), storage),
+        toId: (name: string) => toNamedId(name, storage),
+        whileWriting,
+        waitForBlocked
+      }
+
+      await named.database.insert("user", { values: { id: "a", ...times } })
+      return named
     }
 
     const createVerification = (id: string, expiresAt = new Date(100)): Step => ({
@@ -96,7 +109,7 @@ describe.runIf(postgresURL !== undefined)("on a Postgres server", () => {
       )
 
     test("an empty change waits for the others, and sees what they saved", async () => {
-      const { database, connect, whileWriting, waitForBlocked } = await open()
+      const { database, connect, toId, whileWriting, waitForBlocked } = await open()
 
       const add = (database: DatabaseAdapter, id: string) =>
         database.transaction([
@@ -114,9 +127,9 @@ describe.runIf(postgresURL !== undefined)("on a Postgres server", () => {
 
       // It changes the user first, and saves the first verification when the others already wait.
       await whileWriting(
-        `UPDATE "user" SET name = 'Ada' WHERE id = 'a';
+        `UPDATE "user" SET name = 'Ada' WHERE id = '${toId("a")}';
         INSERT INTO verification (id, action, created_at, updated_at, expires_at)
-        VALUES ('first', 'signup', now(), now(), now())`,
+        VALUES ('${toId("first")}', 'signup', now(), now(), now())`,
         async () => {
           waiting = ["1", "2", "3"].map((id) => add(connect(), id))
           await waitForBlocked(3)
@@ -129,10 +142,10 @@ describe.runIf(postgresURL !== undefined)("on a Postgres server", () => {
     })
 
     test("an empty change with a method waits too", async () => {
-      const { connect, whileWriting, waitForBlocked } = await open()
+      const { connect, toId, whileWriting, waitForBlocked } = await open()
       let updated: Promise<number> | null = null
 
-      await whileWriting(`DELETE FROM "user" WHERE id = 'a'`, async () => {
+      await whileWriting(`DELETE FROM "user" WHERE id = '${toId("a")}'`, async () => {
         updated = connect().update("user", { where: { id: "a" }, set: {} })
         await waitForBlocked()
       })
@@ -141,10 +154,10 @@ describe.runIf(postgresURL !== undefined)("on a Postgres server", () => {
     })
 
     test("a session waits for the deletion of its user, and isn't saved", async () => {
-      const { database, connect, whileWriting, waitForBlocked } = await open()
+      const { database, connect, toId, whileWriting, waitForBlocked } = await open()
       let created: Promise<unknown> | null = null
 
-      await whileWriting(`DELETE FROM "user" WHERE id = 'a'`, async () => {
+      await whileWriting(`DELETE FROM "user" WHERE id = '${toId("a")}'`, async () => {
         created = connect().transaction([createSession("1", "a")])
         await waitForBlocked()
       })
@@ -156,12 +169,12 @@ describe.runIf(postgresURL !== undefined)("on a Postgres server", () => {
     })
 
     test("a deletion waits for a new session, and removes it too", async () => {
-      const { database, connect, whileWriting, waitForBlocked } = await open()
+      const { database, connect, toId, whileWriting, waitForBlocked } = await open()
       let deleted: Promise<unknown> | null = null
 
       await whileWriting(
         `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at)
-        VALUES ('1', 'a', '', now(), now(), now())`,
+        VALUES ('${toId("1")}', '${toId("a")}', '', now(), now(), now())`,
         async () => {
           deleted = connect().transaction([
             { delete: "session", where: { userId: "a" } },
@@ -210,7 +223,7 @@ describe.runIf(postgresURL !== undefined)("on a Postgres server", () => {
     })
 
     test("a cleanup leaves out what is being changed, without waiting", async () => {
-      const { database, connect, whileWriting } = await open()
+      const { database, connect, toId, whileWriting } = await open()
 
       await database.transaction([
         ...["1", "2", "3"].map((id) => createVerification(id, new Date(1))),
@@ -219,13 +232,16 @@ describe.runIf(postgresURL !== undefined)("on a Postgres server", () => {
 
       const where = { expiresAt: { lte: new Date(1) } }
 
-      await whileWriting("UPDATE verification SET identifier = 'b' WHERE id = '2'", async () => {
-        // It would wait here forever otherwise.
-        const cleanup = { delete: "verification", where, cleanup: true } as const
-        expect(await connect().transaction([cleanup])).toEqual([undefined])
-        expect(await getIds(database, "verification")).toEqual(["2", "new"])
-        expect(await connect().delete("verification", { where, cleanup: true })).toBe(0)
-      })
+      await whileWriting(
+        `UPDATE verification SET identifier = 'b' WHERE id = '${toId("2")}'`,
+        async () => {
+          // It would wait here forever otherwise.
+          const cleanup = { delete: "verification", where, cleanup: true } as const
+          expect(await connect().transaction([cleanup])).toEqual([undefined])
+          expect(await getIds(database, "verification")).toEqual(["2", "new"])
+          expect(await connect().delete("verification", { where, cleanup: true })).toBe(0)
+        }
+      )
 
       expect(await getIds(database, "verification")).toEqual(["2", "new"])
       await database.delete("verification", { where, cleanup: true })

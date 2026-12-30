@@ -51,15 +51,16 @@ export async function runD1Batch(d1: D1Database, statements: string[]): Promise<
   }
 }
 
-export const createD1Database: CreateTestDatabase = async (config) => {
-  const { databases, close } = await openD1(1)
-  const d1 = databases[0]!
-  await runD1Batch(d1, createSchemaSQL(config, "sqlite").split(";\n"))
+type Statement = ReturnType<D1Database["prepare"]>
 
-  // Every statement is kept until the test ends, for the same reason as in `runD1Batch`.
+// Keeps every statement as long as the client, for the same reason as in `runD1Batch`.
+export function keepStatements(d1: D1Database): {
+  prepare(statement: string): Pick<Statement, "bind">
+  batch: D1Database["batch"]
+} {
   const kept: unknown[] = []
 
-  const client = {
+  return {
     prepare: (statement: string) => ({
       bind(...params: unknown[]) {
         const prepared = d1.prepare(statement)
@@ -68,8 +69,15 @@ export const createD1Database: CreateTestDatabase = async (config) => {
         return bound
       }
     }),
-    batch: (statements: Parameters<D1Database["batch"]>[0]) => d1.batch(statements)
+    batch: (statements) => d1.batch(statements)
   }
+}
+
+export const createD1Database: CreateTestDatabase = async (config) => {
+  const { databases, close } = await openD1(1)
+  const d1 = databases[0]!
+  await runD1Batch(d1, createSchemaSQL(config, "sqlite").split(";\n"))
+  const client = keepStatements(d1)
 
   return createTestDatabase(
     "sqlite",
@@ -77,9 +85,6 @@ export const createD1Database: CreateTestDatabase = async (config) => {
     drizzleAdapter(drizzle(client as unknown as D1Database), getDatabaseOptions(config)),
     async (statement) =>
       (await client.prepare(statement).bind().all()).results as Record<string, unknown>[],
-    async () => {
-      kept.length = 0
-      await close()
-    }
+    close
   )
 }

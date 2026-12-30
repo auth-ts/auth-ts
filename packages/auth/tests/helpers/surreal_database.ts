@@ -13,7 +13,7 @@ import {
 import { toCamelCase } from "../../src/database_names"
 import type { IdOption } from "../../src/ids"
 import { tables } from "../../src/schema"
-import { createDocumentTestDatabase, type TestDatabase } from "./databases"
+import { createDocumentTestDatabase, defaultTextId, type TestDatabase } from "./databases"
 import {
   defaultValues,
   hasResult,
@@ -465,7 +465,7 @@ let databaseCount = 0
 
 export async function createSurrealDatabase(
   { url }: SurrealServer,
-  id?: IdOption
+  id: IdOption | undefined = defaultTextId
 ): Promise<TestDatabase> {
   const database = new SurrealDatabase(url, `test${databaseCount++}`, id)
   await database.setUp()

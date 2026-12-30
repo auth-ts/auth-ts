@@ -42,6 +42,7 @@ import {
   type SurrealServer
 } from "./helpers/surreal_database"
 import { testAdapter } from "./helpers/adapter_tests"
+import { nameIds } from "./helpers/named_ids"
 import { testReferences } from "./helpers/reference_tests"
 import { getStatement } from "./helpers/steps"
 
@@ -309,8 +310,8 @@ test("a field that may not be selected may not be there", async () => {
 })
 
 test("a related record that may not be asked for may not be there", async () => {
-  const { database, close } = await createSQLiteDatabase(everything)
-  const adapter = database
+  const { database, ids: columns, close } = await createSQLiteDatabase(everything)
+  const adapter = nameIds(database, columns.user.storage)
   await adapter.insert("user", { values: { id: "a", createdAt: at(1), updatedAt: at(1) } })
   const where = { id: "a" }
   const include = { user: { table: "user", where, select: ["id"] } } as const

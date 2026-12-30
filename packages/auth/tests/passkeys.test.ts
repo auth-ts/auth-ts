@@ -390,8 +390,8 @@ describe("WebAuthn validation hardening", () => {
     const challenge = start.ok ? start.values.webauthnChallenge : ""
     const passkeySigninAttemptId = start.ok ? start.values.passkeySigninAttemptId : ""
 
-    const credential = passkey.createCredential(challenge)
     const validSignature = passkey.sign(challenge)
+    const credential = passkey.createCredential(challenge)
     const attestedAuthData = Buffer.from(credential.webauthnAuthenticatorData, "base64")
     expect(parseAuthenticatorData(attestedAuthData).attestedCredentialDefined).toBe(true)
 

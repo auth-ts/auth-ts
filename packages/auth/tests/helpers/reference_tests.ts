@@ -9,8 +9,10 @@ import {
   type Values
 } from "../../src/database_adapter"
 import { toCamelCase } from "../../src/database_names"
+import type { IdColumns, IdTable } from "../../src/ids"
 import { tables } from "../../src/schema"
 import type { TestDatabase } from "./databases"
+import { nameIds } from "./named_ids"
 
 const references = tables.flatMap(({ name, columns }) =>
   columns.flatMap(({ name: column, references: target, notNull = false }) =>
@@ -58,11 +60,14 @@ const createSession = (id: string, owner: string) =>
  * without: its own flows delete everything that belongs to a user.
  */
 export function testReferences(open: () => Promise<TestDatabase>): void {
-  async function use(run: (database: DatabaseAdapter) => Promise<void>): Promise<void> {
-    const { database, close } = await open()
+  async function use(
+    run: (database: DatabaseAdapter, ids: IdColumns) => Promise<void>
+  ): Promise<void> {
+    const { database, ids, acceptOwnIds, close } = await open()
 
     try {
-      await run(database)
+      await acceptOwnIds()
+      await run(nameIds(database, ids.user.storage), ids)
     } finally {
       await close()
     }
@@ -98,7 +103,7 @@ export function testReferences(open: () => Promise<TestDatabase>): void {
     }))
 
   test("a required value can't be missing", () =>
-    use(async (database) => {
+    use(async (database, ids) => {
       await database.transaction([createUser("a"), createSession("a", "a")])
 
       for (const { name, columns } of tables) {
@@ -110,6 +115,17 @@ export function testReferences(open: () => Promise<TestDatabase>): void {
         for (const column of columns.filter(({ notNull }) => notNull)) {
           const field = toCamelCase(column.name)
           const message = `${name}.${field}`
+
+          // The database makes it, so only this one can be left out.
+          if (column.primaryKey === true && ids[table as IdTable]?.generate === null) {
+            const { id: _, ...values } = (createRecord(name, "x", "a") as InsertStep<IdTable>)
+              .values
+
+            await database.transaction([{ insert: table, values } as Step])
+            const made = { id: { not: "a" } } as object
+            expect(await database.delete(table, { where: made }), message).toBe(1)
+            continue
+          }
 
           const empty = createRecord(name, "x", "a", { [field]: null })
           await expect(database.transaction([empty]), message).rejects.toThrow()
