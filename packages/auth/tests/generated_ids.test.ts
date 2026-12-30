@@ -118,7 +118,7 @@ describe.each(cases)("$name, IDs: $ids", ({ open, ids, id }) => {
 
   const newId = (table: IdTable) => (ids === "text" ? { id: createText(table) } : {})
   const otherId = ids === "uuid" ? crypto.randomUUID() : ids === "integer" ? "987654321" : "other"
-  const times = { createdAt: 1, updatedAt: 1 }
+  const times = { createdAt: new Date(1), updatedAt: new Date(1) }
 
   async function insertUser(database: DatabaseAdapter, emailAddress: string | null = null) {
     const [userId] = await database.transaction([
@@ -152,7 +152,7 @@ describe.each(cases)("$name, IDs: $ids", ({ open, ids, id }) => {
           userId: { parent: "id" },
           secretHash: new Uint8Array(1),
           ...times,
-          expiresAt: 1
+          expiresAt: new Date(1)
         },
         result: "id"
       }) as const
@@ -265,8 +265,8 @@ describe.each(cases)("$name, IDs: $ids", ({ open, ids, id }) => {
           action,
           targetId,
           identifier,
-          createdAt: 1,
-          expiresAt: 1
+          ...times,
+          expiresAt: new Date(1)
         },
         onConflict: [{ set: { identifier } }],
         conflictFields: ["targetId", "action"]
@@ -289,7 +289,13 @@ describe.each(cases)("$name, IDs: $ids", ({ open, ids, id }) => {
 
       await expect(
         database.insert("verification", {
-          values: { ...newId("verification"), action, targetId: "a", createdAt: 1, expiresAt: 1 }
+          values: {
+            ...newId("verification"),
+            action,
+            targetId: "a",
+            ...times,
+            expiresAt: new Date(1)
+          }
         })
       ).rejects.toThrow(DatabaseConstraintError)
     }
@@ -298,7 +304,13 @@ describe.each(cases)("$name, IDs: $ids", ({ open, ids, id }) => {
     for (const action of ["identity_verification", "two_factor_verification"]) {
       for (let index = 0; index < 2; index++) {
         await database.insert("verification", {
-          values: { ...newId("verification"), action, targetId: "a", createdAt: 1, expiresAt: 1 }
+          values: {
+            ...newId("verification"),
+            action,
+            targetId: "a",
+            ...times,
+            expiresAt: new Date(1)
+          }
         })
       }
 
@@ -320,7 +332,7 @@ describe.each(cases)("$name, IDs: $ids", ({ open, ids, id }) => {
             userId,
             secretHash: new Uint8Array(1),
             ...times,
-            expiresAt: 1
+            expiresAt: new Date(1)
           },
           result: "id"
         }
@@ -328,7 +340,7 @@ describe.each(cases)("$name, IDs: $ids", ({ open, ids, id }) => {
 
       const insertVerification = (id: string, action: string, targetId: string | null) =>
         database.insert("verification", {
-          values: { id, action, targetId, userId, sessionId, createdAt: 1, expiresAt: 1 }
+          values: { id, action, targetId, userId, sessionId, ...times, expiresAt: new Date(1) }
         })
 
       const transactions = vi.spyOn(database, "transaction")
@@ -429,7 +441,7 @@ describe.each(cases)("$name, IDs: $ids", ({ open, ids, id }) => {
           providerUserId,
           label: "a",
           accessToken: "a",
-          createdAt: 1
+          ...times
         },
         result: "id"
       }) as const
@@ -441,7 +453,7 @@ describe.each(cases)("$name, IDs: $ids", ({ open, ids, id }) => {
           userId: inserted("oauthAccount", "userId", { provider: "acme", providerUserId }),
           secretHash: new Uint8Array(1),
           ...times,
-          expiresAt: 1
+          expiresAt: new Date(1)
         },
         result: "id"
       }) as const

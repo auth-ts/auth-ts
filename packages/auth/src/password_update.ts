@@ -14,7 +14,6 @@ import {
   createOtherSigninMethodCheck,
   createSigninMethodLockStep
 } from "./signin_method"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   createPasswordRemovalCleanupSteps,
   createTwoFactorVerificationSessionsDeletionSteps
@@ -50,7 +49,7 @@ export async function createPasswordUpdateSession(
   identityVerificationSessionId: string | null
   identityVerificationSessionSecret: Uint8Array
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const secret = generateSessionSecret()
 
@@ -86,7 +85,7 @@ export async function getPasswordUpdateSession(
     where: {
       id: passwordUpdateSessionId,
       action: { in: ["password_update", "initial_password_update"] },
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: ["sessionId", "secretHash", "identityVerified", "createdAt", "identifier"]
   })
@@ -101,7 +100,7 @@ export async function getPasswordUpdateSession(
     secretHash: record.secretHash!,
     identityVerified: record.identityVerified,
     userPasswordVerified: record.identifier === "password",
-    createdAt: fromUnixSeconds(record.createdAt)
+    createdAt: record.createdAt
   }
 
   return passwordUpdateSession
@@ -200,7 +199,7 @@ export async function completePasswordUpdateSession(
         set: {
           passwordHash: newUserPasswordHash,
           passwordSalt: newUserPasswordSalt,
-          updatedAt: { max: toUnixSeconds(new Date()) }
+          updatedAt: { max: new Date() }
         },
         result: "count"
       },
@@ -257,7 +256,7 @@ export async function completePasswordRemoval(
         passwordHash: null,
         passwordSalt: null,
         ...(server.twoFactor && { twoFactorEnabled: false }),
-        updatedAt: { max: toUnixSeconds(new Date()) }
+        updatedAt: { max: new Date() }
       },
       result: "count"
     },

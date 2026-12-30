@@ -34,7 +34,10 @@ export function createSchemaSQL(
 export interface TestDatabase {
   ids: IdColumns
   database: AuthOptions["database"]
+  // Dates are a Date in every database.
   query(statement: string): Promise<Record<string, unknown>[]>
+  // For a statement of a test.
+  toSQLDate(date: Date | number): string
   count(table: string): Promise<number>
   countOperations(...operations: Operation[]): Promise<number>
   // Rows left behind by the verification they belonged to.
@@ -117,6 +120,10 @@ OR action LIKE '%\\_code' ESCAPE '\\'
 OR action = 'password_reset_two_factor'
 OR (action = 'two_factor_verification' AND identifier = 'password_reset' AND target_id IS NOT NULL))`
 
+export function toSQLDate(dialect: Dialect, date: Date | number): string {
+  return dialect === "sqlite" ? String(Number(date)) : `'${new Date(date).toISOString()}'`
+}
+
 export type CreateTestDatabase = (config: SchemaConfig) => Promise<TestDatabase>
 
 type Param = string | number | Uint8Array | null
@@ -128,22 +135,27 @@ export function createTestDatabase(
   run: (statement: string) => Promise<Record<string, unknown>[]>,
   close: () => Promise<void>
 ): TestDatabase {
-  // The library always has IDs as text.
-  const toTextIds = (row: Record<string, unknown>) =>
+  // The library always has IDs as text, and dates as a Date.
+  const readRow = (row: Record<string, unknown>) =>
     Object.fromEntries(
-      Object.entries(row).map(([name, value]) => [
-        name,
-        /^id$|(_i|I)d$/.test(name) && typeof value === "number" ? String(value) : value
-      ])
+      Object.entries(row).map(([name, value]) => {
+        if (typeof value !== "number") {
+          return [name, value]
+        }
+
+        const isDate = /(_a|A)t$/.test(name) && !name.startsWith("reset")
+        return [name, isDate ? new Date(value) : /^id$|(_i|I)d$/.test(name) ? String(value) : value]
+      })
     )
 
   const query = async (statement: string) =>
-    (await run(toDialectStatement(statement, dialect, config))).map(toTextIds)
+    (await run(toDialectStatement(statement, dialect, config))).map(readRow)
 
   return {
     ids: resolveIds(config.id ?? defaultId, dialect),
     database,
     query,
+    toSQLDate: (date) => toSQLDate(dialect, date),
     async count(table) {
       const [row] = await query(`SELECT count(*) AS count FROM ${table}`)
       return Number(row!.count)
@@ -184,6 +196,9 @@ export function createDocumentTestDatabase(
     ids: resolveIds(database.id),
     database,
     async query() {
+      throw new Error("not an SQL database")
+    },
+    toSQLDate() {
       throw new Error("not an SQL database")
     },
     count: async (table) => await database.count(toCamelCase(table) as TableName, { where: {} }),

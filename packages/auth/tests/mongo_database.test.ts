@@ -51,12 +51,19 @@ const bytes = new Uint8Array([0, 255])
 
 const createUser = (id: string, values: Values<"user"> = {}): InsertStep<"user"> => ({
   insert: "user",
-  values: { id, createdAt: 1, updatedAt: 1, ...values }
+  values: { id, createdAt: new Date(1), updatedAt: new Date(1), ...values }
 })
 
 const createSession = (id: string, userId: string): InsertStep<"session"> => ({
   insert: "session",
-  values: { id, userId, secretHash: bytes, createdAt: 1, updatedAt: 1, expiresAt: 1 }
+  values: {
+    id,
+    userId,
+    secretHash: bytes,
+    createdAt: new Date(1),
+    updatedAt: new Date(1),
+    expiresAt: new Date(1)
+  }
 })
 
 const createVerification = (
@@ -64,7 +71,14 @@ const createVerification = (
   values: Values<"verification"> = {}
 ): InsertStep<"verification"> => ({
   insert: "verification",
-  values: { id, action: "account_deletion", createdAt: 1, expiresAt: 1, ...values }
+  values: {
+    id,
+    action: "account_deletion",
+    createdAt: new Date(1),
+    updatedAt: new Date(1),
+    expiresAt: new Date(1),
+    ...values
+  }
 })
 
 // Runs while another transaction has written something and isn't finished.
@@ -189,7 +203,10 @@ test("the methods send steps that a transaction could have", async () => {
     return runSteps(client, steps)
   })
 
-  await recorded.insert("user", { values: { id: "a", createdAt: 1, updatedAt: 1 } })
+  await recorded.insert("user", {
+    values: { id: "a", createdAt: new Date(1), updatedAt: new Date(1) }
+  })
+
   const where = { passkeyOnly: true }
   const input = { where, select: ["id"], optional: ["passkeyOnly"] } as const
   expect(await recorded.findOne("user", input)).toBeNull()
@@ -218,7 +235,7 @@ test("text is never read as a field or an operator", async () => {
   const where = { id: "a", name: "$username" }
   expect(await database.findOne("user", { where, select: ["name"] })).toEqual({ name: "$username" })
 
-  const values = { id: "a", createdAt: 1, updatedAt: 1 }
+  const values = { id: "a", createdAt: new Date(1), updatedAt: new Date(1) }
   const onConflict = [{ where: { name: "$username" }, set: { name: "$$ROOT" } }]
   expect(await database.insert("user", { values, onConflict })).toBe(1)
   expect(await database.count("user", { where: { name: "$$ROOT" } })).toBe(1)
@@ -286,7 +303,8 @@ test("a verification can't be left behind by deleting the one it belongs to at t
         id: "y",
         action: "identity_verification",
         targetId: "x",
-        createdAt: 1,
+        createdAt: new Date(1),
+        updatedAt: new Date(1),
         expiresAt: parent("expiresAt")
       }
     })
@@ -348,13 +366,17 @@ test("the options of the client don't change what it returns", async () => {
       } as const
 
       const user = { id: "a", name: "Ada" }
-      const session = { userId: "a", secretHash: bytes, expiresAt: 1, user }
+      const session = { userId: "a", secretHash: bytes, expiresAt: new Date(1), user }
       expect(await adapter.findOne("session", input)).toStrictEqual(session)
       expect(await adapter.count("session", { where: {} })).toBe(1)
       const { values } = createSession("1", "a")
-      const onConflict = [{ set: { expiresAt: 2 ** 40 } }]
+      const onConflict = [{ set: { expiresAt: new Date(2 ** 40) } }]
       expect(await adapter.insert("session", { values, onConflict })).toBe(1)
-      expect(await adapter.findOne("session", input)).toEqual({ ...session, expiresAt: 2 ** 40 })
+
+      expect(await adapter.findOne("session", input)).toEqual({
+        ...session,
+        expiresAt: new Date(2 ** 40)
+      })
 
       await adapter.transaction([
         createVerification("x"),
@@ -437,7 +459,13 @@ test("an empty change makes transactions wait for each other", async () => {
       {
         insert: "verification",
         from: { table: "user", where: { id: "a" } },
-        values: { id, action: "account_deletion", createdAt: 1, expiresAt: 1 },
+        values: {
+          id,
+          action: "account_deletion",
+          createdAt: new Date(1),
+          updatedAt: new Date(1),
+          expiresAt: new Date(1)
+        },
         when: [{ count: "verification", where: {}, lt: 3 }],
         result: "count"
       }
@@ -474,12 +502,20 @@ test("a cleanup only leaves out what another transaction is writing", async () =
   await client
     .db()
     .collection<{ _id: string } & Document>("verification")
-    .insertMany(ids.map((_id) => ({ _id, action: "signup", createdAt: 1, expiresAt: 1 })))
+    .insertMany(
+      ids.map((_id) => ({
+        _id,
+        action: "signup",
+        createdAt: new Date(1),
+        updatedAt: new Date(1),
+        expiresAt: new Date(1)
+      }))
+    )
 
   await database.transaction([
     createUser("a"),
     createSession("1", "a"),
-    createVerification("new", { expiresAt: 100 })
+    createVerification("new", { expiresAt: new Date(100) })
   ])
 
   await whileWriting(
@@ -491,10 +527,10 @@ test("a cleanup only leaves out what another transaction is writing", async () =
     async () => {
       expect(
         await database.transaction([
-          { delete: "verification", where: { expiresAt: { lte: 1 } }, cleanup: true },
+          { delete: "verification", where: { expiresAt: { lte: new Date(1) } }, cleanup: true },
           {
             delete: "session",
-            where: { expiresAt: { lte: 1 } },
+            where: { expiresAt: { lte: new Date(1) } },
             when: [{ missing: "verification", where: { sessionId: parent("id") } }],
             cleanup: true
           }
@@ -505,7 +541,7 @@ test("a cleanup only leaves out what another transaction is writing", async () =
 
   expect(await getIds("verification")).toEqual(["700", "new"])
   expect(await getIds("session")).toEqual([])
-  const where = { expiresAt: { lte: 1 } }
+  const where = { expiresAt: { lte: new Date(1) } }
   expect(await database.delete("verification", { where, cleanup: true })).toBe(0)
   expect(await getIds("verification")).toEqual(["new"])
 })
@@ -518,13 +554,13 @@ test("a cleanup that stops halfway is finished by the next one", async () => {
       Array.from({ length: 1500 }, (_, index) => ({
         _id: String(index),
         action: "signup",
-        createdAt: 1,
-        expiresAt: index < 1200 ? 1 : 2
+        createdAt: new Date(1),
+        expiresAt: new Date(index < 1200 ? 1 : 2)
       }))
     )
 
   const cleanUp = () =>
-    database.delete("verification", { where: { expiresAt: { lte: 1 } }, cleanup: true })
+    database.delete("verification", { where: { expiresAt: { lte: new Date(1) } }, cleanup: true })
 
   const admin = client.db("admin")
 
@@ -544,7 +580,7 @@ test("a cleanup that stops halfway is finished by the next one", async () => {
   expect(await database.count("verification", { where: {} })).toBe(500)
   await cleanUp()
   expect(await database.count("verification", { where: {} })).toBe(300)
-  expect(await database.count("verification", { where: { expiresAt: 2 } })).toBe(300)
+  expect(await database.count("verification", { where: { expiresAt: new Date(2) } })).toBe(300)
 })
 
 test("a cleanup next to other steps is undone with them", async () => {
@@ -563,9 +599,15 @@ test("signing everyone out never reads or sends the session IDs", async () => {
 
   await database.transaction([createUser("a"), createVerification("x", { action: "signup" })])
 
-  await db
-    .collection<{ _id: string } & Document>("session")
-    .insertMany(ids.map((_id) => ({ _id, userId: "a", createdAt: 1, updatedAt: 1, expiresAt: 1 })))
+  await db.collection<{ _id: string } & Document>("session").insertMany(
+    ids.map((_id) => ({
+      _id,
+      userId: "a",
+      createdAt: new Date(1),
+      updatedAt: new Date(1),
+      expiresAt: new Date(1)
+    }))
+  )
 
   await db
     .collection<{ _id: string } & Document>("verification")
@@ -604,7 +646,10 @@ test("signing everyone out never reads or sends the session IDs", async () => {
 
 test("a read sees what was just saved", async () => {
   for (let index = 0; index < 50; index++) {
-    await database.insert("user", { values: { id: `${index}`, createdAt: 1, updatedAt: 1 } })
+    await database.insert("user", {
+      values: { id: `${index}`, createdAt: new Date(1), updatedAt: new Date(1) }
+    })
+
     expect(await database.count("user", { where: {} })).toBe(index + 1)
   }
 })
@@ -619,7 +664,10 @@ test("with three members, a read sees what was just saved and a new primary save
     const reader = createMongoAdapter(other)
 
     for (let index = 0; index < 30; index++) {
-      await writer.insert("user", { values: { id: `${index}`, createdAt: 1, updatedAt: 1 } })
+      await writer.insert("user", {
+        values: { id: `${index}`, createdAt: new Date(1), updatedAt: new Date(1) }
+      })
+
       expect(await reader.count("user", { where: {} })).toBe(index + 1)
     }
 
@@ -730,4 +778,31 @@ test("looks up related records with an index", async () => {
       10
     )
   }
+})
+
+test("an invalid date is never saved, and a number isn't read as one", async () => {
+  const invalid = new Date(NaN)
+  await database.insert("user", createUser("a"))
+
+  for (const run of [
+    () => database.insert("user", createUser("b", { updatedAt: invalid })),
+    () => database.update("user", { where: { id: "a" }, set: { updatedAt: invalid } }),
+    () => database.update("user", { where: { id: "a" }, set: { updatedAt: { max: invalid } } }),
+    () => database.count("user", { where: { createdAt: { gt: invalid } } }),
+    () => database.count("user", { where: { createdAt: { in: [new Date(1), invalid] } } })
+  ]) {
+    await expect(Promise.resolve().then(run)).rejects.toThrow("date")
+  }
+
+  const read = () => database.findOne("user", { where: { id: "a" }, select: ["updatedAt"] })
+  expect(await read()).toEqual({ updatedAt: new Date(1) })
+
+  // As it was saved before dates had milliseconds.
+  await client
+    .db()
+    .collection<{ _id: string }>("user")
+    .updateOne({ _id: "a" }, { $set: { updatedAt: 1_700_000_000 } })
+
+  await expect(read()).rejects.toThrow("the field 'updatedAt' is not a date")
+  expect(await database.count("user", { where: { updatedAt: { gt: new Date(0) } } })).toBe(0)
 })

@@ -59,7 +59,7 @@ Use `validateRequestSessionJWT` where you only need to know who is asking, such 
 const { userId } = await auth.validateRequestSessionJWT(request)
 ```
 
-It returns the `id`, `userId`, `createdAt`, `updatedAt` and `expiresAt` of the session, which can be up to 5 minutes old. Use [`validateRequestSessionToken`](/docs/sessions/current) for the rest.
+It returns the `id`, `userId`, `createdAt`, `updatedAt` and `expiresAt` of the session, which can be up to 5 minutes old. Its dates only have milliseconds when the check reads the database. In the cookie they're in whole seconds, rounded down, so don't compare them exactly. Use [`validateRequestSessionToken`](/docs/sessions/current) for the rest.
 
 The first check reads the database and saves a JWT in an `HttpOnly` cookie, using your [`setCookie`](/docs/installation#create-the-auth-server). While `jwt` is on, your `auth` only has this function if you set `setCookie`. The checks after it only read the cookies. After 5 minutes, or your `expirationTime`, the next check reads the database again and saves a new JWT. If it's time to extend the session, it does that too. You don't have to refresh anything yourself.
 
@@ -145,7 +145,7 @@ These claims are always in it, and `claims` can't replace them. It can't set `nb
 | `session`    | The session's IDs and times.                                               |
 | `iat`, `exp` | When it was created, and when it ends, at most the `expirationTime` later. |
 
-This is the `session`, with times in seconds:
+This is the `session`. Like the other times in a JWT, these are in whole seconds, rounded down:
 
 ```json
 {

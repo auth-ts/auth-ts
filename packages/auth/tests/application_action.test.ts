@@ -383,9 +383,9 @@ test("the database checks the time again when it is completed", async () => {
 
   vi.spyOn(singleSteps, "run").mockImplementation(async function (this: AuthDatabase, step) {
     if ("delete" in step && step.delete === "verification") {
-      expect(step.where.expiresAt).toEqual({ gt: Math.floor(Date.now() / 1000) })
+      expect(step.where.expiresAt).toEqual({ gt: new Date() })
       advanceTime(hour)
-      const expiresAt = { gt: Math.floor(Date.now() / 1000) }
+      const expiresAt = { gt: new Date() }
       return await run.call(this as never, { ...step, where: { ...step.where, expiresAt } })
     }
 

@@ -8,9 +8,8 @@ import type { Server, SharedServer } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createNotPasskeyOnlyCondition, createPasskeyOnlyLockSteps } from "./signin_method"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
-  createVerificationExpiration,
+  createVerificationTimes,
   deleteVerification,
   insertUserCodeVerification
 } from "./verification"
@@ -33,7 +32,7 @@ export async function createPhoneCodeSigninSessionFromUserPhoneNumber(
   phoneCodeSigninSessionSecret: Uint8Array
   phoneCode: string
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const secret = generateSessionSecret()
   const secretHash = hashSessionSecret(secret)
@@ -51,8 +50,7 @@ export async function createPhoneCodeSigninSessionFromUserPhoneNumber(
       secretHash,
       codeHash: phoneCodeHash,
       codeSalt: phoneCodeSalt,
-      createdAt: toUnixSeconds(now),
-      expiresAt: toUnixSeconds(createVerificationExpiration(now))
+      ...createVerificationTimes(now)
     }
   )
 
@@ -76,7 +74,7 @@ export async function getPhoneCodeSigninSession(
     where: {
       id: phoneCodeSigninSessionId,
       action: "phone_code_signin",
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: ["userId", "secretHash", "codeHash", "codeSalt", "createdAt"]
   })
@@ -91,7 +89,7 @@ export async function getPhoneCodeSigninSession(
     secretHash: record.secretHash!,
     phoneCodeHash: record.codeHash!,
     phoneCodeSalt: record.codeSalt!,
-    createdAt: fromUnixSeconds(record.createdAt)
+    createdAt: record.createdAt
   }
 
   return phoneCodeSigninSession
@@ -173,7 +171,7 @@ export async function completePhoneCodeSigninSession(
   phoneCodeSigninSessionId: string,
   userId: string
 ): Promise<{ session: Session; sessionSecret: Uint8Array }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const { session, sessionSecret } = generateSession(server, userId, now)
 

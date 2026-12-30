@@ -11,7 +11,6 @@ import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   anyUserActions,
   createPhoneNumberVerificationCodeCheck,
@@ -45,7 +44,7 @@ export async function createPhoneNumberUpdateSession(
   identityVerificationSessionId: string | null
   identityVerificationSessionSecret: Uint8Array
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
   const phoneNumberUpdateSessionSecret = generateSessionSecret()
 
   const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
@@ -80,7 +79,7 @@ export async function getPhoneNumberUpdateSession(
     where: {
       id: phoneNumberUpdateSessionId,
       action: "phone_number_update",
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: ["sessionId", "secretHash", "identityVerified", "identifier", "createdAt"],
     include: {
@@ -104,9 +103,8 @@ export async function getPhoneNumberUpdateSession(
     newPhoneNumber: record.identifier,
     newPhoneNumberVerificationCodeHash: record.phoneCode?.codeHash ?? null,
     newPhoneNumberVerificationCodeSalt: record.phoneCode?.codeSalt ?? null,
-    newPhoneNumberVerificationCodeCreatedAt:
-      record.phoneCode === null ? null : fromUnixSeconds(record.phoneCode.createdAt),
-    createdAt: fromUnixSeconds(record.createdAt)
+    newPhoneNumberVerificationCodeCreatedAt: record.phoneCode?.createdAt ?? null,
+    createdAt: record.createdAt
   }
 
   return phoneNumberUpdateSession
@@ -184,7 +182,7 @@ export async function setPhoneNumberUpdateSessionNewPhoneNumber(
     {
       update: "verification",
       where: { id: phoneNumberUpdateSessionId, action: "phone_number_update", identifier: null },
-      set: { identifier: newPhoneNumber },
+      set: { identifier: newPhoneNumber, updatedAt: { max: new Date() } },
       result: "count"
     },
     // Another request may have set a different number first.
@@ -317,7 +315,7 @@ export async function completePhoneNumberUpdate(
           or: [{ phoneNumber: null }, { phoneNumber: { not: newPhoneNumber } }]
         },
         when: verified,
-        set: { phoneNumber: newPhoneNumber, updatedAt: { max: toUnixSeconds(new Date()) } }
+        set: { phoneNumber: newPhoneNumber, updatedAt: { max: new Date() } }
       },
       createVerificationDeletionStep(completable, verified)
     ])
@@ -379,7 +377,7 @@ export async function completePhoneNumberRemoval(
       update: "user",
       where: { id: userId },
       when,
-      set: { phoneNumber: null, updatedAt: { max: toUnixSeconds(new Date()) } },
+      set: { phoneNumber: null, updatedAt: { max: new Date() } },
       result: "count"
     },
     { ...createVerificationDeletionStep(removable), result: "count" }

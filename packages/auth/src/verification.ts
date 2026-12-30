@@ -3,6 +3,7 @@ import { endCookie, getServerCookie, getSessionId } from "./cookies"
 import {
   type Check,
   DatabaseConstraintError,
+  type DatabaseRecords,
   type DeleteStep,
   type InsertInput,
   type InsertStep,
@@ -20,7 +21,7 @@ import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { createId, createIdValues, hasDerivedCodeIds } from "./ids"
 import type { Server, SharedServer } from "./server"
 import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
-import { toUnixSeconds } from "./time"
+import { addSeconds } from "./time"
 
 type SignupAction = "signup" | "phone_number_signup"
 
@@ -87,8 +88,14 @@ export type VerificationAction =
 
 const verificationDurationSeconds = 60 * 60
 
-export function createVerificationExpiration(createdAt: Date): Date {
-  return new Date(createdAt.getTime() + verificationDurationSeconds * 1000)
+export function createVerificationTimes(
+  createdAt: Date
+): Pick<DatabaseRecords["verification"], "createdAt" | "updatedAt" | "expiresAt"> {
+  return {
+    createdAt,
+    updatedAt: createdAt,
+    expiresAt: addSeconds(createdAt, verificationDurationSeconds)
+  }
 }
 
 export function getUserActions(verifyingAction: VerifyingAction): readonly UserAction[] {
@@ -170,8 +177,7 @@ export function createUserVerificationInsertStep({
       sessionId: sessionId,
       secretHash,
       ...(identifier !== undefined && { identifier }),
-      createdAt: toUnixSeconds(createdAt),
-      expiresAt: toUnixSeconds(createVerificationExpiration(createdAt))
+      ...createVerificationTimes(createdAt)
     },
     when: [
       ...(target === null
@@ -245,9 +251,11 @@ const sessionCleanupDelaySeconds = 2 * verificationDurationSeconds
 // another request is using. Whatever belongs to a verification expires with it.
 export function createCleanupSteps(
   allowRememberDevice: boolean,
-  now: number,
+  now: Date,
   sessionMaxAge: number | null = null
 ): SilentWriteStep[] {
+  const sessionExpiredBefore = addSeconds(now, -sessionCleanupDelaySeconds)
+
   return [
     {
       delete: "verification",
@@ -262,11 +270,11 @@ export function createCleanupSteps(
       delete: "session",
       where:
         sessionMaxAge === null
-          ? { expiresAt: { lte: now - sessionCleanupDelaySeconds } }
+          ? { expiresAt: { lte: sessionExpiredBefore } }
           : {
               or: [
-                { expiresAt: { lte: now - sessionCleanupDelaySeconds } },
-                { createdAt: { lte: now - sessionMaxAge - sessionCleanupDelaySeconds } }
+                { expiresAt: { lte: sessionExpiredBefore } },
+                { createdAt: { lte: addSeconds(sessionExpiredBefore, -sessionMaxAge) } }
               ]
             },
       when: [{ missing: "verification", where: { sessionId: parent("id") } }],
@@ -315,9 +323,10 @@ export async function deleteUserVerification(
 export function verifiedIdentityValues(
   action: VerifyingAction,
   passwordVerified: boolean
-): { identityVerified: true; identifier?: string } {
+): { identityVerified: true; identifier?: string; updatedAt: { max: Date } } {
   return {
     identityVerified: true,
+    updatedAt: { max: new Date() },
     ...(action === "password_update" && passwordVerified && { identifier: "password" })
   }
 }
@@ -466,7 +475,8 @@ export function createCodeInsertStep(
   contact: Pick<Where<"user">, "emailAddress" | "phoneNumber">,
   ownerCondition: Where<"verification", never> = {}
 ): InsertStep<"verification"> {
-  const code = { codeHash, codeSalt, createdAt: toUnixSeconds(new Date()) }
+  const now = new Date()
+  const code = { codeHash, codeSalt, createdAt: now, updatedAt: now }
 
   return {
     insert: "verification",
@@ -510,7 +520,7 @@ export function createPhoneNumberVerificationCodeInsertStep(
   ownerCondition: Where<"verification", never> = {},
   when: Check[] = []
 ): InsertStep<"verification"> {
-  const code = { codeHash, codeSalt, createdAt: toUnixSeconds(createdAt) }
+  const code = { codeHash, codeSalt, createdAt, updatedAt: createdAt }
 
   return {
     insert: "verification",
@@ -544,6 +554,8 @@ export function createPasswordResetTwoFactorInsertStep(
   condition: Where<"verification", never>,
   when: Check[]
 ): InsertStep<"verification"> {
+  const now = new Date()
+
   return {
     insert: "verification",
     from: {
@@ -554,7 +566,7 @@ export function createPasswordResetTwoFactorInsertStep(
       server,
       passwordResetSessionId,
       "password_reset_two_factor",
-      { identityVerified: true, createdAt: toUnixSeconds(new Date()) },
+      { identityVerified: true, createdAt: now, updatedAt: now },
       { identityVerified: true }
     ),
     when

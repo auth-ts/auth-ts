@@ -563,7 +563,7 @@ test.each(kinds)("a $name can only be removed by its own update", async ({ name,
   }
 
   await app.database.query(
-    "UPDATE verification SET created_at = created_at - 3600, expires_at = expires_at - 3600"
+    "UPDATE verification SET created_at = created_at - 3600000, expires_at = expires_at - 3600000"
   )
 
   expect(await remove(browser, name)).toBe(`invalid_${name}_update_session_token`)

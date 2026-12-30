@@ -23,7 +23,7 @@ const references = tables.flatMap(({ name, columns }) =>
 
 const createUser = (id: string, values: Values<"user"> = {}): InsertStep<"user"> => ({
   insert: "user",
-  values: { id, createdAt: 1, updatedAt: 1, ...values }
+  values: { id, createdAt: new Date(1), updatedAt: new Date(1), ...values }
 })
 
 // Only has the values a record needs. Whatever it refers to has the ID in `owner`.
@@ -40,7 +40,9 @@ function createRecord(name: string, id: string, owner: string, values: object = 
           ? id
           : type === "BLOB"
             ? new TextEncoder().encode(id)
-            : 1
+            : type === "TIME"
+              ? new Date(1)
+              : 1
     ])
 
   return {
@@ -220,11 +222,11 @@ export function testReferences(open: () => Promise<TestDatabase>): void {
         (await database.findOne("session", { where: { id: "1" }, select: ["userId"] }))!.userId
 
       expect(await insert("none", [])).toBe(0)
-      expect(await insert("none", [{ set: { expiresAt: 2 } }])).toBe(1)
+      expect(await insert("none", [{ set: { expiresAt: new Date(2) } }])).toBe(1)
 
       const branches = [
-        { where: { expiresAt: 1 }, set: { userId: "none" } },
-        { where: { expiresAt: 2 }, set: { userId: "b" } },
+        { where: { expiresAt: new Date(1) }, set: { userId: "none" } },
+        { where: { expiresAt: new Date(2) }, set: { userId: "b" } },
         { set: { userId: "none" } }
       ]
 

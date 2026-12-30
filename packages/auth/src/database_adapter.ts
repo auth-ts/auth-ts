@@ -1,8 +1,8 @@
 import type { IdOption, IdTable } from "./ids"
 
 /**
- * Every record the library stores. Times are Unix seconds, except in `rateLimit`. An ID is always a
- * string, also when the database stores a number.
+ * Every record the library stores. A `Date` has to keep its milliseconds, in whatever way the database
+ * stores it. An ID is always a string, also when the database stores a number.
  */
 export interface DatabaseRecords {
   user: {
@@ -17,16 +17,16 @@ export interface DatabaseRecords {
     passwordSalt: Uint8Array | null
     twoFactorEnabled: boolean
     passkeyOnly: boolean
-    createdAt: number
-    updatedAt: number
+    createdAt: Date
+    updatedAt: Date
   }
   session: {
     id: string
     userId: string
     secretHash: Uint8Array
-    createdAt: number
-    updatedAt: number
-    expiresAt: number
+    createdAt: Date
+    updatedAt: Date
+    expiresAt: Date
     ipAddress: string | null
     ipCountry: string | null
     userAgent: string | null
@@ -38,8 +38,9 @@ export interface DatabaseRecords {
     userId: string | null
     sessionId: string | null
     secretHash: Uint8Array | null
-    createdAt: number
-    expiresAt: number
+    createdAt: Date
+    updatedAt: Date
+    expiresAt: Date
     identityVerified: boolean
     identifier: string | null
     codeHash: Uint8Array | null
@@ -63,7 +64,7 @@ export interface DatabaseRecords {
     /** Only stored when the database makes the user IDs. Otherwise passkeys have the user ID. */
     webauthnUserHandle: string | null
     name: string
-    createdAt: number
+    createdAt: Date
   }
   oauthAccount: {
     id: string
@@ -73,9 +74,10 @@ export interface DatabaseRecords {
     label: string
     accessToken: string
     refreshToken: string | null
-    accessTokenExpiresAt: number | null
-    refreshLockExpiresAt: number | null
-    createdAt: number
+    accessTokenExpiresAt: Date | null
+    refreshLockExpiresAt: Date | null
+    createdAt: Date
+    updatedAt: Date
   }
   twoFactor: {
     id: string
@@ -83,18 +85,18 @@ export interface DatabaseRecords {
     method: string
     key: Uint8Array | null
     lastUsedTimeStep: number | null
-    createdAt: number
+    createdAt: Date
   }
   recoveryCode: {
     id: string
     userId: string
     codeHash: Uint8Array
-    createdAt: number
+    createdAt: Date
   }
   rateLimit: {
     key: string
     count: number
-    /** When everything is allowed again if nothing else is, in Unix milliseconds. */
+    /** When everything is allowed again if nothing else is. A number, in Unix milliseconds. */
     resetAt: number
   }
 }
@@ -131,16 +133,17 @@ export function inserted<K extends IdTable>(
 }
 
 /**
- * A value has to be equal, and `null` means there is none. `not` and the comparisons only match a
- * field that has a value, so `{ not: null }` matches every one of them. With several in one
- * condition, each has to match. The parent record's table has to have the field in `parent`.
+ * A value has to be equal, and `null` means there is none. Two dates are equal if they are the same
+ * moment. `not` and the comparisons only match a field that has a value, so `{ not: null }` matches
+ * every one of them. With several in one condition, each has to match. The parent record's table has
+ * to have the field in `parent`.
  */
 export type Condition<V, P = ParentField> =
   | V
   | P
   | { not: V | P }
   | { in: readonly NonNullable<V>[] }
-  | (V extends number ? { lt: number } | { lte: number } | { gt: number } | { gte: number } : never)
+  | (V extends number | Date ? { lt: V } | { lte: V } | { gt: V } | { gte: V } : never)
 
 /** Every field has to match, and at least one of `or`. `P` is `never` where there is no parent. */
 export type Where<K extends TableName, P = ParentField> = {
@@ -168,7 +171,7 @@ export type Values<K extends TableName> = {
   [F in FieldName<K>]?: DatabaseRecords[K][F] | ParentField | InsertedField
 }
 
-/** `max` keeps the higher number. `increment` can be negative. IDs and keys never change. */
+/** `max` keeps the higher number or later date. `increment` can be negative. IDs and keys never change. */
 export type Assignments<K extends TableName> = {
   [F in FieldName<K>]?: F extends (K extends "rateLimit" ? "key" : "id")
     ? never
@@ -176,7 +179,9 @@ export type Assignments<K extends TableName> = {
       | ParentField
       | (DatabaseRecords[K][F] extends number
           ? { max: number; increment?: never } | { increment: number; max?: never }
-          : never)
+          : DatabaseRecords[K][F] extends Date
+            ? { max: Date; increment?: never }
+            : never)
 }
 
 export type Include = Record<

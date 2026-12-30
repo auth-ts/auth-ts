@@ -27,7 +27,6 @@ import { type IdColumns, type IdOption, resolveIds } from "./ids"
 import { checkSettings } from "./option_checks"
 import { hasWebauthnUserHandles } from "./schema"
 import type { SharedServer } from "./server"
-import { toUnixSeconds } from "./time"
 import { createCleanupSteps } from "./verification"
 import {
   compileStep,
@@ -170,9 +169,7 @@ export async function cleanDatabase({
   allowRememberDevice,
   session
 }: SharedServer): Promise<void> {
-  await database.transaction(
-    createCleanupSteps(allowRememberDevice, toUnixSeconds(new Date()), session.maxAge)
-  )
+  await database.transaction(createCleanupSteps(allowRememberDevice, new Date(), session.maxAge))
 }
 
 // Waits a day, because the clock of another server can be behind.

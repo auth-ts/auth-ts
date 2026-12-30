@@ -39,7 +39,7 @@ function checkDefined(value: unknown): void {
     throw new Error("undefined in an input")
   }
 
-  if (typeof value === "object" && value !== null && !(value instanceof Uint8Array)) {
+  if (isObject(value)) {
     Object.values(value).forEach(checkDefined)
   }
 }
@@ -203,7 +203,7 @@ export class DocumentDatabase implements DatabaseAdapter {
           for (const [field, direction] of step.orderBy ?? []) {
             const [first, second] = direction === "asc" ? [a, b] : [b, a]
 
-            if (first[field] !== second[field]) {
+            if (!isEqual(first[field], second[field])) {
               return (first[field] as string) < (second[field] as string) ? -1 : 1
             }
           }
@@ -344,7 +344,9 @@ function assign(document: Document, set: Assignments<TableName>, parent: Documen
 
       changed[field] =
         "max" in value
-          ? Math.max(current, value.max as number)
+          ? current > (value.max as number)
+            ? current
+            : value.max
           : current + (value.increment as number)
     } else {
       changed[field] = value
@@ -402,11 +404,20 @@ function matchesCondition(value: unknown, condition: unknown, parent: Document):
 }
 
 function isEqual(a: unknown, b: unknown): boolean {
+  if (a instanceof Date && b instanceof Date) {
+    return a.getTime() === b.getTime()
+  }
+
   return a instanceof Uint8Array && b instanceof Uint8Array ? Buffer.compare(a, b) === 0 : a === b
 }
 
 export function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !(value instanceof Uint8Array)
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !(value instanceof Uint8Array) &&
+    !(value instanceof Date)
+  )
 }
 
 export function isParentField(value: unknown): value is { parent: string } {

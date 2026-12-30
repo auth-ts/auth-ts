@@ -22,7 +22,7 @@ import {
   parseSessionToken,
   validateFlowSessionToken
 } from "./session_token"
-import { toUnixSeconds } from "./time"
+import { addSeconds } from "./time"
 
 // Replaces the second step of signing in with a password. It never signs anyone in by itself.
 export interface RememberedDevice {
@@ -51,7 +51,7 @@ export function createRememberedDevice(
 ): NewRememberedDevice {
   const id = createId(server, "verification")
   const secret = generateSessionSecret()
-  const createdAt = toUnixSeconds(session.createdAt)
+  const { createdAt } = session
   const sessionCondition = createNewSessionCondition(session)
 
   return {
@@ -71,7 +71,8 @@ export function createRememberedDevice(
           userId,
           secretHash: hashSessionSecret(secret),
           createdAt,
-          expiresAt: createdAt + rememberedDeviceDurationSeconds
+          updatedAt: createdAt,
+          expiresAt: addSeconds(createdAt, rememberedDeviceDurationSeconds)
         },
         ...createIdResult(id)
       }
@@ -131,7 +132,7 @@ export async function getRememberedDevice(
     where: {
       id: rememberedDeviceId,
       action: "remembered_device",
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: ["userId", "secretHash"]
   })

@@ -31,7 +31,7 @@ test.each([
   await expectOk(browser.run("set_username", { username: "Davey" }))
 
   await app.database.query(
-    `UPDATE user SET phone_number = '${phoneNumber}', name = 'Ada', picture = 'https://example.com/a.png', two_factor_enabled = TRUE, created_at = 100, updated_at = 200 WHERE id = '${userId}'`
+    `UPDATE user SET phone_number = '${phoneNumber}', name = 'Ada', picture = 'https://example.com/a.png', two_factor_enabled = TRUE, created_at = ${app.database.toSQLDate(100_001)}, updated_at = ${app.database.toSQLDate(200_002)} WHERE id = '${userId}'`
   )
 
   const send = async () => {}
@@ -66,8 +66,8 @@ test.each([
     passwordSalt: expect.any(Uint8Array),
     passkeyOnly: false,
     twoFactorEnabled: true,
-    createdAt: new Date(100_000),
-    updatedAt: new Date(200_000)
+    createdAt: new Date(100_001),
+    updatedAt: new Date(200_002)
   } satisfies User)
 
   expect(user.passwordHash).toHaveLength(32)

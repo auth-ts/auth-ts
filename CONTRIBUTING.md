@@ -10,7 +10,7 @@ pnpm update-examples
 
 It updates the tables in the SQL examples:
 
-- **Neon** has no migrations. `pnpm dev` runs `drizzle-kit push`.
+- **Neon** has no migrations. `pnpm dev` runs `drizzle-kit push`. If that can't change the type of a column, start with an empty branch.
 - **D1** has a single migration, which is replaced each time. This also deletes the example's local database, so stop its dev server first.
 
 The MongoDB adapter reads `schema.ts` itself, so it needs no update. It creates new collections and indexes the next time `pnpm dev` runs in the example. It only saves a default in new records, and `createCollections` never changes the ones that exist. A column with a default therefore also needs code that adds the value to them.
@@ -21,6 +21,8 @@ A new column has to work for apps that already have users, on the SQL drizzle-ki
 - **Make it unique with an index,** not on the column. SQLite can't add or drop a unique column, so drizzle-kit creates the table again and drops the old one. That deletes every row that refers to it.
 - **Make a unique column optional.** With a default, every user would get the same value.
 - **Don't let an optional column refer to another table.** SQLite can't drop a column with a foreign key either, so removing the option would do the same.
+
+**Use `TIME` for a date.** It's a `Date` in the code, and [the docs](apps/docs/content/docs/database.mdx#how-dates-are-saved) say how each database saves it. Only the shared statements and the MongoDB adapter convert it, so nothing else should. Times that are only calculated with, such as `reset_at`, are numbers.
 
 The `option_migrations` tests turn every option on and off in tables with data, on SQLite, D1 and Postgres, with Drizzle 0.45 and 1.0. They fail if drizzle-kit creates a table again, or if anything disappears that the option didn't save. Add new options to `tests/helpers/option_migrations.ts`, with what they save.
 

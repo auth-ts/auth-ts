@@ -8,6 +8,7 @@ import {
   integer,
   pgTable,
   text,
+  timestamp,
   uniqueIndex
 } from "drizzle-orm/pg-core"
 
@@ -29,8 +30,12 @@ export const user = pgTable(
     passwordSalt: bytea("password_salt"),
     twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
     passkeyOnly: boolean("passkey_only").notNull().default(false),
-    createdAt: bigint("created_at", { mode: "number" }).notNull(),
-    updatedAt: bigint("updated_at", { mode: "number" }).notNull()
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      precision: 3,
+      mode: "date"
+    }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, precision: 3, mode: "date" }).notNull()
   },
   (table) => [
     uniqueIndex("user_email_address_index").on(table.emailAddress),
@@ -47,9 +52,21 @@ export const session = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash").notNull(),
-    createdAt: bigint("created_at", { mode: "number" }).notNull(),
-    updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
-    expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      precision: 3,
+      mode: "date"
+    }).notNull(),
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+      precision: 3,
+      mode: "date"
+    }).notNull(),
+    expiresAt: timestamp("expires_at", {
+      withTimezone: true,
+      precision: 3,
+      mode: "date"
+    }).notNull(),
     ipAddress: text("ip_address"),
     ipCountry: text("ip_country"),
     userAgent: text("user_agent")
@@ -69,8 +86,21 @@ export const verification = pgTable(
     userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     sessionId: text("session_id").references(() => session.id, { onDelete: "cascade" }),
     secretHash: bytea("secret_hash"),
-    createdAt: bigint("created_at", { mode: "number" }).notNull(),
-    expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      precision: 3,
+      mode: "date"
+    }).notNull(),
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+      precision: 3,
+      mode: "date"
+    }).notNull(),
+    expiresAt: timestamp("expires_at", {
+      withTimezone: true,
+      precision: 3,
+      mode: "date"
+    }).notNull(),
     identityVerified: boolean("identity_verified").notNull().default(false),
     identifier: text("identifier"),
     codeHash: bytea("code_hash"),
@@ -103,7 +133,7 @@ export const passkey = pgTable(
     webauthnAuthenticatorId: bytea("webauthn_authenticator_id").notNull(),
     cosePublicKey: bytea("cose_public_key").notNull(),
     name: text("name").notNull(),
-    createdAt: bigint("created_at", { mode: "number" }).notNull()
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3, mode: "date" }).notNull()
   },
   (table) => [
     index("passkey_user_id_index").on(table.userId),
@@ -123,9 +153,22 @@ export const oauthAccount = pgTable(
     label: text("label").notNull(),
     accessToken: text("access_token").notNull(),
     refreshToken: text("refresh_token"),
-    accessTokenExpiresAt: bigint("access_token_expires_at", { mode: "number" }),
-    refreshLockExpiresAt: bigint("refresh_lock_expires_at", { mode: "number" }),
-    createdAt: bigint("created_at", { mode: "number" }).notNull()
+    accessTokenExpiresAt: timestamp("access_token_expires_at", {
+      withTimezone: true,
+      precision: 3,
+      mode: "date"
+    }),
+    refreshLockExpiresAt: timestamp("refresh_lock_expires_at", {
+      withTimezone: true,
+      precision: 3,
+      mode: "date"
+    }),
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      precision: 3,
+      mode: "date"
+    }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, precision: 3, mode: "date" }).notNull()
   },
   (table) => [
     index("oauth_account_user_id_index").on(table.userId),
@@ -146,7 +189,7 @@ export const twoFactor = pgTable(
     method: text("method").notNull(),
     key: bytea("key"),
     lastUsedTimeStep: integer("last_used_time_step"),
-    createdAt: bigint("created_at", { mode: "number" }).notNull()
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3, mode: "date" }).notNull()
   },
   (table) => [uniqueIndex("two_factor_user_id_method_index").on(table.userId, table.method)]
 )
@@ -159,7 +202,7 @@ export const recoveryCode = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     codeHash: bytea("code_hash").notNull(),
-    createdAt: bigint("created_at", { mode: "number" }).notNull()
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3, mode: "date" }).notNull()
   },
   (table) => [
     index("recovery_code_user_id_index").on(table.userId),

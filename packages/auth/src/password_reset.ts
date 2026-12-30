@@ -20,7 +20,6 @@ import {
   parseSessionToken
 } from "./session_token"
 import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createTwoFactorVerificationSessionsDeletionSteps } from "./two_factor"
 import { hashUserPassword } from "./user"
 import {
@@ -28,7 +27,7 @@ import {
   createTwoFactorVerifiedCondition,
   createUserActionsDeletionStep,
   createVerificationDeletionStep,
-  createVerificationExpiration,
+  createVerificationTimes,
   deleteVerification,
   getPasswordResetMethod,
   insertUserCodeVerification,
@@ -82,7 +81,7 @@ export async function createPasswordResetFromUserEmailAddress(
   passwordResetSessionSecret: Uint8Array
   emailCode: string
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const secret = generateSessionSecret()
   const secretHash = hashSessionSecret(secret)
@@ -104,8 +103,7 @@ export async function createPasswordResetFromUserEmailAddress(
       secretHash,
       codeHash: emailCodeHash,
       codeSalt: emailCodeSalt,
-      createdAt: toUnixSeconds(now),
-      expiresAt: toUnixSeconds(createVerificationExpiration(now))
+      ...createVerificationTimes(now)
     }
   )
 
@@ -136,7 +134,7 @@ export async function createPasswordResetFromUserPhoneNumber(
   passwordResetSessionSecret: Uint8Array
   phoneCode: string
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const secret = generateSessionSecret()
   const secretHash = hashSessionSecret(secret)
@@ -158,8 +156,7 @@ export async function createPasswordResetFromUserPhoneNumber(
       secretHash,
       codeHash: phoneCodeHash,
       codeSalt: phoneCodeSalt,
-      createdAt: toUnixSeconds(now),
-      expiresAt: toUnixSeconds(createVerificationExpiration(now))
+      ...createVerificationTimes(now)
     }
   )
 
@@ -189,7 +186,7 @@ export async function getPasswordReset(
     where: {
       id: passwordResetSessionId,
       action: { in: passwordResetActions },
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: [
       "userId",
@@ -240,7 +237,7 @@ export async function getPasswordReset(
     startedWithUsername,
     identityVerified: record.identityVerified,
     twoFactorVerified: server.twoFactor && Boolean(record.twoFactor),
-    createdAt: fromUnixSeconds(record.createdAt),
+    createdAt: record.createdAt,
     ...(withUser && { user: record.user })
   }
 }
@@ -364,7 +361,7 @@ export async function setPasswordResetSessionAsUserIdentityVerified(
   verificationMethod: "email_code" | "phone_code"
 ): Promise<{ twoFactorVerified: boolean }> {
   const where = { id: passwordResetSessionId, action: { in: passwordResetActions } }
-  const set = { identityVerified: true }
+  const set = { identityVerified: true, updatedAt: { max: new Date() } }
 
   if (!server.twoFactor) {
     const count = await server.database.update("verification", { where, set })
@@ -419,7 +416,7 @@ export async function completePasswordReset(
   const newUserPasswordHash = await hashUserPassword(server, newUserPassword, newUserPasswordSalt)
 
   // After hashing, which takes a while.
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const { session, sessionSecret } = generateSession(server, userId, now)
 
@@ -465,7 +462,7 @@ export async function completePasswordReset(
         set: {
           passwordHash: newUserPasswordHash,
           passwordSalt: newUserPasswordSalt,
-          updatedAt: { max: toUnixSeconds(now) }
+          updatedAt: { max: now }
         },
         result: "count"
       },

@@ -189,7 +189,8 @@ test("leaves out what another request is using on Postgres", async () => {
 
   const browser = app.openBrowser()
   const userId = await signUp(app, browser)
-  const now = Math.floor(Date.now() / 1000)
+  const { toSQLDate } = app.database
+  const now = Date.now()
 
   const authTransaction = AuthDatabase.prototype.transaction
 
@@ -226,7 +227,7 @@ test("leaves out what another request is using on Postgres", async () => {
 
   const insertSession = (id: string, expiresAt: number) =>
     app.database.query(
-      `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at) SELECT '${id}', '${userId}', secret_hash, 0, 0, ${expiresAt} FROM session LIMIT 1`
+      `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at) SELECT '${id}', '${userId}', secret_hash, ${toSQLDate(0)}, ${toSQLDate(0)}, ${toSQLDate(expiresAt)} FROM session LIMIT 1`
     )
 
   const insertVerification = (
@@ -236,22 +237,22 @@ test("leaves out what another request is using on Postgres", async () => {
     targetId = "NULL"
   ) =>
     app.database.query(
-      `INSERT INTO verification (id, action, user_id, session_id, target_id, created_at, expires_at) VALUES ('${id}', '${targetId === "NULL" ? "application" : "session_deletion"}', '${userId}', '${sessionId}', ${targetId}, 0, ${expiresAt})`
+      `INSERT INTO verification (id, action, user_id, session_id, target_id, created_at, updated_at, expires_at) VALUES ('${id}', '${targetId === "NULL" ? "application" : "session_deletion"}', '${userId}', '${sessionId}', ${targetId}, ${toSQLDate(0)}, ${toSQLDate(0)}, ${toSQLDate(expiresAt)})`
     )
 
   // A request that started before it expired can still extend this session, and another device is
   // confirming that it wants to sign it out.
-  await insertSession("test_current", now + 3000)
+  await insertSession("test_current", now + hour)
   await insertSession("test_extended", now - 1)
-  await insertVerification("test_action", "test_extended", now + 3000)
-  await insertVerification("test_deletion", "test_current", now + 3000, "'test_extended'")
+  await insertVerification("test_action", "test_extended", now + hour)
+  await insertVerification("test_deletion", "test_current", now + hour, "'test_extended'")
   await clean(["test_deletion"])
   expect(await getRows("session")).toEqual(["test_current", "test_extended"])
   expect(await getRows("verification")).toEqual(["test_action", "test_deletion"])
   await app.database.query("DELETE FROM verification")
 
   // Deleting this session would wait for the request that uses its verification.
-  await insertSession("test_expired", now - 7200)
+  await insertSession("test_expired", now - 2 * hour)
   await insertVerification("test_used", "test_expired", now)
   await insertVerification("test_unused", "test_expired", now)
   await clean(["test_used"])
@@ -334,7 +335,7 @@ test("cleans up after a method that is turned off", async () => {
   await signUp(app, browser)
 
   await app.database.query(
-    "INSERT INTO verification (id, action, user_id, secret_hash, code_hash, code_salt, created_at, expires_at) SELECT 'a', 'email_code_signin', id, x'00', x'00', x'00', 0, 3600 FROM user"
+    "INSERT INTO verification (id, action, user_id, secret_hash, code_hash, code_salt, created_at, updated_at, expires_at) SELECT 'a', 'email_code_signin', id, x'00', x'00', x'00', 0, 0, 3600000 FROM user"
   )
 
   await app.auth.cleanDatabase()

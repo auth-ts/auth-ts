@@ -13,7 +13,7 @@ import {
   type TestApp
 } from "./helpers/app"
 import { type D1Database, openD1 } from "./helpers/d1"
-import { createSchemaSQL, createTestDatabase } from "./helpers/databases"
+import { createSchemaSQL, createTestDatabase, toSQLDate } from "./helpers/databases"
 import { openPostgres } from "./helpers/postgres"
 
 // A user that a provider sends without an email address, with an ID that the database makes. Nothing
@@ -203,7 +203,7 @@ describe.each(Object.entries(engines))("on %s", (_, open) => {
           )
 
           await engine.query(
-            `INSERT INTO oauth_account (id, user_id, provider, provider_user_id, label, access_token, created_at) VALUES (${account}, ${user}, 'a', 'a', 'a', 'a', 0)`
+            `INSERT INTO oauth_account (id, user_id, provider, provider_user_id, label, access_token, created_at, updated_at) VALUES (${account}, ${user}, 'a', 'a', 'a', 'a', 0, 0)`
           )
 
           await engine.query(
@@ -303,14 +303,15 @@ describe.each(Object.entries(engines))("on %s", (_, open) => {
   })
 
   // Another insert came right before it on the same connection, and its result is still there.
-  const previousInsert = {
-    statement: 'INSERT INTO "user" (created_at, updated_at) VALUES (0, 0)',
-    params: []
+  const createPreviousInsert = () => {
+    const time = toSQLDate(engine.dialect, 0)
+    const statement = `INSERT INTO "user" (created_at, updated_at) VALUES (${time}, ${time})`
+    return { statement, params: [] }
   }
 
   test.each([
     ["cancelled", "DELETE FROM verification"],
-    ["expired", "UPDATE verification SET expires_at = 0"],
+    ["expired", "UPDATE verification SET expires_at = created_at"],
     ["for another provider", "UPDATE verification SET identifier = 'other'"],
     ["for something else", "UPDATE verification SET action = 'oauth_account_connection'"],
     ["replaced by one with another secret", "UPDATE verification SET secret_hash = X'00'"]
@@ -323,7 +324,7 @@ describe.each(Object.entries(engines))("on %s", (_, open) => {
         engine.dialect === "postgresql" ? change.replace("X'00'", "'\\x00'") : change
       )
 
-      const [, ...results] = await run([previousInsert, ...statements])
+      const [, ...results] = await run([createPreviousInsert(), ...statements])
       expect(results.map(getInsertedRows)).toEqual([[], [], [], []])
       expected = await readState()
       return results
@@ -353,7 +354,7 @@ describe.each(Object.entries(engines))("on %s", (_, open) => {
         statement: user!.statement.replace(" WHERE ", " WHERE 1 = 0 AND ")
       }
 
-      return await run([previousInsert, skipped, ...others])
+      return await run([createPreviousInsert(), skipped, ...others])
     }
 
     expect((await signUp(app, "1")).result).not.toBe("ok")
@@ -379,7 +380,7 @@ describe.each(Object.entries(engines))("on %s", (_, open) => {
 
       intercept = async (statements, run) => {
         await engine.query("UPDATE oauth_account SET provider_user_id = '1'")
-        return await run([previousInsert, ...statements])
+        return await run([createPreviousInsert(), ...statements])
       }
 
       return await signUp(app, "1")

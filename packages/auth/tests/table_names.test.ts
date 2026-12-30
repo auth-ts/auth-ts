@@ -128,13 +128,13 @@ describe.each(cases)(
         await database.update(table, { where: { key: "a" }, set: { resetAt: 2 } })
         await database.delete(table, { where })
       } else {
-        const where = { id: "a", createdAt: { lt: 1 } }
+        const where = { id: "a", createdAt: { lt: new Date(1) } }
         const select = ["createdAt"] as const
         await database.findOne(table, { where, select })
         await database.findMany(table, { where, select, orderBy: [["createdAt", "desc"]] })
         await database.count(table, { where })
-        await database.insert(table, { values: { id: "a", createdAt: 1 } })
-        await database.update(table, { where: { id: "a" }, set: { createdAt: 2 } })
+        await database.insert(table, { values: { id: "a", createdAt: new Date(1) } })
+        await database.update(table, { where: { id: "a" }, set: { createdAt: new Date(2) } })
         await database.delete(table, { where })
       }
 
@@ -144,28 +144,38 @@ describe.each(cases)(
       const condition = `${from}.${keyColumn} = ${first} AND ${from}.${timeColumn} < ${second}`
       const count = quote("count")
 
+      // Postgres takes text, and gives every driver the same milliseconds.
+      const [time, laterTime] = [1, 2].map((time) =>
+        isPostgres && table !== "rateLimit" ? new Date(time).toISOString() : time
+      )
+
+      const selected =
+        isPostgres && table !== "rateLimit"
+          ? `CAST(EXTRACT(EPOCH FROM ${from}.${timeColumn}) * 1000 AS BIGINT)`
+          : `${from}.${timeColumn}`
+
       expect(statements).toEqual([
         {
-          statement: `SELECT ${from}.${timeColumn} AS value0 FROM ${from} WHERE ${condition} LIMIT 1`,
-          params: ["a", 1]
+          statement: `SELECT ${selected} AS value0 FROM ${from} WHERE ${condition} LIMIT 1`,
+          params: ["a", time]
         },
         {
-          statement: `SELECT ${from}.${timeColumn} AS value0 FROM ${from} WHERE ${condition} ORDER BY ${from}.${timeColumn} DESC`,
-          params: ["a", 1]
+          statement: `SELECT ${selected} AS value0 FROM ${from} WHERE ${condition} ORDER BY ${from}.${timeColumn} DESC`,
+          params: ["a", time]
         },
         {
           statement: `SELECT ${count}(*) AS ${count} FROM ${from} WHERE ${condition}`,
-          params: ["a", 1]
+          params: ["a", time]
         },
         {
           statement: `INSERT INTO ${from} (${keyColumn}, ${timeColumn}) VALUES (${first}, ${second}) RETURNING 1`,
-          params: ["a", 1]
+          params: ["a", time]
         },
         {
           statement: `UPDATE ${from} SET ${timeColumn} = ${first} WHERE ${from}.${keyColumn} = ${second} RETURNING 1`,
-          params: [2, "a"]
+          params: [laterTime, "a"]
         },
-        { statement: `DELETE FROM ${from} WHERE ${condition} RETURNING 1`, params: ["a", 1] }
+        { statement: `DELETE FROM ${from} WHERE ${condition} RETURNING 1`, params: ["a", time] }
       ])
     })
   }

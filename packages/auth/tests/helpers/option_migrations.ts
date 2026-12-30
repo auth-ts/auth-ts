@@ -293,7 +293,10 @@ export async function fillTables(
                   : flags.includes(name)
                     ? // Two flags have every combination in four rows.
                       String(((row >> flags.indexOf(name)) & 1) === 1)
-                    : String(number)
+                    : // A time in Postgres.
+                      String(type).startsWith("TIMESTAMP")
+                      ? `TO_TIMESTAMP(${number})`
+                      : String(number)
       })
 
       await database.run(

@@ -11,7 +11,10 @@ import { openPostgres } from "./helpers/postgres"
 
 const now = 1000
 
-const cleanup = compileStep(createVerificationDeletionStep({ expiresAt: { lte: now } }), "sqlite")
+const cleanup = compileStep(
+  createVerificationDeletionStep({ expiresAt: { lte: new Date(now) } }),
+  "sqlite"
+)
 
 function createOptions(dialect: Dialect, plural: boolean, camelCase: boolean): SchemaOptions {
   return {
@@ -31,24 +34,28 @@ function createOptions(dialect: Dialect, plural: boolean, camelCase: boolean): S
 }
 
 function createInsert(rows: string[]): string {
-  return `INSERT INTO verification (id, action, target_id, created_at, expires_at) VALUES ${rows.join(", ")}`
+  return `INSERT INTO verification (id, action, target_id, created_at, updated_at, expires_at) VALUES ${rows.join(", ")}`
 }
+
+// The times of the rows, which are milliseconds on SQLite.
+const toPostgresTimes = (statement: string) =>
+  statement.replace(/, (\d+)(?=[,)])/g, ", TO_TIMESTAMP($1 / 1000.0)")
 
 // Every tenth operation has expired.
 const createOperations = (count: number) =>
   Array.from(
     { length: count },
     (_, index) =>
-      `('operation${index}', 'account_deletion', NULL, 0, ${index % 10 === 0 ? now : now + 1})`
+      `('operation${index}', 'account_deletion', NULL, 0, 0, ${index % 10 === 0 ? now : now + 1})`
   )
 
 // The related rows haven't expired, so they only end with their operation.
 const createRelated = (count: number) =>
   Array.from({ length: count }, (_, index) => [
-    `('identity${index}', 'identity_verification', 'operation${index}', 0, ${now + 1})`,
-    `('code${index}', 'identity_verification_email_code', 'identity${index}', 0, ${now + 1})`,
+    `('identity${index}', 'identity_verification', 'operation${index}', 0, 0, ${now + 1})`,
+    `('code${index}', 'identity_verification_email_code', 'identity${index}', 0, 0, ${now + 1})`,
     // Not the operation it's named after.
-    `('application${index}', 'application', 'operation${index}', 0, ${now + 1})`
+    `('application${index}', 'application', 'operation${index}', 0, 0, ${now + 1})`
   ]).flat()
 
 const names = [
@@ -128,7 +135,11 @@ test("the index works on Postgres", async () => {
   const options = createOptions("postgresql", false, false)
   const { client, close } = await openPostgres()
   await client.exec(generateSQL(options))
-  await client.exec(createInsert([...createOperations(1000), ...createRelated(100)]))
+
+  await client.exec(
+    toPostgresTimes(createInsert([...createOperations(1000), ...createRelated(100)]))
+  )
+
   await client.exec("ANALYZE; SET enable_seqscan = off")
 
   const explain = async (statement: string, params: unknown[]) => {
@@ -181,20 +192,20 @@ function createRowInserts({ devices, signins, operations }: Distribution): strin
   const verifications = [
     ...createRows(
       devices,
-      (index) => `('device${index}', 'remembered_device', 'user${index % 100}', NULL, 0, 0)`
+      (index) => `('device${index}', 'remembered_device', 'user${index % 100}', NULL, 0, 0, 0)`
     ),
-    ...createRows(signins, (index) => `('signin${index}', 'passkey_signin', NULL, NULL, 0, 0)`),
+    ...createRows(signins, (index) => `('signin${index}', 'passkey_signin', NULL, NULL, 0, 0, 0)`),
     ...createRows(
       operations,
       (index) =>
-        `('operation${index}', 'account_deletion', 'user${index % 100}', 'session${index % 100}', 0, 0)`
+        `('operation${index}', 'account_deletion', 'user${index % 100}', 'session${index % 100}', 0, 0, 0)`
     )
   ]
 
   return [
     `INSERT INTO user (id, created_at, updated_at) VALUES ${users.join(", ")}`,
     `INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at) VALUES ${sessions.join(", ")}`,
-    `INSERT INTO verification (id, action, user_id, session_id, created_at, expires_at) VALUES ${verifications.join(", ")}`
+    `INSERT INTO verification (id, action, user_id, session_id, created_at, updated_at, expires_at) VALUES ${verifications.join(", ")}`
   ]
 }
 
@@ -292,7 +303,7 @@ describe.each(names)("plural: $plural, camelCase: $camelCase", ({ plural, camelC
       await client.exec(generateSQL(options))
 
       for (const statement of createRowInserts(distribution)) {
-        await client.exec(toStatement(statement))
+        await client.exec(toPostgresTimes(toStatement(statement)))
       }
 
       await client.exec("ANALYZE")

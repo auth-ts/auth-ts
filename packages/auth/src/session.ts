@@ -35,7 +35,7 @@ import {
   createPasskeyOnlyLockSteps,
   createSigninMethodLockStep
 } from "./signin_method"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
+import { addSeconds } from "./time"
 import {
   createSessionUserLockStep,
   createSessionVerificationsCondition,
@@ -103,7 +103,7 @@ export function resolveSessionOptions({
   maxAge,
   accountSwitching = false
 }: SessionOptions = {}): ResolvedSessionOptions {
-  // Times are stored in whole seconds, so a shorter session could never be extended.
+  // updateAge is at least a second, and has to be shorter.
   checkSeconds("expiresIn", expiresIn, 2)
 
   if (updateAge !== undefined) {
@@ -193,9 +193,9 @@ export function createSessionInsertInput(
       ...createIdValues(session.id),
       userId: session.userId ?? parent("id"),
       secretHash: session.secretHash,
-      createdAt: toUnixSeconds(session.createdAt),
-      updatedAt: toUnixSeconds(session.updatedAt),
-      expiresAt: toUnixSeconds(session.expiresAt),
+      createdAt: session.createdAt,
+      updatedAt: session.updatedAt,
+      expiresAt: session.expiresAt,
       ipAddress: session.ipAddress,
       ...(server.clientIPCountryHeader !== null && { ipCountry: session.ipCountry }),
       userAgent: session.userAgent
@@ -211,7 +211,7 @@ export async function createSession(
   // Has to be there still if it replaced the second step.
   rememberedDeviceId: string | null = null
 ): Promise<{ session: Session; sessionSecret: Uint8Array }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const { session, sessionSecret } = generateSession(server, userId, now)
 
@@ -227,7 +227,7 @@ export async function createSession(
               id: rememberedDeviceId,
               action: "remembered_device",
               userId,
-              expiresAt: { gt: toUnixSeconds(now) }
+              expiresAt: { gt: now }
             }
           }
         ],
@@ -287,10 +287,11 @@ function createRememberedDeviceTarget(
   session: NewSession
 ): Pick<UpdateInput<"verification">, "from" | "when" | "set"> {
   const where = createNewSessionCondition(session)
+  const updatedAt = { max: session.createdAt }
 
   return session.id === null
-    ? { from: { table: "session", where }, set: { targetId: parent("id") } }
-    : { when: [{ exists: "session", where }], set: { targetId: session.id } }
+    ? { from: { table: "session", where }, set: { targetId: parent("id"), updatedAt } }
+    : { when: [{ exists: "session", where }], set: { targetId: session.id, updatedAt } }
 }
 
 function getSessionInfoFields(server: SharedServer) {
@@ -309,8 +310,7 @@ function createSessionInfo(
   server: SharedServer,
   record: SelectedFields<"session", ReturnType<typeof getSessionInfoFields>>
 ): SessionInfo {
-  const createdAt = fromUnixSeconds(record.createdAt)
-  const storedExpiresAt = fromUnixSeconds(record.expiresAt)
+  const { createdAt, expiresAt: storedExpiresAt } = record
 
   const expiresAt =
     server.session.maxAge === null
@@ -322,7 +322,7 @@ function createSessionInfo(
   return {
     id: record.id,
     createdAt,
-    updatedAt: fromUnixSeconds(record.updatedAt),
+    updatedAt: record.updatedAt,
     expiresAt,
     ipAddress: record.ipAddress,
     ipCountry: record.ipCountry ?? null,
@@ -357,13 +357,15 @@ export async function getUserSessions(
   server: SharedServer,
   userId: string
 ): Promise<SessionInfo[]> {
-  const now = toUnixSeconds(new Date())
+  const now = new Date()
 
   const records = await server.database.findMany("session", {
     where: {
       userId,
       expiresAt: { gt: now },
-      ...(server.session.maxAge !== null && { createdAt: { gt: now - server.session.maxAge } })
+      ...(server.session.maxAge !== null && {
+        createdAt: { gt: addSeconds(now, -server.session.maxAge) }
+      })
     },
     select: getSessionInfoFields(server),
     orderBy: [
@@ -408,7 +410,7 @@ export async function validateSessionToken(server: Server, sessionToken: string)
     throw new InvalidSessionTokenError()
   }
 
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   if (now.getTime() >= session.updatedAt.getTime() + server.session.updateAge * 1000) {
     const previouslyUpdatedAt = session.updatedAt
@@ -419,10 +421,10 @@ export async function validateSessionToken(server: Server, sessionToken: string)
     session.userAgent = server.userAgent
 
     const count = await server.database.update("session", {
-      where: { id: session.id, updatedAt: toUnixSeconds(previouslyUpdatedAt) },
+      where: { id: session.id, updatedAt: previouslyUpdatedAt },
       set: {
-        updatedAt: toUnixSeconds(session.updatedAt),
-        expiresAt: toUnixSeconds(session.expiresAt),
+        updatedAt: session.updatedAt,
+        expiresAt: session.expiresAt,
         ipAddress: session.ipAddress,
         ...(server.clientIPCountryHeader !== null && { ipCountry: session.ipCountry }),
         userAgent: session.userAgent

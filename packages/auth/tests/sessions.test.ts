@@ -293,7 +293,7 @@ describe.each(Object.keys(flows) as SessionTokenKey[])("%s on a page", (tokenKey
     await expectInvalid(`a.${token.split(".")[1]}`, [recordRead])
     await expectInvalid(`${id}.${Buffer.alloc(32).toString("base64")}`, reads)
     await expectInvalid(`${id}.${Buffer.alloc(31).toString("base64")}`, reads)
-    const now = Math.floor(Date.now() / 1000)
+    const now = app.database.toSQLDate(Date.now())
     await app.database.query(`UPDATE ${table} SET expires_at = ${now} WHERE id = '${id}'`)
     await expectInvalid(token, [recordRead])
     expect(app.logs).toEqual([])

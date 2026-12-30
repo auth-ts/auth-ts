@@ -11,7 +11,6 @@ import { createId, createIdValues } from "./ids"
 import { getWebauthnUserHandle } from "./passkey"
 import { encodeBase32 } from "./random"
 import type { Server, SharedServer } from "./server"
-import { toUnixSeconds } from "./time"
 
 const recoveryCodeCount = 10
 const recoveryCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -116,7 +115,7 @@ function createRecoveryCodeInsertStep(
       ...createIdValues(id),
       userId,
       codeHash: hashRecoveryCode(recoveryCode),
-      createdAt: toUnixSeconds(now)
+      createdAt: now
     },
     when
   }

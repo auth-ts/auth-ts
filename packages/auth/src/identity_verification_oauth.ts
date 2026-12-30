@@ -1,7 +1,6 @@
 import { ItemNotFoundError } from "./errors"
 import { generateOAuthSecret } from "./oauth"
 import type { Server } from "./server"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { createSingletonVerificationInput, insertRelatedVerification } from "./verification"
 
 export interface IdentityVerificationOAuthAttempt {
@@ -22,6 +21,7 @@ export async function issueIdentityVerificationSessionOAuthState(
 ): Promise<{ state: string; codeVerifier: string }> {
   const state = generateOAuthSecret()
   const codeVerifier = generateOAuthSecret()
+  const now = new Date()
 
   const attempt = {
     identifier: provider,
@@ -29,7 +29,8 @@ export async function issueIdentityVerificationSessionOAuthState(
     codeVerifier,
     redirectUrl: redirectURL,
     errorUrl: errorURL,
-    createdAt: toUnixSeconds(getCurrentTimeSecondPrecision())
+    createdAt: now,
+    updatedAt: now
   }
 
   // A new attempt replaces the last one.
@@ -70,7 +71,7 @@ export async function getIdentityVerificationSessionOAuthAttempt(
     codeVerifier: record.codeVerifier!,
     redirectURL: record.redirectUrl!,
     errorURL: record.errorUrl!,
-    startedAt: fromUnixSeconds(record.createdAt)
+    startedAt: record.createdAt
   }
 }
 

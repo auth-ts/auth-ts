@@ -10,7 +10,6 @@ import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   createUserVerificationInsertStep,
   createVerificationDeletionStep,
@@ -40,7 +39,7 @@ export async function createSessionDeletionSession(
   identityVerificationSessionId: string | null
   identityVerificationSessionSecret: Uint8Array
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
   const sessionDeletionSessionSecret = generateSessionSecret()
 
   const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
@@ -76,7 +75,7 @@ export async function getSessionDeletionSession(
     where: {
       id: sessionDeletionSessionId,
       action: { in: getUserActions("session_deletion") },
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: ["sessionId", "secretHash", "targetId", "action", "identityVerified", "createdAt"]
   })
@@ -92,7 +91,7 @@ export async function getSessionDeletionSession(
     targetSessionId: record.targetId,
     allOtherDevices: record.action === "other_sessions_deletion",
     identityVerified: record.identityVerified,
-    createdAt: fromUnixSeconds(record.createdAt)
+    createdAt: record.createdAt
   }
 
   return sessionDeletionSession

@@ -3,7 +3,6 @@ import { encodeHexLowerCase } from "@oslojs/encoding"
 import { DatabaseConstraintError, type Where } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError, UsernameAlreadySetError } from "./errors"
 import { argon2idKey } from "./hashing"
-import { fromUnixSeconds, toUnixSeconds } from "./time"
 import type { Server, SharedServer } from "./server"
 
 export interface PasswordValidationInfo {
@@ -179,8 +178,8 @@ async function findUser(server: SharedServer, where: Where<"user">): Promise<Use
     passwordSalt: user.passwordSalt ?? null,
     passkeyOnly: user.passkeyOnly ?? false,
     twoFactorEnabled: user.twoFactorEnabled ?? false,
-    createdAt: fromUnixSeconds(user.createdAt),
-    updatedAt: fromUnixSeconds(user.updatedAt)
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt
   }
 }
 
@@ -240,7 +239,7 @@ export async function setUserUsername(
             { username, displayUsername: { not: displayUsername } }
           ]
         },
-        set: { username, displayUsername, updatedAt: { max: toUnixSeconds(new Date()) } }
+        set: { username, displayUsername, updatedAt: { max: new Date() } }
       },
       { findOne: "user", where: { id: userId }, select: ["username"] }
     ])

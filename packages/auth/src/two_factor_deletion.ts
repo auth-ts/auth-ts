@@ -9,7 +9,6 @@ import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   createTwoFactorChangeDeletionSteps,
   createTwoFactorRecoveryCodesDeletionSteps
@@ -43,7 +42,7 @@ export async function createTwoFactorDeletionSession(
   identityVerificationSessionId: string
   identityVerificationSessionSecret: Uint8Array
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
   const twoFactorDeletionSessionSecret = generateSessionSecret()
 
   const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
@@ -85,7 +84,7 @@ export async function getTwoFactorDeletionSession(
     where: {
       id: twoFactorDeletionSessionId,
       action: "two_factor_deletion",
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: ["sessionId", "secretHash", "identityVerified", "identifier", "createdAt"],
     include: {
@@ -108,7 +107,7 @@ export async function getTwoFactorDeletionSession(
     identityVerified: record.identityVerified,
     twoFactorMethod: record.identifier as TwoFactorMethod,
     lastTwoFactorMethod: record.otherTwoFactor === null,
-    createdAt: fromUnixSeconds(record.createdAt)
+    createdAt: record.createdAt
   }
 
   return twoFactorDeletionSession
@@ -197,7 +196,7 @@ export async function completeTwoFactorDeletion(
       update: "user",
       where: { id: userId, twoFactorEnabled: true },
       when: whenLast,
-      set: { twoFactorEnabled: false, updatedAt: { max: toUnixSeconds(new Date()) } },
+      set: { twoFactorEnabled: false, updatedAt: { max: new Date() } },
       result: "count"
     },
     ...createTwoFactorRecoveryCodesDeletionSteps(server, userId, whenLast),

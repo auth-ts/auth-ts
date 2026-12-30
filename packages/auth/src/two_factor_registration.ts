@@ -11,7 +11,6 @@ import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { createFirstRecoveryCodes } from "./recovery_code"
 import { generateTOTPKey } from "./totp"
@@ -49,7 +48,7 @@ export async function createTwoFactorRegistrationSession(
   identityVerificationSessionId: string
   identityVerificationSessionSecret: Uint8Array
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
   const twoFactorRegistrationSessionSecret = generateSessionSecret()
 
   const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
@@ -84,7 +83,7 @@ export async function getTwoFactorRegistrationSession(
     where: {
       id: twoFactorRegistrationSessionId,
       action: "two_factor_registration",
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: [
       "sessionId",
@@ -116,8 +115,8 @@ export async function getTwoFactorRegistrationSession(
     emailCodeSalt: emailCode?.codeSalt ?? null,
     phoneCodeHash: phoneCode?.codeHash ?? null,
     phoneCodeSalt: phoneCode?.codeSalt ?? null,
-    phoneCodeCreatedAt: phoneCode === null ? null : fromUnixSeconds(phoneCode.createdAt),
-    createdAt: fromUnixSeconds(record.createdAt)
+    phoneCodeCreatedAt: phoneCode?.createdAt ?? null,
+    createdAt: record.createdAt
   }
 
   return twoFactorRegistrationSession
@@ -186,7 +185,10 @@ export async function issueTwoFactorRegistrationSessionTOTPKey(
       action: "two_factor_registration",
       identityVerified: true
     },
-    set: { totpKey: await encryptTOTPKey(server, userId, totpKey) }
+    set: {
+      totpKey: await encryptTOTPKey(server, userId, totpKey),
+      updatedAt: { max: new Date() }
+    }
   })
 
   if (count < 1) {
@@ -279,7 +281,7 @@ export async function completeTwoFactorRegistration(
   totpCredential: { totpKey: Uint8Array; encryptedTOTPKey: Uint8Array; timeStep: number } | null,
   codeHash: Uint8Array | null = null
 ): Promise<string[] | null> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const when: Check[] = [
     {
@@ -341,7 +343,7 @@ export async function completeTwoFactorRegistration(
       update: "user",
       where: { id: userId, twoFactorEnabled: false },
       when,
-      set: { twoFactorEnabled: true, updatedAt: { max: toUnixSeconds(new Date()) } }
+      set: { twoFactorEnabled: true, updatedAt: { max: new Date() } }
     },
     ...createTwoFactorChangeDeletionSteps(userId, null, when)
   ])

@@ -22,7 +22,6 @@ import {
   validateFlowSessionToken
 } from "./session_token"
 import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import { getUserAvailableTwoFactorMethods, type TwoFactorProof } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
 import {
@@ -31,7 +30,7 @@ import {
   createPasswordResetTwoFactorInsertStep,
   createTwoFactorVerifiedCondition,
   createVerificationDeletionStep,
-  createVerificationExpiration,
+  createVerificationTimes,
   getPasswordResetMethod,
   insertRelatedVerification,
   type PasswordResetAction,
@@ -79,7 +78,7 @@ export async function createTwoFactorVerificationSession(
     action: "two_factor_verification",
     userId,
     secretHash: hashSessionSecret(twoFactorVerificationSessionSecret),
-    createdAt: toUnixSeconds(now)
+    ...createVerificationTimes(now)
   }
 
   const insertStep: InsertStep<"verification"> =
@@ -89,8 +88,7 @@ export async function createTwoFactorVerificationSession(
           from: { table: "user", where: { id: userId } },
           values: {
             ...values,
-            identifier: twoFactorVerificationSessionVerifyingActionSignin,
-            expiresAt: toUnixSeconds(createVerificationExpiration(now))
+            identifier: twoFactorVerificationSessionVerifyingActionSignin
           }
         }
       : // The second step of a password reset ends with it.
@@ -135,7 +133,7 @@ export async function getTwoFactorVerificationSession(
     where: {
       id: twoFactorVerificationSessionId,
       action: "two_factor_verification",
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     when: [{ exists: "user", where: { id: parent("userId"), twoFactorEnabled: true } }],
     select: ["userId", "secretHash", "identifier", "targetId", "createdAt"],
@@ -181,8 +179,8 @@ export async function getTwoFactorVerificationSession(
     emailCodeSalt: emailCode?.codeSalt ?? null,
     phoneCodeHash: phoneCode?.codeHash ?? null,
     phoneCodeSalt: phoneCode?.codeSalt ?? null,
-    phoneCodeCreatedAt: phoneCode === null ? null : fromUnixSeconds(phoneCode.createdAt),
-    createdAt: fromUnixSeconds(record.createdAt)
+    phoneCodeCreatedAt: phoneCode?.createdAt ?? null,
+    createdAt: record.createdAt
   }
 
   return twoFactorVerificationSession
@@ -293,7 +291,7 @@ export async function completeTwoFactorVerificationForSignin(
   sessionSecret: Uint8Array
   rememberedDeviceToken: string | null
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
   const { session, sessionSecret } = generateSession(server, userId, now)
   const rememberedDevice = rememberDevice ? createRememberedDevice(server, session, userId) : null
 

@@ -9,7 +9,6 @@ import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   setUserIdentityVerified,
   createUserVerificationInsertStep,
@@ -35,7 +34,7 @@ export async function createUsernameUpdateSession(
   identityVerificationSessionId: string | null
   identityVerificationSessionSecret: Uint8Array
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
   const usernameUpdateSessionSecret = generateSessionSecret()
 
   const { id, identityVerificationSessionId, identityVerificationSessionSecret } =
@@ -72,7 +71,7 @@ export async function getUsernameUpdateSession(
     where: {
       id: usernameUpdateSessionId,
       action: "username_update",
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: ["sessionId", "secretHash", "identityVerified", "createdAt"]
   })
@@ -86,7 +85,7 @@ export async function getUsernameUpdateSession(
     sessionId: record.sessionId!,
     secretHash: record.secretHash!,
     identityVerified: record.identityVerified,
-    createdAt: fromUnixSeconds(record.createdAt)
+    createdAt: record.createdAt
   }
 
   return usernameUpdateSession
@@ -173,7 +172,7 @@ export async function completeUsernameUpdate(
         set: {
           username,
           displayUsername: newUsername,
-          updatedAt: { max: toUnixSeconds(new Date()) }
+          updatedAt: { max: new Date() }
         }
       },
       { ...createVerificationDeletionStep(verified), result: "count" }
@@ -220,7 +219,7 @@ export async function completeUsernameRemoval(
       set: {
         username: null,
         displayUsername: null,
-        updatedAt: { max: toUnixSeconds(new Date()) }
+        updatedAt: { max: new Date() }
       },
       result: "count"
     },

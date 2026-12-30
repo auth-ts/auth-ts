@@ -19,11 +19,10 @@ import {
   hashSessionSecret,
   validateFlowSessionToken
 } from "./session_token"
-import { fromUnixSeconds, getCurrentTimeSecondPrecision, toUnixSeconds } from "./time"
 import {
   setUserIdentityVerified,
   createVerificationDeletionStep,
-  createVerificationExpiration,
+  createVerificationTimes,
   deleteUserVerification
 } from "./verification"
 
@@ -72,7 +71,7 @@ export async function createApplicationActionSession(
   identityVerificationSessionId: string | null
   identityVerificationSessionSecret: Uint8Array
 }> {
-  const now = getCurrentTimeSecondPrecision()
+  const now = new Date()
 
   const applicationActionSessionSecret = generateSessionSecret()
 
@@ -98,8 +97,7 @@ export async function createApplicationActionSession(
             sessionId,
             secretHash: hashSessionSecret(applicationActionSessionSecret),
             identifier: action,
-            createdAt: toUnixSeconds(now),
-            expiresAt: toUnixSeconds(createVerificationExpiration(now))
+            ...createVerificationTimes(now)
           }
         }
       },
@@ -122,7 +120,7 @@ export async function getApplicationActionSession(
     where: {
       id: applicationActionSessionId,
       action: "application",
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: ["sessionId", "secretHash", "identifier", "targetId", "identityVerified", "createdAt"]
   })
@@ -138,7 +136,7 @@ export async function getApplicationActionSession(
     action: record.identifier!,
     operationId: record.targetId!,
     identityVerified: record.identityVerified,
-    createdAt: fromUnixSeconds(record.createdAt)
+    createdAt: record.createdAt
   }
 
   if (!server.applicationActionNames.includes(applicationActionSession.action)) {
@@ -218,7 +216,7 @@ export async function completeApplicationActionSession(
       identifier: applicationActionSession.action,
       targetId: applicationActionSession.operationId,
       identityVerified: true,
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     cascade: true
   })

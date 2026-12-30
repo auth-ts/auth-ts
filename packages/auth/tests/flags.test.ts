@@ -1,8 +1,10 @@
 import { DatabaseSync } from "node:sqlite"
+import * as latest from "drizzle-orm"
 import { drizzle as drizzleD1 } from "drizzle-orm/d1"
 import { drizzle as drizzleNodeSQLite, nodeSQLiteCodecs } from "drizzle-orm/node-sqlite"
 import { drizzle as drizzlePGlite } from "drizzle-orm/pglite"
 import { drizzle as drizzleSQLiteProxy } from "drizzle-orm/sqlite-proxy"
+import * as stable from "drizzle-orm-stable"
 import { drizzle as drizzleStableD1 } from "drizzle-orm-stable/d1"
 import { drizzle as drizzleStablePGlite } from "drizzle-orm-stable/pglite"
 import { drizzle as drizzleStableSQLiteProxy } from "drizzle-orm-stable/sqlite-proxy"
@@ -108,10 +110,12 @@ test.each<{ name: string; dialect: Dialect; version: DrizzleVersion; open: () =>
     version: "0.45",
     open: async () => drizzleStablePGlite({ client: await createPostgresTables() })
   }
-])("an app's own queries get booleans with $name", async ({ dialect, version, open }) => {
+])("an app's own queries get booleans and dates with $name", async ({ dialect, version, open }) => {
   const { user } = await importSchema(version, generateDrizzleSchema({ ...everything, dialect }))
   const db = await open()
-  const values = { createdAt: 1, updatedAt: 1 }
+  const { eq, gt } = (version === "1.0" ? latest : stable) as typeof latest
+  const createdAt = new Date("2027-01-01T00:00:00.123Z")
+  const values = { createdAt, updatedAt: createdAt }
 
   await db.insert(user).values([
     { ...values, id: "a", passkeyOnly: true },
@@ -125,8 +129,21 @@ test.each<{ name: string; dialect: Dialect; version: DrizzleVersion; open: () =>
     { passkeyOnly: false, twoFactorEnabled: false }
   ])
 
+  const dates = { createdAt: user.createdAt, updatedAt: user.updatedAt }
+  const later = new Date(createdAt.getTime() + 1)
+  await db.update(user).set({ updatedAt: later }).where(eq(user.id, "b"))
+  const laterUsers = db.select(dates).from(user).where(gt(user.updatedAt, createdAt))
+  expect(await laterUsers).toEqual([{ createdAt, updatedAt: later }])
+
   // The library reads what the app wrote.
   const database = getAuthDatabase({ database: { db } })
+  const select = ["createdAt", "updatedAt"] as const
+
+  expect(await database.findMany("user", { where: { createdAt }, select })).toEqual(
+    expect.arrayContaining([values, { createdAt, updatedAt: later }])
+  )
+
+  expect(await database.count("user", { where: { updatedAt: { gt: createdAt } } })).toBe(1)
   expect(await database.count("user", { where: { passkeyOnly: true } })).toBe(1)
   expect(await database.count("user", { where: { twoFactorEnabled: false } })).toBe(2)
 })

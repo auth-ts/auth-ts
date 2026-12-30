@@ -504,9 +504,12 @@ Ours:
 | `session.updated_at`, `ip_address`, `ip_country`, `user_agent` | See [Devices](#devices).                                                                                                                                                                           |
 | `user.name`, `user.picture`                                    | See [OAuth](#oauth). Both can be empty.                                                                                                                                                            |
 | `user.updated_at`                                              | When the user's row last changed. It's set in the query that changes it, never goes back, and starts as `created_at`. Signing in only changes it if a provider fills in a missing name or picture. |
+| `verification.updated_at`, `oauth_account.updated_at`          | When the row last changed, such as for a new code or token. Only the database has them. Saved in the query that changes it.                                                                        |
 | `rate_limit` table                                             | Attempts are counted in the database. See the next section.                                                                                                                                        |
 
 `password_hash` and `password_salt` can be empty, for accounts without a password. `email_address` can be empty, for accounts without an email address. It only exists if you set `emailAddress` or a provider in `oauth`.
+
+**Dates have milliseconds,** and are a `Date` in the code. SQLite saves them as a number, and the other databases as dates. The dates in a JWT and in a cookie are in whole seconds. This is our decision, not his.
 
 ### One table for temporary records
 
@@ -528,6 +531,7 @@ Only the storage is shared. Each operation is still a session of its own, with h
 | `action`                                                                 | What the row is.                                                                                                      | Ours. His `verifying_action` is similar.                                                |
 | `target_id`                                                              | What it's about: the row it belongs to, a passkey, a connected account, a session, a new user's ID or your operation. | His `target_user_id`, for more than users.                                              |
 | `user_id`, `session_id`                                                  | Who started it, and in which signed-in session.                                                                       | His apps. His is `auth_session_id`.                                                     |
+| `updated_at`                                                             | When this row last changed. A change of a related row doesn't count.                                                  | Ours                                                                                    |
 | `expires_at`                                                             | An hour after it started, or 30 days for a remembered device. His apps calculate it from `created_at`.                | Lucia v3                                                                                |
 | `identity_verified`                                                      | Whether this step is verified. For a sign-up, it's the email address or phone number.                                 | His apps                                                                                |
 | `identifier`                                                             | The email address, phone number, provider, or name of an action.                                                      | Ours                                                                                    |

@@ -452,7 +452,15 @@ describe("the token", () => {
     )
 
     const [device] = await getDevices()
-    const { created_at: createdAt, secret_hash: secretHash, ...columns } = device!
+
+    const {
+      created_at: createdAt,
+      updated_at: updatedAt,
+      secret_hash: secretHash,
+      ...columns
+    } = device!
+
+    expect(updatedAt).toEqual(createdAt)
 
     expect(columns).toEqual({
       id,
@@ -460,7 +468,7 @@ describe("the token", () => {
       target_id: getSessionId(browser),
       user_id: account.userId,
       session_id: null,
-      expires_at: Number(createdAt) + 30 * 24 * 60 * 60,
+      expires_at: new Date(Number(createdAt) + 30 * day),
       identity_verified: 0,
       identifier: null,
       code_hash: null,
@@ -1033,7 +1041,7 @@ describe("changes to the account", () => {
 
     const insertDevice = () =>
       app.database.query(
-        `INSERT INTO verification (id, action, target_id, user_id, secret_hash, created_at, expires_at) VALUES ('1001', 'remembered_device', 'b', '${userId}', x'00', 0, 9999999999)`
+        `INSERT INTO verification (id, action, target_id, user_id, secret_hash, created_at, updated_at, expires_at) VALUES ('1001', 'remembered_device', 'b', '${userId}', x'00', 0, 0, 9999999999999)`
       )
 
     await insertDevice()

@@ -79,11 +79,16 @@ const flows = [
 // Nobody else has two-step verification or only allows passkeys.
 async function createOtherUsers(app: TestApp, count: number) {
   const { generate } = app.database.ids.user
-  const values = Array.from({ length: count }, (_, index) => `('other${index}', 0, 0)`).join(", ")
+  const time = app.database.toSQLDate(0)
+
+  const values = Array.from(
+    { length: count },
+    (_, index) => `('other${index}', ${time}, ${time})`
+  ).join(", ")
 
   await app.database.query(
     generate === null
-      ? `INSERT INTO user (created_at, updated_at) VALUES ${values.replace(/'\w+', /g, "")}`
+      ? `INSERT INTO user (created_at, updated_at) VALUES ${values.replace(/'other\d+', /g, "")}`
       : `INSERT INTO user (id, created_at, updated_at) VALUES ${values}`
   )
 }

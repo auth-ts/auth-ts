@@ -15,7 +15,6 @@ import { createId, createIdResult, createIdValues } from "./ids"
 import type { ActionServer, Server, SharedServer } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
-import { fromUnixSeconds, toUnixSeconds } from "./time"
 import { getUserAvailableTwoFactorMethods } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
 import { getUser, type User, verifyUserPassword } from "./user"
@@ -265,7 +264,8 @@ function createIdentityVerificationSessionInsertStep(
       ...(server.authMethods.passkey && {
         passkeyVerificationChallenge: server.enabledAuthMethods.passkey ? generateChallenge() : null
       }),
-      createdAt: parent("createdAt")
+      createdAt: parent("createdAt"),
+      updatedAt: parent("createdAt")
     }
   }
 }
@@ -278,7 +278,7 @@ export async function getIdentityVerificationSession(
     where: {
       id: identityVerificationSessionId,
       action: "identity_verification",
-      expiresAt: { gt: toUnixSeconds(new Date()) }
+      expiresAt: { gt: new Date() }
     },
     select: [
       "userId",
@@ -339,8 +339,8 @@ export async function getIdentityVerificationSession(
     emailCodeSalt: emailCode?.codeSalt ?? null,
     phoneCodeHash: phoneCode?.codeHash ?? null,
     phoneCodeSalt: phoneCode?.codeSalt ?? null,
-    phoneCodeCreatedAt: phoneCode === null ? null : fromUnixSeconds(phoneCode.createdAt),
-    createdAt: fromUnixSeconds(record.createdAt)
+    phoneCodeCreatedAt: phoneCode?.createdAt ?? null,
+    createdAt: record.createdAt
   }
 
   return identityVerificationSession
@@ -545,6 +545,8 @@ export async function setIdentityVerificationSessionUserPasswordAsVerified(
   server: Server,
   identityVerificationSessionId: string
 ): Promise<void> {
+  const now = new Date()
+
   await insertRelatedVerification(server, identityVerificationSessionId, {
     insert: "verification",
     from: {
@@ -555,7 +557,7 @@ export async function setIdentityVerificationSessionUserPasswordAsVerified(
       server,
       identityVerificationSessionId,
       "identity_verification_user_password",
-      { identityVerified: true, createdAt: toUnixSeconds(new Date()) },
+      { identityVerified: true, createdAt: now, updatedAt: now },
       { identityVerified: true }
     )
   })

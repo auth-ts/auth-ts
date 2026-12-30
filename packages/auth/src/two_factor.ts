@@ -11,7 +11,6 @@ import { createId, createIdValues } from "./ids"
 import { hashRecoveryCode, verifyRecoveryCodePattern } from "./recovery_code"
 import type { ActionServer, Server, SharedServer } from "./server"
 import { createSigninMethodLockStep } from "./signin_method"
-import { toUnixSeconds } from "./time"
 import { verifyTOTP } from "./totp"
 import { decryptTOTPKey, encryptTOTPKey } from "./totp_key_encryption"
 import type { TwoFactorMethod } from "./two_factor_options"
@@ -228,7 +227,7 @@ export function createTwoFactorInsertSteps(
           key: totpCredential.encryptedTOTPKey,
           lastUsedTimeStep: totpCredential.lastUsedTimeStep
         }),
-        createdAt: toUnixSeconds(createdAt)
+        createdAt
       },
       when,
       result: "count"

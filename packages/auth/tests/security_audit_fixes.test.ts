@@ -1944,7 +1944,7 @@ describe("9. Drizzle withDriverError strips .params while preserving constraint 
 
     const db = drizzlePGlite({ client, paramsInErrors: true })
     const adapter = createDrizzleAuthDatabase({ db })
-    const now = Math.floor(Date.now() / 1000)
+    const now = new Date()
 
     await adapter.insert("user", {
       values: { id: "u1", emailAddress: "dup@example.com", createdAt: now, updatedAt: now }

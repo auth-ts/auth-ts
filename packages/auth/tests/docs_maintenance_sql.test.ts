@@ -67,7 +67,7 @@ function extractSqlBlocks(section: string): string[] {
 
 function adaptForDialect(sql: string, dialect: Dialect): string {
   return dialect === "postgresql"
-    ? sql.replaceAll("unixepoch()", "floor(extract(epoch FROM now()))")
+    ? sql.replaceAll("CAST(unixepoch('subsec') * 1000 AS INTEGER)", "now()")
     : sql
 }
 
@@ -139,6 +139,9 @@ async function createRunner(dialect: Dialect): Promise<SqlRunner> {
   return runner
 }
 
+const toDate = ({ dialect }: SqlRunner, time: number) =>
+  dialect === "postgresql" ? new Date(time) : time
+
 const sampleBytes = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])
 
 async function insertUser(
@@ -161,8 +164,8 @@ async function insertUser(
       user.phoneNumber ?? null,
       user.twoFactorEnabled ?? 0,
       user.passkeyOnly ?? 0,
-      user.createdAt ?? 1000,
-      user.updatedAt ?? 1000
+      toDate(runner, user.createdAt ?? 1000),
+      toDate(runner, user.updatedAt ?? 1000)
     ]
   )
 }
@@ -170,7 +173,7 @@ async function insertUser(
 async function insertSession(runner: SqlRunner, id: string, userId: string): Promise<void> {
   await runner.query(
     'INSERT INTO "session" (id, user_id, secret_hash, created_at, updated_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
-    [id, userId, sampleBytes, 1000, 1000, 9999999999]
+    [id, userId, sampleBytes, ...[1000, 1000, 9999999999999].map((time) => toDate(runner, time))]
   )
 }
 
@@ -180,7 +183,7 @@ async function insertTwoFactor(
 ): Promise<void> {
   await runner.query(
     'INSERT INTO "two_factor" (id, user_id, method, key, created_at) VALUES (?, ?, ?, ?, ?)',
-    [row.id, row.userId, row.method, row.key ?? null, 1000]
+    [row.id, row.userId, row.method, row.key ?? null, toDate(runner, 1000)]
   )
 }
 
@@ -192,7 +195,7 @@ async function insertRecoveryCode(
 ): Promise<void> {
   await runner.query(
     'INSERT INTO "recovery_code" (id, user_id, code_hash, created_at) VALUES (?, ?, ?, ?)',
-    [id, userId, new Uint8Array([hashSeed, 2, 3, 4]), 1000]
+    [id, userId, new Uint8Array([hashSeed, 2, 3, 4]), toDate(runner, 1000)]
   )
 }
 
@@ -201,8 +204,14 @@ async function insertVerification(
   row: { id: string; action: string; userId?: string | null; sessionId?: string | null }
 ): Promise<void> {
   await runner.query(
-    'INSERT INTO "verification" (id, action, user_id, session_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
-    [row.id, row.action, row.userId ?? null, row.sessionId ?? null, 1000, 9999999999]
+    'INSERT INTO "verification" (id, action, user_id, session_id, created_at, updated_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [
+      row.id,
+      row.action,
+      row.userId ?? null,
+      row.sessionId ?? null,
+      ...[1000, 1000, 9999999999999].map((time) => toDate(runner, time))
+    ]
   )
 }
 
@@ -222,7 +231,7 @@ const turnOffRememberDeviceSection = getSection(twoFactorMdx, "### Turn it off a
 const deleteRememberedDevicesSQL = extractSqlBlocks(turnOffRememberDeviceSection)[0]!
 
 describe("documented SQL snippets are present in MDX", () => {
-  test("extracts all five maintenance SQL snippets and Postgres unixepoch guidance", () => {
+  test("extracts all five maintenance SQL snippets and the ones for Postgres", () => {
     expect(passkeyOnlyQuery).toContain('FROM "user"')
     expect(passkeyOnlyQuery).toContain("passkey_only")
 
@@ -231,7 +240,7 @@ describe("documented SQL snippets are present in MDX", () => {
 
     expect(disableTwoFactorSQL).toContain('UPDATE "user"')
     expect(disableTwoFactorSQL).toContain("DELETE FROM two_factor;")
-    expect(stopTwoFactorSection).toContain("floor(extract(epoch FROM now()))")
+    expect(stopTwoFactorSection).toContain("On Postgres, use `now()`")
 
     expect(singleMethodTwoFactorQuery).toContain("SELECT user_id FROM two_factor")
     expect(singleMethodTwoFactorQuery).toContain("method = 'email_code'")
@@ -240,7 +249,7 @@ describe("documented SQL snippets are present in MDX", () => {
     expect(manualResetSQL).toContain("DELETE FROM two_factor")
     expect(manualResetSQL).toContain("DELETE FROM recovery_code")
     expect(manualResetSQL).toContain("DELETE FROM verification")
-    expect(manualResetSection).toContain("floor(extract(epoch FROM now()))")
+    expect(manualResetSection).toContain("On Postgres, use `now()`")
 
     expect(deleteRememberedDevicesSQL).toBe(
       "DELETE FROM verification WHERE action = 'remembered_device'"
@@ -314,9 +323,9 @@ describe.each<Dialect>(["sqlite", "postgresql"])("documented maintenance SQL on 
       "user_2fa_2"
     ])
 
-    const beforeSeconds = Math.floor(Date.now() / 1000) - 1
+    const before = Date.now() - 1
     await runner.exec(`BEGIN;\n${adaptForDialect(disableTwoFactorSQL!, dialect)}\nCOMMIT;`)
-    const afterSeconds = Math.floor(Date.now() / 1000) + 1
+    const after = Date.now() + 1
 
     const afterEnabledRows = await runner.query(findTwoFactorUsersQuery!)
     expect(afterEnabledRows).toEqual([])
@@ -333,8 +342,8 @@ describe.each<Dialect>(["sqlite", "postgresql"])("documented maintenance SQL on 
       if (user.id === "user_no_2fa") {
         expect(Number(user.updated_at)).toBe(1000)
       } else {
-        expect(Number(user.updated_at)).toBeGreaterThanOrEqual(beforeSeconds)
-        expect(Number(user.updated_at)).toBeLessThanOrEqual(afterSeconds)
+        expect(Number(user.updated_at)).toBeGreaterThanOrEqual(before)
+        expect(Number(user.updated_at)).toBeLessThanOrEqual(after)
       }
     }
 
@@ -535,17 +544,17 @@ describe.each<Dialect>(["sqlite", "postgresql"])("documented maintenance SQL on 
       dialect
     )
 
-    const beforeSeconds = Math.floor(Date.now() / 1000) - 1
+    const before = Date.now() - 1
     await runner.exec(`BEGIN;\n${resetSQL}\nCOMMIT;`)
-    const afterSeconds = Math.floor(Date.now() / 1000) + 1
+    const after = Date.now() + 1
 
     const [targetUser] = await runner.query(
       "SELECT two_factor_enabled, updated_at FROM \"user\" WHERE id = 'target_user'"
     )
 
     expect(Boolean(targetUser!.two_factor_enabled)).toBe(false)
-    expect(Number(targetUser!.updated_at)).toBeGreaterThanOrEqual(beforeSeconds)
-    expect(Number(targetUser!.updated_at)).toBeLessThanOrEqual(afterSeconds)
+    expect(Number(targetUser!.updated_at)).toBeGreaterThanOrEqual(before)
+    expect(Number(targetUser!.updated_at)).toBeLessThanOrEqual(after)
 
     const [otherUser] = await runner.query(
       "SELECT two_factor_enabled, updated_at FROM \"user\" WHERE id = 'other_user'"
