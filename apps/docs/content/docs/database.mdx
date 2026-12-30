@@ -331,7 +331,7 @@ If you don't need the data, start with an empty database. To keep it:
 
 1. **Stop everything that uses the database,** such as servers and scheduled cleanups. Old and new code can't use it at the same time.
 2. **Make a backup,** and try the next steps on a copy.
-3. **Convert the dates once,** as below for your database. Leave out the tables and columns you don't have.
+3. **Convert the dates once,** as below for your database. Leave out the tables and columns you don't have. The SQL has the default names. With [`plural` or `camelCase`](#table-and-column-names), use the ones in your `auth-schema.ts` instead, such as `verifications` and `updatedAt`. On Postgres, put names with capital letters in double quotes.
 4. **Deploy the new version.** Your own queries now need a `Date` instead of a number.
 
 ### SQLite and D1

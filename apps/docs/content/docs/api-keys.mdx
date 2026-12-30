@@ -28,9 +28,9 @@ export const apiKey = sqliteTable(
     name: text("name").notNull(),
     keyHash: text("key_hash").notNull().unique(),
     permissions: text("permissions", { mode: "json" }).$type<APIKeyPermission[]>().notNull(),
-    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
-    revokedAt: integer("revoked_at", { mode: "timestamp_ms" })
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
+    revokedAt: integer("revoked_at", { mode: "timestamp" })
   },
   (table) => [index("api_key_user_id_index").on(table.userId)]
 )

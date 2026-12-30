@@ -189,7 +189,7 @@ export const organizationDeletion = sqliteTable("organization_deletion", {
   userId: text("user_id")
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull()
+  createdAt: integer("created_at", { mode: "timestamp" }).notNull()
 })
 ```
 
