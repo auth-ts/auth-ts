@@ -226,14 +226,14 @@ describe("a write that Postgres undoes because of another one", () => {
 
   const update = writes[1]![1]
 
-  test.each(["40001", "40P01"])("runs up to five times after %s", async (code) => {
-    const { database, query } = createDatabase(code, code, code, code, [[1]])
+  test.each(["40001", "40P01"])("runs up to 20 times after %s", async (code) => {
+    const { database, query } = createDatabase(...Array.from({ length: 19 }, () => code), [[1]])
     expect(await update(database)).toBe(1)
-    expect(query).toHaveBeenCalledTimes(5)
+    expect(query).toHaveBeenCalledTimes(20)
 
-    const failing = createDatabase(...Array.from({ length: 9 }, () => code))
+    const failing = createDatabase(...Array.from({ length: 30 }, () => code))
     await expect(update(failing.database)).rejects.toMatchObject({ code })
-    expect(failing.query).toHaveBeenCalledTimes(5)
+    expect(failing.query).toHaveBeenCalledTimes(20)
   })
 
   // With the last three, it could have been saved.

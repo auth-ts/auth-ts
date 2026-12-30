@@ -1,63 +1,49 @@
-import type { ParentField, Where } from "./database_adapter"
-import type { SharedServer } from "./server"
+import type { DatabaseAdapter, Step, StepOptions } from "./database_adapter"
+import { logActionInternalError } from "./logging"
+import type { ActionServer } from "./server"
 
-// What an account can ask of whoever signs in. Each needs an option, but an app without it can share its
-// database with one that has it, for example while a new config is deployed. The column can appear at
-// any moment then. So the database is asked every time, and nothing remembers the answer.
+// An app without an option can share its database with one that has it, for example while a new config is
+// deployed. So every app asks what the account it's working on needs, each time.
 
-export interface AccountRequirements {
-  passkeyOnly: boolean
-  twoFactorEnabled: boolean
-}
-
-export function createPasskeyOnlyCondition(
-  server: SharedServer,
-  passkeyOnly: boolean
-): Pick<Where<"user", never>, "passkeyOnly"> {
-  return { passkeyOnly: server.passkeyOnlyTables ? passkeyOnly : { optional: passkeyOnly } }
-}
-
-export function createTwoFactorCondition(
-  server: SharedServer,
-  twoFactorEnabled: boolean
-): Pick<Where<"user", never>, "twoFactorEnabled"> {
-  return { twoFactorEnabled: server.twoFactor ? twoFactorEnabled : { optional: twoFactorEnabled } }
-}
-
-interface UserInclude {
-  table: "user"
-  where: Where<"user">
-  select: readonly ["id"]
-}
-
-// A field that may not exist can't be selected. These find the user if it's on.
-export function createRequirementIncludes(
-  server: SharedServer,
-  id: ParentField
-): { passkeyOnlyUser?: UserInclude; twoFactorUser?: UserInclude } {
-  const createInclude = (condition: Where<"user">): UserInclude => ({
-    table: "user",
-    where: { id, ...condition },
-    select: ["id"]
-  })
-
-  return {
-    ...(!server.passkeyOnlyTables && {
-      passkeyOnlyUser: createInclude(createPasskeyOnlyCondition(server, true))
-    }),
-    ...(!server.twoFactor && {
-      twoFactorUser: createInclude(createTwoFactorCondition(server, true))
-    })
+/** Tells the database with each step which of the flags it may not have. */
+export function withOptionalFlags(
+  database: DatabaseAdapter,
+  optionalFlags: NonNullable<StepOptions["optionalFlags"]>
+): DatabaseAdapter {
+  if (optionalFlags.length < 1) {
+    return database
   }
+
+  const add = <T extends object>(input: T) => ({ ...input, optionalFlags })
+
+  const methods: Omit<Record<keyof DatabaseAdapter, unknown>, "id"> = {
+    findOne: (table: "user", input: any) => database.findOne(table, add(input)),
+    findMany: (table: "user", input: any) => database.findMany(table, add(input)),
+    count: (table: "user", input: any) => database.count(table, add(input)),
+    insert: (table: "user", input: any) => database.insert(table, add(input)),
+    update: (table: "user", input: any) => database.update(table, add(input)),
+    delete: (table: "user", input: any) => database.delete(table, add(input)),
+    transaction: (steps: readonly Step[]) => database.transaction(steps.map(add))
+  }
+
+  // Everything else that an adapter has stays the same, such as what the CLI reads.
+  return Object.assign(Object.create(database), methods)
 }
 
-// From the selected fields of the options that are there, and the includes for the others.
-export function readRequirements(
-  user: Partial<AccountRequirements>,
-  { passkeyOnlyUser, twoFactorUser }: { passkeyOnlyUser?: unknown; twoFactorUser?: unknown }
-): AccountRequirements {
-  return {
-    passkeyOnly: user.passkeyOnly ?? Boolean(passkeyOnlyUser),
-    twoFactorEnabled: user.twoFactorEnabled ?? Boolean(twoFactorUser)
+/** Logs why someone was refused, if their account needs an option that this app doesn't have. */
+export function logMissingOption(server: ActionServer, errorCode: string): void {
+  if (errorCode === "passkey_required" && !server.passkeyOnlyTables) {
+    logActionInternalError(
+      server,
+      "this account only allows passkeys, but createAuth doesn't have passkey: { allowPasskeyOnly: true }. Add it, with enabled: false to keep passkeys off."
+    )
+  } else if (
+    ["two_factor_required", "two_factor_not_verified", "used_for_two_factor"].includes(errorCode) &&
+    !server.twoFactor
+  ) {
+    logActionInternalError(
+      server,
+      "this account has two-step verification, but createAuth doesn't have password: { twoFactor }. Add it, with enabled: false to stop new registrations."
+    )
   }
 }

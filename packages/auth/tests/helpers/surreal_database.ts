@@ -19,6 +19,7 @@ import {
   hasResult,
   isObject,
   isParentField,
+  isUserFlag,
   uniqueFields
 } from "./document_database"
 
@@ -107,7 +108,7 @@ function decode(table: TableName, field: string, value: unknown): unknown {
 
   return typeof value === "string" && type === "BLOB"
     ? new Uint8Array(Buffer.from(value.slice(6), "hex"))
-    : (value ?? null)
+    : (value ?? (isUserFlag(field) ? false : null))
 }
 
 const comparisons = { lt: "<", lte: "<=", gt: ">", gte: ">=" }
@@ -126,12 +127,12 @@ function compileStep(step: Step, index: number, addParam: (value: unknown) => st
         return `${name} = NONE`
       }
 
-      if (!isObject(condition)) {
-        return withValue(`${name} = ${addParam(encode(condition))}`)
+      if (isUserFlag(field) && !isObject(condition)) {
+        return `(${name} ?? false) = ${addParam(condition)}`
       }
 
-      if ("optional" in condition) {
-        return `(${name} ?? false) = ${addParam(condition.optional)}`
+      if (!isObject(condition)) {
+        return withValue(`${name} = ${addParam(encode(condition))}`)
       }
 
       const operators = Object.entries(condition).map(([operator, value]) => {

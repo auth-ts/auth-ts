@@ -370,9 +370,7 @@ export async function completeEmailAddressRemoval(
 
   const when: Check[] = [
     { exists: "user", where: { id: userId, emailAddress: { not: null } } },
-    ...(server.twoFactor
-      ? [{ missing: "twoFactor", where: { userId, method: "email_code" } } as const]
-      : []),
+    createTwoFactorMethodCheck(server, userId, "email_code", false),
     { exists: "verification", where: removable },
     createOtherSigninMethodCheck(server, userId, { emailAddress: true })
   ]

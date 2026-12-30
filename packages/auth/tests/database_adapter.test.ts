@@ -41,7 +41,7 @@ import {
   startSurreal,
   type SurrealServer
 } from "./helpers/surreal_database"
-import { testAdapter } from "./helpers/adapter_tests"
+import { testAdapter, testFlagColumns } from "./helpers/adapter_tests"
 import { nameIds } from "./helpers/named_ids"
 import { testReferences } from "./helpers/reference_tests"
 import { getStatement } from "./helpers/steps"
@@ -141,8 +141,8 @@ test("refuses what an adapter doesn't have to support", async () => {
       where: {},
       set: {}
     },
-    // @ts-expect-error looking for the column takes another request
-    { findOne: "user", where: { passkeyOnly: true }, select: ["id"], optional: ["passkeyOnly"] },
+    // @ts-expect-error every app needs this one
+    { findOne: "user", where: {}, select: ["id"], optionalFlags: ["name"] },
     // @ts-expect-error a flag isn't a number
     { update: "user", where: { id: "a" }, set: { passkeyOnly: 1 } },
     // @ts-expect-error also in a condition
@@ -153,11 +153,6 @@ test("refuses what an adapter doesn't have to support", async () => {
     { count: "user", where: { twoFactorEnabled: { gt: 0 } } },
     // @ts-expect-error or added to
     { update: "user", where: { id: "a" }, set: { twoFactorEnabled: { increment: 1 } } },
-    // @ts-expect-error only a flag has a value when its field is missing
-    { count: "user", where: { name: { optional: "Ada" } } },
-    // @ts-expect-error and only flags can be compared with it
-    { count: "user", where: { passkeyOnly: { optional: 1 } } },
-    { count: "user", where: { passkeyOnly: { optional: true } } },
     // The key of an authenticator app isn't the key of its record.
     { update: "twoFactor", where: { id: "a" }, set: { key: null } },
     // @ts-expect-error a cleanup leaves some out, so there is nothing to count
@@ -191,7 +186,7 @@ test("refuses what an adapter doesn't have to support", async () => {
     }
   ]
 
-  expect(steps).toHaveLength(26)
+  expect(steps).toHaveLength(23)
 
   const { database, close } = await createSQLiteDatabase(everything)
 
@@ -433,10 +428,7 @@ describe("the example in the docs", () => {
     await writeFile(
       join(directory, "adapter.ts"),
       sample!
-        .replace(
-          /import \{ hasField, runSteps \}.*/,
-          "export const createAdapter = ({ hasField, runSteps }) => {"
-        )
+        .replace(/import \{ runSteps \}.*/, "export const createAdapter = ({ runSteps }) => {")
         .replace("export const database", "const database")
         .concat("return database\n}")
     )
@@ -445,7 +437,7 @@ describe("the example in the docs", () => {
 
     createAdapter = () => {
       const { transaction } = new DocumentDatabase()
-      return create({ hasField: async () => true, runSteps: transaction })
+      return create({ runSteps: transaction })
     }
   })
 
@@ -454,18 +446,10 @@ describe("the example in the docs", () => {
   })
 
   testAdapter(async () => createDocumentTestDatabase(createAdapter(), async () => {}))
+})
 
-  test("finds nothing by a field that the database doesn't have", async () => {
-    const { createAdapter: create } = await import(join(directory, "adapter.ts"))
-    const runSteps = vi.fn(async () => [{ id: "a" }])
-    const hasField = vi.fn(async () => false)
-    const database: DatabaseAdapter = create({ hasField, runSteps })
-    const input = { where: { passkeyOnly: true }, select: ["id"] } as const
-    expect(await database.findOne("user", { ...input, optional: ["passkeyOnly"] })).toBeNull()
-    expect(hasField).toHaveBeenCalledWith("user", "passkeyOnly")
-    expect(runSteps).not.toHaveBeenCalled()
-    expect(await database.findOne("user", input)).toEqual({ id: "a" })
-  })
+describe.each(Object.entries(sqlDatabases))("columns of flags on %s", (name, createDatabase) => {
+  testFlagColumns(name.endsWith("Postgres") ? "BOOLEAN" : "INTEGER", createDatabase)
 })
 
 describe.each(referenceCases)("$name checks references", ({ open }) => {

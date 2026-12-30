@@ -1,7 +1,6 @@
 import { type Session, validateActionSession } from "./session"
 import { logActionInternalError } from "./logging"
 import { sessionTokenCookieNames, type VerifyingAction } from "./action_definitions"
-import { createRequirementIncludes, readRequirements } from "./account_requirements"
 import {
   type Check,
   DatabaseConstraintError,
@@ -303,13 +302,8 @@ export async function getIdentityVerificationSession(
       user: {
         table: "user",
         where: { id: parent("userId") },
-        select: [
-          "id",
-          ...(server.twoFactor ? (["twoFactorEnabled"] as const) : []),
-          ...(server.passkeyOnlyTables ? (["passkeyOnly"] as const) : [])
-        ]
-      },
-      ...createRequirementIncludes(server, parent("userId"))
+        select: ["id", "passkeyOnly", "twoFactorEnabled"]
+      }
     }
   })
 
@@ -318,7 +312,7 @@ export async function getIdentityVerificationSession(
   }
 
   const { user, emailCode = null, phoneCode = null } = record
-  const { passkeyOnly, twoFactorEnabled } = readRequirements(user, record)
+  const { passkeyOnly, twoFactorEnabled } = user
   const verifyingAction = record.identifier as VerifyingAction
 
   const passkeyRequired =

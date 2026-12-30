@@ -1,5 +1,4 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { createTwoFactorCondition } from "./account_requirements"
 import type { Check } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
@@ -149,7 +148,7 @@ export async function completeRecoveryCodeGeneration(
 
   const twoFactorEnabled: Check = {
     exists: "user",
-    where: { id: userId, ...createTwoFactorCondition(server, true) }
+    where: { id: userId, twoFactorEnabled: true }
   }
 
   const when: Check[] = [

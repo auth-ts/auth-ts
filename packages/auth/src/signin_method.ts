@@ -1,4 +1,3 @@
-import { createPasskeyOnlyCondition } from "./account_requirements"
 import type { Check, UpdateStep } from "./database_adapter"
 import { canSignInWithProvider } from "./oauth"
 import type { Server } from "./server"
@@ -24,7 +23,7 @@ export function createOtherSigninMethodCheck(
     canSignInWithProvider(server, provider)
   )
 
-  const user = { id: userId, ...createPasskeyOnlyCondition(server, false) }
+  const user = { id: userId, passkeyOnly: false }
   const alternatives: Check[][] = []
 
   for (const { field, signinCode, resetCode, on } of [

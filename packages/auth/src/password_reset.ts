@@ -5,7 +5,6 @@ import {
   createSessionInsertInput,
   generateSession
 } from "./session"
-import { createPasskeyOnlyCondition, createTwoFactorCondition } from "./account_requirements"
 import { type Check, DatabaseConstraintError, parent } from "./database_adapter"
 import { generateEmailCode } from "./email_code"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
@@ -204,18 +203,11 @@ export async function getPasswordReset(
         where: createTwoFactorVerifiedCondition(passwordResetSessionId),
         select: ["id"]
       },
-      ...(withUser && {
+      ...((withUser || !server.twoFactor) && {
         user: {
           table: "user",
           where: { id: parent("userId") },
-          select: server.twoFactor ? ["twoFactorEnabled"] : []
-        }
-      }),
-      ...(!server.twoFactor && {
-        twoFactorUser: {
-          table: "user",
-          where: { id: parent("userId"), ...createTwoFactorCondition(server, true) },
-          select: ["id"]
+          select: ["twoFactorEnabled"]
         }
       })
     }
@@ -231,7 +223,7 @@ export async function getPasswordReset(
     action === "username_password_reset" || action === "username_phone_number_password_reset"
 
   const sentByEmail = getPasswordResetMethod(action) === "email_code"
-  const { user, twoFactorUser = null } = record
+  const { user = null } = record
 
   return {
     id: passwordResetSessionId,
@@ -244,11 +236,10 @@ export async function getPasswordReset(
     startedWithUsername,
     identityVerified: record.identityVerified,
     // Without the option, it only means something for an account that needs a second step.
-    twoFactorVerified: record.twoFactor !== null && (server.twoFactor || twoFactorUser !== null),
+    twoFactorVerified:
+      record.twoFactor !== null && (server.twoFactor || user?.twoFactorEnabled === true),
     createdAt: record.createdAt,
-    ...(withUser && {
-      user: user ? { twoFactorEnabled: user.twoFactorEnabled ?? twoFactorUser !== null } : null
-    })
+    ...(withUser && { user })
   }
 }
 
@@ -374,7 +365,7 @@ export async function setPasswordResetSessionAsUserIdentityVerified(
   const set = { identityVerified: true, updatedAt: { max: new Date() } }
 
   if (!server.twoFactor) {
-    const enrolled = { id: userId, ...createTwoFactorCondition(server, true) }
+    const enrolled = { id: userId, twoFactorEnabled: true }
     const when: Check[] = [{ missing: "user", where: enrolled }]
 
     if ((await server.database.update("verification", { where, when, set })) > 0) {
@@ -397,7 +388,7 @@ export async function setPasswordResetSessionAsUserIdentityVerified(
       passwordResetSessionId,
       { userId, identityVerified: false },
       [
-        { exists: "user", where: { id: userId, ...createTwoFactorCondition(server, true) } },
+        { exists: "user", where: { id: userId, twoFactorEnabled: true } },
         { exists: "twoFactor", where: { userId, method: verificationMethod } },
         { missing: "twoFactor", where: { userId, method: { not: verificationMethod } } }
       ]
@@ -441,6 +432,8 @@ export async function completePasswordReset(
     identityVerified: true
   }
 
+  const user = { id: userId, passkeyOnly: false }
+
   const verified: Check[] = [
     { exists: "verification", where },
     {
@@ -449,14 +442,14 @@ export async function completePasswordReset(
           {
             exists: "verification",
             where: createTwoFactorVerifiedCondition(passwordResetSessionId)
-          }
+          },
+          { exists: "user", where: user }
         ],
-        [{ exists: "user", where: { id: userId, ...createTwoFactorCondition(server, false) } }]
+        [{ exists: "user", where: { ...user, twoFactorEnabled: false } }]
       ]
     }
   ]
 
-  const user = { id: userId, ...createPasskeyOnlyCondition(server, false) }
   const when: Check[] = [{ exists: "session", where: createNewSessionCondition(session) }]
 
   let count
@@ -467,7 +460,7 @@ export async function completePasswordReset(
     ;[count, updatedUser, insertedId] = await server.database.transaction([
       {
         update: "user",
-        where: user,
+        where: { id: userId },
         when: verified,
         set: {
           passwordHash: newUserPasswordHash,
@@ -483,7 +476,11 @@ export async function completePasswordReset(
       },
       {
         insert: "session",
-        ...createSessionInsertInput(server, session, verified, user),
+        // Nothing else has this salt, so the password was saved, and everything above was true.
+        ...createSessionInsertInput(server, session, [], {
+          id: userId,
+          passwordSalt: newUserPasswordSalt
+        }),
         ...createIdResult(session.id)
       },
       createTwoFactorVerificationSessionsDeletionStep(userId, when),

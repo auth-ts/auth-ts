@@ -1,5 +1,4 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { createPasskeyOnlyCondition } from "./account_requirements"
 import type { Check } from "./database_adapter"
 import { ItemNotFoundError, LastSigninMethodError } from "./errors"
 import { generateHashingSalt } from "./hashing"
@@ -164,7 +163,7 @@ export async function completePasswordUpdateSession(
   const session = { id: passwordUpdateSessionId, userId, identityVerified: true }
 
   const when: Check[] = [
-    { exists: "user", where: { id: userId, ...createPasskeyOnlyCondition(server, false) } },
+    { exists: "user", where: { id: userId, passkeyOnly: false } },
     {
       anyOf: [
         [{ exists: "verification", where: { ...session, action: "password_update" } }],
@@ -224,7 +223,9 @@ export async function completePasswordRemoval(
   const userWithPassword = {
     id: userId,
     passwordHash: { not: null },
-    ...createPasskeyOnlyCondition(server, false)
+    passkeyOnly: false,
+    // The second step goes with the password, and an app without the option can't turn it off.
+    ...(!server.twoFactor && { twoFactorEnabled: false })
   }
 
   const verified = {

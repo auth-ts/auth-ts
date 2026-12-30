@@ -344,9 +344,7 @@ export async function completePhoneNumberRemoval(
 
   const when: Check[] = [
     { exists: "user", where: { id: userId, phoneNumber: { not: null } } },
-    ...(server.twoFactor
-      ? [{ missing: "twoFactor", where: { userId, method: "phone_code" } } as const]
-      : []),
+    createTwoFactorMethodCheck(server, userId, "phone_code", false),
     { exists: "verification", where: removable },
     createOtherSigninMethodCheck(server, userId, { phoneNumber: true })
   ]

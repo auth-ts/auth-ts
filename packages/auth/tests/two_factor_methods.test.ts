@@ -580,7 +580,8 @@ describe.each(Object.entries(databases))("changes at the same time on %s", (_, o
     ) => {
       transactions.mockClear()
       expect(await run()).toBe(result)
-      expect(transactions.mock.calls[0]![0][0]).toEqual(statement)
+      const step = { ...statement, optionalFlags: ["passkeyOnly"] }
+      expect(transactions.mock.calls[0]![0][0]).toEqual(step)
     }
 
     const sessionLock = createSessionUserLockStep(getSessionId(browser))

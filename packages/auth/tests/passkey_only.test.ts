@@ -502,10 +502,12 @@ describe.each(
     }))
   )
 )("with $config ($name)", ({ createDatabase, names, withoutPasskeyOnly }) => {
-  test("nothing is served while accounts still need one", async () => {
+  test("only the accounts that still need one are refused", async () => {
     const app = await createTestApp({ ...everything, createDatabase, names })
     const browser = app.openBrowser()
     await signUp(app, browser)
+    const otherEmailAddress = "other@example.com"
+    await signUp(app, app.openBrowser(), { emailAddress: otherEmailAddress })
     const passkey = createPasskey()
     await registerPasskey(app, browser, passkey)
     await generateRecoveryCodes(app, browser)
@@ -518,22 +520,34 @@ describe.each(
     })
 
     const visitor = laterApp.openBrowser()
-    expect(await visitor.run("sign_in", { emailAddress, password })).toBe("unexpected_error")
+    expect(await visitor.run("sign_in", { emailAddress, password })).toBe("passkey_required")
 
-    expect(await visitor.run("start_email_code_signin", { emailAddress })).toBe("unexpected_error")
+    expect(await visitor.run("start_email_code_signin", { emailAddress })).toBe("passkey_required")
 
-    expect(laterApp.logs[0]).toMatchObject({
-      type: "action_internal_error",
-      message: expect.stringContaining(
-        "createAuth doesn't have passkey: { allowPasskeyOnly: true }"
-      )
-    })
-
-    const callback = await visitor.visit(
-      "https://example.com/api/auth/callback/acme?state=a&code=a"
+    expect(await signInWithOAuth(laterApp, visitor, { id: "1", emailAddress })).toBe(
+      "passkey_required"
     )
 
-    expect(callback.headers.get("Location")).toContain("error=unexpected_error")
+    // Each refusal says why.
+    expect(laterApp.logs.filter(({ type }) => type.includes("error"))).toEqual(
+      Array.from({ length: 3 }, () =>
+        expect.objectContaining({
+          type: "action_internal_error",
+          message: expect.stringContaining(
+            "createAuth doesn't have passkey: { allowPasskeyOnly: true }"
+          )
+        })
+      )
+    )
+
+    await expectOk(visitor.run("sign_in", { emailAddress: otherEmailAddress, password }))
+
+    expect(
+      await signInWithOAuth(laterApp, laterApp.openBrowser(), {
+        id: "2",
+        emailAddress: otherEmailAddress
+      })
+    ).toBe("ok")
 
     await app.database.query("UPDATE user SET passkey_only = FALSE")
     await expectOk(visitor.run("sign_in", { emailAddress, password }))
@@ -543,12 +557,6 @@ describe.each(
   test("everything else works without the column", async () => {
     const app = await createTestApp({ ...withoutPasskeyOnly, createDatabase, names })
     const recorded = recordSteps()
-
-    const hasColumn = vi.spyOn(
-      SQLDatabase.prototype as unknown as { hasColumn(): Promise<boolean> },
-      "hasColumn"
-    )
-
     let browser = app.openBrowser()
     const userId = await signUp(app, browser)
     expect((await app.auth.getUser(userId)).passkeyOnly).toBe(false)
@@ -609,22 +617,19 @@ describe.each(
     await app.auth.cleanDatabase()
     expect(app.logs.filter(({ type }) => type.includes("error"))).toEqual([])
 
-    // Each removable option is checked once, not for each request.
-    expect(hasColumn).toHaveBeenCalledTimes(2)
-    hasColumn.mockRestore()
-
     const statements = [...recorded.getSingleSteps(), ...recorded.getTransactions().flat()]
       // Names of actions are only values.
       .map((step) => getStatement(step).replace(/'[^']*'/g, "''"))
 
     recorded.restore()
 
-    // The column is only named where it may be missing.
-    const optional = /\(SELECT \(SELECT "?passkey_only"? FROM .+? AS "?missing"?\)/g
+    // The column is only named in a way that also works without it.
+    const optional =
+      /COALESCE\(passkey_only, FALSE\)|\(SELECT CAST\(NULL AS BOOLEAN\) AS passkey_only\b/g
 
     expect(
       statements.filter((statement) =>
-        /passkey_only|recovery/.test(statement.replace(optional, "false"))
+        /passkey_only|recovery/.test(statement.replace(optional, ""))
       )
     ).toEqual([])
 

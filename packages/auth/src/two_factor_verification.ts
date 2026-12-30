@@ -6,7 +6,6 @@ import {
   createSessionInsertInput,
   generateSession
 } from "./session"
-import { createPasskeyOnlyCondition } from "./account_requirements"
 import { type Check, parent } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import { generateHashingSalt } from "./hashing"
@@ -311,7 +310,7 @@ export async function completeTwoFactorVerificationForSignin(
       insert: "session",
       ...createSessionInsertInput(server, session, [sessionExists, ...proof.when], {
         id: userId,
-        ...createPasskeyOnlyCondition(server, false)
+        passkeyOnly: false
       }),
       result: "id"
     },

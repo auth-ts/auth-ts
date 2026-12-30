@@ -61,11 +61,11 @@ function getColumn(table: TableName, field: string) {
   return column
 }
 
-export function getColumnName(table: TableName, field: string): string {
+function getColumnName(table: TableName, field: string): string {
   return getColumn(table, field).name
 }
 
-export function getTableName(table: TableName): string {
+function getTableName(table: TableName): string {
   return toSnakeCase(table)
 }
 
@@ -108,14 +108,69 @@ export function compileStep(
   // SQLite reads a row again to return something for it.
   const returning = isCounted ? " RETURNING 1" : ""
   const params: unknown[] = []
+  const { optionalFlags = [] } = step
 
   function getStorage(table: TableName, field: string): IdStorage {
     const { idTable } = getColumn(table, field)
     return idTable === null ? "text" : ids[idTable].storage
   }
 
-  function getReference(table: TableName, alias: string, field: string): Reference {
-    return { sql: `${alias}.${getColumnName(table, field)}`, storage: getStorage(table, field) }
+  // `isJoined` is only for the query that has the row of `joinOptionalFlags`, not for one inside it.
+  function getReference(
+    table: TableName,
+    alias: string,
+    field: string,
+    isJoined = false
+  ): Reference {
+    const column = getColumnName(table, field)
+
+    if (!isOptionalFlag(table, field)) {
+      return { sql: `${alias}.${column}`, storage: getStorage(table, field) }
+    }
+
+    const flag = `COALESCE(${column}, FALSE)`
+
+    return {
+      sql: isJoined
+        ? flag
+        : `(SELECT ${flag} FROM user AS stored${joinOptionalFlags()} WHERE stored.id = ${alias}.id)`,
+      storage: "text"
+    }
+  }
+
+  function isOptionalFlag(table: TableName, field: string): boolean {
+    return table === "user" && optionalFlags.some((flag) => flag === field)
+  }
+
+  // SQL refuses a column that doesn't exist, so this adds a row that has them without a value. A natural
+  // join makes one column of two with the same name, and the left one wins. So the name alone is what the
+  // user has if the column exists, and otherwise nothing. It reads the user only once.
+  function joinOptionalFlags(): string {
+    const list = optionalFlags.map(
+      (flag) => `CAST(NULL AS BOOLEAN) AS ${getColumnName("user", flag)}`
+    )
+
+    return ` NATURAL LEFT JOIN (SELECT ${list.join(", ")}) AS missing`
+  }
+
+  function hasOptionalFlag(table: TableName, { or = [], ...fields }: AnyWhere): boolean {
+    return (
+      Object.keys(fields).some((field) => isOptionalFlag(table, field)) ||
+      or.some((where) => hasOptionalFlag(table, where))
+    )
+  }
+
+  // One record by its conditions, as the only one in its query.
+  function compileSource(
+    table: TableName,
+    alias: string,
+    where: AnyWhere,
+    getParent: GetParent
+  ): string {
+    const name = getTableName(table)
+    const isJoined = hasOptionalFlag(table, where)
+
+    return `FROM ${name}${alias === name ? "" : ` AS ${alias}`}${isJoined ? joinOptionalFlags() : ""} WHERE ${compileWhere(table, alias, where, getParent, isJoined)}`
   }
 
   // As text, because numbers in JavaScript, and in what D1 returns, are only exact up to 2^53.
@@ -125,22 +180,12 @@ export function compileStep(
 
   // Drivers return dates of Postgres in different ways, some without a time zone. Only for a result, so
   // that conditions and the order still use the index.
-  function readSelected(table: TableName, alias: string, field: string): string {
-    const reference = getReference(table, alias, field)
+  function readSelected(table: TableName, alias: string, field: string, isJoined: boolean): string {
+    const reference = getReference(table, alias, field, isJoined)
 
     return dialect === "postgresql" && getColumn(table, field).type === "TIME"
       ? `CAST(EXTRACT(EPOCH FROM ${reference.sql}) * 1000 AS BIGINT)`
       : readAsText(reference)
-  }
-
-  // SQL refuses a column that doesn't exist. But a name without a table belongs to the closest query
-  // that has it. Here that is the record if it has the column, and otherwise the query around it, where
-  // it's always false.
-  function readOptional(table: TableName, alias: string, field: string): string {
-    const column = getColumnName(table, field)
-    const key = getKeyName(table)
-
-    return `(SELECT (SELECT ${column} FROM ${getTableName(table)} AS stored WHERE stored.${key} = ${alias}.${key}) FROM (SELECT FALSE AS ${column}) AS missing)`
   }
 
   // Never changes the side with an index. `targetId` is always text, whatever it refers to.
@@ -292,16 +337,18 @@ export function compileStep(
     table: TableName,
     alias: string,
     { or, ...fields }: AnyWhere,
-    getParent: GetParent
+    getParent: GetParent,
+    isJoined = false
   ): string {
     const conditions = Object.entries(fields).map(([field, condition]) =>
-      isOperator(condition) && "optional" in condition
-        ? `${readOptional(table, alias, field)} = ${addParam(condition.optional)}`
-        : compileCondition(getReference(table, alias, field), condition, getParent)
+      compileCondition(getReference(table, alias, field, isJoined), condition, getParent)
     )
 
     if (or !== undefined) {
-      const alternatives = or.map((where) => `(${compileWhere(table, alias, where, getParent)})`)
+      const alternatives = or.map(
+        (where) => `(${compileWhere(table, alias, where, getParent, isJoined)})`
+      )
+
       conditions.push(alternatives.length < 1 ? "1 = 0" : `(${alternatives.join(" OR ")})`)
     }
 
@@ -325,7 +372,7 @@ export function compileStep(
     const alias = name === parentTable ? "related" : name
 
     const query = (result: string) =>
-      `(SELECT ${result} FROM ${name}${alias === name ? "" : ` AS ${alias}`} WHERE ${compileWhere(table, alias, check.where, getParent)})`
+      `(SELECT ${result} ${compileSource(table, alias, check.where, getParent)})`
 
     if ("lt" in check) {
       return `${query("count(*)")} < ${addParam(check.lt)}`
@@ -338,12 +385,13 @@ export function compileStep(
     table: TableName,
     where: AnyWhere,
     when: readonly Check[] = [],
-    getParent: GetParent
+    getParent: GetParent,
+    isJoined = false
   ): string {
     const name = getTableName(table)
 
     return [
-      compileWhere(table, name, where, getParent),
+      compileWhere(table, name, where, getParent, isJoined),
       ...when.map((check) => compileCheck(check, name, getParent))
     ].join(" AND ")
   }
@@ -406,9 +454,20 @@ export function compileStep(
       }))
     ]
 
+    // With several users, the name of the column alone could be from any of them.
+    const [user, ...otherUsers] = selected.filter((item) => item.table === "user")
+
+    const isJoined =
+      user !== undefined &&
+      otherUsers.length < 1 &&
+      (user.fields.some((field) => isOptionalFlag("user", field)) ||
+        (table === "user" && hasOptionalFlag("user", input.where)))
+
     // Some drivers return a row as an object, so every name has to be different.
     const list = selected
-      .flatMap((item) => item.fields.map((field) => readSelected(item.table, item.alias, field)))
+      .flatMap((item) =>
+        item.fields.map((field) => readSelected(item.table, item.alias, field, isJoined))
+      )
       .map((column, index) => `${column} AS value${index}`)
 
     const joins = includes.map(
@@ -416,7 +475,11 @@ export function compileStep(
         ` LEFT JOIN ${getTableName(table)} AS ${alias} ON ${compileWhere(table, alias, where, getParent)}`
     )
 
-    const conditions = compileConditions(table, input.where, input.when, getParent)
+    if (isJoined) {
+      joins.push(joinOptionalFlags())
+    }
+
+    const conditions = compileConditions(table, input.where, input.when, getParent, isJoined)
 
     const orderBy =
       "findMany" in input && (input.orderBy ?? []).length > 0
@@ -466,15 +529,19 @@ export function compileStep(
       .map(([field, value]) => compileValue(value, getStorage(table, field), getParent))
       .join(", ")
 
-    const conditions = [
-      ...(from === undefined ? [] : [compileWhere(from.table, source!, from.where, getParent)]),
-      ...(when ?? []).map((check) => compileCheck(check, source ?? "", getParent))
-    ]
+    const record =
+      from === undefined ? null : compileSource(from.table, source!, from.where, getParent)
+
+    const checks = (when ?? [])
+      .map((check) => compileCheck(check, source ?? "", getParent))
+      .join(" AND ")
 
     const rows =
-      conditions.length < 1
-        ? `VALUES (${list})`
-        : `SELECT ${list}${source === null ? "" : ` FROM ${source}`} WHERE ${conditions.join(" AND ")}`
+      record !== null
+        ? `SELECT ${list} ${record}${checks && ` AND ${checks}`}`
+        : checks
+          ? `SELECT ${list} WHERE ${checks}`
+          : `VALUES (${list})`
 
     const conflict =
       onConflict === undefined ? "" : ` ${compileConflict(table, onConflict, conflictFields)}`
@@ -559,7 +626,7 @@ export function compileStep(
 
   // A join would read more rows on SQLite, which copies the updated ones first.
   function compileSourceQuery({ table, where }: Source, result: string): string {
-    return `(SELECT ${result} FROM ${getTableName(table)} AS source WHERE ${compileWhere(table, "source", where, noParent)})`
+    return `(SELECT ${result} ${compileSource(table, "source", where, noParent)})`
   }
 
   function compileUpdate(
@@ -629,10 +696,8 @@ export function compileStep(
   }
 
   if ("count" in step) {
-    const conditions = compileConditions(step.count, step.where, [], noParent)
-
     return {
-      statement: `SELECT count(*) AS count FROM ${getTableName(step.count)} WHERE ${conditions}`,
+      statement: `SELECT count(*) AS count ${compileSource(step.count, getTableName(step.count), step.where, noParent)}`,
       params,
       readResult: ([row]) => Number(row![0])
     }

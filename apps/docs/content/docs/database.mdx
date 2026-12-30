@@ -246,7 +246,7 @@ Skip this if you never set `allowPasskeyOnly`. To pause it together with passkey
    pnpm exec auth-ts generate --allow-removal
    ```
 
-Two checks protect you if you skip a step. If `allowPasskeyOnly` is gone while someone still only allows passkeys, every action returns `unexpected_error` and the log says why. Without `--allow-removal`, `generate` refuses to drop `passkey_only` or the `recovery_code` table from your Drizzle schema. Neither can help if [`auth-schema.ts` was missing or old](#keep-auth-schemats-in-git) and the migration drops the column first. Then those accounts can be opened with their other sign-in methods.
+Two checks protect you if you skip a step. If `allowPasskeyOnly` is gone while someone still only allows passkeys, they still need one: anything else returns `passkey_required`, and the log says why. They can't sign in at all if passkeys are off, or use a recovery code. Nobody else notices. Without `--allow-removal`, `generate` refuses to drop `passkey_only` or the `recovery_code` table from your Drizzle schema. Neither can help if [`auth-schema.ts` was missing or old](#keep-auth-schemats-in-git) and the migration drops the column first. Then those accounts can be opened with their other sign-in methods.
 
 ## Stop using passkeys
 
@@ -293,7 +293,7 @@ To pause it, set `enabled: false` in `twoFactor`. That stops new setups, and peo
 3. **Remove `twoFactor` from `createAuth` and deploy.**
 4. **Delete the columns and tables.** Generate the schema with `--allow-removal`, then create and apply the migration. Applying it drops `two_factor`, which is empty after step 2, and `user.two_factor_enabled`. It also drops `recovery_code` with any codes that are left, unless you allow passkey-only accounts.
 
-If you skip a step, every action returns `unexpected_error` while someone still has two-step verification, and the log says why. Without `--allow-removal`, `generate` refuses to drop `two_factor_enabled` and `two_factor`. Neither can help if a migration drops the column first, because you wrote it by hand or [`auth-schema.ts` was missing or old](#keep-auth-schemats-in-git). Then nothing knows who had it, and their password is enough.
+If you skip a step, people who still have two-step verification can't get in with only their password. It returns `two_factor_required`, but this app has no second step to offer, so the log says why. [What they can't do](/docs/production/several-apps#different-options) is the same as with several apps. Nobody else notices. Without `--allow-removal`, `generate` refuses to drop `two_factor_enabled` and `two_factor`. Neither can help if a migration drops the column first, because you wrote it by hand or [`auth-schema.ts` was missing or old](#keep-auth-schemats-in-git). Then nothing knows who had it, and their password is enough.
 
 ### Remove only one method
 
@@ -484,7 +484,7 @@ export const database = sqlAdapter(
 
 Pass `database` to `createAuth`. For Postgres, `dialect` is `"postgresql"`. The settings also have `plural`, `camelCase` and [`id`](#ids).
 
-On Postgres, run `transaction` with repeatable read isolation, so a one-time code can't be used twice at the same moment. Postgres then sometimes refuses a transaction or a single write with the error code `40001` or `40P01`. Throw that error as it is, and auth.ts tries again, up to five times in total. It never sends anything again after another error, such as a lost connection, because the write could have been saved.
+On Postgres, run `transaction` with repeatable read isolation, so a one-time code can't be used twice at the same moment. Postgres then sometimes refuses a transaction or a single write with the error code `40001` or `40P01`. Throw that error as it is, and auth.ts tries again, up to 20 times in total. It never sends anything again after another error, such as a lost connection, because the write could have been saved.
 
 To get the tables as SQL:
 
@@ -567,7 +567,7 @@ await client
   .updateOne({ _id: session.userId }, { $set: { updatedAt: new Date() }, $unset: { name: "" } })
 ```
 
-If your own code creates users, also set `twoFactorEnabled` and `passkeyOnly` to `false`.
+If your own code creates users, you can leave out `twoFactorEnabled` and `passkeyOnly`. Without a value, both count as `false`.
 
 ## Without SQL
 
@@ -602,7 +602,7 @@ A step of a transaction has everything that the method takes, so the other six c
 
 ```ts title="src/lib/adapter.ts"
 import type { DatabaseAdapter, Step, StepResults } from "@auth-ts/auth/adapters"
-import { hasField, runSteps } from "./store"
+import { runSteps } from "./store"
 
 // A step has the result that its method returns.
 async function run<T>(step: object): Promise<T> {
@@ -611,15 +611,7 @@ async function run<T>(step: object): Promise<T> {
 }
 
 export const database: DatabaseAdapter = {
-  async findOne(table, { optional = [], ...input }) {
-    for (const field of optional) {
-      if (!(await hasField(table, field))) {
-        return null
-      }
-    }
-
-    return await run({ findOne: table, ...input })
-  },
+  findOne: (table, input) => run({ findOne: table, ...input }),
   findMany: (table, input) => run({ findMany: table, ...input }),
   count: (table, input) => run({ count: table, ...input }),
   // The methods always count. A step only does if it asks for it.
@@ -638,8 +630,7 @@ export const database: DatabaseAdapter = {
 }
 ```
 
-- **`optional`** has fields that your database may not have, because their option was never turned on. `findOne` returns `null` without them, and a step in a transaction never has it. The [`optional` in a `where`](#what-the-steps-contain) is something else. If your database can look for any field, leave `hasField` out.
-- **A `cleanup`** deletes expired records and has nothing to count, so the method returns `0`. See the [rules](#rules).
+A `cleanup` deletes expired records and has nothing to count, so the method returns `0`. See the [rules](#rules).
 
 `runSteps` returns this for each step, in the same order:
 
@@ -661,13 +652,14 @@ An `insert` with `onConflict` never asks for the ID, because it could be the one
 
 ### What the steps contain
 
-`DatabaseRecords` has the type of every record. You decide how to store and name them. Flags such as `passkeyOnly` are always `true` or `false`, and dates such as `createdAt` are always a `Date`, in what you get and in what you return. Keep their milliseconds. Only `resetAt` of a rate limit is a number, so auth.ts can add to it.
+`DatabaseRecords` has the type of every record. You decide how to store and name them. Flags such as `passkeyOnly` are always `true` or `false`, also for a user without a value, and dates such as `createdAt` are always a `Date`, in what you get and in what you return. Keep their milliseconds. Only `resetAt` of a rate limit is a number, so auth.ts can add to it.
 
 The library never sends a function to run inside a transaction, so a database that takes a list of statements works too. Every condition is in the input:
 
-- **`where`** compares fields. `{ expiresAt: { gt: new Date() } }` has an operator and `{ id: "a" }` doesn't. A `Date` is a value, so compare its time, not the object. All of them have to match, and at least one of `or`. `{ passkeyOnly: { optional: true } }` compares a flag that your database may not have, because no app with the option used it yet. It counts as `false` then, and also if the record has no value. Look for the field every time, because it can be added while your app runs.
+- **`where`** compares fields. `{ expiresAt: { gt: new Date() } }` has an operator and `{ id: "a" }` doesn't. A `Date` is a value, so compare its time, not the object. All of them have to match, and at least one of `or`.
 - **`when`** looks at other records: one has to exist, none may exist, or there have to be fewer than a number. `anyOf` has groups of these, and one group has to pass.
 - **`from`** is a record that has to exist. Otherwise nothing is saved.
+- **`optionalFlags`** can be `passkeyOnly` and `twoFactorEnabled`, the two flags of a user that need an option this app doesn't have. The steps still select and compare them, because [another app](/docs/production/several-apps#different-options) with the same database can have the option. Without fixed columns, ignore it. With them, these two may be missing and count as `false` then. Look for them every time, because they can be added while your app runs. Any other missing column has to be an error.
 - **`parent("userId")`** is a value from another record: the one in `from`, or else the one that is found, updated or deleted.
 - **`inserted("user", "id")`** is a value from the record that the step right before it inserted, if that also matches the conditions you pass. Otherwise there is none, and you can throw an error. An earlier step or another transaction never counts.
 

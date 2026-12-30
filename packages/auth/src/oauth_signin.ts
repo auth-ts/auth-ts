@@ -1,6 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { type Session, createSessionInsertInput, generateSession } from "./session"
-import { createPasskeyOnlyCondition } from "./account_requirements"
 import {
   DatabaseConstraintError,
   type Check,
@@ -457,9 +456,7 @@ async function createSessionFromOAuthSignin(
       {
         delete: "verification",
         where: signinSession,
-        when: [
-          { exists: "user", where: { id: userId, ...createPasskeyOnlyCondition(server, true) } }
-        ]
+        when: [{ exists: "user", where: { id: userId, passkeyOnly: true } }]
       },
       ...accountSteps,
       {

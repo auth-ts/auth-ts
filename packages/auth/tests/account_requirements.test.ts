@@ -145,7 +145,11 @@ describe.each(cases)("an app without the options ($name)", ({ options, migrate }
     await migrate?.(app.database)
 
     return async () => {
-      expect(app.logs.filter(({ type }) => type.includes("error"))).toEqual([])
+      // The only ones are about an account that needs an option.
+      for (const { message } of app.logs.filter(({ type }) => type.includes("error"))) {
+        expect(message).toMatch(/^this account .+ but createAuth doesn't have /)
+      }
+
       await app.database.close()
     }
   })
@@ -215,41 +219,34 @@ describe.each(cases)("an app without the options ($name)", ({ options, migrate }
     return { resetByEmail, resetByPhone }
   }
 
-  // Right before the session is saved, after everything the request read.
-  function beforeSessionIsSaved(run: () => Promise<unknown>): () => boolean {
+  // Right before the transaction with the step, after everything the request read.
+  function beforeStep(
+    matches: (step: Step) => boolean,
+    run: () => Promise<unknown>
+  ): () => boolean {
     const { database } = app.database
-    const { transaction, insert } = database
+    const { transaction } = database
     let hasRun = false
 
-    const runOnce = async () => {
-      if (!hasRun) {
+    const spy = vi.spyOn(database, "transaction").mockImplementation((async (
+      steps: readonly Step[]
+    ) => {
+      if (!hasRun && steps.some(matches)) {
         hasRun = true
         await run()
       }
-    }
 
-    const spies = [
-      vi.spyOn(database, "transaction").mockImplementation((async (steps: readonly Step[]) => {
-        if (steps.some((step) => "insert" in step && step.insert === "session")) {
-          await runOnce()
-        }
-
-        return await transaction.call(database, steps)
-      }) as DatabaseAdapter["transaction"]),
-      vi.spyOn(database, "insert").mockImplementation((async (table: "session", input: any) => {
-        if (table === "session") {
-          await runOnce()
-        }
-
-        return await insert.call(database, table, input)
-      }) as DatabaseAdapter["insert"])
-    ]
+      return await transaction.call(database, steps)
+    }) as DatabaseAdapter["transaction"])
 
     return () => {
-      spies.forEach((spy) => spy.mockRestore())
+      spy.mockRestore()
       return hasRun
     }
   }
+
+  const beforeSessionIsSaved = (run: () => Promise<unknown>) =>
+    beforeStep((step) => "insert" in step && step.insert === "session", run)
 
   test("signs in every way while the account needs nothing", async () => {
     for (const [name, finish] of Object.entries(await startSignins())) {
@@ -451,6 +448,80 @@ describe.each(cases)("an app without the options ($name)", ({ options, migrate }
     await expectOk(browser.run("set_password_update_new_password", { newPassword }))
   })
 
+  // What gets the codes, or goes with the second step, can only be removed by an app with the option.
+  const removals = {
+    emailAddress: {
+      error: "used_for_two_factor",
+      lateError: "last_signin_method",
+      async start() {
+        await expectOk(browser.run("start_email_address_update"))
+        await verifyIdentityWithPasskey(app, browser, passkey)
+      },
+      finish: () =>
+        browser.run("set_email_address_update_new_email_address", { newEmailAddress: null })
+    },
+    phoneNumber: {
+      error: "used_for_two_factor",
+      lateError: "last_signin_method",
+      async start() {
+        await expectOk(browser.run("start_phone_number_update"))
+        await verifyIdentityWithPasskey(app, browser, passkey)
+      },
+      finish: () =>
+        browser.run("set_phone_number_update_new_phone_number", { newPhoneNumber: null })
+    },
+    passwordHash: {
+      error: "unexpected_error",
+      lateError: "conflict",
+      async start() {
+        await expectOk(browser.run("start_password_update"))
+        await expectOk(browser.run("verify_password_update_user_password", { password }))
+      },
+      finish: () => browser.run("set_password_update_new_password", { newPassword: null })
+    }
+  }
+
+  describe.each(Object.keys(removals) as (keyof typeof removals)[])("removing %s", (field) => {
+    const { error, lateError, start, finish } = removals[field]
+
+    const readUser = async () =>
+      await app.database.database.findOne("user", {
+        where: { id: userId },
+        select: ["emailAddress", "phoneNumber", "passwordHash"]
+      })
+
+    test("works for an account without a second step", async () => {
+      await start()
+      await expectOk(finish())
+      expect((await readUser())![field]).toBeNull()
+    })
+
+    test("is refused for one that has it", async () => {
+      await start()
+      const user = await readUser()
+      await turnOn("twoFactorEnabled")
+      expect(await finish()).toBe(error)
+      expect(await readUser()).toEqual(user)
+      expect((await app.auth.getUser(userId)).twoFactorEnabled).toBe(true)
+
+      expect(app.logs.at(-1)!.message).toContain("password: { twoFactor }")
+    })
+
+    test("is refused if it's turned on right before that", async () => {
+      await start()
+      const user = await readUser()
+
+      const restore = beforeStep(
+        (step) => "update" in step && step.update === "user" && field in step.set,
+        () => turnOn("twoFactorEnabled")
+      )
+
+      expect(await finish()).toBe(lateError)
+      expect(restore()).toBe(true)
+      expect(await readUser()).toEqual(user)
+    })
+  })
+
   test("a passkey-only account keeps its last passkey", async () => {
     await turnOn("passkeyOnly")
 
@@ -460,6 +531,182 @@ describe.each(cases)("an app without the options ($name)", ({ options, migrate }
 
     expect(await browser.run("start_passkey_deletion", { passkeyId })).toBe("last_signin_method")
   })
+})
+
+const twoFactor = { methods: ["totp" as const] }
+
+// The tables are the ones of the last, so an app without an option shares them with one that has it.
+const combinations: Record<string, TestAppOptions> = {
+  "neither option": {},
+  "only passkey-only": { allowPasskeyOnly: true },
+  "only two-step": { twoFactor },
+  "both, turned off": {
+    allowPasskeyOnly: true,
+    disabledMethods: ["passkey"],
+    twoFactor: { ...twoFactor, enabled: false }
+  },
+  both: { allowPasskeyOnly: true, twoFactor }
+}
+
+describe.each([
+  ["SQLite", createSQLiteDatabase],
+  ["Drizzle on D1", createDrizzleD1Database],
+  ["Postgres", createDrizzlePostgresDatabase],
+  ["MongoDB", () => createMongoDatabase(mongo!)]
+])("each combination of the options (%s)", (_, createDatabase) => {
+  test("asks each account for what it needs, whether the app is new or in use", async () => {
+    const app = await createTestApp({ ...withOptions, createDatabase })
+    const { database } = app.database
+
+    const reopen = async (options: TestAppOptions) =>
+      await createTestApp({
+        ...withoutOptions,
+        ...options,
+        createDatabase: async () => app.database
+      })
+
+    const used = new Map<string, TestApp>()
+
+    for (const [name, options] of Object.entries(combinations)) {
+      used.set(name, await reopen(options))
+    }
+
+    const accounts = [
+      { passkeyOnly: false, twoFactorEnabled: false, result: "ok", missing: null },
+      {
+        passkeyOnly: true,
+        twoFactorEnabled: false,
+        result: "passkey_required",
+        missing: "allowPasskeyOnly"
+      },
+      {
+        passkeyOnly: false,
+        twoFactorEnabled: true,
+        result: "two_factor_required",
+        missing: "twoFactor"
+      },
+      {
+        passkeyOnly: true,
+        twoFactorEnabled: true,
+        result: "passkey_required",
+        missing: "allowPasskeyOnly"
+      }
+    ].map((account, index) => ({ ...account, emailAddress: `user${index}@example.com` }))
+
+    const userIds: string[] = []
+
+    for (const { emailAddress } of accounts) {
+      userIds.push(await signUp(app, app.openBrowser(), { emailAddress }))
+    }
+
+    // Nobody needs anything yet.
+    for (const usedApp of used.values()) {
+      for (const { emailAddress } of accounts) {
+        await expectOk(usedApp.openBrowser().run("sign_in", { emailAddress, password }))
+      }
+    }
+
+    for (const [index, { passkeyOnly, twoFactorEnabled }] of accounts.entries()) {
+      const where = { id: userIds[index]! }
+      await database.update("user", { where, set: { passkeyOnly, twoFactorEnabled } })
+    }
+
+    for (const [name, options] of Object.entries(combinations)) {
+      for (const testedApp of [used.get(name)!, await reopen(options)]) {
+        for (const [index, account] of accounts.entries()) {
+          const { emailAddress, result, passkeyOnly, twoFactorEnabled, missing } = account
+          const user = await testedApp.auth.getUser(userIds[index]!)
+          expect(user).toMatchObject({ passkeyOnly, twoFactorEnabled })
+          testedApp.logs.length = 0
+
+          expect(await testedApp.openBrowser().run("sign_in", { emailAddress, password })).toBe(
+            result
+          )
+
+          // Only an app without the option has something to say. The last one that opens has the logs.
+          if (testedApp !== used.get(name)) {
+            expect(testedApp.logs.map(({ message }) => message)).toEqual(
+              missing === null || missing in options ? [] : [expect.stringContaining(missing)]
+            )
+          }
+        }
+      }
+    }
+
+    await app.database.close()
+  })
+})
+
+// Statements that only lock aren't sent to D1. Sign-ins still can't slip past a change that ends the
+// other sessions.
+test.each([
+  ["D1", createD1Database],
+  ["MongoDB", () => createMongoDatabase(mongo!)]
+])("a change at the same time as sign-ins leaves no session (%s)", async (_, createDatabase) => {
+  const app = await createTestApp({ ...withOptions, createDatabase })
+
+  const oldApp = await createTestApp({
+    ...withoutOptions,
+    createDatabase: async () => app.database
+  })
+
+  const { database } = app.database
+  const userId = await signUp(app, app.openBrowser())
+
+  for (const [flag, error] of [
+    ["passkeyOnly", "passkey_required"],
+    ["twoFactorEnabled", "two_factor_required"]
+  ] as const) {
+    const results = new Set<string>()
+
+    for (let delay = 0; delay < 10; delay++) {
+      const signins = [app, oldApp, app, oldApp].map(({ openBrowser }) =>
+        openBrowser().run("sign_in", { emailAddress, password })
+      )
+
+      await new Promise((resolve) => setTimeout(resolve, delay * 3))
+
+      await database.transaction([
+        { update: "user", where: { id: userId }, set: { [flag]: true } },
+        { delete: "session", where: { userId } }
+      ])
+
+      for (const result of await Promise.all(signins)) {
+        results.add(result)
+      }
+
+      expect(await app.database.count("session")).toBe(0)
+      await database.update("user", { where: { id: userId }, set: { [flag]: false } })
+    }
+
+    expect([...results].filter((result) => result !== "ok")).toEqual([error])
+  }
+
+  await app.database.close()
+})
+
+test.each([
+  ["passkey_only", { allowPasskeyOnly: true }],
+  ["two_factor_enabled", { twoFactor }]
+])("an app with the option says that its column %s is missing", async (column, options) => {
+  for (const createDatabase of [createSQLiteDatabase, createDrizzlePostgresDatabase]) {
+    const app = await createTestApp({ ...withoutOptions, createDatabase })
+    await signUp(app, app.openBrowser())
+
+    const laterApp = await createTestApp({
+      ...withoutOptions,
+      ...options,
+      createDatabase: async () => app.database
+    })
+
+    expect(await laterApp.openBrowser().run("sign_in", { emailAddress, password })).toBe(
+      "unexpected_error"
+    )
+
+    expect(laterApp.logs[0]!.message).toContain(column)
+    await expectOk(app.openBrowser().run("sign_in", { emailAddress, password }))
+    await app.database.close()
+  }
 })
 
 describe.each([

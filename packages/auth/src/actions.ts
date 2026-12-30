@@ -240,8 +240,7 @@ import {
   parseClientDataJSON
 } from "./webauthn/parse"
 import { encodeBase64 } from "@oslojs/encoding"
-import { getUserTwoFactorMethods } from "./two_factor"
-import type { TwoFactorMethod } from "./two_factor_options"
+import { isUsedForTwoFactor } from "./two_factor"
 import { startTwoFactorVerification } from "./two_factor_verification_actions"
 import { deleteUserVerification, isVerifyingAction } from "./verification"
 
@@ -2382,14 +2381,11 @@ export async function setEmailAddressUpdateNewEmailAddressAction(
 
   if (newEmailAddress === null) {
     let user
-    let twoFactorMethods: TwoFactorMethod[] = []
+    let usedForTwoFactor: boolean
 
     try {
       user = await getUser(server, session.userId)
-
-      if (user.twoFactorEnabled) {
-        twoFactorMethods = await getUserTwoFactorMethods(server, user.id)
-      }
+      usedForTwoFactor = await isUsedForTwoFactor(server, user, "email_code")
     } catch (error) {
       if (error instanceof ItemNotFoundError) {
         return { errorCode: "conflict" }
@@ -2403,7 +2399,7 @@ export async function setEmailAddressUpdateNewEmailAddressAction(
       return { errorCode: "email_address_not_set" }
     }
 
-    if (twoFactorMethods.includes("email_code")) {
+    if (usedForTwoFactor) {
       return { errorCode: "used_for_two_factor" }
     }
 
@@ -3913,6 +3909,15 @@ export async function setPasswordUpdateSessionNewPasswordAction(
       }
 
       logActionInternalError(server, `failed to get user: ${String(error)}`)
+      return { errorCode: "unexpected_error" }
+    }
+
+    if (user.twoFactorEnabled && !server.twoFactor) {
+      logActionInternalError(
+        server,
+        "this account has two-step verification, which ends when its password is removed, but createAuth doesn't have password: { twoFactor }. Add it, with enabled: false to stop new registrations."
+      )
+
       return { errorCode: "unexpected_error" }
     }
 

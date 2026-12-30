@@ -7,7 +7,6 @@ import {
   renewedSessionTokenCookieName,
   temporarySessionTokenCookieName
 } from "./cookies"
-import { createPasskeyOnlyCondition, createTwoFactorCondition } from "./account_requirements"
 import {
   type Check,
   DatabaseConstraintError,
@@ -235,8 +234,8 @@ export async function createSession(
         ],
     {
       id: userId,
-      ...createPasskeyOnlyCondition(server, false),
-      ...(rememberedDeviceId === null && createTwoFactorCondition(server, false))
+      passkeyOnly: false,
+      ...(rememberedDeviceId === null && { twoFactorEnabled: false })
     }
   )
 

@@ -1,5 +1,4 @@
 import { sessionTokenCookieNames } from "./action_definitions"
-import { createPasskeyOnlyCondition } from "./account_requirements"
 import type { Check } from "./database_adapter"
 import { generateEmailCode, hashEmailCode } from "./email_code"
 import { ItemNotFoundError } from "./errors"
@@ -316,7 +315,7 @@ export async function completeTwoFactorRegistration(
         passwordHash: { not: null },
         ...(twoFactorMethod === "email_code" && { emailAddress: { not: null } }),
         ...(twoFactorMethod === "phone_code" && { phoneNumber: { not: null } }),
-        ...createPasskeyOnlyCondition(server, false)
+        passkeyOnly: false
       }
     }
   ]

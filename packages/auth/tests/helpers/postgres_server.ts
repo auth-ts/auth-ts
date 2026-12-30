@@ -1,6 +1,7 @@
 import { drizzle } from "drizzle-orm/postgres-js"
 import postgres from "postgres"
 import { drizzleAdapter } from "../../src/adapters/drizzle"
+import { sqlAdapter, type SQLDriver } from "../../src/adapters/sql"
 import type { DatabaseAdapter } from "../../src/database_adapter"
 import {
   createSchemaSQL,
@@ -27,9 +28,39 @@ export interface PostgresServerDatabase extends TestDatabase {
 
 const maxWait = 5000
 
-/** Makes a new database on the server, and removes it again. */
+function createPreparedDriver(client: postgres.Sql): SQLDriver {
+  const run = async (
+    client: postgres.Sql | postgres.TransactionSql,
+    statement: string,
+    params: unknown[]
+  ) => [
+    ...(await client
+      .unsafe(statement, params as postgres.ParameterOrJSON<never>[], { prepare: true })
+      .values())
+  ]
+
+  return {
+    query: (statement, params) => run(client, statement, params),
+    transaction: async (statements) =>
+      (await client.begin("ISOLATION LEVEL REPEATABLE READ", async (transaction) => {
+        const results: unknown[][][] = []
+
+        for (const { statement, params } of statements) {
+          results.push(await run(transaction, statement, params))
+        }
+
+        return results
+      })) as unknown[][][]
+  }
+}
+
+/**
+ * Makes a new database on the server, and removes it again. With `usesPrepared`, each connection keeps
+ * its prepared statements, and `connect` gives one of them.
+ */
 export async function createPostgresServerDatabase(
-  config: SchemaConfig
+  config: SchemaConfig,
+  usesPrepared = false
 ): Promise<PostgresServerDatabase> {
   const name = `auth_ts_test_${crypto.randomUUID().replaceAll("-", "")}`
   const admin = postgres(postgresURL!, { max: 1 })
@@ -47,7 +78,11 @@ export async function createPostgresServerDatabase(
   const client = open(5)
   await client.unsafe(createSchemaSQL(config, "postgresql"))
   const options = getDatabaseOptions(config)
-  const createAdapter = (client: postgres.Sql) => drizzleAdapter(drizzle({ client }), options)
+
+  const createAdapter = (client: postgres.Sql) =>
+    usesPrepared
+      ? sqlAdapter(createPreparedDriver(client), { ...options, dialect: "postgresql" })
+      : drizzleAdapter(drizzle({ client }), options)
 
   return {
     ...createTestDatabase(

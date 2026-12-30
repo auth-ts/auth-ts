@@ -1,3 +1,4 @@
+import { logMissingOption } from "./account_requirements"
 import { decodeBase64 } from "@oslojs/encoding"
 import {
   type ActionInputKey,
@@ -185,7 +186,6 @@ import { InvalidActionValuesError } from "./errors"
 import { handleOAuthCallback } from "./oauth_callback"
 import { generateLongItemId } from "./random"
 import { getClientIPAddressRateLimitKey } from "./ratelimit"
-import { checkRemovedConfiguration } from "./removed_configuration"
 import { isTemporarySessionToken } from "./session_token"
 import {
   type ActionServer,
@@ -1858,8 +1858,6 @@ async function actionRoute(
   let result: ActionResult
 
   try {
-    await checkRemovedConfiguration(server)
-
     result = await actionHandlers[actionName](server, actionValues)
   } catch (error) {
     if (error instanceof InvalidActionValuesError) {
@@ -1899,6 +1897,7 @@ async function actionRoute(
   if ("errorCode" in result) {
     const { errorCode, twoFactorVerificationSessionToken } = result
     logActionErrorResult(server, errorCode)
+    logMissingOption(server, errorCode)
 
     const body = {
       ok: false,

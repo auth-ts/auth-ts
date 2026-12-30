@@ -55,8 +55,7 @@ import {
   sendSigninPhoneCode,
   sendSignupPhoneNumberVerificationCode
 } from "./phone_messages"
-import { getUserTwoFactorMethods } from "./two_factor"
-import type { TwoFactorMethod } from "./two_factor_options"
+import { isUsedForTwoFactor } from "./two_factor"
 import { startTwoFactorVerification } from "./two_factor_verification_actions"
 import { verifyPhoneNumberPattern } from "./phone_number"
 import {
@@ -1132,14 +1131,11 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
 
   if (newPhoneNumber === null) {
     let user
-    let twoFactorMethods: TwoFactorMethod[] = []
+    let usedForTwoFactor: boolean
 
     try {
       user = await getUser(server, session.userId)
-
-      if (user.twoFactorEnabled) {
-        twoFactorMethods = await getUserTwoFactorMethods(server, user.id)
-      }
+      usedForTwoFactor = await isUsedForTwoFactor(server, user, "phone_code")
     } catch (error) {
       if (error instanceof ItemNotFoundError) {
         return { errorCode: "conflict" }
@@ -1153,7 +1149,7 @@ export async function setPhoneNumberUpdateNewPhoneNumberAction(
       return { errorCode: "phone_number_not_set" }
     }
 
-    if (twoFactorMethods.includes("phone_code")) {
+    if (usedForTwoFactor) {
       return { errorCode: "used_for_two_factor" }
     }
 

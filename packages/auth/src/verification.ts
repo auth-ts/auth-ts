@@ -1,6 +1,5 @@
 import { sessionTokenCookieNames, type VerifyingAction } from "./action_definitions"
 import { endCookie, getServerCookie, getSessionId } from "./cookies"
-import { createPasskeyOnlyCondition } from "./account_requirements"
 import {
   type Check,
   DatabaseConstraintError,
@@ -215,7 +214,7 @@ export async function insertUserCodeVerification(
         insert: "verification",
         from: {
           table: "user",
-          where: { id: userId, ...contact, ...createPasskeyOnlyCondition(server, false) }
+          where: { id: userId, ...contact, passkeyOnly: false }
         },
         values: { ...values, ...createIdValues(createId(server, "verification")), userId },
         result: "id"

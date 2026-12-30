@@ -1,6 +1,5 @@
 import { sessionTokenCookieNames } from "./action_definitions"
 import { type Session, createSessionInsertInput, generateSession } from "./session"
-import { createPasskeyOnlyCondition } from "./account_requirements"
 import { DatabaseConstraintError, parent } from "./database_adapter"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
@@ -189,7 +188,7 @@ export async function completePhoneCodeSigninSession(
           server,
           session,
           [{ exists: "verification", where: { ...signinSession, userId } }],
-          { id: userId, ...createPasskeyOnlyCondition(server, false) }
+          { id: userId, passkeyOnly: false }
         ),
         result: "id"
       },

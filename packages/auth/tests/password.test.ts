@@ -223,7 +223,7 @@ describe.each([
       expect.objectContaining({
         findOne: "verification",
         include: expect.objectContaining({
-          user: expect.objectContaining({ select: twoFactor ? ["twoFactorEnabled"] : [] })
+          user: expect.objectContaining({ select: ["twoFactorEnabled"] })
         })
       })
     ])

@@ -64,9 +64,9 @@ export function drizzleAdapter(
     camelCase: "switch"
   })
 
-  const [dialect, driver] = isPostgres(db)
-    ? (["postgresql", createPostgresDriver(db)] as const)
-    : (["sqlite", createSQLiteDriver(db)] as const)
+  const [dialect, driver, isSerialized] = isPostgres(db)
+    ? (["postgresql", createPostgresDriver(db), false] as const)
+    : (["sqlite", ...createSQLiteDriver(db)] as const)
 
   return new SQLDatabase(
     {
@@ -74,7 +74,8 @@ export function drizzleAdapter(
       transaction: (statements) => withDriverError(driver.transaction(statements))
     },
     dialect,
-    options
+    options,
+    isSerialized
   )
 }
 
@@ -130,7 +131,11 @@ function createPostgresDriver(db: PostgresDatabase): SQLDriver {
   }
 }
 
-function createSQLiteDriver(connection: SQLiteDatabase): SQLDriver {
+// D1 runs a batch as one transaction, and nothing else at the same time. Other connections can have
+// several transactions open at once.
+function createSQLiteDriver(
+  connection: SQLiteDatabase
+): [driver: SQLDriver, isSerialized: boolean] {
   // withReplicas of Drizzle 0.45 leaves out batch. Everything here goes to the primary anyway.
   const db = "$primary" in connection ? (connection.$primary as SQLiteDatabase) : connection
 
@@ -139,19 +144,19 @@ function createSQLiteDriver(connection: SQLiteDatabase): SQLDriver {
     throw new Error("Drizzle needs a SQLite connection that is synchronous or has batch")
   }
 
+  const client = "$client" in db ? db.$client : null
+
   // Some drivers refuse to read the rows of a statement that has none.
   function run(database: SQLiteDatabase, statement: SQLStatement): unknown {
     return returnsRows(statement) ? database.all(toSQL(statement)) : database.run(toSQL(statement))
   }
 
-  return {
+  const driver: SQLDriver = {
     async query(statement, params) {
       const result = await run(db, { statement, params })
       return returnsRows({ statement, params }) ? toRows(result) : []
     },
     async transaction(statements) {
-      const client = "$client" in db ? db.$client : null
-
       if (isD1(client)) {
         // Drizzle's own batch cannot send raw queries with parameters to D1.
         const results = await client.batch(
@@ -170,6 +175,8 @@ function createSQLiteDriver(connection: SQLiteDatabase): SQLDriver {
       )
     }
   }
+
+  return [driver, isD1(client)]
 }
 
 // Drizzle's own errors list the query's parameters, which must not reach the logs.

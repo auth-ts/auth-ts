@@ -33,3 +33,19 @@ export const authClient = createAuthClient({ baseURL: "https://auth.example.com"
 Keep `trustedOrigins` as a strict allowlist of exact `https://` origins you control. Never include untrusted origins or `http://` origins in production: listed origins are allowed to call `/api/auth/action`, receive OAuth redirects and act as WebAuthn origins.
 
 Safari can sign people out after 7 days when the auth server is hosted somewhere else than the app, so prefer a route in each app. An app on a completely different domain always needs its own route, because browsers block cookies from other sites.
+
+## Different options
+
+Give every app the same `password.twoFactor` and `passkey.allowPasskeyOnly`. If one shouldn't offer them, set `enabled: false` in `twoFactor` there instead of leaving it out, and don't show the setting for passkey-only accounts.
+
+An app without one of them, for example while you deploy it for the first time, still asks each account for what it needs:
+
+| The account               | In an app without the option                                                                                                                                                                                                                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Uses neither              | Works as always.                                                                                                                                                                                                                                                                                                   |
+| Only allows passkeys      | Everything except a passkey returns `passkey_required`. Recovery codes don't work.                                                                                                                                                                                                                                 |
+| Has two-step verification | A password returns `two_factor_required`, and only an app with the option has the second step. Passkeys, codes and providers sign in as usual. To confirm it's them, people need a passkey. Removing an email address or phone number returns `used_for_two_factor`, and removing the password `unexpected_error`. |
+
+Each refusal logs an `action_internal_error` that names the missing option. auth.ts looks at the account every time, so nothing has to be restarted when someone turns one on.
+
+Add the columns before you deploy an app that has the option. Without them, it returns `unexpected_error`, and the log has the error of your database.

@@ -1,5 +1,4 @@
 import type { VerifyingAction } from "./action_definitions"
-import { createPasskeyOnlyCondition, createTwoFactorCondition } from "./account_requirements"
 import { type Check, type InsertStep, parent, type SilentWriteStep } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import {
@@ -15,6 +14,7 @@ import { createSigninMethodLockStep } from "./signin_method"
 import { verifyTOTP } from "./totp"
 import { decryptTOTPKey, encryptTOTPKey } from "./totp_key_encryption"
 import type { TwoFactorMethod } from "./two_factor_options"
+import type { User } from "./user"
 import {
   createUserActionsDeletionStep,
   createVerificationDeletionStep,
@@ -251,11 +251,27 @@ export function createTwoFactorVerificationSessionsDeletionStep(
 export function createTwoFactorMethodCheck(
   server: Server,
   userId: string,
-  method: TwoFactorMethod
+  method: TwoFactorMethod,
+  isUsed = true
 ): Check {
-  return server.twoFactor
-    ? { exists: "twoFactor", where: { userId, method } }
-    : { exists: "user", where: { id: userId, ...createTwoFactorCondition(server, true) } }
+  if (!server.twoFactor) {
+    return { exists: "user", where: { id: userId, twoFactorEnabled: isUsed } }
+  }
+
+  const where = { userId, method }
+  return isUsed ? { exists: "twoFactor", where } : { missing: "twoFactor", where }
+}
+
+// The same for a user that was already read, so that the error can say why.
+export async function isUsedForTwoFactor(
+  server: SharedServer,
+  user: User,
+  method: TwoFactorMethod
+): Promise<boolean> {
+  return (
+    user.twoFactorEnabled &&
+    (!server.twoFactor || (await getUserTwoFactorMethods(server, user.id)).includes(method))
+  )
 }
 
 // Runs when the enrolled methods change. Everything here was allowed or checked with the methods
@@ -315,7 +331,7 @@ export function createTwoFactorRecoveryCodesDeletionSteps(
   }
 
   // Passkey-only accounts use the same codes.
-  const user = { id: userId, ...createPasskeyOnlyCondition(server, false) }
+  const user = { id: userId, passkeyOnly: false }
   return [
     { delete: "recoveryCode", where: { userId }, when: [{ exists: "user", where: user }, ...when] }
   ]

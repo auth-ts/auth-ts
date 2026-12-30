@@ -14,22 +14,8 @@ import {
   type TableName,
   type UpdateInput
 } from "./database_adapter"
-import {
-  type Dialect,
-  quoteName,
-  renameColumn,
-  renameTable,
-  type SQLDetails,
-  sqlDetails,
-  type SQLNames
-} from "./database_names"
-import {
-  compileStep,
-  getColumnName,
-  getTableName,
-  type SQLStatement,
-  toDialectStatement
-} from "./database_statements"
+import { type Dialect, type SQLDetails, sqlDetails, type SQLNames } from "./database_names"
+import { compileStep, type SQLStatement, toDialectStatement } from "./database_statements"
 import { stripErrorParams } from "./error_redaction"
 import { hasWebauthnUserHandles, type IdColumns, type IdOption, resolveIds } from "./ids"
 
@@ -57,12 +43,16 @@ export class SQLDatabase implements DatabaseAdapter {
   private dialect: Dialect
   private names: SQLNames
   private ids: IdColumns
+  private isSerialized: boolean
 
   constructor(
     driver: SQLDriver,
     dialect: Dialect,
-    { id, plural = false, camelCase = false }: SQLSettings
+    { id, plural = false, camelCase = false }: SQLSettings,
+    // Only if the database runs one transaction at a time, from start to end.
+    isSerialized = false
   ) {
+    this.isSerialized = isSerialized
     this.driver = driver
     this.dialect = dialect
     this.names = { plural, camelCase }
@@ -78,12 +68,6 @@ export class SQLDatabase implements DatabaseAdapter {
     const S extends readonly FieldName<K>[],
     const I extends Include | undefined = Record<never, never>
   >(table: K, input: FindOneInput<K, S, I>): Promise<FoundRecord<K, S, I> | null> {
-    for (const field of input.optional ?? []) {
-      if (!(await this.hasColumn(table, field))) {
-        return null
-      }
-    }
-
     return (await this.run({ findOne: table, ...input } as Step)) as FoundRecord<K, S, I> | null
   }
 
@@ -112,23 +96,30 @@ export class SQLDatabase implements DatabaseAdapter {
   }
 
   public async transaction<const S extends readonly Step[]>(steps: S): Promise<StepResults<S>> {
-    const compiled = steps.map((step, index) =>
-      compileStep(step, this.dialect, this.ids, {
+    const compiled = steps.map((step, index) => ({
+      ...compileStep(step, this.dialect, this.ids, {
         previous: steps[index - 1],
         next: steps[index + 1]
-      })
-    )
-
-    const statements = compiled.map(({ statement, params }) => ({
-      statement: toDialectStatement(statement, this.dialect, this.names),
-      params
+      }),
+      isSkipped: this.isSerialized && isOnlyLock(step)
     }))
+
+    const statements = compiled
+      .filter(({ isSkipped }) => !isSkipped)
+      .map(({ statement, params }) => ({
+        statement: toDialectStatement(statement, this.dialect, this.names),
+        params
+      }))
 
     const results = await withConstraintError(() =>
       retryConflicts(() => this.driver.transaction(statements))
     )
 
-    return compiled.map(({ readResult }, index) => readResult(results[index]!)) as StepResults<S>
+    let index = 0
+
+    return compiled.map(({ isSkipped, readResult }) =>
+      isSkipped ? undefined : readResult(results[index++]!)
+    ) as StepResults<S>
   }
 
   private async run(step: Step): Promise<unknown> {
@@ -141,26 +132,16 @@ export class SQLDatabase implements DatabaseAdapter {
     const rows = await withConstraintError(isWrite ? () => retryConflicts(query) : query)
     return readResult(rows)
   }
-
-  private async hasColumn(table: TableName, field: string): Promise<boolean> {
-    const isPostgres = this.dialect === "postgresql"
-
-    // Names in capitals aren't renamed.
-    const rows = await withConstraintError(() =>
-      this.driver.query(
-        isPostgres
-          ? "SELECT 1 FROM PG_ATTRIBUTE WHERE ATTRELID = TO_REGCLASS($1) AND ATTNAME = $2"
-          : "SELECT 1 FROM PRAGMA_TABLE_INFO(?) WHERE NAME = ?",
-        [
-          quoteName(renameTable(getTableName(table), this.names), this.dialect),
-          renameColumn(getColumnName(table, field), this.names)
-        ]
-      )
-    )
-
-    return rows.length > 0
-  }
 }
+
+// It changes nothing, and only makes other transactions wait.
+function isOnlyLock(step: Step): boolean {
+  return "update" in step && step.result === undefined && Object.keys(step.set).length < 1
+}
+
+// Every sign-in changes the user. One of those that conflict is always saved, so at least this many can
+// sign in to the same account at once.
+const maxAttempts = 20
 
 // Postgres undoes a transaction that changes the same row as another one, or that waits for one
 // that is waiting for it, and expects a retry. A single write is a transaction too. With these codes
@@ -172,7 +153,7 @@ async function retryConflicts<T>(run: () => Promise<T>): Promise<T> {
     } catch (error) {
       const code = (error as { code?: unknown } | null)?.code
 
-      if (attempt === 5 || (code !== "40001" && code !== "40P01")) {
+      if (attempt === maxAttempts || (code !== "40001" && code !== "40P01")) {
         throw error
       }
     }

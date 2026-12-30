@@ -1,11 +1,6 @@
 import { constantTimeCompare, sha1 } from "./crypto"
 import { encodeHexLowerCase } from "@oslojs/encoding"
-import {
-  type AccountRequirements,
-  createRequirementIncludes,
-  readRequirements
-} from "./account_requirements"
-import { DatabaseConstraintError, parent, type Where } from "./database_adapter"
+import { DatabaseConstraintError, type Where } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError, UsernameAlreadySetError } from "./errors"
 import { argon2idKey } from "./hashing"
 import type { Server, SharedServer } from "./server"
@@ -20,7 +15,7 @@ export interface PasswordValidationInfo {
 
 export type ValidatePassword = (info: PasswordValidationInfo) => boolean | Promise<boolean>
 
-export interface User extends AccountRequirements {
+export interface User {
   id: string
   // Null until the user has a verified email address.
   emailAddress: string | null
@@ -151,21 +146,20 @@ export async function checkUserPhoneNumberAvailability(
 async function findUser(server: SharedServer, where: Where<"user">): Promise<User> {
   const user = await server.database.findOne("user", {
     where,
-    // Fields only exist for the options that are on.
+    // Apart from what the account requires, fields only exist for the options that are on.
     select: [
       "id",
       "name",
       "picture",
       "createdAt",
       "updatedAt",
+      "passkeyOnly",
+      "twoFactorEnabled",
       ...(server.emailAddressColumn ? (["emailAddress"] as const) : []),
       ...(server.phoneNumber ? (["phoneNumber"] as const) : []),
       ...(server.usernameColumns ? (["username", "displayUsername"] as const) : []),
-      ...(server.authMethods.password ? (["passwordHash", "passwordSalt"] as const) : []),
-      ...(server.passkeyOnlyTables ? (["passkeyOnly"] as const) : []),
-      ...(server.twoFactor ? (["twoFactorEnabled"] as const) : [])
-    ],
-    include: createRequirementIncludes(server, parent("id"))
+      ...(server.authMethods.password ? (["passwordHash", "passwordSalt"] as const) : [])
+    ]
   })
 
   if (user === null) {
@@ -182,7 +176,8 @@ async function findUser(server: SharedServer, where: Where<"user">): Promise<Use
     picture: user.picture,
     passwordHash: user.passwordHash ?? null,
     passwordSalt: user.passwordSalt ?? null,
-    ...readRequirements(user, user),
+    passkeyOnly: user.passkeyOnly,
+    twoFactorEnabled: user.twoFactorEnabled,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt
   }
