@@ -67,7 +67,7 @@ test("everything takes eight tables", () => {
   ])
 
   const columns = getTables(options).flatMap((table) => getColumns(options, table))
-  expect(columns).toHaveLength(75)
+  expect(columns).toHaveLength(79)
 })
 
 test("a user takes up to 13 columns", () => {
@@ -126,7 +126,15 @@ const alwaysNeeded = [
 ]
 
 const codeColumns = ["code_hash", "code_salt"]
-const passkeyColumns = ["webauthn_credential_id", "webauthn_authenticator_id", "cose_public_key"]
+
+const passkeyColumns = [
+  "webauthn_credential_id",
+  "webauthn_authenticator_id",
+  "cose_public_key",
+  "backup_eligible",
+  "sign_count"
+]
+
 const oauthColumns = ["state", "code_verifier", "redirect_url", "error_url"]
 
 test("the verification table has every column with everything on", () => {
@@ -582,6 +590,8 @@ const fields: {
     webauthnCredentialId: "BLOB NULL",
     webauthnAuthenticatorId: "BLOB NULL",
     cosePublicKey: "BLOB NULL",
+    backupEligible: "BOOLEAN NULL",
+    signCount: "INTEGER NULL",
     totpKey: "BLOB NULL",
     state: "TEXT NULL",
     codeVerifier: "TEXT NULL",
@@ -594,6 +604,8 @@ const fields: {
     webauthnCredentialId: "BLOB",
     webauthnAuthenticatorId: "BLOB",
     cosePublicKey: "BLOB",
+    backupEligible: "BOOLEAN",
+    signCount: "INTEGER",
     webauthnUserHandle: "TEXT NULL",
     name: "TEXT",
     createdAt: "TIME"

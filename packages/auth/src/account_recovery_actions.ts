@@ -15,7 +15,11 @@ import { sendNotificationEmail } from "./emails"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { callOnSignin, isSigninAllowed } from "./lifecycle"
 import { emailTypeAccountRecoveredNotification, logActionInternalError } from "./logging"
-import { checkPasskeyWebauthnCredentialIdAvailability, verifyPasskeyNamePattern } from "./passkey"
+import {
+  checkPasskeyCredentialAvailability,
+  getPendingPasskeyCredential,
+  verifyPasskeyNamePattern
+} from "./passkey"
 import { getClientIPAddressRateLimitKey } from "./ratelimit"
 import { getRecoveryCodeUser, verifyRecoveryCodePattern } from "./recovery_code"
 import {
@@ -28,6 +32,8 @@ import type { ActionServer } from "./server"
 import { createSessionToken } from "./session_token"
 import { getUser } from "./user"
 import {
+  createPasskeyCredential,
+  isNextSignCount,
   isPasskeyOwner,
   validatePasskeyRegistrationWebauthnAuthenticator,
   validatePasskeyRegistrationWebauthnClient,
@@ -239,25 +245,21 @@ export async function setAccountRecoveryPasskeyWebauthnCredentialAction(
     return { errorCode: "invalid_webauthn_client_data_json" }
   }
 
-  const attestedCredential = webauthnAuthenticator.attestedCredential!
-
-  let webauthnCredentialIdAvailable: boolean
+  const credential = createPasskeyCredential(webauthnAuthenticator)
+  let credentialAvailable: boolean
 
   try {
-    webauthnCredentialIdAvailable = await checkPasskeyWebauthnCredentialIdAvailability(
-      server,
-      attestedCredential.credentialId
-    )
+    credentialAvailable = await checkPasskeyCredentialAvailability(server, credential)
   } catch (error) {
     logActionInternalError(
       server,
-      `failed to check passkey webauthn credential id availability: ${String(error)}`
+      `failed to check passkey credential availability: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
   }
 
-  if (!webauthnCredentialIdAvailable) {
+  if (!credentialAvailable) {
     return { errorCode: "webauthn_credential_id_already_used" }
   }
 
@@ -266,9 +268,7 @@ export async function setAccountRecoveryPasskeyWebauthnCredentialAction(
       server,
       accountRecoverySession.id,
       accountRecoverySession.passkeyRegistrationChallenge,
-      attestedCredential.credentialId,
-      attestedCredential.cosePublicKey,
-      attestedCredential.aaguid
+      credential
     )
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
@@ -306,10 +306,9 @@ export async function verifyAccountRecoveryPasskeyWebauthnSignatureAction(
     return { errorCode: "passkey_already_verified" }
   }
 
-  if (
-    accountRecoverySession.passkeyWebauthnCredentialId === null ||
-    accountRecoverySession.passkeyCOSEPublicKey === null
-  ) {
+  const credential = getPendingPasskeyCredential(accountRecoverySession)
+
+  if (credential === null) {
     return { errorCode: "webauthn_credential_not_set" }
   }
 
@@ -317,11 +316,11 @@ export async function verifyAccountRecoveryPasskeyWebauthnSignatureAction(
     return { errorCode: "invalid_webauthn_authenticator_data" }
   }
 
+  let webauthnAuthenticator
+
   try {
-    validatePasskeyVerificationWebauthnAuthenticator(
-      server,
-      parseAuthenticatorData(webauthnAuthenticatorData)
-    )
+    webauthnAuthenticator = parseAuthenticatorData(webauthnAuthenticatorData)
+    validatePasskeyVerificationWebauthnAuthenticator(server, webauthnAuthenticator, credential)
   } catch {
     return { errorCode: "invalid_webauthn_authenticator_data" }
   }
@@ -348,7 +347,7 @@ export async function verifyAccountRecoveryPasskeyWebauthnSignatureAction(
 
   try {
     signatureValid = await verifyAssertionSignatureWithCOSEPublicKey(
-      accountRecoverySession.passkeyCOSEPublicKey,
+      credential.cosePublicKey,
       webauthnSignature,
       webauthnAuthenticatorData,
       webauthnClientDataJSON
@@ -372,11 +371,16 @@ export async function verifyAccountRecoveryPasskeyWebauthnSignatureAction(
     return { errorCode: "invalid_webauthn_signature" }
   }
 
+  if (!isNextSignCount(credential, webauthnAuthenticator.signCount)) {
+    return { errorCode: "invalid_webauthn_authenticator_data" }
+  }
+
   try {
     await setAccountRecoverySessionPasskeyAsVerified(
       server,
       accountRecoverySession.id,
-      accountRecoverySession.passkeyWebauthnCredentialId
+      credential.webauthnCredentialId,
+      webauthnAuthenticator.signCount
     )
   } catch (error) {
     if (error instanceof ItemNotFoundError) {

@@ -535,7 +535,7 @@ for (const m of members("index", "Auth")) {
               getWebauthnAuthenticatorName:
                 "Suggest a label from an authenticator ID. Returns null if unrecognized.",
               createPasskeySigninAttempt:
-                "Create a passkey sign-in attempt and challenge on the server. It throws without the [passkey](/docs/sign-in/passkey) option. Each call writes a database row without per-IP rate limiting, so prefer calling " +
+                "Create a passkey sign-in attempt and challenge for the browser that sent the request. Without setCookie, add its headers to your response. It throws without the [passkey](/docs/sign-in/passkey) option. Each call writes a database row without per-IP rate limiting, so prefer calling " +
                 inline("start_passkey_signin") +
                 " lazily on the client rather than calling this in an unauthenticated GET loader. [Passkey sign-in](/docs/sign-in/passkey)"
             } as Record<string, string>

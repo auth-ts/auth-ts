@@ -431,6 +431,8 @@ export interface Client {
   challenge: Uint8Array
   origin: string
   crossOrigin: boolean
+  // Browsers only add it when another site has the page in a frame.
+  topOrigin: string | null
 }
 
 export function parseClientDataJSON(clientDataJSON: Uint8Array): Client {
@@ -492,5 +494,15 @@ export function parseClientDataJSON(clientDataJSON: Uint8Array): Client {
     crossOrigin = object.crossOrigin
   }
 
-  return { type: clientType, challenge, origin, crossOrigin }
+  let topOrigin: string | null = null
+
+  if ("topOrigin" in object) {
+    if (typeof object.topOrigin !== "string") {
+      throw new Error("failed to get 'topOrigin' string value")
+    }
+
+    topOrigin = object.topOrigin
+  }
+
+  return { type: clientType, challenge, origin, crossOrigin, topOrigin }
 }

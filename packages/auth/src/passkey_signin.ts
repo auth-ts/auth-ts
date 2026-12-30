@@ -1,25 +1,38 @@
 import { type Session, createSessionInsertInput, generateSession } from "./session"
-import { constantTimeCompare } from "./crypto"
+import { getPasskeySigninAttemptToken, sendCookies, setPasskeySigninAttemptToken } from "./cookies"
 import { DatabaseConstraintError } from "./database_adapter"
 import { ItemConflictError, ItemNotFoundError } from "./errors"
 import { insertRecord } from "./ids"
-import type { Server, SharedServer } from "./server"
-import { createSessionToken, parseSessionToken } from "./session_token"
+import type { Server } from "./server"
+import {
+  createSessionToken,
+  generateSessionSecret,
+  hashSessionSecret,
+  validateFlowSessionToken
+} from "./session_token"
+import { createSigninMethodLockStep } from "./signin_method"
 import { createVerificationTimes, deleteVerification } from "./verification"
+import { createSignCountCondition } from "./webauthn"
 import { generateChallenge } from "./webauthn/parse"
 
 export interface PasskeySigninAttempt {
-  /** The `passkeySigninAttemptId` of the actions. It also has a secret, unlike other IDs. */
+  /** The `passkeySigninAttemptId` of the actions. */
   id: string
   challenge: Uint8Array
   createdAt: Date
 }
 
-export async function createPasskeySigninAttempt(
-  server: SharedServer
-): Promise<PasskeySigninAttempt> {
+export interface PasskeySigninAttemptResult extends PasskeySigninAttempt {
+  /** The cookies to add to your response if you haven't set setCookie. Without them, the attempt can't be used. */
+  headers: Headers
+}
+
+// Only the browser that started it can finish it, so its cookie is set too. Otherwise someone could
+// start one, get it signed elsewhere, and use it to sign another browser in to their account.
+export async function createPasskeySigninAttempt(server: Server): Promise<PasskeySigninAttempt> {
   const now = new Date()
 
+  const secret = generateSessionSecret()
   const challenge = generateChallenge()
   let id
 
@@ -27,6 +40,7 @@ export async function createPasskeySigninAttempt(
     id = await insertRecord(server, "verification", {
       values: {
         action: "passkey_signin",
+        secretHash: hashSessionSecret(secret),
         passkeyVerificationChallenge: challenge,
         ...createVerificationTimes(now)
       }
@@ -39,48 +53,65 @@ export async function createPasskeySigninAttempt(
     throw new Error(`failed to insert into verification table: ${String(error)}`)
   }
 
+  setPasskeySigninAttemptToken(server, id!, createSessionToken(id!, secret))
+
   return { id: id!, challenge, createdAt: now }
 }
 
-// Someone could guess the ID of another visitor's attempt, such as the next integer, so the browser gets
-// one that also has the challenge.
-export function createPasskeySigninAttemptToken({ id, challenge }: PasskeySigninAttempt): string {
-  return createSessionToken(id, challenge)
+/** For a page of the app. An action sends its cookies by itself. */
+export async function createRequestPasskeySigninAttempt(
+  server: Server
+): Promise<PasskeySigninAttemptResult> {
+  const attempt = await createPasskeySigninAttempt(server)
+  return { ...attempt, headers: await sendCookies(server, server.sessionCookies) }
 }
 
-export async function getPasskeySigninAttempt(
+async function getPasskeySigninAttempt(
   server: Server,
-  token: string
-): Promise<PasskeySigninAttempt> {
-  let id
-  let secret
-
-  try {
-    ;({ sessionId: id, sessionSecret: secret } = parseSessionToken(token))
-  } catch {
-    throw new ItemNotFoundError()
-  }
-
+  id: string
+): Promise<PasskeySigninAttempt & { secretHash: Uint8Array }> {
   const record = await server.database.findOne("verification", {
     where: {
       id,
       action: "passkey_signin",
       expiresAt: { gt: new Date() }
     },
-    select: ["passkeyVerificationChallenge", "createdAt"]
+    select: ["secretHash", "passkeyVerificationChallenge", "createdAt"]
   })
 
   if (record === null) {
     throw new ItemNotFoundError()
   }
 
-  const challenge = record.passkeyVerificationChallenge!
+  return {
+    id,
+    secretHash: record.secretHash!,
+    challenge: record.passkeyVerificationChallenge!,
+    createdAt: record.createdAt
+  }
+}
 
-  if (!constantTimeCompare(challenge, secret)) {
+// The ID isn't secret. The token in its cookie shows that this browser started it.
+export async function validateRequestPasskeySigninAttempt(
+  server: Server,
+  passkeySigninAttemptId: string
+): Promise<PasskeySigninAttempt> {
+  const attempt = await validateFlowSessionToken(
+    server,
+    getPasskeySigninAttemptToken(server, passkeySigninAttemptId) ?? "",
+    {
+      getSession: getPasskeySigninAttempt,
+      invalidTokenError: ItemNotFoundError,
+      label: "passkey signin attempt"
+    }
+  )
+
+  // Someone can edit their cookies, but a token is only for the attempt in the name of its cookie.
+  if (attempt.id !== passkeySigninAttemptId) {
     throw new ItemNotFoundError()
   }
 
-  return { id, challenge, createdAt: record.createdAt }
+  return attempt
 }
 
 export async function deletePasskeySigninAttempt(
@@ -94,25 +125,35 @@ export async function completePasskeySignin(
   server: Server,
   passkeySigninAttemptId: string,
   userId: string,
-  passkeyId: string
+  passkeyId: string,
+  signCount: number
 ): Promise<{ session: Session; sessionSecret: Uint8Array }> {
   const now = new Date()
 
   const { session, sessionSecret } = generateSession(server, userId, now)
 
   const attempt = { id: passkeySigninAttemptId, action: "passkey_signin" }
+  const passkey = { id: passkeyId, userId, signCount: createSignCountCondition(signCount) }
 
   let id
 
   try {
-    ;[id] = await server.database.transaction([
+    ;[, id] = await server.database.transaction([
+      // Two copies of a passkey can have the same counter, and only the first one can use it.
+      createSigninMethodLockStep(userId),
       {
         insert: "session",
         ...createSessionInsertInput(server, session, [
           { exists: "verification", where: attempt },
-          { exists: "passkey", where: { id: passkeyId, userId } }
+          { exists: "passkey", where: passkey }
         ]),
         result: "id"
+      },
+      {
+        update: "passkey",
+        where: passkey,
+        when: [{ exists: "verification", where: attempt }],
+        set: { signCount }
       },
       { delete: "verification", where: attempt }
     ])

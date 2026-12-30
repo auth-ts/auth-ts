@@ -19,6 +19,7 @@ const messages: Record<string, string> = {
   invalid_or_unsupported_public_key: "This device is not supported.",
   invalid_passkey_name: "Please enter a valid passkey name.",
   invalid_password: "Invalid password.",
+  invalid_webauthn_authenticator_data: "This passkey didn't work. Please use another one.",
   invalid_webauthn_client_data_json: "Start the passkey request again.",
   invalid_webauthn_signature: "Please try again.",
   invalid_phone_number: "Please enter a valid phone number, including your country code.",
@@ -49,7 +50,8 @@ const messages: Record<string, string> = {
   username_already_used: "This username is already taken.",
   username_already_set: "Your account already has a username.",
   username_not_set: "Your account has no username.",
-  weak_password: "This password is too weak. Please choose a stronger password."
+  weak_password: "This password is too weak. Please choose a stronger password.",
+  webauthn_credential_id_already_used: "This passkey is already registered."
 }
 
 // The change may have been saved, so this doesn't tell people to just try again.

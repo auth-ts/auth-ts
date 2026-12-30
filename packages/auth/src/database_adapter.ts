@@ -49,6 +49,8 @@ export interface DatabaseRecords {
     webauthnCredentialId: Uint8Array | null
     webauthnAuthenticatorId: Uint8Array | null
     cosePublicKey: Uint8Array | null
+    backupEligible: boolean | null
+    signCount: number | null
     totpKey: Uint8Array | null
     state: string | null
     codeVerifier: string | null
@@ -60,7 +62,12 @@ export interface DatabaseRecords {
     userId: string
     webauthnCredentialId: Uint8Array
     webauthnAuthenticatorId: Uint8Array
+    /** Unique, like the credential ID. */
     cosePublicKey: Uint8Array
+    /** Whether it can be synced to other devices. The authenticator decides it once. */
+    backupEligible: boolean
+    /** The last counter the authenticator sent, up to 32 bits. Always 0 if it doesn't count. */
+    signCount: number
     /** Only stored when the database makes the user IDs. Otherwise passkeys have the user ID. */
     webauthnUserHandle: string | null
     name: string

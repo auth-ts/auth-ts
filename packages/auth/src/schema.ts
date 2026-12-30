@@ -153,6 +153,8 @@ export const tables: Table[] = [
       { name: "webauthn_credential_id", type: "BLOB", isNeeded: hasPasskey },
       { name: "webauthn_authenticator_id", type: "BLOB", isNeeded: hasPasskey },
       { name: "cose_public_key", type: "BLOB", isNeeded: hasPasskey },
+      { name: "backup_eligible", type: "BOOLEAN", isNeeded: hasPasskey },
+      { name: "sign_count", type: "BIGINT", isNeeded: hasPasskey },
       { name: "totp_key", type: "BLOB", isNeeded: ({ twoFactorTOTP }) => twoFactorTOTP },
       { name: "state", type: "TEXT", isNeeded: hasOAuth },
       { name: "code_verifier", type: "TEXT", isNeeded: hasOAuth },
@@ -192,6 +194,9 @@ export const tables: Table[] = [
       { name: "webauthn_credential_id", type: "BLOB", notNull: true },
       { name: "webauthn_authenticator_id", type: "BLOB", notNull: true },
       { name: "cose_public_key", type: "BLOB", notNull: true },
+      { name: "backup_eligible", type: "BOOLEAN", notNull: true },
+      // Up to 32 bits without a sign, which is more than an INTEGER of Postgres.
+      { name: "sign_count", type: "BIGINT", notNull: true },
       {
         name: "webauthn_user_handle",
         type: "TEXT",
@@ -206,7 +211,10 @@ export const tables: Table[] = [
         name: "passkey_webauthn_credential_id_index",
         columns: ["webauthn_credential_id"],
         unique: true
-      }
+      },
+      // The credential ID isn't signed. With the same key under two IDs, a signature of one passkey
+      // would also work for the other.
+      { name: "passkey_cose_public_key_index", columns: ["cose_public_key"], unique: true }
     ]
   },
   {

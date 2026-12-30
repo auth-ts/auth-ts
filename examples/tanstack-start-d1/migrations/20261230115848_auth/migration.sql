@@ -19,6 +19,8 @@ CREATE TABLE `passkeys` (
 	`webauthnCredentialId` blob NOT NULL,
 	`webauthnAuthenticatorId` blob NOT NULL,
 	`cosePublicKey` blob NOT NULL,
+	`backupEligible` integer NOT NULL,
+	`signCount` integer NOT NULL,
 	`name` text NOT NULL,
 	`createdAt` integer NOT NULL,
 	CONSTRAINT `fk_passkeys_userId_users_id_fk` FOREIGN KEY (`userId`) REFERENCES `users`(`id`) ON DELETE CASCADE
@@ -95,6 +97,8 @@ CREATE TABLE `verifications` (
 	`webauthnCredentialId` blob,
 	`webauthnAuthenticatorId` blob,
 	`cosePublicKey` blob,
+	`backupEligible` integer,
+	`signCount` integer,
 	`totpKey` blob,
 	`state` text,
 	`codeVerifier` text,
@@ -108,6 +112,7 @@ CREATE INDEX `oauthAccountsUserIdIndex` ON `oauthAccounts` (`userId`);--> statem
 CREATE UNIQUE INDEX `oauthAccountsProviderProviderUserIdIndex` ON `oauthAccounts` (`provider`,`providerUserId`);--> statement-breakpoint
 CREATE INDEX `passkeysUserIdIndex` ON `passkeys` (`userId`);--> statement-breakpoint
 CREATE UNIQUE INDEX `passkeysWebauthnCredentialIdIndex` ON `passkeys` (`webauthnCredentialId`);--> statement-breakpoint
+CREATE UNIQUE INDEX `passkeysCosePublicKeyIndex` ON `passkeys` (`cosePublicKey`);--> statement-breakpoint
 CREATE INDEX `recoveryCodesUserIdIndex` ON `recoveryCodes` (`userId`);--> statement-breakpoint
 CREATE UNIQUE INDEX `recoveryCodesCodeHashIndex` ON `recoveryCodes` (`codeHash`);--> statement-breakpoint
 CREATE INDEX `sessionsUserIdIndex` ON `sessions` (`userId`);--> statement-breakpoint

@@ -62,17 +62,17 @@ Only the action and its handler, `completeCodeSignupAction`, have a new name. Th
 
 ## Changed to follow his book
 
-|                              | His apps                                            | Ours                                                                                                                    |
-| ---------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Signed-in sessions           | Never expire on the server. The cookie lasts a day. | End after 7 days without use, and are extended at most once an hour.                                                    |
-| Sign-ups                     | Last 24 hours, including the email code.            | Last 1 hour.                                                                                                            |
-| Password reset               | Can be used again until it expires.                 | Can be used once.                                                                                                       |
-| Argon2id settings            | 16 MiB, 1 iteration, 3 threads                      | 16 MiB, 3 iterations, 1 thread                                                                                          |
-| Setting a password           | No limit of its own                                 | Rate-limited, because it also hashes a password.                                                                        |
-| Registering a passkey        | Fixed zero-byte challenge; ignores `clientDataJSON` | Random 32-byte server challenge, validated via `webauthnClientDataJSON` (`type`, `origin`, `challenge`, `crossOrigin`). |
-| Requests without a type      | Allowed without a `Content-Type`                    | Refused                                                                                                                 |
-| Email domains                | Can contain underscores                             | Can't                                                                                                                   |
-| After changing your password | Other devices stay signed in, and you aren't asked. | The example asks if you want to sign out of all devices.                                                                |
+|                              | His apps                                            | Ours                                                                                                                                 |
+| ---------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Signed-in sessions           | Never expire on the server. The cookie lasts a day. | End after 7 days without use, and are extended at most once an hour.                                                                 |
+| Sign-ups                     | Last 24 hours, including the email code.            | Last 1 hour.                                                                                                                         |
+| Password reset               | Can be used again until it expires.                 | Can be used once.                                                                                                                    |
+| Argon2id settings            | 16 MiB, 1 iteration, 3 threads                      | 16 MiB, 3 iterations, 1 thread                                                                                                       |
+| Setting a password           | No limit of its own                                 | Rate-limited, because it also hashes a password.                                                                                     |
+| Registering a passkey        | Fixed zero-byte challenge; ignores `clientDataJSON` | Random 32-byte server challenge, validated via `webauthnClientDataJSON` (`type`, `origin`, `challenge`, `crossOrigin`, `topOrigin`). |
+| Requests without a type      | Allowed without a `Content-Type`                    | Refused                                                                                                                              |
+| Email domains                | Can contain underscores                             | Can't                                                                                                                                |
+| After changing your password | Other devices stay signed in, and you aren't asked. | The example asks if you want to sign out of all devices.                                                                             |
 
 The book doesn't give a number of days for sessions. 7 is our choice. It suggests extending them hourly or daily. You can change both with `session: { expiresIn, updateAge }`, which are ours, and add an optional absolute lifetime cap with `session: { maxAge }` (whole seconds `2..3153600000`, `>= session.expiresIn`, unlimited by default). Better Auth uses the same first two names. [Lucia v3](https://v3.lucia-auth.com/basics/sessions) had one option, `sessionExpiresIn`, and extended a session once half of it had passed. We only do that for sessions under 2 hours, unless you set `updateAge`.
 
@@ -83,6 +83,18 @@ The book doesn't give a number of days for sessions. 7 is our choice. It suggest
 - **Passwords allow printable Unicode** instead of only printable ASCII (10–100 UTF-16 code units, no leading or trailing space, rejecting ASCII/C1 control characters `< 0x20`, `0x7f..0x9f` and lone surrogates `0xd800..0xdfff`).
 - **`password.validate`** is an optional callback (`{ password, emailAddress, phoneNumber, username, request } => boolean | Promise<boolean>`) for context-specific weak-password checks alongside Have I Been Pwned. Returning `false` returns `weak_password`; throwing logs `action_internal_error` and returns `unexpected_error`.
 - **Outbound `fetch()` calls refuse redirects.** Requests to `api.pwnedpasswords.com` and OAuth token endpoints pass `redirect: "manual"`, so redirects are never followed, and their status code is refused. Cloudflare Workers don't support `"error"` by default.
+
+## Passkey checks
+
+These are ours, in addition to his. They follow [WebAuthn](https://www.w3.org/TR/webauthn-3/) and a security review of passkey servers.
+
+- **A key belongs to one passkey.** The browser doesn't sign the credential ID, so someone could register the public key of another account under a new ID. The key has a unique index of its own, and registering it again returns `webauthn_credential_id_already_used`.
+- **A passkey sign-in belongs to the browser that started it.** With only the attempt's ID, someone could sign their own attempt and make another browser finish it, which signs it in to their account. So there is also a secret, in an `HttpOnly` cookie for each attempt. The hash is in `verification.secret_hash`. Several tabs can each have one, and a browser keeps the 10 newest.
+- **`topOrigin` is refused,** also when `crossOrigin` is `false` or missing. It's only there when another site has the page in a frame.
+- **The signature counter is saved and has to go up,** in `passkey.sign_count`. If it doesn't, there may be a copy of the passkey, and the action returns `invalid_webauthn_authenticator_data`. The database compares it again when it's saved, so two requests can't both use the same one. Passkeys that always send 0 are fine.
+- **Whether a passkey can be synced can't change.** It's in `passkey.backup_eligible`. Whether it's backed up right now can change.
+- **The user handle is required to sign in.** Identity checks and account recovery accept a signature without one, because security keys can leave it out there. If it's there, it has to be the user's.
+- **Client data that isn't right returns `invalid_webauthn_client_data_json`** in every action.
 
 ## Verification codes
 
@@ -383,7 +395,7 @@ His apps and examples have nothing like this. It's an addition, and nothing chan
 
 - **Only the cookies change.** They have no `Max-Age` or `Expires`. The session on the server is the same, with the same 7 days.
 - **The token in the cookie ends with `.temporary`.** The server reads the choice from there when it sends the cookie again, switches accounts or finishes a sign-in with several steps. There is no column for it. Someone who edits it only changes how long their own browser keeps the cookie.
-- **It's passed once,** to `sign_in`, `start_email_code_signin`, `start_phone_code_signin`, `start_oauth_signin`, `verify_passkey_signin_webauthn_signature`, `start_signup`, `start_password_reset` or `start_account_recovery`. A passkey sign-in has no cookie before that, and its first action can run before the user has chosen.
+- **It's passed once,** to `sign_in`, `start_email_code_signin`, `start_phone_code_signin`, `start_oauth_signin`, `verify_passkey_signin_webauthn_signature`, `start_signup`, `start_password_reset` or `start_account_recovery`. The first action of a passkey sign-in can run before the user has chosen.
 - **The active session gets a cookie of its own,** `session_token_temporary`. The response to an older request can arrive late and set `session_token` again, and that no longer replaces the new session.
 - **`session_token_not_remembered` stays when the browser closes,** for 400 days. It only holds `true`. Without it, that late response could bring the older session back. Choosing a remembered session deletes it.
 - **It has nothing to do with [remembered devices](#remembered-devices),** which only skip the second step.
@@ -538,6 +550,7 @@ Only the storage is shared. Each operation is still a session of its own, with h
 | `code_hash`, `code_salt`                                                 | Every emailed or texted code.                                                                                         | His `email_code_hash`, shortened                                                        |
 | `passkey_verification_challenge`                                         | The challenge for passkey registration and verification.                                                              | His `identity_verification_session`. His `passkey_signin_attempt` calls it `challenge`. |
 | `webauthn_credential_id`, `webauthn_authenticator_id`, `cose_public_key` | A passkey that is being registered.                                                                                   | His `passkey` table                                                                     |
+| `backup_eligible`, `sign_count`                                          | [What else its authenticator said](#passkey-checks). `passkey` has them too.                                          | WebAuthn                                                                                |
 
 The ones for [OAuth](#oauth) and [authenticator apps](#two-step-verification) are above. Columns only exist for the methods an app uses.
 

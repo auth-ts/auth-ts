@@ -37,6 +37,28 @@ const result = await authClient.sendAction("verify_passkey_signin_webauthn_signa
 })
 ```
 
-`userHandle` says which account the passkey was made for, and the server checks that it still belongs to it. It's always there when you don't pass `allowCredentials`. When you do, as in an [identity check](/docs/account/verify), a security key can leave it out. Then leave out `webauthnUserHandle` too.
+`userHandle` says which account the passkey was made for, and the server checks that it still belongs to it. It's always there when you don't pass `allowCredentials`. When you do, as in an [identity check](/docs/account/verify), a security key can leave it out. Then leave out `webauthnUserHandle` too. A sign-in always needs it, so don't pass `allowCredentials` here.
 
-If the prompt rejects with `NotAllowedError`, keep the other methods available. Prefer calling `start_passkey_signin` lazily on the client rather than calling [`auth.createPasskeySigninAttempt`](/docs/reference/server#createpasskeysigninattempt) in an unauthenticated `GET` loader, because `createPasskeySigninAttempt` writes a database row on every call without per-IP rate limiting.
+If the prompt rejects with `NotAllowedError`, keep the other methods available.
+
+## One attempt for each tab
+
+An attempt only works in the browser that started it. `start_passkey_signin` sets an `HttpOnly` cookie for it, so nobody can start one, sign it with their own passkey and get someone else to finish it. The cookie lasts an hour, like the attempt.
+
+Every attempt has its own cookie. Several tabs can offer passkeys in the autofill at the same time, and finishing one doesn't end the others. A browser keeps the 10 newest. When an attempt is gone, `verify_passkey_signin_webauthn_signature` returns `passkey_signin_attempt_not_found`. Start a new one then, and don't use the old challenge again.
+
+## Start on the server
+
+Prefer calling `start_passkey_signin` lazily on the client rather than calling [`auth.createPasskeySigninAttempt`](/docs/reference/server#createpasskeysigninattempt) in an unauthenticated `GET` loader, because `createPasskeySigninAttempt` writes a database row on every call without per-IP rate limiting. If you do use it, pass the request of the page:
+
+```ts
+const { id, challenge, headers } = await auth.createPasskeySigninAttempt(request)
+```
+
+Without [`setCookie`](/docs/sessions#what-the-browser-keeps), add `headers` to your response, because the attempt's cookie is in there. Give the page the `id` as its `passkeySigninAttemptId`, and the `challenge` in Base64.
+
+## Copied passkeys
+
+`invalid_webauthn_authenticator_data` can mean that the passkey was copied. Many security keys count how often they were used, and send that number with each signature. It has to be higher than the last one, so a copy and the original can't both keep working. Password managers always send `0`, which is fine. A passkey also can't change between one that can be synced and one that stays on its device.
+
+Let the person sign in another way, then [delete the passkey](/docs/account/delete-passkey) and add a new one.

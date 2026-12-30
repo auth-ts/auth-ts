@@ -1,17 +1,71 @@
-import type { SelectedFields } from "./database_adapter"
+import type { DatabaseRecords, SelectedFields } from "./database_adapter"
 import { ItemNotFoundError } from "./errors"
 import { generateItemId } from "./random"
 import type { Server, SharedServer } from "./server"
 
-export interface Passkey {
+/** What the authenticator made. */
+export type PasskeyCredential = Pick<
+  DatabaseRecords["passkey"],
+  | "webauthnCredentialId"
+  | "cosePublicKey"
+  | "webauthnAuthenticatorId"
+  | "backupEligible"
+  | "signCount"
+>
+
+// A passkey that is being registered has the same ones in its verification.
+export const passkeyCredentialFields = [
+  "webauthnCredentialId",
+  "cosePublicKey",
+  "webauthnAuthenticatorId",
+  "backupEligible",
+  "signCount"
+] as const
+
+/** A passkey that is being registered. Everything is null before the authenticator made it. */
+export interface PendingPasskey {
+  passkeyWebauthnCredentialId: Uint8Array | null
+  passkeyCOSEPublicKey: Uint8Array | null
+  passkeyWebauthnAuthenticatorId: Uint8Array | null
+  passkeyBackupEligible: boolean | null
+  passkeySignCount: number | null
+}
+
+export function createPendingPasskey(
+  record: Partial<Pick<DatabaseRecords["verification"], keyof PasskeyCredential>>
+): PendingPasskey {
+  return {
+    passkeyWebauthnCredentialId: record.webauthnCredentialId ?? null,
+    passkeyCOSEPublicKey: record.cosePublicKey ?? null,
+    passkeyWebauthnAuthenticatorId: record.webauthnAuthenticatorId ?? null,
+    passkeyBackupEligible: record.backupEligible ?? null,
+    passkeySignCount: record.signCount ?? null
+  }
+}
+
+/** Null if anything is missing. All of it is saved at once. */
+export function getPendingPasskeyCredential({
+  passkeyWebauthnCredentialId: webauthnCredentialId,
+  passkeyCOSEPublicKey: cosePublicKey,
+  passkeyWebauthnAuthenticatorId: webauthnAuthenticatorId,
+  passkeyBackupEligible: backupEligible,
+  passkeySignCount: signCount
+}: PendingPasskey): PasskeyCredential | null {
+  return webauthnCredentialId === null ||
+    cosePublicKey === null ||
+    webauthnAuthenticatorId === null ||
+    backupEligible === null ||
+    signCount === null
+    ? null
+    : { webauthnCredentialId, cosePublicKey, webauthnAuthenticatorId, backupEligible, signCount }
+}
+
+export interface Passkey extends PasskeyCredential {
   id: string
   userId: string
   // What the authenticator returns when the user signs in. The user ID in UTF-8 unless the database
   // makes the user IDs.
   webauthnUserHandle: string
-  webauthnCredentialId: Uint8Array
-  cosePublicKey: Uint8Array
-  webauthnAuthenticatorId: Uint8Array
   name: string
   createdAt: Date
 }
@@ -42,9 +96,7 @@ function getPasskeyFields(server: SharedServer) {
   return [
     "id",
     "userId",
-    "webauthnCredentialId",
-    "cosePublicKey",
-    "webauthnAuthenticatorId",
+    ...passkeyCredentialFields,
     "name",
     "createdAt",
     ...(server.webauthnUserHandles ? (["webauthnUserHandle"] as const) : [])
@@ -154,11 +206,16 @@ export async function setPasskeyName(
   }
 }
 
-export async function checkPasskeyWebauthnCredentialIdAvailability(
+/** Neither its ID nor its key can belong to another passkey. */
+export async function checkPasskeyCredentialAvailability(
   server: Server,
-  webauthnCredentialId: Uint8Array
+  { webauthnCredentialId, cosePublicKey }: PasskeyCredential
 ): Promise<boolean> {
-  return (await server.database.count("passkey", { where: { webauthnCredentialId } })) < 1
+  const count = await server.database.count("passkey", {
+    where: { or: [{ webauthnCredentialId }, { cosePublicKey }] }
+  })
+
+  return count < 1
 }
 
 export async function getUserPasskeyCount(server: SharedServer, userId: string): Promise<number> {

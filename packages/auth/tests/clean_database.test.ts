@@ -15,7 +15,8 @@ import {
   signInWithOAuth,
   signUp,
   startPasskeyOnlyFlows,
-  startApplicationAction
+  startApplicationAction,
+  createPasskeySigninAttempt
 } from "./helpers/app"
 import {
   accountOperations,
@@ -60,7 +61,7 @@ test.each([
   await expectOk(browser.run("start_password_reset", { emailAddress }))
   await expectOk(browser.run("start_email_code_signin", { emailAddress }))
   await expectOk(browser.run("start_signup", { emailAddress: "other@example.com" }))
-  await app.auth.createPasskeySigninAttempt()
+  await createPasskeySigninAttempt(app, browser)
   await expectOk(browser.run("start_oauth_signin", { provider: "acme", ...oauthURLs }))
   await expectOk(browser.run("start_oauth_account_connection", { provider: "acme", ...oauthURLs }))
 

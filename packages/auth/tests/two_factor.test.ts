@@ -27,7 +27,8 @@ import {
   verifyIdentityWithEmailCode,
   verifyIdentityWithOAuth,
   verifyIdentityWithPasskey,
-  getTwoFactorDeletionValues
+  getTwoFactorDeletionValues,
+  signInWithPasskey
 } from "./helpers/app"
 import {
   createDrizzleD1Database,
@@ -812,14 +813,7 @@ test("signing in without a password needs no second step", async () => {
     browser.run("set_passkey_registration_passkey_name", { passkeyName: "My passkey" })
   )
 
-  const attempt = await app.auth.createPasskeySigninAttempt()
-
-  await expectOk(
-    app.openBrowser().run("verify_passkey_signin_webauthn_signature", {
-      passkeySigninAttemptId: attempt.id,
-      ...passkey.sign(attempt.challenge)
-    })
-  )
+  await expectOk(signInWithPasskey(app, app.openBrowser(), passkey))
 
   const emailBrowser = app.openBrowser()
   await expectOk(emailBrowser.run("start_email_code_signin", { emailAddress }))

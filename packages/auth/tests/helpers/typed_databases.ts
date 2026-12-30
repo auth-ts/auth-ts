@@ -29,7 +29,8 @@ const signin = {
   webauthnCredentialId: "YQ==",
   webauthnAuthenticatorData: "YQ==",
   webauthnClientDataJSON: "YQ==",
-  webauthnSignature: "YQ=="
+  webauthnSignature: "YQ==",
+  webauthnUserHandle: "YQ=="
 }
 
 const action = "verify_passkey_signin_webauthn_signature"
@@ -45,7 +46,6 @@ type Postgres =
 
 export const onSQLite = async (db: SQLite): Promise<void> => {
   const integers = createAuth({ ...methods, database: drizzleAdapter(db, { id: "integer" }) })
-  // @ts-expect-error webauthnUserHandle
   await createAuthClient<typeof integers>().sendAction(action, signin)
 
   // SQLite has no UUIDs, so auth.ts makes them.
@@ -64,7 +64,6 @@ export const onPostgres = async (db: Postgres): Promise<void> => {
   const random = createAuth({ ...methods, database: drizzleAdapter(db) })
   await createAuthClient<typeof random>().sendAction(action, signin)
   const native = createAuth({ ...methods, database: drizzleAdapter(db, { id: { user: "uuid" } }) })
-  // @ts-expect-error webauthnUserHandle
   await createAuthClient<typeof native>().sendAction(action, signin)
   const own = createAuth({ ...methods, database: drizzleAdapter(db, { id: uuids }) })
   await createAuthClient<typeof own>().sendAction(action, signin)
@@ -79,7 +78,6 @@ export const onPostgres = async (db: Postgres): Promise<void> => {
 
 export const onEither = async (db: SQLite | Postgres): Promise<void> => {
   const auth = createAuth({ ...methods, database: drizzleAdapter(db, { id: "uuid" }) })
-  // @ts-expect-error webauthnUserHandle
   await createAuthClient<typeof auth>().sendAction(action, signin)
 }
 

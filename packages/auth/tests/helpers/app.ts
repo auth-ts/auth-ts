@@ -24,6 +24,7 @@ import {
   type OAuthProvider,
   type OAuthUser,
   type PhoneCodeDelivery,
+  type PasskeySigninAttempt,
   type PhoneCodePurpose,
   type TwoFactorMethod,
   type ValidatePassword
@@ -36,6 +37,7 @@ import {
   createPasskey,
   type CredentialOptions,
   type PasskeyCredential,
+  type SignatureOptions,
   type TestPasskey
 } from "./passkey"
 import { createProviderServer, type ProviderServer } from "./provider"
@@ -754,6 +756,30 @@ export async function signIdentityVerification(
     await app.auth.validateRequestIdentityVerificationSessionToken(browser.openPage())
 
   return passkey.sign(identityVerificationSession.passkeyVerificationChallenge!)
+}
+
+// What a sign-in page does. Only this browser can finish it.
+export async function createPasskeySigninAttempt(
+  app: TestApp,
+  browser: Browser
+): Promise<PasskeySigninAttempt> {
+  const { headers, ...attempt } = await app.auth.createPasskeySigninAttempt(browser.openPage())
+  browser.saveCookies(headers)
+  return attempt
+}
+
+export async function signInWithPasskey(
+  app: TestApp,
+  browser: Browser,
+  passkey: TestPasskey,
+  options?: SignatureOptions
+): Promise<string> {
+  const { id, challenge } = await createPasskeySigninAttempt(app, browser)
+
+  return await browser.run("verify_passkey_signin_webauthn_signature", {
+    passkeySigninAttemptId: id,
+    ...passkey.sign(challenge, options)
+  })
 }
 
 export async function registerPasskey(

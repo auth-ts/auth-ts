@@ -7,6 +7,7 @@ import {
   type SessionTokenKey
 } from "../../src/action_definitions"
 import { type Browser, getSessionId, newPassword, oauthURLs, password, type TestInput } from "./app"
+import { decodeId } from "../../src/session_token"
 import { createPasskey } from "./passkey"
 
 export interface TestAction {
@@ -17,6 +18,17 @@ export interface TestAction {
   // The browser sends the IDs of its cookies. These replace them, also with undefined.
   run: (browser: Browser, sessionIds?: Record<string, unknown>) => Promise<string>
   runWithPhoneNumber: (browser: Browser) => Promise<string>
+}
+
+// The one that the browser started, if any.
+function getPasskeySigninAttemptId(
+  browser: Browser
+): { passkeySigninAttemptId: string } | undefined {
+  const prefix = "__Host-passkey_signin_attempt_token_"
+  const name = [...browser.cookies.keys()].find((name) => name.startsWith(prefix))
+  return name === undefined
+    ? undefined
+    : { passkeySigninAttemptId: decodeId(name.slice(prefix.length))! }
 }
 
 type KeyOfUnion<T> = T extends unknown ? keyof T : never
@@ -87,10 +99,10 @@ const casesByName = {
     values: { emailCode }
   },
   start_passkey_signin: none,
-  cancel_passkey_signin: { sessions: [], values: { passkeySigninAttemptId: "a.YQ==" } },
+  cancel_passkey_signin: { sessions: [], values: { passkeySigninAttemptId: "a" } },
   verify_passkey_signin_webauthn_signature: {
     sessions: [],
-    values: { passkeySigninAttemptId: "a.YQ==", ...signature }
+    values: { passkeySigninAttemptId: "a", ...signature }
   },
   get_webauthn_credential_ids: { sessions: [auth], values: {} },
   cancel_identity_verification: { sessions: [auth, identity], values: {} },
@@ -366,7 +378,8 @@ export const actions: TestAction[] = Object.entries(cases).map(([key, { sessions
       browser.run(name, {
         ...values,
         ...sessionIds,
-        ...(name === "switch_account" && { sessionId: getSessionId(browser) })
+        ...(name === "switch_account" && { sessionId: getSessionId(browser) }),
+        ...("passkeySigninAttemptId" in values && getPasskeySigninAttemptId(browser))
       } as never),
     runWithPhoneNumber: (browser) => {
       const { emailAddress: _, ...others } = values as { emailAddress?: string }
