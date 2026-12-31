@@ -978,6 +978,13 @@ export function copyBrowser(app: TestApp, browser: Browser): Browser {
   return copy
 }
 
+// Browsers can send cookies in any order.
+export function sortCookies(browser: Browser, compare: (a: string, b: string) => number): void {
+  const cookies = [...browser.cookies].sort(([a], [b]) => compare(a, b))
+  browser.cookies.clear()
+  cookies.forEach(([name, value]) => browser.cookies.set(name, value))
+}
+
 export function applyResponse(browser: Browser, response: Browser): void {
   const headers = new Headers()
   response.setCookies.forEach((cookie) => headers.append("Set-Cookie", cookie))

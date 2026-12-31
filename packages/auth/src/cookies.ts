@@ -62,7 +62,8 @@ export const sessionJWTCookieName = "session_jwt"
 const endedSessionCookiePrefix = "session_ended_"
 // Only the oldest are deleted, so that they don't pile up when JWTs last for days.
 const maxEndedSessionCount = 20
-// Followed by the user ID, so each account in a browser is remembered separately.
+// Followed by the user ID, so each account in a browser is remembered separately. Holds the token and
+// the time it was made.
 export const rememberedDeviceTokenCookiePrefix = "remembered_device_token_"
 // Followed by the ID of a passkey sign-in, with its token and the time it started. Every open sign-in
 // page can have started one for the browser's autofill, so a new one doesn't replace the others.
@@ -92,6 +93,29 @@ export function getCookieNamesWithId(server: Server, namePrefix: string): string
     .filter((name) => name.startsWith(prefix + namePrefix))
     .map((name) => name.slice(prefix.length))
     .filter((name) => /^[a-z0-9]+$/.test(name.slice(namePrefix.length)))
+}
+
+// The token of a cookie that also has the time it was made. The time isn't secret or checked. It only
+// shows which cookies are the oldest.
+export function createTimedToken(token: string, createdAt: Date): string {
+  return `${token}.${createdAt.getTime()}`
+}
+
+export function readTimedCookie(
+  server: Server,
+  name: string
+): { token: string; createdAt: number } | null {
+  const match = getServerCookie(server, name)?.match(/^(.+)\.(\d+)$/)
+  return match ? { token: match[1]!, createdAt: Number(match[2]) } : null
+}
+
+// The newest first, and the ones without a time last. Browsers can send them in any order. Two from the
+// same millisecond are sorted by name, so that every response deletes the same ones.
+export function getTimedCookieNames(server: Server, namePrefix: string): string[] {
+  return getCookieNamesWithId(server, namePrefix)
+    .map((name) => ({ name, createdAt: readTimedCookie(server, name)?.createdAt ?? 0 }))
+    .sort((a, b) => b.createdAt - a.createdAt || (a.name < b.name ? 1 : -1))
+    .map(({ name }) => name)
 }
 
 export function getServerCookie(
@@ -159,16 +183,7 @@ export function endPendingSession(
 
 export function getPasskeySigninAttemptToken(server: Server, attemptId: string): string | null {
   const name = passkeySigninAttemptTokenCookiePrefix + encodeId(attemptId)
-  return readPasskeySigninAttemptCookie(server, name)?.token ?? null
-}
-
-// The time isn't secret or checked. It only shows which ones are the oldest.
-function readPasskeySigninAttemptCookie(
-  server: Server,
-  name: string
-): { token: string; startedAt: number } | null {
-  const match = getServerCookie(server, name)?.match(/^(.+)\.(\d+)$/)
-  return match ? { token: match[1]!, startedAt: Number(match[2]) } : null
+  return readTimedCookie(server, name)?.token ?? null
 }
 
 export function setPasskeySigninAttemptToken(
@@ -177,15 +192,7 @@ export function setPasskeySigninAttemptToken(
   attemptToken: string,
   startedAt: Date
 ): void {
-  // Browsers can send them in any order. Two from the same millisecond are sorted by name, so that
-  // every response deletes the same ones.
-  const names = getCookieNamesWithId(server, passkeySigninAttemptTokenCookiePrefix)
-    .map((name) => ({
-      name,
-      startedAt: readPasskeySigninAttemptCookie(server, name)?.startedAt ?? 0
-    }))
-    .sort((a, b) => b.startedAt - a.startedAt || (a.name < b.name ? 1 : -1))
-    .map(({ name }) => name)
+  const names = getTimedCookieNames(server, passkeySigninAttemptTokenCookiePrefix)
 
   for (const name of names.slice(maxPasskeySigninAttemptCount - 1)) {
     server.sessionCookies.set(name, "")
@@ -193,7 +200,7 @@ export function setPasskeySigninAttemptToken(
 
   server.sessionCookies.set(
     passkeySigninAttemptTokenCookiePrefix + encodeId(attemptId),
-    `${attemptToken}.${startedAt.getTime()}`
+    createTimedToken(attemptToken, startedAt)
   )
 }
 
