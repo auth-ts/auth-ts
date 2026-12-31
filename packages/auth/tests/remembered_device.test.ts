@@ -33,7 +33,8 @@ import {
   createDrizzleStablePostgresDatabase,
   createDrizzleStableSQLiteProxyDatabase,
   createSQLiteDatabase,
-  createSQLiteDatabaseWithoutForeignKeys
+  createSQLiteDatabaseWithoutForeignKeys,
+  defaultId
 } from "./helpers/databases"
 import { createPasskey } from "./helpers/passkey"
 import { recordSteps, runBefore, singleSteps } from "./helpers/steps"
@@ -755,50 +756,56 @@ describe("the oldest device", () => {
     await expectOk(browser.run("sign_out"))
   }
 
+  const sortNewestFirst = (browser: Browser) =>
+    sortCookies(browser, (a, b) => getTime(browser, b) - getTime(browser, a))
+
   const orders: [string, (browser: Browser) => void][] = [
     ["the oldest first", () => {}],
-    [
-      "the newest first",
-      (browser) => sortCookies(browser, (a, b) => getTime(browser, b) - getTime(browser, a))
-    ],
+    ["the newest first", sortNewestFirst],
     ["by name", (browser) => sortCookies(browser, (a, b) => (a < b ? -1 : 1))],
     ["by name, backwards", (browser) => sortCookies(browser, (a, b) => (a < b ? 1 : -1))]
   ]
 
-  const createTextId = (table: string) => `${table}_É.${crypto.randomUUID()}`
+  type Case = [string, (browser: Browser) => void, TestAppOptions]
+  const cases = orders.map(([name, sort]): Case => [name, sort, {}])
 
-  const idOptions: [string, TestAppOptions][] = [
-    ["the default IDs", {}],
-    ["integers", { id: "integer" }],
-    ["UUIDs", { id: "uuid" }],
-    ["UUIDs from Postgres", { id: "uuid", createDatabase: createDrizzlePostgresDatabase }],
-    ["custom text", { id: createTextId }],
-    ["custom UUIDs", { id: { type: "uuid", generate: () => crypto.randomUUID() } }]
-  ]
+  // These choose their own IDs, so they'd be the same when the tests run again with integers.
+  if (defaultId === undefined) {
+    cases.push(
+      [
+        "the newest first, with UUIDs from Postgres",
+        sortNewestFirst,
+        { id: "uuid", createDatabase: createDrizzlePostgresDatabase }
+      ],
+      [
+        "the newest first, with custom text as IDs",
+        sortNewestFirst,
+        { id: (table) => `${table}_É.${crypto.randomUUID()}` }
+      ]
+    )
+  }
 
-  describe.each(idOptions)("with %s", (_, idOption) => {
-    test.each(orders)("is the only one to go if a browser sends %s", async (_, sort) => {
-      app = await createTestApp({ ...options, ...idOption })
-      const accounts = await createAccounts(7)
-      const browser = app.openBrowser()
+  test.each(cases)("is the only one to go if a browser sends %s", async (_, sort, idOption) => {
+    app = await createTestApp({ ...options, ...idOption })
+    const accounts = await createAccounts(7)
+    const browser = app.openBrowser()
 
-      for (const [index, account] of accounts.entries()) {
-        sort(browser)
-        await remember(browser, account)
-        const kept = accounts.slice(Math.max(0, index - 4), index + 1)
-        expect(getDeviceCookies(browser)).toEqual(getCookieNames(kept))
-        expect(await getUserIds()).toEqual(getExpectedUserIds(kept))
-      }
-
+    for (const [index, account] of accounts.entries()) {
       sort(browser)
+      await remember(browser, account)
+      const kept = accounts.slice(Math.max(0, index - 4), index + 1)
+      expect(getDeviceCookies(browser)).toEqual(getCookieNames(kept))
+      expect(await getUserIds()).toEqual(getExpectedUserIds(kept))
+    }
 
-      for (const { address } of accounts.slice(2)) {
-        await expectOk(signIn(browser, address))
-        await expectOk(browser.run("sign_out"))
-      }
+    sort(browser)
 
-      expect(await signIn(browser, accounts[1]!.address)).toBe("two_factor_required")
-    })
+    for (const { address } of accounts.slice(2)) {
+      await expectOk(signIn(browser, address))
+      await expectOk(browser.run("sign_out"))
+    }
+
+    expect(await signIn(browser, accounts[1]!.address)).toBe("two_factor_required")
   })
 
   test.each(orders)(
@@ -891,7 +898,7 @@ describe("the oldest device", () => {
     await remember(browser, accounts[5]!)
     const kept = accounts.filter((_, index) => index !== 4)
     expect(getDeviceCookies(browser)).toEqual(getCookieNames(kept))
-    // It isn't a token, so the record stays until it expires.
+    // A cookie without a time isn't read, so its record stays until it expires.
     expect(await getUserIds()).toEqual(getExpectedUserIds(accounts))
   })
 })
