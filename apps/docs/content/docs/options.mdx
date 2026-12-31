@@ -58,6 +58,8 @@ To turn a method off for a while, set it to `false`. Its own tables stay, so no 
 signinCode: false
 ```
 
+One of `password`, `signinCode` and a provider in `oauth` has to stay on. `createAuth` throws otherwise, also with passkeys on.
+
 `false` is the same as `{ enabled: false }`, without any other settings. If you've set `twoFactor` or `allowPasskeyOnly`, add `enabled: false` next to it instead. Otherwise `auth-ts generate` takes it for removed, and [refuses to leave out its tables and columns](/docs/database#what-generate-protects):
 
 ```ts

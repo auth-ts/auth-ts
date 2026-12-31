@@ -234,7 +234,7 @@ test.each<{ removed: SomeOptions; names: string; instructions: string }>([
 })
 
 const passwordPause =
-  "If password is off, or you want to turn it off, use password: { enabled: false, twoFactor }. With enabled: false inside twoFactor, only new setups stop."
+  "If password is off, or you want to turn it off, use password: { enabled: false, twoFactor }. That needs signinCode or an oauth provider to be on. With enabled: false inside twoFactor, only new setups stop."
 
 const passkeyPause =
   "If passkey is off, or you want to turn it off, use passkey: { enabled: false, allowPasskeyOnly: true }."

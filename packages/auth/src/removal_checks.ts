@@ -105,9 +105,7 @@ export function getRemovalError(
     const password = removed.includes("password_hash") || removed.includes("password_salt")
     const oauth = removed.includes("oauth_account")
 
-    const passkey =
-      removed.includes("passkey") ||
-      (removed.includes("recovery_code") && !twoFactor && !passkeyOnly)
+    const passkey = removed.includes("passkey")
 
     // These can be turned off without removing them.
     const methodOptions = [
@@ -172,7 +170,7 @@ export function getRemovalError(
     const pauses = [
       ...(twoFactor
         ? [
-            " If password is off, or you want to turn it off, use password: { enabled: false, twoFactor }. With enabled: false inside twoFactor, only new setups stop."
+            " If password is off, or you want to turn it off, use password: { enabled: false, twoFactor }. That needs signinCode or an oauth provider to be on. With enabled: false inside twoFactor, only new setups stop."
           ]
         : []),
       ...(passkeyOnly

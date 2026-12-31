@@ -305,7 +305,7 @@ If you add one of them again later, the column comes back empty.
 
 ## Stop using two-step verification
 
-To pause it, set `enabled: false` in `twoFactor` and keep its methods. That stops new setups, and people who use it still need their second step. Passwords stay on. To pause those, set `password: { enabled: false, twoFactor }` instead. To remove it for good:
+To pause it, set `enabled: false` in `twoFactor` and keep its methods. That stops new setups, and people who use it still need their second step. Passwords stay on. To pause those, set `password: { enabled: false, twoFactor }` instead, with [another method on](/docs/options#turn-a-method-off). To remove it for good:
 
 1. **Set `enabled: false` and deploy.** Ask the people who use it to turn it off.
 
