@@ -177,7 +177,11 @@ Removing an option for good also deletes what was saved with it. It takes three 
 2. **`drizzle-kit generate`** creates a migration that drops them.
 3. **Applying the migration** permanently deletes the data. Read it and back up your database first. `drizzle-kit push` changes the database right away, without a migration.
 
-Until the last step, you can go back by restoring the old configuration and `auth-schema.ts`. After it, first add the option back, then generate and apply another migration before you deploy. That only creates empty tables and columns. The data is only in your backup.
+How to go back depends on how far you got:
+
+- **Before step 2,** restore the old configuration and `auth-schema.ts`.
+- **After step 2, if no database has the migration yet,** also undo everything drizzle-kit wrote, before you migrate anything. That's the SQL and its snapshot, and on Drizzle 0.45 the change to `meta/_journal.json`. Otherwise the next `migrate` still deletes the data.
+- **After step 3,** add the option back, then generate and apply another migration before you deploy. That only creates empty tables and columns. The data is only in your backup.
 
 ### What generate protects
 

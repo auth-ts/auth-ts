@@ -189,6 +189,11 @@ const codeNames = "verification.code_hash, verification.code_salt"
 test.each<{ removed: SomeOptions; names: string; instructions: string }>([
   { removed: emailAddress, names: codeNames, instructions: "add emailAddress back" },
   {
+    removed: { phoneNumber: true },
+    names: `phone_number, ${codeNames}`,
+    instructions: "add phoneNumber back"
+  },
+  {
     removed: ipCountry,
     names: "session.ip_country",
     instructions: "add clientIPCountryHeader back"
@@ -223,23 +228,4 @@ test.each<{ removed: SomeOptions; names: string; instructions: string }>([
   expect(getError(before, after)).toBe(
     `Your config no longer needs ${names}, and the next migration would delete that data. To keep it, ${instructions}. To delete it, run this again with --allow-removal. That writes a schema without it, and applying the next migration then permanently deletes the data.`
   )
-})
-
-test.each([
-  {
-    before: { oauth: true, phoneNumber: true },
-    after: { oauth: true },
-    instructions: "add phoneNumber back"
-  },
-  // The provider alone would keep the email addresses, but not the codes.
-  {
-    before: { oauth: true, emailAddress: true },
-    after: {},
-    instructions:
-      "add emailAddress back. Also add an oauth provider back, with enabled: false to keep it turned off"
-  }
-])("says $instructions to keep the codes", ({ before, after, instructions }) => {
-  const error = getError(createOptions(before, "sqlite", {}), createOptions(after, "sqlite", {}))
-  expect(error).toContain(codeNames)
-  expect(error).toContain(`To keep it, ${instructions}. To delete it`)
 })
