@@ -1,11 +1,13 @@
 import { openAsBlob } from "node:fs"
+import { rm } from "node:fs/promises"
 import { DatabaseSync } from "node:sqlite"
 import { PGlite } from "@electric-sql/pglite"
 import { convertV4MiniflareOptions, Miniflare } from "miniflare"
-import { describe, expect, inject, test } from "vitest"
+import { afterAll, beforeAll, describe, expect, inject, test } from "vitest"
 import type { Dialect } from "../src/database_names"
 import {
   authTables,
+  createDirectory,
   directory,
   read,
   run,
@@ -128,56 +130,109 @@ const allRows = {
   device_notes: [{ id: "device1", passkey_id: "key", body: "mine" }]
 }
 
-describe.each(databases)("on $name", ({ dialect, tables, create }) => {
-  test("removing passkeys only deletes them and what refers to them when asked", async () => {
-    const database = await create()
+// What the CLI and drizzle-kit do as an app removes its passkeys.
+interface Migrations {
+  schema: string
+  created: string
+  refused: { result: Result; schema: string }
+  disabled: { result: Result; schema: string; migration: string }
+  removed: { result: Result; migration: string }
+}
 
-    try {
-      await write("auth.ts", withPasskeys("{}", dialect))
-      expect((await run()).code).toBe(0)
-      await database.run(await runDrizzleKit(directory, dialect, "auth"))
-      await database.run(getRows(dialect))
-      const before = await readEverything(database, tables)
+type Result = Awaited<ReturnType<typeof run>>
 
-      expect(Object.keys(before)).toEqual(
-        [...authTables, "device_notes", "notes", "passkey"].toSorted()
-      )
+// As long as a test has. Hooks only have 10 seconds by default.
+const hookTimeout = 20_000
 
-      expect(before).toMatchObject(allRows)
-      const schema = await read("auth-schema.ts")
-      await write("auth.ts", withoutPasskeys(dialect))
-      const { code, output } = await run()
-      expect(code).toBe(1)
-      expect(output).toContain("To keep it, add passkey back, with enabled: false")
-      expect(await read("auth-schema.ts")).toBe(schema)
+describe.each(["sqlite", "postgresql"] as const)("with %s", (dialect) => {
+  const migrations = {} as Migrations
+  let app: string
 
-      // What the error says changes nothing.
-      await write("auth.ts", withPasskeys("{ enabled: false }", dialect))
-      expect(await run()).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
-      expect(await read("auth-schema.ts")).toBe(schema)
-      expect(await runDrizzleKit(directory, dialect, "nothing")).toBe("")
-      expect(await readEverything(database, tables)).toEqual(before)
+  // These seven processes take most of the time, so databases with the same dialect share them. The
+  // first ones take the longest, because nothing is cached yet, so they have their own time limit.
+  beforeAll(async () => {
+    app = await createDirectory()
+    await write("auth.ts", withPasskeys("{}", dialect))
+    expect((await run()).code).toBe(0)
+    migrations.schema = await read("auth-schema.ts")
+    migrations.created = await runDrizzleKit(directory, dialect, "auth")
+  }, hookTimeout)
 
-      await write("auth.ts", withoutPasskeys(dialect))
-      expect(await run("--allow-removal")).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
-      const removal = await runDrizzleKit(directory, dialect, "removal")
-      expect(removal).toMatch(/DROP TABLE .passkey./)
+  beforeAll(async () => {
+    await write("auth.ts", withoutPasskeys(dialect))
+    migrations.refused = { result: await run(), schema: await read("auth-schema.ts") }
 
-      if (dialect === "postgresql") {
-        await expect(database.run(removal)).rejects.toThrow("other objects depend on it")
-        expect(await readEverything(database, tables)).toEqual(before)
-        await database.run("ALTER TABLE device_notes DROP CONSTRAINT device_notes_passkey_id_fkey")
-      }
+    await write("auth.ts", withPasskeys("{ enabled: false }", dialect))
 
-      await database.run(removal)
-      const after = await readEverything(database, tables)
-      expect(Object.keys(after)).toEqual([...authTables, "device_notes", "notes"].toSorted())
-      expect(after.notes).toEqual(before.notes)
-      // SQLite deletes the rows of a table before it drops it.
-      expect(after.device_notes).toEqual(dialect === "sqlite" ? [] : before.device_notes)
-      expect(after.user).toEqual(before.user)
-    } finally {
-      await database.close()
+    migrations.disabled = {
+      result: await run(),
+      schema: await read("auth-schema.ts"),
+      migration: await runDrizzleKit(directory, dialect, "nothing")
     }
-  })
+
+    await write("auth.ts", withoutPasskeys(dialect))
+
+    migrations.removed = {
+      result: await run("--allow-removal"),
+      migration: await runDrizzleKit(directory, dialect, "removal")
+    }
+  }, hookTimeout)
+
+  afterAll(() => rm(app, { recursive: true }))
+
+  test.each(databases.filter((database) => database.dialect === dialect))(
+    "removing passkeys only deletes them and what refers to them when asked on $name",
+    async ({ tables, create }) => {
+      const { schema, created, refused, disabled, removed } = migrations
+      const database = await create()
+
+      try {
+        await database.run(created)
+        await database.run(getRows(dialect))
+        const before = await readEverything(database, tables)
+
+        expect(Object.keys(before)).toEqual(
+          [...authTables, "device_notes", "notes", "passkey"].toSorted()
+        )
+
+        expect(before).toMatchObject(allRows)
+        expect(refused.result.code).toBe(1)
+
+        expect(refused.result.output).toContain("To keep it, add passkey back, with enabled: false")
+
+        expect(refused.schema).toBe(schema)
+
+        // What the error says changes nothing.
+        expect(disabled.result).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+        expect(disabled.schema).toBe(schema)
+        expect(disabled.migration).toBe("")
+        expect(await readEverything(database, tables)).toEqual(before)
+
+        expect(removed.result).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+        expect(removed.migration).toMatch(/DROP TABLE .passkey./)
+
+        if (dialect === "postgresql") {
+          await expect(database.run(removed.migration)).rejects.toThrow(
+            "other objects depend on it"
+          )
+
+          expect(await readEverything(database, tables)).toEqual(before)
+
+          await database.run(
+            "ALTER TABLE device_notes DROP CONSTRAINT device_notes_passkey_id_fkey"
+          )
+        }
+
+        await database.run(removed.migration)
+        const after = await readEverything(database, tables)
+        expect(Object.keys(after)).toEqual([...authTables, "device_notes", "notes"].toSorted())
+        expect(after.notes).toEqual(before.notes)
+        // SQLite deletes the rows of a table before it drops it.
+        expect(after.device_notes).toEqual(dialect === "sqlite" ? [] : before.device_notes)
+        expect(after.user).toEqual(before.user)
+      } finally {
+        await database.close()
+      }
+    }
+  )
 })
