@@ -37,7 +37,9 @@ The list doesn't show [remembered devices](/docs/account/two-factor#remember-a-d
 
 The IP address, country and browser are recorded at sign-in. They are recorded again when the session is extended, which is at most once an hour by default. Listing sessions doesn't extend them.
 
-Set [the header for each one](/docs/production/proxy) your host provides. The country is off until you set `clientIPCountryHeader`, which adds `session.ip_country`. [Update your tables](/docs/database#add-a-method-later) when you add or remove it. Removing it deletes the countries you've saved.
+Set [the header for each one](/docs/production/proxy) your host provides. The country is off until you set `clientIPCountryHeader`, which adds `session.ip_country`. [Update your tables](/docs/database#add-a-method-later) when you add or remove it.
+
+If you remove it, `auth-ts generate` [refuses to leave out the column](/docs/database#what-generate-protects) unless you use `--allow-removal`. Applying the migration after that permanently deletes the countries you've saved. If you set the header again later, the column comes back empty.
 
 ## Show the country
 

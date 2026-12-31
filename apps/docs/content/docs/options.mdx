@@ -52,13 +52,22 @@ A misspelled choice, such as `{ email: true }`, is refused when your app starts,
 
 ## Turn a method off
 
-To turn a method off for a while, set it to `false`. Its tables stay, so no accounts lose their password or passkeys:
+To turn a method off for a while, set it to `false`. Its own tables stay, so no accounts lose their password or passkeys:
 
 ```ts
 signinCode: false
 ```
 
-`false` is the same as `{ enabled: false }`. Use the longer one to keep the other settings, or to decide when your app starts:
+One of `password`, `signinCode` and a provider in `oauth` has to stay on. `createAuth` throws otherwise, also with passkeys on.
+
+`false` is the same as `{ enabled: false }`, without any other settings. If you've set `twoFactor` or `allowPasskeyOnly`, add `enabled: false` next to it instead. Otherwise `auth-ts generate` takes it for removed, and [refuses to leave out its tables and columns](/docs/database#what-generate-protects):
+
+```ts
+password: { enabled: false, twoFactor }, // your twoFactor stays the same
+passkey: { enabled: false, allowPasskeyOnly: true }
+```
+
+You can also decide when your app starts:
 
 ```ts
 signinCode: process.env.SIGNIN_CODES === "true",
@@ -74,7 +83,7 @@ password: {
 | ------------------------------- | -------------------------------------------------------------------- | ------------------------- |
 | Never set                       | None                                                                 | None                      |
 | `true` or `{}`                  | Generated                                                            | Work                      |
-| `false` or `{ enabled: false }` | Kept                                                                 | Kept, but don't work      |
+| `false` or `{ enabled: false }` | `passkey` is kept                                                    | Kept, but don't work      |
 | Removed later                   | See [how to stop using passkeys](/docs/database#stop-using-passkeys) | Deleted by your migration |
 
 Ordinary passkeys need nothing else. Two more rows matter if you let people [allow only passkeys](/docs/account/passkey-only):
@@ -88,12 +97,13 @@ Turning passkeys off never lets them in another way. `false` leaves `allowPasske
 
 [Two-step verification](/docs/account/two-factor) is part of `password`. If you've set it, keep it there when you turn passwords off, with `password: { enabled: false, twoFactor }`:
 
-| `password.twoFactor`       | Tables                                                                      | People who use it                                  |
-| -------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------- |
-| Never set                  | None                                                                        | None                                               |
-| Set                        | Generated                                                                   | Need their second step                             |
-| Set, with `enabled: false` | Kept                                                                        | Still need it. Nobody new can set it up.           |
-| Removed later              | See [how to stop using it](/docs/database#stop-using-two-step-verification) | Can't get in with a password until you follow that |
+| `password.twoFactor`                      | Tables                                                                      | People who use it                                                          |
+| ----------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Never set                                 | None                                                                        | None                                                                       |
+| Set                                       | Generated                                                                   | Need their second step                                                     |
+| Set, with `enabled: false` in `twoFactor` | Kept                                                                        | Still need it. Nobody new can set it up. Passwords still work.             |
+| Set, with `enabled: false` in `password`  | Kept                                                                        | Can't sign in with a password until it's back on. Then they still need it. |
+| Removed later                             | See [how to stop using it](/docs/database#stop-using-two-step-verification) | Can't get in with a password until you follow that                         |
 
 `allowRememberDevice: true` in `twoFactor` lets people [skip the second step in a browser](/docs/account/two-factor#remember-a-device) for 30 days. It's off by default and adds no tables or columns.
 
@@ -101,7 +111,7 @@ Turning passkeys off never lets them in another way. `false` leaves `allowPasske
 
 | Option                                    | `true`                     | `false`                                                                                                 |
 | ----------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `password`, `passkey`, `signinCode`       | On, with the defaults      | Off, with its data kept                                                                                 |
+| `password`, `passkey`, `signinCode`       | On, with the defaults      | Off, with its own data kept. Not with `twoFactor` or `allowPasskeyOnly`, see above                      |
 | `password.reset`                          | On, which is the default   | Nobody can reset a password. Signing in with one still works                                            |
 | `username`                                | On                         | Off, with the names kept                                                                                |
 | `jwt`                                     | Refused, it needs a key    | Off                                                                                                     |

@@ -146,6 +146,11 @@ changes.push(
     on: { oauth: true, phoneNumber: true }
   },
   {
+    name: "emailAddress, ipCountry and rateLimitsInDatabase next to only oauth",
+    off: { oauth: true },
+    on: { oauth: true, emailAddress: true, ipCountry: true, rateLimitsInDatabase: true }
+  },
+  {
     name: "twoFactor and passkeyOnly together",
     off: { ...everything, twoFactor: false, twoFactorTOTP: false, passkeyOnly: false },
     on: everything

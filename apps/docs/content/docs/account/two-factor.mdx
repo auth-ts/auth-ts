@@ -250,4 +250,6 @@ twoFactor: {
 }
 ```
 
+This doesn't turn passwords off. To do that and keep this, set `password: { enabled: false, twoFactor }`, with [another method on](/docs/options#turn-a-method-off). `password: false` leaves `twoFactor` out.
+
 If you take out one method, people keep using their other ones. Those who have no other need a recovery code. They are never let in with just a password. To remove two-step verification for good, follow [these steps](/docs/database#stop-using-two-step-verification).

@@ -51,7 +51,7 @@ describe.each(["sqlite", "postgresql"] as const)("on %s", (dialect) => {
     expect(code).toBe(1)
 
     expect(output).toBe(
-      `Your config changes the type of the IDs of session (text to ${type}). The next migration would fail, or delete the records that refer to them. To keep everyone's accounts, change id in database back. If your database is empty, run this again with --allow-removal to write a schema with the new types.`
+      `Your config changes the type of the IDs of session (text to ${type}). The next migration would fail, or delete the records that refer to them. To keep everyone's accounts, change id in database back. If your database is empty, run this again with --allow-removal to write a schema with the new types. That skips every other check too, and this error doesn't list what else would be removed.`
     )
 
     expect(await read("auth-schema.ts")).toBe(schema)
@@ -140,7 +140,7 @@ describe.each(["sqlite", "postgresql"] as const)("on %s", (dialect) => {
     await runDrizzleKit(directory, dialect, "both")
     await write("auth.ts", withPasskeys("{}", dialect))
 
-    const both = `Your config no longer needs username, display_username, and the next migration would delete that data. To keep it, add username back, with enabled: false to keep it turned off. To delete it, run this again with --allow-removal, but not yet. That writes a schema without it, and applying the next migration then permanently deletes the data. ${error}`
+    const both = `Your config no longer needs username, display_username, and the next migration would delete that data. To keep it, add username back, with enabled: false to keep it turned off. To delete only some of it, first restore the settings for the rest, and run this again without --allow-removal until it only names what you want to delete. To delete all of it, run this again with --allow-removal, but not yet. That skips every removal check at once and writes a schema without it. Review the schema and the next migration, because applying that permanently deletes the data. ${error}`
     expect(await run()).toMatchObject({ code: 1, output: both })
     expect(await read("auth-schema.ts")).toBe(schema)
 
@@ -150,7 +150,7 @@ describe.each(["sqlite", "postgresql"] as const)("on %s", (dialect) => {
     await write("auth.ts", withId(throwing, dialect))
 
     expect((await run()).output).toMatch(
-      /with --allow-removal\. That writes .* permanently deletes the data\.$/
+      /with --allow-removal\. That skips .* permanently deletes the data\.$/
     )
 
     expect((await run()).output).not.toContain("not yet")
