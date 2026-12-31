@@ -28,8 +28,8 @@ import {
 } from "./helpers/app"
 import { createProviderServer, holdProfileResponse, providerUser } from "./helpers/provider"
 
-const decryptToken = (provider: OAuthProvider, token: string, additionalData: string) =>
-  decryptOAuthToken(getOAuthEncryptionKeys("acme", provider), token, additionalData)
+const decryptAccessToken = (provider: OAuthProvider, token: string) =>
+  decryptOAuthToken(getOAuthEncryptionKeys("acme", provider), token, "acme", "user-1", "access")
 
 const emailAddress = "user@example.com"
 
@@ -533,7 +533,7 @@ describe("tokens", () => {
     const config = Object.assign(app.provider.config, { [setting]: missing })
     const tokens = { accessToken: "a", refreshToken: null, accessTokenExpiresAt: null }
 
-    await expect(encryptOAuthTokens("acme", config, tokens, "acme:user-1")).rejects.toThrow(message)
+    await expect(encryptOAuthTokens("acme", config, tokens, "user-1")).rejects.toThrow(message)
 
     const error = await app.auth.getOAuthAccessToken(oauthAccount!.id).catch((error) => error)
     expect(JSON.stringify(app.logs)).toContain(message)
@@ -971,12 +971,10 @@ describe("OAuth token security hardening", () => {
       "acme",
       config,
       { accessToken: "secret-access-token", refreshToken: null, accessTokenExpiresAt: null },
-      "acme:user-1"
+      "user-1"
     )
 
-    expect(await decryptToken(config, encrypted.accessToken, "acme:user-1")).toBe(
-      "secret-access-token"
-    )
+    expect(await decryptAccessToken(config, encrypted.accessToken)).toBe("secret-access-token")
 
     const raw = Buffer.from(encrypted.accessToken, "base64")
 
@@ -984,9 +982,7 @@ describe("OAuth token security hardening", () => {
       const tampered = Buffer.from(raw)
       tampered[offset] = tampered[offset]! ^ 0x01
 
-      await expect(
-        decryptToken(config, tampered.toString("base64"), "acme:user-1")
-      ).rejects.toThrow()
+      await expect(decryptAccessToken(config, tampered.toString("base64"))).rejects.toThrow()
     }
   })
 })

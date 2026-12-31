@@ -19,7 +19,8 @@ import {
   decryptOAuthToken,
   type EncryptedOAuthTokens,
   encryptOAuthTokens,
-  getOAuthEncryptionKeys
+  getOAuthEncryptionKeys,
+  type OAuthTokenType
 } from "./oauth_token_encryption"
 import { createIdValues, type NewRecordStep } from "./ids"
 import type { Server, SharedServer } from "./server"
@@ -289,8 +290,6 @@ export async function getOAuthAccessToken(
       throw new Error(`the provider '${record.provider}' is not configured`)
     }
 
-    const additionalData = `${record.provider}:${record.providerUserId}`
-
     const {
       accessToken: encryptedAccessToken,
       refreshToken: encryptedRefreshToken,
@@ -311,7 +310,8 @@ export async function getOAuthAccessToken(
         record.provider,
         provider,
         encryptedAccessToken,
-        additionalData
+        record.providerUserId,
+        "access"
       )
     }
 
@@ -323,7 +323,8 @@ export async function getOAuthAccessToken(
       record.provider,
       provider,
       encryptedRefreshToken,
-      additionalData
+      record.providerUserId,
+      "refresh"
     )
 
     const now = new Date()
@@ -345,7 +346,7 @@ export async function getOAuthAccessToken(
           oauthAccountId,
           record.provider,
           provider,
-          additionalData,
+          record.providerUserId,
           encryptedAccessToken,
           refreshToken
         )
@@ -375,13 +376,20 @@ async function decryptStoredOAuthToken(
   providerName: string,
   provider: OAuthProvider,
   encryptedToken: string,
-  additionalData: string
+  providerUserId: string,
+  tokenType: OAuthTokenType
 ): Promise<string> {
   // Another sign-in can't fix a missing key, so its error isn't an invalid token.
   const encryptionKeys = getOAuthEncryptionKeys(providerName, provider)
 
   try {
-    return await decryptOAuthToken(encryptionKeys, encryptedToken, additionalData)
+    return await decryptOAuthToken(
+      encryptionKeys,
+      encryptedToken,
+      providerName,
+      providerUserId,
+      tokenType
+    )
   } catch {
     throw new InvalidOAuthAccessTokenError(
       provider.tokenEncryptionKey !== undefined
@@ -397,7 +405,7 @@ async function refreshLockedOAuthAccount(
   oauthAccountId: string,
   providerName: string,
   provider: OAuthProvider,
-  additionalData: string,
+  providerUserId: string,
   encryptedAccessToken: string,
   refreshToken: string
 ): Promise<string | null> {
@@ -431,7 +439,7 @@ async function refreshLockedOAuthAccount(
     providerName,
     provider,
     { ...tokens, refreshToken: tokens.refreshToken ?? refreshToken },
-    additionalData
+    providerUserId
   )
 
   // Keeps the tokens of a sign-in that finished first.

@@ -7,6 +7,8 @@ export interface EncryptedOAuthTokens {
   accessTokenExpiresAt: Date | null
 }
 
+export type OAuthTokenType = "access" | "refresh"
+
 const nonceLength = 12
 
 /** Throws if there is no key, because anyone could decrypt with an empty one. */
@@ -46,6 +48,16 @@ async function deriveKey(secret: string): Promise<CryptoKey> {
   )
 }
 
+// Names the account and the type, so a token can't be used for another account or as the other type.
+function createAdditionalData(
+  providerName: string,
+  providerUserId: string,
+  tokenType: OAuthTokenType
+): string {
+  // Not joined with a separator, because names and IDs can contain any character.
+  return JSON.stringify([providerName, providerUserId, tokenType])
+}
+
 async function encryptOAuthToken(
   key: CryptoKey,
   token: string,
@@ -66,20 +78,29 @@ async function encryptOAuthToken(
   return encodeBase64(encrypted)
 }
 
-/** `additionalData` names the account, so its tokens can't be used for another one. */
 export async function encryptOAuthTokens(
   providerName: string,
   provider: OAuthProvider,
   { accessToken, refreshToken, accessTokenExpiresAt }: OAuthTokens,
-  additionalData: string
+  providerUserId: string
 ): Promise<EncryptedOAuthTokens> {
   const [encryptionKey] = getOAuthEncryptionKeys(providerName, provider)
   const key = await deriveKey(encryptionKey!)
 
   return {
-    accessToken: await encryptOAuthToken(key, accessToken, additionalData),
+    accessToken: await encryptOAuthToken(
+      key,
+      accessToken,
+      createAdditionalData(providerName, providerUserId, "access")
+    ),
     refreshToken:
-      refreshToken === null ? null : await encryptOAuthToken(key, refreshToken, additionalData),
+      refreshToken === null
+        ? null
+        : await encryptOAuthToken(
+            key,
+            refreshToken,
+            createAdditionalData(providerName, providerUserId, "refresh")
+          ),
     accessTokenExpiresAt
   }
 }
@@ -88,7 +109,9 @@ export async function encryptOAuthTokens(
 export async function decryptOAuthToken(
   encryptionKeys: string[],
   encryptedToken: string,
-  additionalData: string
+  providerName: string,
+  providerUserId: string,
+  tokenType: OAuthTokenType
 ): Promise<string> {
   const encrypted = Uint8Array.from(decodeBase64(encryptedToken))
   const iv = encrypted.subarray(0, nonceLength)
@@ -97,7 +120,9 @@ export async function decryptOAuthToken(
   const algorithm: AesGcmParams = {
     name: "AES-GCM",
     iv,
-    additionalData: new TextEncoder().encode(additionalData)
+    additionalData: new TextEncoder().encode(
+      createAdditionalData(providerName, providerUserId, tokenType)
+    )
   }
 
   let lastError: unknown
@@ -119,10 +144,24 @@ export async function reencryptOAuthToken(
   providerName: string,
   provider: OAuthProvider,
   encryptedToken: string,
-  additionalData: string
+  providerUserId: string,
+  tokenType: OAuthTokenType
 ): Promise<string> {
   const encryptionKeys = getOAuthEncryptionKeys(providerName, provider)
-  const token = await decryptOAuthToken(encryptionKeys, encryptedToken, additionalData)
+
+  const token = await decryptOAuthToken(
+    encryptionKeys,
+    encryptedToken,
+    providerName,
+    providerUserId,
+    tokenType
+  )
+
   const key = await deriveKey(encryptionKeys[0]!)
-  return await encryptOAuthToken(key, token, additionalData)
+
+  return await encryptOAuthToken(
+    key,
+    token,
+    createAdditionalData(providerName, providerUserId, tokenType)
+  )
 }
