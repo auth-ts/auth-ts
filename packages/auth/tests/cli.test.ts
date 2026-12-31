@@ -666,6 +666,84 @@ test("only stores the country with a header for it", async ({ run, read, write }
   expect(await read("auth-schema.ts")).toContain('text("ip_country")')
 })
 
+const usesProvider = config
+  .replace(sendsEmails, "")
+  .replace(passwordOption, provider)
+  .replace("rateLimit:", "/* emails */ /* country */ rateLimit:")
+
+const addCodes = (text: string) => text.replace("/* emails */", sendsEmails)
+
+const addCountry = (text: string) =>
+  text.replace("/* country */", 'clientIPCountryHeader: "CF-IPCountry",')
+
+const setLimiter = (limiter: string) => (text: string) =>
+  text.replace('rateLimit: "memory"', limiter)
+
+// tests/removal_checks.test.ts has every combination. These go through the files.
+test.for([
+  {
+    removed: "verification.code_hash, verification.code_salt",
+    dialect: "sqlite",
+    before: addCodes(usesProvider),
+    after: usesProvider
+  },
+  {
+    removed: "session.ip_country",
+    dialect: "postgresql",
+    before: addCountry(usesProvider),
+    after: usesProvider
+  },
+  {
+    removed: "rate_limit",
+    dialect: "sqlite",
+    // The default.
+    before: setLimiter("")(usesProvider),
+    after: setLimiter("rateLimit: async () => true")(usesProvider)
+  },
+  ...["sqlite", "postgresql"].map((dialect) => ({
+    removed: "session.ip_country, verification.code_hash, verification.code_salt, rate_limit",
+    dialect,
+    before: addCodes(addCountry(setLimiter('rateLimit: "database"')(usesProvider))),
+    after: setLimiter(dialect === "sqlite" ? 'rateLimit: "memory"' : "rateLimit: false")(
+      usesProvider
+    )
+  }))
+])(
+  "only removes $removed from a copy on $dialect when asked",
+  async ({ removed, dialect, before, after }, { run, read, write }) => {
+    const setConfig = (text: string) =>
+      write("auth.ts", text.replace('dialect: "sqlite"', `dialect: "${dialect}"`))
+
+    await setConfig(before)
+    expect((await run("generate")).code).toBe(0)
+    const deployed = await read("auth-schema.ts")
+
+    // The documented check in CI, with a copy of the schema that was deployed.
+    const copy = ["generate", "--output", "copy/auth-schema.ts"]
+    await write("copy/auth-schema.ts", deployed)
+    await setConfig(after)
+    const { code, output } = await run(...copy)
+    expect(code).toBe(1)
+    expect(output).toContain(`Your config no longer needs ${removed}, and the next migration`)
+    expect(output).toContain("run this again with --allow-removal")
+    expect(await read("copy/auth-schema.ts")).toBe(deployed)
+
+    expect(await run(...copy, "--allow-removal")).toEqual({
+      code: 0,
+      output: "Wrote copy/auth-schema.ts"
+    })
+
+    const schema = await read("copy/auth-schema.ts")
+    expect(schema).toContain('"oauth_account"')
+    expect(schema).toContain('"email_address"')
+
+    for (const name of removed.split(", ").map((path) => path.split(".").at(-1))) {
+      expect(deployed).toContain(`"${name}"`)
+      expect(schema).not.toContain(`"${name}"`)
+    }
+  }
+)
+
 test.for<[string, string]>([
   ["", "plural: true,"],
   ["", "camelCase: true,"],
@@ -850,7 +928,8 @@ test("takes options from the bindings of a Worker", async ({ run, read, write })
     )
   )
 
-  expect(await run("generate")).toMatchObject({ code: 0 })
+  // This one has no country header.
+  expect(await run("generate", "--allow-removal")).toMatchObject({ code: 0 })
   expect(await read("src/lib/auth-schema.ts")).toBe(expected)
 
   // Everything else is still checked.
@@ -889,7 +968,12 @@ test("explains what each step does in the help", async ({ directory, run, write 
   expect(removal).toContain("WARNING: Applying the next migration can permanently delete user data")
   expect(removal).toContain("Skips all removal checks at once")
   // Also when two-step verification stays, but without totp.
-  expect(removal).toContain("two-step verification, the keys of authenticator apps or")
+  expect(removal).toContain("two-step verification, the keys of authenticator apps,")
+
+  expect(removal).toContain(
+    "the countries of sessions, pending email and text codes or the counters of rate limits"
+  )
+
   expect(removal).toContain("the type of the IDs")
   expect(removal).toContain("the index that verifications have")
 })

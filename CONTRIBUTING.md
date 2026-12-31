@@ -26,6 +26,8 @@ A new column has to work for apps that already have users, on the SQL drizzle-ki
 
 The `option_migrations` tests turn every option on and off in tables with data, on SQLite, D1 and Postgres, with Drizzle 0.45 and 1.0. They fail if drizzle-kit creates a table again, or if anything disappears that the option didn't save. Add new options to `tests/helpers/option_migrations.ts`, with what they save.
 
+`removal_checks.test.ts` uses the same options. It fails if `auth-ts generate` would leave out a table, column or index without refusing first. Add new ones to `protectedData` in `src/removal_checks.ts`, and to [the docs](apps/docs/content/docs/database.mdx#what-generate-protects).
+
 `drizzle_push.test.ts` reads what `drizzle-kit push` would do. On SQLite and D1, version 0.31 takes a default of `false` or `0` for a missing one, and proposes to delete every row before it adds the column. The docs warn about this for users. Don't add a column with such a default to another table without adding it to the warning.
 
 `id` in `database` changes the type of the IDs, and of every column that refers to them. Add a column that holds the ID of a user or session with `references`, so it gets the right type. `id_migrations.test.ts` compares the SQL and Drizzle tables of each kind.
