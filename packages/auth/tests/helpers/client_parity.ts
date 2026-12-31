@@ -101,7 +101,7 @@ async function createDatabase(provider: OAuthProvider): Promise<DocumentDatabase
     "acme",
     provider,
     { accessToken, refreshToken: null, accessTokenExpiresAt: null },
-    `acme:${id}`
+    id
   )
 
   await database.insert("oauthAccount", {

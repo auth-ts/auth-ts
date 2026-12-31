@@ -39,6 +39,7 @@ import {
   minute,
   newPassword,
   oauthURLs,
+  openCallback,
   password,
   registerPasskey,
   signInWithOAuth,
@@ -63,8 +64,20 @@ import { createPasskey } from "./helpers/passkey"
 import { createProviderServer } from "./helpers/provider"
 import { getTOTP, getTOTPKey, verifyTwoFactorRegistration } from "./helpers/two_factor"
 
-const decryptToken = (provider: OAuthProvider, token: string, additionalData: string) =>
-  decryptOAuthToken(getOAuthEncryptionKeys("acme", provider), token, additionalData)
+const decryptToken = (
+  provider: OAuthProvider,
+  token: string,
+  providerUserId: string,
+  tokenType: "access" | "refresh" = "access",
+  providerName = "acme"
+) =>
+  decryptOAuthToken(
+    getOAuthEncryptionKeys(providerName, provider),
+    token,
+    providerName,
+    providerUserId,
+    tokenType
+  )
 
 const emailAddress = "user@example.com"
 const phoneNumber = "+14155550123"
@@ -1398,10 +1411,10 @@ describe("7. OAuth token encryption AAD, rotation, and key length validation", (
   const key1 = "oauth-token-encryption-key-number-1-32+"
   const key2 = "oauth-token-encryption-key-number-2-32+"
 
-  test("binds AAD so ciphertext cannot be decrypted under a different provider or providerUserId", async () => {
+  test("binds AAD so ciphertext cannot be decrypted under a different provider, providerUserId or token type", async () => {
     const provider = createProviderServer().config
 
-    const encrypted = await encryptOAuthTokens(
+    const { accessToken, refreshToken } = await encryptOAuthTokens(
       "acme",
       provider,
       {
@@ -1409,30 +1422,74 @@ describe("7. OAuth token encryption AAD, rotation, and key length validation", (
         refreshToken: "secret-refresh-token",
         accessTokenExpiresAt: null
       },
-      "acme:user-1"
+      "user-1"
     )
 
-    expect(await decryptToken(provider, encrypted.accessToken, "acme:user-1")).toBe(
+    expect(await decryptToken(provider, accessToken, "user-1", "access")).toBe(
       "secret-access-token"
     )
 
-    await expect(decryptToken(provider, encrypted.accessToken, "acme:user-2")).rejects.toThrow()
-
-    await expect(decryptToken(provider, encrypted.accessToken, "other:user-1")).rejects.toThrow()
-  })
-
-  test("refuses a ciphertext that isn't bound to an account", async () => {
-    const provider = createProviderServer().config
-
-    // For AES-GCM, empty AAD is the same as none.
-    const encrypted = await encryptOAuthTokens(
-      "acme",
-      provider,
-      { accessToken: "unbound-token", refreshToken: null, accessTokenExpiresAt: null },
-      ""
+    expect(await decryptToken(provider, refreshToken!, "user-1", "refresh")).toBe(
+      "secret-refresh-token"
     )
 
-    await expect(decryptToken(provider, encrypted.accessToken, "acme:user-1")).rejects.toThrow()
+    await expect(decryptToken(provider, accessToken, "user-1", "refresh")).rejects.toThrow()
+    await expect(decryptToken(provider, refreshToken!, "user-1", "access")).rejects.toThrow()
+
+    for (const [token, tokenType] of [
+      [accessToken, "access"],
+      [refreshToken!, "refresh"]
+    ] as const) {
+      await expect(decryptToken(provider, token, "user-2", tokenType)).rejects.toThrow()
+      await expect(decryptToken(provider, token, "user-1", tokenType, "other")).rejects.toThrow()
+    }
+  })
+
+  test("only accepts the exact AAD of an account's token", async () => {
+    const provider = createProviderServer().config
+    const encoder = new TextEncoder()
+
+    const secret = await crypto.subtle.importKey(
+      "raw",
+      encoder.encode(provider.clientSecret),
+      "HKDF",
+      false,
+      ["deriveKey"]
+    )
+
+    const key = await crypto.subtle.deriveKey(
+      {
+        name: "HKDF",
+        hash: "SHA-256",
+        salt: new Uint8Array(0),
+        info: encoder.encode("auth-ts oauth token encryption")
+      },
+      secret,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt"]
+    )
+
+    const encrypt = async (additionalData: string) => {
+      const iv = crypto.getRandomValues(new Uint8Array(12))
+
+      const ciphertext = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv, additionalData: encoder.encode(additionalData) },
+        key,
+        encoder.encode("access-token")
+      )
+
+      return Buffer.concat([iv, new Uint8Array(ciphertext)]).toString("base64")
+    }
+
+    const token = await encrypt('["acme","user-1","access"]')
+    expect(await decryptToken(provider, token, "user-1")).toBe("access-token")
+
+    // For AES-GCM, empty AAD is the same as none.
+    for (const additionalData of ["", "user-1", '["acme","user-1"]']) {
+      const unbound = await encrypt(additionalData)
+      await expect(decryptToken(provider, unbound, "user-1")).rejects.toThrow()
+    }
   })
 
   test("end-to-end: swapping stored encrypted OAuth tokens between accounts fails decryption", async () => {
@@ -1461,6 +1518,103 @@ describe("7. OAuth token encryption AAD, rotation, and key length validation", (
     )
   })
 
+  test.each([
+    ["access_token", "the refresh token of the same account", "refresh_token", "user-1"],
+    ["access_token", "the refresh token of another account", "refresh_token", "user-2"],
+    ["refresh_token", "the access token of the same account", "access_token", "user-1"],
+    ["refresh_token", "the access token of another account", "access_token", "user-2"],
+    ["refresh_token", "the refresh token of another account", "refresh_token", "user-2"]
+  ])("end-to-end: %s can't hold %s", async (target, _, source, sourceUserId) => {
+    const app = await createTestApp({ methods: allMethodsWithOAuth, rateLimit: false })
+
+    for (const id of ["user-1", "user-2"]) {
+      app.provider.tokenResponse = { refresh_token: `refresh-token-${id}`, expires_in: 3600 }
+      const user = { id, emailAddress: `${id}@example.com` }
+      expect(await signInWithOAuth(app, app.openBrowser(), user)).toBe("ok")
+    }
+
+    const [account] = await app.database.query(
+      "SELECT id FROM oauth_account WHERE provider_user_id = 'user-1'"
+    )
+
+    const accountId = String(account!.id)
+    expect(await app.auth.getOAuthAccessToken(accountId)).toBe("access-token-1")
+
+    // An access token that never expires is used as it is. One that expired needs the refresh token.
+    const expiresAt = target === "access_token" ? "NULL" : app.database.toSQLDate(Date.now())
+
+    await app.database.query(
+      `UPDATE oauth_account SET access_token_expires_at = ${expiresAt}, ${target} = (SELECT ${source} FROM oauth_account WHERE provider_user_id = '${sourceUserId}') WHERE id = '${accountId}'`
+    )
+
+    const fetchSpy = vi.spyOn(app.provider, "fetch")
+
+    await expect(app.auth.getOAuthAccessToken(accountId)).rejects.toThrow(
+      InvalidOAuthAccessTokenError
+    )
+
+    await expect(app.auth.getOAuthUser(accountId)).rejects.toThrow(InvalidOAuthAccessTokenError)
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  test("end-to-end: a repeat sign-in doesn't accept an access token as the retained refresh token", async () => {
+    const app = await createTestApp({ methods: allMethodsWithOAuth, rateLimit: false })
+    app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
+    const browser = app.openBrowser()
+    expect(await signInWithOAuth(app, browser)).toBe("ok")
+    const [account] = await app.auth.getUserOAuthAccounts(await getUserId(app, browser))
+    await app.database.query("UPDATE oauth_account SET refresh_token = access_token")
+
+    app.provider.tokenResponse = { expires_in: 3600 }
+    expect(await signInWithOAuth(app, app.openBrowser())).toBe("ok")
+    expect(await app.auth.getOAuthAccessToken(account!.id)).toBe("access-token-2")
+    advanceTime(hour)
+    const fetchSpy = vi.spyOn(app.provider, "fetch")
+
+    await expect(app.auth.getOAuthAccessToken(account!.id)).rejects.toThrow(
+      InvalidOAuthAccessTokenError
+    )
+
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  test("end-to-end: a colon in a provider's name doesn't make two accounts the same", async () => {
+    const { config } = createProviderServer()
+
+    const app = await createTestApp({
+      methods: allMethodsWithOAuth,
+      oauth: { acme: config, "acme:eu": config },
+      rateLimit: false
+    })
+
+    // Joined with a colon, both are acme:eu:1.
+    const accounts = [
+      { provider: "acme", id: "eu:1", emailAddress: "one@example.com" },
+      { provider: "acme:eu", id: "1", emailAddress: "two@example.com" }
+    ]
+
+    for (const { provider, ...user } of accounts) {
+      const browser = app.openBrowser()
+      const callbackURL = app.provider.authorize(await startOAuthSignin(browser, provider), user)
+      expect(await openCallback(browser, callbackURL)).toBe("ok")
+    }
+
+    const [account] = await app.database.query(
+      "SELECT id FROM oauth_account WHERE provider = 'acme'"
+    )
+
+    const accountId = String(account!.id)
+    expect(await app.auth.getOAuthAccessToken(accountId)).toBe("access-token-1")
+
+    await app.database.query(
+      `UPDATE oauth_account SET access_token = (SELECT access_token FROM oauth_account WHERE provider = 'acme:eu') WHERE id = '${accountId}'`
+    )
+
+    await expect(app.auth.getOAuthAccessToken(accountId)).rejects.toThrow(
+      InvalidOAuthAccessTokenError
+    )
+  })
+
   test("supports tokenEncryptionKey rotation + clientSecret fallback", async () => {
     const baseProvider = createProviderServer().config
 
@@ -1468,13 +1622,13 @@ describe("7. OAuth token encryption AAD, rotation, and key length validation", (
       "acme",
       baseProvider,
       { accessToken: "client-secret-token", refreshToken: null, accessTokenExpiresAt: null },
-      "acme:user-1"
+      "user-1"
     )
 
     // Decrypting with a newly configured tokenEncryptionKey falls back to clientSecret.
     const withKey1: OAuthProvider = { ...baseProvider, tokenEncryptionKey: key1 }
 
-    expect(await decryptToken(withKey1, encryptedWithClientSecret.accessToken, "acme:user-1")).toBe(
+    expect(await decryptToken(withKey1, encryptedWithClientSecret.accessToken, "user-1")).toBe(
       "client-secret-token"
     )
 
@@ -1483,30 +1637,24 @@ describe("7. OAuth token encryption AAD, rotation, and key length validation", (
       "acme",
       withKey1,
       { accessToken: "key1-token", refreshToken: null, accessTokenExpiresAt: null },
-      "acme:user-1"
+      "user-1"
     )
 
     const rotated: OAuthProvider = { ...baseProvider, tokenEncryptionKey: [key2, key1] }
 
-    expect(await decryptToken(rotated, encryptedWithKey1.accessToken, "acme:user-1")).toBe(
-      "key1-token"
-    )
+    expect(await decryptToken(rotated, encryptedWithKey1.accessToken, "user-1")).toBe("key1-token")
 
     const encryptedWithKey2 = await encryptOAuthTokens(
       "acme",
       rotated,
       { accessToken: "key2-token", refreshToken: null, accessTokenExpiresAt: null },
-      "acme:user-1"
+      "user-1"
     )
 
-    expect(await decryptToken(rotated, encryptedWithKey2.accessToken, "acme:user-1")).toBe(
-      "key2-token"
-    )
+    expect(await decryptToken(rotated, encryptedWithKey2.accessToken, "user-1")).toBe("key2-token")
 
     // Old config (only key1 + clientSecret) cannot decrypt tokens encrypted with key2.
-    await expect(
-      decryptToken(withKey1, encryptedWithKey2.accessToken, "acme:user-1")
-    ).rejects.toThrow()
+    await expect(decryptToken(withKey1, encryptedWithKey2.accessToken, "user-1")).rejects.toThrow()
   })
 
   test.each(["", "short", "a".repeat(31)])(
@@ -1652,6 +1800,43 @@ describe("7. OAuth token encryption AAD, rotation, and key length validation", (
     expect(await retiredOldKeyAuth.getOAuthAccessToken(account!.id)).toBe("access-token-3")
   })
 
+  test.each(["refresh", "repeat sign-in"])(
+    "moves both tokens from clientSecret to a dedicated key on %s",
+    async (move) => {
+      advanceTime(0)
+
+      const app = await createTestApp({
+        methods: allMethodsWithOAuth,
+        createDatabase: createSQLiteDatabase,
+        rateLimit: false
+      })
+
+      openDatabases.push(app.database)
+      app.provider.tokenResponse = { refresh_token: "refresh-token", expires_in: 3600 }
+      const browser = app.openBrowser()
+      expect(await signInWithOAuth(app, browser)).toBe("ok")
+      const [account] = await app.auth.getUserOAuthAccounts(await getUserId(app, browser))
+
+      app.provider.config.tokenEncryptionKey = key1
+      expect(await app.auth.getOAuthAccessToken(account!.id)).toBe("access-token-1")
+      app.provider.tokenResponse = { expires_in: 3600 }
+
+      if (move === "refresh") {
+        advanceTime(hour)
+        expect(await app.auth.getOAuthAccessToken(account!.id)).toBe("access-token-2")
+      } else {
+        expect(await signInWithOAuth(app, app.openBrowser())).toBe("ok")
+      }
+
+      // Only the dedicated key can read them now.
+      app.provider.config.clientSecret = "new-client-secret"
+      expect(await app.auth.getOAuthAccessToken(account!.id)).toBe("access-token-2")
+      advanceTime(hour)
+      expect(await app.auth.getOAuthAccessToken(account!.id)).toBe("access-token-3")
+      expect(app.provider.tokenRequests.at(-1)!.body.refresh_token).toBe("refresh-token")
+    }
+  )
+
   test("does not overwrite a concurrently refreshed OAuth refresh token during repeat sign-in re-encryption", async () => {
     advanceTime(0)
 
@@ -1740,7 +1925,8 @@ describe("7. OAuth token encryption AAD, rotation, and key length validation", (
     const decrypted = await decryptToken(
       { ...app.provider.config, tokenEncryptionKey: key2 },
       stored!.refreshToken!,
-      "acme:race-user-1"
+      "race-user-1",
+      "refresh"
     )
 
     expect(decrypted).toBe("concurrently-rotated-refresh-token")
