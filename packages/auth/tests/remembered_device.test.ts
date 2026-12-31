@@ -19,6 +19,7 @@ import {
   signInWithOAuth,
   signUp,
   type TestApp,
+  sortCookies,
   type TestAppOptions,
   updatePasskeyOnly,
   verifySignupPhoneNumber,
@@ -32,7 +33,8 @@ import {
   createDrizzleStablePostgresDatabase,
   createDrizzleStableSQLiteProxyDatabase,
   createSQLiteDatabase,
-  createSQLiteDatabaseWithoutForeignKeys
+  createSQLiteDatabaseWithoutForeignKeys,
+  defaultId
 } from "./helpers/databases"
 import { createPasskey } from "./helpers/passkey"
 import { recordSteps, runBefore, singleSteps } from "./helpers/steps"
@@ -242,7 +244,7 @@ describe("the server setting", () => {
       const browser = app.openBrowser()
 
       if (cookie) {
-        browser.cookies.set(getCookieName(account), "a.AAAA")
+        browser.cookies.set(getCookieName(account), "a.AAAA.1")
       }
 
       const recorded = recordSteps()
@@ -449,6 +451,8 @@ describe("the token", () => {
     const token = browser.cookies.get(cookieName)!
     const [encodedId, secret] = token.split(".")
 
+    expect(token).toBe(`${encodedId}.${secret}.${Date.now()}`)
+
     expect(browser.setCookies).toContain(
       `${cookieName}=${token}; Max-Age=2592000; HttpOnly; SameSite=Lax; Path=/; Domain=example.com; Secure`
     )
@@ -521,10 +525,13 @@ describe("the token", () => {
   })
 
   test.each([
-    ["another secret", (token: string) => `${token.split(".")[0]}.${"A".repeat(43)}=`],
-    ["another ID", (token: string) => `a.${token.split(".")[1]}`],
-    ["no secret", (token: string) => token.split(".")[0]!],
-    ["an invalid secret", (token: string) => `${token.split(".")[0]}.!`],
+    ["another secret", (token: string) => token.replace(/\..+\./, `.${"A".repeat(43)}=.`)],
+    ["another ID", (token: string) => token.replace(/^[^.]+/, "a")],
+    ["no secret", (token: string) => token.replace(/\..+\./, ".")],
+    ["an invalid secret", (token: string) => token.replace(/\..+\./, ".!.")],
+    ["no time", (token: string) => token.replace(/\.\d+$/, "")],
+    ["an empty time", (token: string) => token.replace(/\d+$/, "")],
+    ["an invalid time", (token: string) => token.replace(/\d+$/, "now")],
     ["nothing", () => ""]
   ])("with %s, it asks for the second step", async (_, change) => {
     app = await createTestApp(options)
@@ -536,6 +543,8 @@ describe("the token", () => {
     expect(await signIn(visitor)).toBe("two_factor_required")
     expect(visitor.cookies.has(getCookieName(account))).toBe(false)
     expect(await countDevices()).toBe(1)
+    // The unchanged cookie still works.
+    await expectOk(signIn(browser))
   })
 
   test("a failed read is an internal error, and keeps the cookie", async () => {
@@ -678,11 +687,11 @@ describe("the token", () => {
 
     browser.cookies.set(
       "__Host-remembered_device_token_other",
-      `${encodeId(device!.id as string)}.AAAA`
+      `${encodeId(device!.id as string)}.AAAA.1`
     )
 
     for (let index = 0; index < 4; index++) {
-      browser.cookies.set(`__Host-remembered_device_token_other${index}`, "a.AAAA")
+      browser.cookies.set(`__Host-remembered_device_token_other${index}`, "a.AAAA.1")
     }
 
     await signInWithSecondStep(browser, account)
@@ -708,6 +717,189 @@ describe("the token", () => {
       ...[2, 3, 4, 5].map((index) => `__Host-remembered_device_token_other${index}`),
       getCookieName(account)
     ])
+  })
+})
+
+describe("the oldest device", () => {
+  interface RememberedAccount {
+    account: Account
+    address: string
+  }
+
+  const getTime = (browser: Browser, name: string) =>
+    Number(browser.cookies.get(name)!.split(".")[2] ?? 0)
+
+  const getDeviceCookies = (browser: Browser) =>
+    [...browser.cookies.keys()].filter((name) => name.startsWith("__Host-remembered")).toSorted()
+
+  const getCookieNames = (accounts: RememberedAccount[]) =>
+    accounts.map(({ account }) => getCookieName(account)).toSorted()
+
+  const getUserIds = async () => (await getDevices()).map((device) => device.user_id).toSorted()
+
+  const getExpectedUserIds = (accounts: RememberedAccount[]) =>
+    accounts.map(({ account }) => account.userId).toSorted()
+
+  async function createAccounts(count: number): Promise<RememberedAccount[]> {
+    const accounts: RememberedAccount[] = []
+
+    for (let index = 0; index < count; index++) {
+      const address = `user${index}@example.com`
+      accounts.push({ account: await createAccount("totp", address), address })
+    }
+
+    return accounts
+  }
+
+  async function remember(browser: Browser, { account, address }: RememberedAccount) {
+    await signInWithSecondStep(browser, account, { address })
+    await expectOk(browser.run("sign_out"))
+  }
+
+  const sortNewestFirst = (browser: Browser) =>
+    sortCookies(browser, (a, b) => getTime(browser, b) - getTime(browser, a))
+
+  const orders: [string, (browser: Browser) => void][] = [
+    ["the oldest first", () => {}],
+    ["the newest first", sortNewestFirst],
+    ["by name", (browser) => sortCookies(browser, (a, b) => (a < b ? -1 : 1))],
+    ["by name, backwards", (browser) => sortCookies(browser, (a, b) => (a < b ? 1 : -1))]
+  ]
+
+  type Case = [string, (browser: Browser) => void, TestAppOptions]
+  const cases = orders.map(([name, sort]): Case => [name, sort, {}])
+
+  // These choose their own IDs, so they'd be the same when the tests run again with integers.
+  if (defaultId === undefined) {
+    cases.push(
+      [
+        "the newest first, with UUIDs from Postgres",
+        sortNewestFirst,
+        { id: "uuid", createDatabase: createDrizzlePostgresDatabase }
+      ],
+      [
+        "the newest first, with custom text as IDs",
+        sortNewestFirst,
+        { id: (table) => `${table}_É.${crypto.randomUUID()}` }
+      ]
+    )
+  }
+
+  test.each(cases)("is the only one to go if a browser sends %s", async (_, sort, idOption) => {
+    app = await createTestApp({ ...options, ...idOption })
+    const accounts = await createAccounts(7)
+    const browser = app.openBrowser()
+
+    for (const [index, account] of accounts.entries()) {
+      sort(browser)
+      await remember(browser, account)
+      const kept = accounts.slice(Math.max(0, index - 4), index + 1)
+      expect(getDeviceCookies(browser)).toEqual(getCookieNames(kept))
+      expect(await getUserIds()).toEqual(getExpectedUserIds(kept))
+    }
+
+    sort(browser)
+
+    for (const { address } of accounts.slice(2)) {
+      await expectOk(signIn(browser, address))
+      await expectOk(browser.run("sign_out"))
+    }
+
+    expect(await signIn(browser, accounts[1]!.address)).toBe("two_factor_required")
+  })
+
+  test.each(orders)(
+    "isn't an account that was remembered again, if a browser sends %s",
+    async (_, sort) => {
+      app = await createTestApp(options)
+      const accounts = await createAccounts(6)
+      const browser = app.openBrowser()
+
+      for (const account of accounts.slice(0, 5)) {
+        await remember(browser, account)
+      }
+
+      const name = getCookieName(accounts[0]!.account)
+      const { [name]: replaced, ...others } = Object.fromEntries(browser.cookies)
+      sort(browser)
+
+      // It has to ask for the second step again, so the cookie has the wrong secret.
+      const [id, , time] = replaced!.split(".")
+      const visitor = copyBrowser(browser)
+      visitor.cookies.set(name, `${id}.${"A".repeat(43)}=.${time}`)
+      expect(await signIn(visitor, accounts[0]!.address)).toBe("two_factor_required")
+      visitor.cookies.set(name, replaced!)
+      sort(visitor)
+      advanceTime(minute)
+
+      await expectOk(
+        verifySecondStep(app, visitor, "totp", accounts[0]!.account.totpKey, {
+          rememberDevice: true
+        })
+      )
+
+      await expectOk(visitor.run("sign_out"))
+
+      // At the limit, it only replaces itself.
+      expect(Object.fromEntries(visitor.cookies)).toMatchObject(others)
+      expect(getTime(visitor, name)).toBeGreaterThan(Number(time))
+      expect(await getUserIds()).toEqual(getExpectedUserIds(accounts.slice(0, 5)))
+
+      sort(visitor)
+      await remember(visitor, accounts[5]!)
+      const kept = accounts.filter((_, index) => index !== 1)
+      expect(getDeviceCookies(visitor)).toEqual(getCookieNames(kept))
+      expect(await getUserIds()).toEqual(getExpectedUserIds(kept))
+    }
+  )
+
+  test("is the same one in every order when all are from the same millisecond", async () => {
+    app = await createTestApp(options)
+    const accounts = await createAccounts(6)
+    const browser = app.openBrowser()
+
+    for (const account of accounts.slice(0, 5)) {
+      await remember(browser, account)
+    }
+
+    for (const [name, value] of browser.cookies) {
+      browser.cookies.set(name, value.replace(/\d+$/, "1"))
+    }
+
+    // The first name goes.
+    const [first, ...others] = getDeviceCookies(browser)
+    const replaced = accounts.find(({ account }) => getCookieName(account) === first)
+    const kept = accounts.filter((account) => account !== replaced)
+
+    for (const [, sort] of orders) {
+      const copy = copyBrowser(browser)
+      sort(copy)
+      await remember(copy, accounts[5]!)
+
+      expect(getDeviceCookies(copy)).toEqual(
+        [...others, getCookieName(accounts[5]!.account)].toSorted()
+      )
+
+      expect(new Set(await getUserIds())).toEqual(new Set(getExpectedUserIds(kept)))
+    }
+  })
+
+  test("is one without a time, which is replaced first", async () => {
+    app = await createTestApp(options)
+    const accounts = await createAccounts(6)
+    const browser = app.openBrowser()
+
+    for (const account of accounts.slice(0, 5)) {
+      await remember(browser, account)
+    }
+
+    const name = getCookieName(accounts[4]!.account)
+    browser.cookies.set(name, browser.cookies.get(name)!.replace(/\.\d+$/, ""))
+    await remember(browser, accounts[5]!)
+    const kept = accounts.filter((_, index) => index !== 4)
+    expect(getDeviceCookies(browser)).toEqual(getCookieNames(kept))
+    // A cookie without a time isn't read, so its record stays until it expires.
+    expect(await getUserIds()).toEqual(getExpectedUserIds(accounts))
   })
 })
 

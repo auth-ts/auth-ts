@@ -18,6 +18,7 @@ import {
   registerPasskey,
   signInWithPasskey,
   signUp,
+  sortCookies,
   type TestApp,
   updatePasskeyOnly,
   verifyIdentityWithEmailCode,
@@ -579,12 +580,6 @@ describe("a passkey sign-in belongs to the browser that started it", () => {
       id: result.values.passkeySigninAttemptId,
       challenge: Buffer.from(result.values.webauthnChallenge, "base64")
     }
-  }
-
-  function sortCookies(browser: Browser, compare: (a: string, b: string) => number) {
-    const cookies = [...browser.cookies].sort(([a], [b]) => compare(a, b))
-    browser.cookies.clear()
-    cookies.forEach(([name, value]) => browser.cookies.set(name, value))
   }
 
   function reverseCookies(browser: Browser) {

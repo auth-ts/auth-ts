@@ -231,7 +231,7 @@ async function completeTwoFactorVerification(
   }
 
   if (rememberedDeviceToken !== null) {
-    setRememberedDeviceTokenCookie(server, user.id, rememberedDeviceToken)
+    setRememberedDeviceTokenCookie(server, user.id, rememberedDeviceToken, session.createdAt)
   }
 
   logSignedInRequestEvent(server, user.id, session.id)
