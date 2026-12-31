@@ -8,9 +8,15 @@ import { linkDrizzle } from "./migrations"
 
 export let directory: string
 
-beforeEach(async () => {
+// Everything below uses the last one.
+export async function createDirectory(): Promise<string> {
   directory = await mkdtemp(join(tmpdir(), "auth-ts-"))
   await linkDrizzle(directory)
+  return directory
+}
+
+beforeEach(async () => {
+  await createDirectory()
 })
 
 afterEach(async () => {
