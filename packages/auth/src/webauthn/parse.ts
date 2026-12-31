@@ -405,8 +405,6 @@ export function compareRelyingPartyIdAgainstHash(
   return constantTimeCompare(hashed, authenticator.relyingPartyIdHash)
 }
 
-export const aaguidSize = 16
-
 export function generateChallenge(): Uint8Array {
   const challenge = new Uint8Array(32)
   crypto.getRandomValues(challenge)

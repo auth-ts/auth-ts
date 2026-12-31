@@ -24,7 +24,9 @@ Start with the [installation guide](https://authts.dev/docs/installation), or co
 
 Every table has random IDs, unless you [choose integers, UUIDs or your own](https://authts.dev/docs/database#ids). [Dates have milliseconds](https://authts.dev/docs/database#how-dates-are-saved), and are a `Date` in your own queries too.
 
-With Drizzle, `auth-ts generate` writes the schema for the options you use. Run it again and apply the migration when you turn a sign-in method on or off. Removing one for good deletes what people saved with it, so [read this first](https://authts.dev/docs/database#add-a-method-later).
+With Drizzle, `auth-ts generate` writes the schema for the options you use. Run it again and apply the migration when you turn a sign-in method on or off. It only compares your config with the file it replaces: `auth-schema.ts`, or the one you choose with `--output`. If that file has something your config would remove, it stops unless you use `--allow-removal`. It can't notice this if the file is missing or old, so [keep it in Git](https://authts.dev/docs/database#keep-auth-schemats-in-git) and read every migration before you apply it. You can also [check it in CI](https://authts.dev/docs/database#check-it-in-ci).
+
+Removing a method for good deletes what people saved with it, so [read this first](https://authts.dev/docs/database#add-a-method-later).
 
 **Before you deploy**
 

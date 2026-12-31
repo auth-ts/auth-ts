@@ -28,7 +28,7 @@ import {
 } from "./helpers/app"
 import { createProviderServer, holdProfileResponse, providerUser } from "./helpers/provider"
 
-const decryptToken = (provider: OAuthProvider, token: string, additionalData?: string) =>
+const decryptToken = (provider: OAuthProvider, token: string, additionalData: string) =>
   decryptOAuthToken(getOAuthEncryptionKeys("acme", provider), token, additionalData)
 
 const emailAddress = "user@example.com"
@@ -532,7 +532,8 @@ describe("tokens", () => {
     const message = `oauth.acme.${setting} is not set`
     const config = Object.assign(app.provider.config, { [setting]: missing })
     const tokens = { accessToken: "a", refreshToken: null, accessTokenExpiresAt: null }
-    await expect(encryptOAuthTokens("acme", config, tokens)).rejects.toThrow(message)
+
+    await expect(encryptOAuthTokens("acme", config, tokens, "acme:user-1")).rejects.toThrow(message)
 
     const error = await app.auth.getOAuthAccessToken(oauthAccount!.id).catch((error) => error)
     expect(JSON.stringify(app.logs)).toContain(message)
