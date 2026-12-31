@@ -14,6 +14,7 @@ import { createSigninMethodLockStep } from "./signin_method"
 import { verifyTOTP } from "./totp"
 import { decryptTOTPKey, encryptTOTPKey } from "./totp_key_encryption"
 import type { TwoFactorMethod } from "./two_factor_options"
+import type { User } from "./user"
 import {
   createUserActionsDeletionStep,
   createVerificationDeletionStep,
@@ -236,19 +237,41 @@ export function createTwoFactorInsertSteps(
 }
 
 // Ends pending second steps and forgets devices, since they belong to the credentials before a change.
-export function createTwoFactorVerificationSessionsDeletionSteps(
-  server: Server,
+export function createTwoFactorVerificationSessionsDeletionStep(
   userId: string,
   when: Check[]
-): SilentWriteStep[] {
-  return server.twoFactor
-    ? [
-        createVerificationDeletionStep(
-          { userId, action: { in: ["two_factor_verification", "remembered_device"] } },
-          when
-        )
-      ]
-    : []
+): SilentWriteStep {
+  return createVerificationDeletionStep(
+    { userId, action: { in: ["two_factor_verification", "remembered_device"] } },
+    when
+  )
+}
+
+// Without the option, its table may not exist. Then any method could be the one.
+export function createTwoFactorMethodCheck(
+  server: Server,
+  userId: string,
+  method: TwoFactorMethod,
+  isUsed = true
+): Check {
+  if (!server.twoFactor) {
+    return { exists: "user", where: { id: userId, twoFactorEnabled: isUsed } }
+  }
+
+  const where = { userId, method }
+  return isUsed ? { exists: "twoFactor", where } : { missing: "twoFactor", where }
+}
+
+// The same for a user that was already read, so that the error can say why.
+export async function isUsedForTwoFactor(
+  server: SharedServer,
+  user: User,
+  method: TwoFactorMethod
+): Promise<boolean> {
+  return (
+    user.twoFactorEnabled &&
+    (!server.twoFactor || (await getUserTwoFactorMethods(server, user.id)).includes(method))
+  )
 }
 
 // Runs when the enrolled methods change. Everything here was allowed or checked with the methods
@@ -285,7 +308,10 @@ export function createPasswordRemovalCleanupSteps(
   when: Check[]
 ): SilentWriteStep[] {
   if (!server.twoFactor) {
-    return [createUserActionsDeletionStep(userId, passwordUpdateSessionId, when)]
+    return [
+      createTwoFactorVerificationSessionsDeletionStep(userId, when),
+      createUserActionsDeletionStep(userId, passwordUpdateSessionId, when)
+    ]
   }
 
   return [
@@ -300,8 +326,15 @@ export function createTwoFactorRecoveryCodesDeletionSteps(
   userId: string,
   when: Check[]
 ): SilentWriteStep[] {
+  if (server.passkeyOnlyTables) {
+    return []
+  }
+
   // Passkey-only accounts use the same codes.
-  return server.passkeyOnlyTables ? [] : [{ delete: "recoveryCode", where: { userId }, when }]
+  const user = { id: userId, passkeyOnly: false }
+  return [
+    { delete: "recoveryCode", where: { userId }, when: [{ exists: "user", where: user }, ...when] }
+  ]
 }
 
 export async function completeIdentityVerificationWithTwoFactor(

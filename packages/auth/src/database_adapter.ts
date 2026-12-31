@@ -154,6 +154,21 @@ export type Condition<V, P = ParentField> =
   | { in: readonly NonNullable<V>[] }
   | (V extends number | Date ? { lt: V } | { lte: V } | { gt: V } | { gte: V } : never)
 
+/**
+ * What an account can require, each with an option of its own. A user without a value for one has
+ * `false`, in a result and in a condition.
+ */
+export const userFlags = ["passkeyOnly", "twoFactorEnabled"] as const
+
+export interface StepOptions {
+  /**
+   * The user flags that this app has no option for. Tables with fixed columns may not have them, so look
+   * for the column every time: another app with the same database can add it at any moment. Any other
+   * missing column has to be an error. A database without fixed columns can ignore this.
+   */
+  optionalFlags?: readonly (typeof userFlags)[number][]
+}
+
 /** Every field has to match, and at least one of `or`. `P` is `never` where there is no parent. */
 export type Where<K extends TableName, P = ParentField> = {
   [F in FieldName<K>]?: Condition<DatabaseRecords[K][F], P>
@@ -202,33 +217,31 @@ export type FindInput<
   K extends TableName,
   S extends readonly FieldName<K>[],
   I extends Include | undefined
-> = {
+> = StepOptions & {
   where: Where<K>
   /** The found record is the parent, here and in `include`. */
   when?: readonly Check[]
   select: S
 } & (
-  | (undefined extends I ? { include?: undefined } : {} extends I ? { include?: undefined } : never)
-  | {
-      /**
-       * One related record each, or null. In `findMany`, no more than one can match. The result has
-       * them next to the fields, so none has the name of a selected one.
-       */
-      include: I
-    }
-)
+    | (undefined extends I
+        ? { include?: undefined }
+        : {} extends I
+          ? { include?: undefined }
+          : never)
+    | {
+        /**
+         * One related record each, or null. In `findMany`, no more than one can match. The result has
+         * them next to the fields, so none has the name of a selected one.
+         */
+        include: I
+      }
+  )
 
 export type FindOneInput<
   K extends TableName,
   S extends readonly FieldName<K>[],
   I extends Include | undefined
-> = FindInput<K, S, I> & {
-  /**
-   * Fields in `where` that the database may not have, because their option was never turned on. Then
-   * nothing matches. Only the method has it, because looking for a field can take another request.
-   */
-  optional?: readonly FieldName<K>[]
-}
+> = FindInput<K, S, I>
 
 export type FindManyInput<
   K extends TableName,
@@ -238,11 +251,11 @@ export type FindManyInput<
   orderBy?: readonly (readonly [field: FieldName<K>, direction: "asc" | "desc"])[]
 }
 
-export interface CountInput<K extends TableName> {
+export interface CountInput<K extends TableName> extends StepOptions {
   where: Where<K, never>
 }
 
-export interface InsertInput<K extends TableName> {
+export interface InsertInput<K extends TableName> extends StepOptions {
   /** Inserts nothing without this record. It is the parent. */
   from?: Source
   /**
@@ -271,7 +284,7 @@ type ConflictAssignments<K extends TableName> = {
   [F in keyof Assignments<K>]: Exclude<Assignments<K>[F], ParentField>
 }
 
-export interface UpdateInput<K extends TableName> {
+export interface UpdateInput<K extends TableName> extends StepOptions {
   /** Updates nothing without this record. It is the parent. */
   from?: Source
   where: Where<K>
@@ -284,31 +297,31 @@ export interface UpdateInput<K extends TableName> {
   set: Assignments<K>
 }
 
-export type DeleteInput<K extends TableName> = {
+export type DeleteInput<K extends TableName> = StepOptions & {
   where: Where<K>
   /** The deleted record is the parent. */
   when?: readonly Check[]
 } & (
-  | {
-      /** Also deletes what belongs to a verification. See `relatedVerificationActions`. */
-      cascade?: K extends "verification" ? boolean : never
-      cleanup?: never
-    }
-  | {
-      /**
-       * For any number of expired records. Leaves out the ones another transaction is writing
-       * instead of waiting for it, and never counts them: `delete` returns 0. A transaction with only
-       * these can delete in parts, and an error doesn't have to undo the finished ones. Next to other
-       * steps it does, and the transaction can run again instead of leaving any out.
-       */
-      cleanup?: boolean
-      cascade?: never
-    }
-)
+    | {
+        /** Also deletes what belongs to a verification. See `relatedVerificationActions`. */
+        cascade?: K extends "verification" ? boolean : never
+        cleanup?: never
+      }
+    | {
+        /**
+         * For any number of expired records. Leaves out the ones another transaction is writing
+         * instead of waiting for it, and never counts them: `delete` returns 0. A transaction with only
+         * these can delete in parts, and an error doesn't have to undo the finished ones. Next to other
+         * steps it does, and the transaction can run again instead of leaving any out.
+         */
+        cleanup?: boolean
+        cascade?: never
+      }
+  )
 
 export type ReadStep = {
   [K in TableName]:
-    | ({ findOne: K; optional?: never } & FindInput<K, readonly FieldName<K>[], Include>)
+    | ({ findOne: K } & FindOneInput<K, readonly FieldName<K>[], Include>)
     | ({ findMany: K } & FindManyInput<K, readonly FieldName<K>[], Include>)
     | ({ count: K } & CountInput<K>)
 }[TableName]

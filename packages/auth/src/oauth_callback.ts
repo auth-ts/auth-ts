@@ -1,3 +1,4 @@
+import { logMissingOption } from "./account_requirements"
 import type { OAuthCallbackErrorCode, SessionTokenKey } from "./action_definitions"
 import {
   type Session,
@@ -77,7 +78,6 @@ import {
   logOAuthSigninCompletedWithAccountConnectionRequestEvent,
   logOAuthSigninCompletedWithSignupRequestEvent
 } from "./request_events"
-import { checkRemovedConfiguration } from "./removed_configuration"
 import { type ActionServer, bindActionContext, type Server } from "./server"
 import { createSessionToken, isTemporarySessionToken } from "./session_token"
 import { isSignupAllowed } from "./signup"
@@ -141,7 +141,6 @@ export async function handleOAuthCallback(
   let identityVerification: Awaited<ReturnType<typeof getRequestIdentityVerificationSession>>
 
   try {
-    await checkRemovedConfiguration(server)
     oauthSignin = await getRequestOAuthSigninSession(server, request)
     oauthAccountConnectionSession = await getRequestOAuthAccountConnectionSession(server, request)
     identityVerification = await getRequestIdentityVerificationSession(server, request)
@@ -826,6 +825,7 @@ async function redirect(
   } else {
     url.searchParams.set("error", errorCode)
     logActionErrorResult(server, errorCode)
+    logMissingOption(server, errorCode)
   }
 
   const headers = new Headers({

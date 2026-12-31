@@ -8,7 +8,8 @@ import {
   relatedVerificationActions,
   singletonVerificationActions,
   type Step,
-  type TableName
+  type TableName,
+  userFlags
 } from "../../src/database_adapter"
 import { type IdOption, resolveIds } from "../../src/ids"
 import { createDocumentTestDatabase, defaultId, type TestDatabase } from "./databases"
@@ -345,7 +346,16 @@ function getKey(document: Document): string {
 }
 
 function select(document: Document, fields: readonly string[]): Document {
-  return Object.fromEntries(fields.map((field) => [field, document[field] ?? null]))
+  return Object.fromEntries(fields.map((field) => [field, getStoredValue(document, field)]))
+}
+
+// Only users have these flags, and one without a value has false.
+export function isUserFlag(field: string): boolean {
+  return userFlags.some((flag) => flag === field)
+}
+
+function getStoredValue(document: Document, field: string): unknown {
+  return document[field] ?? (isUserFlag(field) ? false : null)
 }
 
 function assign(document: Document, set: Assignments<TableName>, parent: Document): Document {
@@ -374,7 +384,7 @@ function assign(document: Document, set: Assignments<TableName>, parent: Documen
 function matches(document: Document, { or, ...fields }: Where, parent: Document): boolean {
   return (
     Object.entries(fields).every(([field, condition]) =>
-      matchesCondition(document[field] ?? null, condition as Condition<unknown>, parent)
+      matchesCondition(getStoredValue(document, field), condition as Condition<unknown>, parent)
     ) &&
     (or === undefined || or.some((where) => matches(document, where, parent)))
   )

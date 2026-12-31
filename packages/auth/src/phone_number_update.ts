@@ -11,6 +11,7 @@ import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createOtherSigninMethodCheck, createSigninMethodLockStep } from "./signin_method"
+import { createTwoFactorMethodCheck } from "./two_factor"
 import {
   anyUserActions,
   createPhoneNumberVerificationCodeCheck,
@@ -300,14 +301,10 @@ export async function completePhoneNumberUpdate(
         },
         when
       ),
-      ...(server.twoFactor
-        ? [
-            createVerificationDeletionStep({ userId, action: "remembered_device" }, [
-              ...when,
-              { exists: "twoFactor", where: { userId, method: "phone_code" } }
-            ])
-          ]
-        : []),
+      createVerificationDeletionStep({ userId, action: "remembered_device" }, [
+        ...when,
+        createTwoFactorMethodCheck(server, userId, "phone_code")
+      ]),
       {
         update: "user",
         where: {
@@ -347,9 +344,7 @@ export async function completePhoneNumberRemoval(
 
   const when: Check[] = [
     { exists: "user", where: { id: userId, phoneNumber: { not: null } } },
-    ...(server.twoFactor
-      ? [{ missing: "twoFactor", where: { userId, method: "phone_code" } } as const]
-      : []),
+    createTwoFactorMethodCheck(server, userId, "phone_code", false),
     { exists: "verification", where: removable },
     createOtherSigninMethodCheck(server, userId, { phoneNumber: true })
   ]

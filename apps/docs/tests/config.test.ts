@@ -549,9 +549,8 @@ test("the adapters in the database guide have the types of the package", () => {
   try {
     const sources = {
       "own_adapter.ts": getSample("src/lib/adapter.ts", "runSteps"),
-      "store.ts": `import type { FieldName, Step, TableName } from "@auth-ts/auth/adapters"
-export declare function runSteps(steps: readonly Step[]): Promise<unknown[]>
-export declare function hasField<K extends TableName>(table: K, field: FieldName<K>): Promise<boolean>`,
+      "store.ts": `import type { Step } from "@auth-ts/auth/adapters"
+export declare function runSteps(steps: readonly Step[]): Promise<unknown[]>`,
       "sql.ts": getSample("src/lib/database.ts", "sqlAdapter"),
       "workers.d.ts": `declare module "cloudflare:workers" {
   interface Statement {

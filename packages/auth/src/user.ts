@@ -146,19 +146,19 @@ export async function checkUserPhoneNumberAvailability(
 async function findUser(server: SharedServer, where: Where<"user">): Promise<User> {
   const user = await server.database.findOne("user", {
     where,
-    // Fields only exist for the options that are on.
+    // Apart from what the account requires, fields only exist for the options that are on.
     select: [
       "id",
       "name",
       "picture",
       "createdAt",
       "updatedAt",
+      "passkeyOnly",
+      "twoFactorEnabled",
       ...(server.emailAddressColumn ? (["emailAddress"] as const) : []),
       ...(server.phoneNumber ? (["phoneNumber"] as const) : []),
       ...(server.usernameColumns ? (["username", "displayUsername"] as const) : []),
-      ...(server.authMethods.password ? (["passwordHash", "passwordSalt"] as const) : []),
-      ...(server.passkeyOnlyTables ? (["passkeyOnly"] as const) : []),
-      ...(server.twoFactor ? (["twoFactorEnabled"] as const) : [])
+      ...(server.authMethods.password ? (["passwordHash", "passwordSalt"] as const) : [])
     ]
   })
 
@@ -176,8 +176,8 @@ async function findUser(server: SharedServer, where: Where<"user">): Promise<Use
     picture: user.picture,
     passwordHash: user.passwordHash ?? null,
     passwordSalt: user.passwordSalt ?? null,
-    passkeyOnly: user.passkeyOnly ?? false,
-    twoFactorEnabled: user.twoFactorEnabled ?? false,
+    passkeyOnly: user.passkeyOnly,
+    twoFactorEnabled: user.twoFactorEnabled,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt
   }

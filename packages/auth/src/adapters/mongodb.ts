@@ -20,7 +20,8 @@ import {
   type Source,
   type Step,
   type StepResults,
-  type TableName
+  type TableName,
+  userFlags
 } from "../database_adapter"
 import { toCamelCase } from "../database_names"
 import {
@@ -141,8 +142,7 @@ export function mongodbAdapter(
 
   return {
     id: options.id,
-    // Every field exists in MongoDB, so `optional` needs no check, and a step can't have it.
-    findOne: (table, { optional: _optional, ...input }) => run({ findOne: table, ...input }),
+    findOne: (table, input) => run({ findOne: table, ...input }),
     findMany: (table, input) => run({ findMany: table, ...input }),
     count: (table, input) => run({ count: table, ...input }),
     insert: (table, input) => run({ insert: table, ...input, result: "count" }),
@@ -319,6 +319,8 @@ async function cleanUpBatch(db: Db, step: DeleteStep, ids: string[]): Promise<vo
 class StepRunner {
   private db: Db
   private session: ClientSession | undefined
+  /** What this transaction has written, so that another one that writes it can't be saved too. */
+  private locked = new Set<string>()
 
   constructor(db: Db, session?: ClientSession) {
     this.db = db
@@ -473,6 +475,7 @@ class StepRunner {
         { session: this.session }
       )
 
+      this.locked.add(`${table}:${_id}`)
       await this.lockReferences(table, document)
       return _id
     }
@@ -547,6 +550,12 @@ class StepRunner {
     )
 
     if (matchedCount > 0) {
+      const { id } = where as Where
+
+      if (typeof id === "string") {
+        this.locked.add(`${table}:${id}`)
+      }
+
       await this.lockReferences(table, set)
     }
 
@@ -618,16 +627,27 @@ class StepRunner {
 
   private async deleteMany(table: TableName, filter: Document): Promise<number> {
     const options = { session: this.session }
+    this.locked.clear()
     return (await this.getCollection(table).deleteMany(filter, options)).deletedCount
   }
 
   // Writes the record, so that a transaction that deletes it can't be saved too.
   private async lock(table: TableName, _id: string): Promise<boolean> {
+    const key = `${table}:${_id}`
+
+    if (this.locked.has(key)) {
+      return true
+    }
+
     const { matchedCount } = await this.getCollection(table).updateOne(
       { _id },
       { $set: { writeId: new ObjectId() } },
       { session: this.session }
     )
+
+    if (matchedCount > 0) {
+      this.locked.add(key)
+    }
 
     return matchedCount > 0
   }
@@ -671,6 +691,11 @@ function getName(table: TableName, field: string): string {
   return field === (table === "rateLimit" ? "key" : "id") ? "_id" : field
 }
 
+// Without a value, one of these counts as false. An app can write its own users.
+function isUserFlag(table: TableName, field: string): boolean {
+  return table === "user" && userFlags.some((flag) => flag === field)
+}
+
 function getValue(value: unknown): unknown {
   if (value === undefined) {
     throw new Error("a value is undefined")
@@ -712,7 +737,7 @@ function isParentField(value: unknown): value is ParentField {
 function readFields(table: TableName, document: Document, fields: readonly string[]): Document {
   return Object.fromEntries(
     fields.map((field) => {
-      const value = document[getName(table, field)] ?? null
+      const value = document[getName(table, field)] ?? (isUserFlag(table, field) ? false : null)
 
       // An app can write its own users, and MongoDB takes any type.
       if (value !== null && dateFields[table].includes(field) && !(value instanceof Date)) {
@@ -729,9 +754,13 @@ function compileWhere(
   { or, ...fields }: Where,
   parent: Parent = { table, path: "$" }
 ): Document {
-  const conditions = Object.entries(fields).flatMap(([field, condition]) =>
-    compileCondition(getName(table, field), condition, parent)
-  )
+  const conditions = Object.entries(fields).flatMap(([field, condition]) => {
+    const compiled = compileCondition(getName(table, field), condition, parent)
+
+    return isUserFlag(table, field) && matchesFalse(condition)
+      ? compiled.map((filter) => ({ $or: [filter, { [field]: null }] }))
+      : compiled
+  })
 
   if (or !== undefined) {
     conditions.push(
@@ -742,6 +771,16 @@ function compileWhere(
   }
 
   return conditions.length < 1 ? {} : { $and: conditions }
+}
+
+function matchesFalse(condition: unknown): boolean {
+  return isObject(condition)
+    ? Object.entries(condition).every(([operator, value]) =>
+        operator === "in"
+          ? (value as unknown[]).includes(false)
+          : operator === "not" && value === true
+      )
+    : condition === false
 }
 
 // A comparison only matches a field that has a value, but `$ne` also matches one that has none.

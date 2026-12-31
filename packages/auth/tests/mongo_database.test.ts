@@ -208,7 +208,7 @@ test("the methods send steps that a transaction could have", async () => {
   })
 
   const where = { passkeyOnly: true }
-  const input = { where, select: ["id"], optional: ["passkeyOnly"] } as const
+  const input = { where, select: ["id"] } as const
   expect(await recorded.findOne("user", input)).toBeNull()
   expect(await recorded.update("user", { where: { id: "a" }, set: where })).toBe(1)
   expect(await recorded.findOne("user", input)).toEqual({ id: "a" })
@@ -282,6 +282,118 @@ test("a session can't be left behind by deleting its user at the same moment", a
 
   expect(await getIds("user")).toEqual([])
   expect(await getIds("session")).toEqual([])
+})
+
+test("a transaction only writes a record once to lock it", async () => {
+  const monitored = new MongoClient(server!.uri, { monitorCommands: true })
+  onTestFinished(() => monitored.close())
+  const commands: string[] = []
+  monitored.on("commandStarted", ({ commandName }) => commands.push(commandName))
+  const { transaction } = createMongoAdapter(monitored)
+
+  const run = async (...steps: Step[]) => {
+    commands.length = 0
+    return await transaction(steps)
+  }
+
+  const sessions = (...ids: string[]) => ids.map((id) => createSession(id, "a"))
+  const count = { count: "session", where: { userId: "a" } } as const
+  await run(createUser("a"), ...sessions("1"))
+  expect(commands).toEqual(["insert", "insert", "commitTransaction"])
+  expect(await run(...sessions("2", "3"), count)).toEqual([undefined, undefined, 3])
+  expect(commands).toEqual(["insert", "update", "insert", "aggregate", "commitTransaction"])
+
+  // The next transaction has to lock it again.
+  const change = { update: "user", where: { id: "a" }, set: {}, result: "count" } as const
+  expect(await run(change, ...sessions("4", "5"))).toEqual([1, undefined, undefined])
+  expect(commands).toEqual(["update", "insert", "insert", "commitTransaction"])
+
+  // A change that found nobody locked nobody.
+  const unmatched = { ...change, where: { id: "a", username: "ada" } }
+  expect(await run(unmatched, ...sessions("6"))).toEqual([0, undefined])
+  expect(commands).toEqual(["update", "insert", "update", "commitTransaction"])
+
+  // Neither does one that is gone by then, and everything is undone.
+  await expect(
+    run(change, { delete: "user", where: { id: "a" } }, ...sessions("7"))
+  ).rejects.toThrow(DatabaseConstraintError)
+
+  await expect(run({ ...change, set: { name: "Ada" } }, ...sessions("8", "8"))).rejects.toThrow(
+    DatabaseConstraintError
+  )
+
+  expect(await database.findMany("user", { where: {}, select: ["id", "name"] })).toEqual([
+    { id: "a", name: null }
+  ])
+
+  expect(await getIds("session")).toEqual(["1", "2", "3", "4", "5", "6"])
+})
+
+test("a transaction that changed a user first can't leave its sessions behind", async () => {
+  for (let index = 0; index < 40; index++) {
+    const id = `user${index}`
+    await database.transaction([createUser(id)])
+
+    const [created] = await Promise.allSettled([
+      database.transaction([
+        { update: "user", where: { id }, set: { name: "Ada" } },
+        createSession(`${id}-1`, id),
+        createSession(`${id}-2`, id)
+      ]),
+      database.transaction([
+        { delete: "session", where: { userId: id } },
+        { delete: "user", where: { id } }
+      ])
+    ])
+
+    if (created.status === "rejected") {
+      expect(created.reason).toBeInstanceOf(DatabaseConstraintError)
+    }
+  }
+
+  expect(await getIds("user")).toEqual([])
+  expect(await getIds("session")).toEqual([])
+})
+
+test("a user without the flags has none of them, and only a boolean is one", async () => {
+  await database.transaction([createUser("a"), createUser("b"), createUser("c")])
+  const users = client.db().collection<{ _id: string } & Document>("user")
+  await users.updateOne({ _id: "a" }, { $unset: { passkeyOnly: 1, twoFactorEnabled: 1 } })
+  await users.updateOne({ _id: "b" }, { $set: { passkeyOnly: null, twoFactorEnabled: null } })
+  await users.updateOne({ _id: "c" }, { $set: { passkeyOnly: "false", twoFactorEnabled: 0 } })
+
+  for (const flag of ["passkeyOnly", "twoFactorEnabled"] as const) {
+    for (const optionalFlags of [undefined, [flag]]) {
+      const options = optionalFlags && { optionalFlags }
+
+      const read = (where: object) =>
+        database.findMany("user", { where, select: ["id", flag], ...options })
+
+      const both = [
+        { id: "a", [flag]: false },
+        { id: "b", [flag]: false }
+      ]
+
+      for (const condition of [false, { in: [false] }, { in: [true, false] }]) {
+        expect(await read({ [flag]: condition })).toEqual(both)
+      }
+
+      expect(await read({ [flag]: { not: true } })).toMatchObject(
+        // `not` matches every other value, also one that isn't a boolean.
+        [...both, { id: "c" }]
+      )
+
+      // Nobody gets in because of a value that means nothing.
+      for (const condition of [
+        true,
+        { in: [true] },
+        { in: [] },
+        { not: false, in: [true, false] }
+      ]) {
+        expect(await read({ [flag]: condition })).toEqual([])
+      }
+    }
+  }
 })
 
 test("a verification can't be left behind by deleting the one it belongs to at the same moment", async () => {

@@ -23,7 +23,7 @@ export function createOtherSigninMethodCheck(
     canSignInWithProvider(server, provider)
   )
 
-  const user = { id: userId, ...createNotPasskeyOnlyCondition(server) }
+  const user = { id: userId, passkeyOnly: false }
   const alternatives: Check[][] = []
 
   for (const { field, signinCode, resetCode, on } of [
@@ -73,7 +73,7 @@ export function createOtherSigninMethodCheck(
           ...(removed.oauthAccountId !== undefined && { id: { not: removed.oauthAccountId } })
         }
       },
-      ...(server.passkeyOnlyTables ? [{ exists: "user", where: user } as const] : [])
+      { exists: "user", where: user }
     ])
   }
 
@@ -106,17 +106,8 @@ export async function checkOtherSigninMethod(
   return user !== null
 }
 
-// Changes nothing, but another change that depends on it has to wait until this one is finished.
+// Changes nothing, but another change that depends on it has to wait until this one is finished. Signing
+// in has to wait for a change to passkey-only sign-in, which ends the other sessions.
 export function createSigninMethodLockStep(userId: string): UpdateStep<"user"> {
   return { update: "user", where: { id: userId }, set: {} }
-}
-
-// These add nothing without allowPasskeyOnly. The field is there even while passkeys are off.
-export function createNotPasskeyOnlyCondition(server: Server): { passkeyOnly?: false } {
-  return server.passkeyOnlyTables ? { passkeyOnly: false } : {}
-}
-
-// Sign-in has to wait for a change to passkey-only sign-in.
-export function createPasskeyOnlyLockSteps(server: Server, userId: string): UpdateStep<"user">[] {
-  return server.passkeyOnlyTables ? [createSigninMethodLockStep(userId)] : []
 }

@@ -453,15 +453,11 @@ async function createSessionFromOAuthSignin(
     results = await server.database.transaction([
       createSigninMethodLockStep(userId),
       // Without the session, the steps below change nothing.
-      ...(server.passkeyOnlyTables
-        ? [
-            {
-              delete: "verification",
-              where: signinSession,
-              when: [{ exists: "user", where: { id: userId, passkeyOnly: true } }]
-            } as const
-          ]
-        : []),
+      {
+        delete: "verification",
+        where: signinSession,
+        when: [{ exists: "user", where: { id: userId, passkeyOnly: true } }]
+      },
       ...accountSteps,
       {
         insert: "session",

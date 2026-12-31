@@ -146,7 +146,10 @@ export async function completeRecoveryCodeGeneration(
     identityVerified: true
   }
 
-  const twoFactorEnabled: Check = { exists: "user", where: { id: userId, twoFactorEnabled: true } }
+  const twoFactorEnabled: Check = {
+    exists: "user",
+    where: { id: userId, twoFactorEnabled: true }
+  }
 
   const when: Check[] = [
     { exists: "verification", where: verified },
@@ -161,17 +164,11 @@ export async function completeRecoveryCodeGeneration(
     { findOne: "user", where: { id: userId }, when, select: ["id"] },
     ...steps,
     // With two-step verification, the old codes could verify the user for other changes.
-    ...(server.twoFactor
-      ? [
-          createUserActionsDeletionStep(userId, recoveryCodeGenerationSessionId, [
-            twoFactorEnabled,
-            ...when
-          ])
-        ]
-      : []),
-    ...(server.passkeyOnlyTables
-      ? [{ delete: "verification", where: { userId, action: "account_recovery" }, when } as const]
-      : []),
+    createUserActionsDeletionStep(userId, recoveryCodeGenerationSessionId, [
+      twoFactorEnabled,
+      ...when
+    ]),
+    { delete: "verification", where: { userId, action: "account_recovery" }, when },
     createVerificationDeletionStep(verified)
   ])
 

@@ -8,14 +8,229 @@ import {
   type Values,
   type Where
 } from "../../src/adapters"
+import { userFlags } from "../../src/database_adapter"
 import { DatabaseLimit, DatabaseRefillLimit, Limit } from "../../src/ratelimit"
 import { advanceTime, minute } from "./app"
-import type { TestDatabase } from "./databases"
+import type { CreateTestDatabase, SchemaConfig, TestDatabase } from "./databases"
 import { nameIds, toNamedId } from "./named_ids"
 
 // Dates that are a millisecond apart, so no database can round them.
 const at = (milliseconds: number) => new Date(milliseconds)
 const bytes = (...values: number[]) => new Uint8Array(values)
+
+type FlagOptions = Pick<Step, "optionalFlags">
+
+/**
+ * Has a condition on a flag everywhere the library can have one. For the users `a`, `b` and `c`, with the
+ * session `1` for `a` and `2` for `b`.
+ */
+export function createFlagSteps(options: FlagOptions): Step[] {
+  const passkeyOnly = { passkeyOnly: true }
+  const orderBy = [["id", "asc"]] as const
+  const user = { table: "user", where: { id: parent("userId") } } as const
+
+  const steps: Step[] = [
+    { findMany: "user", where: {}, select: ["id", ...userFlags], orderBy },
+    { findMany: "user", where: passkeyOnly, select: ["id"] },
+    { count: "user", where: { passkeyOnly: false } },
+    { count: "user", where: { or: [passkeyOnly, { twoFactorEnabled: true }] } },
+    {
+      findMany: "user",
+      where: {},
+      when: [{ exists: "user", where: { id: parent("id"), twoFactorEnabled: true } }],
+      select: ["id"]
+    },
+    {
+      findMany: "session",
+      where: {},
+      select: ["id"],
+      include: { user: { ...user, select: userFlags } },
+      orderBy
+    },
+    // The name of a column alone could belong to any of these.
+    {
+      findMany: "session",
+      where: {},
+      select: ["id"],
+      include: {
+        passkeyOnlyUser: { table: "user", where: { ...user.where, ...passkeyOnly }, select: [] },
+        user: { ...user, select: ["twoFactorEnabled"] }
+      },
+      orderBy
+    },
+    {
+      update: "session",
+      from: { table: "user", where: { id: "b", twoFactorEnabled: true } },
+      where: { userId: parent("id") },
+      set: { userAgent: "two-step" },
+      result: "count"
+    },
+    {
+      insert: "session",
+      from: { table: "user", where: { id: "a", passkeyOnly: false } },
+      values: {
+        id: "3",
+        userId: parent("id"),
+        secretHash: bytes(3),
+        createdAt: at(1),
+        updatedAt: at(1),
+        expiresAt: at(1)
+      },
+      when: [{ missing: "user", where: { id: "c", twoFactorEnabled: true } }],
+      result: "count"
+    },
+    { update: "user", where: passkeyOnly, set: { name: "Ada" }, result: "count" },
+    {
+      delete: "session",
+      where: { userId: "b" },
+      when: [{ missing: "user", where: { id: "b", twoFactorEnabled: true } }],
+      result: "count"
+    },
+    { delete: "user", where: { id: "c", passkeyOnly: false }, result: "count" }
+  ]
+
+  return steps.map((step) => ({ ...step, ...options }))
+}
+
+/** What the steps return, with the ID of the user that has each flag. */
+export function getFlagResults(
+  users: Record<(typeof userFlags)[number], string | null>
+): unknown[] {
+  const getFlags = (id: string) => ({
+    passkeyOnly: users.passkeyOnly === id,
+    twoFactorEnabled: users.twoFactorEnabled === id
+  })
+
+  const { passkeyOnly, twoFactorEnabled } = users
+  const passkeyOnlyCount = passkeyOnly === null ? 0 : 1
+
+  const sessions = [
+    { id: "1", userId: "a" },
+    { id: "2", userId: "b" }
+  ]
+
+  return [
+    ["a", "b", "c"].map((id) => ({ id, ...getFlags(id) })),
+    passkeyOnly === null ? [] : [{ id: passkeyOnly }],
+    3 - passkeyOnlyCount,
+    passkeyOnlyCount + (twoFactorEnabled === null ? 0 : 1),
+    twoFactorEnabled === null ? [] : [{ id: twoFactorEnabled }],
+    sessions.map(({ id, userId }) => ({ id, user: getFlags(userId) })),
+    sessions.map(({ id, userId }) => ({
+      id,
+      passkeyOnlyUser: passkeyOnly === userId ? {} : null,
+      user: { twoFactorEnabled: twoFactorEnabled === userId }
+    })),
+    twoFactorEnabled === "b" ? 1 : 0,
+    passkeyOnly === "a" ? 0 : 1,
+    passkeyOnlyCount,
+    twoFactorEnabled === "b" ? 0 : 1,
+    1
+  ]
+}
+
+/** The columns of flags can be added and dropped while an app without the options is running. */
+export function testFlagColumns(
+  type: "BOOLEAN" | "INTEGER",
+  createDatabase: CreateTestDatabase
+): void {
+  const config: SchemaConfig = {
+    authMethods: { password: true, passkey: true, signinCode: true, oauth: true },
+    passkeyOnly: false,
+    twoFactor: false,
+    twoFactorTOTP: false,
+    emailAddress: true,
+    phoneNumber: false,
+    username: false,
+    ipCountry: false,
+    rateLimitsInDatabase: false
+  }
+
+  const columns = [
+    { flag: "passkeyOnly", column: "passkey_only", user: "a" },
+    { flag: "twoFactorEnabled", column: "two_factor_enabled", user: "b" }
+  ] as const
+
+  test.each([
+    { order: [0, 1], names: {} },
+    { order: [1, 0], names: { plural: true, camelCase: true } }
+  ] as const)("can be added and dropped while they're read ($order)", async ({ order, names }) => {
+    const { database, ids, query, acceptOwnIds, close } = await createDatabase({
+      ...config,
+      ...names
+    })
+
+    const users: Record<string, string | null> = { passkeyOnly: null, twoFactorEnabled: null }
+    const named = nameIds(database, ids.user.storage)
+    const times = { createdAt: at(1), updatedAt: at(1) }
+
+    // Each time from the start, on the same connection.
+    async function check(): Promise<void> {
+      await database.transaction([
+        { delete: "session", where: {} },
+        { delete: "user", where: {} }
+      ])
+
+      await named.transaction([
+        ...["a", "b", "c"].map((id) => ({ insert: "user", values: { id, ...times } }) as const),
+        ...["a", "b"].map(
+          (userId, index) =>
+            ({
+              insert: "session",
+              values: {
+                id: String(index + 1),
+                userId,
+                secretHash: new Uint8Array([index]),
+                ...times,
+                expiresAt: at(1)
+              }
+            }) as const
+        )
+      ])
+
+      for (const { flag, user } of columns) {
+        if (users[flag] !== null) {
+          await named.update("user", { where: { id: user }, set: { [flag]: true } })
+        }
+      }
+
+      expect(
+        await named.transaction(
+          createFlagSteps({ optionalFlags: ["passkeyOnly", "twoFactorEnabled"] })
+        )
+      ).toStrictEqual(getFlagResults(users as Parameters<typeof getFlagResults>[0]))
+    }
+
+    try {
+      await acceptOwnIds()
+      await check()
+
+      for (const index of order) {
+        const { flag, column, user } = columns[index]
+        const strict = { where: { [flag]: false }, select: [flag] }
+
+        // An app with the option has to notice that a migration is missing.
+        await expect(database.findMany("user", strict)).rejects.toThrow(
+          /no such column|does not exist/
+        )
+
+        await query(`ALTER TABLE user ADD COLUMN ${column} ${type} NOT NULL DEFAULT FALSE`)
+        users[flag] = user
+        await check()
+        expect(await database.findMany("user", strict)).toEqual([{ [flag]: false }])
+      }
+
+      for (const index of order) {
+        const { flag, column } = columns[index]
+        await query(`ALTER TABLE user DROP COLUMN ${column}`)
+        users[flag] = null
+        await check()
+      }
+    } finally {
+      await close()
+    }
+  })
+}
 
 /** What every adapter has to do. `open` starts with an empty database that has every table. */
 export function testAdapter(open: () => Promise<TestDatabase>): void {
@@ -299,13 +514,35 @@ export function testAdapter(open: () => Promise<TestDatabase>): void {
 
       const user = await database.findOne("user", {
         where: { passkeyOnly: true, twoFactorEnabled: false, id: "a" },
-        select: ["passkeyOnly"],
-        optional: ["passkeyOnly"]
+        select: ["passkeyOnly"]
       })
 
       const passkeyOnly: boolean = user!.passkeyOnly
       expect(passkeyOnly).toBe(true)
     }))
+
+  test.each([{}, { optionalFlags: ["passkeyOnly"] }, { optionalFlags: userFlags }] as const)(
+    "reads and compares the flags of a user everywhere (%j)",
+    (options) =>
+      use(async (database) => {
+        await database.transaction([
+          createUser("a", { passkeyOnly: true }),
+          createUser("b", { twoFactorEnabled: true }),
+          createUser("c"),
+          createSession("1", "a", at(5)),
+          createSession("2", "b", at(9))
+        ])
+
+        expect(await database.transaction(createFlagSteps(options))).toStrictEqual(
+          getFlagResults({ passkeyOnly: "a", twoFactorEnabled: "b" })
+        )
+
+        const input = { where: { id: "a" }, select: userFlags, ...options }
+        const expected = { passkeyOnly: true, twoFactorEnabled: false }
+        expect(await database.findOne("user", input)).toEqual(expected)
+        expect(await database.count("user", { where: { passkeyOnly: true }, ...options })).toBe(1)
+      })
+  )
 
   test("sorts, and finds related records", () =>
     use(async (database, toId) => {

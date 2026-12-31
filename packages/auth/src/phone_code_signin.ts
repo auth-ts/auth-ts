@@ -7,7 +7,7 @@ import { generateHashingSalt } from "./hashing"
 import type { Server, SharedServer } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
-import { createNotPasskeyOnlyCondition, createPasskeyOnlyLockSteps } from "./signin_method"
+import { createSigninMethodLockStep } from "./signin_method"
 import {
   createVerificationTimes,
   deleteVerification,
@@ -175,28 +175,25 @@ export async function completePhoneCodeSigninSession(
 
   const { session, sessionSecret } = generateSession(server, userId, now)
 
-  const lockSteps = createPasskeyOnlyLockSteps(server, userId)
   const signinSession = { id: phoneCodeSigninSessionId, action: "phone_code_signin" }
 
   let id: string | null
 
   try {
-    const results = await server.database.transaction([
-      ...lockSteps,
+    ;[, id] = await server.database.transaction([
+      createSigninMethodLockStep(userId),
       {
         insert: "session",
         ...createSessionInsertInput(
           server,
           session,
           [{ exists: "verification", where: { ...signinSession, userId } }],
-          { id: userId, ...createNotPasskeyOnlyCondition(server) }
+          { id: userId, passkeyOnly: false }
         ),
         result: "id"
       },
       { delete: "verification", where: signinSession }
     ])
-
-    id = results[lockSteps.length] as string | null
   } catch (error) {
     if (error instanceof DatabaseConstraintError) {
       throw new ItemConflictError()

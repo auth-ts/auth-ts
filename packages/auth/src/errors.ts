@@ -22,6 +22,12 @@ export class PasskeyRequiredError extends Error {
   }
 }
 
+export class TwoFactorRequiredError extends Error {
+  constructor() {
+    super("two factor required")
+  }
+}
+
 export class EmailAddressNotSetError extends Error {
   constructor() {
     super("email address not set")

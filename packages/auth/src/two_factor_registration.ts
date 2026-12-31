@@ -10,7 +10,7 @@ import {
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
-import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
+import { createSigninMethodLockStep } from "./signin_method"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { createFirstRecoveryCodes } from "./recovery_code"
 import { generateTOTPKey } from "./totp"
@@ -315,7 +315,7 @@ export async function completeTwoFactorRegistration(
         passwordHash: { not: null },
         ...(twoFactorMethod === "email_code" && { emailAddress: { not: null } }),
         ...(twoFactorMethod === "phone_code" && { phoneNumber: { not: null } }),
-        ...createNotPasskeyOnlyCondition(server)
+        passkeyOnly: false
       }
     }
   ]

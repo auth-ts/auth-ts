@@ -21,7 +21,7 @@ import {
   hashSessionSecret,
   validateFlowSessionToken
 } from "./session_token"
-import { createNotPasskeyOnlyCondition, createSigninMethodLockStep } from "./signin_method"
+import { createSigninMethodLockStep } from "./signin_method"
 import { getUserAvailableTwoFactorMethods, type TwoFactorProof } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
 import {
@@ -310,7 +310,7 @@ export async function completeTwoFactorVerificationForSignin(
       insert: "session",
       ...createSessionInsertInput(server, session, [sessionExists, ...proof.when], {
         id: userId,
-        ...createNotPasskeyOnlyCondition(server)
+        passkeyOnly: false
       }),
       result: "id"
     },

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, onTestFinished, test } from "vitest"
 import { type DatabaseAdapter, parent, type Step } from "../src/adapters"
 import type { IdOption } from "../src/ids"
 import { DatabaseLimit } from "../src/ratelimit"
-import { testAdapter } from "./helpers/adapter_tests"
+import { testAdapter, testFlagColumns } from "./helpers/adapter_tests"
 import {
   copyBrowser,
   createPasskeyRegistrationCredential,
@@ -47,6 +47,24 @@ const times = { createdAt: new Date(1), updatedAt: new Date(1) }
 describe.runIf(postgresURL !== undefined)("on a Postgres server", () => {
   describe("every adapter", () => {
     testAdapter(() => createPostgresServerDatabase(everything))
+  })
+
+  describe("columns of flags with prepared statements", () => {
+    testFlagColumns("BOOLEAN", async (config) => {
+      const database = await createPostgresServerDatabase(config, true)
+
+      return {
+        ...database,
+        async close() {
+          const [row] = await database.query(
+            "SELECT MAX(GENERIC_PLANS + CUSTOM_PLANS) AS count FROM PG_PREPARED_STATEMENTS"
+          )
+
+          await database.close()
+          expect(Number(row!.count)).toBeGreaterThan(5)
+        }
+      }
+    })
   })
 
   describe("references", () => {
@@ -285,6 +303,112 @@ describe.runIf(postgresURL !== undefined)("on a Postgres server", () => {
         expect(results).not.toContain("unexpected_error")
         expect(await app.database.count("session")).toBe(round + 1)
       }
+    })
+
+    test.each([
+      { column: "passkey_only", password: "passkey_required", emailCode: "conflict" },
+      { column: "two_factor_enabled", password: "two_factor_required", emailCode: "ok" }
+    ])("signing in waits for a change of $column by an app with the option", async (expected) => {
+      let server: PostgresServerDatabase | null = null
+
+      const app = await createApp({
+        async createDatabase(config) {
+          server = await createPostgresServerDatabase({
+            ...config,
+            passkeyOnly: true,
+            twoFactor: true
+          })
+
+          const { close } = server
+          onTestFinished(() => close())
+          return server
+        }
+      })
+
+      const { whileWriting, waitForBlocked } = server!
+      await signUp(app, app.openBrowser())
+      const browser = app.openBrowser()
+      await expectOk(browser.run("start_email_code_signin", { emailAddress }))
+      const emailCode = app.lastCode("sendSigninEmailCode")
+      let results: Promise<string[]> | null = null
+
+      await whileWriting(
+        `UPDATE "user" SET ${expected.column} = true; DELETE FROM session`,
+        async () => {
+          results = Promise.all([
+            app.openBrowser().run("sign_in", { emailAddress, password }),
+            browser.run("verify_email_code_signin_email_code", { emailCode })
+          ])
+
+          await waitForBlocked(2)
+        }
+      )
+
+      expect(await results).toEqual([expected.password, expected.emailCode])
+      expect(await app.database.count("session")).toBe(expected.emailCode === "ok" ? 1 : 0)
+    })
+
+    test("one account can sign in many times at once", async () => {
+      const app = await createApp({})
+      await signUp(app, app.openBrowser())
+
+      const signins = Array.from({ length: 20 }, () =>
+        app.openBrowser().run("sign_in", { emailAddress, password })
+      )
+
+      expect(new Set(await Promise.all(signins))).toEqual(new Set(["ok"]))
+      expect(await app.database.count("session")).toBe(21)
+    })
+
+    test("the columns can be added and dropped while people sign in", async () => {
+      let server: PostgresServerDatabase | null = null
+
+      const app = await createApp({
+        async createDatabase(config) {
+          server = await createPostgresServerDatabase(config, true)
+          const { close } = server
+          onTestFinished(() => close())
+          return server
+        }
+      })
+
+      const people = ["ada", "bob", "eve"].map((name) => `${name}@example.com`)
+
+      for (const emailAddress of people) {
+        await signUp(app, app.openBrowser(), { emailAddress })
+      }
+
+      let isChanging = true
+
+      const signIn = async (emailAddress: string) => {
+        const results: string[] = []
+
+        while (isChanging) {
+          results.push(await app.openBrowser().run("sign_in", { emailAddress, password }))
+        }
+
+        return results
+      }
+
+      const signins = people.map(signIn)
+
+      try {
+        for (let round = 0; round < 10; round++) {
+          for (const change of ["ADD COLUMN $ BOOLEAN NOT NULL DEFAULT FALSE", "DROP COLUMN $"]) {
+            for (const column of ["passkey_only", "two_factor_enabled"]) {
+              await server!.query(`ALTER TABLE user ${change.replace("$", column)}`)
+              await new Promise((resolve) => setTimeout(resolve, 5))
+            }
+          }
+        }
+      } finally {
+        isChanging = false
+      }
+
+      const results = (await Promise.all(signins)).flat()
+      expect(results.length).toBeGreaterThan(20)
+      expect(new Set(results)).toEqual(new Set(["ok"]))
+      expect(await app.database.count("session")).toBe(results.length + people.length)
     })
 
     test("copies of a passkey can't use the same counter", async () => {

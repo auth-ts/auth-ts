@@ -1,4 +1,5 @@
 import { encodeBase64 } from "@oslojs/encoding"
+import { withOptionalFlags } from "./account_requirements"
 import type { ActionOption, AuthMethod } from "./action_definitions"
 import { type ResolvedSessionOptions, resolveSessionOptions, type SessionOptions } from "./session"
 import {
@@ -175,8 +176,6 @@ export type AuthOptions = BaseAuthOptions &
 
 export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOptions {
   database: DatabaseAdapter
-  // Options that aren't there, and that nobody in the database depends on.
-  checkedRemovedOptions: Set<string>
   // Who makes the IDs of each table, and how the database stores them.
   ids: IdColumns
   // Passkeys are made with a handle of their own, because the user ID isn't known before.
@@ -524,8 +523,10 @@ export function createSharedServer(options: AuthOptions): SharedServer {
   }
 
   return {
-    database,
-    checkedRemovedOptions: new Set(),
+    database: withOptionalFlags(database, [
+      ...(passkeyOnly ? [] : (["passkeyOnly"] as const)),
+      ...(twoFactor ? [] : (["twoFactorEnabled"] as const))
+    ]),
     ids,
     webauthnUserHandles: hasWebauthnUserHandles(ids),
     authMethods: { password, passkey, signinCode, oauth },

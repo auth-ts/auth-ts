@@ -1380,21 +1380,31 @@ describe("the options", () => {
     )
   })
 
-  test("removing it serves nothing while accounts still have it", async () => {
+  test("removing it still asks the accounts that have it, and says why", async () => {
     app = await createTestApp(everything)
     await createAccount(app, "totp")
+    const otherEmailAddress = "other@example.com"
+    await signUp(app, app.openBrowser(), { emailAddress: otherEmailAddress })
     const laterApp = await reopen({ twoFactor: undefined })
+    const other = { emailAddress: otherEmailAddress, password }
+    expect(await laterApp.openBrowser().run("sign_in", other)).toBe("ok")
 
     expect(await laterApp.openBrowser().run("sign_in", { emailAddress, password })).toBe(
-      "unexpected_error"
+      "two_factor_required"
     )
 
-    expect(laterApp.logs[0]!.message).toContain("createAuth doesn't have password: { twoFactor }")
+    expect(laterApp.logs.map(({ type, message }) => [type, message])).toEqual([
+      [
+        "action_internal_error",
+        expect.stringContaining("createAuth doesn't have password: { twoFactor }")
+      ]
+    ])
+
     await app.database.query("UPDATE user SET two_factor_enabled = FALSE")
     expect(await laterApp.openBrowser().run("sign_in", { emailAddress, password })).toBe("ok")
   })
 
-  test("each createAuth checks for them, also with an adapter that another one used", async () => {
+  test("each sign-in checks for it, also in an app that found nobody before", async () => {
     app = await createTestApp(everything)
     // Nobody has it yet, so this one works.
     const without = await reopen({ twoFactor: undefined })
@@ -1406,11 +1416,11 @@ describe("the options", () => {
     const laterApp = await reopen({ twoFactor: undefined })
     expect(laterApp.database.database).toBe(without.database.database)
 
-    expect(await laterApp.openBrowser().run("sign_in", { emailAddress, password })).toBe(
-      "unexpected_error"
-    )
-
-    expect(laterApp.logs[0]!.message).toContain("createAuth doesn't have password: { twoFactor }")
+    for (const { openBrowser } of [without, laterApp]) {
+      expect(await openBrowser().run("sign_in", { emailAddress, password })).toBe(
+        "two_factor_required"
+      )
+    }
   })
 
   test("a new encryption key takes over as codes are used", async () => {

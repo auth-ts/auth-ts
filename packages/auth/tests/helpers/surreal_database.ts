@@ -19,6 +19,7 @@ import {
   hasResult,
   isObject,
   isParentField,
+  isUserFlag,
   uniqueFields
 } from "./document_database"
 
@@ -107,7 +108,7 @@ function decode(table: TableName, field: string, value: unknown): unknown {
 
   return typeof value === "string" && type === "BLOB"
     ? new Uint8Array(Buffer.from(value.slice(6), "hex"))
-    : (value ?? null)
+    : (value ?? (isUserFlag(field) ? false : null))
 }
 
 const comparisons = { lt: "<", lte: "<=", gt: ">", gte: ">=" }
@@ -124,6 +125,10 @@ function compileStep(step: Step, index: number, addParam: (value: unknown) => st
 
       if (condition === null) {
         return `${name} = NONE`
+      }
+
+      if (isUserFlag(field) && !isObject(condition)) {
+        return `(${name} ?? false) = ${addParam(condition)}`
       }
 
       if (!isObject(condition)) {

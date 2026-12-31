@@ -88,12 +88,12 @@ Turning passkeys off never lets them in another way. `false` leaves `allowPasske
 
 [Two-step verification](/docs/account/two-factor) is part of `password`. If you've set it, keep it there when you turn passwords off, with `password: { enabled: false, twoFactor }`:
 
-| `password.twoFactor`       | Tables                                                                      | People who use it                             |
-| -------------------------- | --------------------------------------------------------------------------- | --------------------------------------------- |
-| Never set                  | None                                                                        | None                                          |
-| Set                        | Generated                                                                   | Need their second step                        |
-| Set, with `enabled: false` | Kept                                                                        | Still need it. Nobody new can set it up.      |
-| Removed later              | See [how to stop using it](/docs/database#stop-using-two-step-verification) | Every action is refused until you follow that |
+| `password.twoFactor`       | Tables                                                                      | People who use it                                  |
+| -------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------- |
+| Never set                  | None                                                                        | None                                               |
+| Set                        | Generated                                                                   | Need their second step                             |
+| Set, with `enabled: false` | Kept                                                                        | Still need it. Nobody new can set it up.           |
+| Removed later              | See [how to stop using it](/docs/database#stop-using-two-step-verification) | Can't get in with a password until you follow that |
 
 `allowRememberDevice: true` in `twoFactor` lets people [skip the second step in a browser](/docs/account/two-factor#remember-a-device) for 30 days. It's off by default and adds no tables or columns.
 
