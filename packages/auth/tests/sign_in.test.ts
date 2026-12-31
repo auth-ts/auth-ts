@@ -1,5 +1,13 @@
 import { expect, test } from "vitest"
-import { advanceTime, createTestApp, expectOk, hour, password, signUp } from "./helpers/app"
+import {
+  advanceTime,
+  createPasskeySigninAttempt,
+  createTestApp,
+  expectOk,
+  hour,
+  password,
+  signUp
+} from "./helpers/app"
 import { createPasskey, type PasskeyAlgorithm } from "./helpers/passkey"
 
 const emailAddress = "user@example.com"
@@ -159,7 +167,7 @@ test("refuses a passkey signature that isn't valid", async () => {
   const passkey = createPasskey()
   await signUp(app, app.openBrowser(), { passkey })
   const browser = app.openBrowser()
-  const { id: passkeySigninAttemptId, challenge } = await app.auth.createPasskeySigninAttempt()
+  const { id: passkeySigninAttemptId, challenge } = await createPasskeySigninAttempt(app, browser)
 
   const verify = (signature: ReturnType<typeof passkey.sign>) =>
     browser.run("verify_passkey_signin_webauthn_signature", {
@@ -196,7 +204,7 @@ test("refuses a passkey signature that isn't valid", async () => {
     { crossOrigin: true }
   ]) {
     expect(await verify(passkey.sign(challenge, { clientData }))).toBe(
-      "invalid_webauthn_authenticator_data"
+      "invalid_webauthn_client_data_json"
     )
   }
 
@@ -207,64 +215,21 @@ test("refuses a passkey signature that isn't valid", async () => {
   expect(await verify(passkey.sign(challenge))).toBe("ok")
 })
 
-test("an ID that someone can guess isn't enough to use another passkey sign-in", async () => {
-  let count = 0
-  const app = await createTestApp({ id: { verification: () => String((count += 1)) } })
-  const passkey = createPasskey()
-  await signUp(app, app.openBrowser(), { passkey })
-  const attempt = await app.auth.createPasskeySigninAttempt()
-  const own = await app.auth.createPasskeySigninAttempt()
-  const [id, secret] = attempt.id.split(".")
-  expect(id).toBe(String(count - 1))
-  const visitor = app.openBrowser()
-
-  for (const passkeySigninAttemptId of [
-    id!,
-    `${id}.`,
-    `${id}.${own.id.split(".")[1]}`,
-    `${count}.${secret}`,
-    `${count + 1}.${secret}`
-  ]) {
-    expect(await visitor.run("cancel_passkey_signin", { passkeySigninAttemptId })).toBe(
-      "passkey_signin_attempt_not_found"
-    )
-
-    expect(
-      await visitor.run("verify_passkey_signin_webauthn_signature", {
-        passkeySigninAttemptId,
-        ...passkey.sign(attempt.challenge)
-      })
-    ).toBe("passkey_signin_attempt_not_found")
-  }
-
-  // The secret is never in the logs.
-  await expectOk(visitor.run("start_passkey_signin"))
-  expect(JSON.stringify(app.logs)).not.toContain(secret)
-
-  expect(
-    await app.openBrowser().run("verify_passkey_signin_webauthn_signature", {
-      passkeySigninAttemptId: attempt.id,
-      ...passkey.sign(attempt.challenge)
-    })
-  ).toBe("ok")
-
-  expect(JSON.stringify(app.logs)).not.toContain(secret)
-})
-
 test("a passkey sign-in can be cancelled and ends after an hour", async () => {
   const app = await createTestApp()
   const passkey = createPasskey()
   await signUp(app, app.openBrowser(), { passkey })
   const browser = app.openBrowser()
-  const cancelled = await app.auth.createPasskeySigninAttempt()
+  const cancelled = await createPasskeySigninAttempt(app, browser)
 
   await expectOk(browser.run("cancel_passkey_signin", { passkeySigninAttemptId: cancelled.id }))
+  expect(browser.cookies.size).toBe(0)
 
   expect(await browser.run("cancel_passkey_signin", { passkeySigninAttemptId: cancelled.id })).toBe(
     "passkey_signin_attempt_not_found"
   )
 
-  const expired = await app.auth.createPasskeySigninAttempt()
+  const expired = await createPasskeySigninAttempt(app, browser)
   advanceTime(hour)
 
   expect(
@@ -273,6 +238,8 @@ test("a passkey sign-in can be cancelled and ends after an hour", async () => {
       ...passkey.sign(expired.challenge)
     })
   ).toBe("passkey_signin_attempt_not_found")
+
+  expect(browser.cookies.size).toBe(0)
 })
 
 test("signs out", async () => {

@@ -43,11 +43,6 @@ describe("drizzleAdapter", () => {
 
     const { names } = getSQLDetails(drizzleAdapter(db, { plural: true, camelCase: true }))!
     expect(names).toEqual({ plural: true, camelCase: true })
-    expect(drizzleAdapter(db).makesUserIds).toBe(false)
-    expect(drizzleAdapter(db, { id: "integer" }).makesUserIds).toBe(true)
-    expect(drizzleAdapter(db, { id: "uuid" }).makesUserIds).toBe(dialect === "postgresql")
-    expect(drizzleAdapter(db, { id: { user: () => "a" } }).makesUserIds).toBe(false)
-    expect(drizzleAdapter(db, { id: { session: "integer" } }).makesUserIds).toBe(false)
   })
 
   // They would only fail at the first query, or work until something is different.
@@ -102,8 +97,6 @@ describe("sqlAdapter", () => {
     const names = { plural: true, camelCase: false }
     expect(getSQLDetails(adapter)).toEqual({ dialect: "postgresql", names })
     expect(adapter.id).toBe("uuid")
-    expect(adapter.makesUserIds).toBe(true)
-    expect(sqlAdapter(driver, { dialect: "sqlite", id: "uuid" }).makesUserIds).toBe(false)
   })
 
   test("a driver can be a class with more than its two functions", async () => {
@@ -128,7 +121,6 @@ describe("sqlAdapter", () => {
 
 describe("mongodbAdapter", () => {
   test("takes a client or a function", () => {
-    expect(mongodbAdapter(client)).toMatchObject({ makesUserIds: false })
     expect(mongodbAdapter(async () => [], { id: "uuid" }).id).toBe("uuid")
     expect(getSQLDetails(mongodbAdapter(client))).toBeUndefined()
 
@@ -374,7 +366,7 @@ describe("an adapter that can't be changed", () => {
     const wrappedDrizzle = withOptionalFlags(drizzle, optionalFlags)
     expect(getSQLDetails(wrappedDrizzle)).toEqual(getSQLDetails(drizzle))
     expect(getSQLDetails(wrappedDrizzle)?.names.plural).toBe(true)
-    expect(wrappedDrizzle).toMatchObject({ id: "integer", makesUserIds: true })
+    expect(wrappedDrizzle).toMatchObject({ id: "integer" })
   })
 
   test("can be a frozen copy of one of ours", () => {

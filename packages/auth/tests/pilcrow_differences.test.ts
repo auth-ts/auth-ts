@@ -15,7 +15,8 @@ import {
   signUp,
   type TestApp,
   verifyIdentityWithEmailCode,
-  verifySignupEmailAddress
+  verifySignupEmailAddress,
+  createPasskeySigninAttempt
 } from "./helpers/app"
 import { createPasskey } from "./helpers/passkey"
 
@@ -203,7 +204,7 @@ describe("a notice that can't be sent doesn't fail the action", () => {
       async (app, browser) => {
         const passkey = createPasskey()
         await registerPasskey(app, browser, passkey)
-        const { id, challenge } = await app.auth.createPasskeySigninAttempt()
+        const { id, challenge } = await createPasskeySigninAttempt(app, browser)
 
         return await browser.run("verify_passkey_signin_webauthn_signature", {
           passkeySigninAttemptId: id,
@@ -397,7 +398,7 @@ test("passkeys are checked against the address of the request", async () => {
   const browser = app.openBrowser({ baseURL: "https://other.example" })
   const passkey = createPasskey({ origin: "https://other.example" })
   await signUp(app, browser, { passkey })
-  const { id, challenge } = await app.auth.createPasskeySigninAttempt()
+  const { id, challenge } = await createPasskeySigninAttempt(app, browser)
   const unknownPasskey = createPasskey()
   unknownPasskey.createCredential(challenge, { userHandle: "someone" })
 
@@ -426,7 +427,7 @@ test("passkeys work behind a proxy that handles HTTPS", async () => {
 
   const passkey = createPasskey()
   await signUp(app, browser, { passkey })
-  const { id, challenge } = await app.auth.createPasskeySigninAttempt()
+  const { id, challenge } = await createPasskeySigninAttempt(app, browser)
 
   expect(
     await browser.run("verify_passkey_signin_webauthn_signature", {

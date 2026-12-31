@@ -25,7 +25,8 @@ import {
   verifyIdentityWithPasskey,
   verifyIdentityWithPhoneCode,
   verifySignupEmailAddress,
-  verifySignupPhoneNumber
+  verifySignupPhoneNumber,
+  signInWithPasskey
 } from "./helpers/app"
 import {
   createDrizzleD1Database,
@@ -173,11 +174,11 @@ describe.each(Object.entries(configurations))("%s", (_, configuration) => {
   })
 })
 
-test("everything takes 75 columns", () => {
+test("everything takes 79 columns", () => {
   const sql = generateSQL(createSchemaOptions(configurations.everything!, "sqlite"))
   const tables = [...sql.matchAll(/CREATE TABLE "?\w+"? \(\n([^;]*?)\n\)/g)]
   expect(tables).toHaveLength(8)
-  expect(tables.flatMap(([, body]) => body!.split("\n"))).toHaveLength(75)
+  expect(tables.flatMap(([, body]) => body!.split("\n"))).toHaveLength(79)
 })
 
 const databases = [
@@ -343,15 +344,7 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
       }
 
       if (passkey !== undefined) {
-        const browser = openBrowser()
-        const { id, challenge } = await app.auth.createPasskeySigninAttempt()
-
-        await expectOk(
-          browser.run("verify_passkey_signin_webauthn_signature", {
-            passkeySigninAttemptId: id,
-            ...passkey.sign(challenge)
-          })
-        )
+        await expectOk(signInWithPasskey(app, openBrowser(), passkey))
       }
 
       if (methods.includes("password") && passkey === undefined) {
@@ -426,9 +419,11 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
       }
 
       if (methods.includes("passkey")) {
-        expect((await auth.createPasskeySigninAttempt()).challenge).toHaveLength(32)
+        expect(
+          (await auth.createPasskeySigninAttempt(app.openBrowser().openPage())).challenge
+        ).toHaveLength(32)
       } else {
-        await expect(auth.createPasskeySigninAttempt()).rejects.toThrow(
+        await expect(auth.createPasskeySigninAttempt(app.openBrowser().openPage())).rejects.toThrow(
           "createPasskeySigninAttempt needs the passkey option"
         )
       }
@@ -556,7 +551,9 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
         name: "Laptop",
         webauthnCredentialId: bytes,
         webauthnAuthenticatorId: bytes,
-        cosePublicKey: bytes
+        cosePublicKey: bytes,
+        backupEligible: false,
+        signCount: 0
       }
     })
 
@@ -627,12 +624,17 @@ describe.each(databases)("on %s", (_, createDatabase, names) => {
       "getUserOAuthAccounts",
       "getOAuthAccount",
       "getUserRecoveryCodeCount",
-      "getUserTwoFactorMethods",
-      "createPasskeySigninAttempt"
+      "getUserTwoFactorMethods"
     ] as const) {
       await expect(app.auth[name]("a"), name).rejects.toThrow("unexpected error")
       expect(app.logs.at(-1)).toMatchObject({ type: "request_error" })
     }
+
+    await expect(app.auth.createPasskeySigninAttempt(app.openBrowser().openPage())).rejects.toThrow(
+      "unexpected error"
+    )
+
+    expect(app.logs.at(-1)).toMatchObject({ type: "request_error" })
 
     await app.database.close()
   })

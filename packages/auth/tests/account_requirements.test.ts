@@ -14,6 +14,7 @@ import {
   password,
   registerPasskey,
   signInWithOAuth,
+  signInWithPasskey,
   signUp,
   startOAuthIdentityVerification,
   startOAuthSignin,
@@ -159,15 +160,6 @@ describe.each(cases)("an app without the options ($name)", ({ options, migrate }
 
   const identifiers = [{ emailAddress }, { phoneNumber }, { username }]
 
-  async function signInWithPasskey(): Promise<string> {
-    const { id, challenge } = await app.auth.createPasskeySigninAttempt()
-
-    return await app.openBrowser().run("verify_passkey_signin_webauthn_signature", {
-      passkeySigninAttemptId: id,
-      ...passkey.sign(challenge)
-    })
-  }
-
   // Every way to sign in that isn't a passkey, up to the step that saves the session.
   async function startSignins(): Promise<Record<string, () => Promise<string>>> {
     const emailBrowser = app.openBrowser()
@@ -258,7 +250,7 @@ describe.each(cases)("an app without the options ($name)", ({ options, migrate }
       }
     }
 
-    expect(await signInWithPasskey()).toBe("ok")
+    expect(await signInWithPasskey(app, app.openBrowser(), passkey)).toBe("ok")
   })
 
   test("only lets a passkey into a passkey-only account", async () => {
@@ -279,7 +271,7 @@ describe.each(cases)("an app without the options ($name)", ({ options, migrate }
 
     expect(await app.auth.getUserOAuthAccounts(userId)).toHaveLength(1)
     expect(await app.database.count("session")).toBe(sessions)
-    expect(await signInWithPasskey()).toBe("ok")
+    expect(await signInWithPasskey(app, app.openBrowser(), passkey)).toBe("ok")
   })
 
   test("refuses what was started before the account only allowed passkeys", async () => {
@@ -379,7 +371,7 @@ describe.each(cases)("an app without the options ($name)", ({ options, migrate }
       oauth: "ok"
     })
 
-    expect(await signInWithPasskey()).toBe("ok")
+    expect(await signInWithPasskey(app, app.openBrowser(), passkey)).toBe("ok")
   })
 
   test.each([

@@ -38,7 +38,8 @@ import {
   verifyIdentityWithEmailCode,
   verifyIdentityWithPasskey,
   verifySignupEmailAddress,
-  verifySignupPhoneNumber
+  verifySignupPhoneNumber,
+  createPasskeySigninAttempt
 } from "./helpers/app"
 import {
   createDrizzleD1Database,
@@ -210,7 +211,7 @@ const signins: Record<string, Signin> = {
   },
   "a passkey": {
     async start(app, browser, { passkey }) {
-      const { id, challenge } = await app.auth.createPasskeySigninAttempt()
+      const { id, challenge } = await createPasskeySigninAttempt(app, browser)
       const values = { passkeySigninAttemptId: id, ...passkey.sign(challenge) }
       return () => browser.run("verify_passkey_signin_webauthn_signature", values)
     }

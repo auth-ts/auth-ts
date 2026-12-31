@@ -86,7 +86,7 @@ export type VerificationAction =
   | UserAction
   | RelatedAction
 
-const verificationDurationSeconds = 60 * 60
+export const verificationDurationSeconds: number = 60 * 60
 
 export function createVerificationTimes(
   createdAt: Date

@@ -586,11 +586,8 @@ const actionHandlers: ActionHandlers = {
     const webauthnClientDataJSON = actionValues.getBase64("webauthnClientDataJSON")
     const webauthnSignature = actionValues.getBase64("webauthnSignature")
 
-    // The browser always has one here. With a user ID, it was optional from the start.
-    const webauthnUserHandle = server.webauthnUserHandles
-      ? actionValues.getBase64("webauthnUserHandle")
-      : actionValues.getBase64OrNull("webauthnUserHandle")
-
+    // The page didn't ask for certain passkeys, so the browser always has one.
+    const webauthnUserHandle = actionValues.getBase64("webauthnUserHandle")
     server.rememberMe = actionValues.getBooleanOrDefault("rememberMe", true)
 
     return verifyPasskeySigninWebauthnSignatureAction(

@@ -13,7 +13,9 @@ import {
   signUp,
   startOAuthSignin,
   type TestApp,
-  type TestAppOptions
+  type TestAppOptions,
+  signInWithPasskey,
+  createPasskeySigninAttempt
 } from "./helpers/app"
 import { DocumentDatabase } from "./helpers/document_database"
 import { createPasskey } from "./helpers/passkey"
@@ -429,7 +431,7 @@ const noticeCases: NoticeCase[] = [
     async start(app, browser, owner) {
       const passkey = createPasskey()
       await registerPasskey(app, owner, passkey)
-      const { id, challenge } = await app.auth.createPasskeySigninAttempt()
+      const { id, challenge } = await createPasskeySigninAttempt(app, browser)
       const values = { passkeySigninAttemptId: id, ...passkey.sign(challenge) }
       return () => browser.run("verify_passkey_signin_webauthn_signature", values)
     }
@@ -539,14 +541,7 @@ test("a user without an email address gets no notice", async () => {
 
   app.logs.length = 0
   app.emails.length = 0
-  const { id, challenge } = await app.auth.createPasskeySigninAttempt()
-
-  await expectOk(
-    app.openBrowser().run("verify_passkey_signin_webauthn_signature", {
-      passkeySigninAttemptId: id,
-      ...passkey.sign(challenge)
-    })
-  )
+  await expectOk(signInWithPasskey(app, app.openBrowser(), passkey))
 
   expect(app.emails).toEqual([])
   expect(app.logs.map(({ type }) => type)).toEqual(["action_event", "action_success_result"])

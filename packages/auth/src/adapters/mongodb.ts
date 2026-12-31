@@ -121,10 +121,7 @@ export interface MongoDBAdapterOptions {
 export function mongodbAdapter(
   client: MongoClient | ((steps: readonly Step[]) => Promise<unknown[]>),
   options: MongoDBAdapterOptions = {}
-): DatabaseAdapter & {
-  /** Whether the database makes the IDs of users, which decides what the client has to send. */
-  readonly makesUserIds: false
-} {
+): DatabaseAdapter {
   if (typeof client !== "function") {
     checkMethods("mongodbAdapter needs a MongoClient, or a function that runs the steps", client, [
       "db",
@@ -145,7 +142,6 @@ export function mongodbAdapter(
 
   return {
     id: options.id,
-    makesUserIds: false,
     findOne: (table, input) => run({ findOne: table, ...input }),
     findMany: (table, input) => run({ findMany: table, ...input }),
     count: (table, input) => run({ count: table, ...input }),

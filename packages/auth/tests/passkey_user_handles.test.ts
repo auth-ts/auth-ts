@@ -16,7 +16,8 @@ import {
   type TestAppOptions,
   updatePasskeyOnly,
   verifyIdentityWithEmailCode,
-  verifySignupEmailAddress
+  verifySignupEmailAddress,
+  createPasskeySigninAttempt
 } from "./helpers/app"
 import { createDrizzlePostgresDatabase, createSQLiteDatabase } from "./helpers/databases"
 import { createDocumentDatabase } from "./helpers/document_database"
@@ -26,7 +27,7 @@ const emailAddress = "user@example.com"
 const toBase64 = (text: string) => Buffer.from(text).toString("base64")
 
 const readHandle = (passkey: TestPasskey) =>
-  Buffer.from(passkey.sign(new Uint8Array(32)).webauthnUserHandle!, "base64").toString()
+  Buffer.from(passkey.sign(new Uint8Array(32)).webauthnUserHandle, "base64").toString()
 
 async function signInWithPasskey(
   app: TestApp,
@@ -34,7 +35,7 @@ async function signInWithPasskey(
   values: { webauthnUserHandle?: string } = {},
   browser: Browser = app.openBrowser()
 ) {
-  const { id: passkeySigninAttemptId, challenge } = await app.auth.createPasskeySigninAttempt()
+  const { id: passkeySigninAttemptId, challenge } = await createPasskeySigninAttempt(app, browser)
 
   return await browser.run("verify_passkey_signin_webauthn_signature", {
     passkeySigninAttemptId,
@@ -351,10 +352,9 @@ describe.each<{ name: string; options: TestAppOptions }>([
     expect(columns[0]).not.toHaveProperty("webauthn_user_handle")
     expect(await signInWithPasskey(app, passkey)).toBe("ok")
 
-    // Apps from before this was sent still work.
-    expect(await signInWithPasskey(app, passkey, { webauthnUserHandle: undefined } as never)).toBe(
-      "ok"
-    )
+    await expect(
+      signInWithPasskey(app, passkey, { webauthnUserHandle: undefined } as never)
+    ).rejects.toThrow("400")
 
     expect(await signInWithPasskey(app, passkey, { webauthnUserHandle: toBase64("other") })).toBe(
       "passkey_not_found"

@@ -4,6 +4,7 @@ import type { IdOption } from "../src/ids"
 import {
   advanceTime,
   type Browser,
+  createPasskeySigninAttempt,
   createTestApp,
   expectOk,
   hour,
@@ -21,6 +22,7 @@ import {
   type CreateTestDatabase,
   createTestDatabase
 } from "../tests/helpers/databases"
+import { createPasskey } from "../tests/helpers/passkey"
 import { getTOTP, verifyTwoFactorRegistration } from "../tests/helpers/two_factor"
 
 // Counts what each step costs on a local Cloudflare D1. It says nothing about how long they take.
@@ -280,6 +282,52 @@ test.each(Object.entries(ids))("OAuth on Cloudflare D1, IDs: %s", async (name, i
     ["sign in with a provider", { id: "2", emailAddress: null }]
   ] as const) {
     await measure(step, () => signInWithOAuth(app, app.openBrowser(), user))
+  }
+
+  await app.database.close()
+})
+
+// Most synced passkeys don't count, and then there is no counter to save.
+test.each(Object.entries(ids))("passkeys on Cloudflare D1, IDs: %s", async (name, id) => {
+  const { createDatabase, measure } = await openDatabase(name)
+
+  const app = await createTestApp({
+    id,
+    createDatabase,
+    rateLimit: false,
+    methods: ["passkey", "signinCode"]
+  })
+
+  for (const [counter, signCounts] of [
+    ["counter stays 0", [0, 0]],
+    ["counter goes up", [1, 2]]
+  ] as const) {
+    const browser = app.openBrowser()
+    const visitor = app.openBrowser()
+    const passkey = createPasskey()
+    await signUp(app, browser, { emailAddress: `${signCounts[0]}@example.com`, passkey })
+    const { id: passkeySigninAttemptId, challenge } = await createPasskeySigninAttempt(app, visitor)
+
+    await measure(`sign in with a passkey, ${counter}`, () =>
+      visitor.run("verify_passkey_signin_webauthn_signature", {
+        passkeySigninAttemptId,
+        ...passkey.sign(challenge, { signCount: signCounts[0] })
+      })
+    )
+
+    await expectOk(browser.run("start_account_deletion"))
+
+    const { identityVerificationSession } =
+      await app.auth.validateRequestIdentityVerificationSessionToken(browser.openPage())
+
+    await measure(`confirm it's you with a passkey, ${counter}`, () =>
+      browser.run(
+        "verify_identity_verification_passkey_webauthn_signature",
+        passkey.sign(identityVerificationSession.passkeyVerificationChallenge!, {
+          signCount: signCounts[1]
+        })
+      )
+    )
   }
 
   await app.database.close()

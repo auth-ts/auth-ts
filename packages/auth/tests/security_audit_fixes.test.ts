@@ -946,7 +946,9 @@ describe("3. WebAuthn registration clientDataJSON, challenge binding, and non-em
     await expectOk(
       visitor.run(
         "set_account_recovery_passkey_webauthn_credential",
-        replacementKey.createCredential(challenge2)
+        replacementKey.createCredential(challenge2, {
+          userHandle: session2.webauthnUserHandle
+        })
       )
     )
 
@@ -996,7 +998,10 @@ describe("3. WebAuthn registration clientDataJSON, challenge binding, and non-em
     const losingKey = createPasskey()
     const winningKey = createPasskey()
     const losingCredential = losingKey.createCredential(challenge)
-    const winningCredential = winningKey.createCredential(challenge)
+
+    const winningCredential = winningKey.createCredential(challenge, {
+      userHandle: accountRecoverySession.webauthnUserHandle
+    })
 
     // Interleave a second overlapping save using the same challenge right before the first save updates.
     const db = app.database.database as DatabaseAdapter

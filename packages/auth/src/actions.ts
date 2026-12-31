@@ -14,7 +14,7 @@ import {
   type EmptyValues,
   verifyingActionSessionTokenKeys
 } from "./action_definitions"
-import { endPendingSession } from "./cookies"
+import { endPasskeySigninAttemptToken, endPendingSession } from "./cookies"
 import {
   createSession,
   deleteSession,
@@ -102,10 +102,11 @@ import {
   logRequestEmail
 } from "./logging"
 import {
-  checkPasskeyWebauthnCredentialIdAvailability,
+  checkPasskeyCredentialAvailability,
   getPasskey,
   getPasskeyByWebauthnCredentialId,
   getPasskeyCountAndWebauthnUserHandle,
+  getPendingPasskeyCredential,
   getUserPasskeyCount,
   getUserPasskeys,
   verifyPasskeyNamePattern
@@ -131,9 +132,8 @@ import {
 import {
   completePasskeySignin,
   createPasskeySigninAttempt,
-  createPasskeySigninAttemptToken,
   deletePasskeySigninAttempt,
-  getPasskeySigninAttempt
+  validateRequestPasskeySigninAttempt
 } from "./passkey_signin"
 import {
   completePasswordReset,
@@ -227,6 +227,8 @@ import {
   verifyUserPasswordStrength
 } from "./user"
 import {
+  createPasskeyCredential,
+  isNextSignCount,
   isPasskeyOwner,
   validatePasskeyRegistrationWebauthnAuthenticator,
   validatePasskeyRegistrationWebauthnClient,
@@ -830,36 +832,26 @@ export async function setSignupPasskeyWebauthnCredentialAction(
     return { errorCode: "invalid_webauthn_client_data_json" }
   }
 
-  const attestedCredential = webauthnAuthenticator.attestedCredential!
-
-  let webauthnCredentialIdAvailable: boolean
+  const credential = createPasskeyCredential(webauthnAuthenticator)
+  let credentialAvailable: boolean
 
   try {
-    webauthnCredentialIdAvailable = await checkPasskeyWebauthnCredentialIdAvailability(
-      server,
-      attestedCredential.credentialId
-    )
+    credentialAvailable = await checkPasskeyCredentialAvailability(server, credential)
   } catch (error) {
     logActionInternalError(
       server,
-      `failed to check passkey webauthn credential id availability: ${String(error)}`
+      `failed to check passkey credential availability: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
   }
 
-  if (!webauthnCredentialIdAvailable) {
+  if (!credentialAvailable) {
     return { errorCode: "webauthn_credential_id_already_used" }
   }
 
   try {
-    await setSignupSessionPasskeyWebauthnCredential(
-      server,
-      signupSession.id,
-      attestedCredential.credentialId,
-      attestedCredential.cosePublicKey,
-      attestedCredential.aaguid
-    )
+    await setSignupSessionPasskeyWebauthnCredential(server, signupSession.id, credential)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
       return { errorCode: "conflict" }
@@ -902,13 +894,10 @@ export async function setSignupPasskeyNameAction(
     return { errorCode: "passkey_webauthn_credential_not_set" }
   }
 
-  if (signupSession.passkeyCOSEPublicKey === null) {
-    logActionInternalError(server, "signup passkey cose public key not defined")
-    return { errorCode: "unexpected_error" }
-  }
+  const credential = getPendingPasskeyCredential(signupSession)
 
-  if (signupSession.passkeyWebauthnAuthenticatorId === null) {
-    logActionInternalError(server, "signup passkey webauthn authenticator id not defined")
+  if (credential === null) {
+    logActionInternalError(server, "signup passkey credential incomplete")
     return { errorCode: "unexpected_error" }
   }
 
@@ -934,23 +923,20 @@ export async function setSignupPasskeyNameAction(
     }
   }
 
-  let webauthnCredentialIdAvailable: boolean
+  let credentialAvailable: boolean
 
   try {
-    webauthnCredentialIdAvailable = await checkPasskeyWebauthnCredentialIdAvailability(
-      server,
-      signupSession.passkeyWebauthnCredentialId
-    )
+    credentialAvailable = await checkPasskeyCredentialAvailability(server, credential)
   } catch (error) {
     logActionInternalError(
       server,
-      `failed to check passkey webauthn credential id availability: ${String(error)}`
+      `failed to check passkey credential availability: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
   }
 
-  if (!webauthnCredentialIdAvailable) {
+  if (!credentialAvailable) {
     return { errorCode: "webauthn_credential_id_already_used" }
   }
 
@@ -1195,7 +1181,7 @@ export async function startPasskeySigninAction(
 
   return {
     values: {
-      passkeySigninAttemptId: createPasskeySigninAttemptToken(passkeySigninAttempt),
+      passkeySigninAttemptId: passkeySigninAttempt.id,
       webauthnChallenge: encodeBase64(passkeySigninAttempt.challenge)
     }
   }
@@ -1208,13 +1194,14 @@ export async function cancelPasskeySigninAction(
   let passkeySigninAttempt
 
   try {
-    passkeySigninAttempt = await getPasskeySigninAttempt(server, passkeySigninAttemptId)
+    passkeySigninAttempt = await validateRequestPasskeySigninAttempt(server, passkeySigninAttemptId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
+      endPasskeySigninAttemptToken(server, passkeySigninAttemptId)
       return { errorCode: "passkey_signin_attempt_not_found" }
     }
 
-    logActionInternalError(server, `failed to validate passkey sign in token: ${String(error)}`)
+    logActionInternalError(server, `failed to validate passkey signin attempt: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -1229,6 +1216,8 @@ export async function cancelPasskeySigninAction(
     return { errorCode: "unexpected_error" }
   }
 
+  endPasskeySigninAttemptToken(server, passkeySigninAttempt.id)
+
   return { values: {} }
 }
 
@@ -1239,18 +1228,19 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
   webauthnAuthenticatorData: Uint8Array,
   webauthnClientDataJSON: Uint8Array,
   webauthnSignature: Uint8Array,
-  webauthnUserHandle: Uint8Array | null
+  webauthnUserHandle: Uint8Array
 ): Promise<ActionResult<"verify_passkey_signin_webauthn_signature">> {
   let passkeySigninAttempt
 
   try {
-    passkeySigninAttempt = await getPasskeySigninAttempt(server, passkeySigninAttemptId)
+    passkeySigninAttempt = await validateRequestPasskeySigninAttempt(server, passkeySigninAttemptId)
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
+      endPasskeySigninAttemptToken(server, passkeySigninAttemptId)
       return { errorCode: "passkey_signin_attempt_not_found" }
     }
 
-    logActionInternalError(server, `failed to validate passkey sign in token: ${String(error)}`)
+    logActionInternalError(server, `failed to validate passkey signin attempt: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
 
@@ -1279,7 +1269,7 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
 
   try {
     webauthnAuthenticator = parseAuthenticatorData(webauthnAuthenticatorData)
-    validatePasskeyVerificationWebauthnAuthenticator(server, webauthnAuthenticator)
+    validatePasskeyVerificationWebauthnAuthenticator(server, webauthnAuthenticator, passkey)
   } catch {
     return { errorCode: "invalid_webauthn_authenticator_data" }
   }
@@ -1299,7 +1289,7 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
       passkeySigninAttempt.challenge
     )
   } catch {
-    return { errorCode: "invalid_webauthn_authenticator_data" }
+    return { errorCode: "invalid_webauthn_client_data_json" }
   }
 
   let signatureValid: boolean
@@ -1331,6 +1321,10 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
     return { errorCode: "invalid_webauthn_signature" }
   }
 
+  if (!isNextSignCount(passkey, webauthnAuthenticator.signCount)) {
+    return { errorCode: "invalid_webauthn_authenticator_data" }
+  }
+
   let signinAllowed: boolean
 
   try {
@@ -1356,7 +1350,8 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
       server,
       passkeySigninAttempt.id,
       passkey.userId,
-      passkey.id
+      passkey.id,
+      webauthnAuthenticator.signCount
     ))
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
@@ -1366,6 +1361,8 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
     logActionInternalError(server, `failed to complete passkey signin: ${String(error)}`)
     return { errorCode: "unexpected_error" }
   }
+
+  endPasskeySigninAttemptToken(server, passkeySigninAttempt.id)
 
   logPasskeySigninCompletedRequestEvent(
     server,
@@ -1777,7 +1774,7 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
   }
 
   try {
-    validatePasskeyVerificationWebauthnAuthenticator(server, webauthnAuthenticator)
+    validatePasskeyVerificationWebauthnAuthenticator(server, webauthnAuthenticator, passkey)
   } catch {
     return { errorCode: "invalid_webauthn_authenticator_data" }
   }
@@ -1793,7 +1790,7 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
   try {
     validatePasskeyVerificationWebauthnClient(server, webauthnClient, passkeyVerificationChallenge)
   } catch {
-    return { errorCode: "invalid_webauthn_authenticator_data" }
+    return { errorCode: "invalid_webauthn_client_data_json" }
   }
 
   let signatureValid: boolean
@@ -1828,11 +1825,18 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
     return { errorCode: "invalid_webauthn_signature" }
   }
 
+  if (!isNextSignCount(passkey, webauthnAuthenticator.signCount)) {
+    return { errorCode: "invalid_webauthn_authenticator_data" }
+  }
+
   try {
     await completeIdentityVerification(
       server,
       identityVerificationSession.id,
-      identityVerificationSession.verifyingAction
+      identityVerificationSession.verifyingAction,
+      [],
+      false,
+      { id: passkey.id, signCount: webauthnAuthenticator.signCount }
     )
   } catch (error) {
     if (error instanceof ItemNotFoundError || error instanceof ItemConflictError) {
@@ -2955,25 +2959,21 @@ export async function setPasskeyRegistrationPasskeyWebauthnCredentialAction(
     return { errorCode: "invalid_webauthn_client_data_json" }
   }
 
-  const attestedCredential = webauthnAuthenticator.attestedCredential!
-
-  let webauthnCredentialIdAvailable: boolean
+  const credential = createPasskeyCredential(webauthnAuthenticator)
+  let credentialAvailable: boolean
 
   try {
-    webauthnCredentialIdAvailable = await checkPasskeyWebauthnCredentialIdAvailability(
-      server,
-      attestedCredential.credentialId
-    )
+    credentialAvailable = await checkPasskeyCredentialAvailability(server, credential)
   } catch (error) {
     logActionInternalError(
       server,
-      `failed to check passkey webauthn credential id availability: ${String(error)}`
+      `failed to check passkey credential availability: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
   }
 
-  if (!webauthnCredentialIdAvailable) {
+  if (!credentialAvailable) {
     return { errorCode: "webauthn_credential_id_already_used" }
   }
 
@@ -2981,9 +2981,7 @@ export async function setPasskeyRegistrationPasskeyWebauthnCredentialAction(
     await setPasskeyRegistrationSessionPasskeyWebauthnCredential(
       server,
       passkeyRegistrationSession.id,
-      attestedCredential.credentialId,
-      attestedCredential.cosePublicKey,
-      attestedCredential.aaguid
+      credential
     )
   } catch (error) {
     if (error instanceof ItemNotFoundError) {
@@ -3027,21 +3025,10 @@ export async function setPasskeyRegistrationPasskeyNameAction(
     return { errorCode: "invalid_passkey_name" }
   }
 
-  if (passkeyRegistrationSession.passkeyCOSEPublicKey === null) {
-    logActionInternalError(
-      server,
-      "passkey registration session passkey cose public key not defined"
-    )
+  const credential = getPendingPasskeyCredential(passkeyRegistrationSession)
 
-    return { errorCode: "unexpected_error" }
-  }
-
-  if (passkeyRegistrationSession.passkeyWebauthnAuthenticatorId === null) {
-    logActionInternalError(
-      server,
-      "passkey registration session passkey webauthn authenticator id not defined"
-    )
-
+  if (credential === null) {
+    logActionInternalError(server, "passkey registration session passkey credential incomplete")
     return { errorCode: "unexpected_error" }
   }
 
@@ -3058,23 +3045,20 @@ export async function setPasskeyRegistrationPasskeyNameAction(
     return { errorCode: "passkey_limit_reached" }
   }
 
-  let webauthnCredentialIdAvailable: boolean
+  let credentialAvailable: boolean
 
   try {
-    webauthnCredentialIdAvailable = await checkPasskeyWebauthnCredentialIdAvailability(
-      server,
-      passkeyRegistrationSession.passkeyWebauthnCredentialId
-    )
+    credentialAvailable = await checkPasskeyCredentialAvailability(server, credential)
   } catch (error) {
     logActionInternalError(
       server,
-      `failed to check passkey webauthn credential id availability: ${String(error)}`
+      `failed to check passkey credential availability: ${String(error)}`
     )
 
     return { errorCode: "unexpected_error" }
   }
 
-  if (!webauthnCredentialIdAvailable) {
+  if (!credentialAvailable) {
     return { errorCode: "webauthn_credential_id_already_used" }
   }
 

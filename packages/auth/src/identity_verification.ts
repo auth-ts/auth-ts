@@ -31,6 +31,7 @@ import {
   replaceSingletonVerifications,
   verifiedIdentityValues
 } from "./verification"
+import { createSignCountCondition } from "./webauthn"
 import { generateChallenge } from "./webauthn/parse"
 
 export interface IdentityVerificationSession {
@@ -564,12 +565,23 @@ export async function completeIdentityVerification(
   identityVerificationSessionId: string,
   verifyingAction: VerifyingAction,
   when: readonly Check[] = [],
-  passwordVerified = false
+  passwordVerified = false,
+  usedPasskey: { id: string; signCount: number } | null = null
 ): Promise<void> {
   const where = {
     id: identityVerificationSessionId,
     action: "identity_verification",
     identifier: verifyingAction
+  }
+
+  const changeVerified: Check = {
+    exists: "verification",
+    where: { id: parent("targetId"), identityVerified: true }
+  }
+
+  const passkey = usedPasskey !== null && {
+    id: usedPasskey.id,
+    signCount: createSignCountCondition(usedPasskey.signCount)
   }
 
   let count
@@ -581,13 +593,23 @@ export async function completeIdentityVerification(
         update: "verification",
         from: { table: "verification", where },
         where: { id: parent("targetId"), action: { in: getUserActions(verifyingAction) } },
-        when: [...when],
+        when: [...when, ...(passkey ? [{ exists: "passkey", where: passkey } as const] : [])],
         set: verifiedIdentityValues(verifyingAction, passwordVerified),
         result: "count"
       },
-      createVerificationDeletionStep(where, [
-        { exists: "verification", where: { id: parent("targetId"), identityVerified: true } }
-      ])
+      // At 0, the check above only passes if the saved one is 0 too, so there is nothing to change.
+      ...(passkey && usedPasskey!.signCount !== 0
+        ? [
+            {
+              update: "passkey",
+              from: { table: "verification", where },
+              where: passkey,
+              when: [changeVerified],
+              set: { signCount: usedPasskey!.signCount }
+            } as const
+          ]
+        : []),
+      createVerificationDeletionStep(where, [changeVerified])
     ])
   } catch (error) {
     throw new Error(

@@ -77,6 +77,8 @@ export const verifications = sqliteTable(
     webauthnCredentialId: blob("webauthnCredentialId", { mode: "buffer" }),
     webauthnAuthenticatorId: blob("webauthnAuthenticatorId", { mode: "buffer" }),
     cosePublicKey: blob("cosePublicKey", { mode: "buffer" }),
+    backupEligible: integer("backupEligible", { mode: "boolean" }),
+    signCount: integer("signCount"),
     totpKey: blob("totpKey", { mode: "buffer" }),
     state: text("state"),
     codeVerifier: text("codeVerifier"),
@@ -101,13 +103,16 @@ export const passkeys = sqliteTable(
     webauthnCredentialId: blob("webauthnCredentialId", { mode: "buffer" }).notNull(),
     webauthnAuthenticatorId: blob("webauthnAuthenticatorId", { mode: "buffer" }).notNull(),
     cosePublicKey: blob("cosePublicKey", { mode: "buffer" }).notNull(),
+    backupEligible: integer("backupEligible", { mode: "boolean" }).notNull(),
+    signCount: integer("signCount").notNull(),
     name: text("name").notNull(),
     createdAt: integer("createdAt", { mode: "timestamp_ms" }).notNull()
   },
   (table) => [
     primaryKey({ columns: [table.id] }),
     index("passkeysUserIdIndex").on(table.userId),
-    uniqueIndex("passkeysWebauthnCredentialIdIndex").on(table.webauthnCredentialId)
+    uniqueIndex("passkeysWebauthnCredentialIdIndex").on(table.webauthnCredentialId),
+    uniqueIndex("passkeysCosePublicKeyIndex").on(table.cosePublicKey)
   ]
 )
 

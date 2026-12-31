@@ -104,7 +104,7 @@ export interface ActionHints<S extends Setup> {
     ...args: ArgumentsFor<"verify_phone_code_signin_phone_code">
   ): ResultFor<"verify_phone_code_signin_phone_code">
 
-  /** Request a challenge and attempt ID. Call navigator.credentials.get, then verify_passkey_signin_webauthn_signature. */
+  /** Request a challenge and attempt ID. The server sets a cookie for this attempt. Call navigator.credentials.get, then verify_passkey_signin_webauthn_signature. */
   start_passkey_signin(
     ...args: ArgumentsFor<"start_passkey_signin">
   ): ResultFor<"start_passkey_signin">
@@ -114,7 +114,7 @@ export interface ActionHints<S extends Setup> {
     ...args: ArgumentsFor<"cancel_passkey_signin">
   ): ResultFor<"cancel_passkey_signin">
 
-  /** Finish sign-in using the attempt ID and the authenticator’s assertion. webauthnUserHandle is its userHandle, and required if the database makes the user IDs. Pass rememberMe: false for cookies that usually end when the browser closes. */
+  /** Finish sign-in using the attempt ID and the authenticator’s assertion. webauthnUserHandle is its userHandle, which is always there without allowCredentials. Only the browser that started the attempt can finish it. Pass rememberMe: false for cookies that usually end when the browser closes. */
   verify_passkey_signin_webauthn_signature(
     ...args: ArgumentsFor<"verify_passkey_signin_webauthn_signature", S>
   ): ResultFor<"verify_passkey_signin_webauthn_signature">

@@ -110,9 +110,8 @@ import {
   validateRequestPasskeyRegistrationSessionToken
 } from "./passkey_registration"
 import {
-  createPasskeySigninAttempt,
-  createPasskeySigninAttemptToken,
-  type PasskeySigninAttempt
+  createRequestPasskeySigninAttempt,
+  type PasskeySigninAttemptResult
 } from "./passkey_signin"
 import {
   getOAuthAccessToken,
@@ -221,7 +220,7 @@ export type {
 export type { LoggingOptions } from "./logging"
 export type { OAuthProvider, OAuthUser } from "./oauth"
 export { InvalidOAuthAccessTokenError, type OAuthAccount } from "./oauth_account"
-export type { PasskeySigninAttempt } from "./passkey_signin"
+export type { PasskeySigninAttempt, PasskeySigninAttemptResult } from "./passkey_signin"
 export type { RateLimitConfig } from "./ratelimit"
 export type { TOTPOptions, TwoFactorMethod } from "./two_factor_options"
 export type { PasswordValidationInfo, ValidatePassword } from "./user"
@@ -686,8 +685,11 @@ export interface Auth<
    * session. Null if it isn't a known one.
    */
   getWebauthnAuthenticatorName(authenticatorId: Uint8Array): string | null
-  /** Needs the `passkey` option. */
-  createPasskeySigninAttempt(): Promise<PasskeySigninAttempt>
+  /**
+   * The same as `start_passkey_signin`, for a server that renders the sign-in page. Only the browser
+   * that sent the request can finish it, with the cookie in `headers`. Needs the `passkey` option.
+   */
+  createPasskeySigninAttempt(request: Request): Promise<PasskeySigninAttemptResult>
 }
 
 type ConfiguredUser<Config> = ProviderUser<Extract<Field<Config, "oauth">, InferredProviders>>
@@ -1061,14 +1063,16 @@ export function createAuth(options: AuthOptions): Auth {
         getPasswordResetUserPhoneNumber(shared, passwordResetSessionId)
       ),
     getWebauthnAuthenticatorName,
-    async createPasskeySigninAttempt() {
+    async createPasskeySigninAttempt(request) {
       // Outside of run, so the message reaches whoever is writing the call.
       if (!shared.authMethods.passkey) {
         throw new Error("createPasskeySigninAttempt needs the passkey option")
       }
 
-      const attempt = await run("createPasskeySigninAttempt", createPasskeySigninAttempt(shared))
-      return { ...attempt, id: createPasskeySigninAttemptToken(attempt) }
+      return await validateRequest(
+        "createPasskeySigninAttempt",
+        createRequestPasskeySigninAttempt
+      )(request)
     }
   }
 }

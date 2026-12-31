@@ -1,8 +1,6 @@
-import type { KeyOfUnion, MakesUserIds } from "../client_types"
 import type { DatabaseAdapter } from "../database_adapter"
 import type { SQLStatement } from "../database_statements"
 import { stripErrorParams } from "../error_redaction"
-import type { IdOption } from "../ids"
 import { checkAdapterSettings, checkMethods } from "../option_checks"
 import { SQLDatabase, type SQLDriver, type SQLSettings } from "../sql_database"
 
@@ -31,29 +29,6 @@ interface D1 extends Batch {
 export interface DrizzleAdapterOptions extends SQLSettings {}
 
 /** Connects your Drizzle connection, on SQLite, Cloudflare D1 or Postgres. */
-export function drizzleAdapter(
-  db: PostgresDatabase | SQLiteDatabase,
-  options?: DrizzleAdapterOptions & { id?: undefined }
-): DatabaseAdapter & {
-  /** Whether the database makes the IDs of users, which decides what the client has to send. */
-  readonly makesUserIds: false
-}
-// TypeScript only knows the parameter of an `id` function if `Id` has no default. That takes two signatures.
-export function drizzleAdapter<
-  DB extends PostgresDatabase | SQLiteDatabase,
-  const Id extends IdOption | undefined
->(
-  db: DB,
-  options: DrizzleAdapterOptions & { id?: Id }
-): DatabaseAdapter & {
-  /** Whether the database makes the IDs of users, which decides what the client has to send. */
-  readonly makesUserIds: MakesUserIds<
-    Id,
-    // Only Postgres makes UUIDs itself, and only its connection has execute.
-    "integer" | ("execute" extends KeyOfUnion<DB> ? "uuid" : never)
-  >
-}
-
 export function drizzleAdapter(
   db: PostgresDatabase | SQLiteDatabase,
   options: DrizzleAdapterOptions = {}

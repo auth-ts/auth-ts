@@ -6,7 +6,14 @@ import {
   insertUserChange
 } from "./identity_verification"
 import { createId, createIdValues } from "./ids"
-import type { Passkey } from "./passkey"
+import {
+  createPendingPasskey,
+  getPendingPasskeyCredential,
+  type Passkey,
+  type PasskeyCredential,
+  passkeyCredentialFields,
+  type PendingPasskey
+} from "./passkey"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
@@ -18,16 +25,13 @@ import {
 } from "./verification"
 import { generateChallenge } from "./webauthn/parse"
 
-export interface PasskeyRegistrationSession {
+export interface PasskeyRegistrationSession extends PendingPasskey {
   id: string
   sessionId: string
   secretHash: Uint8Array
   identityVerified: boolean
   webauthnUserHandle: string
   passkeyRegistrationChallenge: Uint8Array | null
-  passkeyCOSEPublicKey: Uint8Array | null
-  passkeyWebauthnCredentialId: Uint8Array | null
-  passkeyWebauthnAuthenticatorId: Uint8Array | null
   createdAt: Date
 }
 
@@ -96,9 +100,7 @@ export async function getPasskeyRegistrationSession(
       "secretHash",
       "identityVerified",
       "passkeyVerificationChallenge",
-      "cosePublicKey",
-      "webauthnCredentialId",
-      "webauthnAuthenticatorId",
+      ...passkeyCredentialFields,
       "createdAt"
     ]
   })
@@ -114,9 +116,7 @@ export async function getPasskeyRegistrationSession(
     identityVerified: record.identityVerified,
     webauthnUserHandle: record.targetId ?? record.userId!,
     passkeyRegistrationChallenge: record.passkeyVerificationChallenge,
-    passkeyCOSEPublicKey: record.cosePublicKey,
-    passkeyWebauthnCredentialId: record.webauthnCredentialId,
-    passkeyWebauthnAuthenticatorId: record.webauthnAuthenticatorId,
+    ...createPendingPasskey(record),
     createdAt: record.createdAt
   }
 
@@ -172,9 +172,7 @@ export async function validateRequestPasskeyRegistrationSessionToken(
 export async function setPasskeyRegistrationSessionPasskeyWebauthnCredential(
   server: Server,
   passkeyRegistrationSessionId: string,
-  webauthnCredentialId: Uint8Array,
-  cosePublicKey: Uint8Array,
-  webauthnAuthenticatorId: Uint8Array
+  credential: PasskeyCredential
 ): Promise<void> {
   const count = await server.database.update("verification", {
     where: {
@@ -184,12 +182,7 @@ export async function setPasskeyRegistrationSessionPasskeyWebauthnCredential(
       webauthnCredentialId: null,
       webauthnAuthenticatorId: null
     },
-    set: {
-      cosePublicKey,
-      webauthnCredentialId,
-      webauthnAuthenticatorId,
-      updatedAt: { max: new Date() }
-    }
+    set: { ...credential, updatedAt: { max: new Date() } }
   })
 
   if (count < 1) {
@@ -205,29 +198,20 @@ export async function completePasskeyRegistration(
   userId: string,
   passkeyName: string
 ): Promise<Passkey> {
-  const {
-    id,
-    webauthnUserHandle,
-    passkeyWebauthnCredentialId: webauthnCredentialId,
-    passkeyCOSEPublicKey: cosePublicKey,
-    passkeyWebauthnAuthenticatorId: webauthnAuthenticatorId
-  } = passkeyRegistrationSession
+  const { id, webauthnUserHandle } = passkeyRegistrationSession
+  const credential = getPendingPasskeyCredential(passkeyRegistrationSession)
 
-  if (webauthnCredentialId === null || cosePublicKey === null || webauthnAuthenticatorId === null) {
+  if (credential === null) {
     throw new ItemNotFoundError()
   }
+
+  const { webauthnCredentialId } = credential
 
   const now = new Date()
 
   const passkeyId = createId(server, "passkey")
 
-  const passkey = {
-    userId,
-    webauthnCredentialId,
-    cosePublicKey,
-    webauthnAuthenticatorId,
-    name: passkeyName
-  }
+  const passkey = { userId, ...credential, name: passkeyName }
 
   const verified = {
     id,

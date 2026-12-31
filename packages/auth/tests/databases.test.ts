@@ -22,7 +22,8 @@ import {
   updatePasskeyOnly,
   verifyIdentityWithEmailCode,
   verifyIdentityWithOAuth,
-  verifyIdentityWithPasskey
+  verifyIdentityWithPasskey,
+  signInWithPasskey
 } from "./helpers/app"
 import {
   type CreateTestDatabase,
@@ -183,14 +184,7 @@ describe.each(cases)(
 
       const passkey = createPasskey()
       const passkeyId = await registerPasskey(app, browser, passkey)
-      const attempt = await app.auth.createPasskeySigninAttempt()
-
-      await expectOk(
-        app.openBrowser().run("verify_passkey_signin_webauthn_signature", {
-          passkeySigninAttemptId: attempt.id,
-          ...passkey.sign(attempt.challenge)
-        })
-      )
+      await expectOk(signInWithPasskey(app, app.openBrowser(), passkey))
 
       const codeBrowser = app.openBrowser()
       await expectOk(codeBrowser.run("start_email_code_signin", { emailAddress }))
