@@ -167,7 +167,14 @@ This is what each option adds:
 
 `verification` also gets `code_hash` and `code_salt` with `emailAddress` or `phoneNumber`, and [`rateLimit`](/docs/production/rate-limits) adds `rate_limit` while it counts in the database, which is the default. `user.name`, `user.picture`, `user.created_at` and `user.updated_at` are always there. New columns of `user` are empty for existing accounts, and `passkey_only` and `two_factor_enabled` are false.
 
-Setting an option to `false`, or to `{ enabled: false }`, keeps every table and column. The exception is [`rateLimit: false`](/docs/production/rate-limits). Names in [`applicationActions`](/docs/account/application-actions) need no migration.
+Setting `password`, `passkey`, `signinCode` or `username` to `false`, or to `{ enabled: false }`, keeps the tables and columns that the option itself adds. It doesn't keep what `twoFactor` or `allowPasskeyOnly` add, because then they aren't in your config anymore. To [pause a method without losing those](/docs/options#turn-a-method-off), set `enabled: false` next to them:
+
+```ts
+password: { enabled: false, twoFactor }, // your twoFactor stays the same
+passkey: { enabled: false, allowPasskeyOnly: true }
+```
+
+[`rateLimit: false`](/docs/production/rate-limits) is different, and leaves out its table. Names in [`applicationActions`](/docs/account/application-actions) need no migration.
 
 When you remove an option, deploy the new configuration first and apply the migration after it. The old one still uses the column.
 
@@ -187,19 +194,19 @@ How to go back depends on how far you got:
 
 Without `--allow-removal`, `auth-ts generate` refuses to leave these out if [the `auth-schema.ts` it replaces](#keep-auth-schemats-in-git) has them:
 
-| Option you remove                                           | What `generate` protects                                 | To pause it instead              |
-| ----------------------------------------------------------- | -------------------------------------------------------- | -------------------------------- |
-| `phoneNumber`                                               | `user.phone_number`                                      |                                  |
-| `username`                                                  | `user.username`, `user.display_username`                 | `false`                          |
-| `password`                                                  | `user.password_hash`, `user.password_salt`               | `false`                          |
-| The last provider in `oauth`                                | `oauth_account`                                          | `enabled: false` in the provider |
-| [`emailAddress`](#stop-using-email-addresses)               | `user.email_address`                                     |                                  |
-| [`passkey`](#stop-using-passkeys)                           | `passkey`                                                | `false`                          |
-| [`allowPasskeyOnly`](#stop-allowing-passkey-only-accounts)  | `user.passkey_only`, `recovery_code`                     | `enabled: false` in `passkey`    |
-| [`twoFactor`](#stop-using-two-step-verification)            | `user.two_factor_enabled`, `two_factor`, `recovery_code` | `enabled: false`                 |
-| The last of `emailAddress` and `phoneNumber`                | `verification.code_hash`, `verification.code_salt`       |                                  |
-| [`clientIPCountryHeader`](/docs/sessions/devices)           | `session.ip_country`                                     |                                  |
-| [`rateLimit`](/docs/production/rate-limits) in the database | `rate_limit`                                             |                                  |
+| Option you remove                                           | What `generate` protects                                 | To pause it instead                                          |
+| ----------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------ |
+| `phoneNumber`                                               | `user.phone_number`                                      |                                                              |
+| `username`                                                  | `user.username`, `user.display_username`                 | `enabled: false`                                             |
+| `password`                                                  | `user.password_hash`, `user.password_salt`               | `enabled: false`, next to `twoFactor` if you have it         |
+| The last provider in `oauth`                                | `oauth_account`                                          | `enabled: false` in the provider                             |
+| [`emailAddress`](#stop-using-email-addresses)               | `user.email_address`                                     |                                                              |
+| [`passkey`](#stop-using-passkeys)                           | `passkey`                                                | `enabled: false`, next to `allowPasskeyOnly` if you have it  |
+| [`allowPasskeyOnly`](#stop-allowing-passkey-only-accounts)  | `user.passkey_only`, `recovery_code`                     | `passkey: { enabled: false, allowPasskeyOnly: true }`        |
+| [`twoFactor`](#stop-using-two-step-verification)            | `user.two_factor_enabled`, `two_factor`, `recovery_code` | `enabled: false` in `twoFactor`, which only stops new setups |
+| The last of `emailAddress` and `phoneNumber`                | `verification.code_hash`, `verification.code_salt`       |                                                              |
+| [`clientIPCountryHeader`](/docs/sessions/devices)           | `session.ip_country`                                     |                                                              |
+| [`rateLimit`](/docs/production/rate-limits) in the database | `rate_limit`                                             |                                                              |
 
 It only refuses what really disappears. A provider in `oauth` keeps `user.email_address`, for example, but not the columns for codes. `recovery_code` stays while passkey-only accounts or two-step verification still need it. Pending codes and rate limit counters don't last long, but deleting them still affects people who are signing in.
 
@@ -213,7 +220,13 @@ Before you remove a way to sign in, check that everyone has another one, and tha
 - **The user handles of passkeys,** `passkey.webauthn_user_handle`, which are only there while the database makes the IDs of users.
 - **[The keys of authenticator apps](#remove-only-one-method),** `two_factor.key`, if you only remove `totp`.
 
-So run it without the flag first, and read the whole error. If it's about names or the type of the IDs, it doesn't list what else would be removed. The flag still doesn't replace a file that `auth-ts generate` didn't write.
+This also applies if you only remove `clientIPCountryHeader` or turn off `rateLimit`: the flag would let through anything else that is missing by accident. To remove only what you intend to:
+
+1. **Run it without the flag** and read the whole error. If it's about names or the type of the IDs, it doesn't list what else would be removed, so fix that first.
+2. **Restore the settings you want to keep,** such as `twoFactor` or `allowPasskeyOnly`, and run it again until the error only names what you want to delete.
+3. **Run it with the flag,** then review what changed in `auth-schema.ts` and in the migration.
+
+If you're changing names or the type of the IDs on purpose, nothing lists the rest for you, so compare the whole schema. The flag still doesn't replace a file that `auth-ts generate` didn't write.
 
 `--sql` is separate. It writes every table to a new SQL file and refuses to replace one that exists, with or without `--allow-removal`. It skips these checks, so [compare the SQL with your database](#without-drizzle) yourself.
 
@@ -269,7 +282,7 @@ Two checks protect you if you skip a step. If `allowPasskeyOnly` is gone while s
 
 ## Stop using passkeys
 
-To pause passkeys, set `enabled: false` in `passkey` and keep the table. To remove them for good:
+To pause passkeys, set `enabled: false` in `passkey` and keep the table. If you have `allowPasskeyOnly`, leave it there. To remove them for good:
 
 1. **Stop allowing passkey-only accounts** as above, if you do.
 2. **Check that everyone has another way to sign in.** Someone who only has a passkey can't sign in without it.
@@ -292,7 +305,7 @@ If you add one of them again later, the column comes back empty.
 
 ## Stop using two-step verification
 
-To pause it, set `enabled: false` in `twoFactor`. That stops new setups, and people who use it still need their second step. To remove it for good:
+To pause it, set `enabled: false` in `twoFactor` and keep its methods. That stops new setups, and people who use it still need their second step. Passwords stay on. To pause those, set `password: { enabled: false, twoFactor }` instead. To remove it for good:
 
 1. **Set `enabled: false` and deploy.** Ask the people who use it to turn it off.
 

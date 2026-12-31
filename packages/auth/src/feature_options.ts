@@ -1,5 +1,6 @@
 // true is the option with its defaults, and false is the same as { enabled: false }. Both are different
-// from leaving it out, because the tables of an option that is off stay.
+// from leaving it out, because the tables of an option that is off stay. What
+// other options inside it save, such as twoFactor, only stays if they're still there.
 export type Feature<Options extends { enabled?: boolean }> = boolean | Options
 
 export function resolveFeature<Options extends { enabled?: boolean }>(

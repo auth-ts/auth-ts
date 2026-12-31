@@ -327,7 +327,10 @@ test("only removes passkeys and recovery codes when asked", async ({ run, read, 
   const withoutPasskeyOnly = await run("generate")
   expect(withoutPasskeyOnly.code).toBe(1)
   expect(withoutPasskeyOnly.output).toContain("no longer needs recovery_code, passkey_only,")
-  expect(withoutPasskeyOnly.output).toContain("add passkey: { allowPasskeyOnly: true } back")
+
+  expect(withoutPasskeyOnly.output).toContain(
+    "To keep it, restore passkey.allowPasskeyOnly next to"
+  )
 
   expect(withoutPasskeyOnly.output).toContain(
     "could then be opened with their other sign-in methods"
@@ -364,7 +367,7 @@ test("only removes email addresses when asked", async ({ run, read, write }) => 
   const { code, output } = await run("generate")
   expect(code).toBe(1)
   expect(output).toContain("Your config no longer needs email_address,")
-  expect(output).toContain("add emailAddress or an oauth provider back. To delete it")
+  expect(output).toContain("add emailAddress or an oauth provider back. To delete only some")
   expect(await read("auth-schema.ts")).toBe(schema)
 
   // A provider that is turned off still keeps them.
@@ -408,7 +411,7 @@ const removals = [
     removed: ["phone_number"],
     option: sendsTexts,
     disabled: null,
-    instruction: "To keep it, add phoneNumber back. To delete it"
+    instruction: "To keep it, add phoneNumber back. To delete only some"
   },
   {
     removed: ["username", "display_username"],
@@ -524,7 +527,7 @@ test.for([
     )
 
     expect(output).toContain(
-      "To keep it, add phoneNumber back. Also add username, an oauth provider and password back, with enabled: false to keep them turned off. To delete it, run this again with --allow-removal. That writes a schema without it, and applying the next migration then permanently deletes the data."
+      "To keep it, add phoneNumber back. Also add username, an oauth provider and password back, with enabled: false to keep them turned off. To delete only some of it, first restore the settings for the rest, and run this again without --allow-removal until it only names what you want to delete. To delete all of it, run this again with --allow-removal. That skips every removal check at once and writes a schema without it. Review the schema and the next migration, because applying that permanently deletes the data."
     )
 
     expect(await read("auth-schema.ts")).toBe(schema)
@@ -573,7 +576,7 @@ test.for([
       provider
     ],
     instruction:
-      "add emailAddress (if you had it) back. Also add password: { twoFactor } back, with enabled: false"
+      "add emailAddress (if you had it) back. Also add password back, with enabled: false to keep it turned off. Also restore password.twoFactor next to the other settings"
   },
   {
     kept: "phone codes",
@@ -585,7 +588,8 @@ test.for([
       twoFactorOption.replace("{", "{ enabled: false,"),
       "  signinCode: { phoneNumber: true },\n"
     ],
-    instruction: "add emailAddress back. Also add password: { twoFactor } back, with enabled: false"
+    instruction:
+      "add emailAddress back. Also add password back, with enabled: false to keep it turned off. Also restore password.twoFactor next to the other settings"
   },
   {
     kept: "phone numbers in an app without email addresses",
@@ -768,7 +772,7 @@ test.for<[string, string]>([
     expect(code).toBe(1)
 
     expect(output).toBe(
-      "Your config gives the tables or columns other names. Unless you tell drizzle-kit that they were renamed, the next migration would drop the old ones with their data and create new, empty ones. To keep everyone's accounts, change plural and camelCase in database back. If you can lose that data, run this again with --allow-removal. That writes a schema with the new names, and applying the next migration can then permanently delete what the old tables and columns have."
+      "Your config gives the tables or columns other names. Unless you tell drizzle-kit that they were renamed, the next migration would drop the old ones with their data and create new, empty ones. To keep everyone's accounts, change plural and camelCase in database back. If you can lose that data, run this again with --allow-removal. That writes a schema with the new names, and applying the next migration can then permanently delete what the old tables and columns have. The flag skips every other check too, and this error doesn't list what else would be removed."
     )
 
     expect(await read("auth-schema.ts")).toBe(schema)
@@ -802,7 +806,7 @@ test("only removes two-step verification when asked", async ({ run, read, write 
   const withoutTOTP = await run("generate")
   expect(withoutTOTP.code).toBe(1)
   expect(withoutTOTP.output).toContain("no longer needs two_factor.key,")
-  expect(withoutTOTP.output).toContain("add password: { twoFactor: { totp } } back")
+  expect(withoutTOTP.output).toContain("To keep it, restore password.twoFactor.totp next to")
   // It has no setting of its own for that.
   expect(withoutTOTP.output).not.toContain("enabled: false")
 
@@ -814,12 +818,102 @@ test("only removes two-step verification when asked", async ({ run, read, write 
     "no longer needs recovery_code, two_factor_enabled, two_factor, two_factor.key,"
   )
 
-  expect(withoutTwoFactor.output).toContain("add password: { twoFactor } back")
+  expect(withoutTwoFactor.output).toContain(
+    "To keep it, restore password.twoFactor (with totp) next to"
+  )
+
   expect(withoutTwoFactor.output).toContain("could then be opened with only a password")
   expect(await read("auth-schema.ts")).toBe(schema)
 
   expect((await run("generate", "--allow-removal")).code).toBe(0)
   expect(await read("auth-schema.ts")).not.toMatch(/two_factor|totp|recovery/)
+})
+
+const nestedConfig = config.replace(
+  passwordOption,
+  `  signinCode: { emailAddress: true },
+  /* country */
+  password: { twoFactor: { emailAddress: true, totp: { issuer: "a", encryptionKey: "a".repeat(32) } } },
+  passkey: { allowPasskeyOnly: true },
+`
+)
+
+const withNested = addCountry(nestedConfig)
+
+const pause = (text: string) =>
+  text.replace(/(password|passkey): \{/g, (start) => `${start} enabled: false,`)
+
+const shorten = (text: string, value: string) =>
+  text.replace(/^( {2}(?:password|passkey)): \{.*\},$/gm, `$1: ${value},`)
+
+// signinCode stays on in all of these.
+test("turning methods off keeps what is inside them only if it's still there", async ({
+  run,
+  read,
+  write
+}) => {
+  await write("auth.ts", withNested)
+  expect((await run("generate")).code).toBe(0)
+  const schema = await read("auth-schema.ts")
+
+  // The country goes in the same change.
+  await write("auth.ts", shorten(nestedConfig, "false"))
+  const refused = await run("generate")
+  expect(refused.code).toBe(1)
+
+  expect(refused.output).toContain(
+    "no longer needs recovery_code, passkey_only, two_factor_enabled, two_factor, two_factor.key, session.ip_country,"
+  )
+
+  expect(refused.output).toContain("password: { enabled: false, twoFactor }")
+  expect(refused.output).toContain("passkey: { enabled: false, allowPasskeyOnly: true }")
+  expect(await read("auth-schema.ts")).toBe(schema)
+
+  await write("auth.ts", shorten(nestedConfig, "{ enabled: false }"))
+  expect(await run("generate")).toEqual(refused)
+  expect(await read("auth-schema.ts")).toBe(schema)
+
+  // What the error says for keeping them.
+  await write("auth.ts", pause(withNested))
+  expect(await run("generate")).toEqual({ code: 0, output: "Wrote auth-schema.ts" })
+  expect(await read("auth-schema.ts")).toBe(schema)
+
+  // Then only the country is left to remove.
+  await write("auth.ts", pause(nestedConfig))
+  const onlyCountry = await run("generate")
+  expect(onlyCountry.code).toBe(1)
+  expect(onlyCountry.output).toContain("no longer needs session.ip_country, and")
+  expect((await run("generate", "--allow-removal")).code).toBe(0)
+  const withoutCountry = schema.replace(/^.*"ip_country".*\n/m, "")
+  expect(withoutCountry).not.toBe(schema)
+  expect(await read("auth-schema.ts")).toBe(withoutCountry)
+
+  // With the flag, nothing stops the others from going too.
+  await write("auth.ts", shorten(nestedConfig, "false"))
+  expect((await run("generate", "--allow-removal")).code).toBe(0)
+  const withoutNested = await read("auth-schema.ts")
+  expect(withoutNested).toContain('"password_hash"')
+  expect(withoutNested).toContain('"passkey"')
+  expect(withoutNested).not.toMatch(/two_factor|totp|recovery|passkey_only/)
+})
+
+test("false and { enabled: false } write the same new files", async ({ run, read, write }) => {
+  const writeBoth = async (value: string, name: string) => {
+    const text = shorten(nestedConfig, value).replace('dialect: "sqlite"', 'dialect: "postgresql"')
+    await write("auth.ts", text)
+    expect((await run("generate", "--output", `${name}.ts`)).code).toBe(0)
+    expect((await run("generate", "--sql", "--output", `${name}.sql`)).code).toBe(0)
+    return [await read(`${name}.ts`), await read(`${name}.sql`)]
+  }
+
+  const files = await writeBoth("false", "short")
+  expect(await writeBoth("{ enabled: false }", "long")).toEqual(files)
+
+  for (const text of files) {
+    expect(text).toContain('"password_hash"')
+    expect(text).toContain('"passkey"')
+    expect(text).not.toMatch(/two_factor|totp|recovery|passkey_only/)
+  }
 })
 
 // The CLI must not change how a config reads its own URLs.
@@ -975,6 +1069,7 @@ test("explains what each step does in the help", async ({ directory, run, write 
   )
 
   expect(removal).toContain("the type of the IDs")
+  expect(removal).toContain("Even if you only remove the country header or the rate limits")
   expect(removal).toContain("the index that verifications have")
 })
 

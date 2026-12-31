@@ -185,6 +185,9 @@ const ipCountry = { ipCountry: true }
 const rateLimits = { rateLimitsInDatabase: true }
 const codeNames = "verification.code_hash, verification.code_salt"
 
+const howToDelete =
+  "To delete only some of it, first restore the settings for the rest, and run this again without --allow-removal until it only names what you want to delete. To delete all of it, run this again with --allow-removal. That skips every removal check at once and writes a schema without it. Review the schema and the next migration, because applying that permanently deletes the data."
+
 // Nothing else is removed with these.
 test.each<{ removed: SomeOptions; names: string; instructions: string }>([
   { removed: emailAddress, names: codeNames, instructions: "add emailAddress back" },
@@ -226,6 +229,69 @@ test.each<{ removed: SomeOptions; names: string; instructions: string }>([
   ) as [SchemaOptions, SchemaOptions]
 
   expect(getError(before, after)).toBe(
-    `Your config no longer needs ${names}, and the next migration would delete that data. To keep it, ${instructions}. To delete it, run this again with --allow-removal. That writes a schema without it, and applying the next migration then permanently deletes the data.`
+    `Your config no longer needs ${names}, and the next migration would delete that data. To keep it, ${instructions}. ${howToDelete}`
   )
+})
+
+const passwordPause =
+  "If password is off, or you want to turn it off, use password: { enabled: false, twoFactor }. With enabled: false inside twoFactor, only new setups stop."
+
+const passkeyPause =
+  "If passkey is off, or you want to turn it off, use passkey: { enabled: false, allowPasskeyOnly: true }."
+
+const inside = "next to the other settings you have there"
+const addBack = "back, with enabled: false to keep"
+
+// The error can't say to turn a method off when only something inside it is missing.
+test.each<{ name: string; removed: SomeOptions; instructions: string }>([
+  {
+    name: "twoFactor",
+    removed: { twoFactor: true },
+    instructions: `restore password.twoFactor ${inside}. ${passwordPause}`
+  },
+  {
+    name: "twoFactor with totp",
+    removed: { twoFactor: true, twoFactorTOTP: true },
+    instructions: `restore password.twoFactor (with totp) ${inside}. ${passwordPause}`
+  },
+  {
+    name: "allowPasskeyOnly",
+    removed: { passkeyOnly: true },
+    instructions: `restore passkey.allowPasskeyOnly ${inside}. ${passkeyPause}`
+  },
+  {
+    name: "both",
+    removed: { twoFactor: true, passkeyOnly: true },
+    instructions: `restore password.twoFactor and passkey.allowPasskeyOnly ${inside}. ${passwordPause} ${passkeyPause}`
+  },
+  {
+    name: "password with twoFactor",
+    removed: { password: true, twoFactor: true },
+    instructions: `add password ${addBack} it turned off. Also restore password.twoFactor ${inside}. ${passwordPause}`
+  },
+  {
+    name: "passkey with allowPasskeyOnly",
+    removed: { passkey: true, passkeyOnly: true },
+    instructions: `add passkey ${addBack} it turned off. Also restore passkey.allowPasskeyOnly ${inside}. ${passkeyPause}`
+  }
+])("says where to restore $name", ({ removed, instructions }) => {
+  const before = { emailAddress: true, signinCode: true, password: true, passkey: true, ...removed }
+
+  const after = Object.fromEntries(
+    Object.keys(before).map((option) => [option, !(option in removed)])
+  )
+
+  const error = getError(createOptions(before, "sqlite", {}), createOptions(after, "sqlite", {}))
+  expect(error).toContain(`To keep it, ${instructions} ${howToDelete}`)
+})
+
+test("says where to restore totp, which can't be turned off on its own", () => {
+  const before = { emailAddress: true, password: true, twoFactor: true }
+
+  const error = getError(
+    createOptions({ ...before, twoFactorTOTP: true }, "sqlite", {}),
+    createOptions(before, "sqlite", {})
+  )
+
+  expect(error).toContain(`To keep it, restore password.twoFactor.totp ${inside}. ${howToDelete}`)
 })

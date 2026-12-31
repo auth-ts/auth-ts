@@ -106,7 +106,7 @@ export interface UsernameOptions {
 }
 
 interface PasswordSettings {
-  /** Set to false to turn off passwords and resets for a while. */
+  /** Set to false to turn off passwords and resets for a while. Keep `twoFactor` next to it. */
   enabled?: boolean
   /**
    * How people reset a forgotten password. They can use both `emailAddress` and `phoneNumber` if your app
@@ -140,13 +140,15 @@ interface SigninMethods {
 
 /**
  * Lets people sign in with a password, and reset it. `true` turns on both. `false` is the same as
- * `{ enabled: false }`, which keeps everyone's password.
+ * `{ enabled: false }`, which keeps everyone's password. If you have `twoFactor`, use
+ * `{ enabled: false, twoFactor }` to keep that too.
  */
 type Password<Options extends PasswordSettings> = Feature<Options>
 
 /**
  * Lets people sign in with a passkey. `false` is the same as `{ enabled: false }`, which keeps
- * everyone's passkeys.
+ * everyone's passkeys. If you have `allowPasskeyOnly`, use `{ enabled: false, allowPasskeyOnly: true }`
+ * to keep that too.
  */
 type Passkey<Options extends PasskeyWithoutEmailOptions> = Feature<Options>
 

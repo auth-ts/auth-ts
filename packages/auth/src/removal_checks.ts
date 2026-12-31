@@ -71,7 +71,7 @@ export function getRemovalError(
 ): string | undefined {
   // drizzle-kit takes these for new tables, unless someone answers dozens of questions correctly.
   if (hasOtherNames(current, options)) {
-    return "Your config gives the tables or columns other names. Unless you tell drizzle-kit that they were renamed, the next migration would drop the old ones with their data and create new, empty ones. To keep everyone's accounts, change plural and camelCase in database back. If you can lose that data, run this again with --allow-removal. That writes a schema with the new names, and applying the next migration can then permanently delete what the old tables and columns have."
+    return "Your config gives the tables or columns other names. Unless you tell drizzle-kit that they were renamed, the next migration would drop the old ones with their data and create new, empty ones. To keep everyone's accounts, change plural and camelCase in database back. If you can lose that data, run this again with --allow-removal. That writes a schema with the new names, and applying the next migration can then permanently delete what the old tables and columns have. The flag skips every other check too, and this error doesn't list what else would be removed."
   }
 
   const idTypes = getIdTypes(schema, options)
@@ -83,7 +83,7 @@ export function getRemovalError(
   if (changedIds.length > 0) {
     const list = changedIds.map(([table, type]) => `${table} (${type} to ${idTypes.get(table)})`)
 
-    return `Your config changes the type of the IDs of ${list.join(", ")}. The next migration would fail, or delete the records that refer to them. To keep everyone's accounts, change id in database back. If your database is empty, run this again with --allow-removal to write a schema with the new types.`
+    return `Your config changes the type of the IDs of ${list.join(", ")}. The next migration would fail, or delete the records that refer to them. To keep everyone's accounts, change id in database back. If your database is empty, run this again with --allow-removal to write a schema with the new types. That skips every other check too, and this error doesn't list what else would be removed.`
   }
 
   // Can happen together with the others, and --allow-removal skips both.
@@ -105,20 +105,25 @@ export function getRemovalError(
     const password = removed.includes("password_hash") || removed.includes("password_salt")
     const oauth = removed.includes("oauth_account")
 
-    const passwordOption = twoFactor ? ["password: { twoFactor }"] : password ? ["password"] : []
-
-    const passkeyOption = passkeyOnly
-      ? ["passkey: { allowPasskeyOnly: true }"]
-      : removed.includes("passkey") || (removed.includes("recovery_code") && !twoFactor)
-        ? ["passkey"]
-        : []
+    const passkey =
+      removed.includes("passkey") ||
+      (removed.includes("recovery_code") && !twoFactor && !passkeyOnly)
 
     // These can be turned off without removing them.
     const methodOptions = [
       ...(removed.includes("username") || removed.includes("display_username") ? ["username"] : []),
       ...(oauth ? ["an oauth provider"] : []),
-      ...passwordOption,
-      ...passkeyOption
+      ...(password ? ["password"] : []),
+      ...(passkey ? ["passkey"] : [])
+    ]
+
+    const totp = removed.includes("two_factor.key")
+
+    // Their method can still be there, so turning it off isn't part of keeping these.
+    const nestedOptions = [
+      ...(twoFactor ? [`password.twoFactor${totp ? " (with totp)" : ""}`] : []),
+      ...(totp && !twoFactor ? ["password.twoFactor.totp"] : []),
+      ...(passkeyOnly ? ["passkey.allowPasskeyOnly"] : [])
     ]
 
     // A provider keeps the email addresses too, so the password may have used emailAddress even if
@@ -126,9 +131,7 @@ export function getRemovalError(
     const emailAddressRemoved = removed.includes("email_address") && !oauth
 
     const passwordEmailAddress =
-      passwordOption.length > 0 &&
-      !options.emailAddress &&
-      protectedData.email_address.test(current)
+      (password || twoFactor) && !options.emailAddress && protectedData.email_address.test(current)
 
     // Without phoneNumber, the codes can only have been for emailAddress.
     const emailCodesRemoved =
@@ -146,10 +149,6 @@ export function getRemovalError(
     const otherOptions = [
       ...emailAddressOption,
       ...(removed.includes("phone_number") ? ["phoneNumber"] : []),
-      // It can't be turned off on its own.
-      ...(removed.includes("two_factor.key") && !twoFactor
-        ? ["password: { twoFactor: { totp } }"]
-        : []),
       ...(removed.includes("session.ip_country") ? ["clientIPCountryHeader"] : [])
     ]
 
@@ -160,10 +159,27 @@ export function getRemovalError(
             `add ${joinNames(methodOptions)} back, with enabled: false to keep ${methodOptions.length > 1 ? "them" : "it"} turned off`
           ]
         : []),
+      ...(nestedOptions.length > 0
+        ? [`restore ${joinNames(nestedOptions)} next to the other settings you have there`]
+        : []),
       ...(removed.includes("webauthn_user_handle")
         ? ["change id in database back for the users"]
         : []),
       ...(removed.includes("rate_limit") ? ['set rateLimit to "database"'] : [])
+    ]
+
+    // The guard can't tell whether the method is on.
+    const pauses = [
+      ...(twoFactor
+        ? [
+            " If password is off, or you want to turn it off, use password: { enabled: false, twoFactor }. With enabled: false inside twoFactor, only new setups stop."
+          ]
+        : []),
+      ...(passkeyOnly
+        ? [
+            " If passkey is off, or you want to turn it off, use passkey: { enabled: false, allowPasskeyOnly: true }."
+          ]
+        : [])
     ]
 
     const warnings = [
@@ -177,7 +193,7 @@ export function getRemovalError(
         : [])
     ]
 
-    return `Your config no longer needs ${removed.join(", ")}, and the next migration would delete that data. To keep it, ${instructions.join(". Also ")}. To delete it, run this again with --allow-removal${indexError === undefined ? "" : ", but not yet"}. That writes a schema without it, and applying the next migration then permanently deletes the data.${warnings.join("")}${indexError === undefined ? "" : ` ${indexError}`}`
+    return `Your config no longer needs ${removed.join(", ")}, and the next migration would delete that data. To keep it, ${instructions.join(". Also ")}.${pauses.join("")} To delete only some of it, first restore the settings for the rest, and run this again without --allow-removal until it only names what you want to delete. To delete all of it, run this again with --allow-removal${indexError === undefined ? "" : ", but not yet"}. That skips every removal check at once and writes a schema without it. Review the schema and the next migration, because applying that permanently deletes the data.${warnings.join("")}${indexError === undefined ? "" : ` ${indexError}`}`
   }
 
   return indexError
