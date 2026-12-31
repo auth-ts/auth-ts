@@ -243,7 +243,7 @@ describe("the server setting", () => {
       const browser = app.openBrowser()
 
       if (cookie) {
-        browser.cookies.set(getCookieName(account), "a.AAAA")
+        browser.cookies.set(getCookieName(account), "a.AAAA.1")
       }
 
       const recorded = recordSteps()
@@ -524,10 +524,13 @@ describe("the token", () => {
   })
 
   test.each([
-    ["another secret", (token: string) => `${token.split(".")[0]}.${"A".repeat(43)}=`],
-    ["another ID", (token: string) => `a.${token.split(".")[1]}`],
-    ["no secret", (token: string) => token.split(".")[0]!],
-    ["an invalid secret", (token: string) => `${token.split(".")[0]}.!`],
+    ["another secret", (token: string) => token.replace(/\..+\./, `.${"A".repeat(43)}=.`)],
+    ["another ID", (token: string) => token.replace(/^[^.]+/, "a")],
+    ["no secret", (token: string) => token.replace(/\..+\./, ".")],
+    ["an invalid secret", (token: string) => token.replace(/\..+\./, ".!.")],
+    ["no time", (token: string) => token.replace(/\.\d+$/, "")],
+    ["an empty time", (token: string) => token.replace(/\d+$/, "")],
+    ["an invalid time", (token: string) => token.replace(/\d+$/, "now")],
     ["nothing", () => ""]
   ])("with %s, it asks for the second step", async (_, change) => {
     app = await createTestApp(options)
@@ -539,6 +542,8 @@ describe("the token", () => {
     expect(await signIn(visitor)).toBe("two_factor_required")
     expect(visitor.cookies.has(getCookieName(account))).toBe(false)
     expect(await countDevices()).toBe(1)
+    // The unchanged cookie still works.
+    await expectOk(signIn(browser))
   })
 
   test("a failed read is an internal error, and keeps the cookie", async () => {
@@ -681,11 +686,11 @@ describe("the token", () => {
 
     browser.cookies.set(
       "__Host-remembered_device_token_other",
-      `${encodeId(device!.id as string)}.AAAA`
+      `${encodeId(device!.id as string)}.AAAA.1`
     )
 
     for (let index = 0; index < 4; index++) {
-      browser.cookies.set(`__Host-remembered_device_token_other${index}`, "a.AAAA")
+      browser.cookies.set(`__Host-remembered_device_token_other${index}`, "a.AAAA.1")
     }
 
     await signInWithSecondStep(browser, account)
@@ -872,7 +877,7 @@ describe("the oldest device", () => {
     }
   })
 
-  test("is one without a time, which still works until then", async () => {
+  test("is one without a time, which is replaced first", async () => {
     app = await createTestApp(options)
     const accounts = await createAccounts(6)
     const browser = app.openBrowser()
@@ -881,16 +886,13 @@ describe("the oldest device", () => {
       await remember(browser, account)
     }
 
-    const { account, address } = accounts[4]!
-    const token = browser.cookies.get(getCookieName(account))!
-    browser.cookies.set(getCookieName(account), token.replace(/\.\d+$/, ""))
-    await expectOk(signIn(browser, address))
-    await expectOk(browser.run("sign_out"))
-
+    const name = getCookieName(accounts[4]!.account)
+    browser.cookies.set(name, browser.cookies.get(name)!.replace(/\.\d+$/, ""))
     await remember(browser, accounts[5]!)
     const kept = accounts.filter((_, index) => index !== 4)
     expect(getDeviceCookies(browser)).toEqual(getCookieNames(kept))
-    expect(await getUserIds()).toEqual(getExpectedUserIds(kept))
+    // It isn't a token, so the record stays until it expires.
+    expect(await getUserIds()).toEqual(getExpectedUserIds(accounts))
   })
 })
 

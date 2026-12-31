@@ -1,7 +1,7 @@
 import { createNewSessionCondition, type NewSession } from "./session"
 import {
   createTimedToken,
-  getServerCookie,
+  endCookie,
   getSessionId,
   getTimedCookieNames,
   readTimedCookie,
@@ -61,7 +61,7 @@ export function createRememberedDevice(
     secret,
     steps: [
       ...getReplacedCookieNames(server, userId).flatMap((name) =>
-        createReplacedDeviceDeletionSteps(getRememberedDeviceToken(server, name), sessionCondition)
+        createReplacedDeviceDeletionSteps(readTimedCookie(server, name)?.token, sessionCondition)
       ),
       {
         insert: "verification",
@@ -86,11 +86,6 @@ export function getRememberedDeviceCookieName(userId: string): string {
   return rememberedDeviceTokenCookiePrefix + encodeId(userId)
 }
 
-// Cookies from before they had a time are still accepted.
-function getRememberedDeviceToken(server: Server, cookieName: string): string | null {
-  return readTimedCookie(server, cookieName)?.token ?? getServerCookie(server, cookieName)
-}
-
 // The user's own cookie, and the oldest ones over the limit.
 function getReplacedCookieNames(server: Server, userId: string): string[] {
   const cookieName = getRememberedDeviceCookieName(userId)
@@ -104,10 +99,10 @@ function getReplacedCookieNames(server: Server, userId: string): string[] {
 
 // The device can belong to another account, so the secret has to match.
 function createReplacedDeviceDeletionSteps(
-  rememberedDeviceToken: string | null,
+  rememberedDeviceToken: string | undefined,
   session: Where<"session", never>
 ): SilentWriteStep[] {
-  if (rememberedDeviceToken === null) {
+  if (rememberedDeviceToken === undefined) {
     return []
   }
 
@@ -178,14 +173,15 @@ export async function validateRequestRememberedDeviceToken(
   }
 
   const cookieName = getRememberedDeviceCookieName(userId)
-  const rememberedDeviceToken = getRememberedDeviceToken(server, cookieName)
+  const cookie = readTimedCookie(server, cookieName)
 
-  if (rememberedDeviceToken === null) {
+  if (cookie === null) {
+    endCookie(server, cookieName)
     return null
   }
 
   try {
-    const rememberedDevice = await validateRememberedDeviceToken(server, rememberedDeviceToken)
+    const rememberedDevice = await validateRememberedDeviceToken(server, cookie.token)
 
     if (rememberedDevice.userId === userId) {
       return rememberedDevice
@@ -202,7 +198,8 @@ export async function validateRequestRememberedDeviceToken(
 
 // Not validated, so it only picks between the devices of a user who is signed in.
 export function getRequestRememberedDeviceId(server: Server, userId: string): string {
-  return getSessionId(getRememberedDeviceToken(server, getRememberedDeviceCookieName(userId))) ?? ""
+  const cookie = readTimedCookie(server, getRememberedDeviceCookieName(userId))
+  return getSessionId(cookie?.token ?? null) ?? ""
 }
 
 export function setRememberedDeviceTokenCookie(
