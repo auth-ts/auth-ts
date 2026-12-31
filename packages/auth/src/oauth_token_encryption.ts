@@ -49,16 +49,16 @@ async function deriveKey(secret: string): Promise<CryptoKey> {
 async function encryptOAuthToken(
   key: CryptoKey,
   token: string,
-  additionalData?: Uint8Array<ArrayBuffer>
+  additionalData: string
 ): Promise<string> {
+  const encoder = new TextEncoder()
   const nonce = crypto.getRandomValues(new Uint8Array(nonceLength))
 
-  const algorithm: AesGcmParams =
-    additionalData === undefined
-      ? { name: "AES-GCM", iv: nonce }
-      : { name: "AES-GCM", iv: nonce, additionalData }
-
-  const ciphertext = await crypto.subtle.encrypt(algorithm, key, new TextEncoder().encode(token))
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv: nonce, additionalData: encoder.encode(additionalData) },
+    key,
+    encoder.encode(token)
+  )
 
   const encrypted = new Uint8Array(nonceLength + ciphertext.byteLength)
   encrypted.set(nonce)
@@ -66,19 +66,20 @@ async function encryptOAuthToken(
   return encodeBase64(encrypted)
 }
 
+/** `additionalData` names the account, so its tokens can't be used for another one. */
 export async function encryptOAuthTokens(
   providerName: string,
   provider: OAuthProvider,
   { accessToken, refreshToken, accessTokenExpiresAt }: OAuthTokens,
-  additionalData?: string
+  additionalData: string
 ): Promise<EncryptedOAuthTokens> {
   const [encryptionKey] = getOAuthEncryptionKeys(providerName, provider)
   const key = await deriveKey(encryptionKey!)
-  const aad = additionalData === undefined ? undefined : new TextEncoder().encode(additionalData)
 
   return {
-    accessToken: await encryptOAuthToken(key, accessToken, aad),
-    refreshToken: refreshToken === null ? null : await encryptOAuthToken(key, refreshToken, aad),
+    accessToken: await encryptOAuthToken(key, accessToken, additionalData),
+    refreshToken:
+      refreshToken === null ? null : await encryptOAuthToken(key, refreshToken, additionalData),
     accessTokenExpiresAt
   }
 }
@@ -87,37 +88,27 @@ export async function encryptOAuthTokens(
 export async function decryptOAuthToken(
   encryptionKeys: string[],
   encryptedToken: string,
-  additionalData?: string
+  additionalData: string
 ): Promise<string> {
   const encrypted = Uint8Array.from(decodeBase64(encryptedToken))
   const iv = encrypted.subarray(0, nonceLength)
   const ciphertext = encrypted.subarray(nonceLength)
-  const derivedKeys: CryptoKey[] = []
 
-  const getDerivedKey = async (index: number): Promise<CryptoKey> => {
-    derivedKeys[index] ??= await deriveKey(encryptionKeys[index]!)
-    return derivedKeys[index]!
+  const algorithm: AesGcmParams = {
+    name: "AES-GCM",
+    iv,
+    additionalData: new TextEncoder().encode(additionalData)
   }
-
-  const aadAttempts: (Uint8Array<ArrayBuffer> | undefined)[] =
-    additionalData !== undefined
-      ? [new TextEncoder().encode(additionalData), undefined]
-      : [undefined]
 
   let lastError: unknown
 
-  for (const aad of aadAttempts) {
-    for (let index = 0; index < encryptionKeys.length; index++) {
-      try {
-        const algorithm: AesGcmParams =
-          aad === undefined ? { name: "AES-GCM", iv } : { name: "AES-GCM", iv, additionalData: aad }
-
-        const token = await crypto.subtle.decrypt(algorithm, await getDerivedKey(index), ciphertext)
-
-        return new TextDecoder().decode(token)
-      } catch (error) {
-        lastError = error
-      }
+  for (const encryptionKey of encryptionKeys) {
+    try {
+      const key = await deriveKey(encryptionKey)
+      const token = await crypto.subtle.decrypt(algorithm, key, ciphertext)
+      return new TextDecoder().decode(token)
+    } catch (error) {
+      lastError = error
     }
   }
 
@@ -128,11 +119,10 @@ export async function reencryptOAuthToken(
   providerName: string,
   provider: OAuthProvider,
   encryptedToken: string,
-  additionalData?: string
+  additionalData: string
 ): Promise<string> {
   const encryptionKeys = getOAuthEncryptionKeys(providerName, provider)
   const token = await decryptOAuthToken(encryptionKeys, encryptedToken, additionalData)
   const key = await deriveKey(encryptionKeys[0]!)
-  const aad = additionalData === undefined ? undefined : new TextEncoder().encode(additionalData)
-  return await encryptOAuthToken(key, token, aad)
+  return await encryptOAuthToken(key, token, additionalData)
 }

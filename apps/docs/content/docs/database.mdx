@@ -69,7 +69,7 @@ pnpm exec cf d1 migrations apply <DATABASE_ID> --local --dir migrations --patter
 
 Leave out `--local` for the deployed database. On Drizzle 0.45, leave out `--dir` and `--pattern`.
 
-Run all three again when you turn a sign-in method on or off, or update `@auth-ts/auth`. The first one replaces `auth-schema.ts`, so keep your own tables in another file. If your config isn't in a file named `auth.ts`, pass it with `--config`.
+Run all three again when you turn a sign-in method on or off, or update `@auth-ts/auth`. The first one replaces `auth-schema.ts`, so keep your own tables in another file. If your config isn't in a file named `auth.ts`, or is in a folder that starts with a dot, pass it with `--config`.
 
 On SQLite and D1 with Drizzle 0.45, don't use `drizzle-kit push` once you have users. When you turn on two-factor or passkey-only accounts, it takes their default of `false` for a missing one. It then asks to delete every user, and with `--force` it doesn't ask. `generate` and `migrate` keep them, and on D1 so does `cf d1 migrations apply`.
 

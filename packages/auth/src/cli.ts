@@ -99,8 +99,7 @@ function findFiles(directory: string): string[] {
 
     if (entry.isDirectory()) {
       const skip =
-        (entry.name.startsWith(".") && entry.name !== ".config") ||
-        ["node_modules", "dist", "build"].includes(entry.name)
+        entry.name.startsWith(".") || ["node_modules", "dist", "build"].includes(entry.name)
 
       return skip ? [] : findFiles(path)
     }

@@ -108,8 +108,7 @@ function createPasskey(
 ): Passkey {
   return {
     ...record,
-    webauthnUserHandle: record.webauthnUserHandle ?? record.userId,
-    createdAt: record.createdAt
+    webauthnUserHandle: record.webauthnUserHandle ?? record.userId
   }
 }
 

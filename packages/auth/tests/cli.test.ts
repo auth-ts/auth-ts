@@ -920,6 +920,14 @@ test("says what is wrong", async ({ run, write }) => {
   expect(output).toContain("one/auth.ts")
 })
 
+test("only uses a config in a folder with a dot if you choose it", async ({ run, read, write }) => {
+  await write(".config/auth.ts", config)
+  expect((await run("generate")).output).toContain("Found no auth.ts")
+  const { code } = await run("generate", "--config", ".config/auth.ts")
+  expect(code).toBe(0)
+  expect(await read(".config/auth-schema.ts")).toContain("sqliteTable(")
+})
+
 // The adapter has to give the CLI everything that sqlAdapter is told.
 test.for(
   Object.entries(drizzles).flatMap(([version, { orm }]) =>

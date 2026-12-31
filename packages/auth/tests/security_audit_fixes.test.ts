@@ -63,7 +63,7 @@ import { createPasskey } from "./helpers/passkey"
 import { createProviderServer } from "./helpers/provider"
 import { getTOTP, getTOTPKey, verifyTwoFactorRegistration } from "./helpers/two_factor"
 
-const decryptToken = (provider: OAuthProvider, token: string, additionalData?: string) =>
+const decryptToken = (provider: OAuthProvider, token: string, additionalData: string) =>
   decryptOAuthToken(getOAuthEncryptionKeys("acme", provider), token, additionalData)
 
 const emailAddress = "user@example.com"
@@ -1392,9 +1392,9 @@ describe("6. Identity verification rejects revoked or replaced codes concurrentl
 })
 
 // =============================================================================
-// 7. OAuth token encryption AAD, key rotation, legacy fallback, startup check
+// 7. OAuth token encryption AAD, key rotation, startup check
 // =============================================================================
-describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key length validation", () => {
+describe("7. OAuth token encryption AAD, rotation, and key length validation", () => {
   const key1 = "oauth-token-encryption-key-number-1-32+"
   const key2 = "oauth-token-encryption-key-number-2-32+"
 
@@ -1419,6 +1419,20 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
     await expect(decryptToken(provider, encrypted.accessToken, "acme:user-2")).rejects.toThrow()
 
     await expect(decryptToken(provider, encrypted.accessToken, "other:user-1")).rejects.toThrow()
+  })
+
+  test("refuses a ciphertext that isn't bound to an account", async () => {
+    const provider = createProviderServer().config
+
+    // For AES-GCM, empty AAD is the same as none.
+    const encrypted = await encryptOAuthTokens(
+      "acme",
+      provider,
+      { accessToken: "unbound-token", refreshToken: null, accessTokenExpiresAt: null },
+      ""
+    )
+
+    await expect(decryptToken(provider, encrypted.accessToken, "acme:user-1")).rejects.toThrow()
   })
 
   test("end-to-end: swapping stored encrypted OAuth tokens between accounts fails decryption", async () => {
@@ -1447,21 +1461,21 @@ describe("7. OAuth token encryption AAD, rotation, legacy fallback, and key leng
     )
   })
 
-  test("supports legacy non-AAD ciphertexts and tokenEncryptionKey rotation + clientSecret fallback", async () => {
+  test("supports tokenEncryptionKey rotation + clientSecret fallback", async () => {
     const baseProvider = createProviderServer().config
 
-    // Legacy ciphertext created with clientSecret and without AAD.
-    const legacyEncrypted = await encryptOAuthTokens("acme", baseProvider, {
-      accessToken: "legacy-token",
-      refreshToken: null,
-      accessTokenExpiresAt: null
-    })
+    const encryptedWithClientSecret = await encryptOAuthTokens(
+      "acme",
+      baseProvider,
+      { accessToken: "client-secret-token", refreshToken: null, accessTokenExpiresAt: null },
+      "acme:user-1"
+    )
 
-    // Decrypting with AAD and a newly configured tokenEncryptionKey falls back to clientSecret + non-AAD.
+    // Decrypting with a newly configured tokenEncryptionKey falls back to clientSecret.
     const withKey1: OAuthProvider = { ...baseProvider, tokenEncryptionKey: key1 }
 
-    expect(await decryptToken(withKey1, legacyEncrypted.accessToken, "acme:user-1")).toBe(
-      "legacy-token"
+    expect(await decryptToken(withKey1, encryptedWithClientSecret.accessToken, "acme:user-1")).toBe(
+      "client-secret-token"
     )
 
     // Encrypt with key1, then rotate to [key2, key1]: decrypts old key1 token and encrypts new ones with key2.
