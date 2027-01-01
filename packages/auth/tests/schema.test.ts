@@ -283,6 +283,19 @@ test("a user's email address is unique, but can be missing", () => {
   )
 })
 
+// Every renewal would have to update an index on a date.
+test.each<Dialect>(["sqlite", "postgresql"])(
+  "a session only has an index on its user on %s",
+  (dialect) => {
+    const options = createOptions(undefined, { ...everyFeature, dialect })
+    const sql = generateSQL(options).replaceAll('"', "")
+
+    expect(sql.match(/^CREATE .*INDEX .* ON session\(.*$/gm)).toEqual([
+      "CREATE INDEX session_user_id_index ON session(user_id);"
+    ])
+  }
+)
+
 // Other tables refer to these two. If SQLite has to create one again, it deletes everything that
 // does, and it has to for any column that is unique, or that is added to a table with rows and is
 // required without a default.
