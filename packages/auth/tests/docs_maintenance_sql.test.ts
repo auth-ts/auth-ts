@@ -4,9 +4,18 @@ import { PGlite, types } from "@electric-sql/pglite"
 import { afterEach, describe, expect, inject, test } from "vitest"
 import type { Dialect } from "../src/database_names"
 import { generateSQL, type SchemaOptions } from "../src/schema"
+import type { SharedServer } from "../src/server"
+import { generateTOTPCredential } from "../src/totp"
+import { encryptTOTPCredential } from "../src/totp_key_encryption"
+import { createPasskey, passkeyAlgorithms } from "./helpers/passkey"
 
 const databaseMdx = readFileSync(
   new URL("../../../apps/docs/content/docs/database.mdx", import.meta.url),
+  "utf8"
+)
+
+const algorithmsMdx = readFileSync(
+  new URL("../../../apps/docs/content/docs/production/algorithms.mdx", import.meta.url),
   "utf8"
 )
 
@@ -67,7 +76,9 @@ function extractSqlBlocks(section: string): string[] {
 
 function adaptForDialect(sql: string, dialect: Dialect): string {
   return dialect === "postgresql"
-    ? sql.replaceAll("CAST(unixepoch('subsec') * 1000 AS INTEGER)", "now()")
+    ? sql
+        .replaceAll("CAST(unixepoch('subsec') * 1000 AS INTEGER)", "now()")
+        .replaceAll("lower(hex(cose_public_key))", "encode(cose_public_key, 'hex')")
     : sql
 }
 
@@ -229,6 +240,14 @@ const manualResetSQL = extractSqlBlocks(manualResetSection)[0]!
 
 const turnOffRememberDeviceSection = getSection(twoFactorMdx, "### Turn it off again")
 const deleteRememberedDevicesSQL = extractSqlBlocks(turnOffRememberDeviceSection)[0]!
+
+const [countPasskeysQuery, findPasskeyOnlyQuery, findEd25519Query] = extractSqlBlocks(
+  getSection(algorithmsMdx, "### Find old passkeys")
+)
+
+const countAuthenticatorAppsQuery = extractSqlBlocks(
+  getSection(algorithmsMdx, "## Authenticator apps")
+)[0]!
 
 describe("documented SQL snippets are present in MDX", () => {
   test("extracts all five maintenance SQL snippets and the ones for Postgres", () => {
@@ -630,5 +649,89 @@ describe.each<Dialect>(["sqlite", "postgresql"])("documented maintenance SQL on 
     ])
 
     expect(await runner.query('SELECT id FROM "session"')).toEqual([{ id: "sess_1" }])
+  })
+
+  test("7. counts passkeys by algorithm, and finds who would lose their only ones", async () => {
+    const runner = await createRunner(dialect)
+
+    // The start of an Ed25519 key, which auth.ts can't create.
+    const createEd25519Key = (byte: number) =>
+      Buffer.concat([Buffer.from("a4010103272006215820", "hex"), Buffer.alloc(32, byte)])
+
+    const keys = passkeyAlgorithms.map(
+      (algorithm) => [algorithm, createPasskey({ algorithm }).key.cosePublicKey] as const
+    )
+
+    await insertUser(runner, { id: "only_es256", passkeyOnly: 1 })
+    await insertUser(runner, { id: "every_key", passkeyOnly: 1 })
+    await insertUser(runner, { id: "not_passkey_only" })
+    await insertUser(runner, { id: "only_ed25519" })
+
+    for (const [index, [userId, key]] of [
+      ...[...keys.map(([, key]) => key), createEd25519Key(1)].map(
+        (key) => ["every_key", key] as const
+      ),
+      ["only_es256", createPasskey().key.cosePublicKey] as const,
+      ["not_passkey_only", createPasskey().key.cosePublicKey] as const,
+      ["only_ed25519", createEd25519Key(2)] as const
+    ].entries()) {
+      await runner.query(
+        "INSERT INTO passkey (id, user_id, name, webauthn_credential_id, webauthn_authenticator_id, cose_public_key, backup_eligible, sign_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+          String(index),
+          userId,
+          "Laptop",
+          new Uint8Array([index]),
+          new Uint8Array(16),
+          new Uint8Array(key),
+          0,
+          0,
+          toDate(runner, 1000)
+        ]
+      )
+    }
+
+    const counts = await runner.query(adaptForDialect(countPasskeysQuery!, dialect))
+
+    expect(
+      Object.fromEntries(
+        counts.map((row) => [row.algorithm, [row.passkeys, row.users].map(Number)])
+      )
+    ).toEqual({
+      ...Object.fromEntries(keys.map(([algorithm]) => [algorithm, [1, 1]])),
+      ES256: [3, 3],
+      Ed25519: [2, 2]
+    })
+
+    expect(await runner.query(adaptForDialect(findPasskeyOnlyQuery!, dialect))).toEqual([
+      { id: "only_es256" }
+    ])
+
+    expect(await runner.query(adaptForDialect(findEd25519Query!, dialect))).toEqual([
+      { user_id: "only_ed25519" }
+    ])
+  })
+
+  test("8. counts authenticator apps by the size of their key", async () => {
+    const runner = await createRunner(dialect)
+    const server = { totp: { issuer: "Example", encryptionKey: "a" } } as SharedServer
+
+    for (const [userId, algorithm] of [
+      ["a", "SHA1"],
+      ["b", "SHA256"],
+      ["c", "SHA256"]
+    ] as const) {
+      await insertUser(runner, { id: userId })
+      const key = await encryptTOTPCredential(server, userId, generateTOTPCredential(algorithm))
+      await insertTwoFactor(runner, { id: userId, userId, method: "totp", key })
+    }
+
+    await insertTwoFactor(runner, { id: "email", userId: "a", method: "email_code" })
+    const rows = await runner.query(countAuthenticatorAppsQuery)
+
+    expect(Object.fromEntries(rows.map((row) => [row.size, Number(row.apps)]))).toEqual({
+      49: 1,
+      61: 2
+    })
   })
 })

@@ -227,20 +227,14 @@ import {
   verifyUserPasswordStrength
 } from "./user"
 import {
-  createPasskeyCredential,
   isNextSignCount,
   isPasskeyOwner,
-  validatePasskeyRegistrationWebauthnAuthenticator,
-  validatePasskeyRegistrationWebauthnClient,
+  parsePasskeyRegistration,
   validatePasskeyVerificationWebauthnAuthenticator,
   validatePasskeyVerificationWebauthnClient
 } from "./webauthn"
 import { verifyAssertionSignatureWithCOSEPublicKey } from "./webauthn/cose"
-import {
-  InvalidOrUnknownCOSEPublicKeyError,
-  parseAuthenticatorData,
-  parseClientDataJSON
-} from "./webauthn/parse"
+import { parseAuthenticatorData, parseClientDataJSON } from "./webauthn/parse"
 import { encodeBase64 } from "@oslojs/encoding"
 import { isUsedForTwoFactor } from "./two_factor"
 import { startTwoFactorVerification } from "./two_factor_verification_actions"
@@ -792,47 +786,18 @@ export async function setSignupPasskeyWebauthnCredentialAction(
     return { errorCode: "unexpected_error" }
   }
 
-  let webauthnAuthenticator
+  const registration = parsePasskeyRegistration(
+    server,
+    signupSession,
+    webauthnAuthenticatorData,
+    webauthnClientDataJSON
+  )
 
-  try {
-    webauthnAuthenticator = parseAuthenticatorData(webauthnAuthenticatorData)
-  } catch (error) {
-    if (error instanceof InvalidOrUnknownCOSEPublicKeyError) {
-      return { errorCode: "invalid_or_unsupported_public_key" }
-    }
-
-    return { errorCode: "invalid_webauthn_authenticator_data" }
+  if ("errorCode" in registration) {
+    return registration
   }
 
-  try {
-    validatePasskeyRegistrationWebauthnAuthenticator(server, webauthnAuthenticator)
-  } catch {
-    return { errorCode: "invalid_webauthn_authenticator_data" }
-  }
-
-  let webauthnClient
-
-  try {
-    webauthnClient = parseClientDataJSON(webauthnClientDataJSON)
-  } catch {
-    return { errorCode: "invalid_webauthn_client_data_json" }
-  }
-
-  if (signupSession.passkeyRegistrationChallenge === null) {
-    return { errorCode: "invalid_webauthn_client_data_json" }
-  }
-
-  try {
-    validatePasskeyRegistrationWebauthnClient(
-      server,
-      webauthnClient,
-      signupSession.passkeyRegistrationChallenge
-    )
-  } catch {
-    return { errorCode: "invalid_webauthn_client_data_json" }
-  }
-
-  const credential = createPasskeyCredential(webauthnAuthenticator)
+  const { credential } = registration
   let credentialAvailable: boolean
 
   try {
@@ -1295,7 +1260,7 @@ export async function verifyPasskeySigninWebauthnSignatureAction(
   let signatureValid: boolean
 
   try {
-    signatureValid = await verifyAssertionSignatureWithCOSEPublicKey(
+    signatureValid = verifyAssertionSignatureWithCOSEPublicKey(
       passkey.cosePublicKey,
       webauthnSignature,
       webauthnAuthenticatorData,
@@ -1796,7 +1761,7 @@ export async function verifyIdentityVerificationPasskeyWebauthnSignatureAction(
   let signatureValid: boolean
 
   try {
-    signatureValid = await verifyAssertionSignatureWithCOSEPublicKey(
+    signatureValid = verifyAssertionSignatureWithCOSEPublicKey(
       passkey.cosePublicKey,
       webauthnSignature,
       webauthnAuthenticatorData,
@@ -2919,47 +2884,18 @@ export async function setPasskeyRegistrationPasskeyWebauthnCredentialAction(
     return { errorCode: "webauthn_credential_already_set" }
   }
 
-  let webauthnAuthenticator
+  const registration = parsePasskeyRegistration(
+    server,
+    passkeyRegistrationSession,
+    webauthnAuthenticatorData,
+    webauthnClientDataJSON
+  )
 
-  try {
-    webauthnAuthenticator = parseAuthenticatorData(webauthnAuthenticatorData)
-  } catch (error) {
-    if (error instanceof InvalidOrUnknownCOSEPublicKeyError) {
-      return { errorCode: "invalid_or_unsupported_public_key" }
-    }
-
-    return { errorCode: "invalid_webauthn_authenticator_data" }
+  if ("errorCode" in registration) {
+    return registration
   }
 
-  try {
-    validatePasskeyRegistrationWebauthnAuthenticator(server, webauthnAuthenticator)
-  } catch {
-    return { errorCode: "invalid_webauthn_authenticator_data" }
-  }
-
-  let webauthnClient
-
-  try {
-    webauthnClient = parseClientDataJSON(webauthnClientDataJSON)
-  } catch {
-    return { errorCode: "invalid_webauthn_client_data_json" }
-  }
-
-  if (passkeyRegistrationSession.passkeyRegistrationChallenge === null) {
-    return { errorCode: "invalid_webauthn_client_data_json" }
-  }
-
-  try {
-    validatePasskeyRegistrationWebauthnClient(
-      server,
-      webauthnClient,
-      passkeyRegistrationSession.passkeyRegistrationChallenge
-    )
-  } catch {
-    return { errorCode: "invalid_webauthn_client_data_json" }
-  }
-
-  const credential = createPasskeyCredential(webauthnAuthenticator)
+  const { credential } = registration
   let credentialAvailable: boolean
 
   try {

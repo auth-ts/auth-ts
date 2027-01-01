@@ -220,8 +220,10 @@ export type {
 export type { LoggingOptions } from "./logging"
 export type { OAuthProvider, OAuthUser } from "./oauth"
 export { InvalidOAuthAccessTokenError, type OAuthAccount } from "./oauth_account"
+export type { PasskeyAlgorithm, PasskeyCredentialParameters } from "./passkey_algorithms"
 export type { PasskeySigninAttempt, PasskeySigninAttemptResult } from "./passkey_signin"
 export type { RateLimitConfig } from "./ratelimit"
+export type { TOTPAlgorithm } from "./totp"
 export type { TOTPOptions, TwoFactorMethod } from "./two_factor_options"
 export type { PasswordValidationInfo, ValidatePassword } from "./user"
 export { ItemNotFoundError } from "./errors"
@@ -372,7 +374,7 @@ export interface Auth<
   validateSessionJWT(jwt: string, options?: SessionJWTValidation): Promise<ValidatedSession>
   /**
    * The public keys that `/api/auth/jwks.json` has, to serve them from somewhere else. Needs
-   * `jwt` with `ES256`, `EdDSA` or `RS256`.
+   * `jwt` with `RS256`.
    */
   getJWKS(): Promise<JWKS>
   /**
@@ -465,8 +467,9 @@ export interface Auth<
   }>
   /**
    * The registration that `start_passkey_registration` began, for the pages where a signed-in user
-   * creates a passkey and names it. The browser prompt needs `passkeyRegistrationChallenge`. Check
-   * that `sessionId` is the current session's. Continue once `identityVerified` is true. Throws
+   * creates a passkey and names it. The browser prompt needs `passkeyRegistrationChallenge` and
+   * `pubKeyCredParams`. Check that `sessionId` is the current session's. Continue once
+   * `identityVerified` is true. Throws
    * `InvalidPasskeyRegistrationSessionTokenError` if there is none.
    */
   validateRequestPasskeyRegistrationSessionToken(request: Request): Promise<{

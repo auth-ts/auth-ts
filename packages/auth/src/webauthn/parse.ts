@@ -1,6 +1,7 @@
 import { decodeBase64urlIgnorePadding } from "@oslojs/encoding"
 import { constantTimeCompare, sha256 } from "../crypto"
-import { verifyCOSEPublicKey } from "./cose"
+import type { PasskeyAlgorithm } from "../passkey_algorithms"
+import { parseCOSEPublicKey } from "./cose"
 
 export const credentialProtectionPolicyUndefined = 0
 export const credentialProtectionPolicyUserVerificationOptional = 1
@@ -11,6 +12,7 @@ export interface AttestedCredential {
   aaguid: Uint8Array
   credentialId: Uint8Array
   cosePublicKey: Uint8Array
+  algorithm: PasskeyAlgorithm
 }
 
 export interface Authenticator {
@@ -355,10 +357,10 @@ export function parseAuthenticatorData(authenticatorDataBytes: Uint8Array): Auth
 
     const credentialId = authenticatorDataBytes.slice(55, 55 + credentialIdLength)
 
-    let publicKeySize: number
+    let publicKey
 
     try {
-      publicKeySize = verifyCOSEPublicKey(authenticatorDataBytes.slice(55 + credentialIdLength))
+      publicKey = parseCOSEPublicKey(authenticatorDataBytes.subarray(55 + credentialIdLength))
     } catch (error) {
       throw new InvalidOrUnknownCOSEPublicKeyError(error as Error)
     }
@@ -368,11 +370,12 @@ export function parseAuthenticatorData(authenticatorDataBytes: Uint8Array): Auth
       credentialId,
       cosePublicKey: authenticatorDataBytes.slice(
         55 + credentialIdLength,
-        55 + credentialIdLength + publicKeySize
-      )
+        55 + credentialIdLength + publicKey.size
+      ),
+      algorithm: publicKey.algorithm
     }
 
-    attestedCredentialDataSize = 18 + credentialIdLength + publicKeySize
+    attestedCredentialDataSize = 18 + credentialIdLength + publicKey.size
   }
 
   let credentialProtectionPolicy = credentialProtectionPolicyUndefined

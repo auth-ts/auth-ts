@@ -62,17 +62,17 @@ Only the action and its handler, `completeCodeSignupAction`, have a new name. Th
 
 ## Changed to follow his book
 
-|                              | His apps                                            | Ours                                                                                                                                 |
-| ---------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Signed-in sessions           | Never expire on the server. The cookie lasts a day. | End after 7 days without use, and are extended at most once an hour.                                                                 |
-| Sign-ups                     | Last 24 hours, including the email code.            | Last 1 hour.                                                                                                                         |
-| Password reset               | Can be used again until it expires.                 | Can be used once.                                                                                                                    |
-| Argon2id settings            | 16 MiB, 1 iteration, 3 threads                      | 16 MiB, 3 iterations, 1 thread                                                                                                       |
-| Setting a password           | No limit of its own                                 | Rate-limited, because it also hashes a password.                                                                                     |
-| Registering a passkey        | Fixed zero-byte challenge; ignores `clientDataJSON` | Random 32-byte server challenge, validated via `webauthnClientDataJSON` (`type`, `origin`, `challenge`, `crossOrigin`, `topOrigin`). |
-| Requests without a type      | Allowed without a `Content-Type`                    | Refused                                                                                                                              |
-| Email domains                | Can contain underscores                             | Can't                                                                                                                                |
-| After changing your password | Other devices stay signed in, and you aren't asked. | The example asks if you want to sign out of all devices.                                                                             |
+|                              | His apps                                            | Ours                                                                                                                                       |
+| ---------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Signed-in sessions           | Never expire on the server. The cookie lasts a day. | End after 7 days without use, and are extended at most once an hour.                                                                       |
+| Sign-ups                     | Last 24 hours, including the email code.            | Last 1 hour.                                                                                                                               |
+| Password reset               | Can be used again until it expires.                 | Can be used once.                                                                                                                          |
+| Argon2id settings            | 16 MiB, 1 iteration, 3 threads                      | 16 MiB, 3 iterations, 1 thread                                                                                                             |
+| Setting a password           | No limit of its own                                 | Rate-limited, because it also hashes a password.                                                                                           |
+| Registering a passkey        | Fixed zero-byte challenge; ignores `clientDataJSON` | Server challenge with 32 random bytes, validated via `webauthnClientDataJSON` (`type`, `origin`, `challenge`, `crossOrigin`, `topOrigin`). |
+| Requests without a type      | Allowed without a `Content-Type`                    | Refused                                                                                                                                    |
+| Email domains                | Can contain underscores                             | Can't                                                                                                                                      |
+| After changing your password | Other devices stay signed in, and you aren't asked. | The example asks if you want to sign out of all devices.                                                                                   |
 
 The book doesn't give a number of days for sessions. 7 is our choice. It suggests extending them hourly or daily. You can change both with `session: { expiresIn, updateAge }`, which are ours, and add an optional absolute lifetime cap with `session: { maxAge }` (whole seconds `2..3153600000`, `>= session.expiresIn`, unlimited by default). Better Auth uses the same first two names. [Lucia v3](https://v3.lucia-auth.com/basics/sessions) had one option, `sessionExpiresIn`, and extended a session once half of it had passed. We only do that for sessions under 2 hours, unless you set `updateAge`.
 
@@ -88,6 +88,8 @@ The book doesn't give a number of days for sessions. 7 is our choice. It suggest
 
 These are ours, in addition to his. They follow [WebAuthn](https://www.w3.org/TR/webauthn-3/) and a security review of passkey servers.
 
+- **New passkeys prefer post-quantum algorithms.** His apps accept Ed25519, ES256 and RS256. Ours have ML-DSA, ES384, RS256 and ES256, and `passkey.registrationAlgorithms` chooses which ones are offered and in which order. The server returns them as `pubKeyCredParams`. His pages have their own list.
+- **A registration only accepts what it offered.** The IDs of the algorithms are at the end of its challenge, after 32 random bytes. So an app with a longer list can't add one to a registration that already started, and a shorter list applies right away.
 - **A key belongs to one passkey.** The browser doesn't sign the credential ID, so someone could register the public key of another account under a new ID. The key has a unique index of its own, and registering it again returns `webauthn_credential_id_already_used`.
 - **A passkey sign-in belongs to the browser that started it.** With only the attempt's ID, someone could sign their own attempt and make another browser finish it, which signs it in to their account. So there is also a secret, in an `HttpOnly` cookie for each attempt. The hash is in `verification.secret_hash`. Several tabs can each have one, and a browser keeps the 10 newest. The time each one started is in its cookie, because browsers can send cookies in any order. Attempts that start at the same moment can go over 10 until the next one starts.
 - **`topOrigin` is refused,** also when `crossOrigin` is `false` or missing. It's only there when another site has the page in a frame.
@@ -304,7 +306,7 @@ His older Lucia examples have two-step verification with authenticator apps: [on
 
 - **The encrypted key of an app has its own row.** The one with passkeys has a `totp_credential` table with one `key` for each user. Our `two_factor` table is different: it has a row for each method, also emails and texts, and `key` is only set for an app. We added `method`, `created_at` and `last_used_time_step`.
 - **A password reset records the second step apart from the first.** His have a `two_factor_verified` column. Ours is a [related record](#one-table-for-temporary-records).
-- **Codes from an app** use SHA-1, 6 digits, 30 seconds and a 20-byte key.
+- **Codes from an app** use SHA-1, 6 digits, 30 seconds and a 20-byte key. Ours can also use SHA-256 with a 32-byte key, which `totp.algorithm` turns on for new apps. The algorithm is saved with the key, so changing the option doesn't change the apps that people have.
 - **The keys are encrypted** with AES-GCM. His key has 128 bits and ours has 256.
 - **Guessing codes from an app is limited.** His allows 5 tries in 30 minutes. Ours allows 3, until there were none for an hour. A correct code resets both.
 - **There is a recovery code.** His is a single code that turns two-step verification off and is then replaced. Ours are ten codes. Each works once, replaces only the second step, and leaves two-step verification on.
@@ -377,7 +379,7 @@ From that page:
 
 - **A short JWT next to the session token.** It's signed with HS256 by default, and the session in the database still decides who is signed in.
 - **It lasts 5 minutes,** his maximum. `jwt.expirationTime` can change that, up to 7 days, which is Supabase's maximum for its own.
-- **Public keys if other servers check it.** He suggests Ed25519 or ECDSA. Ours also has RS256.
+- **Public keys if other servers check it.** He suggests Ed25519 or ECDSA. Ours has RS256, which Neon's guide names and NIST allows for longer than either.
 - **`jose` signs and checks the JWTs.** It's one of the two packages he names.
 
 Ours:

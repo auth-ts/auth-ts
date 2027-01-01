@@ -54,14 +54,10 @@ const audience = "https://api.example.com"
 const createPrivateKey = (key: KeyObject) =>
   key.export({ format: "der", type: "pkcs8" }).toString("base64")
 
-const createECKey = () =>
-  createPrivateKey(generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey)
+const createRSAKey = (modulusLength = 2048) =>
+  createPrivateKey(generateKeyPairSync("rsa", { modulusLength }).privateKey)
 
-const privateKeys = {
-  ES256: createECKey(),
-  EdDSA: createPrivateKey(generateKeyPairSync("ed25519").privateKey),
-  RS256: createPrivateKey(generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey)
-}
+const privateKey = createRSAKey()
 
 // Anyone could sign with a public key if it was used as a secret.
 const otherKeyFormats: [string, string][] = [
@@ -74,6 +70,7 @@ const otherKeyFormats: [string, string][] = [
   const pem = publicKey.export({ format: "pem", type: "spki" }).toString()
 
   const keys: [string, string][] = [
+    [`a private ${type} key in base64`, createPrivateKey(privateKey)],
     [`a public ${type} key in base64`, spki],
     [`a public ${type} key in a PEM file`, pem],
     [`a public ${type} key as a JWK`, JSON.stringify(publicKey.export({ format: "jwk" }))],
@@ -131,7 +128,7 @@ otherKeyFormats.push([
 ])
 
 // The other ways to write base64.
-for (const [name, key] of [...otherKeyFormats, ...Object.entries(privateKeys)]) {
+for (const [name, key] of [...otherKeyFormats]) {
   if (/^[A-Za-z0-9+/]+=*$/.test(key)) {
     const base64url = Buffer.from(key, "base64").toString("base64url")
     otherKeyFormats.push([`${name} in base64url`, base64url])
@@ -139,8 +136,7 @@ for (const [name, key] of [...otherKeyFormats, ...Object.entries(privateKeys)]) 
   }
 }
 
-const publicAlgorithms = ["ES256", "EdDSA", "RS256"] as const
-const allKeys: Record<SessionJWTAlgorithm, string> = { HS256: secret, ...privateKeys }
+const allKeys: Record<SessionJWTAlgorithm, string> = { HS256: secret, RS256: privateKey }
 
 const algorithms = Object.entries(allKeys).map(([algorithm, key]): SessionJWTOptions => ({
   algorithm: algorithm as SessionJWTAlgorithm,
@@ -302,15 +298,24 @@ async function verifyWithPublicKey(app: TestApp, jwt: string): Promise<boolean> 
   expect(jwk.alg).toBe(header.alg)
 
   return verify(
-    header.alg === "EdDSA" ? null : "sha256",
+    "sha256",
     Buffer.from(content),
-    {
-      key: createPublicKey({ key: jwk as JsonWebKey, format: "jwk" }),
-      dsaEncoding: "ieee-p1363"
-    },
+    createPublicKey({ key: jwk as JsonWebKey, format: "jwk" }),
     signature
   )
 }
+
+// Browsers refuse a cookie whose name, value and attributes have more than 4096 bytes.
+test.each([
+  ["HS256", secret, 43],
+  ["RS256", createRSAKey(3072), 512]
+] as const)("the cookie with %s fits in a browser", async (algorithm, key, signatureLength) => {
+  const { browser, check } = await setup({ algorithm, key })
+  await check()
+  const jwt = browser.cookies.get(jwtCookie)!
+  expect(jwt.split(".")[2]).toHaveLength(signatureLength)
+  expect(jwtCookie.length + jwt.length).toBeLessThan(2048)
+})
 
 describe.each(algorithms)("the cookie with $algorithm", (jwt) => {
   test("replaces the database for 5 minutes", async () => {
@@ -383,8 +388,8 @@ test("a check returns the same session from the database and the JWT, without pe
 
 test("the other checks and the actions always read the database", async () => {
   const { app, browser, check, userId } = await setup({
-    algorithm: "ES256",
-    key: privateKeys.ES256
+    algorithm: "RS256",
+    key: privateKey
   })
 
   await check()
@@ -1288,9 +1293,9 @@ describe("changing the key", () => {
   })
 
   test("the public keys are all published, and the first one signs", async () => {
-    const [newKey, oldKey] = [createECKey(), privateKeys.ES256]
-    const before = await setup({ algorithm: "ES256", key: oldKey })
-    const after = await setup({ algorithm: "ES256", key: [newKey, oldKey] })
+    const [newKey, oldKey] = [createRSAKey(), privateKey]
+    const before = await setup({ algorithm: "RS256", key: oldKey })
+    const after = await setup({ algorithm: "RS256", key: [newKey, oldKey] })
     const [oldId] = (await getPublicKeys(before.app)).map(({ kid }) => kid)
     const ids = (await getPublicKeys(after.app)).map(({ kid }) => kid)
     expect(ids).toEqual([expect.any(String), oldId])
@@ -1307,9 +1312,9 @@ describe("changing the key", () => {
   })
 })
 
-describe.each(publicAlgorithms)("for another service with %s", (algorithm) => {
+describe("for another service", () => {
   test("can be checked with the public key alone", async () => {
-    const { app, browser, userId } = await setup({ algorithm, key: privateKeys[algorithm] })
+    const { app, browser, userId } = await setup({ algorithm: "RS256", key: privateKey })
     const claims = { role: "authenticated", name: "Zoë" }
 
     const jwt = await createJWTFor(app, browser, {
@@ -1321,7 +1326,7 @@ describe.each(publicAlgorithms)("for another service with %s", (algorithm) => {
     const now = Date.now() / 1000
     expect(await verifyWithPublicKey(app, jwt)).toBe(true)
     expect(parse(jwt).claims.exp).toBe(Date.now() / 1000 + 5 * 60)
-    expect(parse(jwt).header).toEqual({ alg: algorithm, typ: "JWT", kid: expect.any(String) })
+    expect(parse(jwt).header).toEqual({ alg: "RS256", typ: "JWT", kid: expect.any(String) })
 
     expect(parse(jwt).claims).toEqual({
       ...claims,
@@ -1335,22 +1340,14 @@ describe.each(publicAlgorithms)("for another service with %s", (algorithm) => {
   })
 
   test("nothing private is published", async () => {
-    const { app } = await setup({ algorithm, key: privateKeys[algorithm] })
+    const { app } = await setup({ algorithm: "RS256", key: privateKey })
     const [key] = await getPublicKeys(app)
 
-    expect(Object.keys(key!).sort()).toEqual(
-      [
-        ...{ ES256: ["crv", "x", "y"], EdDSA: ["crv", "x"], RS256: ["e", "n"] }[algorithm],
-        "alg",
-        "kid",
-        "kty",
-        "use"
-      ].sort()
-    )
+    expect(Object.keys(key!).sort()).toEqual(["alg", "e", "kid", "kty", "n", "use"])
   })
 
   test("isn't accepted as the cookie, even though the same key signed it", async () => {
-    const { app, browser, check } = await setup({ algorithm, key: privateKeys[algorithm] })
+    const { app, browser, check } = await setup({ algorithm: "RS256", key: privateKey })
     await check()
     const { tokenHash } = parse(browser.cookies.get(jwtCookie)!).claims
 
@@ -1364,7 +1361,7 @@ describe.each(publicAlgorithms)("for another service with %s", (algorithm) => {
   })
 
   test("the public key isn't accepted as a secret", async () => {
-    const { app, browser, check } = await setup({ algorithm, key: privateKeys[algorithm] })
+    const { app, browser, check } = await setup({ algorithm: "RS256", key: privateKey })
     await check()
     const { header, claims } = parse(browser.cookies.get(jwtCookie)!)
     const [jwk] = await getPublicKeys(app)
@@ -1383,15 +1380,15 @@ describe.each(publicAlgorithms)("for another service with %s", (algorithm) => {
 })
 
 test("another service's own key isn't accepted", async () => {
-  const { browser, check } = await setup({ algorithm: "ES256", key: privateKeys.ES256 })
+  const { browser, check } = await setup({ algorithm: "RS256", key: privateKey })
   await check()
   const { header, claims } = parse(browser.cookies.get(jwtCookie)!)
-  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" })
+  const other = generateKeyPairSync("rsa", { modulusLength: 2048 })
 
   browser.cookies.set(
     jwtCookie,
-    createJWT({ ...header, jwk: publicKey.export({ format: "jwk" }) }, claims, (content) =>
-      sign("sha256", Buffer.from(content), { key: privateKey, dsaEncoding: "ieee-p1363" })
+    createJWT({ ...header, jwk: other.publicKey.export({ format: "jwk" }) }, claims, (content) =>
+      sign("sha256", Buffer.from(content), other.privateKey)
     )
   )
 
@@ -1411,7 +1408,7 @@ test("your own apps can check HS256 with the same secret, but not use it as the 
 
 describe("public routes", () => {
   test("point Supabase to the keys", async () => {
-    const { app } = await setup({ algorithm: "ES256", key: privateKeys.ES256 })
+    const { app } = await setup({ algorithm: "RS256", key: privateKey })
     const response = await get(app, "/.well-known/openid-configuration")
     expect(response.headers.get("Content-Type")).toBe("application/json")
 
@@ -1419,7 +1416,7 @@ describe("public routes", () => {
       issuer: origin,
       jwks_uri: `${origin}/api/auth/jwks.json`,
       subject_types_supported: ["public"],
-      id_token_signing_alg_values_supported: ["ES256"]
+      id_token_signing_alg_values_supported: ["RS256"]
     })
 
     const keys = await get(app, "/jwks.json")
@@ -1431,7 +1428,7 @@ describe("public routes", () => {
     const app = await createTestApp({
       basePath: "/auth",
       origin: "https://app.example.com",
-      jwt: { algorithm: "ES256", key: privateKeys.ES256 }
+      jwt: { algorithm: "RS256", key: privateKey }
     })
 
     const response = await app.auth.handleRequest({
@@ -1444,12 +1441,12 @@ describe("public routes", () => {
     })
   })
 
-  test.each(publicAlgorithms)("have the keys that getJWKS returns with %s", async (algorithm) => {
-    const { app } = await setup({ algorithm, key: privateKeys[algorithm] })
+  test("have the keys that getJWKS returns", async () => {
+    const { app } = await setup({ algorithm: "RS256", key: privateKey })
     const jwks = await app.auth.getJWKS()
     expect(jwks).toEqual(await (await get(app, "/jwks.json")).json())
     expect(jwks.keys).toHaveLength(1)
-    expect(jwks.keys[0]).toMatchObject({ alg: algorithm, use: "sig", kid: expect.any(String) })
+    expect(jwks.keys[0]).toMatchObject({ alg: "RS256", use: "sig", kid: expect.any(String) })
 
     for (const member of ["d", "p", "q", "dp", "dq", "qi", "k"]) {
       expect(jwks.keys[0]).not.toHaveProperty(member)
@@ -1457,12 +1454,12 @@ describe("public routes", () => {
   })
 
   test("a key that is in the list twice is published once", async () => {
-    const key = privateKeys.ES256
+    const key = privateKey
     const pem = `-----BEGIN PRIVATE KEY-----\n${key}\n-----END PRIVATE KEY-----`
 
     const { app, browser } = await setup({
-      algorithm: "ES256",
-      key: [key, key, pem, createECKey()]
+      algorithm: "RS256",
+      key: [key, key, pem, createRSAKey()]
     })
 
     const jwt = await createJWTFor(app, browser, { audience })
@@ -1473,15 +1470,15 @@ describe("public routes", () => {
   })
 
   test("getJWKS says what is missing", async () => {
-    const key = privateKeys.ES256
+    const key = privateKey
 
-    for (const jwt of [undefined, { enabled: false, algorithm: "ES256", key } as const]) {
+    for (const jwt of [undefined, { enabled: false, algorithm: "RS256", key } as const]) {
       const app = await createTestApp({ jwt })
       await expect(app.auth.getJWKS()).rejects.toThrow("needs the jwt option, turned on")
     }
 
     const app = await createTestApp({ jwt: { key: secret } })
-    await expect(app.auth.getJWKS()).rejects.toThrow("to be ES256, EdDSA or RS256")
+    await expect(app.auth.getJWKS()).rejects.toThrow("to be RS256")
   })
 
   test.each([undefined, { key: secret }])("don't exist without a public key", async (jwt) => {
@@ -1492,10 +1489,10 @@ describe("public routes", () => {
 
   test("log a key that can't be used, without the key", async () => {
     const key = createPrivateKey(generateKeyPairSync("ec", { namedCurve: "P-384" }).privateKey)
-    const app = await createTestApp({ jwt: { algorithm: "ES256", key } })
+    const app = await createTestApp({ jwt: { algorithm: "RS256", key } })
     expect((await get(app, "/jwks.json")).status).toBe(500)
     expect(app.logs).toEqual([expect.objectContaining({ type: "request_error" })])
-    expect(app.logs[0]!.message).toContain("isn't a private key for ES256")
+    expect(app.logs[0]!.message).toContain("isn't a private key for RS256")
     expect(JSON.stringify(app.logs)).not.toContain(key)
   })
 })
@@ -1503,6 +1500,8 @@ describe("public routes", () => {
 describe("options", () => {
   test.each<[string, unknown, string]>([
     ["another algorithm", { algorithm: "none", key: secret }, "algorithm must be"],
+    ["ES256", { algorithm: "ES256", key: privateKey }, "must be HS256 or RS256"],
+    ["EdDSA", { algorithm: "EdDSA", key: privateKey }, "must be HS256 or RS256"],
     ["an inherited name", { algorithm: "toString", key: secret }, "algorithm must be"],
     ["a short secret", { key: "short" }, "at least 32 characters"],
     ["an empty secret", { key: "" }, "at least 32 characters"],
@@ -1514,18 +1513,13 @@ describe("options", () => {
       { key: `-----BEGIN PRIVATE KEY-----\n${secret}` },
       "algorithm must be set"
     ],
-    ...Object.values(privateKeys).map((key): [string, unknown, string] => [
-      `one in base64 without an algorithm, ${key.slice(0, 8)}`,
-      { key },
-      "algorithm must be set"
-    ]),
     ...otherKeyFormats.map(([name, key]): [string, unknown, string] => [
       `${name} without an algorithm`,
       { key },
       "algorithm must be set"
     ]),
-    ["a secret instead of a private key", { algorithm: "ES256", key: secret }, "PKCS #8"],
-    ["an empty private key", { algorithm: "ES256", key: "" }, "PKCS #8"],
+    ["a secret instead of a private key", { algorithm: "RS256", key: secret }, "PKCS #8"],
+    ["an empty private key", { algorithm: "RS256", key: "" }, "PKCS #8"],
     ["a JWT that has ended", { key: secret, expirationTime: "0s" }, "such as 5m or 1h"],
     ["one that ended before", { key: secret, expirationTime: "5m ago" }, "such as 5m or 1h"],
     ["one that lasts too long", { key: secret, expirationTime: "8d" }, "7d at most"],
@@ -1541,15 +1535,16 @@ describe("options", () => {
   })
 
   test("takes a private key in a PEM file", async () => {
-    const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" })
-    const key = privateKey.export({ format: "pem", type: "pkcs8" }).toString()
-    const { check } = await setup({ algorithm: "ES256", key })
+    const pair = generateKeyPairSync("rsa", { modulusLength: 3072 })
+    const key = pair.privateKey.export({ format: "pem", type: "pkcs8" }).toString()
+    const { check } = await setup({ algorithm: "RS256", key })
     await check()
     expect(await check()).toBe(0)
   })
 
-  test("refuses an RSA key that is too short", async () => {
-    const key = createPrivateKey(generateKeyPairSync("rsa", { modulusLength: 1024 }).privateKey)
+  // The last two also have a modulus of 256 bytes.
+  test.each([1024, 2041, 2047])("refuses an RSA key with %i bits", async (modulusLength) => {
+    const key = createRSAKey(modulusLength)
     const app = await createTestApp({ jwt: { algorithm: "RS256", key } })
     expect((await get(app, "/jwks.json")).status).toBe(500)
     expect(app.logs[0]!.message).toContain("at least 2048 bits")
@@ -1591,7 +1586,7 @@ describe("options", () => {
     [{ issuer: "" }, "issuer must be"],
     [{ subject: "" }, "subject must be"],
     [{ expirationTime: "8d" }, "expirationTime must be"],
-    [{ key: "short" }, "key must be a private key for ES256"],
+    [{ key: "short" }, "key must be a private key for RS256"],
     [{ algorithm: "none" as "HS256" }, "algorithm must be"],
     ...["iss", "sub", "aud", "exp", "nbf", "iat", "jti", "session"].map(
       (name): [SessionJWTInput, string] => [
@@ -1600,7 +1595,7 @@ describe("options", () => {
       ]
     )
   ])("refuses %j", async (input, message) => {
-    const { app, browser } = await setup({ algorithm: "ES256", key: privateKeys.ES256 })
+    const { app, browser } = await setup({ algorithm: "RS256", key: privateKey })
 
     await expect(createJWTFor(app, browser, input)).rejects.toThrow(message)
   })
@@ -1662,7 +1657,7 @@ describe("validateSessionJWT", () => {
 
   test("the issuer option replaces the origin, and the keys are found through it", async () => {
     const issuer = `${origin}/api/auth`
-    const jwtOptions = { algorithm: "ES256", key: privateKeys.ES256, issuer } as const
+    const jwtOptions = { algorithm: "RS256", key: privateKey, issuer } as const
 
     for (const options of [{}, { origin: undefined }]) {
       const { app, browser } = await setup(jwtOptions, options)
@@ -1714,9 +1709,7 @@ describe("validateSessionJWT", () => {
     for (const options of algorithms) {
       const other = { ...options, issuer: "partner", audience } as const
 
-      const key = Object.values(privateKeys).includes(options.key as string)
-        ? (options.key as string)
-        : otherSecret
+      const key = options.algorithm === "RS256" ? privateKey : otherSecret
 
       const jwt = await createJWTFor(app, browser, {
         ...other,
@@ -1873,7 +1866,7 @@ describe("validateSessionJWT", () => {
   )
 
   test("the address of the keys never comes from the request", async () => {
-    const jwt = { algorithm: "ES256", key: privateKeys.ES256 } as const
+    const jwt = { algorithm: "RS256", key: privateKey } as const
     const path = "/.well-known/openid-configuration"
     const url = "https://attacker.example.com"
 
@@ -1909,18 +1902,21 @@ describe("validateSessionJWT", () => {
   })
 
   test("a key in a call can be a list, and isn't published", async () => {
-    const { app, browser } = await setup({ algorithm: "ES256", key: privateKeys.ES256 })
+    const { app, browser } = await setup({ algorithm: "RS256", key: privateKey })
     const jwt = await createJWTFor(app, browser, { algorithm: "HS256", key: otherSecret })
     await app.auth.validateSessionJWT(jwt, { algorithm: "HS256", key: [secret, otherSecret] })
-    const own = await createJWTFor(app, browser, { key: createECKey() })
+    const own = await createJWTFor(app, browser, { key: createRSAKey() })
     expect(await verifyWithPublicKey(app, own)).toBe(false)
     expect((await app.auth.getJWKS()).keys).toHaveLength(1)
   })
 
   test("a private key in a call is only read once, and the oldest of 100 is forgotten", async () => {
     const { app, browser } = await setup()
-    const key = createECKey()
-    const call = { algorithm: "ES256", key, audience } as const
+    const key = createRSAKey()
+    // The same key in another format is read again, and making 100 RSA keys takes long.
+    const pem = (width: number) => privateKey.replace(new RegExp(`.{${width}}`, "g"), "$&\n")
+    const otherKeys = Array.from({ length: 100 }, (_, index) => pem(index + 1))
+    const call = { algorithm: "RS256", key, audience } as const
     const jwt = await createJWTFor(app, browser, call)
     const importKey = vi.spyOn(crypto.subtle, "importKey")
 
@@ -1929,8 +1925,8 @@ describe("validateSessionJWT", () => {
       await expectInvalid(app, "", call)
       expect(importKey).not.toHaveBeenCalled()
 
-      for (let index = 0; index < 100; index++) {
-        await expectInvalid(app, jwt, { ...call, key: createECKey() })
+      for (const other of otherKeys) {
+        await expectInvalid(app, jwt, { ...call, key: other })
       }
 
       importKey.mockClear()
@@ -2064,7 +2060,7 @@ describe("enabled: false", () => {
 
   test("creates, accepts and publishes nothing", async () => {
     const { app, browser } = await setup(
-      { algorithm: "ES256", key: privateKeys.ES256, enabled: false },
+      { algorithm: "RS256", key: privateKey, enabled: false },
       { origin }
     )
 

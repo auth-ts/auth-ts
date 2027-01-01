@@ -1,5 +1,6 @@
 import type { CodeOptions } from "./code_delivery"
 import type { Feature } from "./feature_options"
+import type { TOTPAlgorithm } from "./totp"
 
 export interface TOTPOptions {
   /** The name of your app, which authenticator apps show next to the account. */
@@ -9,6 +10,12 @@ export interface TOTPOptions {
    * To change it, pass a list with the new one first.
    */
   encryptionKey: string | string[]
+  /**
+   * How new authenticator apps make their codes. `SHA1` by default, which apps expect. Some
+   * ignore `SHA256` and show codes that never work, so nobody can finish the setup with those. The ones
+   * that people already set up keep theirs.
+   */
+  algorithm?: TOTPAlgorithm
 }
 
 // These aren't interfaces, because the declarations of an app can't name one that isn't exported.

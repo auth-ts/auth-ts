@@ -6,9 +6,11 @@ import {
   createAuth,
   type EmailCodeDelivery,
   type OAuthProvider,
+  type PasskeyAlgorithm,
   type PasskeyOptions,
   type PasswordOptions,
-  type PhoneCodeDelivery
+  type PhoneCodeDelivery,
+  type TOTPAlgorithm
 } from "../../src/index"
 import { createAuthClient } from "../../src/client"
 
@@ -169,7 +171,7 @@ export const dynamicSettings = (options: AuthOptions, code?: CodeOptions): void 
   // @ts-expect-error misspelled
   createAuth({ ...options, basePat: "/auth" })
   createAuth({ database, emailAddress, passkey: {}, signinCode: code })
-  createAuth({ ...options, jwt: { algorithm: "ES256", key: ["a", "b"] } })
+  createAuth({ ...options, jwt: { algorithm: "RS256", key: ["a", "b"] } })
   createAuth({ ...options, jwt: flag ? { key: "a" } : undefined })
   createAuth({ database, emailAddress, passkey: {}, password: flag ? password : undefined })
   createAuth({ database, emailAddress, passkey: {}, ...(flag ? { signinCode } : {}) })
@@ -226,6 +228,25 @@ export const providersWrapper = <Providers extends Record<string, OAuthProvider>
 ): void => {
   createAuth({ database, oauth: providers })
   createAuth({ database, emailAddress, passkey: {}, oauth: providers })
+}
+
+export const algorithms = (algorithm: PasskeyAlgorithm, totpAlgorithm: TOTPAlgorithm): void => {
+  const registrationAlgorithms = ["ML-DSA-65", "ES256"] as const
+  createAuth({ database, emailAddress, password, passkey: { registrationAlgorithms } })
+
+  createAuth({
+    database,
+    emailAddress,
+    password: { twoFactor: { totp: { ...totp, algorithm: totpAlgorithm } } },
+    passkey: { allowPasskeyOnly: true, registrationAlgorithms: [algorithm] }
+  })
+
+  // @ts-expect-error new passkeys can't use it
+  createAuth({ database, emailAddress, password, passkey: { registrationAlgorithms: ["EdDSA"] } })
+  // @ts-expect-error neither can authenticator apps
+  createAuth({ database, password: { twoFactor: { totp: { ...totp, algorithm: "SHA512" } } } })
+  // @ts-expect-error or JWTs
+  createAuth({ database, emailAddress, password, jwt: { key: "a", algorithm: "ES256" } })
 }
 
 export const secondSteps = (): void => {

@@ -194,7 +194,7 @@ export const everything = (): void => {
     signinCode: { emailAddress: true, phoneNumber: true },
     oauth: { acme },
     session: { accountSwitching: true },
-    jwt: { key, algorithm: "ES256" },
+    jwt: { key, algorithm: "RS256" },
     setCookie,
     applicationActions: ["export_data"]
   })
@@ -246,13 +246,13 @@ export const addedOptions = (): void => {
 export const sessionJWTs = (options: SessionJWTOptions): void => {
   const secret = createAuth({ ...email, setCookie, jwt: { key } })
   has<typeof secret, EmailOnly | "validateRequestSessionJWT">(true)
-  const publicKey = createAuth({ ...email, setCookie, jwt: { key, algorithm: "EdDSA" } })
+  const publicKey = createAuth({ ...email, setCookie, jwt: { key, algorithm: "RS256" } })
   has<typeof publicKey, EmailOnly | "validateRequestSessionJWT" | "getJWKS">(true)
   // It can't save the JWT.
   const withoutCookie = createAuth({ ...email, jwt: { key } })
   has<typeof withoutCookie, EmailOnly>(true)
   // It reads the database instead. The others throw, whatever is in the call.
-  const off = createAuth({ ...email, jwt: { enabled: false, algorithm: "ES256" } })
+  const off = createAuth({ ...email, jwt: { enabled: false, algorithm: "RS256" } })
   has<typeof off, Exclude<EmailOnly, JWTs> | "validateRequestSessionJWT">(true)
   const dynamic = createAuth({ ...email, jwt: { enabled: flag, key } })
   has<typeof dynamic, EmailOnly | "validateRequestSessionJWT">(true)
@@ -261,7 +261,7 @@ export const sessionJWTs = (options: SessionJWTOptions): void => {
   const either = createAuth({
     ...email,
     setCookie,
-    jwt: flag ? { enabled: false, algorithm: "ES256" } : { key }
+    jwt: flag ? { enabled: false, algorithm: "RS256" } : { key }
   })
 
   has<typeof either, EmailOnly | "validateRequestSessionJWT">(true)

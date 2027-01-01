@@ -142,6 +142,7 @@ test("WebAuthn registration can resume with its challenge and IDs, and saved pas
     "phoneNumber",
     "phoneNumberVerified",
     "passkeyRegistrationChallenge",
+    "pubKeyCredParams",
     "passkeyWebauthnCredentialId",
     "passkeyWebauthnAuthenticatorId"
   )

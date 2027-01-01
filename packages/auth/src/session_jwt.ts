@@ -39,7 +39,7 @@ import type { Server, SharedServer } from "./server"
 import { isTemporarySessionToken, parseSessionToken } from "./session_token"
 import { fromUnixSeconds, toUnixSeconds } from "./time"
 
-export type SessionJWTAlgorithm = "HS256" | "ES256" | "EdDSA" | "RS256"
+export type SessionJWTAlgorithm = "HS256" | "RS256"
 
 // Not an interface, because the declarations of an app can't name one that isn't exported.
 type JWTSettings = {
@@ -49,14 +49,14 @@ type JWTSettings = {
    */
   enabled?: boolean
   /**
-   * How JWTs are signed. `HS256` by default, with a secret that only your own apps have. With `ES256`,
-   * `EdDSA` or `RS256`, any service can check them with the public key in `/api/auth/jwks.json`.
+   * How JWTs are signed. `HS256` by default, with a secret that only your own apps have. With `RS256`,
+   * any service can check them with the public key in `/api/auth/jwks.json`.
    */
   algorithm?: SessionJWTAlgorithm
   /**
-   * For `HS256`, at least 32 characters from `openssl rand -base64 32`. Otherwise a private key in
-   * PKCS #8 format. To change it, pass a list. The first one signs, and all of them are accepted.
-   * Only `enabled: false` works without one.
+   * For `HS256`, at least 32 characters from `openssl rand -base64 32`. For `RS256`, a private RSA key
+   * in PKCS #8 format. Use 3072 bits. It needs at least 2048. To change it, pass a list. The first one
+   * signs, and all of them are accepted. Only `enabled: false` works without one.
    */
   key?: string | string[]
   /**
@@ -135,7 +135,7 @@ export interface PublicJWK {
   kid: string
   alg: string
   use: string
-  /** The rest depends on the algorithm, such as `crv`, `x` and `y`. */
+  /** The rest of the public key, `n` and `e`. */
   [member: string]: string
 }
 
@@ -163,10 +163,10 @@ const serviceJWTType = "JWT"
 
 const reservedClaims = ["iss", "sub", "aud", "exp", "nbf", "iat", "jti", "session"]
 
-const algorithms: SessionJWTAlgorithm[] = ["HS256", "ES256", "EdDSA", "RS256"]
+const algorithms: SessionJWTAlgorithm[] = ["HS256", "RS256"]
 
 // The rest of the key is private.
-const publicJWKMembers = ["kty", "crv", "x", "y", "n", "e"] as const
+const publicJWKMembers = ["kty", "n", "e"] as const
 
 function decodePrivateKey(key: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(decodeBase64(key.replace(/-----[A-Z ]+-----|\s/g, "")))
@@ -215,7 +215,7 @@ function checkText(name: string, value: unknown): void {
 
 function checkAlgorithm(name: string, algorithm: SessionJWTAlgorithm): void {
   if (!algorithms.includes(algorithm)) {
-    throw new Error(`${name} must be HS256, ES256, EdDSA or RS256`)
+    throw new Error(`${name} must be HS256 or RS256`)
   }
 }
 
@@ -359,7 +359,10 @@ async function importPrivateKey(algorithm: string, privateKey: string): Promise<
       })
     )
 
-    if (algorithm === "RS256" && decodeBase64urlIgnorePadding(publicJWK.n!).length < 256) {
+    const modulus = decodeBase64urlIgnorePadding(publicJWK.n!)
+
+    // The first byte can start with zeros.
+    if (modulus.length * 8 - (Math.clz32(modulus[0]!) - 24) < 2048) {
       throw new Error("an RSA key needs at least 2048 bits")
     }
 
@@ -786,7 +789,7 @@ export function checkJWKSOptions(shared: SharedServer): void {
   }
 
   if (!hasPublicJWKs(shared)) {
-    throw new Error("getJWKS needs jwt.algorithm to be ES256, EdDSA or RS256")
+    throw new Error("getJWKS needs jwt.algorithm to be RS256")
   }
 }
 

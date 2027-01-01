@@ -1,368 +1,149 @@
-import { createPublicKey, verify } from "node:crypto"
-import { encodeBase64urlNoPadding, encodeHexLowerCase } from "@oslojs/encoding"
+import { Buffer } from "node:buffer"
+import { createPublicKey, type KeyObject, verify } from "node:crypto"
+import { decodeHex, encodeHexLowerCase } from "@oslojs/encoding"
+import type { PasskeyAlgorithm } from "../passkey_algorithms"
 import { createAssertionSignatureMessage } from "./parse"
 
-const ed25519SmallOrderKeys = new Set([
-  "0000000000000000000000000000000000000000000000000000000000000000",
-  "0100000000000000000000000000000000000000000000000000000000000000",
-  "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
-  "0000000000000000000000000000000000000000000000000000000000000080",
-  "0100000000000000000000000000000000000000000000000000000000000080",
-  "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-  "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
-  "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
-  "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
-  "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85"
-])
-
-function isCanonicalEd25519Y(x: Uint8Array): boolean {
-  if ((x[31]! & 0x7f) !== 0x7f) {
-    return true
-  }
-
-  for (let i = 1; i < 31; i++) {
-    if (x[i] !== 0xff) {
-      return true
-    }
-  }
-
-  return x[0]! < 0xed
+interface COSEAlgorithm {
+  // https://www.iana.org/assignments/cose/cose.xhtml#algorithms
+  id: number
+  hash: "sha256" | "sha384" | null
+  // WebAuthn only allows one encoding of each key. Text is hex that's always the same, and a number is the
+  // length of a value of the key.
+  cose: (string | number)[]
+  // What goes around those values in the format that node:crypto reads.
+  spki: [start: string, end: string]
 }
 
-export function verifyCOSEPublicKey(cosePublicKey: Uint8Array): number {
-  if (cosePublicKey.length < 1) {
-    throw new Error("invalid major type")
+// ML-DSA is from RFC 9964. In the order that new passkeys prefer.
+const coseAlgorithms: Record<PasskeyAlgorithm, COSEAlgorithm> = {
+  "ML-DSA-65": {
+    id: -49,
+    hash: null,
+    cose: ["a30107033830205907a0", 1952],
+    spki: ["308207b2300b0609608648016503040312038207a100", ""]
+  },
+  "ML-DSA-44": {
+    id: -48,
+    hash: null,
+    cose: ["a3010703382f20590520", 1312],
+    spki: ["30820532300b06096086480165030403110382052100", ""]
+  },
+  "ML-DSA-87": {
+    id: -50,
+    hash: null,
+    cose: ["a3010703383120590a20", 2592],
+    spki: ["30820a32300b060960864801650304031303820a2100", ""]
+  },
+  ES384: {
+    id: -35,
+    hash: "sha384",
+    cose: ["a501020338222002215830", 48, "225830", 48],
+    spki: ["3076301006072a8648ce3d020106052b8104002203620004", ""]
+  },
+  RS256: {
+    id: -257,
+    hash: "sha256",
+    cose: ["a401030339010020590100", 256, "2143010001"],
+    spki: ["30820122300d06092a864886f70d01010105000382010f003082010a0282010100", "0203010001"]
+  },
+  ES256: {
+    id: -7,
+    hash: "sha256",
+    cose: ["a5010203262001215820", 32, "225820", 32],
+    spki: ["3059301306072a8648ce3d020106082a8648ce3d03010703420004", ""]
+  }
+}
+
+export const passkeyAlgorithms: PasskeyAlgorithm[] = Object.keys(
+  coseAlgorithms
+) as PasskeyAlgorithm[]
+
+export function getCOSEAlgorithmId(algorithm: PasskeyAlgorithm): number {
+  return coseAlgorithms[algorithm].id
+}
+
+export interface COSEPublicKey {
+  algorithm: PasskeyAlgorithm
+  /** What follows it in authenticator data are extensions. */
+  size: number
+  publicKey: KeyObject
+}
+
+// Returns null if it isn't a key for this algorithm.
+function readKey(
+  bytes: Uint8Array,
+  parts: readonly (string | number)[]
+): { size: number; values: Uint8Array[] } | null {
+  const values: Uint8Array[] = []
+  let size = 0
+
+  for (const part of parts) {
+    const length = typeof part === "string" ? part.length / 2 : part
+    const value = bytes.subarray(size, size + length)
+    size += length
+
+    if (typeof part === "number") {
+      values.push(value)
+    } else if (encodeHexLowerCase(value) !== part) {
+      return null
+    }
   }
 
-  if (cosePublicKey[0]! >> 5 !== 5) {
-    throw new Error("expected map major type")
-  }
+  return bytes.length < size ? null : { size, values }
+}
 
-  if ((cosePublicKey[0]! & 0x1f) >= 24) {
-    throw new Error("cbor map too large")
-  }
+/** Reads the key at the start of the bytes. Registrations and signatures use the same rules. */
+export function parseCOSEPublicKey(bytes: Uint8Array): COSEPublicKey {
+  for (const algorithm of passkeyAlgorithms) {
+    const { cose, spki } = coseAlgorithms[algorithm]
+    const read = readKey(bytes, cose)
 
-  const mapSize = cosePublicKey[0]! & 0x1f
-
-  if (mapSize < 1) {
-    throw new Error("invalid map size")
-  }
-
-  if (cosePublicKey.length > 2 && cosePublicKey[1] === 0x01 && cosePublicKey[2] === 0x01) {
-    if (
-      mapSize < 2 ||
-      cosePublicKey.length < 5 ||
-      cosePublicKey[3] !== 0x03 ||
-      cosePublicKey[4] !== 0x27
-    ) {
-      throw new Error("expected algorithm of eddsa")
+    if (read === null) {
+      continue
     }
 
-    if (cosePublicKey.length < 42) {
-      throw new Error("invalid eddsa public key size")
-    }
+    const { size, values } = read
 
-    if (mapSize !== 4) {
-      throw new Error("invalid eddsa public key cbor map size")
-    }
-
-    if (cosePublicKey[5] !== 0x20 || cosePublicKey[6] !== 0x06) {
-      throw new Error("expected curve of ed25519")
-    }
-
-    if (cosePublicKey[7] !== 0x21 || cosePublicKey[8] !== 0x58 || cosePublicKey[9] !== 32) {
-      throw new Error("expected x to be a 32-byte binary string")
-    }
-
-    const x = cosePublicKey.slice(10, 42)
-
-    if (!isCanonicalEd25519Y(x) || ed25519SmallOrderKeys.has(encodeHexLowerCase(x))) {
+    // node:crypto accepts other moduli. This one has exactly 2048 bits, and is never even.
+    if (algorithm === "RS256" && (values[0]![0]! < 0x80 || values[0]![255]! % 2 === 0)) {
       throw new Error("invalid public key")
     }
 
+    const key = Buffer.concat([decodeHex(spki[0]), ...values, decodeHex(spki[1])])
+
     try {
-      createPublicKey({
-        key: { kty: "OKP", crv: "Ed25519", x: encodeBase64urlNoPadding(x) },
-        format: "jwk"
-      })
+      // Also checks that the point is on the curve.
+      return {
+        algorithm,
+        size,
+        publicKey: createPublicKey({ key, format: "der", type: "spki" })
+      }
     } catch {
       throw new Error("invalid public key")
     }
-
-    return 42
   }
 
-  if (cosePublicKey.length > 2 && cosePublicKey[1] === 0x01 && cosePublicKey[2] === 0x02) {
-    if (
-      mapSize < 2 ||
-      cosePublicKey.length < 5 ||
-      cosePublicKey[3] !== 0x03 ||
-      cosePublicKey[4] !== 0x26
-    ) {
-      throw new Error("expected algorithm of es256")
-    }
-
-    if (mapSize !== 5) {
-      throw new Error("invalid es256 public key cbor map size")
-    }
-
-    if (cosePublicKey.length < 77) {
-      throw new Error("invalid es256 public key size")
-    }
-
-    if (cosePublicKey[5] !== 0x20 || cosePublicKey[6] !== 0x01) {
-      throw new Error("expected curve of p-256")
-    }
-
-    if (cosePublicKey[7] !== 0x21 || cosePublicKey[8] !== 0x58 || cosePublicKey[9] !== 32) {
-      throw new Error("expected x to be a 32-byte binary string")
-    }
-
-    if (cosePublicKey[42] !== 0x22 || cosePublicKey[43] !== 0x58 || cosePublicKey[44] !== 32) {
-      throw new Error("expected y to be a 32-byte binary string")
-    }
-
-    try {
-      createES256PublicKey(cosePublicKey)
-    } catch {
-      throw new Error("invalid public key")
-    }
-
-    return 77
-  }
-
-  if (cosePublicKey.length > 2 && cosePublicKey[1] === 0x01 && cosePublicKey[2] === 0x03) {
-    if (
-      mapSize < 2 ||
-      cosePublicKey.length < 7 ||
-      cosePublicKey[3] !== 0x03 ||
-      cosePublicKey[4] !== 0x39 ||
-      cosePublicKey[5] !== 0x01 ||
-      cosePublicKey[6] !== 0x00
-    ) {
-      throw new Error("expected algorithm of rs256")
-    }
-
-    if (mapSize !== 4) {
-      throw new Error("invalid rs256 public key cbor map size")
-    }
-
-    if (cosePublicKey.length < 272) {
-      throw new Error("invalid rs256 public key size")
-    }
-
-    if (
-      cosePublicKey[7] !== 0x20 ||
-      cosePublicKey[8] !== 0x59 ||
-      cosePublicKey[9] !== 0x01 ||
-      cosePublicKey[10] !== 0x00
-    ) {
-      throw new Error("expected n to be a 256-byte binary string")
-    }
-
-    if (cosePublicKey[11]! >> 7 !== 1) {
-      throw new Error("expected n to be 2048 bit")
-    }
-
-    if (
-      cosePublicKey[267] !== 0x21 ||
-      cosePublicKey[268] !== 0x43 ||
-      cosePublicKey[269] !== 0x01 ||
-      cosePublicKey[270] !== 0x00 ||
-      cosePublicKey[271] !== 0x01
-    ) {
-      throw new Error("expected e of 65537")
-    }
-
-    const n = cosePublicKey.slice(11, 267)
-
-    if ((n[255]! & 1) !== 1) {
-      throw new Error("invalid public key")
-    }
-
-    try {
-      createPublicKey({
-        key: { kty: "RSA", n: encodeBase64urlNoPadding(n), e: "AQAB" },
-        format: "jwk"
-      })
-    } catch {
-      throw new Error("invalid public key")
-    }
-
-    return 272
-  }
-
-  throw new Error("unknown key type")
+  throw new Error("unsupported public key")
 }
 
-function createES256PublicKey(cosePublicKey: Uint8Array) {
-  return createPublicKey({
-    key: {
-      kty: "EC",
-      crv: "P-256",
-      x: encodeBase64urlNoPadding(cosePublicKey.slice(10, 42)),
-      y: encodeBase64urlNoPadding(cosePublicKey.slice(45, 77))
-    },
-    format: "jwk"
-  })
-}
-
-export async function verifyAssertionSignatureWithCOSEPublicKey(
+export function verifyAssertionSignatureWithCOSEPublicKey(
   cosePublicKey: Uint8Array,
   signature: Uint8Array,
   authenticatorData: Uint8Array,
   clientDataJSON: Uint8Array
-): Promise<boolean> {
+): boolean {
+  const { algorithm, size, publicKey } = parseCOSEPublicKey(cosePublicKey)
+
+  if (size !== cosePublicKey.length) {
+    throw new Error("left over bytes")
+  }
+
   const message = createAssertionSignatureMessage(authenticatorData, clientDataJSON)
 
-  if (cosePublicKey.length < 1) {
-    throw new Error("invalid major type")
+  try {
+    return verify(coseAlgorithms[algorithm].hash, message, publicKey, signature)
+  } catch {
+    return false
   }
-
-  if (cosePublicKey[0]! >> 5 !== 5) {
-    throw new Error("expected map major type")
-  }
-
-  if ((cosePublicKey[0]! & 0x1f) >= 24) {
-    throw new Error("cbor map too large")
-  }
-
-  const mapSize = cosePublicKey[0]! & 0x1f
-
-  if (mapSize < 1) {
-    throw new Error("invalid map size")
-  }
-
-  if (cosePublicKey.length > 2 && cosePublicKey[1] === 0x01 && cosePublicKey[2] === 0x01) {
-    if (
-      mapSize < 2 ||
-      cosePublicKey.length < 5 ||
-      cosePublicKey[3] !== 0x03 ||
-      cosePublicKey[4] !== 0x27
-    ) {
-      throw new Error("expected algorithm of eddsa")
-    }
-
-    if (cosePublicKey.length !== 42) {
-      throw new Error("invalid eddsa public key size")
-    }
-
-    if (mapSize !== 4) {
-      throw new Error("invalid eddsa public key cbor map size")
-    }
-
-    if (cosePublicKey[5] !== 0x20 || cosePublicKey[6] !== 0x06) {
-      throw new Error("expected curve of ed25519")
-    }
-
-    if (cosePublicKey[7] !== 0x21 || cosePublicKey[8] !== 0x58 || cosePublicKey[9] !== 32) {
-      throw new Error("expected x to be a 32-byte binary string")
-    }
-
-    const x = cosePublicKey.slice(10, 42)
-
-    const publicKey = await crypto.subtle.importKey("raw", x, { name: "Ed25519" }, false, [
-      "verify"
-    ])
-
-    return await crypto.subtle.verify({ name: "Ed25519" }, publicKey, signature.slice(), message)
-  }
-
-  if (cosePublicKey.length > 2 && cosePublicKey[1] === 0x01 && cosePublicKey[2] === 0x02) {
-    if (
-      mapSize < 2 ||
-      cosePublicKey.length < 5 ||
-      cosePublicKey[3] !== 0x03 ||
-      cosePublicKey[4] !== 0x26
-    ) {
-      throw new Error("expected algorithm of es256")
-    }
-
-    if (mapSize !== 5) {
-      throw new Error("invalid es256 public key cbor map size")
-    }
-
-    if (cosePublicKey.length !== 77) {
-      throw new Error("invalid es256 public key size")
-    }
-
-    if (cosePublicKey[5] !== 0x20 || cosePublicKey[6] !== 0x01) {
-      throw new Error("expected curve of p-256")
-    }
-
-    if (cosePublicKey[7] !== 0x21 || cosePublicKey[8] !== 0x58 || cosePublicKey[9] !== 32) {
-      throw new Error("expected x to be a 32-byte binary string")
-    }
-
-    if (cosePublicKey[42] !== 0x22 || cosePublicKey[43] !== 0x58 || cosePublicKey[44] !== 32) {
-      throw new Error("expected y to be a 32-byte binary string")
-    }
-
-    const publicKey = createES256PublicKey(cosePublicKey)
-
-    try {
-      return verify("sha256", message, publicKey, signature)
-    } catch {
-      return false
-    }
-  }
-
-  if (cosePublicKey.length > 2 && cosePublicKey[1] === 0x01 && cosePublicKey[2] === 0x03) {
-    if (
-      mapSize < 2 ||
-      cosePublicKey.length < 7 ||
-      cosePublicKey[3] !== 0x03 ||
-      cosePublicKey[4] !== 0x39 ||
-      cosePublicKey[5] !== 0x01 ||
-      cosePublicKey[6] !== 0x00
-    ) {
-      throw new Error("expected algorithm of rs256")
-    }
-
-    if (mapSize !== 4) {
-      throw new Error("invalid rs256 public key cbor map size")
-    }
-
-    if (cosePublicKey.length !== 272) {
-      throw new Error("invalid rs256 public key size")
-    }
-
-    if (
-      cosePublicKey[7] !== 0x20 ||
-      cosePublicKey[8] !== 0x59 ||
-      cosePublicKey[9] !== 0x01 ||
-      cosePublicKey[10] !== 0x00
-    ) {
-      throw new Error("expected n to be a 256-byte binary string")
-    }
-
-    const n = cosePublicKey.slice(11, 267)
-
-    if ((n[0]! & 0x80) === 0) {
-      throw new Error("expected n to be 2048 bits")
-    }
-
-    if (
-      cosePublicKey[267] !== 0x21 ||
-      cosePublicKey[268] !== 0x43 ||
-      cosePublicKey[269] !== 0x01 ||
-      cosePublicKey[270] !== 0x00 ||
-      cosePublicKey[271] !== 0x01
-    ) {
-      throw new Error("expected e of 65537")
-    }
-
-    const publicKey = createPublicKey({
-      key: { kty: "RSA", n: encodeBase64urlNoPadding(n), e: "AQAB" },
-      format: "jwk"
-    })
-
-    try {
-      return verify("sha256", message, publicKey, signature)
-    } catch {
-      return false
-    }
-  }
-
-  throw new Error("unknown key type")
 }

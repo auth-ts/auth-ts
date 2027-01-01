@@ -1,6 +1,7 @@
 import type { EmailCodeDelivery } from "./code_delivery"
 import { emailTypeSignedInNotification, logActionInternalError, logRequestEmail } from "./logging"
 import type { ActionServer, Server } from "./server"
+import type { PasskeyAlgorithm } from "./passkey_algorithms"
 
 // Not an interface, because the package doesn't export it, so the declarations of an app can't name it.
 export type PasswordNotifications = {
@@ -12,6 +13,12 @@ export interface PasskeyOptions {
   enabled?: boolean
   /** Lets each user turn off every other way to sign in, and adds recovery codes. */
   allowPasskeyOnly?: boolean
+  /**
+   * How new passkeys can sign, in the order you prefer. The browser and the device choose one of them,
+   * and your server refuses any other. By default, `["ML-DSA-65", "ML-DSA-44", "ML-DSA-87", "ES384",
+   * "RS256", "ES256"]`. Passkeys that people already have keep working.
+   */
+  registrationAlgorithms?: readonly PasskeyAlgorithm[]
   sendPasskeyRegisteredNotificationEmail?: (
     emailAddress: string,
     passkeyName: string
@@ -80,7 +87,7 @@ export interface EmailAddressOptions {
 
 export type Emails = EmailAddressOptions &
   PasswordNotifications &
-  Omit<PasskeyOptions, "enabled" | "allowPasskeyOnly">
+  Omit<PasskeyOptions, "enabled" | "allowPasskeyOnly" | "registrationAlgorithms">
 
 // The option that each function belongs to.
 export const emailOptionNames: Record<keyof Emails, "emailAddress" | "password" | "passkey"> = {

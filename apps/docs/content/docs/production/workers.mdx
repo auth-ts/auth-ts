@@ -1,6 +1,6 @@
 ---
 title: "Cloudflare Workers"
-description: "Leave enough CPU time for hashing."
+description: "Leave enough CPU time for hashing, and turn on Node.js compatibility."
 ---
 
 Use the [Workers Paid plan](https://developers.cloudflare.com/workers/platform/pricing/) in production if people sign in with passwords or codes, or verify an email address or phone number.
@@ -15,3 +15,14 @@ One hash took about 17 ms when we measured it in the Workers runtime on a fast d
 [Workers Free](https://developers.cloudflare.com/workers/platform/limits/#cpu-time) allows 10 ms of CPU time per request. Going over it now and then works, but Cloudflare stops a Worker that does it consistently, and its requests fail with error 1102. Workers Paid allows 30 seconds by default.
 
 Signing in with a passkey or a provider doesn't hash anything this way. The hashing settings can't be changed.
+
+## Compatibility
+
+auth.ts uses `node:crypto`, so your Worker needs the [`nodejs_compat`](https://developers.cloudflare.com/workers/runtime-apis/nodejs/) flag. [Passkeys with ML-DSA](/docs/production/algorithms#passkeys) are checked with it too. These are the settings of our examples:
+
+```ts
+compatibilityDate: "2026-12-16",
+compatibilityFlags: ["nodejs_compat"]
+```
+
+Our tests check published signatures for every passkey algorithm with these settings, in the Workers runtime on a computer. On December 31, 2026, the same checks also passed on Cloudflare itself.

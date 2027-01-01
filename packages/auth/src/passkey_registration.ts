@@ -14,6 +14,11 @@ import {
   passkeyCredentialFields,
   type PendingPasskey
 } from "./passkey"
+import {
+  createPasskeyPrompt,
+  createRegistrationChallenge,
+  type PasskeyPrompt
+} from "./passkey_algorithms"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
@@ -23,15 +28,13 @@ import {
   createVerificationDeletionStep,
   deleteUserVerification
 } from "./verification"
-import { generateChallenge } from "./webauthn/parse"
 
-export interface PasskeyRegistrationSession extends PendingPasskey {
+export interface PasskeyRegistrationSession extends PendingPasskey, PasskeyPrompt {
   id: string
   sessionId: string
   secretHash: Uint8Array
   identityVerified: boolean
   webauthnUserHandle: string
-  passkeyRegistrationChallenge: Uint8Array | null
   createdAt: Date
 }
 
@@ -48,7 +51,7 @@ export async function createPasskeyRegistrationSession(
   const now = new Date()
 
   const passkeyRegistrationSessionSecret = generateSessionSecret()
-  const passkeyRegistrationChallenge = generateChallenge()
+  const passkeyRegistrationChallenge = createRegistrationChallenge(server)
 
   const insertStep = createUserVerificationInsertStep({
     action: "passkey_registration",
@@ -115,7 +118,7 @@ export async function getPasskeyRegistrationSession(
     secretHash: record.secretHash!,
     identityVerified: record.identityVerified,
     webauthnUserHandle: record.targetId ?? record.userId!,
-    passkeyRegistrationChallenge: record.passkeyVerificationChallenge,
+    ...createPasskeyPrompt(server, record.passkeyVerificationChallenge, record.cosePublicKey),
     ...createPendingPasskey(record),
     createdAt: record.createdAt
   }

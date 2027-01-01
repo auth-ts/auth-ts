@@ -14,7 +14,7 @@ export const accepted: SessionJWTOptions[] = [
   { enabled: false, key },
   { enabled: true, key },
   { enabled, key },
-  { enabled, algorithm: "ES256", key: [key, key], expirationTime: "15m", audience: "a" },
+  { enabled, algorithm: "RS256", key: [key, key], expirationTime: "15m", audience: "a" },
   { key }
 ]
 

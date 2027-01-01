@@ -21,6 +21,7 @@ export function getCredentialErrorMessage(error: unknown): string {
 
 export async function createPasskeyCredential(
   challenge: string,
+  pubKeyCredParams: PublicKeyCredentialParameters[],
   webauthnUserHandle: string,
   username: string,
   excludeCredentialIds: string[]
@@ -34,11 +35,7 @@ export async function createPasskeyCredential(
         name: username,
         displayName: username
       },
-      pubKeyCredParams: [
-        { type: "public-key", alg: -8 },
-        { type: "public-key", alg: -7 },
-        { type: "public-key", alg: -257 }
-      ],
+      pubKeyCredParams,
       excludeCredentials: excludeCredentialIds.map((id) => ({
         type: "public-key",
         id: decodeBase64(id)

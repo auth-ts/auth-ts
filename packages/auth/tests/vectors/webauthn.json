@@ -1,0 +1,31 @@
+{
+  "source": "https://www.w3.org/TR/2026/REC-webauthn-3-20260825/#sctn-test-vectors",
+  "vectors": {
+    "ES256": {
+      "registration": {
+        "challenge": "AMMPt4UxxGTStncdq417YDwBFi8vpIa+pw8oOuVW4TA=",
+        "authenticatorData": "v6vDdDKViwYzYNOtZGHJxHNa5/jt1GWSpeDwFFKy5LVZAAAAAIRGzLmrHbN0dQsjZ/9vOh8AIPkfOR20ybL94OpwGJy6P7Y/V5umEiszrZT/PsMwCEvkpQECAyYgASFYIK/voW+XypstI+uGzLZAmNINuQhWBi6yScM6m2cvJt9hIlggkwpWuHovymYzSwNFir+HlxfBLMaO1zKQry4mZHlrkiA=",
+        "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIiwiY2hhbGxlbmdlIjoiQU1NUHQ0VXh4R1RTdG5jZHE0MTdZRHdCRmk4dnBJYS1wdzhvT3VWVzRUQSIsIm9yaWdpbiI6Imh0dHBzOi8vZXhhbXBsZS5vcmciLCJjcm9zc09yaWdpbiI6ZmFsc2UsImV4dHJhRGF0YSI6ImNsaWVudERhdGFKU09OIG1heSBiZSBleHRlbmRlZCB3aXRoIGFkZGl0aW9uYWwgZmllbGRzIGluIHRoZSBmdXR1cmUsIHN1Y2ggYXMgdGhpczogQmtRZURqZGNUQnJYQmlBd0pUTEU1USJ9"
+      },
+      "assertion": {
+        "challenge": "OcDnUhQXulTUPo3JUXT0I97pvzzYBP9tZchXyav01Ag=",
+        "authenticatorData": "v6vDdDKViwYzYNOtZGHJxHNa5/jt1GWSpeDwFFKy5LUZAAAAAA==",
+        "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiT2NEblVoUVh1bFRVUG8zSlVYVDBJOTdwdnp6WUJQOXRaY2hYeWF2MDFBZyIsIm9yaWdpbiI6Imh0dHBzOi8vZXhhbXBsZS5vcmciLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+        "signature": "MEYCIQD1Ck4uRAkknEqFO6NhKC8JhB303UVHoTqHeAIY3v/NOAIhAISArA8Lk1OBdPV1vxGh3V14xuSGAT+TcpXqE2U+Mx6H"
+      }
+    },
+    "ES384": {
+      "registration": {
+        "challenge": "VnsDCz4Ya8HRad1Ft5+eDYbx/WNHTaPq3lvbjbN5oMM=",
+        "authenticatorData": "v6vDdDKViwYzYNOtZGHJxHNa5/jt1GWSpeDwFFKy5LVZAAAAAOlQ3No72uHQh82jgKiXhIsAIJU64t2fKLGh1YAsg+H2WDO7l2mgjegtgSvCfBP8bwappQECAzgiIAIhWDBIZr2LAdp4np64BuXqsFrlpjhUIparBXovG7zptY+KCLkXE5C1ijesf//CxfRYV9oiWDAqCwJMf0tyByoflr0wpyYarpVx3TmHDrKeVcCUHGsI6JYpoeoSFqpkzlfCgHvzkBo=",
+        "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIiwiY2hhbGxlbmdlIjoiVm5zREN6NFlhOEhSYWQxRnQ1LWVEWWJ4X1dOSFRhUHEzbHZiamJONW9NTSIsIm9yaWdpbiI6Imh0dHBzOi8vZXhhbXBsZS5vcmciLCJjcm9zc09yaWdpbiI6ZmFsc2V9"
+      },
+      "assertion": {
+        "challenge": "/0HD0l29iWb7YeKO9eRwQeE37SaFIEEtdiAroK0tFFM=",
+        "authenticatorData": "v6vDdDKViwYzYNOtZGHJxHNa5/jt1GWSpeDwFFKy5LUNAAAAAA==",
+        "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiXzBIRDBsMjlpV2I3WWVLTzllUndRZUUzN1NhRklFRXRkaUFyb0swdEZGTSIsIm9yaWdpbiI6Imh0dHBzOi8vZXhhbXBsZS5vcmciLCJjcm9zc09yaWdpbiI6ZmFsc2V9",
+        "signature": "MGUCMQDk77tGdF7QDmfE1Rqyusqyr2L/qLfF/s7G19m/JYInUDSnE6PdcxaF7uga369qpj8CMBYWVTU/B+AYo8JTn43nyMTPiNTDLSvin+Tnb6CW7MlFi7/giV1XEpqzJBMObwaS2w=="
+      }
+    }
+  }
+}

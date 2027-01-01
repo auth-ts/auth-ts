@@ -36,6 +36,12 @@ Check these items before deploying your app.
 - **Generate `TOTP_ENCRYPTION_KEY` once** with `openssl rand -base64 32` and store it with your secrets if you offer authenticator apps.
 - **Plan for rotation.** Pass an array with the new key first and keep older keys until affected accounts have verified a code from their authenticator app (signing in another way does not re-encrypt the stored key). See [Change the encryption key](/docs/account/two-factor#change-the-encryption-key).
 
+## Algorithms
+
+- **Use Node.js 24.6 or newer on every server,** or [`nodejs_compat`](/docs/production/workers#compatibility) on Cloudflare Workers. Older versions can't check the passkeys that `passkey: true` offers first.
+- **Update every server before you add an algorithm** for passkeys or authenticator apps. See [Update several servers](/docs/production/algorithms#update-several-servers).
+- **Plan for the dates when NIST retires them.** The first one is January 2028, for `ES256` passkeys. See [Dates to plan for](/docs/production/algorithms#dates-to-plan-for).
+
 ## OAuth token encryption key
 
 - **Set `tokenEncryptionKey`** on OAuth providers (at least 32 characters, generated with `openssl rand -base64 32`) if you want to encrypt and rotate stored OAuth tokens independently of `clientSecret`.

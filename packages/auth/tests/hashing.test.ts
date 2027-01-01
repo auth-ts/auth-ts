@@ -29,7 +29,7 @@ test("Argon2 gives the same hash natively, in WebAssembly and in JavaScript", as
   const native = await hash(passwords)
   const { argon2 } = await vi.importActual<Partial<typeof NodeCrypto>>("node:crypto")
 
-  // Node 22 has no built-in Argon2.
+  // Node 24.6 has no built-in Argon2.
   if (argon2 !== undefined) {
     expect(instantiate).not.toHaveBeenCalled()
   }

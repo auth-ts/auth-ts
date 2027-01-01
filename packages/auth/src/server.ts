@@ -49,6 +49,7 @@ import {
 import type { OAuthProvider } from "./oauth"
 import { checkAuthOptions, checkURL } from "./option_checks"
 import { resolveBasePath } from "./base_path"
+import { type PasskeyAlgorithm, resolvePasskeyAlgorithms } from "./passkey_algorithms"
 import { generateLongItemId } from "./random"
 import {
   DatabaseLimit,
@@ -64,6 +65,7 @@ import type { CookiesOptions, SetCookie } from "./cookies"
 import { Semaphore } from "./semaphore"
 import type { AllowSignup } from "./signup"
 import type { ValidatePassword } from "./user"
+import { totpAlgorithms } from "./totp"
 import { webauthnAuthenticatorsJSON } from "./webauthn_authenticators"
 
 interface BaseAuthOptions extends LifecycleOptions {
@@ -126,7 +128,10 @@ export interface PasswordPhoneOptions extends PasswordSettings {
   twoFactor?: TwoFactorPhoneOptions
 }
 
-type PasskeyWithoutEmailOptions = Pick<PasskeyOptions, "enabled" | "allowPasskeyOnly">
+type PasskeyWithoutEmailOptions = Pick<
+  PasskeyOptions,
+  "enabled" | "allowPasskeyOnly" | "registrationAlgorithms"
+>
 
 interface SigninMethods {
   /**
@@ -185,6 +190,7 @@ export interface SharedServer extends Record<ActionOption, boolean>, LifecycleOp
   authMethods: Record<AuthMethod, boolean>
   enabledAuthMethods: Record<AuthMethod, boolean>
   identityVerification: boolean
+  passkeyRegistrationAlgorithms: PasskeyAlgorithm[]
   // What the database has, even while a method is turned off.
   emailAddressColumn: boolean
   usernameColumns: boolean
@@ -315,10 +321,14 @@ function checkTwoFactorOptions(
     throw new Error("password.twoFactor.totp needs an issuer and an encryptionKey")
   }
 
-  const { issuer } = totp
+  const { issuer, algorithm }: { issuer?: unknown; algorithm?: unknown } = totp
 
   if (issuer !== undefined && (typeof issuer !== "string" || issuer === "")) {
     throw new Error("password.twoFactor.totp.issuer must be a string that isn't empty")
+  }
+
+  if (algorithm !== undefined && !totpAlgorithms.some((name) => name === algorithm)) {
+    throw new Error("password.twoFactor.totp.algorithm must be SHA1 or SHA256")
   }
 }
 
@@ -564,6 +574,7 @@ export function createSharedServer(options: AuthOptions): SharedServer {
     identityVerificationPhoneCode,
     passkeyOnly: enabledAuthMethods.passkey && passkeyOnly,
     passkeyOnlyTables: passkeyOnly,
+    passkeyRegistrationAlgorithms: resolvePasskeyAlgorithms(passkeyOptions?.registrationAlgorithms),
     recoveryCodes: (enabledAuthMethods.passkey && passkeyOnly) || twoFactor,
     recoveryCodeTables: passkeyOnly || twoFactor,
     oauthProviders,

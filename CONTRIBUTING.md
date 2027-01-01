@@ -414,14 +414,14 @@ To stop supporting a version, change `oldest` in `versions.ts`, the oldest one i
 
 ## Supported Node versions
 
-Every pull request runs all tests on Node 26, and a `compatibility` job for 22 and 24:
+Every pull request runs all tests on Node 26, and a `compatibility` job for 24.6.0 and the latest 24. 24.6.0 is the oldest version that the package allows, because it was the first one with ML-DSA in `node:crypto`:
 
-- It packs the package once, installs that file in an empty app on 22, 24 and 26, generates a schema and signs a user up and in.
-- It runs the tests that depend on Node most on 22 and 24: password hashing, passkeys, TOTP, encryption and session JWTs. Add a file to that list in `.github/workflows/ci.yml` if it covers code that uses `node:crypto`, WebAssembly or anything else that differs between versions.
+- It packs the package once, installs that file in an empty app on each of them and 26, generates a schema and signs a user up and in.
+- It runs the tests that depend on Node most on both: password hashing, passkeys, TOTP, encryption and session JWTs. Add a file to that list in `.github/workflows/ci.yml` if it covers code that uses `node:crypto`, WebAssembly or anything else that differs between versions.
 
 A `mongodb` job runs the MongoDB tests on the oldest driver and the oldest server that the package allows. A `postgres` job runs [the tests that need a real server](#testing-on-a-postgres-server).
 
-The Release workflow runs all of the library's tests on 22, 24 and 26, and publishes nothing unless they pass on each. A change can therefore pass a pull request and still fail on 22 or 24 there.
+The Release workflow runs all of the library's tests on 24.6.0, 24 and 26, and publishes nothing unless they pass on each. A change can therefore pass a pull request and still fail on 24.6.0 or 24 there.
 
 To use the packed package yourself, pack it on Node 26:
 
@@ -430,7 +430,7 @@ pnpm --filter @auth-ts/auth build
 pnpm --filter @auth-ts/auth pack --out /tmp/auth.tgz
 ```
 
-Then switch to the version you want to test. It has to be 22.18 or newer, because earlier ones can't load TypeScript by themselves:
+Then switch to the version you want to test:
 
 ```bash
 packages/auth/tests/package/run.sh /tmp/auth.tgz

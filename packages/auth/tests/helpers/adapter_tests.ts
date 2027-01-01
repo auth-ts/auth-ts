@@ -340,6 +340,49 @@ export function testAdapter(open: () => Promise<TestDatabase>): void {
       expect(await database.findOne("user", { where: { id: "nobody" }, select: ["id"] })).toBeNull()
     }))
 
+  test("keeps every byte of the largest passkey, and compares all of them", () =>
+    use(async (database) => {
+      // The public key of ML-DSA-87.
+      const cosePublicKey = Uint8Array.from({ length: 2602 }, (_, index) => index)
+
+      const createPasskey = (id: string, key: Uint8Array): Step => ({
+        insert: "passkey",
+        values: {
+          id,
+          userId: "user",
+          name: "Laptop",
+          webauthnCredentialId: new TextEncoder().encode(id),
+          webauthnAuthenticatorId: new Uint8Array(16),
+          cosePublicKey: key,
+          backupEligible: false,
+          signCount: 0,
+          createdAt: at(1)
+        }
+      })
+
+      await database.transaction([createUser("user"), createPasskey("a", cosePublicKey)])
+
+      await expect(database.transaction([createPasskey("b", cosePublicKey)])).rejects.toThrow(
+        DatabaseConstraintError
+      )
+
+      const other = cosePublicKey.with(-1, 0)
+      await database.transaction([createPasskey("b", other)])
+
+      for (const [id, key] of [
+        ["a", cosePublicKey],
+        ["b", other]
+      ] as const) {
+        const passkey = await database.findOne("passkey", {
+          where: { cosePublicKey: key },
+          select: ["id", "cosePublicKey"]
+        })
+
+        expect(passkey!.id).toBe(id)
+        expect(Uint8Array.from(passkey!.cosePublicKey)).toEqual(key)
+      }
+    }))
+
   test("matches conditions", () =>
     use(async (database) => {
       await database.transaction([

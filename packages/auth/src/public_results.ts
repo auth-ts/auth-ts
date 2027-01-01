@@ -35,6 +35,7 @@ export const fields = {
     "createdAt",
     "webauthnUserHandle",
     "passkeyRegistrationChallenge",
+    "pubKeyCredParams",
     "passkeyWebauthnCredentialId",
     "passkeyWebauthnAuthenticatorId",
     "passkeyVerificationChallenge",
@@ -93,6 +94,7 @@ export const fields = {
     "createdAt",
     "webauthnUserHandle",
     "passkeyRegistrationChallenge",
+    "pubKeyCredParams",
     "passkeyWebauthnCredentialId",
     "passkeyWebauthnAuthenticatorId"
   ],
@@ -141,6 +143,7 @@ export const fields = {
     "phoneNumber",
     "phoneNumberVerified",
     "passkeyRegistrationChallenge",
+    "pubKeyCredParams",
     "passkeyWebauthnCredentialId",
     "passkeyWebauthnAuthenticatorId",
     "createdAt"

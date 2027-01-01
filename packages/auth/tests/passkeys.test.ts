@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { describe, expect, test } from "vitest"
-import { verifyCOSEPublicKey } from "../src/webauthn/cose"
+import { parseCOSEPublicKey } from "../src/webauthn/cose"
 import { parseAuthenticatorData, parseClientDataJSON } from "../src/webauthn/parse"
 import {
   createPasskeyRegistrationCredential,
@@ -11,34 +11,31 @@ import {
   signUp,
   verifyIdentityWithEmailCode
 } from "./helpers/app"
-import { createPasskey, type PasskeyAlgorithm } from "./helpers/passkey"
+import { createPasskey } from "./helpers/passkey"
 
 const emailAddress = "user@example.com"
 
-test.each<PasskeyAlgorithm>(["ES256", "EdDSA", "RS256"])(
-  "registers an %s passkey",
-  async (algorithm) => {
-    const app = await createTestApp()
-    const browser = app.openBrowser()
-    const userId = await signUp(app, browser)
-    const passkey = createPasskey({ algorithm })
-    await registerPasskey(app, browser, passkey, "Laptop")
+test("registers a passkey", async () => {
+  const app = await createTestApp()
+  const browser = app.openBrowser()
+  const userId = await signUp(app, browser)
+  const passkey = createPasskey()
+  await registerPasskey(app, browser, passkey, "Laptop")
 
-    expect(await app.auth.getUserPasskeys(userId)).toMatchObject([{ userId, name: "Laptop" }])
+  expect(await app.auth.getUserPasskeys(userId)).toMatchObject([{ userId, name: "Laptop" }])
 
-    expect(app.emails.at(-1)).toEqual({
-      type: "sendPasskeyRegisteredNotificationEmail",
-      emailAddress,
-      value: "Laptop"
-    })
+  expect(app.emails.at(-1)).toEqual({
+    type: "sendPasskeyRegisteredNotificationEmail",
+    emailAddress,
+    value: "Laptop"
+  })
 
-    expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
+  expect([...browser.cookies.keys()]).toEqual(["__Host-session_token"])
 
-    expect(await browser.sendAction("get_webauthn_credential_ids")).toMatchObject({
-      values: { webauthnCredentialIds: [passkey.credentialId] }
-    })
-  }
-)
+  expect(await browser.sendAction("get_webauthn_credential_ids")).toMatchObject({
+    values: { webauthnCredentialIds: [passkey.credentialId] }
+  })
+})
 
 test("takes the steps of a registration in order", async () => {
   const app = await createTestApp()
@@ -263,71 +260,16 @@ describe("WebAuthn validation hardening", () => {
     ).toBe("invalid_webauthn_client_data_json")
   })
 
-  test("rejects Ed25519 small-order and non-canonical COSE public keys", async () => {
-    const badEd25519HexKeys = [
-      // All 10 small-order point encodings
-      "0000000000000000000000000000000000000000000000000000000000000000",
-      "0100000000000000000000000000000000000000000000000000000000000000",
-      "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
-      "0000000000000000000000000000000000000000000000000000000000000080",
-      "0100000000000000000000000000000000000000000000000000000000000080",
-      "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-      "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
-      "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
-      "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
-      "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
-      // Non-canonical y >= 2^255 - 19
-      "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
-      "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
-      "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
-    ]
-
-    for (const hex of badEd25519HexKeys) {
-      const cose = Buffer.concat([
-        Buffer.from("a4010103272006215820", "hex"),
-        Buffer.from(hex, "hex")
-      ])
-
-      expect(() => verifyCOSEPublicKey(cose), hex).toThrow("invalid public key")
-    }
-
-    // End-to-end passkey registration rejects an Ed25519 small-order key.
-    const app = await createTestApp()
-    const browser = app.openBrowser()
-    await signUp(app, browser)
-    await expectOk(browser.run("start_passkey_registration"))
-    await verifyIdentityWithEmailCode(app, browser)
-
-    const { passkeyRegistrationSession } =
-      await app.auth.validateRequestPasskeyRegistrationSessionToken(browser.openPage())
-
-    const valid = createPasskey({ algorithm: "EdDSA" }).createCredential(
-      passkeyRegistrationSession.passkeyRegistrationChallenge!
-    )
-
-    const badCose = Buffer.concat([
-      Buffer.from("a4010103272006215820", "hex"),
-      Buffer.from(badEd25519HexKeys[0]!, "hex")
-    ])
-
-    expect(
-      await browser.run("set_passkey_registration_passkey_webauthn_credential", {
-        webauthnAuthenticatorData: buildRegistrationAuthData(badCose).toString("base64"),
-        webauthnClientDataJSON: valid.webauthnClientDataJSON
-      })
-    ).toBe("invalid_or_unsupported_public_key")
-  })
-
   test("rejects RS256 even modulus and ES256 off-curve COSE public keys", async () => {
     const rsaCred = createPasskey({ algorithm: "RS256" }).createCredential()
     const rsaAuthData = Buffer.from(rsaCred.webauthnAuthenticatorData, "base64")
     const validRsaCose = rsaAuthData.subarray(55 + 16)
-    expect(verifyCOSEPublicKey(validRsaCose)).toBe(272)
+    expect(parseCOSEPublicKey(validRsaCose)).toMatchObject({ algorithm: "RS256", size: 272 })
 
     const evenRsaCose = Buffer.from(validRsaCose)
     // Clear LSB of modulus n (at offset 11 + 255 = 266) so n is even.
     evenRsaCose[266] = evenRsaCose[266]! & 0xfe
-    expect(() => verifyCOSEPublicKey(evenRsaCose)).toThrow("invalid public key")
+    expect(() => parseCOSEPublicKey(evenRsaCose)).toThrow("invalid public key")
 
     // Off-curve ES256 (x = 1, y = 1 is not on P-256).
     const offCurveEs256 = Buffer.concat([
@@ -339,7 +281,7 @@ describe("WebAuthn validation hardening", () => {
       Buffer.from([1])
     ])
 
-    expect(() => verifyCOSEPublicKey(offCurveEs256)).toThrow("invalid public key")
+    expect(() => parseCOSEPublicKey(offCurveEs256)).toThrow("invalid public key")
 
     const app = await createTestApp()
     const browser = app.openBrowser()

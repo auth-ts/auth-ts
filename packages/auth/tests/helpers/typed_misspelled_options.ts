@@ -70,6 +70,9 @@ export const misspelled: Record<OptionWithSettings, () => void> = {
     // oxfmt-ignore
     // @ts-expect-error enabled
     createAuth({ database, emailAddress, password, passkey: { allowPasskeyOnly: true, enable: false } })
+    // oxfmt-ignore
+    // @ts-expect-error registrationAlgorithms
+    createAuth({ database, emailAddress, password, passkey: { registrationAlgorithm: ["ES256"] } })
   },
   signinCode: () => {
     // @ts-expect-error enabled
@@ -84,7 +87,7 @@ export const misspelled: Record<OptionWithSettings, () => void> = {
   },
   jwt: () => {
     // @ts-expect-error algorithm
-    createAuth({ database, emailAddress, password, jwt: { key: "a", algoritm: "ES256" } })
+    createAuth({ database, emailAddress, password, jwt: { key: "a", algoritm: "RS256" } })
   },
   cookies: () => {
     // @ts-expect-error prefix

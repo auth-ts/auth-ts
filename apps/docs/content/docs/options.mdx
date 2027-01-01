@@ -27,6 +27,8 @@ passkey: { allowPasskeyOnly: true }
 
 `emailAddress` and `phoneNumber` are what people can have on their account. Each one needs a [`sendCode`](/docs/production/delivery), which on its own turns on no sign-in method.
 
+You don't have to choose how passkeys, authenticator apps and JWTs sign. [Algorithms](/docs/production/algorithms) has the defaults and how to change them.
+
 ### Choose where codes go
 
 Without a choice, people can get the codes of `signinCode` and `password.reset` at any contact your app has. Each request sends one code to one of them. **If you add `phoneNumber` later, people can also sign in and reset their password by text.** List the ones you want to stop that. Everything you leave out is off:

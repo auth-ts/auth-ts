@@ -12,15 +12,11 @@ import {
   createSignupPasskeyCredential,
   createTestApp,
   expectOk,
-  generateRecoveryCodes,
   getUserId,
-  registerAccountRecoveryPasskey,
-  registerPasskey,
   signInWithPasskey,
   signUp,
   sortCookies,
   type TestApp,
-  updatePasskeyOnly,
   verifyIdentityWithEmailCode,
   verifySignupEmailAddress
 } from "./helpers/app"
@@ -39,16 +35,19 @@ import {
 } from "./helpers/mongo_database"
 import { toNamedId } from "./helpers/named_ids"
 import {
+  registrations,
+  startAccountRecovery,
+  verifyAccountRecoveryPasskey
+} from "./helpers/passkey_registrations"
+import {
   createPasskey,
   type CredentialOptions,
-  type PasskeyCredential,
   type SignatureOptions,
   type TestPasskey
 } from "./helpers/passkey"
 
 // From the passkey audit of USENIX Security 2026. Each of these was accepted before.
 const emailAddress = "user@example.com"
-const otherEmailAddress = "other@example.com"
 const signatureAction = "verify_identity_verification_passkey_webauthn_signature"
 const cookiePrefix = "__Host-passkey_signin_attempt_token_"
 
@@ -72,96 +71,6 @@ const databases: [string, CreateTestDatabase][] = [
 
 const createApp = (createDatabase?: CreateTestDatabase) =>
   createTestApp({ allowPasskeyOnly: true, rateLimit: false, createDatabase })
-
-// Every way to add a passkey, up to where the browser makes it.
-interface Registration {
-  browser: Browser
-  createCredential(passkey: TestPasskey, options?: CredentialOptions): Promise<PasskeyCredential>
-  setCredential(credential: PasskeyCredential): Promise<string>
-  complete(): Promise<string>
-}
-
-const registrations: [string, (app: TestApp) => Promise<Registration>][] = [
-  [
-    "a sign-up",
-    async (app) => {
-      const browser = app.openBrowser()
-      await verifySignupEmailAddress(app, browser, otherEmailAddress)
-
-      return {
-        browser,
-        createCredential: (passkey, options) =>
-          createSignupPasskeyCredential(app, browser, passkey, options),
-        setCredential: (credential) =>
-          browser.run("set_signup_passkey_webauthn_credential", credential),
-        complete: () => browser.run("set_signup_passkey_name", { passkeyName: "Copy" })
-      }
-    }
-  ],
-  [
-    "a signed-in user",
-    async (app) => {
-      const browser = app.openBrowser()
-      await signUp(app, browser, { emailAddress: otherEmailAddress })
-      await expectOk(browser.run("start_passkey_registration"))
-      await verifyIdentityWithEmailCode(app, browser)
-
-      return {
-        browser,
-        createCredential: (passkey, options) =>
-          createPasskeyRegistrationCredential(app, browser, passkey, options),
-        setCredential: (credential) =>
-          browser.run("set_passkey_registration_passkey_webauthn_credential", credential),
-        complete: () =>
-          browser.run("set_passkey_registration_passkey_name", { passkeyName: "Copy" })
-      }
-    }
-  ],
-  [
-    "an account recovery",
-    async (app) => {
-      const { browser } = await startAccountRecovery(app)
-
-      return {
-        browser,
-        createCredential: (passkey, options) =>
-          createAccountRecoveryPasskeyCredential(app, browser, passkey, options),
-        setCredential: (credential) =>
-          browser.run("set_account_recovery_passkey_webauthn_credential", credential),
-        complete: () => browser.run("set_account_recovery_passkey_name", { passkeyName: "Copy" })
-      }
-    }
-  ]
-]
-
-async function startAccountRecovery(app: TestApp) {
-  const owner = app.openBrowser()
-  const passkey = createPasskey()
-  const userId = await signUp(app, owner, { emailAddress: otherEmailAddress, passkey })
-  const [recoveryCode] = await generateRecoveryCodes(app, owner, passkey)
-  await updatePasskeyOnly(app, owner, passkey, true)
-  const browser = app.openBrowser()
-  await expectOk(browser.run("start_account_recovery", { recoveryCode: recoveryCode! }))
-  return { browser, passkey, userId }
-}
-
-async function verifyAccountRecoveryPasskey(
-  app: TestApp,
-  browser: Browser,
-  passkey: TestPasskey,
-  options?: SignatureOptions
-): Promise<string> {
-  const { accountRecoverySession } = await app.auth.validateRequestAccountRecoverySessionToken(
-    browser.openPage()
-  )
-
-  const { webauthnCredentialId: _, ...signature } = passkey.sign(
-    accountRecoverySession.passkeyVerificationChallenge,
-    options
-  )
-
-  return await browser.run("verify_account_recovery_passkey_webauthn_signature", signature)
-}
 
 /** Registers a passkey to a new user, whose authenticator returns these options. */
 async function signUpWith(
@@ -225,12 +134,15 @@ const verifications: [
 ]
 
 describe.each(databases)("the key of another passkey on %s", (_, createDatabase) => {
+  // The largest key, which has to fit in the unique index of every database.
+  const algorithm = "ML-DSA-87"
+
   test.each(registrations)("can't be registered again by %s", async (_, start) => {
     const app = await createApp(createDatabase)
-    const passkey = createPasskey()
+    const passkey = createPasskey({ algorithm })
     const userId = await signUp(app, app.openBrowser(), { passkey })
     const { createCredential, setCredential, complete, browser } = await start(app)
-    const copy = createPasskey({ key: passkey.key })
+    const copy = createPasskey({ algorithm, key: passkey.key })
     expect(copy.credentialId).not.toBe(passkey.credentialId)
 
     expect(await setCredential(await createCredential(copy))).toBe(
@@ -241,7 +153,7 @@ describe.each(databases)("the key of another passkey on %s", (_, createDatabase)
     expect(await signIn(app, copy)).toBe("passkey_not_found")
 
     // Another one still works, and so does the first passkey.
-    expect(await setCredential(await createCredential(createPasskey()))).toBe("ok")
+    expect(await setCredential(await createCredential(createPasskey({ algorithm })))).toBe("ok")
     const visitor = app.openBrowser()
     expect(await signInWithPasskey(app, visitor, passkey)).toBe("ok")
     expect(await getUserId(app, visitor)).toBe(userId)
@@ -253,14 +165,14 @@ describe.each(databases)("the key of another passkey on %s", (_, createDatabase)
   test.each(registrations)("can't be saved if it was free before, by %s", async (_, start) => {
     const app = await createApp(createDatabase)
     const { createCredential, setCredential, complete, browser } = await start(app)
-    const copy = createPasskey()
+    const copy = createPasskey({ algorithm })
     await expectOk(setCredential(await createCredential(copy)))
 
     if (browser.cookies.has("__Host-account_recovery_session_token")) {
       await expectOk(verifyAccountRecoveryPasskey(app, browser, copy))
     }
 
-    const passkey = createPasskey({ key: copy.key })
+    const passkey = createPasskey({ algorithm, key: copy.key })
     const userId = await signUp(app, app.openBrowser(), { passkey })
     app.logs.length = 0
     expect(["conflict", "webauthn_credential_id_already_used"]).toContain(await complete())
@@ -273,7 +185,7 @@ describe.each(databases)("the key of another passkey on %s", (_, createDatabase)
 
   test("can't be saved by the database", async () => {
     const app = await createApp(createDatabase)
-    const passkey = createPasskey()
+    const passkey = createPasskey({ algorithm })
     const userId = await signUp(app, app.openBrowser(), { passkey })
     const saved = await getSavedCredential(app, userId)
     const { database, ids } = app.database
@@ -298,7 +210,10 @@ describe.each(databases)("the key of another passkey on %s", (_, createDatabase)
       ])
 
     await expect(insert(saved.cosePublicKey, "copy")).rejects.toThrow(DatabaseConstraintError)
-    await insert(new Uint8Array([1]), "other")
+    expect(saved.cosePublicKey).toEqual(new Uint8Array(passkey.key.cosePublicKey))
+    expect(saved.cosePublicKey).toHaveLength(2602)
+    // Only the last byte is different.
+    await insert(saved.cosePublicKey.with(-1, saved.cosePublicKey.at(-1)! ^ 1), "other")
     await app.database.close()
   })
 })

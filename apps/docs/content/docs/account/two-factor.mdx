@@ -124,7 +124,9 @@ Adding or removing a method ends the account's other pending second steps and [u
 
 ### Show a QR code
 
-`issue_two_factor_registration_totp_key` returns `totpKeyURI` for the QR code and `totpKey` to type in by hand. Show both. They can't be read again, so issue a new key if the page reloads. Never log them or send them to another service, such as an online QR code generator.
+`issue_two_factor_registration_totp_key` returns `totpKeyURI` for the QR code, and `totpKey` with `totpAlgorithm` to type in by hand. Show all three. They can't be read again, so issue a new key if the page reloads. Never log them or send them to another service, such as an online QR code generator.
+
+Codes use `SHA1` by default, which authenticator apps expect. You can [choose `SHA256`](/docs/production/algorithms#authenticator-apps), but some apps ignore it without an error, and then show codes that are never right. So the QR code being scanned doesn't mean that it worked. Only the first code does, and auth.ts doesn't turn the app on before it. If you use `SHA256`, tell people to try another app when their codes aren't accepted. They go back, choose the authenticator app again and get a new key.
 
 This draws one with [`uqr`](https://github.com/unjs/uqr):
 

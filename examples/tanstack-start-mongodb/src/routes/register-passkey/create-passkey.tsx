@@ -37,7 +37,10 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/register-passkey/set-passkey-name")
   }
 
-  if (passkeyRegistrationSession.passkeyRegistrationChallenge === null) {
+  if (
+    passkeyRegistrationSession.passkeyRegistrationChallenge === null ||
+    passkeyRegistrationSession.pubKeyCredParams === null
+  ) {
     redirectTo("/account", "passkey_registration_session_token")
   }
 
@@ -53,6 +56,7 @@ const loadPage = createServerFn().handler(async () => {
     passkeyRegistrationChallenge: encodeBase64(
       passkeyRegistrationSession.passkeyRegistrationChallenge
     ),
+    pubKeyCredParams: passkeyRegistrationSession.pubKeyCredParams,
     webauthnUserHandle: passkeyRegistrationSession.webauthnUserHandle,
     username: getPasskeyUsername(user)
   }
@@ -71,6 +75,7 @@ function RegisterPasskeyCreatePasskeyPage() {
   const {
     passkeyRegistrationSessionId,
     passkeyRegistrationChallenge,
+    pubKeyCredParams,
     webauthnUserHandle,
     username
   } = Route.useLoaderData()
@@ -110,6 +115,7 @@ function RegisterPasskeyCreatePasskeyPage() {
       try {
         credential = await createPasskeyCredential(
           passkeyRegistrationChallenge,
+          pubKeyCredParams,
           webauthnUserHandle,
           username,
           idsResult.values.webauthnCredentialIds

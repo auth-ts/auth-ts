@@ -8,7 +8,7 @@ Start with the [installation guide](https://authts.dev/docs/installation), or co
 
 **What's in it**
 
-- **Ways to sign in:** a [password](https://authts.dev/docs/sign-in/password), a code by [email](https://authts.dev/docs/sign-in/email) or [text](https://authts.dev/docs/sign-in/phone), a [passkey](https://authts.dev/docs/sign-in/passkey), or [Google, GitHub or another OAuth provider](https://authts.dev/docs/sign-in/oauth). Each one is off until you add it, and passkeys need one of the others too.
+- **Ways to sign in:** a [password](https://authts.dev/docs/sign-in/password), a code by [email](https://authts.dev/docs/sign-in/email) or [text](https://authts.dev/docs/sign-in/phone), a [passkey](https://authts.dev/docs/sign-in/passkey), or [Google, GitHub or another OAuth provider](https://authts.dev/docs/sign-in/oauth). Each one is off until you add it, and passkeys need one of the others too. New passkeys [prefer post-quantum algorithms](https://authts.dev/docs/production/algorithms), on devices that have them.
 - **Accounts** with an email address, a phone number or both, and optional [usernames](https://authts.dev/docs/account/username). People can reset their password, change or remove how they sign in, and delete their account, with [an identity check](https://authts.dev/docs/account/verify) before sensitive changes.
 - **[Two-step verification](https://authts.dev/docs/account/two-factor)** for passwords, with an authenticator app, email or text, and recovery codes. It doesn't add a step to the other ways to sign in. For one strong way in, let people [allow only passkeys](https://authts.dev/docs/account/passkey-only).
 - **[Sessions](https://authts.dev/docs/sessions)** in your database, with a [device list](https://authts.dev/docs/sessions/devices), ["remember me"](https://authts.dev/docs/sign-in/remember-me), [account switching](https://authts.dev/docs/sessions/account-switching) and [JWTs](https://authts.dev/docs/sessions/jwt) for other services. Your server can [sign out one user or everyone](https://authts.dev/docs/sessions/everywhere#from-your-server). JWTs that already exist keep working until they expire, after 5 minutes by default.
@@ -18,9 +18,9 @@ Start with the [installation guide](https://authts.dev/docs/installation), or co
 
 **What you need**
 
-- TypeScript 5.4 or newer. On Node.js, version 22 or newer.
+- TypeScript 5.4 or newer. On Node.js, version 24.6 or newer.
 - A framework that can pass a Web `Request` to a function and return its `Response`. The guides use TanStack Start.
-- A [database](https://authts.dev/docs/database): SQLite, Postgres or Cloudflare D1 with Drizzle 0.45 or 1.0, SQLite or Postgres with your own SQL functions, MongoDB 7 or newer as a replica set, or any other with your own adapter. The MongoDB adapter needs version 7.9 or newer of the `mongodb` 7 driver, or version 8, which needs Node.js 22.24 or newer.
+- A [database](https://authts.dev/docs/database): SQLite, Postgres or Cloudflare D1 with Drizzle 0.45 or 1.0, SQLite or Postgres with your own SQL functions, MongoDB 7 or newer as a replica set, or any other with your own adapter. The MongoDB adapter needs version 7.9 or newer of the `mongodb` 7 driver, or version 8.
 
 Every table has random IDs, unless you [choose integers, UUIDs or your own](https://authts.dev/docs/database#ids). [Dates have milliseconds](https://authts.dev/docs/database#how-dates-are-saved), and are a `Date` in your own queries too.
 
@@ -34,6 +34,7 @@ Go through the [production checklist](https://authts.dev/docs/production/checkli
 
 - [Send real codes](https://authts.dev/docs/production/delivery) instead of printing them.
 - Check the [headers of your proxy](https://authts.dev/docs/production/proxy), so secure cookies, passkeys and limits for IP addresses work.
+- Plan for [the dates when older algorithms are retired](https://authts.dev/docs/production/algorithms#dates-to-plan-for).
 - Run [`auth.cleanDatabase()`](https://authts.dev/docs/production/cleanup) every night.
 - Keep [rate limits](https://authts.dev/docs/production/rate-limits) on. They stop people from guessing passwords and codes.
 - Keep your encryption keys with your other secrets, and [plan how to change them](https://github.com/auth-ts/auth-ts/blob/main/SECURITY.md#secret-and-key-rotation).

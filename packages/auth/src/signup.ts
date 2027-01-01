@@ -23,6 +23,11 @@ import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { logActionInternalError } from "./logging"
 import { createId, createIdResult, createIdValues, insertRecord } from "./ids"
 import { generateItemId } from "./random"
+import {
+  createPasskeyPrompt,
+  createRegistrationChallenge,
+  type PasskeyPrompt
+} from "./passkey_algorithms"
 import type { ActionServer, Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
@@ -40,7 +45,6 @@ import {
   deleteVerification,
   replaceSingletonVerifications
 } from "./verification"
-import { generateChallenge } from "./webauthn/parse"
 
 export interface SignupInfo {
   /** Not verified yet when sign-up starts. */
@@ -72,7 +76,7 @@ export async function isSignupAllowed(
     : allowSignup
 }
 
-export interface SignupSession extends PendingPasskey {
+export interface SignupSession extends PendingPasskey, PasskeyPrompt {
   id: string
   secretHash: Uint8Array
   // Null when the database makes the user IDs. Then there is none before the end of the sign-up.
@@ -89,7 +93,6 @@ export interface SignupSession extends PendingPasskey {
   phoneNumberVerificationCodeSalt: Uint8Array | null
   phoneNumberVerificationCodeCreatedAt: Date | null
   phoneNumberVerified: boolean
-  passkeyRegistrationChallenge: Uint8Array | null
   createdAt: Date
 }
 
@@ -116,7 +119,7 @@ export async function createSignupSession(
     emailAddressVerificationCodeSalt
   )
 
-  const passkeyRegistrationChallenge = server.authMethods.passkey ? generateChallenge() : null
+  const challenge = server.authMethods.passkey ? createRegistrationChallenge(server) : null
 
   const signupSession = {
     secretHash,
@@ -131,7 +134,7 @@ export async function createSignupSession(
     phoneNumberVerificationCodeSalt: null,
     phoneNumberVerificationCodeCreatedAt: null,
     phoneNumberVerified: false,
-    passkeyRegistrationChallenge,
+    ...createPasskeyPrompt(server, challenge, null),
     ...createPendingPasskey({}),
     createdAt: now
   }
@@ -192,7 +195,7 @@ export async function createPhoneNumberSignupSession(
     phoneNumberVerificationCodeSalt
   )
 
-  const passkeyRegistrationChallenge = server.authMethods.passkey ? generateChallenge() : null
+  const challenge = server.authMethods.passkey ? createRegistrationChallenge(server) : null
 
   const signupSession = {
     secretHash,
@@ -207,7 +210,7 @@ export async function createPhoneNumberSignupSession(
     phoneNumberVerificationCodeSalt,
     phoneNumberVerificationCodeCreatedAt: now,
     phoneNumberVerified: false,
-    passkeyRegistrationChallenge,
+    ...createPasskeyPrompt(server, challenge, null),
     ...createPendingPasskey({}),
     createdAt: now
   }
@@ -321,7 +324,11 @@ export async function getSignupSession(
     phoneNumberVerificationCodeSalt: phoneCode?.codeSalt ?? null,
     phoneNumberVerificationCodeCreatedAt: phoneCode?.createdAt ?? null,
     phoneNumberVerified: phoneNumberSignup && verified,
-    passkeyRegistrationChallenge: record.passkeyVerificationChallenge ?? null,
+    ...createPasskeyPrompt(
+      server,
+      record.passkeyVerificationChallenge ?? null,
+      record.cosePublicKey ?? null
+    ),
     ...createPendingPasskey(record),
     createdAt: record.createdAt
   }

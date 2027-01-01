@@ -23,9 +23,11 @@ import {
   type EmailCodePurpose,
   type OAuthProvider,
   type OAuthUser,
+  type PasskeyAlgorithm,
   type PhoneCodeDelivery,
   type PasskeySigninAttempt,
   type PhoneCodePurpose,
+  type TOTPAlgorithm,
   type TwoFactorMethod,
   type ValidatePassword
 } from "../../src/index"
@@ -138,12 +140,14 @@ export interface TestAppOptions extends Pick<
   methods?: AuthMethod[]
   disabledMethods?: Exclude<AuthMethod, "oauth">[]
   allowPasskeyOnly?: boolean
+  registrationAlgorithms?: readonly PasskeyAlgorithm[]
   validatePassword?: ValidatePassword
   twoFactor?: {
     methods: TwoFactorMethod[]
     enabled?: boolean
     allowRememberDevice?: boolean
     encryptionKey?: string | string[]
+    algorithm?: TOTPAlgorithm
     // Everything the app has by default.
     identityVerification?: boolean | CodeOptions
   }
@@ -283,6 +287,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     methods = allMethods,
     disabledMethods = [],
     allowPasskeyOnly = false,
+    registrationAlgorithms,
     validatePassword,
     twoFactor,
     oauth,
@@ -445,7 +450,11 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
           emailAddress: twoFactor.methods.includes("email_code"),
           phoneNumber: twoFactor.methods.includes("phone_code"),
           ...(twoFactor.methods.includes("totp") && {
-            totp: { issuer: "Example", encryptionKey: twoFactor.encryptionKey ?? totpEncryptionKey }
+            totp: {
+              issuer: "Example",
+              encryptionKey: twoFactor.encryptionKey ?? totpEncryptionKey,
+              ...(twoFactor.algorithm && { algorithm: twoFactor.algorithm })
+            }
           }),
           ...(notices && {
             sendTwoFactorRegisteredNotificationEmail: send(
@@ -459,6 +468,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     }),
     passkey: getMethod("passkey", {
       ...(allowPasskeyOnly && { allowPasskeyOnly }),
+      ...(registrationAlgorithms && { registrationAlgorithms }),
       ...(emailNotices && {
         sendPasskeyRegisteredNotificationEmail: send("sendPasskeyRegisteredNotificationEmail"),
         sendPasskeyDeletedNotificationEmail: send("sendPasskeyDeletedNotificationEmail"),

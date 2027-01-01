@@ -13,8 +13,8 @@ import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } fr
 import { createSigninMethodLockStep } from "./signin_method"
 import { generatePhoneCode, hashPhoneCode } from "./phone_code"
 import { createFirstRecoveryCodes } from "./recovery_code"
-import { generateTOTPKey } from "./totp"
-import { decryptTOTPKey, encryptTOTPKey } from "./totp_key_encryption"
+import { generateTOTPCredential, type TOTPCredential } from "./totp"
+import { decryptTOTPCredential, encryptTOTPCredential } from "./totp_key_encryption"
 import { createTwoFactorChangeDeletionSteps, createTwoFactorInsertSteps } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
 import {
@@ -176,8 +176,8 @@ export async function issueTwoFactorRegistrationSessionTOTPKey(
   server: Server,
   twoFactorRegistrationSessionId: string,
   userId: string
-): Promise<Uint8Array> {
-  const totpKey = generateTOTPKey()
+): Promise<TOTPCredential> {
+  const totpCredential = generateTOTPCredential(server.totp?.algorithm ?? "SHA1")
 
   const count = await server.database.update("verification", {
     where: {
@@ -186,7 +186,7 @@ export async function issueTwoFactorRegistrationSessionTOTPKey(
       identityVerified: true
     },
     set: {
-      totpKey: await encryptTOTPKey(server, userId, totpKey),
+      totpKey: await encryptTOTPCredential(server, userId, totpCredential),
       updatedAt: { max: new Date() }
     }
   })
@@ -195,14 +195,14 @@ export async function issueTwoFactorRegistrationSessionTOTPKey(
     throw new ItemNotFoundError()
   }
 
-  return totpKey
+  return totpCredential
 }
 
-export async function getTwoFactorRegistrationSessionTOTPKey(
+export async function getTwoFactorRegistrationSessionTOTPCredential(
   server: Server,
   twoFactorRegistrationSessionId: string,
   userId: string
-): Promise<{ totpKey: Uint8Array; encryptedTOTPKey: Uint8Array }> {
+): Promise<{ totpCredential: TOTPCredential; encryptedTOTPKey: Uint8Array }> {
   const record = await server.database.findOne("verification", {
     where: { id: twoFactorRegistrationSessionId, action: "two_factor_registration" },
     select: ["totpKey"]
@@ -212,8 +212,8 @@ export async function getTwoFactorRegistrationSessionTOTPKey(
     throw new ItemNotFoundError()
   }
 
-  const { totpKey } = await decryptTOTPKey(server, userId, record.totpKey)
-  return { totpKey, encryptedTOTPKey: record.totpKey }
+  const { totpCredential } = await decryptTOTPCredential(server, userId, record.totpKey)
+  return { totpCredential, encryptedTOTPKey: record.totpKey }
 }
 
 export async function issueTwoFactorRegistrationSessionEmailCode(
@@ -270,6 +270,12 @@ export async function issueTwoFactorRegistrationSessionPhoneCode(
   return phoneCode
 }
 
+export interface VerifiedTOTP {
+  totpCredential: TOTPCredential
+  encryptedTOTPKey: Uint8Array
+  timeStep: number
+}
+
 // Adds the method, or replaces the same one. Every other method stays.
 // Returns new recovery codes when the user has none left, and null otherwise.
 export async function completeTwoFactorRegistration(
@@ -277,8 +283,8 @@ export async function completeTwoFactorRegistration(
   twoFactorRegistrationSessionId: string,
   userId: string,
   twoFactorMethod: TwoFactorMethod,
-  // The key and the time step of the code that verified it.
-  totpCredential: { totpKey: Uint8Array; encryptedTOTPKey: Uint8Array; timeStep: number } | null,
+  // With the time step of the code that verified it.
+  verifiedTOTP: VerifiedTOTP | null,
   codeHash: Uint8Array | null = null
 ): Promise<string[] | null> {
   const now = new Date()
@@ -291,7 +297,7 @@ export async function completeTwoFactorRegistration(
         action: "two_factor_registration",
         userId,
         identityVerified: true,
-        ...(totpCredential !== null && { totpKey: totpCredential.encryptedTOTPKey })
+        ...(verifiedTOTP !== null && { totpKey: verifiedTOTP.encryptedTOTPKey })
       }
     },
     ...(twoFactorMethod !== "totp" && codeHash !== null
@@ -323,7 +329,9 @@ export async function completeTwoFactorRegistration(
   const { recoveryCodes, steps } = createFirstRecoveryCodes(server, userId, when, now)
 
   const encryptedTOTPKey =
-    totpCredential === null ? null : await encryptTOTPKey(server, userId, totpCredential.totpKey)
+    verifiedTOTP === null
+      ? null
+      : await encryptTOTPCredential(server, userId, verifiedTOTP.totpCredential)
 
   const results = await server.database.transaction([
     createSigninMethodLockStep(userId),
@@ -331,9 +339,9 @@ export async function completeTwoFactorRegistration(
       server,
       userId,
       twoFactorMethod,
-      totpCredential === null || encryptedTOTPKey === null
+      verifiedTOTP === null || encryptedTOTPKey === null
         ? null
-        : { encryptedTOTPKey, lastUsedTimeStep: totpCredential.timeStep },
+        : { encryptedTOTPKey, lastUsedTimeStep: verifiedTOTP.timeStep },
       now,
       when
     ),

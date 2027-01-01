@@ -507,7 +507,7 @@ for (const m of members("index", "Auth")) {
               getJWKS:
                 "Get the public keys that " +
                 inline("/api/auth/jwks.json") +
-                " has, to serve them from somewhere else. It needs jwt with ES256, EdDSA or RS256. [Host the keys somewhere else](/docs/sessions/jwt#host-the-keys-somewhere-else)",
+                " has, to serve them from somewhere else. It needs jwt with RS256. [Host the keys somewhere else](/docs/sessions/jwt#host-the-keys-somewhere-else)",
               getDeviceSessions:
                 "List the accounts signed in on the browser that sent the request, the active one first. It never returns secrets and doesn’t extend the sessions. Without [account switching](/docs/sessions/account-switching) it returns the current account only.",
               deleteUserSessions:

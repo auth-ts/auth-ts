@@ -7,7 +7,7 @@ description: "Start with email codes in a TanStack Start app."
 pnpm add @auth-ts/auth
 ```
 
-You need TypeScript 5.4 or newer. On Node.js, you need version 22 or newer.
+You need TypeScript 5.4 or newer. On Node.js, you need version 24.6 or newer.
 
 The examples use [TanStack Start](https://tanstack.com/start) with Drizzle on Cloudflare D1 or Neon Postgres, or with MongoDB.
 
@@ -34,7 +34,7 @@ pnpm add drizzle-orm@1.0.0-rc.6
 pnpm add -D drizzle-kit@1.0.0-rc.6
 ```
 
-Then connect to a SQLite file. On Node.js, this needs version 22.13 or newer, because it uses the built-in `node:sqlite`:
+Then connect to a SQLite file. This uses `node:sqlite`, which is built into Node.js:
 
 ```ts title="src/lib/database.ts"
 import { drizzle } from "drizzle-orm/node-sqlite"

@@ -1,0 +1,185 @@
+---
+title: "Algorithms"
+description: "What signs passkeys, JWTs and app codes, how to change it, and the dates to plan for."
+---
+
+You don't have to choose anything here. The defaults offer post-quantum passkeys first, and then what most devices use today:
+
+|                                                                       | Default                                                          | Others                          |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------- |
+| [New passkeys](#passkeys), `passkey.registrationAlgorithms`           | `ML-DSA-65`, `ML-DSA-44`, `ML-DSA-87`, `ES384`, `RS256`, `ES256` | Your own list of these          |
+| [Authenticator apps](#authenticator-apps), `twoFactor.totp.algorithm` | `SHA1`                                                           | `SHA256`                        |
+| [Session JWTs](/docs/sessions/jwt), `jwt.algorithm`                   | `HS256`                                                          | `RS256`, when others check them |
+
+## Passkeys
+
+`passkey: true` offers all six. Each sign-up, new passkey and recovery returns them as `pubKeyCredParams`, next to its challenge. Pass both to the browser, as on [the registration page](/docs/account/add-passkey#exclude-existing-credentials).
+
+**The order is a preference.** The browser asks for the first one, and the device or password manager uses the first one it can. `ML-DSA-65` comes first because it's post-quantum, and [NIST recommends it](https://csrc.nist.gov/projects/crypto-transitions/timelines) for most uses. `ES256` is last because it's the first one that NIST retires, in [January 2028](#dates-to-plan-for). It's still in the list because nearly everyone needs it today. On December 8, 2026, Apple Passwords, Google Password Manager and Samsung Pass [only supported that one](https://passkeys.dev/docs/reference/credential-managers/alg-support/).
+
+So most new passkeys still use `ES256`, and a passkey keeps its algorithm forever. Getting another one takes a new passkey.
+
+### Choose your own
+
+```ts
+passkey: {
+  registrationAlgorithms: ["ML-DSA-65", "ML-DSA-44", "ML-DSA-87"]
+}
+```
+
+- **Only these are offered and accepted,** in your order. An update of auth.ts never adds to your list, only to the default.
+- **It's only for new passkeys.** The ones people have keep working to sign in and to confirm it's them, whatever they use.
+- **A short list locks people out of passkeys.** Most people can't add one with the list above yet. Their browser says that their device isn't supported.
+- **An [account recovery](/docs/account/recover) makes a new passkey,** so the list applies there too. If you let people [allow only passkeys](/docs/account/passkey-only), someone who lost theirs and has no device for your list can't get back in.
+
+`createAuth` refuses an empty list, one it doesn't know, and the same one twice.
+
+### When you change the list
+
+Each registration remembers what it offered. If you deploy another list while someone is creating a passkey, they can use what is in both:
+
+- **A new algorithm** isn't accepted in registrations that already started.
+- **A removed one** stops right away. A registration that already has a passkey with it ends, even if other algorithms are left.
+- **If nothing is left,** the registration ends too.
+
+When a registration ends, the person starts again. Their page gets the same error as after an hour, such as `invalid_signup_session_token`.
+
+**Removing an algorithm can cost someone their last recovery code.** A recovery uses up its code when it starts, and keeping other algorithms in the list doesn't always save it. To be sure that you don't end one, don't let new recoveries start for an hour before you remove an algorithm.
+
+### Ed25519
+
+auth.ts doesn't support Ed25519 passkeys (`EdDSA`, `-8`). It isn't post-quantum, and NIST retires it at the same time as `ES256`. Every password manager on [the same list](https://passkeys.dev/docs/reference/credential-managers/alg-support/) that has it also has `ES256`, so nobody needs it to create a passkey. What you give up is a fast algorithm that's easier to implement safely than `ES256`.
+
+If your database has Ed25519 passkeys, such as from an [older version of auth.ts](#update-several-servers), they can't sign in. [Find them](#find-old-passkeys) first.
+
+### Find old passkeys
+
+The public key starts with its algorithm. This counts them, on SQLite and D1:
+
+```sql
+SELECT
+  CASE substr(lower(hex(cose_public_key)), 1, 12)
+    WHEN 'a30107033830' THEN 'ML-DSA-65'
+    WHEN 'a3010703382f' THEN 'ML-DSA-44'
+    WHEN 'a30107033831' THEN 'ML-DSA-87'
+    WHEN 'a50102033822' THEN 'ES384'
+    WHEN 'a40103033901' THEN 'RS256'
+    WHEN 'a50102032620' THEN 'ES256'
+    WHEN 'a40101032720' THEN 'Ed25519'
+    ELSE 'other'
+  END AS algorithm,
+  COUNT(*) AS passkeys,
+  COUNT(DISTINCT user_id) AS users
+FROM passkey
+GROUP BY algorithm;
+```
+
+And this finds the accounts that [only allow passkeys](/docs/account/passkey-only) and have nothing but `ES256`:
+
+```sql
+SELECT id FROM "user"
+WHERE passkey_only AND id NOT IN (
+  SELECT user_id FROM passkey
+  WHERE substr(lower(hex(cose_public_key)), 1, 12) <> 'a50102032620'
+);
+```
+
+This finds everyone whose passkeys are all Ed25519, also if their account allows other ways to sign in:
+
+```sql
+SELECT DISTINCT user_id FROM passkey
+WHERE user_id NOT IN (
+  SELECT user_id FROM passkey
+  WHERE substr(lower(hex(cose_public_key)), 1, 12) <> 'a40101032720'
+);
+```
+
+On Postgres, write `encode(cose_public_key, 'hex')` instead of `lower(hex(cose_public_key))`.
+
+### Replace old passkeys
+
+1. Ask people to [add a passkey](/docs/account/add-passkey) after they sign in. What they get depends on their device, so count again afterwards.
+2. Have them sign in with the new one once.
+3. Then let them [delete the old one](/docs/account/delete-passkey).
+
+**Never delete a passkey for someone before another way in works.** That's most important for accounts that only allow passkeys. Without a passkey or a recovery code, nobody can get back into those.
+
+## Authenticator apps
+
+With `SHA256`, new apps get a 32-byte key and make their codes with HMAC-SHA-256. Codes still have 6 digits and last 30 seconds:
+
+```ts
+totp: {
+  issuer: "My app",
+  encryptionKey: process.env.TOTP_ENCRYPTION_KEY!,
+  algorithm: "SHA256"
+}
+```
+
+**Not every authenticator app supports it,** and some don't say so. They scan the QR code, ignore the algorithm and show codes that are never right. Scanning proves nothing, so auth.ts only turns an app on after its first code. Tell people what to do if that fails, as [the setup page](/docs/account/two-factor#show-a-qr-code) shows. auth.ts never goes back to `SHA1` by itself.
+
+- **Every key remembers its algorithm.** Changing the option only changes new setups. Apps that people have, and setups they already started, keep working.
+- **Nobody is moved.** To switch, people [set up their app again](/docs/account/two-factor#set-it-up). The old one works until the first code of the new one does.
+
+An encrypted key has 49 bytes with `SHA1` and 61 with `SHA256`, so this shows how many have moved:
+
+```sql
+SELECT length(key) AS size, COUNT(*) AS apps
+FROM two_factor
+WHERE method = 'totp'
+GROUP BY length(key);
+```
+
+## Update several servers
+
+Every server that shares your database has to understand what the others save. That also goes for a deployment that replaces your servers one by one. If both versions save everything in the same way:
+
+1. Set `registrationAlgorithms` and `totp.algorithm` to what the old version uses. An update can change the defaults.
+2. Update `@auth-ts/auth` on all of them.
+3. When all of them run the new version, add the new algorithm to your options.
+
+Otherwise someone can create a passkey on a new server and be refused by an old one.
+
+**Don't mix this version with one from before `registrationAlgorithms`.** It can't use the authenticator apps, Ed25519 passkeys and unfinished registrations that those saved, and nothing converts them. You have to replace all servers at once, and **people without another way in are locked out.** Before you do:
+
+- **Authenticator apps** have to be set up again. For that, people need a passkey that isn't Ed25519, or two [recovery codes](/docs/account/recovery-codes): one to sign in, and one to confirm it's them.
+- **Ed25519 passkeys** stop working. [Find everyone](#find-old-passkeys) who has no other kind. Each of them needs another kind of passkey, or another way to sign in that your app offers. A recovery code is only enough for accounts that [only allow passkeys](/docs/account/passkey-only).
+- **Recoveries** that are open end, and their code is used up. Don't let new ones start for an hour before.
+
+People can start other unfinished registrations again.
+
+To go back to an older version, first check that nobody uses something it doesn't know.
+
+auth.ts checks ML-DSA signatures with `node:crypto`, which has them since [Node.js 24.6](https://nodejs.org/en/blog/release/v24.6.0). On [Cloudflare Workers](/docs/production/workers#compatibility), you need `nodejs_compat`. We haven't tested other runtimes. If yours can't check ML-DSA, leave it out with `registrationAlgorithms: ["ES384", "RS256", "ES256"]`.
+
+## Dates to plan for
+
+NIST plans these [for US federal systems](https://csrc.nist.gov/projects/crypto-transitions/timelines). Others often follow them. This is the version of December 30, 2026, so check it again before each date:
+
+| From             | What changes                                                                     | What to do                                                                                                                                             |
+| ---------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **January 2028** | Signing with P-256 (`ES256`) and Ed25519 is disallowed. It's already deprecated. | Replace `ES256` passkeys before, and take it out of your list. Every sign-in is a new signature, so this is also about passkeys from before that date. |
+| **January 2029** | Signing with RSA (`RS256`) and P-384 (`ES384`) is deprecated.                    | Plan to replace those passkeys, and the key of `RS256` JWTs.                                                                                           |
+| **January 2031** | Making codes with HMAC-SHA-1 is disallowed. It's already deprecated.             | Use `SHA256` for authenticator apps, and have people [set theirs up again](#authenticator-apps) before.                                                |
+| **January 2033** | Signing with RSA and elliptic curves is disallowed. Only post-quantum stays.     | Only offer ML-DSA. Use `HS256` or a post-quantum algorithm for JWTs.                                                                                   |
+
+**Deprecated** means that it's still allowed, with a risk that you accept. **Disallowed** means not to use it any more. Checking a signature from before such a date can stay allowed as **legacy use**, such as for an old document. That doesn't help with sign-ins.
+
+auth.ts won't turn anything off on these dates by itself. They don't mean that an algorithm is broken by then.
+
+## What isn't post-quantum
+
+Only ML-DSA passkeys are. These aren't, or depend on someone else:
+
+- **The other passkeys,** which is most of them today.
+- **`RS256` JWTs.** They last minutes, so a quantum computer would have to exist while they're used. [Why there's no ML-DSA yet](/docs/sessions/jwt#why-theres-no-post-quantum-option).
+- **HTTPS,** which your host and the browser agree on.
+- **Google, GitHub and other providers,** with how they sign people in.
+
+Secrets, password hashes and encrypted keys use SHA-256, Argon2id and AES-256, which quantum computers don't break this way.
+
+auth.ts isn't validated for FIPS 140-3, and using these algorithms doesn't make an app compliant.
+
+### SHA-1 for leaked passwords
+
+auth.ts sends the first 5 characters of a password's SHA-1 hash to [Have I Been Pwned](/docs/sign-in/password), because its list is sorted by that. It only looks something up. It doesn't protect the password, which is saved with Argon2id, so the dates above don't apply to it.
