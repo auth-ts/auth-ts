@@ -38,7 +38,7 @@ Safari can sign people out after 7 days when the auth server is hosted somewhere
 
 Give every app the same `password.twoFactor` and `passkey.allowPasskeyOnly`. If one shouldn't offer them, set `enabled: false` in `twoFactor` there instead of leaving it out, and don't show the setting for passkey-only accounts.
 
-`passkey.registrationAlgorithms`, `twoFactor.totp.algorithm` and the version of auth.ts can be different for a while. [Update all of them](/docs/production/algorithms#update-several-servers) before one of them starts to use a new algorithm.
+`passkey.registrationAlgorithms` and `twoFactor.totp.algorithm` can be different for a while. So can the version of auth.ts, but only if [both save everything in the same way](/docs/production/algorithms#update-several-servers). Update all of the apps before one of them starts to use a new algorithm.
 
 An app without one of them, for example while you deploy it for the first time, still asks each account for what it needs:
 

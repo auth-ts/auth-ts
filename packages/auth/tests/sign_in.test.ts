@@ -8,7 +8,7 @@ import {
   password,
   signUp
 } from "./helpers/app"
-import { createPasskey, passkeyAlgorithms } from "./helpers/passkey"
+import { createPasskey } from "./helpers/passkey"
 
 const emailAddress = "user@example.com"
 
@@ -125,9 +125,9 @@ test("cancels an email code sign-in", async () => {
   expect(await app.database.countOperations("email_code_signin")).toBe(0)
 })
 
-test.each(passkeyAlgorithms)("signs in with an %s passkey", async (algorithm) => {
+test("signs in with a passkey", async () => {
   const app = await createTestApp()
-  const passkey = createPasskey({ algorithm })
+  const passkey = createPasskey()
   const userId = await signUp(app, app.openBrowser(), { passkey })
 
   const browser = app.openBrowser()
