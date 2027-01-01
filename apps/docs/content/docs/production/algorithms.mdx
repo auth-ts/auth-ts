@@ -50,7 +50,7 @@ When a registration ends, the person starts again. Their page gets the same erro
 
 auth.ts doesn't support Ed25519 passkeys (`EdDSA`, `-8`). It isn't post-quantum, and NIST retires it at the same time as `ES256`. Every password manager on [the same list](https://passkeys.dev/docs/reference/credential-managers/alg-support/) that has it also has `ES256`, so nobody needs it to create a passkey. What you give up is a fast algorithm that's easier to implement safely than `ES256`.
 
-If your database has Ed25519 passkeys from somewhere else, they can't sign in. [Find them](#find-old-passkeys) first.
+If your database has Ed25519 passkeys, such as from an [older version of auth.ts](#update-several-servers), they can't sign in. [Find them](#find-old-passkeys) first.
 
 ### Find old passkeys
 
@@ -83,6 +83,8 @@ WHERE passkey_only AND id NOT IN (
   WHERE substr(lower(hex(cose_public_key)), 1, 12) <> 'a50102032620'
 );
 ```
+
+For accounts that have nothing but Ed25519, write `a40101032720` instead of `a50102032620`.
 
 On Postgres, write `encode(cose_public_key, 'hex')` instead of `lower(hex(cose_public_key))`.
 
@@ -130,7 +132,13 @@ Every server that shares your database has to understand what the others save. T
 
 Otherwise someone can create a passkey on a new server and be refused by an old one.
 
-**Don't mix this version with one from before `registrationAlgorithms`.** It can't read the authenticator apps and unfinished registrations that those saved, and nothing converts them. Replace all servers at once. People have to set up their authenticator app again, and start unfinished registrations again. Before you do, make sure that they have [another way in](/docs/account/two-factor#if-they-cant-get-a-code), such as a recovery code.
+**Don't mix this version with one from before `registrationAlgorithms`.** It can't use the authenticator apps, Ed25519 passkeys and unfinished registrations that those saved, and nothing converts them. You have to replace all servers at once, and **people without another way in are locked out.** Before you do:
+
+- **Authenticator apps** have to be set up again. For that, people need a passkey that isn't Ed25519, or two [recovery codes](/docs/account/recovery-codes): one to sign in, and one to confirm it's them.
+- **Ed25519 passkeys** stop working. [Find the accounts](#find-old-passkeys) that only allow passkeys and have no other kind. They need another passkey or a recovery code.
+- **Recoveries** that are open end, and their code is used up. Don't let new ones start for an hour before.
+
+People can start other unfinished registrations again.
 
 To go back to an older version, first check that nobody uses something it doesn't know.
 
