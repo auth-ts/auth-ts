@@ -12,3 +12,7 @@ packageExtensions:
   drizzle-kit@0.31.11:
     dependencies:
       drizzle-orm: 0.45.4
+# Miniflare and @cloudflare/vite-plugin pin this version, which has known vulnerabilities.
+# Remove it once they use 8.23.4 or newer: https://github.com/cloudflare/workers-sdk/issues/17928
+overrides:
+  ws@8.23.1: 8.23.4
