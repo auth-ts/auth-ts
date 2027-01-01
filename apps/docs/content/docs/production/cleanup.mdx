@@ -32,3 +32,11 @@ export default defineConfig({
 ```
 
 On any other host, call `auth.cleanDatabase()` from its daily scheduler.
+
+## After a long break
+
+A lot can have expired at once if the cleanup hasn't run for a while, or after you lower `session.maxAge` or turn off remembered devices. On SQLite and Cloudflare D1, each statement deletes at most 1,000 records and is saved by itself, and other requests can run in between. So a large cleanup takes longer in total, but doesn't block your app until it's done.
+
+If it fails halfway, `cleanDatabase` throws an error. What it already deleted stays deleted, and the next run deletes the rest. You can also just call it again.
+
+Only the number of deleted records has a limit. A statement still reads every record until it finds 1,000 to delete, so a large table with few expired records takes one long read, and a run has no time limit of its own. The limits of your host still apply, such as [those of D1](https://developers.cloudflare.com/d1/platform/limits/) for the length of a query, for queries in one Worker invocation and for rows per day on the free plan.
