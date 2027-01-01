@@ -333,7 +333,7 @@ If a key has leaked, replace it right away instead. JWTs are refused by the othe
 
 `HS256` and `RS256` are the only ones. ML-DSA, which [new passkeys](/docs/production/algorithms#passkeys) can use, doesn't work well for JWTs yet:
 
-- **It doesn't fit in the cookie.** Browsers refuse a cookie with more than 4096 bytes. Our smallest JWT has about 500 characters with `HS256` and 1,100 with `RS256` and a 3072-bit key. The signature alone would add 3,227 with `ML-DSA-44`, 4,412 with `ML-DSA-65` and 6,170 with `ML-DSA-87`.
+- **It's too big for the cookie.** Browsers refuse a cookie with more than 4096 bytes. Our smallest JWT has about 500 characters with `HS256` and 1,100 with `RS256` and a 3072-bit key. With `ML-DSA-44`, the signature has 3,227. The smallest JWT could still fit, but with only about 300 left for your own claims. With `ML-DSA-65` and `ML-DSA-87`, the signature has 4,412 and 6,170, so it's over the limit on its own.
 - **Other services have to check it.** The guides of Supabase and Neon don't mention it.
 
 `HS256` has no public key, so it isn't what [the dates for RSA](/docs/production/algorithms#dates-to-plan-for) are about. We'll look at this again when those services support ML-DSA, and before NIST deprecates RSA in January 2029.
