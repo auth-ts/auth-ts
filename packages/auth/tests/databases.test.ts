@@ -1,11 +1,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest"
-import { InvalidApplicationActionSessionTokenError } from "../src/index"
+import { createAuth, InvalidApplicationActionSessionTokenError } from "../src/index"
 import {
   advanceTime,
   allMethodsWithOAuth,
   connectOAuthAccount,
   createPasskeyRegistrationCredential,
   createTestApp,
+  day,
   expectOk,
   generateRecoveryCodes,
   getSessionDeletionValues,
@@ -43,6 +44,7 @@ import {
   startMongo,
   startMongoTimeout
 } from "./helpers/mongo_database"
+import { nameIds } from "./helpers/named_ids"
 import { createPasskey } from "./helpers/passkey"
 import type { IdOption } from "../src/ids"
 import {
@@ -473,6 +475,83 @@ describe.each(cases)(
 
       expect(app.logs.filter(({ type }) => type.includes("error"))).toEqual([])
     })
+  }
+)
+
+// Each time has a session on either side of it.
+test.each(Object.entries({ ...databases, ...documentDatabases }))(
+  "the cleanup deletes the right sessions, also after maxAge is lowered, on %s",
+  async (_, createDatabase) => {
+    advanceTime(0)
+    app = await createTestApp({ createDatabase: createDatabase as CreateTestDatabase })
+    await app.database.acceptOwnIds()
+    const database = nameIds(app.database.database, app.database.ids.session.storage)
+    const now = Date.now()
+    const maxAge = 30 * day
+    const times = { createdAt: new Date(now - 10 * day), updatedAt: new Date(now - 10 * day) }
+
+    const addSession = (id: string, expiresAt: number, createdAt = now - 10 * day) =>
+      database.insert("session", {
+        values: {
+          ...times,
+          id,
+          userId: "a",
+          secretHash: new Uint8Array(1),
+          createdAt: new Date(createdAt),
+          expiresAt: new Date(expiresAt)
+        }
+      })
+
+    const addVerification = (sessionId: string, expiresAt: number) =>
+      database.insert("verification", {
+        values: {
+          ...times,
+          id: sessionId,
+          action: "account_deletion",
+          userId: "a",
+          sessionId,
+          expiresAt: new Date(expiresAt)
+        }
+      })
+
+    const getSessions = async () =>
+      (
+        await database.findMany("session", { where: {}, select: ["id"], orderBy: [["id", "asc"]] })
+      ).map(({ id }) => id)
+
+    await database.insert("user", { values: { ...times, id: "a" } })
+    await addSession("active", now + hour)
+    await addSession("expired", now - 2 * hour)
+    await addSession("grace", now - 2 * hour + 1)
+    await addSession("pending", now - 2 * hour)
+    await addVerification("pending", now + 1)
+    await addSession("used", now - 2 * hour)
+    await addVerification("used", now)
+    await addSession("old", now + hour, now - maxAge - 2 * hour)
+    await addSession("oldgrace", now + hour, now - maxAge - 2 * hour + 1)
+    await addSession("oldpend", now + hour, now - maxAge - 2 * hour)
+    await addVerification("oldpend", now + 1)
+
+    await app.auth.cleanDatabase()
+    const left = ["active", "grace", "old", "oldgrace", "oldpend", "pending"]
+    expect(await getSessions()).toEqual(left)
+
+    const stricterAuth = createAuth({
+      database: app.database.database,
+      session: { maxAge: maxAge / 1000 },
+      password: { reset: { emailAddress: true } },
+      emailAddress: { sendCode: async () => {} }
+    })
+
+    await stricterAuth.cleanDatabase()
+    expect(await getSessions()).toEqual(left.filter((id) => id !== "old"))
+
+    // The verifications and the two-hour delays end.
+    advanceTime(1)
+    await stricterAuth.cleanDatabase()
+    expect(await getSessions()).toEqual(["active"])
+    expect(await database.count("verification", { where: {} })).toBe(0)
+    expect(await database.count("user", { where: {} })).toBe(1)
   }
 )
 

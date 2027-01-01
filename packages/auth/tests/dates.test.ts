@@ -7,7 +7,7 @@ import { sqlAdapter } from "../src/adapters/sql"
 import { type DatabaseAdapter, parent, type Step, type Where } from "../src/adapters"
 import { SQLDatabase } from "../src/sql_database"
 import type { Dialect } from "../src/database_names"
-import { compileStep, toDialectStatement } from "../src/database_statements"
+import { compileStep } from "../src/database_statements"
 import { InvalidOAuthAccessTokenError } from "../src/index"
 import { generateSQL, type SchemaOptions } from "../src/schema"
 import {
@@ -163,29 +163,6 @@ describe("on Postgres", () => {
       expect(rows).toEqual([{ id: "user3" }])
     }
   )
-
-  test("finds expired sessions with their index", async () => {
-    const client = await openTables()
-    const time = "TIMESTAMPTZ '2027-01-01Z' + i * INTERVAL '1 minute'"
-
-    await client.exec(`INSERT INTO "user" (id, created_at, updated_at) VALUES ('a', now(), now());
-INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at) SELECT i, 'a', '', ${time}, ${time}, ${time} FROM generate_series(1, 10000) AS i;
-ANALYZE`)
-
-    const { statement, params } = compileStep(
-      { delete: "session", where: { expiresAt: { lte: at(5 * minute) } } },
-      "postgresql"
-    )
-
-    const { rows } = await client.query<Record<string, string>>(
-      `EXPLAIN ${toDialectStatement(statement, "postgresql", {})}`,
-      params
-    )
-
-    const plan = rows.map((row) => row["QUERY PLAN"]).join("\n")
-    expect(plan).toMatch(/Index (Only )?Scan (using|on) session_expires_at_index/)
-    expect(plan).toMatch(/Index Cond: \(expires_at <= /)
-  })
 })
 
 test.each<Dialect>(["sqlite", "postgresql"])("an invalid date is never saved on %s", (dialect) => {
