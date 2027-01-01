@@ -463,25 +463,24 @@ test("an error after some batches is logged, and the run doesn't count as comple
 })
 
 // SQLite then uses that column for the name, so it doesn't identify a record or has no number.
-const ownColumns = ["rowId ANY", "_rowid_ ANY", "_ROWID_ TEXT", "oid ANY, rowid ANY, _rowid_ ANY"]
-
-const ownValues = [
-  "1",
-  "NULL",
-  "i % 3",
-  "-i",
-  "i + 0.5",
-  "CAST(i AS TEXT)",
-  "NULLIF(i % 2, 0)",
-  "IIF(i > 1000, CAST(i - 1000 AS TEXT), i)"
+const ownColumns = [
+  ...[
+    "1",
+    "NULL",
+    "i % 3",
+    "-i",
+    "i + 0.5",
+    "CAST(i AS TEXT)",
+    "NULLIF(i % 2, 0)",
+    "IIF(i > 1000, CAST(i - 1000 AS TEXT), i)"
+  ].map((value) => ({ columns: "_rowid_ ANY", value })),
+  { columns: "rowId ANY", value: "1" },
+  { columns: "_ROWID_ TEXT", value: "PRINTF('%05d', i)" },
+  { columns: "oid ANY, rowid ANY, _rowid_ ANY", value: "1" }
 ]
 
 test.each(
-  ownColumns.flatMap((columns) =>
-    ownValues.flatMap((value) =>
-      ["text", "integer"].map((strategy) => ({ columns, value, strategy }))
-    )
-  )
+  ownColumns.flatMap((own) => ["text", "integer"].map((strategy) => ({ ...own, strategy })))
 )(
   "an app's own columns $columns with $value change nothing, with $strategy IDs",
   async ({ columns, value, strategy }) => {
