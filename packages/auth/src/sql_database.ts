@@ -138,11 +138,11 @@ export class SQLDatabase implements DatabaseAdapter {
   // SQLite and D1 run nothing else during a write, and D1 stops a query after 30 seconds. So each batch is
   // a statement of its own, which is saved even if a later one fails. The next cleanup does the rest.
   private async cleanUp(step: Step): Promise<void> {
-    let after: bigint | null = null
+    let from: bigint | null = null
 
     for (;;) {
       const { statement, params } = compileStep(step, this.dialect, this.ids, {
-        batch: { size: cleanupBatchSize, after }
+        batch: { size: cleanupBatchSize, from }
       })
 
       const rows = await withConstraintError(() =>
@@ -153,10 +153,13 @@ export class SQLDatabase implements DatabaseAdapter {
         return
       }
 
-      // Everything before the last one has been checked, so the next batch doesn't read it again.
-      after = rows
-        .map(([rowid]) => BigInt(rowid as string))
-        .reduce((last, rowid) => (rowid > last ? rowid : last))
+      // Everything before the last one has been checked, so the next batch doesn't read it again. Anything
+      // but an integer is from an app's own column, which has another order.
+      const rowids = rows.map(([rowid]) => String(rowid))
+
+      from = rowids.every((rowid) => /^-?\d+$/.test(rowid))
+        ? rowids.map(BigInt).reduce((last, rowid) => (rowid > last ? rowid : last))
+        : null
 
       // Lets other requests reach the database in between.
       await new Promise((resolve) => setTimeout(resolve))

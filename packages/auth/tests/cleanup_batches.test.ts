@@ -462,20 +462,40 @@ test("an error after some batches is logged, and the run doesn't count as comple
   ])
 })
 
-// SQLite then uses that column for the name rowid, so it doesn't identify a record.
-test.each(["text", "integer"])(
-  "an app's own rowId column never decides what is deleted, with %s IDs",
-  async (strategy) => {
-    await open(createSQLiteDatabase, { id: idOptions[strategy] })
+// SQLite then uses that column for the name, so it doesn't identify a record or has no number.
+const ownColumns = ["rowId ANY", "_rowid_ ANY", "_ROWID_ TEXT", "oid ANY, rowid ANY, _rowid_ ANY"]
 
-    for (const table of ["session", "verification", "rate_limit"]) {
+const ownValues = [
+  "1",
+  "NULL",
+  "i % 3",
+  "-i",
+  "i + 0.5",
+  "CAST(i AS TEXT)",
+  "NULLIF(i % 2, 0)",
+  "IIF(i > 1000, CAST(i - 1000 AS TEXT), i)"
+]
+
+test.each(
+  ownColumns.flatMap((columns) =>
+    ownValues.flatMap((value) =>
+      ["text", "integer"].map((strategy) => ({ columns, value, strategy }))
+    )
+  )
+)(
+  "an app's own columns $columns with $value change nothing, with $strategy IDs",
+  async ({ columns, value, strategy }) => {
+    await open(createSQLiteDatabase, { id: idOptions[strategy] })
+    const tables = ["session", "verification", "rate_limit"]
+
+    for (const table of tables) {
       const [created] = await database.query(
         `SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = '${table}'`
       )
 
       await database.query(`DROP TABLE ${table}`)
-      // SQLite only accepts this name in a new table.
-      await database.query((created!.sql as string).replace("(", "(rowId INTEGER DEFAULT 1, "))
+      // SQLite only accepts these names in a new table.
+      await database.query((created!.sql as string).replace("(", `(${columns}, `))
     }
 
     await fillRateLimits(1500, 1200)
@@ -486,16 +506,25 @@ test.each(["text", "integer"])(
     )
 
     await database.query(
-      `${count(2700)} INSERT INTO verification (id, action, created_at, updated_at, expires_at) SELECT i, 'signup', 0, 0, CASE WHEN i > 1500 THEN ${now + 1} ELSE 0 END FROM numbers`
+      `${count(2700)} INSERT INTO verification (id, action, created_at, updated_at, expires_at) SELECT i, 'remembered_device', 0, 0, CASE WHEN i > 1500 THEN ${now + 1} ELSE 0 END FROM numbers`
     )
+
+    for (const table of tables) {
+      const number = `CAST(${table === "rate_limit" ? "SUBSTR(key, 4)" : "id"} AS INTEGER)`
+
+      const assignments = columns
+        .split(", ")
+        .map((column) => `${column.split(" ")[0]} = ${value.replace(/\bi\b/g, number)}`)
+
+      await database.query(`UPDATE ${table} SET ${assignments.join(", ")}`)
+    }
 
     const { statements } = record()
     await clean()
     await cleanRateLimits(database.database)
-
     expect(statements.map(({ rowCount }) => rowCount)).toEqual([1000, 500, 1000, 500, 1000, 500])
 
-    for (const table of ["session", "verification", "rate_limit"]) {
+    for (const table of tables) {
       expect(await database.count(table)).toBe(1200)
     }
   }

@@ -29,10 +29,10 @@ export interface CompiledStep extends SQLStatement {
   readResult: (rows: unknown[][]) => unknown
 }
 
-/** A part of a cleanup on SQLite: the first `size` records after the one with the rowid `after`. */
+/** A part of a cleanup on SQLite: the first `size` records from the rowid `from`, or from the start. */
 export interface CleanupBatch {
   size: number
-  after: bigint | null
+  from: bigint | null
 }
 
 type AnyWhere = { or?: readonly AnyWhere[] } & { [field: string]: unknown }
@@ -114,7 +114,8 @@ export function compileStep(
     // The steps right before and after it in the transaction. One can use what the other inserts.
     previous?: Step | undefined
     next?: Step | undefined
-    // Only for a cleanup on SQLite. It then returns the rowid of each record, as text and in any order.
+    // Only for a cleanup on SQLite. It then returns the rowid of each record, as an SQL literal and in
+    // any order.
     batch?: CleanupBatch | undefined
   } = {}
 ): CompiledStep {
@@ -684,21 +685,22 @@ export function compileStep(
     const name = getTableName(table)
     const getParent = (field: string) => getReference(table, name, field)
     const key = `${name}.${getKeyName(table)}`
-    // An app can have its own column with the name rowid, even as rowId. So this is the other name that
-    // SQLite has for it, and only the key says which records to delete.
+    // An app can have its own column with this name. So only the key says which records to delete, and
+    // others with the same value can follow.
     const rowid = `${name}._rowid_`
 
     // Text, because D1 takes no bigint. Without a first rowid to start from, there is no condition,
-    // because any number could be the rowid of a record.
+    // because any number could be the rowid of a record. The plus compares without converting text, so in
+    // the same order as ORDER BY.
     const start =
-      batch === undefined || batch.after === null
+      batch === undefined || batch.from === null
         ? ""
-        : `${rowid} > CAST(${addParam(String(batch.after))} AS INTEGER) AND `
+        : `${rowid} >= +CAST(${addParam(String(batch.from))} AS INTEGER) AND `
 
     const conditions = compileConditions(table, where, when, getParent)
 
     if (batch !== undefined) {
-      return `DELETE FROM ${name} WHERE ${key} IN (SELECT ${key} FROM ${name} WHERE ${start}${conditions} ORDER BY ${rowid} LIMIT ${batch.size}) RETURNING CAST(${rowid} AS TEXT)`
+      return `DELETE FROM ${name} WHERE ${key} IN (SELECT ${key} FROM ${name} WHERE ${start}${conditions} ORDER BY ${rowid} LIMIT ${batch.size}) RETURNING QUOTE(${rowid})`
     }
 
     if (cascade === true) {
