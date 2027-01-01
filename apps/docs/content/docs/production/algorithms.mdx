@@ -84,7 +84,15 @@ WHERE passkey_only AND id NOT IN (
 );
 ```
 
-For accounts that have nothing but Ed25519, write `a40101032720` instead of `a50102032620`.
+This finds everyone whose passkeys are all Ed25519, also if their account allows other ways to sign in:
+
+```sql
+SELECT DISTINCT user_id FROM passkey
+WHERE user_id NOT IN (
+  SELECT user_id FROM passkey
+  WHERE substr(lower(hex(cose_public_key)), 1, 12) <> 'a40101032720'
+);
+```
 
 On Postgres, write `encode(cose_public_key, 'hex')` instead of `lower(hex(cose_public_key))`.
 
@@ -135,7 +143,7 @@ Otherwise someone can create a passkey on a new server and be refused by an old 
 **Don't mix this version with one from before `registrationAlgorithms`.** It can't use the authenticator apps, Ed25519 passkeys and unfinished registrations that those saved, and nothing converts them. You have to replace all servers at once, and **people without another way in are locked out.** Before you do:
 
 - **Authenticator apps** have to be set up again. For that, people need a passkey that isn't Ed25519, or two [recovery codes](/docs/account/recovery-codes): one to sign in, and one to confirm it's them.
-- **Ed25519 passkeys** stop working. [Find the accounts](#find-old-passkeys) that only allow passkeys and have no other kind. They need another passkey or a recovery code.
+- **Ed25519 passkeys** stop working. [Find everyone](#find-old-passkeys) who has no other kind. Each of them needs another kind of passkey, or another way to sign in that your app offers. A recovery code is only enough for accounts that [only allow passkeys](/docs/account/passkey-only).
 - **Recoveries** that are open end, and their code is used up. Don't let new ones start for an hour before.
 
 People can start other unfinished registrations again.

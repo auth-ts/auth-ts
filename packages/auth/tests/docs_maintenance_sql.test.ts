@@ -241,7 +241,7 @@ const manualResetSQL = extractSqlBlocks(manualResetSection)[0]!
 const turnOffRememberDeviceSection = getSection(twoFactorMdx, "### Turn it off again")
 const deleteRememberedDevicesSQL = extractSqlBlocks(turnOffRememberDeviceSection)[0]!
 
-const [countPasskeysQuery, findPasskeyOnlyQuery] = extractSqlBlocks(
+const [countPasskeysQuery, findPasskeyOnlyQuery, findEd25519Query] = extractSqlBlocks(
   getSection(algorithmsMdx, "### Find old passkeys")
 )
 
@@ -653,8 +653,10 @@ describe.each<Dialect>(["sqlite", "postgresql"])("documented maintenance SQL on 
 
   test("7. counts passkeys by algorithm, and finds who would lose their only ones", async () => {
     const runner = await createRunner(dialect)
+
     // The start of an Ed25519 key, which auth.ts can't create.
-    const ed25519 = Buffer.concat([Buffer.from("a4010103272006215820", "hex"), Buffer.alloc(32, 1)])
+    const createEd25519Key = (byte: number) =>
+      Buffer.concat([Buffer.from("a4010103272006215820", "hex"), Buffer.alloc(32, byte)])
 
     const keys = passkeyAlgorithms.map(
       (algorithm) => [algorithm, createPasskey({ algorithm }).key.cosePublicKey] as const
@@ -663,11 +665,15 @@ describe.each<Dialect>(["sqlite", "postgresql"])("documented maintenance SQL on 
     await insertUser(runner, { id: "only_es256", passkeyOnly: 1 })
     await insertUser(runner, { id: "every_key", passkeyOnly: 1 })
     await insertUser(runner, { id: "not_passkey_only" })
+    await insertUser(runner, { id: "only_ed25519" })
 
     for (const [index, [userId, key]] of [
-      ...[...keys.map(([, key]) => key), ed25519].map((key) => ["every_key", key] as const),
+      ...[...keys.map(([, key]) => key), createEd25519Key(1)].map(
+        (key) => ["every_key", key] as const
+      ),
       ["only_es256", createPasskey().key.cosePublicKey] as const,
-      ["not_passkey_only", createPasskey().key.cosePublicKey] as const
+      ["not_passkey_only", createPasskey().key.cosePublicKey] as const,
+      ["only_ed25519", createEd25519Key(2)] as const
     ].entries()) {
       await runner.query(
         "INSERT INTO passkey (id, user_id, name, webauthn_credential_id, webauthn_authenticator_id, cose_public_key, backup_eligible, sign_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -694,11 +700,15 @@ describe.each<Dialect>(["sqlite", "postgresql"])("documented maintenance SQL on 
     ).toEqual({
       ...Object.fromEntries(keys.map(([algorithm]) => [algorithm, [1, 1]])),
       ES256: [3, 3],
-      Ed25519: [1, 1]
+      Ed25519: [2, 2]
     })
 
     expect(await runner.query(adaptForDialect(findPasskeyOnlyQuery!, dialect))).toEqual([
       { id: "only_es256" }
+    ])
+
+    expect(await runner.query(adaptForDialect(findEd25519Query!, dialect))).toEqual([
+      { user_id: "only_ed25519" }
     ])
   })
 
