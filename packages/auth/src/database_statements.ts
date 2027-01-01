@@ -683,7 +683,10 @@ export function compileStep(
     const { delete: table, where, when, cascade, cleanup } = step
     const name = getTableName(table)
     const getParent = (field: string) => getReference(table, name, field)
-    const rowid = `${name}.rowid`
+    const key = `${name}.${getKeyName(table)}`
+    // An app can have its own column with the name rowid, even as rowId. So this is the other name that
+    // SQLite has for it, and only the key says which records to delete.
+    const rowid = `${name}._rowid_`
 
     // Text, because D1 takes no bigint. Without a first rowid to start from, there is no condition,
     // because any number could be the rowid of a record.
@@ -695,7 +698,7 @@ export function compileStep(
     const conditions = compileConditions(table, where, when, getParent)
 
     if (batch !== undefined) {
-      return `DELETE FROM ${name} WHERE ${rowid} IN (SELECT ${rowid} FROM ${name} WHERE ${start}${conditions} ORDER BY ${rowid} LIMIT ${batch.size}) RETURNING CAST(${rowid} AS TEXT)`
+      return `DELETE FROM ${name} WHERE ${key} IN (SELECT ${key} FROM ${name} WHERE ${start}${conditions} ORDER BY ${rowid} LIMIT ${batch.size}) RETURNING CAST(${rowid} AS TEXT)`
     }
 
     if (cascade === true) {

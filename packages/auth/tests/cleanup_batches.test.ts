@@ -462,6 +462,45 @@ test("an error after some batches is logged, and the run doesn't count as comple
   ])
 })
 
+// SQLite then uses that column for the name rowid, so it doesn't identify a record.
+test.each(["text", "integer"])(
+  "an app's own rowId column never decides what is deleted, with %s IDs",
+  async (strategy) => {
+    await open(createSQLiteDatabase, { id: idOptions[strategy] })
+
+    for (const table of ["session", "verification", "rate_limit"]) {
+      const [created] = await database.query(
+        `SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = '${table}'`
+      )
+
+      await database.query(`DROP TABLE ${table}`)
+      // SQLite only accepts this name in a new table.
+      await database.query((created!.sql as string).replace("(", "(rowId INTEGER DEFAULT 1, "))
+    }
+
+    await fillRateLimits(1500, 1200)
+    await database.query("INSERT INTO user (id, created_at, updated_at) VALUES (1, 0, 0)")
+
+    await database.query(
+      `${count(2700)} INSERT INTO session (id, user_id, secret_hash, created_at, updated_at, expires_at) SELECT i, 1, x'00', 0, 0, CASE WHEN i > 1500 THEN ${now} ELSE 0 END FROM numbers`
+    )
+
+    await database.query(
+      `${count(2700)} INSERT INTO verification (id, action, created_at, updated_at, expires_at) SELECT i, 'signup', 0, 0, CASE WHEN i > 1500 THEN ${now + 1} ELSE 0 END FROM numbers`
+    )
+
+    const { statements } = record()
+    await clean()
+    await cleanRateLimits(database.database)
+
+    expect(statements.map(({ rowCount }) => rowCount)).toEqual([1000, 500, 1000, 500, 1000, 500])
+
+    for (const table of ["session", "verification", "rate_limit"]) {
+      expect(await database.count(table)).toBe(1200)
+    }
+  }
+)
+
 // The generated tables never are, and integer IDs already need a rowid.
 test("a table WITHOUT ROWID raises an error, and keeps its records", async () => {
   await open(createSQLiteDatabase)
