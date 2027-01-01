@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "dbdda20a-2fb3-49db-a33c-1da89c46780d",
+  "id": "cf6a3674-25e7-41ef-90d0-cf804e0fa34d",
   "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
@@ -934,20 +934,6 @@
       "columns": [
         {
           "value": "userId",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "entityType": "indexes"
-    },
-    {
-      "table": "sessions",
-      "name": "sessionsExpiresAtIndex",
-      "columns": [
-        {
-          "value": "expiresAt",
           "isExpression": false
         }
       ],

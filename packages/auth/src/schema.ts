@@ -126,10 +126,8 @@ export const tables: Table[] = [
       { name: "ip_country", type: "TEXT", isNeeded: ({ ipCountry }) => ipCountry },
       { name: "user_agent", type: "TEXT" }
     ],
-    indexes: [
-      { name: "session_user_id_index", columns: ["user_id"] },
-      { name: "session_expires_at_index", columns: ["expires_at"] }
-    ]
+    // None on expires_at. Every renewal would have to update it, and only the nightly cleanup uses it.
+    indexes: [{ name: "session_user_id_index", columns: ["user_id"] }]
   },
   // Temporary records: pending operations and remembered devices. See verification.ts for the actions.
   {

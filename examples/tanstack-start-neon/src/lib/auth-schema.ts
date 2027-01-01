@@ -71,10 +71,7 @@ export const session = pgTable(
     ipCountry: text("ip_country"),
     userAgent: text("user_agent")
   },
-  (table) => [
-    index("session_user_id_index").on(table.userId),
-    index("session_expires_at_index").on(table.expiresAt)
-  ]
+  (table) => [index("session_user_id_index").on(table.userId)]
 )
 
 export const verification = pgTable(

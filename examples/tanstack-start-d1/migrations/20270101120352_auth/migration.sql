@@ -116,7 +116,6 @@ CREATE UNIQUE INDEX `passkeysCosePublicKeyIndex` ON `passkeys` (`cosePublicKey`)
 CREATE INDEX `recoveryCodesUserIdIndex` ON `recoveryCodes` (`userId`);--> statement-breakpoint
 CREATE UNIQUE INDEX `recoveryCodesCodeHashIndex` ON `recoveryCodes` (`codeHash`);--> statement-breakpoint
 CREATE INDEX `sessionsUserIdIndex` ON `sessions` (`userId`);--> statement-breakpoint
-CREATE INDEX `sessionsExpiresAtIndex` ON `sessions` (`expiresAt`);--> statement-breakpoint
 CREATE UNIQUE INDEX `twoFactorsUserIdMethodIndex` ON `twoFactors` (`userId`,`method`);--> statement-breakpoint
 CREATE UNIQUE INDEX `usersEmailAddressIndex` ON `users` (`emailAddress`);--> statement-breakpoint
 CREATE UNIQUE INDEX `usersPhoneNumberIndex` ON `users` (`phoneNumber`);--> statement-breakpoint

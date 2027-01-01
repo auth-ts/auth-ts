@@ -50,11 +50,7 @@ export const sessions = sqliteTable(
     ipCountry: text("ipCountry"),
     userAgent: text("userAgent")
   },
-  (table) => [
-    primaryKey({ columns: [table.id] }),
-    index("sessionsUserIdIndex").on(table.userId),
-    index("sessionsExpiresAtIndex").on(table.expiresAt)
-  ]
+  (table) => [primaryKey({ columns: [table.id] }), index("sessionsUserIdIndex").on(table.userId)]
 )
 
 export const verifications = sqliteTable(
