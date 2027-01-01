@@ -37,6 +37,8 @@ A recovery code lets them [register a new passkey](/docs/account/recover). **Wit
 
 The same goes for a passkey that they still have, but that [the server refuses](/docs/sign-in/passkey#when-a-passkey-is-refused). Don't ask them to delete it before another one works.
 
+If you [choose your own passkey algorithms](/docs/production/algorithms#choose-your-own), people need a device that supports one of them to get back in.
+
 ## If you turn passkeys off
 
 With `passkey: { enabled: false, allowPasskeyOnly: true }`, people who only allow passkeys can't sign in until you turn it back on. They never fall back to a password or a code. Before you remove `allowPasskeyOnly`, read [how to stop allowing it](/docs/database#stop-allowing-passkey-only-accounts).

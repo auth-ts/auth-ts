@@ -535,7 +535,7 @@ export interface ActionHints<S extends Setup> {
     ...args: ArgumentsFor<"cancel_two_factor_registration">
   ): ResultFor<"cancel_two_factor_registration">
 
-  /** Get a new key for an authenticator app. Show it as a QR code and as text. Next, call verify_two_factor_registration_totp. */
+  /** Get a new key for an authenticator app. Show totpKeyURI as a QR code, and totpKey and totpAlgorithm as text. Next, call verify_two_factor_registration_totp. */
   issue_two_factor_registration_totp_key(
     ...args: ArgumentsFor<"issue_two_factor_registration_totp_key">
   ): ResultFor<"issue_two_factor_registration_totp_key">

@@ -8,7 +8,7 @@ import {
   password,
   signUp
 } from "./helpers/app"
-import { createPasskey, type PasskeyAlgorithm } from "./helpers/passkey"
+import { createPasskey, passkeyAlgorithms } from "./helpers/passkey"
 
 const emailAddress = "user@example.com"
 
@@ -125,42 +125,39 @@ test("cancels an email code sign-in", async () => {
   expect(await app.database.countOperations("email_code_signin")).toBe(0)
 })
 
-test.each<PasskeyAlgorithm>(["ES256", "EdDSA", "RS256"])(
-  "signs in with an %s passkey",
-  async (algorithm) => {
-    const app = await createTestApp()
-    const passkey = createPasskey({ algorithm })
-    const userId = await signUp(app, app.openBrowser(), { passkey })
+test.each(passkeyAlgorithms)("signs in with an %s passkey", async (algorithm) => {
+  const app = await createTestApp()
+  const passkey = createPasskey({ algorithm })
+  const userId = await signUp(app, app.openBrowser(), { passkey })
 
-    const browser = app.openBrowser()
-    const result = await browser.sendAction("start_passkey_signin")
+  const browser = app.openBrowser()
+  const result = await browser.sendAction("start_passkey_signin")
 
-    if (!result.ok) {
-      throw new Error(result.errorCode)
-    }
-
-    const { passkeySigninAttemptId, webauthnChallenge } = result.values
-    const signature = passkey.sign(webauthnChallenge)
-
-    expect(
-      await browser.run("verify_passkey_signin_webauthn_signature", {
-        passkeySigninAttemptId,
-        ...signature
-      })
-    ).toBe("ok")
-
-    const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
-    expect(session.userId).toBe(userId)
-    expect(app.emails.at(-1)).toEqual({ type: "sendSignedInNotificationEmail", emailAddress })
-
-    expect(
-      await browser.run("verify_passkey_signin_webauthn_signature", {
-        passkeySigninAttemptId,
-        ...signature
-      })
-    ).toBe("passkey_signin_attempt_not_found")
+  if (!result.ok) {
+    throw new Error(result.errorCode)
   }
-)
+
+  const { passkeySigninAttemptId, webauthnChallenge } = result.values
+  const signature = passkey.sign(webauthnChallenge)
+
+  expect(
+    await browser.run("verify_passkey_signin_webauthn_signature", {
+      passkeySigninAttemptId,
+      ...signature
+    })
+  ).toBe("ok")
+
+  const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
+  expect(session.userId).toBe(userId)
+  expect(app.emails.at(-1)).toEqual({ type: "sendSignedInNotificationEmail", emailAddress })
+
+  expect(
+    await browser.run("verify_passkey_signin_webauthn_signature", {
+      passkeySigninAttemptId,
+      ...signature
+    })
+  ).toBe("passkey_signin_attempt_not_found")
+})
 
 test("refuses a passkey signature that isn't valid", async () => {
   const app = await createTestApp()

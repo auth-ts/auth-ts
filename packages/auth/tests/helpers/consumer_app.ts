@@ -283,7 +283,7 @@ export const onSignup = ({ userId }: SignupCompletedInfo) => void userId
 export const onSignin = async ({ sessionId, clientIPAddress }: SigninCompletedInfo) => {}
 export const onAccountDeleted = async ({ userId }: AccountDeletedInfo) => {}
 
-export const jwt: SessionJWTOptions = { algorithm: "ES256", key: ["a", "b"] }
+export const jwt: SessionJWTOptions = { algorithm: "RS256", key: ["a", "b"] }
 
 export const session: SessionOptions = {
   expiresIn: 60 * 60 * 24 * 30,

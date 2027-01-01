@@ -1,17 +1,22 @@
 import { generateHOTP } from "../../src/totp"
-import type { TwoFactorMethod } from "../../src/index"
+import type { TOTPAlgorithm, TwoFactorMethod } from "../../src/index"
 import { type Browser, expectOk, password, type TestApp } from "./app"
 
 const base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 
-// What an authenticator app shows for a key.
-export function getTOTP(totpKey: string, millisecondsLater = 0): string {
+export function decodeTOTPKey(totpKey: string): Uint8Array {
   const bits = Array.from(totpKey, (character) =>
     base32Alphabet.indexOf(character).toString(2).padStart(5, "0")
   ).join("")
 
-  const key = Uint8Array.from(bits.match(/.{8}/g)!, (byte) => Number.parseInt(byte, 2))
-  return generateHOTP(key, Math.floor((Date.now() + millisecondsLater) / 30_000), 6)
+  return Uint8Array.from(bits.match(/.{8}/g)!, (byte) => Number.parseInt(byte, 2))
+}
+
+// What an authenticator app shows for a key. Ours has a different length for each algorithm.
+export function getTOTP(totpKey: string, millisecondsLater = 0): string {
+  const key = decodeTOTPKey(totpKey)
+  const algorithm: TOTPAlgorithm = key.length === 32 ? "SHA256" : "SHA1"
+  return generateHOTP({ algorithm, key }, Math.floor((Date.now() + millisecondsLater) / 30_000), 6)
 }
 
 export interface TwoFactorAccount {

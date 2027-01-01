@@ -277,8 +277,8 @@ export async function createParityCalls(): Promise<string> {
 
   const database = await createDatabase(config)
 
-  const { privateKey } = generateKeyPairSync("ec", {
-    namedCurve: "P-256",
+  const { privateKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
     privateKeyEncoding: { type: "pkcs8", format: "pem" },
     publicKeyEncoding: { type: "spki", format: "pem" }
   })

@@ -1,6 +1,16 @@
 import { createHash, generateKeyPairSync, type KeyObject, randomBytes, sign } from "node:crypto"
+import type { PasskeyAlgorithm } from "../../src/index"
 
-export type PasskeyAlgorithm = "ES256" | "EdDSA" | "RS256"
+const hashes: Record<PasskeyAlgorithm, string | null> = {
+  "ML-DSA-65": null,
+  "ML-DSA-44": null,
+  "ML-DSA-87": null,
+  ES384: "sha384",
+  RS256: "sha256",
+  ES256: "sha256"
+}
+
+export const passkeyAlgorithms = Object.keys(hashes) as PasskeyAlgorithm[]
 
 interface PasskeyKey {
   privateKey: KeyObject
@@ -61,40 +71,61 @@ function encodeBase64(value: Uint8Array): string {
   return Buffer.from(value).toString("base64")
 }
 
+// In CBOR, as RFC 9052, RFC 8230 and RFC 9964 say. Written again here instead of reading src, so that both
+// would have to be wrong in the same way.
 function createKey(algorithm: PasskeyAlgorithm): PasskeyKey {
+  const hex = (value: string) => Buffer.from(value, "hex")
   const decode = (value: string | undefined) => Buffer.from(value!, "base64url")
 
-  if (algorithm === "ES256") {
-    const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" })
+  if (algorithm === "ES256" || algorithm === "ES384") {
+    const [namedCurve, start, length] =
+      algorithm === "ES256"
+        ? ["P-256", "a50102032620", "5820"]
+        : ["P-384", "a5010203382220", "5830"]
+
+    const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: namedCurve! })
     const { x, y } = publicKey.export({ format: "jwk" })
+    const curve = algorithm === "ES256" ? "01" : "02"
 
-    const cosePublicKey = Buffer.concat([
-      Buffer.from("a5010203262001215820", "hex"),
-      decode(x),
-      Buffer.from("225820", "hex"),
-      decode(y)
+    return {
+      privateKey,
+      cosePublicKey: Buffer.concat([
+        hex(`${start}${curve}21${length}`),
+        decode(x),
+        hex(`22${length}`),
+        decode(y)
+      ])
+    }
+  }
+
+  if (algorithm === "RS256") {
+    const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 })
+    const { n } = publicKey.export({ format: "jwk" })
+
+    return {
+      privateKey,
+      cosePublicKey: Buffer.concat([hex("a401030339010020590100"), decode(n), hex("2143010001")])
+    }
+  }
+
+  const [type, id, size] = (
+    {
+      "ML-DSA-44": ["ml-dsa-44", "2f", 1312],
+      "ML-DSA-65": ["ml-dsa-65", "30", 1952],
+      "ML-DSA-87": ["ml-dsa-87", "31", 2592]
+    } as const
+  )[algorithm]
+
+  const { privateKey, publicKey } = generateKeyPairSync(type as "ml-dsa-44")
+  const spki = publicKey.export({ format: "der", type: "spki" })
+
+  return {
+    privateKey,
+    cosePublicKey: Buffer.concat([
+      hex(`a301070338${id}2059${size.toString(16).padStart(4, "0")}`),
+      spki.subarray(-size)
     ])
-
-    return { privateKey, cosePublicKey }
   }
-
-  if (algorithm === "EdDSA") {
-    const { privateKey, publicKey } = generateKeyPairSync("ed25519")
-    const { x } = publicKey.export({ format: "jwk" })
-    const cosePublicKey = Buffer.concat([Buffer.from("a4010103272006215820", "hex"), decode(x)])
-    return { privateKey, cosePublicKey }
-  }
-
-  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 })
-  const { n } = publicKey.export({ format: "jwk" })
-
-  const cosePublicKey = Buffer.concat([
-    Buffer.from("a401030339010020590100", "hex"),
-    decode(n),
-    Buffer.from("2143010001", "hex")
-  ])
-
-  return { privateKey, cosePublicKey }
 }
 
 export function createPasskey({
@@ -188,7 +219,7 @@ export function createPasskey({
         createHash("sha256").update(clientDataJSON).digest()
       ])
 
-      const signature = sign(algorithm === "EdDSA" ? null : "sha256", message, privateKey)
+      const signature = sign(hashes[algorithm], message, privateKey)
 
       return {
         webauthnCredentialId: encodeBase64(credentialId),

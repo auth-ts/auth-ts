@@ -63,7 +63,12 @@ function SetUpTwoFactorPage() {
     twoFactorMethods
   } = Route.useLoaderData()
 
-  const [totpKey, setTOTPKey] = useState<{ totpKey: string; totpKeyURI: string } | null>(null)
+  const [totpKey, setTOTPKey] = useState<{
+    totpKey: string
+    totpAlgorithm: string
+    totpKeyURI: string
+  } | null>(null)
+
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([])
   const navigate = useNavigate()
   const { pending, run } = useAction()
@@ -180,7 +185,16 @@ function SetUpTwoFactorPage() {
           {twoFactorMethods.includes("totp") ? " Your current app isn't replaced until then." : ""}
         </p>
         <QRCode value={totpKey.totpKeyURI} label="QR code for your authenticator app" />
-        <p>Can't scan it? Enter this key in your app instead:</p>
+        {totpKey.totpAlgorithm === "SHA1" ? null : (
+          <p>
+            Not every app supports {totpKey.totpAlgorithm}, and some show wrong codes without an
+            error. If its codes aren't accepted, try another app.
+          </p>
+        )}
+        <p>
+          Can't scan it? Enter this key in your app instead. It's for codes based on the time, with{" "}
+          {totpKey.totpAlgorithm}, 6 digits and 30 seconds:
+        </p>
         <p id="totp-key">{totpKey.totpKey.match(/.{4}/g)!.join(" ")}</p>
         <a id="open-authenticator-app-link" href={totpKey.totpKeyURI} className="link-button">
           Open an authenticator app on this device

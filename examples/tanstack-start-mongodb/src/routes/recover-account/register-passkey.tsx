@@ -30,7 +30,10 @@ const loadPage = createServerFn().handler(async () => {
     redirectTo("/recover-account/set-passkey-name")
   }
 
-  if (accountRecoverySession.passkeyRegistrationChallenge === null) {
+  if (
+    accountRecoverySession.passkeyRegistrationChallenge === null ||
+    accountRecoverySession.pubKeyCredParams === null
+  ) {
     redirectTo("/recover-account", "account_recovery_session_token")
   }
 
@@ -46,6 +49,7 @@ const loadPage = createServerFn().handler(async () => {
     webauthnUserHandle: accountRecoverySession.webauthnUserHandle,
     username: getPasskeyUsername(user),
     passkeyRegistrationChallenge: encodeBase64(accountRecoverySession.passkeyRegistrationChallenge),
+    pubKeyCredParams: accountRecoverySession.pubKeyCredParams,
     passkeyVerificationChallenge: encodeBase64(accountRecoverySession.passkeyVerificationChallenge),
     webauthnCredentialId:
       accountRecoverySession.passkeyWebauthnCredentialId === null
@@ -69,6 +73,7 @@ function RecoverAccountRegisterPasskeyPage() {
     webauthnUserHandle,
     username,
     passkeyRegistrationChallenge,
+    pubKeyCredParams,
     passkeyVerificationChallenge,
     webauthnCredentialId
   } = Route.useLoaderData()
@@ -95,6 +100,7 @@ function RecoverAccountRegisterPasskeyPage() {
       try {
         credential = await createPasskeyCredential(
           passkeyRegistrationChallenge,
+          pubKeyCredParams,
           webauthnUserHandle,
           username,
           []

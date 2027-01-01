@@ -39,12 +39,12 @@ jobs:
       - id: passed
         run: echo "shard-${{ matrix.shard }}=${{ strategy.job-total }}" >> "$GITHUB_OUTPUT"
 
-  test-node-22:
+  test-node-minimum:
     runs-on: ubuntu-latest
     permissions:
       contents: read
     env:
-      NODE_VERSION: 22
+      NODE_VERSION: 24.6.0
     strategy: *shards
     outputs: *shard-outputs
     steps: *test-steps
@@ -56,14 +56,14 @@ jobs:
 
   # GitHub calls a job a success when it found no runner, so each one reports how many ran.
   check-tests:
-    needs: [test-node-24, test-node-22, typescript]
+    needs: [test-node-24, test-node-minimum, typescript]
     runs-on: ubuntu-latest
     outputs:
       passed: ${{ steps.passed.outputs.passed }}
     steps:
       - run: |
           jq --exit-status '
-            keys == ["test-node-22", "test-node-24", "typescript"] and
+            keys == ["test-node-24", "test-node-minimum", "typescript"] and
             all(
               .result == "success" and
               (.outputs | length as $count | $count > 0 and all(. == "\($count)"))

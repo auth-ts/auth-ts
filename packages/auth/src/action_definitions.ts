@@ -1,3 +1,4 @@
+import type { TOTPAlgorithm } from "./totp"
 import type { TwoFactorMethod } from "./two_factor_options"
 
 export type VerifyingAction =
@@ -1379,7 +1380,7 @@ export interface Actions {
   }
   issue_two_factor_registration_totp_key: {
     values: { sessionToken: string; twoFactorRegistrationSessionToken: string }
-    result: { totpKey: string; totpKeyURI: string }
+    result: { totpKey: string; totpAlgorithm: TOTPAlgorithm; totpKeyURI: string }
     errorCode:
       | "invalid_session_token"
       | "unexpected_error"

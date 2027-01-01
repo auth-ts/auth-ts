@@ -848,7 +848,8 @@ describe("3. WebAuthn registration clientDataJSON, challenge binding, and non-em
     const { signupSession } = await app.auth.validateRequestSignupSessionToken(browser.openPage())
     const challenge = signupSession.passkeyRegistrationChallenge!
     expect(challenge).toBeInstanceOf(Uint8Array)
-    expect(challenge).toHaveLength(32)
+    // 32 random bytes, and the six algorithms that it offers.
+    expect(challenge).toHaveLength(44)
 
     for (const [, build] of badClientDataCases) {
       expect(await browser.run("set_signup_passkey_webauthn_credential", build(challenge))).toBe(
@@ -881,7 +882,8 @@ describe("3. WebAuthn registration clientDataJSON, challenge binding, and non-em
 
     const challenge = passkeyRegistrationSession.passkeyRegistrationChallenge!
     expect(challenge).toBeInstanceOf(Uint8Array)
-    expect(challenge).toHaveLength(32)
+    // 32 random bytes, and the six algorithms that it offers.
+    expect(challenge).toHaveLength(44)
 
     for (const [, build] of badClientDataCases) {
       expect(

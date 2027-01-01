@@ -3,6 +3,7 @@
   "pages": [
     "checklist",
     "security",
+    "algorithms",
     "logging",
     "delivery",
     "rate-limits",

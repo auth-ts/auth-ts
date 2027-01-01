@@ -44,7 +44,12 @@ const emailAddress: Checks<EmailAddressOptions> = {
 }
 
 const phoneNumber: Checks<PhoneNumberOptions> = { sendCode: null }
-const totp: Checks<TOTPOptions> = { issuer: "value", encryptionKey: "value" }
+
+const totp: Checks<TOTPOptions> = {
+  issuer: "value",
+  encryptionKey: "value",
+  algorithm: "value"
+}
 
 const twoFactor: Checks<TwoFactorOptions> = {
   enabled: "switch",
@@ -70,6 +75,7 @@ const password: Checks<PasswordOptions> = {
 const passkey: Checks<PasskeyOptions> = {
   enabled: "switch",
   allowPasskeyOnly: "switch",
+  registrationAlgorithms: "value",
   sendPasskeyRegisteredNotificationEmail: "function",
   sendPasskeyDeletedNotificationEmail: "function",
   sendPasskeyOnlyUpdatedNotificationEmail: "function",

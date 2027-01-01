@@ -24,7 +24,7 @@ Sign-up, sign-in and account management for TypeScript apps, with your own serve
 | SQLite or Postgres, without Drizzle | [Two functions that run SQL](https://authts.dev/docs/database#without-drizzle) |
 | Any other                           | [Your own adapter](https://authts.dev/docs/database#without-sql)               |
 
-The guides use [TanStack Start](https://tanstack.com/start). [Other frameworks](https://authts.dev/docs/installation#can-i-use-another-framework) work if they can pass a Web `Request` to a function and return its `Response`. You need TypeScript 5.4 or newer. On Node.js, you need version 22 or newer.
+The guides use [TanStack Start](https://tanstack.com/start). [Other frameworks](https://authts.dev/docs/installation#can-i-use-another-framework) work if they can pass a Web `Request` to a function and return its `Response`. You need TypeScript 5.4 or newer. On Node.js, you need version 24.6 or newer.
 
 ## Install
 
@@ -34,7 +34,7 @@ pnpm add @auth-ts/auth
 
 ## Quick start
 
-This adds sign-up and sign-in with email codes to a TanStack Start app, with Drizzle and SQLite. On Node.js, this setup needs version 22.13 or newer, because it uses the built-in `node:sqlite`. For another database or other sign-in methods, copy the files from the [configurator](https://authts.dev/docs/configurator).
+This adds sign-up and sign-in with email codes to a TanStack Start app, with Drizzle and SQLite. It uses `node:sqlite`, which is built into Node.js. For another database or other sign-in methods, copy the files from the [configurator](https://authts.dev/docs/configurator).
 
 ### 1. Connect your database
 

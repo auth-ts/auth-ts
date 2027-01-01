@@ -19,20 +19,21 @@ import {
 } from "./request_events"
 import { resetRateLimit, type ActionServer } from "./server"
 import { createSessionToken } from "./session_token"
-import { createTOTPKeyURI, encodeTOTPKey, verifyTOTP } from "./totp"
+import { createTOTPKeyURI, encodeTOTPKey, type TOTPCredential, verifyTOTP } from "./totp"
 import { sendTwoFactorEmailCode, sendTwoFactorPhoneCode } from "./two_factor"
 import type { TwoFactorMethod } from "./two_factor_options"
 import {
   completeTwoFactorRegistration,
   createTwoFactorRegistrationSession,
   deleteTwoFactorRegistrationSession,
-  getTwoFactorRegistrationSessionTOTPKey,
+  getTwoFactorRegistrationSessionTOTPCredential,
   InvalidTwoFactorRegistrationSessionTokenError,
   issueTwoFactorRegistrationSessionEmailCode,
   issueTwoFactorRegistrationSessionPhoneCode,
   issueTwoFactorRegistrationSessionTOTPKey,
   type TwoFactorRegistrationSession,
-  validateTwoFactorRegistrationSessionToken
+  validateTwoFactorRegistrationSessionToken,
+  type VerifiedTOTP
 } from "./two_factor_registration"
 import { getUser, type User } from "./user"
 
@@ -217,7 +218,7 @@ async function completeRegistration(
   twoFactorRegistrationSessionId: string,
   user: User,
   twoFactorMethod: TwoFactorMethod,
-  totpCredential: { totpKey: Uint8Array; encryptedTOTPKey: Uint8Array; timeStep: number } | null,
+  verifiedTOTP: VerifiedTOTP | null,
   codeHash: Uint8Array | null = null
 ): Promise<
   | { values: ActionResultValues<"verify_two_factor_registration_totp"> }
@@ -231,7 +232,7 @@ async function completeRegistration(
       twoFactorRegistrationSessionId,
       user.id,
       twoFactorMethod,
-      totpCredential,
+      verifiedTOTP,
       codeHash
     )
   } catch (error) {
@@ -291,10 +292,10 @@ export async function issueTwoFactorRegistrationTOTPKeyAction(
     return { errorCode: "unexpected_error" }
   }
 
-  let totpKey: Uint8Array
+  let totpCredential: TOTPCredential
 
   try {
-    totpKey = await issueTwoFactorRegistrationSessionTOTPKey(
+    totpCredential = await issueTwoFactorRegistrationSessionTOTPKey(
       server,
       twoFactorRegistrationSession.id,
       user.id
@@ -316,8 +317,9 @@ export async function issueTwoFactorRegistrationTOTPKeyAction(
 
   return {
     values: {
-      totpKey: encodeTOTPKey(totpKey),
-      totpKeyURI: createTOTPKeyURI(issuer, accountName, totpKey)
+      totpKey: encodeTOTPKey(totpCredential.key),
+      totpAlgorithm: totpCredential.algorithm,
+      totpKeyURI: createTOTPKeyURI(issuer, accountName, totpCredential)
     }
   }
 }
@@ -445,11 +447,11 @@ export async function verifyTwoFactorRegistrationTOTPAction(
     return { errorCode: "rate_limited" }
   }
 
-  let totpKey: Uint8Array
+  let totpCredential: TOTPCredential
   let encryptedTOTPKey: Uint8Array
 
   try {
-    ;({ totpKey, encryptedTOTPKey } = await getTwoFactorRegistrationSessionTOTPKey(
+    ;({ totpCredential, encryptedTOTPKey } = await getTwoFactorRegistrationSessionTOTPCredential(
       server,
       twoFactorRegistrationSession.id,
       user.id
@@ -467,7 +469,7 @@ export async function verifyTwoFactorRegistrationTOTPAction(
     return { errorCode: "unexpected_error" }
   }
 
-  const timeStep = verifyTOTP(totpKey, totp)
+  const timeStep = verifyTOTP(totpCredential, totp)
 
   if (timeStep === null) {
     logVerificationFailed(server, session, twoFactorRegistrationSession.id, "totp")
@@ -481,7 +483,7 @@ export async function verifyTwoFactorRegistrationTOTPAction(
     twoFactorRegistrationSession.id,
     user,
     "totp",
-    { totpKey, encryptedTOTPKey, timeStep }
+    { totpCredential, encryptedTOTPKey, timeStep }
   )
 
   if ("values" in result) {

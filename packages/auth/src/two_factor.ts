@@ -12,7 +12,7 @@ import { hashRecoveryCode, verifyRecoveryCodePattern } from "./recovery_code"
 import type { ActionServer, Server, SharedServer } from "./server"
 import { createSigninMethodLockStep } from "./signin_method"
 import { verifyTOTP } from "./totp"
-import { decryptTOTPKey, encryptTOTPKey } from "./totp_key_encryption"
+import { decryptTOTPCredential, encryptTOTPCredential } from "./totp_key_encryption"
 import type { TwoFactorMethod } from "./two_factor_options"
 import type { User } from "./user"
 import {
@@ -158,14 +158,21 @@ export async function verifyUserTOTP(
     throw new ItemNotFoundError()
   }
 
-  const { totpKey, encryptedWithOlderKey } = await decryptTOTPKey(server, userId, record.key!)
-  const timeStep = verifyTOTP(totpKey, totp)
+  const { totpCredential, encryptedWithOlderKey } = await decryptTOTPCredential(
+    server,
+    userId,
+    record.key!
+  )
+
+  const timeStep = verifyTOTP(totpCredential, totp)
 
   if (timeStep === null || timeStep <= record.lastUsedTimeStep!) {
     return null
   }
 
-  const encryptedKey = encryptedWithOlderKey ? await encryptTOTPKey(server, userId, totpKey) : null
+  const encryptedKey = encryptedWithOlderKey
+    ? await encryptTOTPCredential(server, userId, totpCredential)
+    : null
 
   const unused = { id: record.id, lastUsedTimeStep: { lt: timeStep } }
 

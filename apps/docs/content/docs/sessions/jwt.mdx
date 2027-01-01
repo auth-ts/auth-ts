@@ -31,7 +31,7 @@ export const auth = createAuth({
 | Option           | Default               | What it does                                                                                                                                                 |
 | ---------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `key`            | Required              | The secret or private key that signs the JWTs. Pass a list to [change it](#change-the-key). Only `enabled: false` works without one, so `jwt: true` doesn't. |
-| `algorithm`      | `HS256`               | `HS256` uses a secret. `ES256`, `EdDSA` and `RS256` use a private key and [publish the public key](#keys).                                                   |
+| `algorithm`      | `HS256`               | `HS256` uses a secret. `RS256` uses a private key and [publishes the public key](#keys).                                                                     |
 | `enabled`        | `true`                | `false` turns JWTs off for a while, such as during development. `jwt: false` does the same. `validateRequestSessionJWT` then reads the database every time.  |
 | `expirationTime` | `5m`                  | How long they last, such as `15m` or `1h`. [Read this](#change-how-long-they-last) before you raise it.                                                      |
 | `issuer`         | Your `origin`, if set | Your app's public address, for [JWTs for other services](#send-a-jwt-to-another-service). [Supabase](#supabase) needs the address of your auth route here.   |
@@ -236,26 +236,19 @@ If you use the secret for more than one kind, give each its own audience, so tha
 
 ## Keys
 
-With `ES256`, `EdDSA` or `RS256`, your private key signs the JWTs and any service can check them with the public key. Use `ES256` unless a service needs another one. Supabase and Neon both take it.
+With `RS256`, your private key signs the JWTs and any service can check them with the public key. Use it when someone else has to check them, such as Supabase or Neon. Otherwise keep `HS256`, which makes a smaller cookie.
+
+Create a key with 3072 bits:
 
 ```bash
-# ES256
-openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A
-
-# EdDSA
-openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A
-
-# RS256
-openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A
 ```
-
-The one for EdDSA doesn't work with the `openssl` that comes with macOS. Install OpenSSL for it, such as with `brew install openssl`.
 
 ```ts title="src/lib/auth.ts"
-jwt: { algorithm: "ES256", key: process.env.JWT_PRIVATE_KEY! }
+jwt: { algorithm: "RS256", key: process.env.JWT_PRIVATE_KEY! }
 ```
 
-The contents of a PKCS #8 `.pem` file work too. Your auth route then publishes the public key at these addresses. It's worked out from your private key, so there's no file or route to add:
+Keys with fewer than 2048 bits are refused. The contents of a PKCS #8 `.pem` file work too. Your auth route then publishes the public key at these addresses. It's worked out from your private key, so there's no file or route to add:
 
 | Address                                      | What it's for                              |
 | -------------------------------------------- | ------------------------------------------ |
@@ -272,7 +265,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose"
 const keys = createRemoteJWKSet(new URL("https://example.com/api/auth/jwks.json"))
 
 const { payload } = await jwtVerify(jwt, keys, {
-  algorithms: ["ES256"],
+  algorithms: ["RS256"],
   issuer: "https://example.com",
   audience: "https://api.example.com",
   typ: "JWT",
@@ -309,7 +302,7 @@ Neon only needs the new address. Supabase finds the keys through your issuer URL
   "issuer": "https://keys.example.com",
   "jwks_uri": "https://keys.example.com/jwks.json",
   "subject_types_supported": ["public"],
-  "id_token_signing_alg_values_supported": ["ES256"]
+  "id_token_signing_alg_values_supported": ["RS256"]
 }
 ```
 
@@ -335,6 +328,15 @@ jwt: {
 Either way, the old JWTs have ended after 5 minutes, or your `expirationTime`. If a call to `createSessionJWT` sets a longer one, wait for that long.
 
 If a key has leaked, replace it right away instead. JWTs are refused by the other services until they load the new key. Nobody has to sign in again on your site.
+
+### Why there's no post-quantum option
+
+`HS256` and `RS256` are the only ones. ML-DSA, which [new passkeys](/docs/production/algorithms#passkeys) can use, doesn't work well for JWTs yet:
+
+- **It doesn't fit in the cookie.** Browsers refuse a cookie with more than 4096 bytes. Our smallest JWT has about 500 characters with `HS256` and 1,100 with `RS256` and a 3072-bit key. The signature alone would add 3,227 with `ML-DSA-44`, 4,412 with `ML-DSA-65` and 6,170 with `ML-DSA-87`.
+- **Other services have to check it.** The guides of Supabase and Neon don't mention it.
+
+`HS256` has no public key, so it isn't what [the dates for RSA](/docs/production/algorithms#dates-to-plan-for) are about. We'll look at this again when those services support ML-DSA, and before NIST deprecates RSA in January 2029.
 
 ## Use it in the browser
 
@@ -401,7 +403,7 @@ const queryClient = new QueryClient({
 })
 ```
 
-Both services need a [public key](#keys) with `ES256` or `RS256`, not `EdDSA`. Your auth route has to be on the internet, so they can load it. Both use `role` as the Postgres role for the request. Turn on row-level security for every table they can reach.
+Both services need a [public key](#keys), so use `RS256`. Our tests check the JWTs, the keys and the addresses that these services read, but not a hosted project of either. Your auth route has to be on the internet, so they can load it. Both use `role` as the Postgres role for the request. Turn on row-level security for every table they can reach.
 
 ### Supabase
 
@@ -409,7 +411,7 @@ Both services need a [public key](#keys) with `ES256` or `RS256`, not `EdDSA`. Y
 
 ```ts title="src/lib/auth.ts"
 jwt: {
-  algorithm: "ES256",
+  algorithm: "RS256",
   key: process.env.JWT_PRIVATE_KEY!,
   issuer: "https://example.com/api/auth"
 }
@@ -459,7 +461,7 @@ An open channel can keep receiving the previous user's data. When the user signs
 
 ```ts title="src/lib/auth.ts"
 jwt: {
-  algorithm: "ES256",
+  algorithm: "RS256",
   key: process.env.JWT_PRIVATE_KEY!,
   issuer: "https://example.com"
 }

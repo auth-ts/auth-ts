@@ -9,7 +9,9 @@ Let a signed-in user [verify identity](/docs/account/verify) and add another pas
 
 ## Exclude existing credentials
 
-Pass the server-issued `passkeyRegistrationSession.passkeyRegistrationChallenge` (Base64-encoded from your server loader; redirect if it is `null`), `passkeyRegistrationSession.webauthnUserHandle` and a recognizable account label. Pass existing credential IDs to the browser so it can skip devices already registered to this account.
+Pass the server-issued `passkeyRegistrationSession.passkeyRegistrationChallenge` (Base64-encoded from your server loader) and `passkeyRegistrationSession.pubKeyCredParams`, `passkeyRegistrationSession.webauthnUserHandle` and a recognizable account label. Pass existing credential IDs to the browser so it can skip devices already registered to this account. If the challenge and `pubKeyCredParams` are `null`, redirect.
+
+`pubKeyCredParams` lists [the algorithms you offer](/docs/production/algorithms#passkeys). Don't write your own list in the page, because the server refuses anything else.
 
 The user handle is the same for every passkey of a user, so a password manager shows them as one account. If two devices add the first passkey at the same moment, only one may be saved, and the other has to start again.
 
@@ -29,6 +31,7 @@ if (!ids.ok) return getErrorMessage(ids.errorCode)
 
 const credential = await createPasskeyCredential(
   passkeyRegistrationChallenge,
+  pubKeyCredParams,
   webauthnUserHandle,
   label,
   ids.values.webauthnCredentialIds

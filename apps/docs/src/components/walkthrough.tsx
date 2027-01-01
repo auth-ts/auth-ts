@@ -142,6 +142,7 @@ function Simulation({
     available: !taken,
     verifiedAction: pending,
     totpKey: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+    totpAlgorithm: "SHA1",
     totpKeyURI:
       "otpauth://totp/Example:ada%40example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example&algorithm=SHA1&digits=6&period=30",
     authorizationURL: "https://provider.example/authorize",

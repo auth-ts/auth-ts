@@ -41,6 +41,8 @@ const result = await authClient.sendAction("verify_passkey_signin_webauthn_signa
 
 If the prompt rejects with `NotAllowedError`, keep the other methods available.
 
+Every [algorithm that auth.ts supports](/docs/production/algorithms#passkeys) works here, also the ones that you no longer offer for new passkeys. There's nothing to set for it.
+
 ## One attempt for each tab
 
 An attempt only works in the browser that started it. `start_passkey_signin` sets an `HttpOnly` cookie for it, so nobody can start one, sign it with their own passkey and get someone else to finish it. The cookie lasts an hour, like the attempt.

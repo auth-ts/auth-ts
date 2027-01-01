@@ -15,21 +15,25 @@ import {
   hashRecoveryCode,
   type RecoveryCodeUser
 } from "./recovery_code"
+import {
+  createPasskeyPrompt,
+  createRegistrationChallenge,
+  type PasskeyPrompt,
+  replaceRegistrationChallenge
+} from "./passkey_algorithms"
 import type { Server } from "./server"
 import { getServerCookie } from "./cookies"
 import { generateSessionSecret, hashSessionSecret, validateFlowSessionToken } from "./session_token"
 import { createSigninMethodLockStep } from "./signin_method"
 import { createVerificationTimes, deleteVerification } from "./verification"
 import { createSignCountCondition } from "./webauthn"
-import { generateChallenge } from "./webauthn/parse"
 
 // Can only register a passkey. It is not a signed-in session.
-export interface AccountRecoverySession extends PendingPasskey {
+export interface AccountRecoverySession extends PendingPasskey, PasskeyPrompt {
   id: string
   userId: string
   secretHash: Uint8Array
   webauthnUserHandle: string
-  passkeyRegistrationChallenge: Uint8Array | null
   passkeyVerificationChallenge: Uint8Array
   passkeyVerified: boolean
   createdAt: Date
@@ -44,15 +48,15 @@ export async function createAccountRecoverySession(
   accountRecoverySessionSecret: Uint8Array
 }> {
   const accountRecoverySessionSecret = generateSessionSecret()
-  const passkeyRegistrationChallenge = generateChallenge()
+  const challenge = createRegistrationChallenge(server)
 
   const accountRecoverySession = {
     // The new passkey replaces the others, and belongs to the same account.
     webauthnUserHandle,
     userId,
     secretHash: hashSessionSecret(accountRecoverySessionSecret),
-    passkeyRegistrationChallenge,
-    passkeyVerificationChallenge: passkeyRegistrationChallenge,
+    ...createPasskeyPrompt(server, challenge, null),
+    passkeyVerificationChallenge: challenge,
     ...createPendingPasskey({}),
     passkeyVerified: false,
     createdAt: new Date()
@@ -113,15 +117,17 @@ export async function getAccountRecoverySession(
     throw new ItemNotFoundError()
   }
 
+  const challenge = record.passkeyVerificationChallenge!
+  // Also checks a passkey that was already verified.
+  const prompt = createPasskeyPrompt(server, challenge, record.cosePublicKey)
+
   const accountRecoverySession: AccountRecoverySession = {
     id: accountRecoverySessionId,
     userId: record.userId!,
     secretHash: record.secretHash!,
     webauthnUserHandle: record.targetId ?? record.userId!,
-    passkeyRegistrationChallenge: record.identityVerified
-      ? null
-      : record.passkeyVerificationChallenge,
-    passkeyVerificationChallenge: record.passkeyVerificationChallenge!,
+    ...(record.identityVerified ? createPasskeyPrompt(server, null, null) : prompt),
+    passkeyVerificationChallenge: challenge,
     ...createPendingPasskey(record),
     passkeyVerified: record.identityVerified,
     createdAt: record.createdAt
@@ -191,7 +197,9 @@ export async function setAccountRecoverySessionPasskeyWebauthnCredential(
     },
     set: {
       ...credential,
-      passkeyVerificationChallenge: generateChallenge(),
+      passkeyVerificationChallenge: replaceRegistrationChallenge(
+        expectedPasskeyVerificationChallenge
+      ),
       updatedAt: { max: new Date() }
     }
   })

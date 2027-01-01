@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { argon2idKey } from "../src/hashing"
-import { IdentityNotVerifiedError, type TwoFactorMethod } from "../src/index"
+import { IdentityNotVerifiedError, type TOTPAlgorithm, type TwoFactorMethod } from "../src/index"
+import { generateHOTP } from "../src/totp"
 import {
   advanceTime,
   type Browser,
   connectOAuthAccount,
+  copyBrowser,
   createPasskeyRegistrationCredential,
   createTestApp,
   day,
@@ -41,6 +43,7 @@ import { createDocumentDatabase } from "./helpers/document_database"
 import { createPasskey } from "./helpers/passkey"
 import { runBefore } from "./helpers/steps"
 import {
+  decodeTOTPKey,
   getTOTP,
   getTOTPKey,
   getTwoFactorMethods,
@@ -1921,5 +1924,127 @@ describe("2FA code storage and mid-flight reissue CAS", () => {
     )
 
     expect(await getTwoFactorMethods(app, userId)).toEqual(["totp"])
+  })
+})
+
+describe("the TOTP algorithm", () => {
+  const other = { SHA1: "SHA256", SHA256: "SHA1" } as const
+
+  // The same users, after a deploy with another default or another encryption key.
+  async function redeploy(algorithm?: TOTPAlgorithm, encryptionKey?: string[]): Promise<TestApp> {
+    return await createTestApp({
+      ...everything,
+      twoFactor: { methods, algorithm, encryptionKey },
+      createDatabase: async () => app.database
+    })
+  }
+
+  async function issueKey(browser: Browser) {
+    const result = await browser.sendAction("issue_two_factor_registration_totp_key")
+
+    if (!result.ok) {
+      throw new Error(result.errorCode)
+    }
+
+    return result.values
+  }
+
+  async function startSignin(app: TestApp): Promise<Browser> {
+    const visitor = app.openBrowser()
+    await visitor.run("sign_in", { emailAddress, password })
+    return visitor
+  }
+
+  test("is SHA1 by default, and has to be one that exists", async () => {
+    app = await createTestApp(everything)
+    const { browser } = await createUser(app)
+    await expectOk(browser.run("start_two_factor_registration"))
+    await verifyIdentityWithEmailCode(app, browser)
+    expect((await issueKey(browser)).totpAlgorithm).toBe("SHA1")
+
+    await expect(redeploy("SHA512" as TOTPAlgorithm)).rejects.toThrow(
+      "password.twoFactor.totp.algorithm must be SHA1 or SHA256"
+    )
+  })
+
+  describe.each(["SHA1", "SHA256"] as const)("%s", (algorithm) => {
+    test("stays the one of the key, whatever the app uses later", async () => {
+      app = await createTestApp({ ...everything, twoFactor: { methods, algorithm } })
+      const { browser } = await createUser(app)
+      await expectOk(browser.run("start_two_factor_registration"))
+      await verifyIdentityWithEmailCode(app, browser)
+      const { totpKey, totpAlgorithm, totpKeyURI } = await issueKey(browser)
+      const { searchParams } = new URL(totpKeyURI)
+
+      expect([totpAlgorithm, totpKey.length]).toEqual([algorithm, algorithm === "SHA1" ? 32 : 52])
+      expect(searchParams.get("algorithm")).toBe(algorithm)
+      expect(searchParams.get("secret")).toBe(totpKey)
+
+      // During the setup.
+      const later = await redeploy(other[algorithm])
+
+      await expectOk(
+        copyBrowser(later, browser).run("verify_two_factor_registration_totp", {
+          totp: getTOTP(totpKey)
+        })
+      )
+
+      // And afterwards, where a code still works once.
+      advanceTime(minute)
+      const visitor = await startSignin(later)
+      const lateVisitor = await startSignin(later)
+      expect(await verifySecondStep(later, visitor, "totp", totpKey)).toBe("ok")
+      expect(await verifySecondStep(later, lateVisitor, "totp", totpKey)).toBe("incorrect_totp")
+    })
+
+    test("stays when the key is encrypted again", async () => {
+      app = await createTestApp({ ...everything, twoFactor: { methods, algorithm } })
+      const { totpKey } = await createAccount(app, "totp")
+      const newKey = "another key with at least 32 characters"
+      const rotating = await redeploy(other[algorithm], [newKey, totpEncryptionKey])
+
+      expect(await verifySecondStep(rotating, await startSignin(rotating), "totp", totpKey)).toBe(
+        "ok"
+      )
+
+      advanceTime(minute)
+      const rotated = await redeploy(other[algorithm], [newKey])
+
+      expect(await verifySecondStep(rotated, await startSignin(rotated), "totp", totpKey)).toBe(
+        "ok"
+      )
+    })
+
+    test("a replacement uses the current one, only once its first code works", async () => {
+      app = await createTestApp({ ...everything, twoFactor: { methods, algorithm } })
+      const { browser, totpKey, recoveryCodes } = await createAccount(app, "totp")
+      const later = await redeploy(other[algorithm])
+      const laterBrowser = copyBrowser(later, browser)
+      await expectOk(laterBrowser.run("start_two_factor_registration"))
+      await verifyIdentityWithRecoveryCode(laterBrowser, recoveryCodes[0]!)
+      const replacement = await issueKey(laterBrowser)
+      expect(replacement.totpAlgorithm).toBe(other[algorithm])
+
+      // An authenticator app that ignores the algorithm shows another code.
+      const key = decodeTOTPKey(replacement.totpKey)
+      const wrongTOTP = generateHOTP({ algorithm, key }, Math.floor(Date.now() / 30_000), 6)
+
+      expect(
+        await laterBrowser.run("verify_two_factor_registration_totp", { totp: wrongTOTP })
+      ).toBe("incorrect_totp")
+
+      expect(await verifySecondStep(later, await startSignin(later), "totp", totpKey)).toBe("ok")
+
+      await expectOk(
+        laterBrowser.run("verify_two_factor_registration_totp", {
+          totp: getTOTP(replacement.totpKey)
+        })
+      )
+
+      advanceTime(minute)
+      const visitor = await startSignin(later)
+      expect(await verifySecondStep(later, visitor, "totp", totpKey)).toBe("incorrect_totp")
+      expect(await verifySecondStep(later, visitor, "totp", replacement.totpKey)).toBe("ok")
+    })
   })
 })

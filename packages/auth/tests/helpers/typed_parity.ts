@@ -209,11 +209,11 @@ const createAuths = (
     }),
     sessionJWT: createAuth({ ...emailOptions, setCookie, jwt: { key: secret } }),
     sessionJWTWithoutCookie: createAuth({ ...emailOptions, jwt: { key: secret } }),
-    sessionJWTOff: createAuth({ ...emailOptions, jwt: { enabled: false, algorithm: "ES256" } }),
+    sessionJWTOff: createAuth({ ...emailOptions, jwt: { enabled: false, algorithm: "RS256" } }),
     sessionJWTPublicKey: createAuth({
       ...emailOptions,
       setCookie,
-      jwt: { algorithm: "ES256", key: privateKey }
+      jwt: { algorithm: "RS256", key: privateKey }
     }),
     oauthOnly: createAuth({ ...shared, oauth: { acme }, passkey: { allowPasskeyOnly: true } }),
     everything: createAuth({

@@ -1,6 +1,7 @@
 import { constantTimeCompare } from "./crypto"
 import type { Condition } from "./database_adapter"
 import type { PasskeyCredential } from "./passkey"
+import { includesAlgorithm, type PasskeyPrompt } from "./passkey_algorithms"
 import type { Server } from "./server"
 import {
   type Authenticator,
@@ -9,10 +10,13 @@ import {
   clientTypeWebauthnGet,
   compareRelyingPartyIdAgainstHash,
   credentialProtectionPolicyUndefined,
-  credentialProtectionPolicyUserVerificationRequired
+  credentialProtectionPolicyUserVerificationRequired,
+  InvalidOrUnknownCOSEPublicKeyError,
+  parseAuthenticatorData,
+  parseClientDataJSON
 } from "./webauthn/parse"
 
-export function validatePasskeyRegistrationWebauthnAuthenticator(
+function validatePasskeyRegistrationWebauthnAuthenticator(
   server: Server,
   webauthnAuthenticator: Authenticator
 ): void {
@@ -45,7 +49,7 @@ export function validatePasskeyRegistrationWebauthnAuthenticator(
   }
 }
 
-export function validatePasskeyRegistrationWebauthnClient(
+function validatePasskeyRegistrationWebauthnClient(
   server: Server,
   webauthnClient: Client,
   challenge: Uint8Array
@@ -68,8 +72,56 @@ export function validatePasskeyRegistrationWebauthnClient(
   }
 }
 
+/** Checks what the browser returned for a new passkey. Sign-up, settings and recovery all use it. */
+export function parsePasskeyRegistration(
+  server: Server,
+  { passkeyRegistrationChallenge, pubKeyCredParams }: PasskeyPrompt,
+  webauthnAuthenticatorData: Uint8Array,
+  webauthnClientDataJSON: Uint8Array
+):
+  | { credential: PasskeyCredential }
+  | {
+      errorCode:
+        | "invalid_or_unsupported_public_key"
+        | "invalid_webauthn_authenticator_data"
+        | "invalid_webauthn_client_data_json"
+    } {
+  let webauthnAuthenticator
+
+  try {
+    webauthnAuthenticator = parseAuthenticatorData(webauthnAuthenticatorData)
+    validatePasskeyRegistrationWebauthnAuthenticator(server, webauthnAuthenticator)
+  } catch (error) {
+    return {
+      errorCode:
+        error instanceof InvalidOrUnknownCOSEPublicKeyError
+          ? "invalid_or_unsupported_public_key"
+          : "invalid_webauthn_authenticator_data"
+    }
+  }
+
+  if (passkeyRegistrationChallenge === null || pubKeyCredParams === null) {
+    return { errorCode: "invalid_webauthn_client_data_json" }
+  }
+
+  try {
+    validatePasskeyRegistrationWebauthnClient(
+      server,
+      parseClientDataJSON(webauthnClientDataJSON),
+      passkeyRegistrationChallenge
+    )
+  } catch {
+    return { errorCode: "invalid_webauthn_client_data_json" }
+  }
+
+  // The browser should have chosen one of these.
+  return includesAlgorithm(pubKeyCredParams, webauthnAuthenticator.attestedCredential!.algorithm)
+    ? { credential: createPasskeyCredential(webauthnAuthenticator) }
+    : { errorCode: "invalid_or_unsupported_public_key" }
+}
+
 /** What is saved of a new passkey. Only for a valid registration. */
-export function createPasskeyCredential({
+function createPasskeyCredential({
   attestedCredential,
   backupEligible,
   signCount
