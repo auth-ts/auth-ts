@@ -1,7 +1,8 @@
 import { appendFileSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import { stripVTControlCharacters } from "node:util"
 import { expect, vi } from "vitest"
-import { type Config, configure, initial, type Setup } from "../../../src/lib/config"
+import { type Config, configure, initial, printedPath, type Setup } from "../../../src/lib/config"
 import { type App, createStarterApp, getCommand, getStep } from "./app"
 
 type Row = Record<string, unknown>
@@ -153,6 +154,7 @@ export function copyIntoExistingApp(app: App, setup: Setup): void {
     app.write("cloudflare.config.ts", current.replace("env: {\n", `env: {\n${added},\n`).trimEnd())
   }
 
+  if (!app.exists("drizzle.config.ts")) return
   const config = app.read("drizzle.config.ts")
   const own = '  schema: "./src/db/schema.ts",'
 
@@ -175,15 +177,26 @@ export async function addTables(app: App, setup: Setup, database: ExistingDataba
   const existing = before.flatMap(({ source }) => getCreatedTables(source))
   // Migrations are ordered by the second they were made in.
   await new Promise((done) => setTimeout(done, 1100))
-  await app.runAll([getCommand(setup, commands[0]), getCommand(setup, commands[1])])
+  const output = await app.runAll([getCommand(setup, commands[0]), getCommand(setup, commands[1])])
+
   const after = readMigrationFiles(app, database.out)
   const added = after.filter(({ name }) => !before.some((migration) => migration.name === name))
   expect(added).toHaveLength(1)
   expect(after.filter((migration) => !added.includes(migration))).toEqual(before)
 
-  // This is the checkpoint. Nothing may reach the database before it.
+  // This is the checkpoint. Nothing may reach the database before it. The path that was printed is the
+  // one of the new file, also if an earlier migration has the same name.
   const [{ source }] = added
+  const path = /(\S+\.sql)/.exec(stripVTControlCharacters(output))![1]
+  const review = getStep(setup, "database").commands[2]
+  expect(review.code).toContain(printedPath)
+  expect(await app.runAll([review.code.replace(printedPath, path)])).toBe(source)
   expectOnlyAdditions(source, setup.tables)
+
+  // The instructions don't tell people to throw away what is safe.
+  const unsafe = /If it has (.+?) or changes/.exec(review.note!)![1].match(/(?<=`)[A-Z ]+(?=`)/g)!
+  expect(unsafe).toEqual(["DROP", "DELETE FROM", "RENAME"])
+  for (const words of unsafe) expect(source.toUpperCase()).not.toContain(words)
 
   expect(getCreatedTables(source)).toEqual(
     setup.tables.filter((name) => !existing.includes(name)).sort()
@@ -217,9 +230,10 @@ export async function expectUnsafeMigrationToStop(
   expect(added).toHaveLength(1)
   expect(added[0].source).toMatch(/ALTER TABLE ["`]task["`] DROP COLUMN ["`]notes["`]/)
 
-  expect(run.mock.calls).toEqual([
-    [getCommand(setup, "Write the Drizzle schema")],
-    [getCommand(setup, "Create a migration")]
+  expect(run.mock.calls.map(([command]) => command)).toEqual([
+    getCommand(setup, "Write the Drizzle schema"),
+    getCommand(setup, "Create a migration"),
+    expect.stringMatching(/^cat \S+\.sql$/)
   ])
 
   run.mockRestore()

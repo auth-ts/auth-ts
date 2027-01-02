@@ -1,3 +1,4 @@
+import { mkdirSync, rmSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import { describe, expect, test } from "vitest"
 import { configure, initial } from "../../src/lib/config"
@@ -96,6 +97,29 @@ test("adds auth.ts to an app with tables and rows, then another method", async (
   expect(refused.code).not.toBe(0)
   expect(refused.output).toContain("--allow-removal")
   expect(app.read("src/lib/auth-schema.ts")).toBe(schema)
+})
+
+test("the config of a new app works for a database without one, once it has the same connection", async () => {
+  const app = await createExistingApp(sqlite)
+  const before = await readOwnData(app, sqlite)
+  // This app made its tables without drizzle-kit.
+  for (const path of ["migrations", "drizzle.config.ts"])
+    rmSync(app.path(path), { recursive: true })
+  query(app, "DROP TABLE __drizzle_migrations")
+  mkdirSync(app.path("migrations"))
+
+  const setup = getSetup({})
+  const install = setup.steps.find(({ id }) => id === "install")!.text.join("\n")
+  expect(install).toContain("Change its `dbCredentials` to the database that your app opens")
+  app.install(getCommand(setup, "Install the packages"))
+  copyIntoExistingApp(app, setup)
+  const config = configure(initial).files["drizzle.config.ts"]
+  app.write("drizzle.config.ts", config.replace("auth.sqlite", "app.sqlite"))
+  await addTables(app, setup, sqlite)
+  expect(app.exists("auth.sqlite")).toBe(false)
+  expect(query(app, "SELECT * FROM verification")).toEqual([])
+  expect(query(app, "SELECT * FROM project ORDER BY id")).toEqual(before.projects)
+  expect(query(app, "SELECT * FROM task ORDER BY id")).toEqual(before.tasks)
 })
 
 test("destructive SQL is never applied", async () => {

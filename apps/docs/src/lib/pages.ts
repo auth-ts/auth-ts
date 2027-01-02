@@ -19,6 +19,7 @@ export interface PageOptions {
   providers: Provider[]
   twoFactor: { totp: boolean; email: boolean; phone: boolean } | null
   allowSignup: boolean
+  accountSwitching: boolean
 }
 
 // Leaves out the parts that are off.
@@ -524,6 +525,7 @@ function createSignInPage(options: PageOptions): string {
 
   return blocks(
     lines(
+      oauth && 'import type { OAuthCallbackErrorCode } from "@auth-ts/auth"',
       'import { createFileRoute } from "@tanstack/react-router"',
       (password || usesState) &&
         `import { ${join(", ", password && "type FormEvent", usesState && "useState")} } from "react"`,
@@ -538,10 +540,30 @@ function createSignInPage(options: PageOptions): string {
 } from "../lib/webauthn"`
     ),
     oauth
-      ? `export const Route = createFileRoute("/sign-in")({
-  // The provider sends people back here with an error if it didn't work.
+      ? `const errorCodes: string[] = [
+  "access_denied",
+  "invalid_state",
+  "unexpected_error",
+  "conflict",
+  "email_address_already_used",
+  "signup_not_allowed",
+  "signin_not_allowed",
+  "invalid_session_token",
+  "session_mismatch",
+  "oauth_account_already_used",
+  "oauth_account_not_connected",
+  "passkey_required",
+  "two_factor_required",
+  "account_limit_reached"
+] satisfies OAuthCallbackErrorCode[]
+
+export const Route = createFileRoute("/sign-in")({
+  // The provider sends people back here with an error if it didn't work. Anyone can make a link with
+  // another text, so only these are shown.
   validateSearch: (search): { error?: string } =>
-    typeof search.error === "string" ? { error: search.error } : {},
+    typeof search.error !== "string"
+      ? {}
+      : { error: errorCodes.includes(search.error) ? search.error : "unexpected_error" },
   component: SignInPage
 })`
       : 'export const Route = createFileRoute("/sign-in")({ component: SignInPage })',
@@ -570,15 +592,17 @@ ${oauth ? '      {error !== undefined && <p role="alert">That didn’t work: {er
   )
 }
 
-function createAccountPage({ passkey, twoFactor }: PageOptions): string {
+function createAccountPage({ passkey, twoFactor, accountSwitching }: PageOptions): string {
   const fields = [
     "name",
+    ...(accountSwitching ? ["sessionId: session.id"] : []),
     ...(twoFactor ? ["twoFactorEnabled: user.twoFactorEnabled"] : []),
     ...(passkey ? ["passkeyCount: await auth.getUserPasskeyCount(user.id)"] : [])
   ]
 
   const names = [
     "name",
+    ...(accountSwitching ? ["sessionId"] : []),
     ...(twoFactor ? ["twoFactorEnabled"] : []),
     ...(passkey ? ["passkeyCount"] : [])
   ]
@@ -611,10 +635,16 @@ function AccountPage() {
 
   function signOut() {
     void runAction(async () => {
-      const result = await authClient.sendAction("sign_out")
-
+${
+  accountSwitching
+    ? `      // The account on this page, also if another tab switched to a different one.
+      const result = await authClient.sendAction("sign_out", { sessionId })
+`
+    : `      const result = await authClient.sendAction("sign_out")
+`
+}
       // The session may have ended already, such as from another device.
-      if (!result.ok && result.errorCode !== "invalid_session_token") return result.errorCode
+      if (!result.ok && result.errorCode !== "${accountSwitching ? "session_not_found" : "invalid_session_token"}") return result.errorCode
 
       window.location.href = "/sign-in"
     })
@@ -804,16 +834,21 @@ const createCheckElement = ({ email, phone, providers }: PageOptions, path: stri
     "/>"
   )
 
+const showSession = `
+  // An old tab can't change an account that another tab switched to.
+  useEffect(() => setShownSessionId(sessionId), [sessionId])
+`
+
 function createAddPasskeyPage(options: PageOptions): string {
-  const { twoFactor, email, phone } = options
+  const { twoFactor, email, phone, accountSwitching } = options
 
   return `import { InvalidPasskeyRegistrationSessionTokenError } from "@auth-ts/auth"
 import { createFileRoute, useRouter } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
-import { useState } from "react"
+import { ${accountSwitching ? "useEffect, " : ""}useState } from "react"
 import { auth } from "../lib/auth"
-import { authClient } from "../lib/auth-client"
+import { authClient${accountSwitching ? ", setShownSessionId" : ""} } from "../lib/auth-client"
 import { FieldForm } from "../lib/field-form"
 import { IdentityCheck } from "../lib/identity-check"
 import { runAction } from "../lib/run-action"
@@ -828,7 +863,7 @@ ${loadAccounts(options) ? "  " + loadAccounts(options) + "\n" : ""}
     label:
       user.emailAddress ?? user.phoneNumber ?? user.displayUsername ?? user.name ?? "My account",
 ${twoFactor ? "    twoFactorEnabled: user.twoFactorEnabled,\n" : ""}${indent(4, getChecks(options))},
-    registration: await loadRegistration(session.id)
+    registration: await loadRegistration(session.id)${accountSwitching ? ",\n    sessionId: session.id" : ""}
   }
 })
 
@@ -866,10 +901,10 @@ export const Route = createFileRoute("/add-passkey")({
 })
 
 function AddPasskeyPage() {
-  const { label, ${twoFactor ? "twoFactorEnabled, " : ""}checks, registration } = Route.useLoaderData()
+  const { label, ${twoFactor ? "twoFactorEnabled, " : ""}checks, registration${accountSwitching ? ", sessionId" : ""} } = Route.useLoaderData()
   const router = useRouter()
   const [identityVerificationSessionId, setIdentityVerificationSessionId] = useState<string>()
-
+${accountSwitching ? showSession : ""}
   function start() {
     void runAction(async () => {
       const result = await authClient.sendAction("start_passkey_registration")
@@ -1006,6 +1041,7 @@ function createSetUpTwoFactorPage(options: PageOptions): string {
   const steps = getSecondSteps(options)
   const sends = steps.filter((key) => key !== "totp")
   const totp = steps.includes("totp")
+  const { accountSwitching } = options
 
   const verify = (key: SecondStep) => {
     const { action, field, label, numeric, upperCase } = secondSteps[key]
@@ -1048,14 +1084,25 @@ ${indent(2, button)}
   ]
 
   const isOnlyTOTP = sends.length === 0
+  const contacts = sends.map((key) => (key === "phone" ? "phone number" : "email address"))
+
+  // An account can have another contact, or none if it came from a provider.
+  const missingContact = `{${sends
+    .map((key) => "!checks." + (key === "phone" ? "hasPhoneNumber" : "hasEmailAddress"))
+    .join(" && ")} && (
+  <p>
+    Your account needs ${contacts[0] === "phone number" ? "a" : "an"} ${contacts.join(" or ")} for this. Add one with
+    https://authts.dev/docs/account/${sends[0]}
+  </p>
+)}`
 
   return `import { InvalidTwoFactorRegistrationSessionTokenError } from "@auth-ts/auth"
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router"
 import { createServerFn } from "@tanstack/react-start"
 import { getRequest } from "@tanstack/react-start/server"
-import { useState } from "react"
+import { ${accountSwitching ? "useEffect, " : ""}useState } from "react"
 import { auth } from "../lib/auth"
-import { authClient } from "../lib/auth-client"
+import { authClient${accountSwitching ? ", setShownSessionId" : ""} } from "../lib/auth-client"
 import { FieldForm } from "../lib/field-form"
 import { IdentityCheck } from "../lib/identity-check"
 import { runAction } from "../lib/run-action"
@@ -1070,7 +1117,7 @@ const loadPage = createServerFn().handler(async () => {
 ${loadAccounts(options) ? "\n  " + loadAccounts(options) + "\n" : ""}
   return {
 ${indent(4, getChecks(options))},
-    registrationId: await loadRegistrationId(session.id)
+    registrationId: await loadRegistrationId(session.id)${accountSwitching ? ",\n    sessionId: session.id" : ""}
   }
 })
 
@@ -1097,7 +1144,7 @@ export const Route = createFileRoute("/set-up-two-factor")({
 })
 
 function SetUpTwoFactorPage() {
-  const { checks, registrationId } = Route.useLoaderData()
+  const { checks, registrationId${accountSwitching ? ", sessionId" : ""} } = Route.useLoaderData()
   const router = useRouter()
   const [identityVerificationSessionId, setIdentityVerificationSessionId] = useState<string>()
 ${totp ? "  const [totpKey, setTotpKey] = useState<string>()\n" : ""}${
@@ -1105,7 +1152,7 @@ ${totp ? "  const [totpKey, setTotpKey] = useState<string>()\n" : ""}${
       ? ""
       : `  const [sent, setSent] = useState<${sends.map((key) => `"${key}"`).join(" | ")}>()\n`
   }  const [recoveryCodes, setRecoveryCodes] = useState<string[]>()
-
+${accountSwitching ? showSession : ""}
   function start() {
     void runAction(async () => {
       const result = await authClient.sendAction("start_two_factor_registration")
@@ -1161,7 +1208,7 @@ ${totp ? "      setTotpKey(undefined)\n" : ""}      setSent("${key}")
   return (
     <>
       <h1>Set up two-step verification</h1>
-      {registrationId !== null ? (
+${totp ? "" : indent(6, missingContact) + "\n"}      {registrationId !== null ? (
         <>
 ${indent(
   10,

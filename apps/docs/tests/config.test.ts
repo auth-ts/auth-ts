@@ -912,6 +912,10 @@ test("an existing app keeps its own files, and checks the SQL before it applies 
       expect(titles.slice(0, review).join()).not.toMatch(/apply/i)
     }
 
+    // A method also changes the pages and variables, and not only `auth.ts`.
+    const copy = setup.steps.find(({ id }) => id === "files")!.text.join("\n")
+    expect(copy).toContain("copy every file that is new or different, and add the new environment")
+
     for (const { code } of getCommands(setup)) {
       expect(code).not.toMatch(/drizzle-kit push|--force|--allow-removal/)
       if (code.includes("drizzle-kit migrate")) expect(code).not.toContain("generate")
@@ -967,6 +971,82 @@ test("the first sign-in only asks for what the setup has", () => {
 
     expect(files.includes("src/routes/verify-two-factor.tsx"), label).toBe(
       config.password && config.twoFactor
+    )
+  }
+})
+
+test("the first sign-up asks for the contact that the second step needs", () => {
+  const getSignIn = (choices: Partial<Config>) =>
+    configure({
+      ...initial,
+      email: false,
+      password: true,
+      login: "both",
+      twoFactor: true,
+      ...choices
+    })
+      .steps.find(({ id }) => id === "sign-in")!
+      .list!.join("\n")
+
+  const phoneOnly = { totp: false, email: false, phone: true }
+  const emailOnly = { totp: false, email: true, phone: false }
+  const phone = getSignIn({ twoFactorMethods: phoneOnly })
+  expect(phone).toContain("enter a phone number, because the second step needs one.")
+  expect(phone).toContain("Sign-up codes have 6 digits.")
+  expect(phone).toContain("Only an account with a phone number can do this.")
+  const email = getSignIn({ twoFactorMethods: emailOnly })
+  expect(email).toContain("enter an email address, because the second step needs one.")
+  expect(email).toContain("Sign-up codes have 8 digits.")
+
+  // It doesn't offer to sign in with the one that the account doesn't have.
+  const codes = { email: true, phone: true }
+  expect(getSignIn({ ...codes, twoFactorMethods: phoneOnly })).not.toContain("a code by email")
+  expect(getSignIn({ ...codes, twoFactorMethods: emailOnly })).not.toContain("a code by text")
+
+  // Every account can finish these.
+  for (const twoFactorMethods of [
+    { ...phoneOnly, totp: true },
+    { ...emailOnly, phone: true }
+  ]) {
+    const either = getSignIn({ ...codes, twoFactorMethods })
+    expect(either).toContain("enter an email address or phone number.")
+    expect(either).not.toContain("Only an account")
+  }
+
+  expect(getSignIn({ login: "phone", twoFactorMethods: phoneOnly })).toContain(
+    "enter a phone number."
+  )
+})
+
+test("an existing app uses its own database, and has what it needs", () => {
+  const getExisting = (choices: Partial<Config>) =>
+    configure({ ...initial, ...choices, app: "existing" })
+
+  const mongo = getExisting({ database: "MongoDB" })
+  expect(getText(mongo)).toContain("MongoDB 7 or newer as a replica set")
+  expect(getText(mongo)).not.toMatch(/docker/i)
+
+  expect(getText(configure({ ...initial, database: "MongoDB" }))).toContain(
+    "Docker or MongoDB 7 or newer as a replica set"
+  )
+
+  // Both files take the client of the app, with its options.
+  for (const path of ["src/lib/database.ts", "scripts/push.ts"]) {
+    expect(mongo.files[path]).toContain("import { client } from")
+    expect(mongo.files[path]).not.toContain("new MongoClient")
+  }
+
+  const credentials = "Change its `dbCredentials` to the database that your app opens"
+  expect(getText(getExisting({}))).toContain(credentials)
+  expect(getText(getExisting({ database: "Postgres" }))).toContain(credentials)
+  // It has none there, because the command has the ID.
+  expect(getText(getExisting({ database: "Cloudflare D1" }))).not.toContain(credentials)
+
+  for (const app of ["new", "existing"] as const) {
+    expect(getText(configure({ ...initial, app }))).toContain("TypeScript 5.4 or newer")
+
+    expect(getText(configure({ ...initial, app, passkey: true }))).toContain(
+      "TypeScript 6.0 or newer"
     )
   }
 })

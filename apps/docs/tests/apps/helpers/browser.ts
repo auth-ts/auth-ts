@@ -46,6 +46,14 @@ export class Visitor {
     return visitor
   }
 
+  /** Another tab of the same browser, with the same cookies. */
+  async openTab(path: string): Promise<Visitor> {
+    const tab = new Visitor(this.app, await this.page.context().newPage())
+    onTestFinished(() => expect(tab.#problems).toEqual([]))
+    await tab.go(path)
+    return tab
+  }
+
   async go(path: string): Promise<void> {
     await this.page.goto(this.app.origin + path)
     await this.ready()

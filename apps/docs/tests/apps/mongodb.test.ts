@@ -1,7 +1,10 @@
-import { expect, test } from "vitest"
-import { createApp } from "./helpers/app"
+import { expect, onTestFinished, test } from "vitest"
+import { MongoClient } from "mongodb"
+import { configure, initial } from "../../src/lib/config"
+import { createApp, createStarterApp, getCommand } from "./helpers/app"
 import { Visitor } from "./helpers/browser"
 import { startMongoDB } from "./helpers/databases"
+import { emailLabel, signUpCode } from "./helpers/labels"
 
 test("signs in with Google, GitHub and a passkey on MongoDB", async () => {
   const { app, output } = await createApp(
@@ -19,6 +22,11 @@ test("signs in with Google, GitHub and a passkey on MongoDB", async () => {
   await ada.press("Continue with Google")
   await ada.sees("That didn’t work: access_denied")
   expect(new URL(ada.page.url()).pathname).toBe("/sign-in")
+
+  // Anyone can write something in a link.
+  await ada.go("/sign-in?error=" + encodeURIComponent("Call 555 0100"))
+  await ada.sees("That didn’t work: unexpected_error")
+  expect(await ada.isShown("555")).toBe(false)
 
   const requests = await ada.answerProvider("google")
   await ada.ready()
@@ -56,4 +64,57 @@ test("signs in with Google, GitHub and a passkey on MongoDB", async () => {
   await octo.go("/sign-in")
   await octo.press("Continue with GitHub")
   await octo.isSignedInAs("Octo")
+})
+
+test("sets up the database that an existing client opens, and leaves the rest alone", async () => {
+  const url = await startMongoDB()
+  const setup = configure({ ...initial, app: "existing", database: "MongoDB" })
+  const app = createStarterApp()
+  app.link("mongodb")
+
+  // The connection string names another database.
+  app.write(
+    "src/db/index.ts",
+    `import { MongoClient } from "mongodb"
+
+// The types of the driver don't have dbName, but it uses it.
+const options = { appName: "shop", dbName: "shop" }
+export const client = new MongoClient(process.env.SHOP_URL!, options)`
+  )
+
+  app.write(".env", "SHOP_URL=" + url)
+  const client = new MongoClient(url)
+  onTestFinished(() => client.close())
+  const orders = client.db("shop").collection<{ _id: number; item: string }>("order")
+
+  await orders.insertMany([
+    { _id: 1, item: "Cards" },
+    { _id: 2, item: "Ink" }
+  ])
+
+  const before = await orders.find().toArray()
+
+  app.install(getCommand(setup, "Install the packages"))
+  app.copy(setup, ["src/lib/database.ts"])
+  app.write("src/lib/database.ts", setup.files["src/lib/database.ts"])
+  const output = await app.runAll([getCommand(setup, "Create the collections and indexes")])
+  expect(output).toContain("The collections and indexes are ready.")
+
+  const indexes = await client.db("shop").collection("user").indexes()
+
+  expect(indexes).toContainEqual(
+    expect.objectContaining({ key: { emailAddress: 1 }, unique: true })
+  )
+
+  await app.start()
+  const ada = await Visitor.open(app)
+  await ada.go("/sign-up")
+  const sent = app.expectCode("signup")
+  await ada.send({ [emailLabel]: "ada@example.com" }, "Continue")
+  await ada.send({ [signUpCode]: await sent() }, "Create account")
+  await ada.isSignedInAs("ada@example.com")
+  expect(await client.db("shop").collection("user").countDocuments()).toBe(1)
+  expect(await client.db("auth").listCollections().toArray()).toEqual([])
+  expect(await orders.find().toArray()).toEqual(before)
+  expect((await app.run("pnpm exec tsc --noEmit")).output).toBe("")
 })

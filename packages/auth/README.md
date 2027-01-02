@@ -143,7 +143,7 @@ Only this one changes your database:
 pnpm exec drizzle-kit migrate
 ```
 
-Run these again when you turn a sign-in method on or off, or update `@auth-ts/auth`. Read [what removing one deletes](https://authts.dev/docs/database#add-a-method-later) first, and keep `auth-schema.ts` in Git: `generate` only notices a removal by comparing with it.
+Run these again when you turn a sign-in method on or off, or update `@auth-ts/auth`, and read the file that `drizzle-kit generate` prints the path of. Read [what removing one deletes](https://authts.dev/docs/database#add-a-method-later) first, and keep `auth-schema.ts` in Git: `generate` only notices a removal by comparing with it.
 
 ### 4. Call it from the browser
 

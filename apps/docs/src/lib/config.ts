@@ -196,6 +196,9 @@ export function getContacts(c: Config): { email: boolean; phone: boolean } {
   return { email, phone }
 }
 
+/** What people replace with the path of their new migration. */
+export const printedPath = "path-of-the-new-file.sql"
+
 const callbackPath = (provider: string) => `/api/auth/callback/${provider}`
 
 const listWords = (words: string[], last = "and") =>
@@ -399,14 +402,12 @@ export function configure(c: Config) {
           }
         ]
       : []),
-    ...(mongo
+    ...(mongo && !existing
       ? [
           {
             name: "MONGODB_URI",
-            value: existing ? "" : "mongodb://localhost:27017/auth?replicaSet=rs0",
-            note: existing
-              ? "The connection string your app already uses, with the name of the database."
-              : "The MongoDB server from the next step."
+            value: "mongodb://localhost:27017/auth?replicaSet=rs0",
+            note: "The MongoDB server from the next step."
           }
         ]
       : []),
@@ -463,8 +464,8 @@ ${
   c.accountSwitching
     ? `let shownSessionId: string | undefined
 
-// Call this in your root route with the ID of the session the page shows. Without it, an old tab can
-// change an account that another tab switched to.
+// Each page calls this with the ID of the session it shows, or your root route for all of them. Without
+// it, an old tab can change an account that another tab switched to.
 export function setShownSessionId(sessionId: string | undefined) {
   shownSessionId = sessionId
 }
@@ -516,7 +517,7 @@ export { db } from "../db"`,
 import { client } from "../db"
 
 export const database = mongodbAdapter(client${adapterOptions})`,
-      "Uses the client your app already has, and the database in its connection string.",
+      "Uses the client your app already has, and the database it opens.",
       "merge"
     )
   } else
@@ -551,9 +552,14 @@ export const database = mongodbAdapter(client${adapterOptions})`
     add(
       "scripts/push.ts",
       `import { createCollections } from "@auth-ts/auth/adapters/mongodb"
-import { MongoClient } from "mongodb"
+${
+  existing
+    ? `// The same client as in src/lib/database.ts. Node needs the extension of the file.
+import { client } from "../src/db/index.ts"`
+    : `import { MongoClient } from "mongodb"
 
-const client = new MongoClient(process.env.MONGODB_URI!)
+const client = new MongoClient(process.env.MONGODB_URI!)`
+}
 
 try {
   await createCollections(client${adapterOptions})
@@ -561,7 +567,10 @@ try {
 } finally {
   await client.close()
 }`,
-      "Creates the collections and indexes that are missing. It never changes or deletes any data."
+      "Creates the collections and indexes that are missing. It never changes or deletes any data." +
+        (existing
+          ? " It has to open the same database as your app. If Node can’t load the file of your client, make one here with the same connection string and options, such as `dbName`."
+          : "")
     )
   } else if (drizzle && existing) {
     add(
@@ -671,7 +680,8 @@ export default defineConfig({
     passkey: c.passkey,
     providers: selectedProviders,
     twoFactor: twoFactor ? second : null,
-    allowSignup: c.allowSignup
+    allowSignup: c.allowSignup,
+    accountSwitching: c.accountSwitching
   })
 
   const pageNotes: Record<string, string> = {
@@ -747,11 +757,12 @@ export default defineConfig({
         ]
 
     const prerequisites =
-      "You need Node.js 24.6 or newer, pnpm and TypeScript 5.4 or newer" +
+      // The types of `toBase64`, and of a `Uint8Array` with an `ArrayBuffer`, for webauthn.ts.
+      `You need Node.js 24.6 or newer, pnpm and TypeScript ${c.passkey ? "6.0" : "5.4"} or newer` +
       (c.database === "Postgres" && !existing
         ? ", and Docker or a Postgres server."
-        : mongo && !existing
-          ? ", and Docker or MongoDB 7 or newer as a replica set."
+        : mongo
+          ? `, and ${existing ? "" : "Docker or "}MongoDB 7 or newer as a replica set.`
           : neon && !existing
             ? ", and a Neon project."
             : ".")
@@ -767,7 +778,11 @@ export default defineConfig({
               "Commit your app first, so you can see and undo every change. These files are for TanStack Start. [Other frameworks](/docs/installation#can-i-use-another-framework) need their own route and pages.",
               ...(drizzle
                 ? [
-                    "Keep your version of Drizzle. Both 0.45 and 1.0 work. If your database has no Drizzle config yet, take `drizzle.config.ts` and the packages from **A new app**, and never run `drizzle-kit push`. It would delete the tables that your schema doesn’t have."
+                    "Keep your version of Drizzle. Both 0.45 and 1.0 work. If your database has no Drizzle config yet, take `drizzle.config.ts` and the packages from **A new app**." +
+                      (d1
+                        ? ""
+                        : " Change its `dbCredentials` to the database that your app opens, or the tables end up in another one.") +
+                      " Never run `drizzle-kit push`. It would delete the tables that your schema doesn’t have."
                   ]
                 : mongo
                   ? ["Keep your `mongodb` driver if it’s version 7.9 or newer."]
@@ -807,7 +822,8 @@ export default defineConfig({
         (existing
           ? "Create the new files at the paths shown. If you already have a page at one of them, add what you need to yours. "
           : "Save each file at the path shown in your app. ") +
-          (merged.length > 0 ? `Don’t replace ${listCode(merged)}. Only add what’s shown.` : "")
+          (merged.length > 0 ? `Don’t replace ${listCode(merged)}. Only add what’s shown.` : ""),
+        "When you change your choices later, start again here. The pages change too, so copy every file that is new or different, and add the new environment variables. If you edited a page, add the new parts to yours."
       ],
       commands: []
     }
@@ -908,8 +924,6 @@ export default defineConfig({
         ]
       }
 
-    const sql = "migrations/*_auth/migration.sql"
-
     return {
       id: "database",
       title: "Create the tables",
@@ -942,17 +956,22 @@ export default defineConfig({
           title: "Create a migration",
           code: "pnpm exec drizzle-kit generate --name auth",
           note: existing
-            ? "If it asks whether a table is new or was renamed from one of yours, press Ctrl+C. Your own schema is missing from `schema`, and every answer would lose a table."
-            : "This only writes a file. It shouldn’t ask anything the first time."
+            ? "It prints the path of the new file. If it asks whether a table is new or was renamed from one of yours, press Ctrl+C. Your own schema is missing from `schema`, and every answer would lose a table."
+            : "This only writes a file, and prints its path. It shouldn’t ask anything the first time."
         },
         {
           title: "Read the SQL before you apply it",
-          code: "cat " + sql,
+          code: existing ? `cat ${printedPath}` : "cat migrations/*_auth/migration.sql",
           note:
-            `**Stop here and check it.** It should only create ${listCode(tables)} and their indexes.` +
             (existing
-              ? " If it has `DROP`, `DELETE`, `RENAME` or one of your own tables, don’t apply it. Delete the new migration, fix `schema` and create it again. Change `migrations` if your `out` is another folder. Drizzle 0.45 writes `migrations/0001_auth.sql` instead."
-              : " If it has `DROP` or another table, this isn’t a new app. Don’t apply it.")
+              ? "Use the path that the last command printed, because you can have several migrations. "
+              : "") +
+            `**Stop here and check it.** It should only create ${listCode(tables)} and their indexes` +
+            (existing
+              ? ", or add to them. If it has `DROP`, `DELETE FROM`, `RENAME` or changes one of your own tables, don’t apply it. Delete the new migration, fix `schema` and create it again. `ON DELETE CASCADE` is fine, because the new tables refer to `" +
+                tables[0] +
+                "`."
+              : ". If it has `DROP` or another table, this isn’t a new app. Don’t apply it. When you repeat these steps later, read the file that the last command printed instead.")
         },
         d1
           ? {
@@ -971,7 +990,7 @@ export default defineConfig({
             }
       ],
       list: [
-        "**To change methods later,** copy `auth.ts` again and repeat these steps. [What each option adds](/docs/database#add-a-method-later)",
+        "**To change methods later,** start again at **Copy the files**, and then repeat these steps. [What each option adds](/docs/database#add-a-method-later)",
         "**To change the database later,** rename the `migrations` folder first. Migrations for SQLite don’t work on Postgres, and the other way around. Your users stay in the old database.",
         "**`auth-ts generate`** only compares your settings with the last `auth-schema.ts`. It stops if they would remove something like passwords. It never reads your database, so keep the file and your migrations in Git.",
         "**If drizzle-kit asks** whether a column or table is new or renamed, choose **create** for the ones of auth.ts. If it offers to rename a table of yours, cancel.",
@@ -989,11 +1008,18 @@ export default defineConfig({
     const text: string[] = []
     const list: string[] = []
 
-    const contact =
-      email && phone ? "email address or phone number" : email ? "email address" : "phone number"
+    // Sign-up only saves one contact. If the second step can only use one of them, it has to be that one.
+    const oneContact = twoFactor && !second.totp && email && phone && second.email !== second.phone
+    const byEmail = email && !(oneContact && second.phone)
+    const byPhone = phone && !(oneContact && second.email)
+
+    const contact = listWords(
+      [...(byEmail ? ["email address"] : []), ...(byPhone ? ["phone number"] : [])],
+      "or"
+    )
 
     const signupCode =
-      email && phone ? "8 digits by email, or 6 by text" : email ? "8 digits" : "6 digits"
+      byEmail && byPhone ? "8 digits by email, or 6 by text" : byEmail ? "8 digits" : "6 digits"
 
     if (!c.allowSignup) {
       text.push(
@@ -1024,7 +1050,8 @@ export default defineConfig({
         )
     } else if (signupPage) {
       list.push(
-        `Open ${origin}/sign-up and enter an ${contact}.`.replace("an phone", "a phone"),
+        `Open ${origin}/sign-up and enter ${byEmail ? "an" : "a"} ${contact}` +
+          (oneContact ? ", because the second step needs one." : "."),
         `Copy the code from the terminal. Sign-up codes have ${signupCode}.` +
           (c.password ? " Then choose a password with at least 10 characters." : ""),
         "You should land on `/account`, which shows who is signed in."
@@ -1044,8 +1071,8 @@ export default defineConfig({
     }
 
     const ways = [
-      ...(c.email ? ["a code by email, which has 8 letters and digits"] : []),
-      ...(c.phone ? ["a code by text, which has 6 digits"] : []),
+      ...(c.email && byEmail ? ["a code by email, which has 8 letters and digits"] : []),
+      ...(c.phone && byPhone ? ["a code by text, which has 6 digits"] : []),
       ...(c.password ? ["your password"] : []),
       ...selectedProviders.map((name) => providerNames[name])
     ]
@@ -1054,7 +1081,7 @@ export default defineConfig({
       list.push(
         "Reload the page. If you’re still signed in, the session is saved in your database.",
         `Sign out, then sign in again at \`/sign-in\` with ${listWords(ways, "or")}.` +
-          (c.phone
+          (c.phone && byPhone
             ? " A number only gets one text in 30 seconds. If you see `rate_limited`, wait and try again."
             : "")
       )
@@ -1090,7 +1117,7 @@ export default defineConfig({
           "or"
         )}, and save the recovery codes. Sign out and sign in with your password. It now asks for the second step.${
           ways.length > 1 ? " Your other ways to sign in don’t." : ""
-        }`
+        }${oneContact ? ` Only an account with ${byEmail ? "an" : "a"} ${contact} can do this.` : ""}`
       )
 
     return { id: "sign-in", title: "Sign in for the first time", text, commands: [], list }

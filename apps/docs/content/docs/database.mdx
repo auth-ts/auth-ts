@@ -71,7 +71,7 @@ cat migrations/*_auth/migration.sql
 pnpm exec drizzle-kit migrate
 ```
 
-On Drizzle 0.45, step 2 writes `migrations/0000_auth.sql` instead.
+Step 2 prints the path of the new file. The command in step 3 is for the first migration of a new app. On Drizzle 0.45, in an app with its own migrations, or when you run the steps again, read the file with that path instead.
 
 Run them again when you turn a sign-in method on or off, or update `@auth-ts/auth`. The first one replaces `auth-schema.ts`, so keep your own tables in another file. If your config isn't in a file named `auth.ts`, or is in a folder that starts with a dot, pass it with `--config`.
 
@@ -102,11 +102,11 @@ export { db } from "../db"
 
 If you replace the file, or leave out your own schema, drizzle-kit thinks that you removed your tables. It asks whether the new ones were renamed from them, and **every answer loses a table**. Press Ctrl+C there, and fix `schema`.
 
-**4. Follow the [four steps above](#generate-your-schema).** `auth-ts generate` says that it compared nothing, which is expected the first time. Before you apply the migration, check that it has no `DROP`, `DELETE` or `RENAME`, and none of your own tables. Your migrations are in the folder of `out`.
+**4. Follow the [four steps above](#generate-your-schema).** `auth-ts generate` says that it compared nothing, which is expected the first time. Before you apply the migration, read the file that `drizzle-kit generate` printed the path of. It should have no `DROP`, `DELETE FROM` or `RENAME`, and change none of your own tables. `ON DELETE CASCADE` is fine, because the new tables refer to `user`.
 
 If it has one of those, don't apply it. Delete what drizzle-kit just wrote, fix `schema` and create it again. That's the new folder, and on Drizzle 0.45 the SQL file, its snapshot and its entry in `meta/_journal.json`. Keep your older migrations, because your database needs all of them.
 
-If your database has tables but no Drizzle migrations, never run `drizzle-kit push` with only `auth-schema.ts`. It deletes the tables that the schema doesn't have. Create a migration like above and apply it, or [generate SQL](#without-drizzle) and add it to the migration tool you have.
+If your database has tables but no Drizzle migrations, never run `drizzle-kit push` with only `auth-schema.ts`. It deletes the tables that the schema doesn't have. Take the config from [Generate your schema](#generate-your-schema), and change its `dbCredentials` to the database that your app opens. Otherwise the tables end up in another one. Then create a migration like above and apply it, or [generate SQL](#without-drizzle) and add it to the migration tool you have.
 
 ## Cloudflare D1
 
@@ -198,7 +198,7 @@ Every date has milliseconds, and is a `Date` in JavaScript. That includes your o
 
 ## Add a method later
 
-Regenerate the schema and apply the migration before serving the new configuration. If nothing changed, there is nothing to apply. You can do this at any time: the migration keeps your users and everything they have.
+Regenerate the schema and apply the migration before serving the new configuration. If nothing changed, there is nothing to apply. You can do this at any time: the migration keeps your users and everything they have. If your pages are from the configurator, they change too. Copy every file that is new or different, and add the new environment variables.
 
 If drizzle-kit asks whether a column or table of auth.ts is new or was renamed, choose **create**. If it offers to rename one of your own tables, press Ctrl+C and [check your config](#add-it-to-an-existing-app). It only sees that one is gone and another is there. If you replace `emailAddress` with `phoneNumber`, for example, renaming would turn everyone's email address into their phone number.
 
@@ -643,7 +643,7 @@ try {
 node --env-file=.env scripts/push.ts
 ```
 
-It worked if it prints `The collections and indexes are ready.` It creates the collections for every option. When you turn one on later, skip the steps that say to create the tables again.
+It worked if it prints `The collections and indexes are ready.` It has to open the same database as your app, so if you set options such as `dbName` on your client, set them in both files. It creates the collections for every option. When you turn one on later, skip the steps that say to create the tables again.
 
 For [other IDs](#ids), pass the same `id` to both: `mongodbAdapter(client, { id: "uuid" })` and `createCollections(client, { id: "uuid" })`. They're always strings, and MongoDB can't make integers.
 
