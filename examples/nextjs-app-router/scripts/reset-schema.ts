@@ -1,5 +1,6 @@
 // Deletes the local database and the generated migration, so that update-schema can write a new one.
 // It checks all of them first, and deletes nothing if anything isn't what it expects.
+import { execFileSync } from "node:child_process"
 import { accessSync, constants, lstatSync, readdirSync, rmdirSync, unlinkSync } from "node:fs"
 import { dirname, join } from "node:path"
 
@@ -43,13 +44,31 @@ for (const folder of folders) {
   }
 }
 
-for (const folder of new Set([...files, ...folders].map((path) => dirname(path)))) {
+/** Only reads. Stops if the path is read-only or locked, or if macOS denies this right. */
+function checkRight(path: string, right: "delete" | "delete_child"): void {
   try {
-    accessSync(folder, constants.W_OK)
+    accessSync(path, constants.W_OK)
   } catch {
-    stop(`Can't delete anything in ${folder}`)
+    stop(`Can't change ${path}`)
   }
+
+  if (process.platform !== "darwin") return
+  // W_OK says nothing about append-only folders, or access rules that only deny deleting.
+  const output = execFileSync("/bin/ls", ["-ldneO", path], { encoding: "utf8" })
+  const [details, ...rules] = output.split("\n")
+  const denied = new RegExp(`\\bdeny\\b.*\\b${right}\\b`)
+
+  if (details.split(/\s+/)[4].includes("appnd") || rules.some((rule) => denied.test(rule)))
+    stop(`Can't delete because of ${path}`)
 }
+
+for (const path of [...files, ...folders]) {
+  checkRight(path, "delete")
+  checkRight(dirname(path), "delete_child")
+}
+
+// `pnpm update-examples` runs this for every example before any of them changes.
+if (process.argv.includes("--check")) process.exit()
 
 // The folders aren't symlinks, as checked above. rmdir only deletes an empty one.
 for (const file of files) unlinkSync(file)
