@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "next dev",
-    "update-schema": "rm -rf migrations/??????????????_auth && rm -f auth.sqlite auth.sqlite-journal auth.sqlite-wal auth.sqlite-shm && node ../../packages/auth/dist/cli.js generate && drizzle-kit generate --name auth",
+    "update-schema": "set -- migrations/[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]_auth; if [ $# -gt 1 ]; then echo \"More than one generated migration: $*\" >&2; exit 1; fi; rm -rf \"$1\" && rm -f auth.sqlite auth.sqlite-journal auth.sqlite-wal auth.sqlite-shm && node ../../packages/auth/dist/cli.js generate && drizzle-kit generate --name auth",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit"
