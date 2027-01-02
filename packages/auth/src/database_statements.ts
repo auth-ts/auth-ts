@@ -282,30 +282,28 @@ export function compileStep(
       storage: "text"
     }
 
-    // On SQLite, an integer ID is the rowid. The name rowid could be a column of the app instead.
+    const { id } = previous.values as Record<string, unknown>
+    // Only the step before could read an ID that it took from another new record.
+    const isChained = dialect === "sqlite" && key.storage !== "integer" && isInsertedField(id)
+
+    // The name rowid could be a column of the app instead. This join then finds nothing.
+    const source = isChained ? `${name} NATURAL JOIN (SELECT NULL AS rowid) AS missing` : name
+
+    const getParent: GetParent = (field) =>
+      previous.from === undefined ? noParent(field) : getSourceReference(previous.from, field)
+
+    // On SQLite, an integer ID is the rowid. The step before has any other ID.
     const isInserted =
-      dialect === "sqlite"
-        ? `${key.sql} = ${key.storage === "integer" ? "LAST_INSERT_ROWID()" : compileWrittenId(previous)} AND CHANGES() = 1`
-        : `${key.sql} = ${convert(saved, key.storage)}`
+      dialect !== "sqlite"
+        ? `${key.sql} = ${convert(saved, key.storage)}`
+        : isChained
+          ? `${name}.rowid = LAST_INSERT_ROWID() AND CHANGES() = 1`
+          : `${key.sql} = ${key.storage === "integer" ? "LAST_INSERT_ROWID()" : compileValue(id, "text", getParent)} AND CHANGES() = 1`
 
     const conditions =
       Object.keys(where).length < 1 ? "" : ` AND ${compileWhere(table, name, where, noParent)}`
 
-    return { sql: `(SELECT ${sql} FROM ${name} WHERE ${isInserted}${conditions})`, storage }
-  }
-
-  // An ID that the database doesn't make, again as the step wrote it.
-  function compileWrittenId({ values, from }: Extract<Step, { insert: TableName }>): string {
-    const { id } = values as Record<string, unknown>
-
-    // Only that step could read the record before it.
-    if (isInsertedField(id)) {
-      throw new Error("a step can't use inserted() after one that has it as the ID")
-    }
-
-    return compileValue(id, "text", (field) =>
-      from === undefined ? noParent(field) : getSourceReference(from, field)
-    )
+    return { sql: `(SELECT ${sql} FROM ${source} WHERE ${isInserted}${conditions})`, storage }
   }
 
   function compileCondition(
