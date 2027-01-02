@@ -61,7 +61,9 @@ const { userId } = await auth.validateRequestSessionJWT(request)
 
 It returns the `id`, `userId`, `createdAt`, `updatedAt` and `expiresAt` of the session, which can be up to 5 minutes old. Its dates only have milliseconds when the check reads the database. In the cookie they're in whole seconds, rounded down, so don't compare them exactly. Use [`validateRequestSessionToken`](/docs/sessions/current) for the rest.
 
-The first check reads the database and saves a JWT in an `HttpOnly` cookie, using your [`setCookie`](/docs/installation#create-the-auth-server). While `jwt` is on, your `auth` only has this function if you set `setCookie`. The checks after it only read the cookies. After 5 minutes, or your `expirationTime`, the next check reads the database again and saves a new JWT. If it's time to extend the session, it does that too. You don't have to refresh anything yourself.
+The first check reads the database and saves a JWT in an `HttpOnly` cookie, using your [`setCookie`](/docs/other-frameworks#renew-the-cookie). While `jwt` is on, your `auth` only has this function if you set `setCookie`. The checks after it only read the cookies. After 5 minutes, or your `expirationTime`, the next check reads the database again and saves a new JWT. If it's time to extend the session, it does that too. You don't have to refresh anything yourself.
+
+If your framework can't set cookies where you call this, such as in a Server Component of [Next.js](/docs/nextjs#when-the-cookie-is-renewed), it can use a JWT but not save a new one. Without a valid one, it reads the database every time, until you call it somewhere that can.
 
 If nobody is signed in, it throws `InvalidSessionTokenError`, like [`validateRequestSessionToken`](/docs/sessions/current).
 

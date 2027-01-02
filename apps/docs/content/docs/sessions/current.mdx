@@ -25,6 +25,8 @@ export async function requireSession() {
 }
 ```
 
+In Next.js, [this function](/docs/nextjs#load-the-current-user) is different.
+
 Call it first in every server function that needs a signed-in user. It only runs on the server, so don't call it straight from a route loader, which also runs in the browser:
 
 ```tsx title="src/routes/account.tsx"

@@ -20,6 +20,8 @@ pnpm --filter docs test:apps
 
 - **`existing_*`** start from an app with its own tables, migrations and rows. They read the SQL of each new migration before they apply it, and stop if it does more than add the tables of auth.ts. Then they check that nothing of the app has changed.
 - **`configurator`** tests the built page itself, such as its clipboard and keyboard.
+- **`nextjs`** and **`nextjs_requests`** build a copy of the [Next.js example](../../../../examples/nextjs-app-router), and sign in to it. Its packages come from the example, so that's where their versions are.
+- **`nextjs_update_schema`** runs the `update-schema` command of that example, which deletes files, in copies with files that it has to keep.
 - **The others** each follow one setup from an empty folder to a signed-in page.
 
 Without `AUTH_POSTGRES_URL`, the tests on Postgres are skipped. It's a server where the user can create databases, such as `postgresql://postgres@127.0.0.1:5432/postgres`.

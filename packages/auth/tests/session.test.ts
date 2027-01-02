@@ -118,8 +118,26 @@ test("still works when the framework can't set cookies", async () => {
   const userId = await signUp(app, browser)
   advanceTime(hour)
   const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
-  expect(setCookie).toHaveBeenCalled()
+  expect(setCookie).toHaveBeenCalledOnce()
   expect(session.userId).toBe(userId)
+
+  // The session is extended anyway, so a request that can set cookies has nothing to send until
+  // another hour has passed.
+  setCookie.mockClear().mockImplementation(() => {})
+  const next = await app.auth.validateRequestSessionToken(browser.openPage())
+  expect(next.session.expiresAt).toEqual(session.expiresAt)
+  advanceTime(hour - minute)
+  await app.auth.validateRequestSessionToken(browser.openPage())
+  expect(setCookie).not.toHaveBeenCalled()
+
+  advanceTime(minute)
+  await app.auth.validateRequestSessionToken(browser.openPage())
+
+  expect(setCookie).toHaveBeenCalledExactlyOnceWith(
+    authCookie,
+    browser.cookies.get(authCookie),
+    expect.objectContaining({ maxAge })
+  )
 })
 
 test("refuses a missing, broken or wrong token", async () => {

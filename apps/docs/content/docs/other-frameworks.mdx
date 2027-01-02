@@ -1,0 +1,105 @@
+---
+title: "Other frameworks"
+description: "Connect auth.ts to any server that has a Web Request and returns a Web Response."
+---
+
+auth.ts doesn't depend on a framework. On the server, it takes a Web [`Request`](https://developer.mozilla.org/en-US/docs/Web/API/Request) and returns a Web [`Response`](https://developer.mozilla.org/en-US/docs/Web/API/Response). In the browser, it uses `fetch`.
+
+We test [TanStack Start](/docs/installation), which the other guides use, and [Next.js](/docs/nextjs). For anything else, this page has what you need to connect.
+
+## What you can copy
+
+The guides and the [configurator](/docs/configurator) have files for TanStack Start. Most of them work anywhere:
+
+| File                                                          | In another framework                                                                                                     |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `src/lib/database.ts`, `drizzle.config.ts` and the migrations | The same. For Cloudflare D1, `database.ts` needs a Worker.                                                               |
+| `src/lib/auth-client.ts` and `src/lib/run-action.ts`          | The same.                                                                                                                |
+| `src/lib/auth.ts`                                             | Replace [`setCookie`](#renew-the-cookie), or leave it out.                                                               |
+| `src/lib/field-form.tsx`                                      | The same with React.                                                                                                     |
+| `src/routes/api/auth/$.ts`                                    | Replace it with [your framework's route](#mount-the-handler).                                                            |
+| `src/lib/session.ts`                                          | Replace `getRequest` and `redirect`. [Load the current user](#load-the-current-user)                                     |
+| The pages in `src/routes`                                     | Keep the calls to `sendAction` and the forms. Replace `createFileRoute`, the loaders and the `createServerFn` functions. |
+| `vite.config.ts` and `cloudflare.config.ts`                   | Only for TanStack Start on Cloudflare.                                                                                   |
+
+The [database](/docs/database) steps are the same too. `auth-ts generate` runs your `auth.ts` in Node.js, outside of your framework, so everything it imports has to load there. Imports of `server-only` and `cloudflare:workers` do.
+
+## Mount the handler
+
+Send every request for `/api/auth` and below to `auth.handleRequest`:
+
+```ts
+import { auth } from "./auth"
+
+export function handler(request: Request): Promise<Response> {
+  return auth.handleRequest({ request })
+}
+```
+
+- **Use a catch-all route.** Actions go to `/api/auth/action`, and providers come back to `/api/auth/callback/google`, for example. If yours isn't at `/api/auth`, set [`basePath`](/docs/options#other-options) in `createAuth` and `createAuthClient`.
+- **Mount `GET`, `POST` and `OPTIONS`.** Actions are `POST`, and callbacks are `GET`. Browsers send `OPTIONS` before an action from [another origin](/docs/production/several-apps).
+- **Pass the original `Request`.** auth.ts reads its address, method, headers, cookies and body. Don't read the body first, such as with a middleware that parses JSON.
+- **Keep the query string.** A callback has the provider's `code` and `state` in it.
+- **Return the `Response` as it is.** Don't follow its redirects. A callback answers with a `302` and a `Location`, and the browser has to get both.
+- **Keep every `Set-Cookie` header.** One response can have several. `Object.fromEntries(response.headers)` and `headers.get("Set-Cookie")` lose or join them, so copy them with `headers.getSetCookie()` if you have to.
+
+If your framework has Node's `IncomingMessage` and `ServerResponse` instead, such as Express, use its own adapter for Web requests. Don't write your own conversion if you can avoid it.
+
+## Set the public address
+
+Behind a proxy that handles HTTPS, the address in `request.url` is often an internal one, such as `http://localhost:3000`. Set [`origin`](/docs/production/proxy) to the one people open:
+
+```ts title="src/lib/auth.ts"
+// https://example.com in production
+const origin = process.env.APP_ORIGIN
+
+export const auth = createAuth({
+  ...(origin !== undefined && { origin })
+  // your other settings
+})
+```
+
+It decides where providers and callbacks send people, and whether the cookies are for HTTPS. Without it, auth.ts uses `request.url` and `X-Forwarded-Proto`. If those say something else when a page loads than when someone signs in, the page looks for [a cookie with another name](/docs/sessions#cookie-names) and they look signed out.
+
+## Load the current user
+
+`auth.validateRequestSessionToken(request)` returns the session, or throws `InvalidSessionTokenError`. [The current user](/docs/sessions/current) has the whole function.
+
+If your framework only gives you the headers while it renders, make a request from them. It needs the `Cookie` header, and the others for the [device list](/docs/sessions/devices):
+
+```ts
+const request = new Request(process.env.APP_ORIGIN ?? "http://localhost:3000", { headers })
+```
+
+Only do this to check the session. `handleRequest` needs the original one.
+
+Keep `auth.ts` and `session.ts` in code that only runs on the server. The client only needs the type, so always write `import type { auth }` there.
+
+## Renew the cookie
+
+`setCookie` is optional. The responses of `handleRequest` already have their cookies. This one is for your own code: when `validateRequestSessionToken` extends a session, it calls `setCookie` to send the cookie again.
+
+```ts
+setCookie: (name, value, options) => {
+  // Call your framework's function here. It can return a promise.
+}
+```
+
+- **It needs the current request.** auth.ts doesn't pass it, so use a function that finds it, such as `cookies()` in Next.js or `setCookie` in TanStack Start.
+- **Keep every option.** They're `maxAge`, `httpOnly`, `sameSite`, `path`, `domain` and `secure`.
+- **`maxAge` is in seconds,** like `Max-Age` in the header. Some functions, such as `res.cookie` in Express, take milliseconds. Multiply it by 1000 for those. Leave it out if it's `undefined`, because the cookie then ends with the browser.
+- **It may throw.** Many frameworks can't set cookies once a page has started. Checking the session works anyway. The session is extended, but the cookie isn't sent again until [the next time that one is due](/docs/sessions#what-the-browser-keeps).
+
+Without it, people stay signed in as long as their session lasts, and for up to 400 days after the browser last got the cookie. That's when they signed in, or when an action of auth.ts last extended the session.
+
+Some features need more from you without `setCookie`:
+
+- **[`validateRequestSessionJWT`](/docs/sessions/jwt#check-a-request-without-the-database)** isn't there while JWTs are on. It saves its JWT in a cookie, so it needs both `jwt` and `setCookie`. `createSessionJWT` and `validateSessionJWT` don't need `setCookie`. With `jwt: { enabled: false }`, it's there without `setCookie` and always reads the database.
+- **[Your own actions](/docs/account/application-actions)** and `createPasskeySigninAttempt` return `headers`, which you have to add to your response.
+
+## Check that it works
+
+1. Sign up, reload the page and sign out, as in [the first sign-in](/docs/first-sign-in#try-it).
+2. Open the account page while you're signed out. It should send you to sign in.
+3. With a provider, sign in and look at the response of `/api/auth/callback`. It should be a `302` to your public address, with more than one `Set-Cookie`.
+4. Search the files that the browser loads for a text from your server, such as the name of your database file. It shouldn't be there.

@@ -1,0 +1,155 @@
+---
+title: "Next.js App Router"
+description: "Sign up, sign in and load the current user in a Next.js app, with email codes and SQLite."
+---
+
+This is [the first sign-in](/docs/first-sign-in) for Next.js. Most of the files are the same. Only the route, the cookies, the session and the pages are different, and they're all on this page.
+
+The code comes from [the example app](https://github.com/auth-ts/auth-ts/tree/main/examples/nextjs-app-router), which we build and sign in to in Chrome with Next.js 16.5.3 and React 19.3.1, on the Node.js runtime. We don't test the Pages Router, the Edge runtime or older versions.
+
+## Create an app
+
+You need Node.js 24.6 or newer and TypeScript 5.4 or newer. Skip this if you have a Next.js app:
+
+```bash
+pnpm dlx create-next-app@latest my-app --typescript --app --src-dir --import-alias "@/*"
+cd my-app
+```
+
+Without `--src-dir`, your files have no `src/` in front of them. Then also change the path of `schema` in `drizzle.config.ts`.
+
+**Does your app already have a database?** Read [Add it to an existing app](/docs/database#add-it-to-an-existing-app) before you copy `drizzle.config.ts`. Replacing yours can delete your tables.
+
+Install the packages:
+
+```bash
+pnpm add @auth-ts/auth drizzle-orm@1.0.0-rc.6 server-only
+```
+
+```bash
+pnpm add -D drizzle-kit@1.0.0-rc.6
+```
+
+[`server-only`](https://nextjs.org/docs/app/getting-started/server-and-client-components#preventing-environment-poisoning) makes the build fail if a Client Component imports your server by accident.
+
+Copy these without any changes:
+
+- **`src/lib/database.ts`** from [Connect your database](/docs/installation#sqlite). Add `auth.sqlite*` to `.gitignore`.
+- **`src/lib/auth-client.ts`** from [Create a typed client](/docs/installation#create-a-typed-client). Keep its `import type`, so your server stays out of the browser.
+- **`src/lib/run-action.ts`** from [Handle failed requests](/docs/first-sign-in#handle-failed-requests).
+- **`src/lib/field-form.tsx`** from [Add the form](/docs/first-sign-in#add-the-form).
+- **`drizzle.config.ts`** from [Generate your schema](/docs/database#generate-your-schema).
+
+## Create the auth server
+
+<include lang="ts" meta='title="src/lib/auth.ts"'>
+  ../../../../examples/nextjs-app-router/src/lib/auth.ts
+</include>
+
+[`cookies()`](https://nextjs.org/docs/app/api-reference/functions/cookies) is asynchronous, so `setCookie` waits for it. Its `maxAge` is in seconds, like the one from auth.ts. [When it's called](#when-the-cookie-is-renewed)
+
+Send real codes before you deploy, and [set `APP_ORIGIN`](#before-you-deploy).
+
+## Mount the handler
+
+<include lang="ts" meta='title="src/app/api/auth/[...all]/route.ts"'>
+  ../../../../examples/nextjs-app-router/src/app/api/auth/[...all]/route.ts
+</include>
+
+It passes on the original request and returns the response as it is. Don't create a new one of either, or read the body before. The catch-all segment gets the actions and the callbacks of providers, with their query strings. `OPTIONS` is for [apps on another origin](/docs/production/several-apps). If you leave it out, Next.js answers that itself and the browser refuses them.
+
+## Create the tables
+
+Follow the [four steps](/docs/database#generate-your-schema) of the database guide. Read the SQL before you apply it. `auth-ts generate` can run `auth.ts` with its imports of `server-only` and `next/headers`.
+
+## Load the current user
+
+Server Components have no `Request`, so this makes one from the headers:
+
+<include lang="ts" meta='title="src/lib/session.ts"'>
+  ../../../../examples/nextjs-app-router/src/lib/session.ts
+</include>
+
+- **`getSession`** returns `null` for someone who isn't signed in, such as for a header that everyone sees.
+- **`requireSession`** sends them to `/sign-in`. It's enough if you only need `session.userId`.
+- **`requireUser`** also reads the user from the database.
+
+They work in Server Components, Server Actions and Route Handlers. Only give Client Components the fields they show, never the whole user or the `sessionToken`.
+
+**Check the session where you read or change something,** in each page, Server Action and Route Handler. Don't do it in `proxy.ts`, because it also runs for prefetches, and each check would read your database. A layout isn't enough either, because it doesn't render again on every navigation.
+
+## Add the pages
+
+These are the forms from [the first sign-in](/docs/first-sign-in#add-a-sign-up-page), as Client Components:
+
+<include lang="tsx" meta='title="src/app/sign-up/page.tsx"'>
+  ../../../../examples/nextjs-app-router/src/app/sign-up/page.tsx
+</include>
+
+<include lang="tsx" meta='title="src/app/sign-in/page.tsx"'>
+  ../../../../examples/nextjs-app-router/src/app/sign-in/page.tsx
+</include>
+
+Keep `window.location.href` after signing in and out. It loads a new page, so nothing that Next.js kept in the browser for the previous user is left.
+
+The account page loads the user on the server:
+
+<include lang="tsx" meta='title="src/app/account/page.tsx"'>
+  ../../../../examples/nextjs-app-router/src/app/account/page.tsx
+</include>
+
+<include lang="tsx" meta='title="src/app/account/sign-out-button.tsx"'>
+  ../../../../examples/nextjs-app-router/src/app/account/sign-out-button.tsx
+</include>
+
+The form saves a name with a Server Action of your own. Hiding a button protects nothing, so the action checks the session too:
+
+<include lang="ts" meta='title="src/app/account/actions.ts"'>
+  ../../../../examples/nextjs-app-router/src/app/account/actions.ts
+</include>
+
+The page passes the ID of the session it shows, so an old tab can't rename whoever signed in since. Do the same in [your other actions](/docs/sessions/account-switching#other-tabs). Only use it to compare, and change the user of the session you checked.
+
+With [`plural: true`](/docs/database#table-and-column-names), the table is called `users`. Import it with `import { users as user } from "@/lib/auth-schema"`.
+
+## Try it
+
+Run `pnpm dev` and follow [the same steps](/docs/first-sign-in#try-it): sign up with the code from the terminal, reload `/account`, sign out and sign in again. Opening `/account` while you're signed out should bring you to `/sign-in`.
+
+## Cache Components
+
+The code works with [`cacheComponents`](https://nextjs.org/docs/app/api-reference/config/next-config-js/cacheComponents) on and off:
+
+- **`<Suspense>`** goes around everything that needs the session. Next.js prerenders the rest of the page, and fills this in for each request.
+- **`connection()`** waits for that request. Checking a session needs the current time, and with Cache Components on, Next.js refuses it before that.
+
+The page has started by the time the session is checked, so a visitor who isn't signed in gets a `200` and the browser then goes to `/sign-in`. Without `<Suspense>` and Cache Components, it's a `307`. Nothing of the account is sent either way.
+
+Never put the session or the user in `"use cache"`. `cache()` from React is different, and only lasts while one page renders.
+
+## When the cookie is renewed
+
+A session that's in use is extended once [`updateAge`](/docs/sessions#change-how-long-sessions-last) has passed, an hour by default. The first check after that changes the database and calls `setCookie`. Next.js only lets you set cookies in Server Actions and Route Handlers, so it depends on which request that is:
+
+| The first check is in             | Session in the database | Cookie          |
+| --------------------------------- | ----------------------- | --------------- |
+| A Server Action or Route Handler  | Extended                | Sent again      |
+| A Server Component, such as above | Extended                | Stays as it was |
+
+After a page has extended the session, nothing is due for another `updateAge`. So calling an endpoint right after the page, such as from an effect, doesn't send the cookie either. The next Server Action or Route Handler that's the first one after that time does, such as `saveName` above. So do the actions of auth.ts that check the session.
+
+That's rarely a problem. The cookie lasts 400 days from when it was last sent, and the database decides when the session ends, 7 days after it was last extended by default. Only someone whose cookie isn't sent again in those 400 days has to sign in again, such as someone who never does more than open pages.
+
+- **With [`rememberMe: false`](/docs/sign-in/remember-me),** the cookie has no `Max-Age` and is never sent again. It usually ends with the browser, and its session is still extended.
+- **[`session.maxAge`](/docs/sessions#change-how-long-sessions-last)** still ends a session at a fixed time, whatever the cookie says.
+- **[`validateRequestSessionJWT`](/docs/sessions/jwt#check-a-request-without-the-database)** saves its JWT with `setCookie`. A Server Component can use one that's there, but can't save a new one. Once that one has ended, every page reads the database until a Server Action or Route Handler calls it.
+
+## Before you deploy
+
+Set `APP_ORIGIN` to the address that people open, such as `https://example.com`. Use this with every proxy and host. `next start` gives Route Handlers a `request.url` with the address it listens on, such as `http://localhost:3000`, whatever the `Host` header says. Without `origin`, providers would send people back to that one.
+
+Server Actions have [a check of their own](https://nextjs.org/docs/app/api-reference/config/next-config-js/serverActions#allowedorigins). Your proxy has to keep the `Host` header, or send `X-Forwarded-Host`.
+
+`auth.sqlite` is a file next to your app. Hosts without a disk that stays need [another database](/docs/installation#postgres-neon-or-cloudflare-d1).
+
+Then go through the [production checklist](/docs/production/checklist). For [other sign-in methods](/docs/first-sign-in#other-ways-to-sign-in), see [what you can copy from the configurator](/docs/other-frameworks#what-you-can-copy).

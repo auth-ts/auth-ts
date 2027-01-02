@@ -1099,6 +1099,26 @@ test("says what is wrong", async ({ run, write }) => {
   expect(output).toContain("one/auth.ts")
 })
 
+// Next.js has its own way to refuse these files in the browser. In Node.js, the package only throws.
+test("loads a config that imports server-only", async ({ run, read, write }) => {
+  await write("node_modules/server-only/package.json", '{ "main": "index.js" }')
+  await write("node_modules/server-only/index.js", 'throw new Error("only for the server")')
+  await write("src/lib/auth.ts", config)
+  expect(await run("generate")).toMatchObject({ code: 0 })
+  const schema = await read("src/lib/auth-schema.ts")
+
+  await write("src/lib/provider.ts", 'import "server-only"\nexport const limit = "memory" as const')
+
+  await write(
+    "src/lib/auth.ts",
+    'import "server-only"\nimport { limit } from "./provider"\n' +
+      config.replace('rateLimit: "memory"', "rateLimit: limit")
+  )
+
+  expect(await run("generate")).toMatchObject({ code: 0 })
+  expect(await read("src/lib/auth-schema.ts")).toBe(schema)
+})
+
 test("only uses a config in a folder with a dot if you choose it", async ({ run, read, write }) => {
   await write(".config/auth.ts", config)
   expect((await run("generate")).output).toContain("Found no auth.ts")
@@ -1190,7 +1210,7 @@ test("refuses the options from before the adapters", async ({ run, write }) => {
   expect(output).toContain("database must be an adapter, such as drizzleAdapter(db)")
 })
 
-test.for(["tanstack-start-d1", "tanstack-start-neon"])(
+test.for(["nextjs-app-router", "tanstack-start-d1", "tanstack-start-neon"])(
   "%s has the current tables",
   async (example, { directory, run, read }) => {
     const library = join(examplesDirectory, example, "src/lib")

@@ -11,7 +11,7 @@ pnpm update-examples
 It updates the tables in the SQL examples:
 
 - **Neon** has no migrations. `pnpm dev` runs `drizzle-kit push`.
-- **D1** has a single migration, which is replaced each time. This also deletes the example's local database, so stop its dev server first.
+- **D1** and **Next.js** each have a single migration, which is replaced each time. This also deletes the example's local database, so stop its dev server first. Next.js checks first, and deletes nothing if `migrations` has anything else in it, such as a second migration or a file of yours.
 
 The MongoDB adapter reads `schema.ts` itself, so it needs no update. It creates new collections and indexes the next time `pnpm dev` runs in the example. It only saves a default in new records, and `createCollections` never changes the ones that exist. A column with a default therefore also needs code that adds the value to them.
 
@@ -55,6 +55,8 @@ If a file has to be different because of the database, add it to `exceptions` in
 - **Set `apps`** if only some of the apps have the file.
 
 The test doesn't compare anything outside `src`, such as `package.json` and migrations, or files that Git ignores.
+
+The [Next.js example](examples/nextjs-app-router) is a smaller app, only for email codes. Its files are [the guide](apps/docs/content/docs/nextjs.mdx), which includes them, so change them there. Keep `next.config.ts` like the one of `create-next-app`. `nextjs_example.test.ts` checks that the files and forms it shares with the first sign-in are the same, and `test:apps` builds it with and without Cache Components.
 
 The [configurator](apps/docs/src/lib/config.ts) has its own files and pages, and `pnpm --filter docs test:apps` [builds and signs in to them](apps/docs/README.md#test-the-apps-from-the-configurator). The README, the installation guide and the first sign-in have the same files, which `config.test.ts` compares. Change the configurator first, then copy the file to them.
 

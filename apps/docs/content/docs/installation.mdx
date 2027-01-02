@@ -3,7 +3,7 @@ title: "Installation"
 description: "Start with email codes in a TanStack Start app."
 ---
 
-You need Node.js 24.6 or newer, [pnpm](https://pnpm.io/installation) and TypeScript 5.4 or newer. This guide uses [TanStack Start](https://tanstack.com/start), Drizzle and SQLite, which needs no account or server. [Other frameworks](#can-i-use-another-framework) work too.
+You need Node.js 24.6 or newer, [pnpm](https://pnpm.io/installation) and TypeScript 5.4 or newer. This guide uses [TanStack Start](https://tanstack.com/start), Drizzle and SQLite, which needs no account or server. There is also a guide for [Next.js](/docs/nextjs), and [other frameworks](#can-i-use-another-framework) work too.
 
 The [configurator](/docs/configurator) has all of these files and commands, also for other databases and sign-in methods.
 
@@ -91,7 +91,7 @@ export const auth = createAuth({
 })
 ```
 
-`sendCode` and `setCookie` are required. This `sendCode` is only for development, because it prints the codes in the terminal. [Send real emails](/docs/production/delivery) before you deploy.
+`sendCode` is required. This one is only for development, because it prints the codes in the terminal. [Send real emails](/docs/production/delivery) before you deploy.
 
 `sendCode` sends every code that goes to an email address, and `purpose` says what it's for. [Your first sign-up and sign-in pages](/docs/first-sign-in) use two of them:
 
@@ -103,7 +103,7 @@ The others are for later, when a signed-in user changes their account. Their act
 - **`email_address_update`** goes to the new address when someone [changes their email address](/docs/account/email).
 - **`identity_verification`** [confirms it's them](/docs/account/verify) before a sensitive change, such as deleting their account.
 
-`db` is your Drizzle database, on SQLite or Postgres. Drizzle 0.45 and 1.0 both work. `setCookie` lets auth.ts renew the session cookie, so people who keep using your app stay signed in. Drizzle's SQLite proxy needs its `batch` function, and its Postgres proxy doesn't work.
+`db` is your Drizzle database, on SQLite or Postgres. Drizzle 0.45 and 1.0 both work. `setCookie` is optional. It lets auth.ts [send the session cookie again](/docs/sessions#what-the-browser-keeps) when it extends a session in your own server code. Drizzle's SQLite proxy needs its `batch` function, and its Postgres proxy doesn't work.
 
 ## Mount the handler
 
@@ -169,6 +169,9 @@ Next, [create the database tables](/docs/database), or [the collections](/docs/d
 
 ## Can I use another framework?
 
-Your server needs to pass a Web `Request` to `auth.handleRequest({ request })` and return its `Response` with all `Set-Cookie` headers intact. Mount the route under `/api/auth` for actions and provider callbacks. Supply a `setCookie` function to renew cookies from server loaders.
+Yes. Your server needs to pass a Web `Request` to `auth.handleRequest({ request })` and return its `Response` with all `Set-Cookie` headers intact.
 
-The file routes, `createServerFn` and `setCookie` import in these guides are specific to TanStack Start. The browser client uses `fetch`.
+- **Next.js** has [its own guide](/docs/nextjs) and [an example app](https://github.com/auth-ts/auth-ts/tree/main/examples/nextjs-app-router).
+- **For any other framework,** read [what you can copy and what you have to replace](/docs/other-frameworks).
+
+The file routes, `createServerFn` and the import of `setCookie` in these guides are specific to TanStack Start. The database, the client and the actions are the same everywhere.

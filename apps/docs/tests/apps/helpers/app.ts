@@ -92,7 +92,8 @@ export class App {
       CI: "1",
       // The app isn't in the workspace, so pnpm would want to install it first.
       pnpm_config_verify_deps_before_run: "false",
-      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_SEND_METRICS: "false",
+      NEXT_TELEMETRY_DISABLED: "1"
     }
   }
 
@@ -110,7 +111,7 @@ export class App {
     }
   }
 
-  /** The source is another name that the docs have a version of this package by. */
+  /** The source is another name that the docs have a version of this package by, or its folder. */
   link(name: string, source = name): void {
     const directory =
       name === "@auth-ts/auth" ? packageDirectory : realpathSync(resolve("node_modules", source))
@@ -173,11 +174,11 @@ export class App {
     })
   }
 
-  /** Runs `pnpm dev`, on a port that is free. */
-  async start(): Promise<void> {
+  /** Runs `pnpm dev` on a port that is free, or another command that starts a server. */
+  async start(command = ["dev", "--strictPort"]): Promise<void> {
     this.port ||= await getFreePort()
 
-    const server = spawn("pnpm", ["dev", "--port", String(this.port), "--strictPort"], {
+    const server = spawn("pnpm", [...command, "--port", String(this.port)], {
       cwd: this.directory,
       detached: true,
       env: {

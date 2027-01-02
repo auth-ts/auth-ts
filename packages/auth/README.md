@@ -24,11 +24,11 @@ Sign-up, sign-in and account management for TypeScript apps, with your own serve
 | SQLite or Postgres, without Drizzle | [Two functions that run SQL](https://authts.dev/docs/database#without-drizzle) |
 | Any other                           | [Your own adapter](https://authts.dev/docs/database#without-sql)               |
 
-The guides use [TanStack Start](https://tanstack.com/start). [Other frameworks](https://authts.dev/docs/installation#can-i-use-another-framework) work if they can pass a Web `Request` to a function and return its `Response`. You need TypeScript 5.4 or newer. On Node.js, you need version 24.6 or newer.
+The guides use [TanStack Start](https://tanstack.com/start), and there's one for [Next.js](https://authts.dev/docs/nextjs). [Other frameworks](https://authts.dev/docs/installation#can-i-use-another-framework) work if they can pass a Web `Request` to a function and return its `Response`. You need TypeScript 5.4 or newer. On Node.js, you need version 24.6 or newer.
 
 ## Quick start
 
-This adds sign-up and sign-in with email codes to a TanStack Start app, with Drizzle and SQLite. For another database or other sign-in methods, copy the files and commands from the [configurator](https://authts.dev/docs/configurator).
+This adds sign-up and sign-in with email codes to a TanStack Start app, with Drizzle and SQLite. For Next.js, follow [its own guide](https://authts.dev/docs/nextjs). For another database or other sign-in methods, copy the files and commands from the [configurator](https://authts.dev/docs/configurator).
 
 **Does your app already have a database?** Read [Add it to an existing app](https://authts.dev/docs/database#add-it-to-an-existing-app) first. Replacing your `drizzle.config.ts` can delete your tables.
 
@@ -100,7 +100,7 @@ export const auth = createAuth({
 })
 ```
 
-`sendCode` and `setCookie` are required. This `sendCode` is only for development, because it prints the codes in the terminal. [Send real emails](https://authts.dev/docs/production/delivery) before you deploy. Every sign-in method is off until you [add it](https://authts.dev/docs/options).
+`sendCode` is required. This one is only for development, because it prints the codes in the terminal. [Send real emails](https://authts.dev/docs/production/delivery) before you deploy. Every sign-in method is off until you [add it](https://authts.dev/docs/options).
 
 `src/routes/api/auth/$.ts`
 
@@ -205,6 +205,8 @@ Each one is a complete TanStack Start app with every sign-in method and account 
 - [Cloudflare D1](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1), which is also the [live demo](https://demo.authts.dev)
 - [Neon Postgres](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-neon)
 - [MongoDB](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-mongodb)
+
+For Next.js, there's [a small app](https://github.com/auth-ts/auth-ts/tree/main/examples/nextjs-app-router) with email codes and SQLite.
 
 ## Security and contributing
 
