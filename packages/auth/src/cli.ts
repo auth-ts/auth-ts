@@ -193,6 +193,8 @@ async function readConfig(file: string): Promise<SchemaOptions> {
       "@auth-ts/auth/adapters": adapters,
       "@auth-ts/auth/adapters/drizzle": drizzle,
       "@auth-ts/auth/adapters/sql": sql,
+      // Without the bundler of a framework, this package only throws. Nothing goes to a browser here.
+      "server-only": {},
       "cloudflare:workers": {
         env,
         DurableObject: class {},

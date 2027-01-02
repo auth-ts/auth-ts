@@ -19,7 +19,7 @@ Start with the [installation guide](https://authts.dev/docs/installation), or co
 **What you need**
 
 - TypeScript 5.4 or newer. On Node.js, version 24.6 or newer.
-- A framework that can pass a Web `Request` to a function and return its `Response`. The guides use TanStack Start.
+- A framework that can pass a Web `Request` to a function and return its `Response`. The guides use TanStack Start, and there's one for [Next.js](https://authts.dev/docs/nextjs).
 - A [database](https://authts.dev/docs/database): SQLite, Postgres or Cloudflare D1 with Drizzle 0.45 or 1.0, SQLite or Postgres with your own SQL functions, MongoDB 7 or newer as a replica set, or any other with your own adapter. The MongoDB adapter needs version 7.9 or newer of the `mongodb` 7 driver, or version 8.
 
 Every table has random IDs, unless you [choose integers, UUIDs or your own](https://authts.dev/docs/database#ids). [Dates have milliseconds](https://authts.dev/docs/database#how-dates-are-saved), and are a `Date` in your own queries too.

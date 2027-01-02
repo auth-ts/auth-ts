@@ -36,6 +36,8 @@ pnpm --filter docs build
 pnpm --filter docs test:apps
 ```
 
+The same tests build the [Next.js example](../../examples/nextjs-app-router), whose files are the code in `content/docs/nextjs.mdx`. Run them when you change one of those too, and update the tested versions in the guide together with the example's `package.json`.
+
 [Their README](tests/apps/README.md) says what they need, and how to look at the apps.
 
 ## Cloudflare Workers

@@ -94,7 +94,11 @@ With [`rememberMe: false`](/docs/sign-in/remember-me), the cookies that hold a s
 
 `expiresIn` and `updateAge` don't change the cookies. The signed-in cookie of a remembered session is sent again each time the session is extended, and is gone 400 days after that. So a longer `expiresIn` doesn't keep people signed in for longer, and with an `updateAge` of 400 days or more, even people who use your app every day are signed out.
 
-Pass your framework’s `setCookie` function to [renew the cookie](/docs/installation#create-the-auth-server) when loading the [current user](/docs/sessions/current). Completing or canceling a flow clears its cookie. [Nightly cleanup](/docs/production/cleanup) removes expired records.
+Actions of auth.ts send it in their own response. For a session that your own code extends, such as when it loads the [current user](/docs/sessions/current), pass your framework’s [`setCookie`](/docs/other-frameworks#renew-the-cookie).
+
+Some frameworks refuse to set cookies while they render a page. The session is then extended in the database, and the browser keeps the cookie it has. The cookie is only sent again by a request that extends the session again and can set cookies, so at least another `updateAge` later. A request right after the page doesn't do it. Nobody is signed out because of that, unless their cookie isn't sent again for 400 days. The database decides when the session ends. [How this works in Next.js](/docs/nextjs#when-the-cookie-is-renewed)
+
+Completing or canceling a flow clears its cookie. [Nightly cleanup](/docs/production/cleanup) removes expired records.
 
 ### Cookie names
 

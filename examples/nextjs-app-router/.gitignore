@@ -1,0 +1,9 @@
+node_modules
+.next
+next-env.d.ts
+*.tsbuildinfo
+auth.sqlite*
+.env
+.env.*
+# next dev writes this.
+AGENTS.md

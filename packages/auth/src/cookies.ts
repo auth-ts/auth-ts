@@ -412,7 +412,8 @@ export async function renewSessionTokenCookie(server: Server): Promise<void> {
       )
     }
   } catch {
-    // Some frameworks can't set cookies while rendering. A later request renews it.
+    // Some frameworks can't set cookies while rendering. The session is extended, so this cookie is only
+    // sent again by a request that extends it again, once updateAge has passed.
   }
 }
 
