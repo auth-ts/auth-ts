@@ -971,6 +971,40 @@ test("the first sign-in only asks for what the setup has", () => {
   }
 })
 
+test("each provider has its own callback in every step", () => {
+  const base = { ...initial, email: false }
+  const google = "http://localhost:3000/api/auth/callback/google"
+  const github = "http://localhost:3000/api/auth/callback/github"
+
+  for (const [choices, sentence, urls] of [
+    [{ google: true }, "Google sends you to `/api/auth/callback/google`.", [google]],
+    [{ github: true }, "GitHub sends you to `/api/auth/callback/github`.", [github]],
+    [
+      { google: true, github: true },
+      "Google sends you to `/api/auth/callback/google` and GitHub to `/api/auth/callback/github`.",
+      [google, github]
+    ]
+  ] as const) {
+    const setup = configure({ ...base, ...choices })
+    expect(setup.valid).toBe(true)
+
+    const getCallbacks = (id: (typeof setup.steps)[number]["id"]) =>
+      setup.steps
+        .find((step) => step.id === id)!
+        .list!.join("\n")
+        .match(/\/api\/auth\/callback\/\w+/g)
+
+    const paths = urls.map((url) => new URL(url).pathname)
+    expect(setup.steps.find(({ id }) => id === "sign-in")!.list!.join("\n")).toContain(sentence)
+    expect(getCallbacks("sign-in")).toEqual(paths)
+    expect(getCallbacks("environment")).toEqual(paths)
+    expect(getCallbacks("production")).toEqual(paths)
+
+    const environment = setup.steps.find(({ id }) => id === "environment")!.list!.join("\n")
+    for (const url of urls) expect(environment).toContain(`\`${url}\``)
+  }
+})
+
 test("the instructions have the formats of the codes", () => {
   const getStep = (config: Partial<Config>) =>
     configure({ ...initial, ...config })

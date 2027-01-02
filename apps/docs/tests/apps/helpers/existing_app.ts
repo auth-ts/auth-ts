@@ -1,6 +1,6 @@
 import { appendFileSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { expect } from "vitest"
+import { expect, vi } from "vitest"
 import { type Config, configure, initial, type Setup } from "../../../src/lib/config"
 import { type App, createStarterApp, getCommand, getStep } from "./app"
 
@@ -17,6 +17,8 @@ export interface ExistingDatabase {
   /** The packages that the app had. */
   packages: Record<string, string>
   migrate: string
+  /** The table that says which migrations were applied. */
+  history: string
   /** Other files that the app had. */
   files?: Record<string, string>
   query(app: App, sql: string): Promise<Row[]>
@@ -108,7 +110,9 @@ export async function readOwnData(app: App, database: ExistingDatabase) {
     projects: await database.query(app, "SELECT * FROM project ORDER BY id"),
     tasks: await database.query(app, "SELECT * FROM task ORDER BY id"),
     schema: app.read("src/db/schema.ts"),
-    migrations: readMigrationFiles(app, database.out).filter(({ name }) => name.includes("first"))
+    migrations: readMigrationFiles(app, database.out).filter(({ name }) => name.includes("first")),
+    // Later migrations come after it.
+    applied: (await database.query(app, `SELECT * FROM ${database.history} ORDER BY id`))[0]
   }
 }
 
@@ -157,12 +161,8 @@ export function copyIntoExistingApp(app: App, setup: Setup): void {
   }
 }
 
-/** Runs the steps for the database, and checks the SQL where they say to stop. */
-export async function addTables(
-  app: App,
-  setup: Setup,
-  database: ExistingDatabase
-): Promise<string> {
+/** Runs the steps for the database, and only applies the SQL if it's safe, as they say. */
+export async function addTables(app: App, setup: Setup, database: ExistingDatabase): Promise<void> {
   const commands = getStep(setup, "database").commands.map(({ title }) => title)
 
   expect(commands.slice(0, 3)).toEqual([
@@ -171,29 +171,76 @@ export async function addTables(
     "Read the SQL before you apply it"
   ])
 
-  const before = readMigrationFiles(app, database.out).map(({ name }) => name)
+  const before = readMigrationFiles(app, database.out)
+  const existing = before.flatMap(({ source }) => getCreatedTables(source))
   // Migrations are ordered by the second they were made in.
   await new Promise((done) => setTimeout(done, 1100))
   await app.runAll([getCommand(setup, commands[0]), getCommand(setup, commands[1])])
-  const added = readMigrationFiles(app, database.out).filter(({ name }) => !before.includes(name))
+  const after = readMigrationFiles(app, database.out)
+  const added = after.filter(({ name }) => !before.some((migration) => migration.name === name))
   expect(added).toHaveLength(1)
+  expect(after.filter((migration) => !added.includes(migration))).toEqual(before)
+
+  // This is the checkpoint. Nothing may reach the database before it.
+  const [{ source }] = added
+  expectOnlyAdditions(source, setup.tables)
+
+  expect(getCreatedTables(source)).toEqual(
+    setup.tables.filter((name) => !existing.includes(name)).sort()
+  )
+
   await app.runAll([database.migrate])
-  return added[0].source
+}
+
+/** Makes a mistake that drizzle-kit writes destructive SQL for, and checks that it's never applied. */
+export async function expectUnsafeMigrationToStop(
+  app: App,
+  setup: Setup,
+  database: ExistingDatabase
+): Promise<void> {
+  const before = await readOwnData(app, database)
+  const history = await database.query(app, `SELECT * FROM ${database.history}`)
+  expect(before.projects).toHaveLength(2)
+  expect(before.tasks).toHaveLength(3)
+  expect(history).toHaveLength(1)
+  app.install(getCommand(setup, "Install the packages"))
+  copyIntoExistingApp(app, setup)
+
+  // The schema of the app lacks a column that its table has, such as on an old branch.
+  const incomplete = before.schema.replace(/,\n  notes: text\("notes"\)/, "")
+  expect(incomplete).not.toBe(before.schema)
+  app.write("src/db/schema.ts", incomplete.trimEnd())
+  const run = vi.spyOn(app, "run")
+  await expect(addTables(app, setup, database)).rejects.toThrow(/DROP COLUMN/)
+
+  const added = readMigrationFiles(app, database.out).filter(({ name }) => name.includes("auth"))
+  expect(added).toHaveLength(1)
+  expect(added[0].source).toMatch(/ALTER TABLE ["`]task["`] DROP COLUMN ["`]notes["`]/)
+
+  expect(run.mock.calls).toEqual([
+    [getCommand(setup, "Write the Drizzle schema")],
+    [getCommand(setup, "Create a migration")]
+  ])
+
+  run.mockRestore()
+  expect(await readOwnData(app, database)).toEqual({ ...before, schema: incomplete })
+  expect(await database.query(app, `SELECT * FROM ${database.history}`)).toEqual(history)
+  await expect(database.query(app, "SELECT * FROM verification")).rejects.toThrow(/verification/)
 }
 
 /** The statements of a migration, without their comments. */
-export const getStatements = (sql: string): string[] =>
+const getStatements = (sql: string): string[] =>
   sql
     .split(/;|--> statement-breakpoint/)
     .map((statement) => statement.trim())
     .filter((statement) => statement !== "")
 
 /** The tables that a migration creates. */
-export const getCreatedTables = (sql: string): string[] =>
+const getCreatedTables = (sql: string): string[] =>
   [...sql.matchAll(/CREATE TABLE ["`](\w+)["`]/g)].map(([, name]) => name).sort()
 
 /** Every statement only adds something, and only to the tables of auth.ts. */
-export function expectOnlyAdditions(sql: string, tables: string[]): void {
+function expectOnlyAdditions(sql: string, tables: string[]): void {
   for (const statement of getStatements(sql)) {
     const table =
       /^(?:CREATE TABLE|ALTER TABLE|CREATE (?:UNIQUE )?INDEX ["`]\w+["`] ON) ["`](\w+)["`]/.exec(

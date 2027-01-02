@@ -16,14 +16,12 @@ import {
 } from "node:fs"
 import { createServer } from "node:net"
 import { dirname, join, resolve } from "node:path"
-import { onTestFinished } from "vitest"
+import { inject, onTestFinished } from "vitest"
 import { type Config, configure, initial, type Setup } from "../../../src/lib/config"
+import { getPackageDirectory } from "./run_directory"
 
-// In the workspace, so that Vite can serve the linked packages. No folder above it has packages that
-// an app could find without installing them.
-export const appsDirectory = resolve("../../.apps")
-export const packageDirectory = join(appsDirectory, "package")
-
+const runDirectory = inject("runDirectory")
+const packageDirectory = getPackageDirectory(runDirectory)
 const starter = resolve("tests/apps/starter")
 
 export interface RunResult {
@@ -264,8 +262,7 @@ export async function getFreePort(): Promise<number> {
 
 /** A new app, as the first command of the instructions makes it. */
 export function createStarterApp(secrets: Record<string, string> = {}): App {
-  mkdirSync(appsDirectory, { recursive: true })
-  const directory = mkdtempSync(join(appsDirectory, "app-"))
+  const directory = mkdtempSync(join(runDirectory, "app-"))
 
   onTestFinished(() => {
     if (!process.env.KEEP_APPS) rmSync(directory, { recursive: true, force: true })

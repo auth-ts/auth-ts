@@ -8,8 +8,7 @@ import {
   copyIntoExistingApp,
   createExistingApp,
   type ExistingDatabase,
-  expectOnlyAdditions,
-  getCreatedTables,
+  expectUnsafeMigrationToStop,
   getSetup,
   readMigrationFiles,
   readOwnData
@@ -38,6 +37,7 @@ const sqlite: ExistingDatabase = {
 export const db = drizzle("app.sqlite")`,
   packages: { "drizzle-orm": "drizzle-orm", "drizzle-kit": "drizzle-kit" },
   migrate: "pnpm exec drizzle-kit migrate",
+  history: "__drizzle_migrations",
   query: async (app, sql) => query(app, sql)
 }
 
@@ -50,9 +50,7 @@ test("adds auth.ts to an app with tables and rows, then another method", async (
   const setup = getSetup({})
   app.install(getCommand(setup, "Install the packages"))
   copyIntoExistingApp(app, setup)
-  const sql = await addTables(app, setup, sqlite)
-  expect(getCreatedTables(sql)).toEqual(setup.tables.toSorted())
-  expectOnlyAdditions(sql, setup.tables)
+  await addTables(app, setup, sqlite)
   expect(await readOwnData(app, sqlite)).toEqual(before)
 
   await app.start()
@@ -78,13 +76,7 @@ test("adds auth.ts to an app with tables and rows, then another method", async (
   })
 
   copyIntoExistingApp(app, more)
-  const secondSQL = await addTables(app, more, sqlite)
-  expectOnlyAdditions(secondSQL, more.tables)
-
-  expect(getCreatedTables(secondSQL)).toEqual(
-    more.tables.filter((name) => !setup.tables.includes(name)).sort()
-  )
-
+  await addTables(app, more, sqlite)
   expect(await readOwnData(app, sqlite)).toEqual(before)
   expect(query(app, "SELECT id, email_address FROM user")).toEqual(users)
   await ada.restartApp()
@@ -104,6 +96,10 @@ test("adds auth.ts to an app with tables and rows, then another method", async (
   expect(refused.code).not.toBe(0)
   expect(refused.output).toContain("--allow-removal")
   expect(app.read("src/lib/auth-schema.ts")).toBe(schema)
+})
+
+test("destructive SQL is never applied", async () => {
+  await expectUnsafeMigrationToStop(await createExistingApp(sqlite), getSetup({}), sqlite)
 })
 
 describe("mistakes that the instructions warn about", () => {
@@ -168,9 +164,7 @@ describe("mistakes that the instructions warn about", () => {
     copyIntoExistingApp(app, plural)
     // Nothing has this schema yet, so there is nothing to lose by changing its names.
     await app.runAll(["rm src/lib/auth-schema.ts"])
-    const sql = await addTables(app, plural, sqlite)
-    expect(getCreatedTables(sql)).toEqual(plural.tables.toSorted())
-    expectOnlyAdditions(sql, plural.tables)
+    await addTables(app, plural, sqlite)
     expect(await readOwnData(app, sqlite)).toEqual(before)
 
     expect(query(app, "SELECT * FROM user")).toEqual([

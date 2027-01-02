@@ -7,8 +7,7 @@ import {
   copyIntoExistingApp,
   createExistingApp,
   type ExistingDatabase,
-  expectOnlyAdditions,
-  getCreatedTables,
+  expectUnsafeMigrationToStop,
   getSetup,
   readOwnData
 } from "./helpers/existing_app"
@@ -16,39 +15,46 @@ import {
 // Both versions that auth.ts supports. Most apps with a database are on the older one.
 const versions = { "1.0": "", "0.45": "-stable" }
 
-describe.skipIf(!postgresURL).for(Object.entries(versions))("on Drizzle %s", ([, suffix]) => {
-  test("adds auth.ts to an app with tables and rows, then another method", async () => {
-    const url = await createPostgresDatabase()
+/** An app on a database of its own. */
+async function createPostgresApp(suffix: string) {
+  const url = await createPostgresDatabase()
 
-    const postgres: ExistingDatabase = {
-      dialect: "postgresql",
-      out: "drizzle",
-      // The name of the variable and the table of the migrations are the app's own choice.
-      config: `,
-  dbCredentials: { url: process.env.APP_DATABASE_URL! },
-  migrations: { table: "app_migrations", schema: "public" }`,
-      connection: `import { drizzle } from "drizzle-orm/node-postgres"
+  const postgres: ExistingDatabase = {
+    dialect: "postgresql",
+    out: "drizzle",
+    // The name of the variable and the table of the migrations are the app's own choice.
+    config: `,
+dbCredentials: { url: process.env.APP_DATABASE_URL! },
+migrations: { table: "app_migrations", schema: "public" }`,
+    connection: `import { drizzle } from "drizzle-orm/node-postgres"
 
 export const db = drizzle(process.env.APP_DATABASE_URL!)`,
-      packages: {
-        "drizzle-orm": "drizzle-orm" + suffix,
-        "drizzle-kit": "drizzle-kit" + suffix,
-        pg: "pg"
-      },
-      migrate: "pnpm exec drizzle-kit migrate",
-      async query(_, sql) {
-        const client = new Client({ connectionString: url })
-        await client.connect()
+    packages: {
+      "drizzle-orm": "drizzle-orm" + suffix,
+      "drizzle-kit": "drizzle-kit" + suffix,
+      pg: "pg"
+    },
+    migrate: "pnpm exec drizzle-kit migrate",
+    history: "app_migrations",
+    async query(_, sql) {
+      const client = new Client({ connectionString: url })
+      await client.connect()
 
-        try {
-          return (await client.query(sql)).rows
-        } finally {
-          await client.end()
-        }
+      try {
+        return (await client.query(sql)).rows
+      } finally {
+        await client.end()
       }
     }
+  }
 
-    const app = await createExistingApp(postgres, { APP_DATABASE_URL: url })
+  const app = await createExistingApp(postgres, { APP_DATABASE_URL: url })
+  return { app, postgres }
+}
+
+describe.skipIf(!postgresURL).for(Object.entries(versions))("on Drizzle %s", ([, suffix]) => {
+  test("adds auth.ts to an app with tables and rows, then another method", async () => {
+    const { app, postgres } = await createPostgresApp(suffix)
     const before = await readOwnData(app, postgres)
     expect(before.projects).toHaveLength(2)
     expect(before.tasks).toHaveLength(3)
@@ -58,9 +64,7 @@ export const db = drizzle(process.env.APP_DATABASE_URL!)`,
     expect(setup.files[".env"]).toBeUndefined()
     app.install(getCommand(setup, "Install the packages"))
     copyIntoExistingApp(app, setup)
-    const sql = await addTables(app, setup, postgres)
-    expect(getCreatedTables(sql)).toEqual(setup.tables.toSorted())
-    expectOnlyAdditions(sql, setup.tables)
+    await addTables(app, setup, postgres)
     expect(await readOwnData(app, postgres)).toEqual(before)
 
     await postgres.query(
@@ -77,8 +81,7 @@ export const db = drizzle(process.env.APP_DATABASE_URL!)`,
     })
 
     copyIntoExistingApp(app, more)
-    const secondSQL = await addTables(app, more, postgres)
-    expectOnlyAdditions(secondSQL, more.tables)
+    await addTables(app, more, postgres)
     expect(await readOwnData(app, postgres)).toEqual(before)
 
     expect(
@@ -87,5 +90,10 @@ export const db = drizzle(process.env.APP_DATABASE_URL!)`,
 
     // One row for each migration, in the table that the app chose.
     expect(await postgres.query(app, "SELECT * FROM app_migrations")).toHaveLength(3)
+  })
+
+  test("destructive SQL is never applied", async () => {
+    const { app, postgres } = await createPostgresApp(suffix)
+    await expectUnsafeMigrationToStop(app, getSetup({ database: "Postgres" }), postgres)
   })
 })

@@ -18,10 +18,12 @@ pnpm --filter docs build
 pnpm --filter docs test:apps
 ```
 
-- **`existing_*`** start from an app with its own tables, migrations and rows. They fail if the recommended steps would change any of those.
+- **`existing_*`** start from an app with its own tables, migrations and rows. They read the SQL of each new migration before they apply it, and stop if it does more than add the tables of auth.ts. Then they check that nothing of the app has changed.
 - **`configurator`** tests the built page itself, such as its clipboard and keyboard.
 - **The others** each follow one setup from an empty folder to a signed-in page.
 
 Without `AUTH_POSTGRES_URL`, the tests on Postgres are skipped. It's a server where the user can create databases, such as `postgresql://postgres@127.0.0.1:5432/postgres`.
 
-`offline.mjs` answers for Google, GitHub and Have I Been Pwned, and refuses everything else, so no test needs the internet or a secret. It can't reach into a Worker, so don't use providers or passwords in the tests of D1. Each app is in `.apps` at the workspace root, which is deleted afterwards. Set `KEEP_APPS=1` to look at them.
+`offline.mjs` answers for Google, GitHub and Have I Been Pwned, and refuses everything else, so no test needs the internet or a secret. It can't reach into a Worker, so don't use providers or passwords in the tests of D1.
+
+Each run makes its own folder, `.apps/run-*` at the workspace root, for the packed package and its apps. It only deletes that one, so several runs can go on at the same time, and nothing else in `.apps` is touched. Set `KEEP_APPS=1` to look at the apps afterwards. The run then says where they are, and you delete them yourself. A run that is killed also leaves its folder.

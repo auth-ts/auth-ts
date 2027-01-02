@@ -196,6 +196,8 @@ export function getContacts(c: Config): { email: boolean; phone: boolean } {
   return { email, phone }
 }
 
+const callbackPath = (provider: string) => `/api/auth/callback/${provider}`
+
 const listWords = (words: string[], last = "and") =>
   words.length < 2 ? words.join("") : words.slice(0, -1).join(", ") + ` ${last} ` + words.at(-1)
 
@@ -823,8 +825,8 @@ export default defineConfig({
               ...environment.map(({ name, note }) => `\`${name}\`: ${note}`),
               ...selectedProviders.map((name) =>
                 name === "google"
-                  ? `Create the Google client in the [Google Cloud console](https://console.cloud.google.com/auth/clients), with \`${origin}/api/auth/callback/google\` as an authorized redirect URI.`
-                  : `Create the GitHub app in your [GitHub settings](https://github.com/settings/developers), with \`${origin}/api/auth/callback/github\` as the callback URL.`
+                  ? `Create the Google client in the [Google Cloud console](https://console.cloud.google.com/auth/clients), with \`${origin}${callbackPath(name)}\` as an authorized redirect URI.`
+                  : `Create the GitHub app in your [GitHub settings](https://github.com/settings/developers), with \`${origin}${callbackPath(name)}\` as the callback URL.`
               )
             ],
             commands: totp
@@ -1028,9 +1030,16 @@ export default defineConfig({
         "You should land on `/account`, which shows who is signed in."
       )
     } else {
+      const callbacks = listWords(
+        selectedProviders.map(
+          (name, index) =>
+            `${providerNames[name]} ${index === 0 ? "sends you " : ""}to \`${callbackPath(name)}\``
+        )
+      )
+
       list.push(
         `Open ${origin}/sign-in and continue with ${providerList}. The first time creates your account.`,
-        `${providerList} sends you to \`/api/auth/callback/${selectedProviders.length > 1 ? "google" : selectedProviders[0]}\`, which finishes the sign-in. You should land on \`/account\`. If something goes wrong, you’re back on \`/sign-in\` with [an error](/docs/sign-in/oauth#if-something-goes-wrong).`
+        `${callbacks}. That finishes the sign-in, and you should land on \`/account\`. If something goes wrong, you’re back on \`/sign-in\` with [an error](/docs/sign-in/oauth#if-something-goes-wrong).`
       )
     }
 
@@ -1125,7 +1134,7 @@ export default defineConfig({
           : []),
         ...(oauth
           ? [
-              `**${listWords(selectedProviders.map((name) => providerNames[name]))}:** add ${listCode(selectedProviders.map((name) => `/api/auth/callback/${name}`))} on your own domain.`
+              `**${listWords(selectedProviders.map((name) => providerNames[name]))}:** add ${listCode(selectedProviders.map(callbackPath))} on your own domain.`
             ]
           : []),
         ...(c.passkey
