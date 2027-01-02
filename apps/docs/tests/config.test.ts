@@ -10,7 +10,10 @@ import {
   initial,
   methods,
   databases,
-  type Config
+  localDatabaseId,
+  parseConfig,
+  type Config,
+  type Setup
 } from "../src/lib/config"
 import { flows, stepLabels } from "../src/lib/flows"
 import actions from "../src/generated/actions.json"
@@ -20,6 +23,49 @@ function readSamples(page: string): string[] {
     readFileSync(page, "utf8").matchAll(/^```.*\n([^]*?)^```$/gm),
     ([, sample]) => sample
   )
+}
+
+const getGuides = ({ guides }: Setup) => guides.map(({ key }) => key)
+const getCommands = ({ steps }: Setup) => steps.flatMap(({ commands }) => commands)
+
+const getCommand = (setup: Setup, title: string) =>
+  getCommands(setup).find((command) => command.title === title)!.code
+
+/** Everything that someone reads or copies in the configurator. */
+const getText = ({ steps, notes, fileInfo }: Setup) =>
+  [
+    ...steps.flatMap(({ title, text, commands, list = [] }) => [
+      title,
+      ...text,
+      ...list,
+      ...commands.flatMap(({ note = "" }) => note)
+    ]),
+    ...notes,
+    ...Object.values(fileInfo).map(({ note }) => note)
+  ].join("\n")
+
+/** Each choice of methods, on each database, in a new and in an existing app. */
+function* getEverySetup(): Generator<[Config, Setup]> {
+  const keys = Object.keys(methods) as (keyof typeof methods)[]
+  const all = { totp: true, email: true, phone: true }
+
+  for (const app of ["new", "existing"] as const)
+    for (const database of databases)
+      for (const allowSignup of [true, false])
+        for (const twoFactor of [true, false])
+          for (let mask = 0; mask < 1 << keys.length; mask++) {
+            const config: Config = {
+              ...initial,
+              app,
+              database,
+              allowSignup,
+              twoFactor,
+              twoFactorMethods: all,
+              ...Object.fromEntries(keys.map((key, i) => [key, Boolean(mask & (1 << i))]))
+            }
+
+            yield [config, configure(config)]
+          }
 }
 
 test("every method combination offers valid guides and a way to start", () => {
@@ -35,7 +81,12 @@ test("every method combination offers valid guides and a way to start", () => {
 
       const output = configure(config)
       expect(output.valid).toBe(keys.some((k) => k !== "passkey" && config[k]))
-      for (const key of output.guides) expect(flows[key]).toBeDefined()
+
+      for (const { key, path } of output.guides) {
+        expect(flows[key]).toBeDefined()
+        // Otherwise the walkthrough would open on another branch.
+        if (path !== undefined) expect(Object.keys(flows[key].paths), key).toContain(path)
+      }
 
       expect(output.files["src/lib/auth.ts"].includes("oauth:")).toBe(
         config.google || config.github
@@ -64,7 +115,9 @@ test("choices are only listed when they leave out a contact", () => {
 
 test("password resets can be turned off", () => {
   const passwords = { ...initial, email: false, password: true, login: "none" as const }
-  const { files, guides, valid } = configure(passwords)
+  const output = configure(passwords)
+  const { files, valid } = output
+  const guides = getGuides(output)
   expect(valid).toBe(true)
   expect(files["src/lib/auth.ts"]).toContain("reset: false")
   expect(files["src/lib/auth.ts"]).toContain("emailAddress: {")
@@ -86,11 +139,11 @@ test("usernames can be added to any setup but cannot create accounts on their ow
     const oauth = configure({ ...names, database, google: true })
     expect(oauth.valid).toBe(true)
     expect(oauth.files["src/lib/auth.ts"]).toContain("username: true")
-    expect(oauth.guides).toContain("account/username")
-    expect(oauth.guides).not.toContain("sign-in/password")
+    expect(getGuides(oauth)).toContain("account/username")
+    expect(getGuides(oauth)).not.toContain("sign-in/password")
     const password = configure({ ...names, database, password: true })
 
-    expect(password.guides).toEqual(
+    expect(getGuides(password)).toEqual(
       expect.arrayContaining(["account/username", "sign-in/password", "account/reset"])
     )
   }
@@ -100,7 +153,8 @@ test("the IDs are set wherever the database is, and only when they aren't the de
   for (const database of databases) {
     const base = { ...initial, database }
     const { files } = configure(base)
-    expect(Object.values(files).join("\n")).not.toMatch(/\bid: ["(]/)
+    const { "cloudflare.config.ts": _, ...others } = files
+    expect(Object.values(others).join("\n")).not.toMatch(/\bid: ["(]/)
 
     for (const choice of getIdChoices(database)) {
       const id = ids[choice]
@@ -128,21 +182,22 @@ test("the IDs are set wherever the database is, and only when they aren't the de
 
 test("sign-up is open unless it is turned off", () => {
   expect(configure(initial).files["src/lib/auth.ts"]).not.toContain("allowSignup")
-  const { files, guides, valid } = configure({ ...initial, allowSignup: false })
+  const output = configure({ ...initial, allowSignup: false })
+  const { files, valid } = output
   expect(valid).toBe(true)
   expect(files["src/lib/auth.ts"]).toContain("allowSignup: false")
-  expect(guides).toEqual(["sign-in/email"])
+  expect(getGuides(output)).toEqual(["sign-in/email"])
 })
 
 test("passkeys are ordinary unless passkey-only accounts are allowed", () => {
   const guides = ["account/recovery-codes", "account/passkey-only", "account/recover"]
   const ordinary = configure({ ...initial, passkey: true })
   expect(ordinary.files["src/lib/auth.ts"]).toContain("passkey: true")
-  for (const guide of guides) expect(ordinary.guides).not.toContain(guide)
+  for (const guide of guides) expect(getGuides(ordinary)).not.toContain(guide)
 
   const passkeyOnly = configure({ ...initial, passkey: true, allowPasskeyOnly: true })
   expect(passkeyOnly.files["src/lib/auth.ts"]).toContain("allowPasskeyOnly: true")
-  expect(passkeyOnly.guides).toEqual(expect.arrayContaining(guides))
+  expect(getGuides(passkeyOnly)).toEqual(expect.arrayContaining(guides))
   expect(configure({ ...initial, allowPasskeyOnly: true })).toEqual(configure(initial))
 })
 
@@ -157,21 +212,21 @@ test("two-step verification needs a password and offers only methods that can re
   expect(source).toContain("encryptionKey: process.env.TOTP_ENCRYPTION_KEY!")
   expect(source).not.toContain("phoneNumber")
 
-  expect(byEmail.guides).toEqual(
+  expect(getGuides(byEmail)).toEqual(
     expect.arrayContaining(["account/two-factor", "sign-in/two-factor", "account/recovery-codes"])
   )
 
   // Texts can't reach anyone without a phone number.
   const none = { totp: false, email: false, phone: true }
   const missing = configure({ ...base, password: true, twoFactorMethods: none })
-  expect(missing).toMatchObject({ valid: false, secondStepMissing: true, totp: false })
+  expect(missing).toMatchObject({ valid: false, secondStepMissing: true, environment: [] })
   expect(missing.files["src/lib/auth.ts"]).not.toContain("totp")
   expect(configure({ ...base, twoFactorMethods: none })).toEqual(configure(initial))
 
   const emailOnly = { totp: false, email: true, phone: false }
   const withoutApp = configure({ ...base, password: true, twoFactorMethods: emailOnly })
   expect(withoutApp.files["src/lib/auth.ts"]).not.toContain("totp")
-  expect(withoutApp.totp).toBe(false)
+  expect(withoutApp.environment).toEqual([])
 })
 
 test("the session length is only in the settings when it isn't the default", () => {
@@ -195,9 +250,9 @@ test("providers connect accounts by email unless that is turned off", () => {
 
 test("application actions are off unless they are turned on", () => {
   expect(configure(initial).files["src/lib/auth.ts"]).not.toContain("applicationActions")
-  const { files, guides } = configure({ ...initial, applicationActions: true })
-  expect(files["src/lib/auth.ts"]).toContain('applicationActions: ["export_data"]')
-  expect(guides).toContain("account/application-actions")
+  const output = configure({ ...initial, applicationActions: true })
+  expect(output.files["src/lib/auth.ts"]).toContain('applicationActions: ["export_data"]')
+  expect(getGuides(output)).toContain("account/application-actions")
 })
 
 test("each generated call sends only the identifier chosen in the guide", () => {
@@ -386,7 +441,7 @@ test("the terminal shows what each code is for", () => {
     const log = vi.fn()
     const { sendCode } = runInNewContext(`({ ${code} })`, { console: { log } })
     void sendCode({ to: "ada@example.com", code: "123456", purpose: "signin" })
-    expect(log).toHaveBeenCalledWith("ada@example.com", "signin: 123456")
+    expect(log).toHaveBeenCalledWith("ada@example.com", "Your signin code is: 123456")
   }
 })
 
@@ -400,13 +455,23 @@ test("MongoDB gets its own setup, without Drizzle or SQL", () => {
     "src/routes/api/auth/$.ts",
     "src/lib/database.ts",
     "scripts/push.ts",
-    ".env"
+    "src/lib/run-action.ts",
+    "src/lib/field-form.tsx",
+    "src/lib/session.ts",
+    "src/routes/sign-up.tsx",
+    "src/routes/sign-in.tsx",
+    "src/routes/account.tsx",
+    ".env",
+    ".gitignore"
   ])
 
-  expect(JSON.stringify(output)).not.toMatch(/drizzle|sql|migrat(?!e":)|auth-ts generate/i)
+  expect(JSON.stringify([files, getCommands(output)])).not.toMatch(
+    /drizzle|sql|migrat(?!e":)|auth-ts generate/i
+  )
+
   expect(files["src/lib/auth.ts"]).toContain('import { database } from "./database"')
   expect(files["src/lib/auth.ts"]).toContain("createAuth({\n  database,\n")
-  expect(output.install).toBe("pnpm add @auth-ts/auth mongodb")
+  expect(getCommand(output, "Install the packages")).toBe("pnpm add @auth-ts/auth mongodb")
 
   // The app and the script use the same client options, so also the same database.
   const client = "const client = new MongoClient(process.env.MONGODB_URI!)"
@@ -414,20 +479,20 @@ test("MongoDB gets its own setup, without Drizzle or SQL", () => {
   expect(files["scripts/push.ts"]).toContain(client)
 
   // It connects to what the commands start.
-  const name = /--replSet (\w+)/.exec(output.replicaSet!)![1]
-  expect(output.replicaSet).toContain(`_id: "${name}"`)
+  const name = /--replSet (\w+)/.exec(getCommand(output, "Start MongoDB on your computer"))![1]
+  expect(getCommand(output, "Make it a replica set")).toContain(`_id: "${name}"`)
   expect(files[".env"]).toBe(`MONGODB_URI=mongodb://localhost:27017/auth?replicaSet=${name}`)
 
   for (const database of databases) {
     if (database === "MongoDB") continue
     const other = configure({ ...initial, database })
-    expect(other.replicaSet, database).toBeNull()
     expect(JSON.stringify(other), database).not.toMatch(/mongo/i)
   }
 })
 
 test("the MongoDB setup is the same in the configurator, the guide and the example", () => {
-  const { files, migrate, replicaSet } = configure({ ...initial, database: "MongoDB" })
+  const output = configure({ ...initial, database: "MongoDB" })
+  const { files } = output
   const guide = readFileSync("content/docs/database.mdx", "utf8")
   const example = "../../examples/tanstack-start-mongodb/"
 
@@ -435,11 +500,17 @@ test("the MongoDB setup is the same in the configurator, the guide and the examp
     expect(guide).toContain('```ts title="' + name + '"\n' + files[name] + "\n```")
   }
 
-  expect(guide).toContain("```bash\n" + migrate + "\n```")
+  expect(guide).toContain(
+    "```bash\n" + getCommand(output, "Create the collections and indexes") + "\n```"
+  )
+
   expect(readFileSync(example + "scripts/push.ts", "utf8")).toBe(files["scripts/push.ts"] + "\n")
   expect(readFileSync(example + ".env.example", "utf8")).toContain(files[".env"] + "\n")
   const readme = readFileSync(example + "README.md", "utf8")
-  for (const command of replicaSet!.split("\n")) expect(readme).toContain(command)
+
+  for (const title of ["Start MongoDB on your computer", "Make it a replica set"]) {
+    expect(readme).toContain(getCommand(output, title))
+  }
 })
 
 test("the generated MongoDB files compile with the driver", () => {
@@ -456,7 +527,8 @@ test("the generated MongoDB files compile with the driver", () => {
     })
 
     const paths = Object.keys(files)
-      .filter((name) => name.endsWith(".ts") && !name.startsWith("src/routes/"))
+      // The tests of whole apps compile the pages, which need the types of their routes.
+      .filter((name) => /^(src\/lib\/(auth|auth-client|database)|scripts\/push)\.ts$/.test(name))
       .map((name) => {
         const path = resolve(dir, name)
         mkdirSync(dirname(path), { recursive: true })
@@ -490,17 +562,20 @@ test("the instructions for your own SQL functions match what sqlAdapter takes", 
   const dir = mkdtempSync(resolve("tests/fixture-"))
 
   try {
-    const { files, databaseNote, install, migrate } = configure({
+    const output = configure({
       ...initial,
       database: "Your own SQL functions",
       ids: "Integers"
     })
 
+    const { files, fileInfo } = output
+    const databaseNote = fileInfo["src/lib/database.ts"].note
+
     const [, imported] = /import \{ (.+) \} from "\.\/adapter"/.exec(files["src/lib/database.ts"])!
-    expect(databaseNote).toContain(`Export ${imported.replace(", ", " and ")} from`)
-    expect(databaseNote).toContain('dialect to "postgresql"')
-    expect(migrate).toContain("--sql")
-    expect(JSON.stringify([files, install, migrate])).not.toMatch(/drizzle/i)
+    expect(databaseNote).toContain(`export \`${imported.replace(", ", "` and `")}\` from`)
+    expect(databaseNote).toContain('`dialect` to `"postgresql"`')
+    expect(getCommand(output, "Write the tables as SQL")).toContain("--sql")
+    expect(JSON.stringify([files, getCommands(output)])).not.toMatch(/drizzle/i)
 
     const sources = {
       "adapter.ts": `import type { SQLDriver } from "@auth-ts/auth/adapters/sql"
@@ -606,13 +681,16 @@ test("every database has instructions and links to its section of the guide", ()
   )
 
   const sections = databases.map((database) => {
-    const { databaseNote, databaseSection } = configure({ ...initial, database })
-    expect(databaseNote, database).not.toBe("")
-    expect(slugs, database).toContain(databaseSection)
-    return databaseSection
+    const setup = configure({ ...initial, database })
+    expect(setup.steps.map(({ id }) => id)).toContain("database")
+    expect(slugs, database).toContain(setup.databaseSection)
+    const existing = configure({ ...initial, database, app: "existing" })
+    expect(slugs, database).toContain(existing.databaseSection)
+    return setup.databaseSection
   })
 
   expect(sections).toEqual([
+    "generate-your-schema",
     "generate-your-schema",
     "generate-your-schema",
     "generate-your-schema",
@@ -712,6 +790,286 @@ test("the quick start in the README is the same as in the guides, and works", as
     api.close()
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test("the guides and the README have the files and commands of the configurator", () => {
+  const output = configure(initial)
+  const { files } = output
+  const guide = readFileSync("content/docs/first-sign-in.mdx", "utf8")
+  const installation = readFileSync("content/docs/installation.mdx", "utf8")
+  const database = readFileSync("content/docs/database.mdx", "utf8")
+  const readme = readFileSync("../../packages/auth/README.md", "utf8")
+  const pages = ["run-action.ts", "field-form.tsx", "session.ts", "sign-up.tsx", "sign-in.tsx"]
+
+  for (const name of [...pages, "account.tsx"]) {
+    const path = Object.keys(files).find((path) => path.endsWith("/" + name))!
+    const type = path.split(".").pop()!
+    expect(guide).toContain(`\`\`\`${type} title="${path}"\n${files[path]}\n\`\`\``)
+  }
+
+  for (const path of [
+    "src/lib/auth.ts",
+    "src/lib/database.ts",
+    "src/lib/auth-client.ts",
+    "src/routes/api/auth/$.ts"
+  ]) {
+    expect(installation).toContain(`\`\`\`ts title="${path}"\n${files[path]}\n\`\`\``)
+    expect(readme).toContain(`\`${path}\`\n\n\`\`\`ts\n${files[path]}\n\`\`\``)
+  }
+
+  for (const title of [
+    "Write the Drizzle schema",
+    "Create a migration",
+    "Read the SQL before you apply it",
+    "Apply it"
+  ]) {
+    for (const page of [database, readme]) {
+      expect(page, title).toContain("```bash\n" + getCommand(output, title) + "\n```")
+    }
+  }
+
+  for (const page of [installation, readme]) {
+    expect(page).toContain(getCommand(output, "Create a TanStack Start app"))
+    expect(page).toContain("auth.sqlite*")
+    for (const line of getCommand(output, "Install the packages").split("\n"))
+      for (const name of line.split(" ").slice(2)) expect(page).toContain(name)
+  }
+
+  const d1 = configure({ ...initial, database: "Cloudflare D1" })
+  for (const { code } of getCommands(d1).filter(({ code }) => code.includes(" cf d1 ")))
+    expect(database).toContain(code)
+})
+
+test("the setup has every environment variable and binding that the files read", () => {
+  for (const [config, { files, environment, valid, fileInfo }] of getEverySetup()) {
+    if (!valid) continue
+    const label = JSON.stringify(config)
+    const names = environment.map(({ name }) => name)
+    const source = Object.values(files).join("\n")
+    const read = new Set(Array.from(source.matchAll(/process\.env\.(\w+)/g), ([, name]) => name))
+    expect([...read].sort(), label).toEqual(names.toSorted())
+
+    expect(names.includes("GOOGLE_CLIENT_ID"), label).toBe(config.google)
+    expect(names.includes("TOTP_ENCRYPTION_KEY"), label).toBe(config.password && config.twoFactor)
+    // Vite puts these in the files for the browser.
+    expect(names.filter((name) => name.startsWith("VITE_"))).toEqual([])
+
+    if (names.length === 0) {
+      expect(files[".env"], label).toBeUndefined()
+      continue
+    }
+
+    expect(files[".env"].split("\n").map((line) => line.split("=")[0])).toEqual(names)
+    expect(files[".gitignore"].split("\n"), label).toContain(".env")
+    if (config.app === "existing") expect(fileInfo[".env"].action).toBe("merge")
+
+    if (config.database === "Cloudflare D1") {
+      const bindings = files["cloudflare.config.ts"].matchAll(/(\w+): bindings\.secret\(\)/g)
+      expect(Array.from(bindings, ([, name]) => name)).toEqual(names)
+    }
+  }
+})
+
+test("commands can be pasted as they are, and say which database they change", () => {
+  for (const [config, setup] of getEverySetup()) {
+    if (!setup.valid) continue
+
+    // A shell reads <ID> as a file.
+    for (const { code } of getCommands(setup)) expect(code).not.toMatch(/<|>/)
+
+    const ids = [...getCommands(setup).map(({ code }) => code), ...Object.values(setup.files)]
+      .join("\n")
+      .match(/[0-9a-f]{8}-[0-9a-f-]{27}/g)
+
+    if (config.database === "Cloudflare D1" && config.app === "new") {
+      // The command has to change the database that the app opens.
+      expect(new Set(ids)).toEqual(new Set([localDatabaseId]))
+      expect(ids).toHaveLength(2)
+      expect(setup.files["cloudflare.config.ts"]).toContain('"nodejs_compat"')
+      expect(setup.files["tsconfig.json"]).toContain(".cloudflare/types")
+      const before = setup.steps.filter(({ id }) => id !== "production")
+
+      for (const { code } of before.flatMap(({ commands }) => commands))
+        if (code.includes(" cf d1 ")) expect(code).toContain("--local")
+    } else {
+      expect(ids).toBeNull()
+    }
+  }
+})
+
+test("an existing app keeps its own files, and checks the SQL before it applies anything", () => {
+  const own = ["drizzle.config.ts", "src/lib/database.ts", ".env", ".gitignore", "tsconfig.json"]
+
+  for (const [config, setup] of getEverySetup()) {
+    if (!setup.valid) continue
+    const titles = setup.steps.find(({ id }) => id === "database")!.commands.map((c) => c.title)
+    const text = getText(setup)
+
+    if (config.database !== "MongoDB") {
+      const review = titles.indexOf("Read the SQL before you apply it")
+      expect(review).toBeGreaterThan(0)
+      // Nothing that changes the database comes before it.
+      expect(titles.slice(0, review).join()).not.toMatch(/apply/i)
+    }
+
+    for (const { code } of getCommands(setup)) {
+      expect(code).not.toMatch(/drizzle-kit push|--force|--allow-removal/)
+      if (code.includes("drizzle-kit migrate")) expect(code).not.toContain("generate")
+    }
+
+    if (config.app === "new") continue
+    expect(text).toContain("If your database has one of these already, stop")
+    for (const name of setup.tables) expect(text).toContain("`" + name + "`")
+    expect(getCommand(setup, "Install the packages")).toBe("pnpm add @auth-ts/auth")
+    expect(text).not.toContain("docker")
+
+    for (const path of own) {
+      // Without Drizzle or a client, there is nothing to take over.
+      if (path === "src/lib/database.ts" && config.database === "Your own SQL functions") continue
+      if (setup.files[path]) expect(setup.fileInfo[path].action, path).toBe("merge")
+    }
+
+    if (setup.files["drizzle.config.ts"]) {
+      expect(setup.files["drizzle.config.ts"]).not.toMatch(/defineConfig|dbCredentials|out:/)
+      expect(setup.files["drizzle.config.ts"]).toContain('"./src/lib/auth-schema.ts"')
+    }
+  }
+})
+
+test("the first sign-in only asks for what the setup has", () => {
+  for (const [config, setup] of getEverySetup()) {
+    if (!setup.valid) continue
+    const label = JSON.stringify(config)
+    const step = setup.steps.find(({ id }) => id === "sign-in")!
+    const text = [...step.text, ...step.list!].join("\n")
+    const contact = config.email || config.phone || config.password
+    const page = setup.files["src/routes/sign-up.tsx"]
+    expect(page !== undefined, label).toBe(config.allowSignup && contact)
+    expect(text.includes("localhost:3000/sign-up"), label).toBe(config.allowSignup && contact)
+
+    expect(setup.files["src/routes/sign-in.tsx"].includes('href="/sign-up"'), label).toBe(
+      config.allowSignup && contact
+    )
+
+    expect(text.includes("Sign-up is closed"), label).toBe(!config.allowSignup)
+    expect(text.includes("**Passkey:**"), label).toBe(config.passkey)
+    expect(text.includes("**Second step:**"), label).toBe(config.password && config.twoFactor)
+    expect(text.includes("Google"), label).toBe(config.google)
+    expect(text.includes("GitHub"), label).toBe(config.github)
+
+    if (!config.allowSignup) {
+      expect(getGuides(setup).filter((key) => key.startsWith("sign-up/"))).toEqual([])
+    }
+
+    // The pages and guides of a method are there exactly when it is.
+    const files = Object.keys(setup.files)
+    expect(files.includes("src/routes/add-passkey.tsx"), label).toBe(config.passkey)
+
+    expect(files.includes("src/routes/verify-two-factor.tsx"), label).toBe(
+      config.password && config.twoFactor
+    )
+  }
+})
+
+test("the instructions have the formats of the codes", () => {
+  const getStep = (config: Partial<Config>) =>
+    configure({ ...initial, ...config })
+      .steps.find(({ id }) => id === "sign-in")!
+      .list!.join("\n")
+
+  const email = getStep({})
+  expect(email).toContain("Sign-up codes have 8 digits.")
+  expect(email).toContain("a code by email, which has 8 letters and digits")
+
+  const phone = getStep({ email: false, phone: true })
+  expect(phone).toContain("Sign-up codes have 6 digits.")
+  expect(phone).toContain("a code by text, which has 6 digits")
+  expect(phone).not.toContain("email")
+})
+
+test("every link in the configurator and the guides leads to a page and its section", () => {
+  const sections = new Map(
+    readdirSync("content/docs", { recursive: true, encoding: "utf8" })
+      .filter((name) => name.endsWith(".mdx"))
+      .map((name) => {
+        const source = readFileSync("content/docs/" + name, "utf8")
+
+        const slugs = Array.from(source.matchAll(/^#{2,4} (.+)$/gm), ([, heading]) =>
+          heading
+            .toLowerCase()
+            .replace(/[^\w\s-]/g, "")
+            .replaceAll(" ", "-")
+        )
+
+        return ["/docs/" + name.replace(/(\/?index)?\.mdx$/, ""), new Set(slugs)]
+      })
+  )
+
+  const links = new Set<string>()
+
+  for (const [, setup] of getEverySetup())
+    for (const [, link] of getText(setup).matchAll(/\]\((\/docs\/[^)]+)\)/g)) links.add(link)
+
+  const others: Partial<Config>[] = [
+    { username: true, password: true, accountSwitching: true, applicationActions: true },
+    { passkey: true, allowPasskeyOnly: true, ids: "UUIDs", session: "1 day" },
+    { google: true, automaticLinking: false, password: true, login: "none" }
+  ]
+
+  for (const config of others)
+    for (const [, link] of getText(configure({ ...initial, ...config })).matchAll(
+      /\]\((\/docs\/[^)]+)\)/g
+    ))
+      links.add(link)
+
+  expect(links.size).toBeGreaterThan(15)
+
+  for (const link of links) {
+    const [path, hash] = link.split("#")
+    expect([...sections.keys()], link).toContain(path)
+    if (hash) expect([...sections.get(path)!], link).toContain(hash)
+  }
+})
+
+test("saved choices are read again, and anything else becomes the default", () => {
+  const choices: Config = {
+    ...initial,
+    app: "existing",
+    database: "MongoDB",
+    ids: "UUIDs",
+    password: true,
+    login: "both",
+    twoFactor: true,
+    twoFactorMethods: { totp: false, email: true, phone: true }
+  }
+
+  expect(parseConfig(JSON.parse(JSON.stringify(choices)))).toEqual(choices)
+  for (const broken of [null, undefined, 1, "x", [], {}])
+    expect(parseConfig(broken)).toEqual(initial)
+
+  expect(
+    parseConfig({
+      database: "Oracle",
+      email: "yes",
+      phone: true,
+      login: null,
+      twoFactorMethods: { totp: 1, phone: true },
+      other: true
+    })
+  ).toEqual({
+    ...initial,
+    phone: true,
+    twoFactorMethods: { ...initial.twoFactorMethods, phone: true }
+  })
+
+  // MongoDB can't make these.
+  expect(parseConfig({ database: "MongoDB", ids: "Integers" })).toEqual({
+    ...initial,
+    database: "MongoDB"
+  })
+
+  for (const ids of ["toString", "constructor"])
+    expect(parseConfig({ ids, database: ids, session: ids })).toEqual(initial)
 })
 
 test("generated server and client compile and filter editor suggestions", () => {
@@ -1014,9 +1372,13 @@ test("the client says which account the page shows when people can switch", () =
 
 test("account switching is off unless it is turned on", () => {
   expect(configure(initial).files["src/lib/auth.ts"]).not.toContain("session:")
-  const { files, guides } = configure({ ...initial, accountSwitching: true, session: "1 day" })
-  expect(files["src/lib/auth.ts"]).toContain("expiresIn: 60 * 60 * 24,\n    accountSwitching: true")
-  expect(guides).toContain("sessions/account-switching")
+  const output = configure({ ...initial, accountSwitching: true, session: "1 day" })
+
+  expect(output.files["src/lib/auth.ts"]).toContain(
+    "expiresIn: 60 * 60 * 24,\n    accountSwitching: true"
+  )
+
+  expect(getGuides(output)).toContain("sessions/account-switching")
   const only = configure({ ...initial, accountSwitching: true }).files["src/lib/auth.ts"]
   expect(only).toContain("session: {\n    accountSwitching: true\n  }")
 })

@@ -1,25 +1,45 @@
 import { Check, Copy } from "@gravity-ui/icons"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 export function CopyButton({ text, label = "Copy code" }: { text: string; label?: string }) {
-  const [state, set] = useState<"idle" | "done" | "failed">("idle")
+  const [result, set] = useState<{ text: string; copied: boolean }>()
+  const attempts = useRef(0)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  // Another file or other choices can replace the text while the button stays.
+  const current = result?.text === text ? result : undefined
+
+  useEffect(
+    () => () => {
+      attempts.current++
+      clearTimeout(timer.current)
+    },
+    []
+  )
 
   async function copy() {
+    const attempt = ++attempts.current
+    clearTimeout(timer.current)
+    set(undefined)
+    let copied = true
+
     try {
+      // Undefined without HTTPS, which also ends up below.
       await navigator.clipboard.writeText(text)
-      set("done")
     } catch {
-      set("failed")
+      copied = false
     }
 
-    setTimeout(() => set("idle"), 2000)
+    // The browser can take a while to ask for permission.
+    if (attempt !== attempts.current) return
+    set({ text, copied })
+    timer.current = setTimeout(() => set(undefined), copied ? 2000 : 6000)
   }
 
   return (
     <button className="copy" type="button" onClick={copy} aria-label={label} title={label}>
-      {state === "done" ? <Check /> : <Copy />}
-      <span aria-live="polite">
-        {state === "failed" ? "Select and copy manually" : state === "done" ? "Copied" : ""}
+      {current?.copied ? <Check /> : <Copy />}
+      <span role="status">
+        {current ? (current.copied ? "Copied" : "Couldn’t copy. Select the code instead.") : ""}
       </span>
     </button>
   )
@@ -58,7 +78,7 @@ export function Code({ code, title }: { code: string; title?: string }) {
   return (
     <div className="snippet not-prose">
       {title && <div className="filename">{title}</div>}
-      <CopyButton text={code} />
+      <CopyButton text={code} label={title ? "Copy " + title : undefined} />
       <pre tabIndex={0}>
         <code>{highlight(code)}</code>
       </pre>

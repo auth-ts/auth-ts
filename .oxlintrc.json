@@ -1,5 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": ["apps/docs/tests/apps/starter/**"],
   "jsPlugins": ["@stylistic/eslint-plugin"],
   "rules": {
     "@stylistic/padding-line-between-statements": [

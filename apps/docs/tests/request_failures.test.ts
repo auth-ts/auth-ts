@@ -125,6 +125,8 @@ function findElements(node: unknown): Element[] {
   if (Array.isArray(node)) return node.flatMap(findElements)
   if (typeof node !== "object" || node === null || !("props" in node)) return []
   const element = node as Element
+  // The forms of the pages are components of their own.
+  if (typeof element.type === "function") return findElements(element.type(element.props))
   return [element, ...findElements(element.props.children)]
 }
 
@@ -147,6 +149,7 @@ async function act(page: string, action: string | Record<string, string>): Promi
       "FormData",
       class {
         get(name: string) {
+          if (!(name in action)) throw new Error("The form has no field " + name)
           return action[name]
         }
       }
@@ -186,10 +189,10 @@ afterEach(() => {
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 const steps: [name: string, page: string, state: unknown, action: Parameters<typeof act>[1]][] = [
-  ["starting sign-up", "sign-up", undefined, { email: "ada@example.com" }],
-  ["finishing sign-up", "sign-up", "a", { code: "AAAA-AAAA" }],
-  ["starting sign-in", "sign-in", undefined, { email: "ada@example.com" }],
-  ["finishing sign-in", "sign-in", "a", { code: "AAAA-AAAA" }],
+  ["starting sign-up", "sign-up", undefined, { value: "ada@example.com" }],
+  ["finishing sign-up", "sign-up", "a", { value: "1234 5678" }],
+  ["starting sign-in", "sign-in", undefined, { value: "ada@example.com" }],
+  ["finishing sign-in", "sign-in", "a", { value: "aaaa-aaaa" }],
   ["confirming a sign-in link", "confirm-sign-in", "AAAAAAAA", { code: "AAAAAAAA" }],
   ["cancelling a sign-in link", "confirm-sign-in", "AAAAAAAA", "Cancel sign-in"],
   ["signing out", "account", false, "Sign out"],
@@ -234,10 +237,10 @@ test.each([
   ["sign-in", "emailCodeSigninSessionId", "verify_email_code_signin_email_code"]
 ])("%s sends back the ID that starting it returned", async (page, idKey, lastAction) => {
   fetch.mockResolvedValueOnce(succeed({ [idKey]: "b" }))
-  await act(page, { email: "ada@example.com" })
+  await act(page, { value: "ada@example.com" })
   expect(state).toBe("b")
   fetch.mockImplementation(async () => succeed())
-  await act(page, { code: "AAAA-AAAA" })
+  await act(page, { value: "AAAA-AAAA" })
   const [, ...others] = fetch.mock.calls.map(([, { body }]) => JSON.parse(String(body)))
   expect(others.at(-1).action).toBe(lastAction)
   for (const { values } of others) expect(values[idKey]).toBe("b")
@@ -247,13 +250,13 @@ test("sign-up can finish after only the last step failed", async () => {
   state = "a"
   fetch.mockResolvedValueOnce(succeed())
   fetch.mockResolvedValueOnce(new Response(null, { status: 429 }))
-  await act("sign-up", { code: "AAAA-AAAA" })
+  await act("sign-up", { value: "1234-5678" })
   expect(alert.mock.calls).toEqual([[tooMany]])
   expect(location.href).toBe("")
 
   fetch.mockResolvedValueOnce(fail("email_address_already_verified"))
   fetch.mockResolvedValueOnce(succeed())
-  await act("sign-up", { code: "AAAA-AAAA" })
+  await act("sign-up", { value: "1234-5678" })
   expect(alert).not.toHaveBeenCalled()
   expect(location.href).toBe("/account")
 

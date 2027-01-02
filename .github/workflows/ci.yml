@@ -132,6 +132,41 @@ jobs:
       - id: passed
         run: echo "passed=1" >> "$GITHUB_OUTPUT"
 
+  # Builds the apps that the configurator describes, and signs in to them in Chrome.
+  apps:
+    runs-on: ubuntu-latest
+    outputs:
+      passed: ${{ steps.passed.outputs.passed }}
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/auth/package.json') }}
+      - run: pnpm --filter @auth-ts/auth build
+      - run: pnpm --filter docs build
+      - run: pnpm --filter docs test:apps
+        env:
+          AUTH_POSTGRES_URL: postgresql://postgres@127.0.0.1:5432/postgres
+      - id: passed
+        run: echo "passed=1" >> "$GITHUB_OUTPUT"
+
   # Packs once, on the version that releases use, and installs that file on each version.
   # The Release workflow runs every test on 24.6.0 and 24. This only runs those that depend on Node most.
   compatibility:
@@ -209,12 +244,12 @@ jobs:
   # It also calls a job a success when it found no runner, so each one reports how many ran.
   check:
     if: always()
-    needs: [lint, test, mongodb, postgres, compatibility, typescript]
+    needs: [lint, test, mongodb, postgres, apps, compatibility, typescript]
     runs-on: ubuntu-latest
     steps:
       - run: |
           jq --exit-status '
-            keys == ["compatibility", "lint", "mongodb", "postgres", "test", "typescript"] and
+            keys == ["apps", "compatibility", "lint", "mongodb", "postgres", "test", "typescript"] and
             all(
               .result == "success" and
               (.outputs | length as $count | $count > 0 and all(. == "\($count)"))

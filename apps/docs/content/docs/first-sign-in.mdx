@@ -3,11 +3,11 @@ title: "Your first sign-in"
 description: "Create an account, sign out and return with a fresh email code."
 ---
 
-Complete [installation](/docs/installation) and [create the tables](/docs/database) first. Run your app locally with the `sendCode` that prints codes. Each one will appear in the server terminal.
+Complete [installation](/docs/installation) and [create the tables](/docs/database) first. These are the pages for email codes, which the [configurator](/docs/configurator) also has. For other methods, copy its pages instead and go to [what to try for them](#other-ways-to-sign-in).
 
 ## Handle failed requests
 
-An action that doesn't succeed, such as with a wrong code, returns an `errorCode`. If the request itself fails, such as when the connection drops, or the response isn't an action result, `sendAction` throws instead. The forms on this page use this function for both:
+An action that doesn't succeed, such as with a wrong code, returns an `errorCode`. If the request itself fails, such as when the connection drops, or the response isn't an action result, `sendAction` throws instead. The pages use this function for both:
 
 ```ts title="src/lib/run-action.ts"
 import { AuthRequestError } from "@auth-ts/auth/client"
@@ -33,72 +33,106 @@ export async function runAction(
 
 The action may have worked even though the answer got lost, so never send it again automatically. Read [when a request fails](/docs/reference/errors#when-a-request-fails). To show a sentence instead of the `errorCode`, use the [message dictionary](/docs/reference/errors#message-dictionary).
 
+## Add the form
+
+Every form on these pages asks for one thing, so they share this one:
+
+```tsx title="src/lib/field-form.tsx"
+import type { ComponentProps } from "react"
+import { runAction } from "./run-action"
+
+interface FieldFormProps extends Omit<ComponentProps<"input">, "onSubmit"> {
+  label: string
+  button: string
+  /** Gets what was typed. Returns a message if it didn't work. */
+  onSubmit: (value: string) => Promise<string | void>
+}
+
+export function FieldForm({ label, button, onSubmit, ...input }: FieldFormProps) {
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault()
+        const value = String(new FormData(event.currentTarget).get("value"))
+        void runAction(() => onSubmit(value))
+      }}
+    >
+      <label>
+        {label} <input {...input} name="value" required />
+      </label>
+      <button>{button}</button>
+    </form>
+  )
+}
+```
+
 ## Add a sign-up page
 
 ```tsx title="src/routes/sign-up.tsx"
 import { createFileRoute } from "@tanstack/react-router"
-import { type FormEvent, useState } from "react"
+import { useState } from "react"
 import { authClient } from "../lib/auth-client"
-import { runAction } from "../lib/run-action"
+import { FieldForm } from "../lib/field-form"
 
 export const Route = createFileRoute("/sign-up")({ component: SignUpPage })
 
 function SignUpPage() {
   const [signupSessionId, setSignupSessionId] = useState<string>()
 
-  function sendCode(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const emailAddress = String(new FormData(event.currentTarget).get("email"))
-
-    void runAction(async () => {
-      const result = await authClient.sendAction("start_signup", { emailAddress })
-      if (!result.ok) return result.errorCode
-
-      setSignupSessionId(result.values.signupSessionId)
-    })
-  }
-
-  function verifyCode(event: FormEvent<HTMLFormElement>, signupSessionId: string) {
-    event.preventDefault()
-    const code = String(new FormData(event.currentTarget).get("code"))
-
-    void runAction(async () => {
-      const verifyResult = await authClient.sendAction(
-        "verify_signup_email_address_verification_code",
-        { signupSessionId, verificationCode: code.replace("-", "") }
-      )
-
-      // If only the last step failed before, the address is already verified. Go on with that step.
-      if (!verifyResult.ok && verifyResult.errorCode !== "email_address_already_verified") {
-        return verifyResult.errorCode
-      }
-
-      const result = await authClient.sendAction("complete_code_signup", {
-        signupSessionId
-      })
-
-      if (!result.ok) return result.errorCode
-
-      window.location.href = "/account"
-    })
-  }
-
   if (signupSessionId === undefined) {
     return (
-      <form key="email" onSubmit={sendCode}>
+      <>
         <h1>Create an account</h1>
-        <input name="email" type="email" placeholder="Email address" required />
-        <button>Continue</button>
-      </form>
+        <FieldForm
+          key="email"
+          label="Email address"
+          button="Continue"
+          type="email"
+          autoComplete="email"
+          onSubmit={async (emailAddress) => {
+            const result = await authClient.sendAction("start_signup", { emailAddress })
+            if (!result.ok) return result.errorCode
+
+            setSignupSessionId(result.values.signupSessionId)
+          }}
+        />
+        <p>
+          Have an account? <a href="/sign-in">Sign in</a>
+        </p>
+      </>
     )
   }
 
   return (
-    <form key="code" onSubmit={(event) => verifyCode(event, signupSessionId)}>
+    <>
       <h1>Verify your email address</h1>
-      <input name="code" placeholder="Code" autoComplete="one-time-code" required />
-      <button>Create account</button>
-    </form>
+      <FieldForm
+        key="email-code"
+        label="The 8 digits we sent by email"
+        button="Create account"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        onSubmit={async (code) => {
+          const verifyResult = await authClient.sendAction(
+            "verify_signup_email_address_verification_code",
+            { signupSessionId, verificationCode: code.replace(/[\s-]/g, "") }
+          )
+
+          // If only the last step failed before, this is already verified. Go on with that step.
+          if (!verifyResult.ok && verifyResult.errorCode !== "email_address_already_verified") {
+            return verifyResult.errorCode
+          }
+
+          const result = await authClient.sendAction("complete_code_signup", {
+            signupSessionId
+          })
+
+          if (!result.ok) return result.errorCode
+
+          window.location.href = "/account"
+        }}
+      />
+    </>
   )
 }
 ```
@@ -111,59 +145,62 @@ If the answer to the last step gets lost, the account may already exist. Opening
 
 ```tsx title="src/routes/sign-in.tsx"
 import { createFileRoute } from "@tanstack/react-router"
-import { type FormEvent, useState } from "react"
+import { useState } from "react"
 import { authClient } from "../lib/auth-client"
-import { runAction } from "../lib/run-action"
+import { FieldForm } from "../lib/field-form"
 
 export const Route = createFileRoute("/sign-in")({ component: SignInPage })
 
 function SignInPage() {
+  return (
+    <>
+      <h1>Sign in</h1>
+      <EmailCodeForm />
+      <p>
+        No account yet? <a href="/sign-up">Create one</a>
+      </p>
+    </>
+  )
+}
+
+function EmailCodeForm() {
   const [emailCodeSigninSessionId, setEmailCodeSigninSessionId] = useState<string>()
-
-  function sendCode(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const emailAddress = String(new FormData(event.currentTarget).get("email"))
-
-    void runAction(async () => {
-      const result = await authClient.sendAction("start_email_code_signin", { emailAddress })
-      if (!result.ok) return result.errorCode
-
-      setEmailCodeSigninSessionId(result.values.emailCodeSigninSessionId)
-    })
-  }
-
-  function verifyCode(event: FormEvent<HTMLFormElement>, emailCodeSigninSessionId: string) {
-    event.preventDefault()
-    const code = String(new FormData(event.currentTarget).get("code"))
-
-    void runAction(async () => {
-      const result = await authClient.sendAction("verify_email_code_signin_email_code", {
-        emailCodeSigninSessionId,
-        emailCode: code.replace("-", "").toUpperCase()
-      })
-
-      if (!result.ok) return result.errorCode
-
-      window.location.href = "/account"
-    })
-  }
 
   if (emailCodeSigninSessionId === undefined) {
     return (
-      <form key="email" onSubmit={sendCode}>
-        <h1>Sign in</h1>
-        <input name="email" type="email" placeholder="Email address" required />
-        <button>Continue</button>
-      </form>
+      <FieldForm
+        key="email"
+        label="Email address"
+        button="Send a code by email"
+        type="email"
+        autoComplete="email"
+        onSubmit={async (emailAddress) => {
+          const result = await authClient.sendAction("start_email_code_signin", { emailAddress })
+          if (!result.ok) return result.errorCode
+
+          setEmailCodeSigninSessionId(result.values.emailCodeSigninSessionId)
+        }}
+      />
     )
   }
 
   return (
-    <form key="code" onSubmit={(event) => verifyCode(event, emailCodeSigninSessionId)}>
-      <h1>Enter your code</h1>
-      <input name="code" placeholder="Code" autoComplete="one-time-code" required />
-      <button>Sign in</button>
-    </form>
+    <FieldForm
+      key="email-code"
+      label="The 8 letters and digits we sent by email"
+      button="Sign in"
+      autoComplete="one-time-code"
+      onSubmit={async (code) => {
+        const result = await authClient.sendAction("verify_email_code_signin_email_code", {
+          emailCodeSigninSessionId,
+          emailCode: code.replace(/[\s-]/g, "").toUpperCase()
+        })
+
+        if (!result.ok) return result.errorCode
+
+        window.location.href = "/account"
+      }}
+    />
   )
 }
 ```
@@ -192,7 +229,7 @@ export async function requireSession() {
 }
 ```
 
-The page's loader calls `loadAccount()`, which runs on the server. It calls `requireSession()` before reading the email address:
+The page's loader calls `loadAccount()`, which runs on the server. It calls `requireSession()` before reading the account:
 
 ```tsx title="src/routes/account.tsx"
 import { createFileRoute } from "@tanstack/react-router"
@@ -205,7 +242,12 @@ import { requireSession } from "../lib/session"
 const loadAccount = createServerFn().handler(async () => {
   const session = await requireSession()
   const user = await auth.getUser(session.userId)
-  return { userEmailAddress: user.emailAddress }
+
+  // Not every account has an email address, such as one that signed up by phone or with a provider.
+  const name =
+    user.emailAddress ?? user.phoneNumber ?? user.displayUsername ?? user.name ?? `user ${user.id}`
+
+  return { name }
 })
 
 export const Route = createFileRoute("/account")({
@@ -214,7 +256,7 @@ export const Route = createFileRoute("/account")({
 })
 
 function AccountPage() {
-  const { userEmailAddress } = Route.useLoaderData()
+  const { name } = Route.useLoaderData()
 
   function signOut() {
     void runAction(async () => {
@@ -229,7 +271,7 @@ function AccountPage() {
 
   return (
     <>
-      <h1>Signed in as {userEmailAddress}</h1>
+      <h1>Signed in as {name}</h1>
       <button onClick={signOut}>Sign out</button>
     </>
   )
@@ -240,10 +282,89 @@ With [account switching](/docs/sessions/account-switching), `invalid_session_tok
 
 ## Try it
 
-Start your app and open `/sign-up`. The code is printed in the terminal.
+Start your app, and keep the terminal open. `sendCode` prints every code there:
 
-After you land on the account page, sign out. Open `/sign-in` and use the same address with the new code. Reload to confirm the session persists.
+```bash
+pnpm dev
+```
 
-The [example app](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1) also has passwords, passkeys, Google and GitHub, password reset and account settings. There are [Neon](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-neon) and [MongoDB](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-mongodb) versions too.
+1. Open `http://localhost:3000/sign-up` and enter an email address. It doesn't have to be real.
+2. Copy the code from the terminal. Sign-up codes have 8 digits.
+3. You should land on `/account`, which shows your address.
+4. Reload the page. If you're still signed in, the session is saved in your database.
+5. Sign out, and sign in at `/sign-in` with the same address. This code has 8 letters and digits.
 
-Before deploying, [deliver real codes](/docs/production/delivery) and [schedule cleanup](/docs/production/cleanup).
+If something else happens:
+
+- **`unexpected_error`** means that the server threw something. The terminal says what. Often the tables are missing, so [create them](/docs/database#generate-your-schema).
+- **`user_not_found`** means that nobody has signed up with this address in this database.
+- **`rate_limited`** means that you asked for too many codes. A phone number gets one text in 30 seconds. [See the limits](/docs/production/rate-limits#limits).
+
+Before you deploy, [send real codes](/docs/production/delivery) and go through the [production checklist](/docs/production/checklist).
+
+## Other ways to sign in
+
+Turn them on in the [configurator](/docs/configurator). It shows the files, environment variables and commands for your choices, and its pages have a form for each of them. Create the tables again after you change a method.
+
+### Text messages
+
+1. Sign up with a phone number that has its country code, such as `+14155550123`.
+2. Copy the code from the terminal. Every texted code has 6 digits.
+3. Sign out, wait 30 seconds and sign in with the same number.
+
+[Sign up by phone](/docs/sign-up/phone) · [Sign in by phone](/docs/sign-in/phone)
+
+### Passwords
+
+1. Sign up with an email address or phone number. People verify it before they choose a password.
+2. Enter the code, then choose a password with at least 10 characters. It can't be one that's known from a data breach, so your server needs the internet for this.
+3. Sign out, then sign in with the same address or number and your password.
+
+[Sign up with a password](/docs/sign-up/password) · [Sign in with a password](/docs/sign-in/password) · [Reset a password](/docs/account/reset)
+
+### Two-step verification
+
+It protects passwords, so sign up with one first. For an authenticator app, set `TOTP_ENCRYPTION_KEY`.
+
+1. On `/account`, set it up. Confirm it's you with a code, or with a provider that's connected to the account.
+2. Add an authenticator app, emails or texts, and enter a code from it.
+3. Save the recovery codes. They're only shown once.
+4. Sign out and sign in with your password. It answers `two_factor_required`, and `/verify-two-factor` asks for the second step.
+
+[Set it up](/docs/account/two-factor) · [Ask for the second step](/docs/sign-in/two-factor)
+
+### Passkeys
+
+People need an account before they can add a passkey, so this can't be your only method. You need a device with a screen lock or a security key, on `localhost` or HTTPS.
+
+1. Create an account in any other way.
+2. On `/account`, add a passkey. Confirm it's you first, then follow your browser.
+3. Sign out, and sign in with the passkey.
+
+[Add a passkey](/docs/account/add-passkey) · [Sign in with a passkey](/docs/sign-in/passkey)
+
+### Google and GitHub
+
+Providers need no sign-up page. The first sign-in creates the account.
+
+1. Create a client at the provider, with `http://localhost:3000/api/auth/callback/google` or `http://localhost:3000/api/auth/callback/github` as the callback URL.
+2. Put its ID and secret in `.env`, and start your app again.
+3. Open `/sign-in` and continue with the provider. It sends you to the callback URL, which auth.ts handles, and then to `/account`.
+
+If the provider refuses, you're back on `/sign-in` with [an `error` in the address](/docs/sign-in/oauth#if-something-goes-wrong). Some accounts have no email address that the app can see, so the account page falls back to another name.
+
+[Set up a provider](/docs/sign-in/oauth)
+
+## If sign-up is closed
+
+With `allowSignup: false`, `start_signup` returns `signup_not_allowed`, and so does a provider for someone without an account. So you need an account before you close it:
+
+1. Leave out `allowSignup` while you develop, and create the account on your computer like above.
+2. Add `allowSignup: false`, delete `src/routes/sign-up.tsx` and the link to it, and start your app again.
+3. Sign in with that account. It has to match the methods you kept, such as a phone number for texted codes.
+
+Your deployed database is another one, and has no account yet. [Create users in your own code](/docs/database#change-users-in-your-own-code) there, or [choose who can sign up](/docs/sign-up/restrict) instead of nobody.
+
+## Complete examples
+
+The [example app](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-d1) has every method, password resets and account settings. There are [Neon](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-neon) and [MongoDB](https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-mongodb) versions too.

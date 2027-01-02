@@ -26,19 +26,24 @@ Sign-up, sign-in and account management for TypeScript apps, with your own serve
 
 The guides use [TanStack Start](https://tanstack.com/start). [Other frameworks](https://authts.dev/docs/installation#can-i-use-another-framework) work if they can pass a Web `Request` to a function and return its `Response`. You need TypeScript 5.4 or newer. On Node.js, you need version 24.6 or newer.
 
-## Install
+## Quick start
+
+This adds sign-up and sign-in with email codes to a TanStack Start app, with Drizzle and SQLite. For another database or other sign-in methods, copy the files and commands from the [configurator](https://authts.dev/docs/configurator).
+
+**Does your app already have a database?** Read [Add it to an existing app](https://authts.dev/docs/database#add-it-to-an-existing-app) first. Replacing your `drizzle.config.ts` can delete your tables.
+
+### 1. Install it and connect a database
+
+You need Node.js 24.6 or newer and pnpm. Create an app, unless you have one:
+
+```bash
+pnpm dlx @tanstack/cli create my-app --blank --package-manager pnpm
+cd my-app
+```
 
 ```bash
 pnpm add @auth-ts/auth
 ```
-
-## Quick start
-
-This adds sign-up and sign-in with email codes to a TanStack Start app, with Drizzle and SQLite. It uses `node:sqlite`, which is built into Node.js. For another database or other sign-in methods, copy the files from the [configurator](https://authts.dev/docs/configurator).
-
-### 1. Connect your database
-
-If your app already uses Drizzle, export its connection as `db` from `src/lib/database.ts` and skip the rest of this step. Otherwise, install Drizzle:
 
 ```bash
 pnpm add drizzle-orm@1.0.0-rc.6
@@ -69,7 +74,7 @@ export default defineConfig({
 })
 ```
 
-Add `auth.sqlite` to `.gitignore`, because it holds your users' data.
+Add `auth.sqlite*` to `.gitignore`, because it holds your users' data.
 
 ### 2. Create the auth server
 
@@ -84,6 +89,8 @@ import { db } from "./database"
 export const auth = createAuth({
   database: drizzleAdapter(db),
   emailAddress: {
+    // Required. Development only: this prints the code. Send real emails before you deploy.
+    // https://authts.dev/docs/production/delivery
     sendCode: async ({ to, code, purpose }) => {
       console.log(to, `Your ${purpose} code is: ${code}`)
     }
@@ -93,7 +100,7 @@ export const auth = createAuth({
 })
 ```
 
-This prints the codes in the terminal. [Send emails](https://authts.dev/docs/production/delivery) shows how to send them. Every sign-in method is off until you [add it](https://authts.dev/docs/options).
+`sendCode` and `setCookie` are required. This `sendCode` is only for development, because it prints the codes in the terminal. [Send real emails](https://authts.dev/docs/production/delivery) before you deploy. Every sign-in method is off until you [add it](https://authts.dev/docs/options).
 
 `src/routes/api/auth/$.ts`
 
@@ -112,23 +119,31 @@ export const Route = createFileRoute("/api/auth/$")({
 
 ### 3. Create the tables
 
-This finds your `auth.ts` and writes the tables it needs to `auth-schema.ts`, next to it:
+Run these one at a time. The first one writes the tables that your `auth.ts` needs to `auth-schema.ts`, next to it:
 
 ```bash
 pnpm exec auth-ts generate
 ```
 
-If you have your own Drizzle config, add that file to its `schema`. Then create and apply a migration:
+The second one writes a migration:
 
 ```bash
-pnpm exec drizzle-kit generate
+pnpm exec drizzle-kit generate --name auth
 ```
+
+**Read the SQL before you go on.** It should only create `user`, `session`, `verification` and `rate_limit`, and their indexes:
+
+```bash
+cat migrations/*_auth/migration.sql
+```
+
+Only this one changes your database:
 
 ```bash
 pnpm exec drizzle-kit migrate
 ```
 
-On Cloudflare D1, [apply it with `cf`](https://authts.dev/docs/database#generate-your-schema) instead. Run these again when you turn a sign-in method on or off, or update `@auth-ts/auth`. Read [what removing one deletes](https://authts.dev/docs/database#add-a-method-later) first, and keep `auth-schema.ts` in Git: `generate` only notices a removal by comparing with it.
+Run these again when you turn a sign-in method on or off, or update `@auth-ts/auth`. Read [what removing one deletes](https://authts.dev/docs/database#add-a-method-later) first, and keep `auth-schema.ts` in Git: `generate` only notices a removal by comparing with it.
 
 ### 4. Call it from the browser
 
@@ -161,7 +176,7 @@ Two more actions create the account and sign the person in: `verify_signup_email
 
 ### 5. Add the pages
 
-[Your first sign-in](https://authts.dev/docs/first-sign-in) has the complete sign-up, sign-in and account pages for this setup. Copy them into your app, then open `/sign-up`.
+[Your first sign-in](https://authts.dev/docs/first-sign-in) has the complete sign-up, sign-in and account pages for this setup. Copy them into your app and run `pnpm dev`. Then open `http://localhost:3000/sign-up` and enter the code from the terminal. If `/account` still shows you after a reload, everything works.
 
 ## Guides
 

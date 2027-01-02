@@ -230,6 +230,28 @@ const signOutDevices = (title: string, identifier: "sessionId" | "allOtherDevice
 
 const emailCheck = checks["Email code"]
 
+const setUpPaths = (check: ActionName[], suffix = ""): Flow["paths"] => {
+  const start: ActionName[] = ["start_two_factor_registration", ...check]
+
+  return {
+    ["Authenticator app" + suffix]: [
+      ...start,
+      "issue_two_factor_registration_totp_key",
+      "verify_two_factor_registration_totp"
+    ],
+    ["Email" + suffix]: [
+      ...start,
+      "issue_two_factor_registration_email_code",
+      "verify_two_factor_registration_email_code"
+    ],
+    ["Text message" + suffix]: [
+      ...start,
+      "issue_two_factor_registration_phone_code",
+      "verify_two_factor_registration_phone_code"
+    ]
+  }
+}
+
 const removePassword = twoStepPaths(
   "start_password_update",
   ["set_password_update_new_password"],
@@ -290,7 +312,7 @@ export const flows = {
   },
   "sign-in/oauth": {
     title: "OAuth sign-in",
-    paths: { OAuth: ["start_oauth_signin"] },
+    paths: { Google: ["start_oauth_signin"], GitHub: ["start_oauth_signin"] },
     related: ["cancel_oauth_signin"],
     files: ["sign-in/index"]
   },
@@ -322,24 +344,9 @@ export const flows = {
   "account/two-factor": {
     title: "Set up two-step verification",
     paths: {
-      "Authenticator app": [
-        "start_two_factor_registration",
-        ...emailCheck,
-        "issue_two_factor_registration_totp_key",
-        "verify_two_factor_registration_totp"
-      ],
-      Email: [
-        "start_two_factor_registration",
-        ...emailCheck,
-        "issue_two_factor_registration_email_code",
-        "verify_two_factor_registration_email_code"
-      ],
-      "Text message": [
-        "start_two_factor_registration",
-        ...emailCheck,
-        "issue_two_factor_registration_phone_code",
-        "verify_two_factor_registration_phone_code"
-      ],
+      ...setUpPaths(checks["Email code"]),
+      // For accounts without an email address.
+      ...setUpPaths(checks["Text message"], " · confirm by text"),
       "Add an app to email": [
         "start_two_factor_registration",
         ...twoStepChecks["Two-step email"],
