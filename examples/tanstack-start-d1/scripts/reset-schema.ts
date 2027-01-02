@@ -1,16 +1,8 @@
 // Deletes the example's local database and generated migration, so that update-schema can write a new
 // one. With --database, it only deletes the database. It always checks both first, and deletes nothing if
 // anything isn't what it expects.
-import { randomUUID } from "node:crypto"
-import {
-  accessSync,
-  constants,
-  lstatSync,
-  readdirSync,
-  renameSync,
-  rmdirSync,
-  unlinkSync
-} from "node:fs"
+import { execFileSync } from "node:child_process"
+import { accessSync, constants, lstatSync, readdirSync, rmdirSync, unlinkSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
 
 // Miniflare names the file after the ID of the database, which `pnpm migrate` and
@@ -81,19 +73,27 @@ for (const path of list(databases)) {
   if (databaseFiles.includes(path)) files.push(path)
 }
 
-// Renaming needs the same rights as deleting, also with the locks and access rules of macOS. So this
-// renames each one and back, instead of working out if it can be deleted.
-for (const path of [...files, ...folders]) {
-  const renamed = `${path}.${randomUUID()}`
-
+/** Only reads. Stops if the path is read-only or locked, or if macOS denies this right. */
+function checkRight(path: string, right: "delete" | "delete_child"): void {
   try {
     accessSync(path, constants.W_OK)
-    renameSync(path, renamed)
   } catch {
-    stop(`Can't delete ${path}`)
+    stop(`Can't change ${path}`)
   }
 
-  renameSync(renamed, path)
+  if (process.platform !== "darwin") return
+  // W_OK says nothing about append-only folders, or access rules that only deny deleting.
+  const output = execFileSync("/bin/ls", ["-ldneO", path], { encoding: "utf8" })
+  const [details, ...rules] = output.split("\n")
+  const denied = new RegExp(`\\bdeny\\b.*\\b${right}\\b`)
+
+  if (details.split(/\s+/)[4].includes("appnd") || rules.some((rule) => denied.test(rule)))
+    stop(`Can't delete because of ${path}`)
+}
+
+for (const path of [...files, ...folders]) {
+  checkRight(path, "delete")
+  checkRight(dirname(path), "delete_child")
 }
 
 // `pnpm update-examples` runs this for every example before any of them changes.

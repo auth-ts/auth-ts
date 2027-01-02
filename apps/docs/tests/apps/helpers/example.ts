@@ -59,7 +59,7 @@ export const getGeneratedMigrations = (app: App): string[] =>
     .filter((name) => /^\d{14}_auth$/.test(name))
     .map((name) => `migrations/${name}`)
 
-/** Every path of the app with what it has, and where the symlinks go. */
+/** Every path of the app with what it has, when it last changed, and where the symlinks go. */
 export function readAll(app: App): Record<string, string> {
   const all: Record<string, string> = {}
 
@@ -75,7 +75,7 @@ export function readAll(app: App): Record<string, string> {
       } else {
         all[path] = stats.isSymbolicLink()
           ? `link to ${readlinkSync(app.path(path))}`
-          : readFileSync(app.path(path), "base64")
+          : `${stats.ctimeMs} ${readFileSync(app.path(path), "base64")}`
       }
     }
   }
