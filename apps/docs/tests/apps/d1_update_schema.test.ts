@@ -271,3 +271,21 @@ test.for([databases, `${database}-wal`])("changes nothing if %s is read-only", a
 
   expect(readUsers(app, database)).toEqual([user])
 })
+
+// Linux has neither of these, and its own lock needs root.
+test.runIf(process.platform === "darwin").for([
+  ["chflags uchg", "chflags nouchg"],
+  ["chmod +a 'everyone deny delete'", "chmod -N"]
+])("changes nothing after %s on a database file", async ([protect, undo]) => {
+  const { app } = await setup()
+  const path = `${database}-wal`
+  await app.runAll([`${protect} ${path}`])
+
+  try {
+    await expectRefusal(app, path, commands)
+  } finally {
+    await app.runAll([`${undo} ${path}`])
+  }
+
+  expect(readUsers(app, database)).toEqual([user])
+})

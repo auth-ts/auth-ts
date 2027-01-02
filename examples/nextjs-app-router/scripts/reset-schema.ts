@@ -1,6 +1,15 @@
 // Deletes the local database and the generated migration, so that update-schema can write a new one.
 // It checks all of them first, and deletes nothing if anything isn't what it expects.
-import { accessSync, constants, lstatSync, readdirSync, rmdirSync, unlinkSync } from "node:fs"
+import { randomUUID } from "node:crypto"
+import {
+  accessSync,
+  constants,
+  lstatSync,
+  readdirSync,
+  renameSync,
+  rmdirSync,
+  unlinkSync
+} from "node:fs"
 import { dirname, join } from "node:path"
 
 const example = dirname(import.meta.dirname)
@@ -43,13 +52,19 @@ for (const folder of folders) {
   }
 }
 
-// A folder decides if its files can be deleted, but macOS can also lock each file.
-for (const path of new Set([...files, ...folders].flatMap((path) => [dirname(path), path]))) {
+// Renaming needs the same rights as deleting, also with the locks and access rules of macOS. So this
+// renames each one and back, instead of working out if it can be deleted.
+for (const path of [...files, ...folders]) {
+  const renamed = `${path}.${randomUUID()}`
+
   try {
     accessSync(path, constants.W_OK)
+    renameSync(path, renamed)
   } catch {
-    stop(`Can't change ${path}`)
+    stop(`Can't delete ${path}`)
   }
+
+  renameSync(renamed, path)
 }
 
 // `pnpm update-examples` runs this for every example before any of them changes.
