@@ -282,15 +282,30 @@ export function compileStep(
       storage: "text"
     }
 
+    // On SQLite, an integer ID is the rowid. The name rowid could be a column of the app instead.
     const isInserted =
       dialect === "sqlite"
-        ? `${name}.rowid = LAST_INSERT_ROWID() AND CHANGES() = 1`
+        ? `${key.sql} = ${key.storage === "integer" ? "LAST_INSERT_ROWID()" : compileWrittenId(previous)} AND CHANGES() = 1`
         : `${key.sql} = ${convert(saved, key.storage)}`
 
     const conditions =
       Object.keys(where).length < 1 ? "" : ` AND ${compileWhere(table, name, where, noParent)}`
 
     return { sql: `(SELECT ${sql} FROM ${name} WHERE ${isInserted}${conditions})`, storage }
+  }
+
+  // An ID that the database doesn't make, again as the step wrote it.
+  function compileWrittenId({ values, from }: Extract<Step, { insert: TableName }>): string {
+    const { id } = values as Record<string, unknown>
+
+    // Only that step could read the record before it.
+    if (isInsertedField(id)) {
+      throw new Error("a step can't use inserted() after one that has it as the ID")
+    }
+
+    return compileValue(id, "text", (field) =>
+      from === undefined ? noParent(field) : getSourceReference(from, field)
+    )
   }
 
   function compileCondition(
@@ -645,6 +660,11 @@ export function compileStep(
     return `(SELECT ${result} ${compileSource(table, "source", where, noParent)})`
   }
 
+  function getSourceReference(source: Source, field: string): Reference {
+    const { sql, storage } = getReference(source.table, "source", field)
+    return { sql: compileSourceQuery(source, sql), storage }
+  }
+
   function compileUpdate(
     table: TableName,
     where: AnyWhere,
@@ -654,14 +674,8 @@ export function compileStep(
   ): string {
     const name = getTableName(table)
 
-    const getParent: GetParent = (field) => {
-      if (from === undefined) {
-        return getReference(table, name, field)
-      }
-
-      const { sql, storage } = getReference(from.table, "source", field)
-      return { sql: compileSourceQuery(from, sql), storage }
-    }
+    const getParent: GetParent = (field) =>
+      from === undefined ? getReference(table, name, field) : getSourceReference(from, field)
 
     const assignments = compileAssignments(table, set, getParent)
 
