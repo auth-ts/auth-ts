@@ -894,19 +894,25 @@ describe("ended sessions", () => {
       const endedCookie = "__Host-session_ended_real"
       browser.cookies.set(endedCookie, String(Date.now() / 1000 - 1))
 
-      for (let index = 0; index < 30; index++) {
-        browser.cookies.set(`__Host-session_token_fake${index}`, createToken(`fake${index}`))
+      const ids = Array.from({ length: 30 }, (_, index) => `fake${index}`)
+      const getName = (id: string) => `__Host-session_token_${id}`
+
+      for (const id of ids) {
+        browser.cookies.set(getName(id), createToken(id))
       }
 
-      const getNames = (text: string) =>
-        [...browser.cookies.keys()].filter((name) => name.includes(text))
+      // By their exact names, because the random ID of a real account can contain "fake" too.
+      const getMadeUp = () => ids.filter((id) => browser.cookies.has(getName(id)))
 
       // At most 20 are deleted at once.
       await signUp(app, browser, { emailAddress: "other@example.com" })
-      expect(getNames("fake")).toHaveLength(10)
+      expect(getMadeUp()).toHaveLength(10)
       await signUp(app, browser, { emailAddress: "third@example.com" })
-      expect(getNames("fake")).toHaveLength(0)
-      expect(getNames("_ended_")).toEqual([endedCookie])
+      expect(getMadeUp()).toHaveLength(0)
+
+      expect([...browser.cookies.keys()].filter((name) => name.includes("_ended_"))).toEqual([
+        endedCookie
+      ])
     }
   )
 
