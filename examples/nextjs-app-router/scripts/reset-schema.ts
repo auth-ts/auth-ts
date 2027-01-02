@@ -51,6 +51,9 @@ for (const folder of new Set([...files, ...folders].map((path) => dirname(path))
   }
 }
 
+// `pnpm update-examples` runs this for every example before any of them changes.
+if (process.argv.includes("--check")) process.exit()
+
 // The folders aren't symlinks, as checked above. rmdir only deletes an empty one.
 for (const file of files) unlinkSync(file)
 for (const folder of folders) rmdirSync(folder)

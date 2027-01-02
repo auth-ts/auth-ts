@@ -11,7 +11,16 @@ pnpm update-examples
 It updates the tables in the SQL examples:
 
 - **Neon** has no migrations. `pnpm dev` runs `drizzle-kit push`.
-- **D1** and **Next.js** each have a single migration, which is replaced each time. This also deletes the example's local database, so stop its dev server first. Next.js checks first, and deletes nothing if `migrations` has anything else in it, such as a second migration or a file of yours.
+- **D1** and **Next.js** each have a single migration, which is replaced each time. This also deletes the example's local database with everything in it, so stop its dev server first.
+
+Each of the two has a `scripts/reset-schema.ts`, which checks everything before it deletes anything. It names the path and changes nothing if it finds any of these:
+
+- Anything else in `migrations`, such as a second migration with any name, or a file of yours
+- Anything else next to the local D1 databases, such as a backup or a database with another ID
+- A symlink, or a folder in place of a file, where it would delete something
+- A folder that it can't delete from
+
+Move what it names somewhere else, and run the command again. `pnpm update-examples` checks both examples with `check-reset` before it changes either of them.
 
 The MongoDB adapter reads `schema.ts` itself, so it needs no update. It creates new collections and indexes the next time `pnpm dev` runs in the example. It only saves a default in new records, and `createCollections` never changes the ones that exist. A column with a default therefore also needs code that adds the value to them.
 
@@ -34,7 +43,7 @@ The `option_migrations` tests turn every option on and off in tables with data, 
 
 Don't add more migrations to the examples. Nothing has been released yet, so there's no old data to migrate. That changes [after the first release](#testing-upgrades-between-releases).
 
-If `pnpm dev` says a table already exists in the D1 example, someone replaced the migration. Delete your local database and run it again:
+If `pnpm dev` says a table already exists in the D1 example, someone replaced the migration. Delete your local database and run it again. This deletes every local D1 database of the example, so first copy anything you want to keep:
 
 ```bash
 rm -rf examples/tanstack-start-d1/.cloudflare/state/v3/d1

@@ -1,16 +1,12 @@
-import {
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  readlinkSync,
-  renameSync,
-  rmSync,
-  symlinkSync
-} from "node:fs"
-import { join } from "node:path"
+import { mkdirSync, renameSync, rmSync, symlinkSync } from "node:fs"
 import { expect, test } from "vitest"
 import type { App } from "./helpers/app"
+import {
+  expectCheckToPass,
+  expectRefusal,
+  getGeneratedMigrations,
+  usePackedCLI
+} from "./helpers/example"
 import { copyNextExample } from "./helpers/next_app"
 
 const databaseFiles = ["auth.sqlite", "auth.sqlite-journal", "auth.sqlite-wal", "auth.sqlite-shm"]
@@ -26,46 +22,11 @@ const otherFiles = [
 /** A copy of the example with a database and other files. None of them has real data. */
 function setup() {
   const app = copyNextExample()
-  const [folder, ...others] = getGenerated(app)
+  const [folder, ...others] = getGeneratedMigrations(app)
   expect(others).toEqual([])
   for (const path of [...databaseFiles, ...otherFiles]) app.write(path, `this is ${path}`)
-
-  // The copy isn't next to the package, so it uses the packed one.
-  const source = app.read("package.json")
-  const cli = "node ../../packages/auth/dist/cli.js"
-  expect(source).toContain(cli)
-  app.write("package.json", source.replace(cli, "auth-ts"))
+  usePackedCLI(app)
   return { app, folder }
-}
-
-const getGenerated = (app: App) =>
-  readdirSync(app.path("migrations"))
-    .filter((name) => /^\d{14}_auth$/.test(name))
-    .map((name) => `migrations/${name}`)
-
-/** Every path of the app with what it has, and where the symlinks go. */
-function readAll(app: App): Record<string, string> {
-  const all: Record<string, string> = {}
-
-  function readFolder(folder: string) {
-    for (const name of readdirSync(app.path(folder))) {
-      const path = join(folder, name)
-      const stats = lstatSync(app.path(path))
-      if (path === "node_modules") continue
-
-      if (stats.isDirectory()) {
-        all[path] = "folder"
-        readFolder(path)
-      } else {
-        all[path] = stats.isSymbolicLink()
-          ? `link to ${readlinkSync(app.path(path))}`
-          : readFileSync(app.path(path), "base64")
-      }
-    }
-  }
-
-  readFolder(".")
-  return all
 }
 
 test("replaces the migration and the database, and keeps everything else", async () => {
@@ -74,13 +35,14 @@ test("replaces the migration and the database, and keeps everything else", async
 
   // A new migration, then the one from before, and then none at all.
   for (const hasMigration of [true, true, false]) {
-    const [before] = getGenerated(app)
+    const [before] = getGeneratedMigrations(app)
     if (!hasMigration) rmSync(app.path(before), { recursive: true })
     for (const path of databaseFiles) app.write(path, `this is ${path}`)
 
+    await expectCheckToPass(app)
     await app.runAll(["pnpm update-schema"])
 
-    const [after, ...others] = getGenerated(app)
+    const [after, ...others] = getGeneratedMigrations(app)
     expect(others).toEqual([])
     expect(app.read(`${after}/migration.sql`)).toBe(sql)
     expect(app.exists(`${after}/snapshot.json`)).toBe(true)
@@ -91,7 +53,7 @@ test("replaces the migration and the database, and keeps everything else", async
       if (app.exists(path)) expect(app.read(path)).not.toContain("this is")
   }
 
-  expect(getGenerated(app)).not.toContain(folder)
+  expect(getGeneratedMigrations(app)).not.toContain(folder)
 })
 
 // Each one changes a copy that could be reset otherwise, and returns what the message has to name.
@@ -167,11 +129,5 @@ const problems: Record<string, (app: App, folder: string) => string> = {
 
 test.for(Object.entries(problems))("changes nothing if there's %s", async ([, change]) => {
   const { app, folder } = setup()
-  const path = change(app, folder)
-  const before = readAll(app)
-  const { code, output } = await app.run("pnpm update-schema")
-  expect(code, output).not.toBe(0)
-  expect(output).toContain(app.path(path))
-  expect(output).toContain("Nothing was deleted.")
-  expect(readAll(app)).toEqual(before)
+  await expectRefusal(app, change(app, folder))
 })

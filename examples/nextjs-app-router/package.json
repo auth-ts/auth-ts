@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "next dev",
+    "check-reset": "node scripts/reset-schema.ts --check",
     "update-schema": "node scripts/reset-schema.ts && node ../../packages/auth/dist/cli.js generate && drizzle-kit generate --name auth",
     "build": "next build",
     "start": "next start",
