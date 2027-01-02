@@ -29,6 +29,12 @@ export interface CompiledStep extends SQLStatement {
   readResult: (rows: unknown[][]) => unknown
 }
 
+/** A part of a cleanup on SQLite: the first `size` records from the rowid `from`, or from the start. */
+export interface CleanupBatch {
+  size: number
+  from: bigint | null
+}
+
 type AnyWhere = { or?: readonly AnyWhere[] } & { [field: string]: unknown }
 type AnyAssignments = Record<string, unknown>
 type AnyFind = Extract<Step, { findOne: TableName } | { findMany: TableName }>
@@ -100,8 +106,18 @@ export function compileStep(
   step: Step,
   dialect: Dialect,
   ids: IdColumns = defaultIds,
-  // The steps right before and after it in the transaction. One can use what the other inserts.
-  { previous, next }: { previous?: Step | undefined; next?: Step | undefined } = {}
+  {
+    previous,
+    next,
+    batch
+  }: {
+    // The steps right before and after it in the transaction. One can use what the other inserts.
+    previous?: Step | undefined
+    next?: Step | undefined
+    // Only for a cleanup on SQLite. It then returns the rowid of each record, as an SQL literal and in
+    // any order.
+    batch?: CleanupBatch | undefined
+  } = {}
 ): CompiledStep {
   const isFollowed = dialect === "postgresql" && usesInserted(next)
   const isCounted = "result" in step && step.result === "count"
@@ -266,15 +282,28 @@ export function compileStep(
       storage: "text"
     }
 
+    const { id } = previous.values as Record<string, unknown>
+    // Only the step before could read an ID that it took from another new record.
+    const isChained = dialect === "sqlite" && key.storage !== "integer" && isInsertedField(id)
+
+    // The name rowid could be a column of the app instead. This join then finds nothing.
+    const source = isChained ? `${name} NATURAL JOIN (SELECT NULL AS rowid) AS missing` : name
+
+    const getParent: GetParent = (field) =>
+      previous.from === undefined ? noParent(field) : getSourceReference(previous.from, field)
+
+    // On SQLite, an integer ID is the rowid. The step before has any other ID.
     const isInserted =
-      dialect === "sqlite"
-        ? `${name}.rowid = LAST_INSERT_ROWID() AND CHANGES() = 1`
-        : `${key.sql} = ${convert(saved, key.storage)}`
+      dialect !== "sqlite"
+        ? `${key.sql} = ${convert(saved, key.storage)}`
+        : isChained
+          ? `${name}.rowid = LAST_INSERT_ROWID() AND CHANGES() = 1`
+          : `${key.sql} = ${key.storage === "integer" ? "LAST_INSERT_ROWID()" : compileValue(id, "text", getParent)} AND CHANGES() = 1`
 
     const conditions =
       Object.keys(where).length < 1 ? "" : ` AND ${compileWhere(table, name, where, noParent)}`
 
-    return { sql: `(SELECT ${sql} FROM ${name} WHERE ${isInserted}${conditions})`, storage }
+    return { sql: `(SELECT ${sql} FROM ${source} WHERE ${isInserted}${conditions})`, storage }
   }
 
   function compileCondition(
@@ -629,6 +658,11 @@ export function compileStep(
     return `(SELECT ${result} ${compileSource(table, "source", where, noParent)})`
   }
 
+  function getSourceReference(source: Source, field: string): Reference {
+    const { sql, storage } = getReference(source.table, "source", field)
+    return { sql: compileSourceQuery(source, sql), storage }
+  }
+
   function compileUpdate(
     table: TableName,
     where: AnyWhere,
@@ -638,14 +672,8 @@ export function compileStep(
   ): string {
     const name = getTableName(table)
 
-    const getParent: GetParent = (field) => {
-      if (from === undefined) {
-        return getReference(table, name, field)
-      }
-
-      const { sql, storage } = getReference(from.table, "source", field)
-      return { sql: compileSourceQuery(from, sql), storage }
-    }
+    const getParent: GetParent = (field) =>
+      from === undefined ? getReference(table, name, field) : getSourceReference(from, field)
 
     const assignments = compileAssignments(table, set, getParent)
 
@@ -668,7 +696,24 @@ export function compileStep(
     const { delete: table, where, when, cascade, cleanup } = step
     const name = getTableName(table)
     const getParent = (field: string) => getReference(table, name, field)
+    const key = `${name}.${getKeyName(table)}`
+    // An app can have its own column with this name. So only the key says which records to delete, and
+    // others with the same value can follow.
+    const rowid = `${name}._rowid_`
+
+    // Text, because D1 takes no bigint. Without a first rowid to start from, there is no condition,
+    // because any number could be the rowid of a record. The plus compares without converting text, so in
+    // the same order as ORDER BY.
+    const start =
+      batch === undefined || batch.from === null
+        ? ""
+        : `${rowid} >= +CAST(${addParam(String(batch.from))} AS INTEGER) AND `
+
     const conditions = compileConditions(table, where, when, getParent)
+
+    if (batch !== undefined) {
+      return `DELETE FROM ${name} WHERE ${key} IN (SELECT ${key} FROM ${name} WHERE ${start}${conditions} ORDER BY ${rowid} LIMIT ${batch.size}) RETURNING QUOTE(${rowid})`
+    }
 
     if (cascade === true) {
       const endedId = readAsText({ sql: "ended.id", storage: getStorage(table, "id") })

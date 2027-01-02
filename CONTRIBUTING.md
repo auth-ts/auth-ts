@@ -386,6 +386,14 @@ pnpm --filter @auth-ts/auth benchmark
 
 It runs the common steps on a local Cloudflare D1, and shows the round trips, statements, and rows read and written of each. There is a table for the default IDs, integers and UUIDs. With integers, every insert also reads the table in which SQLite keeps the last ones. It doesn't measure time.
 
+After you change the cleanup, run this on a computer that isn't busy:
+
+```bash
+pnpm --filter @auth-ts/auth benchmark:cleanup
+```
+
+It fills a local Cloudflare D1 with made-up records, and compares the batches with the same cleanup in one transaction. For few, spread out and many expired records, it shows the calls, the rows read and written, the slowest call, the total time, and how long other requests waited. It fails if the two leave different records. Set `AUTH_BENCHMARK_SESSIONS` to another size than 200,000, and `AUTH_BENCHMARK_REPEATS` to another number of runs than 2.
+
 ## Supported TypeScript versions
 
 Apps can use TypeScript 5.4 or newer. Older versions don't have `NoInfer`, which our declarations use. TypeScript doesn't publish a list of the versions it supports, so this doesn't follow one.

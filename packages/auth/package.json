@@ -58,7 +58,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:typescript": "vitest run --config tests/typescript/vitest.config.ts",
-    "benchmark": "vitest run --config benchmarks/vitest.config.ts"
+    "benchmark": "vitest run --config benchmarks/vitest.config.ts benchmarks/d1.ts",
+    "benchmark:cleanup": "vitest run --config benchmarks/vitest.config.ts benchmarks/cleanup.ts"
   },
   "dependencies": {
     "@noble/hashes": "2.5.1",

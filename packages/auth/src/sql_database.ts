@@ -90,10 +90,23 @@ export class SQLDatabase implements DatabaseAdapter {
   }
 
   public async delete<K extends TableName>(table: K, input: DeleteInput<K>): Promise<number> {
+    if (this.dialect === "sqlite" && input.cleanup === true) {
+      await this.cleanUp({ delete: table, ...input } as Step)
+      return 0
+    }
+
     return (await this.run({ delete: table, ...input, result: "count" } as Step)) as number
   }
 
   public async transaction<const S extends readonly Step[]>(steps: S): Promise<StepResults<S>> {
+    if (this.dialect === "sqlite" && steps.every(isCleanup)) {
+      for (const step of steps) {
+        await this.cleanUp(step)
+      }
+
+      return steps.map(() => undefined) as StepResults<S>
+    }
+
     const compiled = steps.map((step, index) => ({
       ...compileStep(step, this.dialect, this.ids, {
         previous: steps[index - 1],
@@ -122,6 +135,37 @@ export class SQLDatabase implements DatabaseAdapter {
     ) as StepResults<S>
   }
 
+  // SQLite and D1 run nothing else during a write, and D1 stops a query after 30 seconds. So each batch is
+  // a statement of its own, which is saved even if a later one fails. The next cleanup does the rest.
+  private async cleanUp(step: Step): Promise<void> {
+    let from: bigint | null = null
+
+    for (;;) {
+      const { statement, params } = compileStep(step, this.dialect, this.ids, {
+        batch: { size: cleanupBatchSize, from }
+      })
+
+      const rows = await withConstraintError(() =>
+        this.driver.query(toDialectStatement(statement, this.dialect, this.names), params)
+      )
+
+      if (rows.length < cleanupBatchSize) {
+        return
+      }
+
+      // Everything before the last one has been checked, so the next batch doesn't read it again. Anything
+      // but an integer is from an app's own column, which has another order.
+      const rowids = rows.map(([rowid]) => String(rowid))
+
+      from = rowids.every((rowid) => /^-?\d+$/.test(rowid))
+        ? rowids.map(BigInt).reduce((last, rowid) => (rowid > last ? rowid : last))
+        : null
+
+      // Lets other requests reach the database in between.
+      await new Promise((resolve) => setTimeout(resolve))
+    }
+  }
+
   private async run(step: Step): Promise<unknown> {
     const { statement, params, readResult } = compileStep(step, this.dialect, this.ids)
 
@@ -132,6 +176,12 @@ export class SQLDatabase implements DatabaseAdapter {
     const rows = await withConstraintError(isWrite ? () => retryConflicts(query) : query)
     return readResult(rows)
   }
+}
+
+const cleanupBatchSize = 1000
+
+function isCleanup(step: Step): boolean {
+  return "delete" in step && step.cleanup === true
 }
 
 // It changes nothing, and only makes other transactions wait.
