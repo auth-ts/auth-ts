@@ -82,7 +82,6 @@ const options = { appName: "shop", dbName: "shop" }
 export const client = new MongoClient(process.env.SHOP_URL!, options)`
   )
 
-  app.write(".env", "SHOP_URL=" + url)
   const client = new MongoClient(url)
   onTestFinished(() => client.close())
   const orders = client.db("shop").collection<{ _id: number; item: string }>("order")
@@ -97,8 +96,14 @@ export const client = new MongoClient(process.env.SHOP_URL!, options)`
   app.install(getCommand(setup, "Install the packages"))
   app.copy(setup, ["src/lib/database.ts"])
   app.write("src/lib/database.ts", setup.files["src/lib/database.ts"])
-  const output = await app.runAll([getCommand(setup, "Create the collections and indexes")])
-  expect(output).toContain("The collections and indexes are ready.")
+
+  // The variable can be in the environment, or in a file that the app already has.
+  const create = getCommand(setup, "Create the collections and indexes")
+  const ready = "The collections and indexes are ready."
+  expect(app.exists(".env")).toBe(false)
+  expect(await app.runAll([`SHOP_URL="${url}" ${create}`])).toContain(ready)
+  app.write(".env", "SHOP_URL=" + url)
+  expect(await app.runAll([create])).toContain(ready)
 
   const indexes = await client.db("shop").collection("user").indexes()
 

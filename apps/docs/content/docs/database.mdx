@@ -106,7 +106,7 @@ If you replace the file, or leave out your own schema, drizzle-kit thinks that y
 
 If it has one of those, don't apply it. Delete what drizzle-kit just wrote, fix `schema` and create it again. That's the new folder, and on Drizzle 0.45 the SQL file, its snapshot and its entry in `meta/_journal.json`. Keep your older migrations, because your database needs all of them.
 
-If your database has tables but no Drizzle migrations, never run `drizzle-kit push` with only `auth-schema.ts`. It deletes the tables that the schema doesn't have. Take the config from [Generate your schema](#generate-your-schema), and change its `dbCredentials` to the database that your app opens. Otherwise the tables end up in another one. Then create a migration like above and apply it, or [generate SQL](#without-drizzle) and add it to the migration tool you have.
+If your database has tables but no Drizzle migrations, never run `drizzle-kit push` with only `auth-schema.ts`. It deletes the tables that the schema doesn't have. Choose **A new app** and your database in the [configurator](/docs/configurator), take its `drizzle.config.ts`, and change `dbCredentials` to the database that your app opens. Otherwise the tables end up in another one. Then create a migration like above and apply it, or [generate SQL](#without-drizzle) and add it to the migration tool you have.
 
 ## Cloudflare D1
 

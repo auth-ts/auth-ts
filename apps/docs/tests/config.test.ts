@@ -993,7 +993,7 @@ test("the first sign-up asks for the contact that the second step needs", () => 
   const phone = getSignIn({ twoFactorMethods: phoneOnly })
   expect(phone).toContain("enter a phone number, because the second step needs one.")
   expect(phone).toContain("Sign-up codes have 6 digits.")
-  expect(phone).toContain("Only an account with a phone number can do this.")
+  expect(phone).toContain("Only an account with a password and a phone number can do this.")
   const email = getSignIn({ twoFactorMethods: emailOnly })
   expect(email).toContain("enter an email address, because the second step needs one.")
   expect(email).toContain("Sign-up codes have 8 digits.")
@@ -1010,12 +1010,24 @@ test("the first sign-up asks for the contact that the second step needs", () => 
   ]) {
     const either = getSignIn({ ...codes, twoFactorMethods })
     expect(either).toContain("enter an email address or phone number.")
-    expect(either).not.toContain("Only an account")
+    expect(either).toContain("Only an account with a password can do this.")
   }
 
   expect(getSignIn({ login: "phone", twoFactorMethods: phoneOnly })).toContain(
     "enter a phone number."
   )
+
+  // A provider could make another account here, without a password.
+  const getWaysBack = (choices: Partial<Config>) =>
+    /sign in again at `\/sign-in` with (.+?)\./.exec(getSignIn(choices))![1]
+
+  for (const twoFactorMethods of [phoneOnly, { ...phoneOnly, totp: true }])
+    for (const automaticLinking of [true, false])
+      expect(getWaysBack({ twoFactorMethods, google: true, github: true, automaticLinking })).toBe(
+        "your password"
+      )
+
+  expect(getWaysBack({ twoFactor: false, google: true })).toBe("your password or Google")
 })
 
 test("an existing app uses its own database, and has what it needs", () => {
@@ -1035,6 +1047,9 @@ test("an existing app uses its own database, and has what it needs", () => {
     expect(mongo.files[path]).toContain("import { client } from")
     expect(mongo.files[path]).not.toContain("new MongoClient")
   }
+
+  const create = "Create the collections and indexes"
+  expect(getCommand(mongo, create)).toBe("node --env-file-if-exists=.env scripts/push.ts")
 
   const credentials = "Change its `dbCredentials` to the database that your app opens"
   expect(getText(getExisting({}))).toContain(credentials)

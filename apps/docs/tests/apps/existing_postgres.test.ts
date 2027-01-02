@@ -1,5 +1,7 @@
+import { mkdirSync, rmSync } from "node:fs"
 import { Client } from "pg"
 import { describe, expect, test } from "vitest"
+import { configure, initial } from "../../src/lib/config"
 import { getCommand } from "./helpers/app"
 import { createPostgresDatabase, postgresURL } from "./helpers/databases"
 import {
@@ -90,6 +92,26 @@ describe.skipIf(!postgresURL).for(Object.entries(versions))("on Drizzle %s", ([,
 
     // One row for each migration, in the table that the app chose.
     expect(await postgres.query(app, "SELECT * FROM app_migrations")).toHaveLength(3)
+  })
+
+  test("the config of a new app works for a database without one, once it has the same connection", async () => {
+    const { app, postgres } = await createPostgresApp(suffix)
+    const before = await readOwnData(app, postgres)
+    // This app made its tables without drizzle-kit.
+    for (const path of ["drizzle", "drizzle.config.ts"]) rmSync(app.path(path), { recursive: true })
+    await postgres.query(app, "DROP TABLE app_migrations")
+    mkdirSync(app.path("migrations"))
+
+    const setup = getSetup({ database: "Postgres" })
+    app.install(getCommand(setup, "Install the packages"))
+    copyIntoExistingApp(app, setup)
+    const config = configure({ ...initial, database: "Postgres" }).files["drizzle.config.ts"]
+    expect(config).toContain("process.env.DATABASE_URL")
+    app.write("drizzle.config.ts", config.replace("DATABASE_URL", "APP_DATABASE_URL"))
+    await addTables(app, setup, { ...postgres, out: "migrations" })
+    expect(await postgres.query(app, "SELECT * FROM verification")).toEqual([])
+    expect(await postgres.query(app, "SELECT * FROM project ORDER BY id")).toEqual(before.projects)
+    expect(await postgres.query(app, "SELECT * FROM task ORDER BY id")).toEqual(before.tasks)
   })
 
   test("destructive SQL is never applied", async () => {

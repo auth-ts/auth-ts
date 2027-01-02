@@ -897,7 +897,8 @@ export default defineConfig({
               ]),
           {
             title: "Create the collections and indexes",
-            code: "node --env-file=.env scripts/push.ts",
+            // The connection of an existing app can also come from somewhere else.
+            code: `node --env-file${existing ? "-if-exists" : ""}=.env scripts/push.ts`,
             note: "It worked if it prints `The collections and indexes are ready.` If it fails, fix that first. Without the indexes, two accounts can get the same email address."
           }
         ]
@@ -1070,17 +1071,23 @@ export default defineConfig({
       )
     }
 
+    const providers = selectedProviders.map((name) => providerNames[name])
+
     const ways = [
       ...(c.email && byEmail ? ["a code by email, which has 8 letters and digits"] : []),
       ...(c.phone && byPhone ? ["a code by text, which has 6 digits"] : []),
       ...(c.password ? ["your password"] : []),
-      ...selectedProviders.map((name) => providerNames[name])
+      ...providers
     ]
+
+    // A provider can have another email address than this account, and would then make a new one, which
+    // has no password to add a second step to.
+    const waysBack = twoFactor && signupPage ? ways.filter((way) => !providers.includes(way)) : ways
 
     if (c.allowSignup) {
       list.push(
         "Reload the page. If you’re still signed in, the session is saved in your database.",
-        `Sign out, then sign in again at \`/sign-in\` with ${listWords(ways, "or")}.` +
+        `Sign out, then sign in again at \`/sign-in\` with ${listWords(waysBack, "or")}.` +
           (c.phone && byPhone
             ? " A number only gets one text in 30 seconds. If you see `rate_limited`, wait and try again."
             : "")
@@ -1117,7 +1124,7 @@ export default defineConfig({
           "or"
         )}, and save the recovery codes. Sign out and sign in with your password. It now asks for the second step.${
           ways.length > 1 ? " Your other ways to sign in don’t." : ""
-        }${oneContact ? ` Only an account with ${byEmail ? "an" : "a"} ${contact} can do this.` : ""}`
+        } Only an account with a password${oneContact ? ` and ${byEmail ? "an" : "a"} ${contact}` : ""} can do this.`
       )
 
     return { id: "sign-in", title: "Sign in for the first time", text, commands: [], list }
