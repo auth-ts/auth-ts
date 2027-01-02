@@ -4,9 +4,11 @@ import { drizzleAdapter } from "@auth-ts/auth/adapters/drizzle"
 import { cookies } from "next/headers"
 import { db } from "./database"
 
+// Your public address, such as https://example.com. Set it before you deploy.
+const origin = process.env.APP_ORIGIN
+
 export const auth = createAuth({
-  // Your public address, such as https://example.com. Set it before you deploy.
-  origin: process.env.APP_ORIGIN,
+  ...(origin !== undefined && { origin }),
   database: drizzleAdapter(db),
   emailAddress: {
     // Required. Development only: this prints the code. Send real emails before you deploy.

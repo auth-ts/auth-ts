@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "next dev",
-    "update-schema": "rm -rf migrations auth.sqlite* && node ../../packages/auth/dist/cli.js generate && drizzle-kit generate --name auth",
+    "update-schema": "rm -rf migrations/??????????????_auth && rm -f auth.sqlite auth.sqlite-journal auth.sqlite-wal auth.sqlite-shm && node ../../packages/auth/dist/cli.js generate && drizzle-kit generate --name auth",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit"

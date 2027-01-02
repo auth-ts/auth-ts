@@ -50,8 +50,11 @@ If your framework has Node's `IncomingMessage` and `ServerResponse` instead, suc
 Behind a proxy that handles HTTPS, the address in `request.url` is often an internal one, such as `http://localhost:3000`. Set [`origin`](/docs/production/proxy) to the one people open:
 
 ```ts title="src/lib/auth.ts"
+// https://example.com in production
+const origin = process.env.APP_ORIGIN
+
 export const auth = createAuth({
-  origin: process.env.APP_ORIGIN // https://example.com in production
+  ...(origin !== undefined && { origin })
   // your other settings
 })
 ```

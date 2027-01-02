@@ -41,6 +41,11 @@ test.for([true, false])(
     // Only a prerendered page has the part that waits for a request.
     expect(output).toMatch(cacheComponents ? /◐ \/account/ : /ƒ \/account/)
 
+    // People can turn this on in their own app, and then `undefined` isn't the same as left out.
+    const strict = await app.run("pnpm exec tsc --noEmit --exactOptionalPropertyTypes")
+    expect(strict.output).toBe("")
+    expect(strict.code).toBe(0)
+
     const browserFiles = readBrowserFiles(app)
     expect(browserFiles).toContain("start_signup")
     for (const text of ["node:sqlite", "auth.sqlite", "secret_hash", "code is: "])
