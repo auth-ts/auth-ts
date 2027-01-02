@@ -18,7 +18,7 @@ Each of the two has a `scripts/reset-schema.ts`, which checks everything before 
 - Anything else in `migrations`, such as a second migration with any name, or a file of yours
 - Anything else next to the local D1 databases, such as a backup or a database with another ID
 - A symlink, or a folder in place of a file, where it would delete something
-- A folder that it can't delete from
+- A locked or read-only file or folder that it would delete
 
 Move what it names somewhere else, and run the command again. `pnpm update-examples` checks both examples with `check-reset` before it changes either of them.
 
@@ -49,7 +49,7 @@ If `pnpm dev` says a table already exists in the D1 example, someone replaced th
 pnpm --filter tanstack-start-d1 reset-database
 ```
 
-It changes no migrations. It refuses like `update-schema` if there's anything else next to the database, but other migrations don't stop it.
+It keeps the migration, and refuses for the same reasons as `update-schema`.
 
 ## Changing the examples
 

@@ -1,4 +1,4 @@
-import { mkdirSync, renameSync, rmSync, symlinkSync } from "node:fs"
+import { chmodSync, mkdirSync, renameSync, rmSync, symlinkSync } from "node:fs"
 import { expect, test } from "vitest"
 import type { App } from "./helpers/app"
 import {
@@ -114,6 +114,10 @@ const problems: Record<string, (app: App, folder: string) => string> = {
     renameSync(app.path("migrations"), app.path("mine"))
     symlinkSync(app.path("mine"), app.path("migrations"))
     return "migrations"
+  },
+  "a read-only file, after others that could be deleted": (app) => {
+    chmodSync(app.path("auth.sqlite-journal"), 0o444)
+    return "auth.sqlite-journal"
   },
   "a database that is a symlink": (app) => {
     renameSync(app.path("auth.sqlite"), app.path("mine.sqlite"))

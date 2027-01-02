@@ -1,6 +1,6 @@
 // Deletes the example's local database and generated migration, so that update-schema can write a new
-// one. With --database, it only deletes the database. It checks everything that it would delete first,
-// and deletes nothing if anything isn't what it expects.
+// one. With --database, it only deletes the database. It always checks both first, and deletes nothing if
+// anything isn't what it expects.
 import { accessSync, constants, lstatSync, readdirSync, rmdirSync, unlinkSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
 
@@ -34,7 +34,7 @@ const list = (folder: string) =>
 const withSQLiteFiles = (path: string) => [path, `${path}-journal`, `${path}-wal`, `${path}-shm`]
 
 const files: string[] = []
-const folders = process.argv.includes("--database") ? [] : list(migrations)
+const folders = list(migrations)
 
 // `pnpm migrate` applies every folder with a migration.sql, whatever its name is. Another one may need
 // the tables of this one, and its rows are in the same database.
@@ -50,6 +50,9 @@ for (const folder of folders) {
     files.push(path)
   }
 }
+
+// The migration itself stays, but another one could have rows in the database.
+if (process.argv.includes("--database")) files.length = folders.length = 0
 
 // A symlink in any of these would lead to another folder.
 for (const folder of [join(example, ".cloudflare"), dirname(state), state]) check(folder, "folder")
@@ -69,11 +72,12 @@ for (const path of list(databases)) {
   if (databaseFiles.includes(path)) files.push(path)
 }
 
-for (const folder of new Set([...files, ...folders].map((path) => dirname(path)))) {
+// A folder decides if its files can be deleted, but macOS can also lock each file.
+for (const path of new Set([...files, ...folders].flatMap((path) => [dirname(path), path]))) {
   try {
-    accessSync(folder, constants.W_OK | constants.X_OK)
+    accessSync(path, constants.W_OK)
   } catch {
-    stop(`Can't delete anything in ${folder}`)
+    stop(`Can't change ${path}`)
   }
 }
 

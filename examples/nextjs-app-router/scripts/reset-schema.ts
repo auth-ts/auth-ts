@@ -43,11 +43,12 @@ for (const folder of folders) {
   }
 }
 
-for (const folder of new Set([...files, ...folders].map((path) => dirname(path)))) {
+// A folder decides if its files can be deleted, but macOS can also lock each file.
+for (const path of new Set([...files, ...folders].flatMap((path) => [dirname(path), path]))) {
   try {
-    accessSync(folder, constants.W_OK)
+    accessSync(path, constants.W_OK)
   } catch {
-    stop(`Can't delete anything in ${folder}`)
+    stop(`Can't change ${path}`)
   }
 }
 

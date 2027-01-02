@@ -34,7 +34,7 @@ If `pnpm dev` says a table already exists, the migration was replaced after it c
 pnpm reset-database
 ```
 
-`pnpm dev` then creates it again. This changes no migrations, and deletes nothing if there's anything else next to the database, such as a backup, a database with another ID or a symlink.
+`pnpm dev` then creates it again. It keeps the migration, and refuses for the [same reasons](#replace-the-migration) as `pnpm update-schema`, such as another migration, which could have rows in this database.
 
 ## Replace the migration
 
@@ -45,4 +45,4 @@ pnpm reset-database
 
 Then it writes `src/lib/auth-schema.ts` and a new migration. `pnpm dev` creates the database again.
 
-It checks everything first, and deletes nothing if `migrations` or the folder of the local database has anything else in it. That can be another migration with any name, a file of yours, a backup, a database with another ID or a symlink. The message says what to move. It never touches a deployed database.
+It checks everything first, and deletes nothing if `migrations` or the folder of the local database has anything else in it. That can be another migration with any name, a file of yours, a backup, a database with another ID, a symlink or a locked file. The message says what to move. It never touches a deployed database.

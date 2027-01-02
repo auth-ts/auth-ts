@@ -29,8 +29,11 @@ export function copyExample(name: string, secrets: Record<string, string> = {}):
   )
 
   for (const file of files.split("\0").filter(Boolean)) {
+    const stats = lstatSync(join(example, file), { throwIfNoEntry: false })
+    // Git still lists the old migration after `pnpm update-examples`, until that's staged.
+    if (stats === undefined) continue
     // The copy of a symlink would still go to the original, and the tests write to these files.
-    if (!lstatSync(join(example, file)).isFile()) throw new Error(`Not a file: ${file}`)
+    if (!stats.isFile()) throw new Error(`Not a file: ${file}`)
     cpSync(join(example, file), join(directory, file))
   }
 
