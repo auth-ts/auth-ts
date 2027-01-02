@@ -9,3 +9,6 @@ coverage
 
 .claude
 .worktrees/
+
+# The apps that the docs test.
+.apps/

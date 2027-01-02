@@ -20,5 +20,7 @@
     "scripts",
     "cloudflare.config.ts",
     "tests"
-  ]
+  ],
+  // It gets its own types once it's an app.
+  "exclude": ["tests/apps/starter"]
 }

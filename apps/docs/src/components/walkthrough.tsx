@@ -1,6 +1,6 @@
 import { docsLink } from "~/lib/links"
-import { Link } from "@tanstack/react-router"
-import { useState } from "react"
+import { Link, useSearch } from "@tanstack/react-router"
+import { useEffect, useState } from "react"
 import { ChevronRight, ArrowRight, ArrowUpRight, FileCode } from "@gravity-ui/icons"
 import type { ActionName } from "@auth-ts/auth/client"
 import actions from "../generated/actions.json"
@@ -13,10 +13,12 @@ const actionLink = (name: string) => docsLink("reference/action/" + name)
 function SourceFiles({ files }: { files: string[] }) {
   const [file, select] = useState(files[0])
   const [sources, set] = useState<Record<string, string>>({})
+  const [failed, setFailed] = useState<string>()
 
   async function open(path: string) {
     select(path)
-    if (sources[path]) return
+    setFailed(undefined)
+    if (sources[path] !== undefined) return
 
     try {
       const response = await fetch("/examples/" + path.replaceAll("/", "-") + ".txt")
@@ -24,12 +26,11 @@ function SourceFiles({ files }: { files: string[] }) {
       const source = await response.text()
       set((old) => ({ ...old, [path]: source }))
     } catch {
-      set((old) => ({
-        ...old,
-        [path]: "Could not load this file. Open the example on GitHub below."
-      }))
+      setFailed(path)
     }
   }
+
+  const source = sources[file]
 
   return (
     <details
@@ -58,7 +59,18 @@ function SourceFiles({ files }: { files: string[] }) {
             </option>
           ))}
         </select>
-        <Code code={sources[file] ?? "Loading…"} title={"src/routes/" + file + ".tsx"} />
+        {source !== undefined ? (
+          <Code code={source} title={"src/routes/" + file + ".tsx"} />
+        ) : failed === file ? (
+          <p className="error" role="alert">
+            This file didn’t load.{" "}
+            <button type="button" onClick={() => void open(file)}>
+              Try again
+            </button>
+          </p>
+        ) : (
+          <p role="status">Loading…</p>
+        )}
         <a
           href={
             "https://github.com/auth-ts/auth-ts/blob/main/examples/tanstack-start-d1/src/routes/" +
@@ -110,6 +122,7 @@ function Simulation({
   pending,
   phone,
   remove,
+  provider,
   expected,
   startsSecondStep
 }: {
@@ -118,6 +131,7 @@ function Simulation({
   pending: string
   phone: boolean
   remove: boolean
+  provider: string
   expected: string
   startsSecondStep: boolean
 }) {
@@ -133,8 +147,11 @@ function Simulation({
       remove && k.startsWith("new")
         ? null
         : k === "verificationCode" && !phone
-          ? samples.emailCode
-          : getSample(k)
+          ? // Codes for a new email address have 8 digits, and the ones for an account have letters too.
+            "48201573"
+          : k === "provider"
+            ? provider
+            : getSample(k)
     ])
   )
 
@@ -202,13 +219,23 @@ export function Walkthrough({ id }: { id: FlowKey }) {
   const choices = Object.keys(flow.paths)
   const [branch, choose] = useState(choices[0])
   const [step, go] = useState(0)
+  const [seen, mark] = useState(false)
+  // A link can choose what fits someone's setup. The page was rendered before anyone followed it.
+  const { path: linked } = useSearch({ strict: false })
+
+  useEffect(() => {
+    if (linked === undefined || !Object.hasOwn(flows[id].paths, linked)) return
+    choose(linked)
+    go(0)
+    mark(false)
+  }, [id, linked])
+
   const path = flow.paths[branch]
   const name = path[step]
   const data = actions[name]
   const phone = branch === "Phone" || id === "sign-up/phone"
   const identifier = flow.identifiers?.[branch] ?? (phone ? "phoneNumber" : "emailAddress")
   const { call, args } = data.calls.find((sample) => sample.id === identifier) || data.calls[0]
-  const [seen, mark] = useState(false)
   const remove = identifier === "remove"
 
   const label = (action: ActionName) =>
@@ -285,6 +312,7 @@ export function Walkthrough({ id }: { id: FlowKey }) {
             <Simulation
               phone={phone || id === "account/phone"}
               remove={remove}
+              provider={branch === "GitHub" ? "github" : "google"}
               name={name}
               inputs={args}
               pending={pending}

@@ -1,479 +1,446 @@
-import { docsLink } from "~/lib/links"
+import { ArrowDown, ArrowRotateLeft, Check } from "@gravity-ui/icons"
 import { Link } from "@tanstack/react-router"
-import { useState } from "react"
-import { Check, ArrowRotateLeft } from "@gravity-ui/icons"
+import { type ReactNode, useEffect, useLayoutEffect, useState } from "react"
+import { docsLink } from "~/lib/links"
 import {
+  apps,
+  type Config,
   configure,
   databases,
   getContacts,
   getIdChoices,
-  methods,
   initial,
+  methods,
+  parseConfig,
+  resetChannels,
   sessionLengths,
-  twoFactorMethods,
-  type Config
+  type Setup,
+  twoFactorMethods
 } from "../lib/config"
 import { flows } from "../lib/flows"
 import { Code } from "./code"
+import { Text } from "./text"
+
+const storageKey = "auth-ts-configurator"
+const firstFile = "src/lib/auth.ts"
+
+// The page is rendered without a browser first, where React has no layout.
+const useBrowserLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect
+
+function keys<T extends object>(value: T) {
+  return Object.keys(value) as (keyof T & string)[]
+}
+
+/** Keeps the choices of this tab, also when someone reads a guide and comes back. */
+function useChoices() {
+  const [config, setConfig] = useState(initial)
+  const [file, setFile] = useState(firstFile)
+  const [restored, setRestored] = useState(false)
+
+  useBrowserLayoutEffect(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? "null")
+
+      if (saved !== null) {
+        setConfig(parseConfig(saved.config))
+        if (typeof saved.file === "string") setFile(saved.file)
+      }
+    } catch {
+      // Storage can be blocked, and its contents can be from another version of this page.
+    }
+
+    setRestored(true)
+  }, [])
+
+  useEffect(() => {
+    if (!restored) return
+
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify({ config, file }))
+    } catch {
+      // Then the choices only last until the page closes.
+    }
+  }, [config, file, restored])
+
+  return { config, setConfig, file, setFile }
+}
+
+function Checkbox({
+  checked,
+  onChange,
+  children
+}: {
+  checked: boolean
+  onChange: (checked: boolean) => void
+  children: ReactNode
+}) {
+  return (
+    <label>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <span>
+        <Check width={14} height={14} />
+      </span>
+      {children}
+    </label>
+  )
+}
+
+function Select<T extends string>({
+  label,
+  value,
+  options,
+  onChange
+}: {
+  label: string
+  value: T
+  options: readonly { value: T; label: string }[]
+  onChange: (value: T) => void
+}) {
+  return (
+    <label>
+      {label}
+      <select value={value} onChange={(event) => onChange(event.target.value as T)}>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+const list = <T extends string>(values: readonly T[]) =>
+  values.map((value) => ({ value, label: value }))
+
+const entries = <T extends string>(values: Record<T, string>) =>
+  keys(values).map((value) => ({ value, label: values[value] }))
+
+function Files({
+  setup: { files, fileInfo },
+  selected,
+  onSelect
+}: {
+  setup: Setup
+  selected: string
+  onSelect: (path: string) => void
+}) {
+  // Another choice can take away the file that was open.
+  const path = Object.hasOwn(files, selected) && selected !== ".env" ? selected : firstFile
+
+  const groups = [
+    { action: "create", label: "New files" },
+    { action: "merge", label: "Add to your own files" }
+  ] as const
+
+  return (
+    <>
+      {groups.map(({ action, label }) => {
+        // The next step has this one, together with what to fill in.
+        const paths = keys(files).filter(
+          (name) => name !== ".env" && fileInfo[name].action === action
+        )
+
+        if (paths.length === 0) return null
+
+        return (
+          <div key={action} className="file-group" role="group" aria-label={label}>
+            <span aria-hidden="true">{label}</span>
+            <div className="choices">
+              {paths.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  aria-pressed={name === path}
+                  title={name}
+                  onClick={() => onSelect(name)}
+                >
+                  {/* The route for every action has no name of its own. */}
+                  {name.endsWith("/$.ts") ? "auth/$.ts" : name.split("/").pop()}
+                </button>
+              ))}
+            </div>
+          </div>
+        )
+      })}
+      <Code code={files[path]} title={path} />
+      <p>
+        <strong>{fileInfo[path].action === "create" ? "New file. " : "Add to your file. "}</strong>
+        <Text>{fileInfo[path].note}</Text>
+      </p>
+    </>
+  )
+}
 
 export function Configurator() {
-  const [config, set] = useState(initial)
-  const [active, select] = useState("src/lib/auth.ts")
-
-  const {
-    files,
-    guides,
-    install,
-    replicaSet,
-    migrate,
-    databaseNote,
-    databaseSection,
-    valid,
-    secondStepMissing,
-    delivery,
-    totp
-  } = configure(config)
-
+  const { config, setConfig, file, setFile } = useChoices()
+  const setup = configure(config)
+  const { files, guides, notes, steps, databaseSection, valid, secondStepMissing } = setup
+  const change = (values: Partial<Config>) => setConfig({ ...config, ...values })
   const contacts = getContacts(config)
-  const mongo = config.database === "MongoDB"
+  const methodMissing = !valid && !secondStepMissing
+  const chosen = keys(methods).filter((name) => config[name])
 
-  const file = Object.hasOwn(files, active) ? active : "src/lib/auth.ts"
   return (
     <div className="configurator not-prose">
-      <aside>
-        <fieldset>
+      <aside aria-label="Your choices">
+        <Select
+          label="Your app"
+          value={config.app}
+          options={entries(apps)}
+          onChange={(app) => change({ app })}
+        />
+        <Select
+          label="Database"
+          value={config.database}
+          options={list(databases)}
+          onChange={(database) => {
+            const ids = getIdChoices(database).includes(config.ids) ? config.ids : initial.ids
+            change({ database, ids })
+          }}
+        />
+        {config.app === "existing" && config.database !== "MongoDB" && (
+          <fieldset>
+            <legend className="sr-only">Tables</legend>
+            <Checkbox checked={config.plural} onChange={(plural) => change({ plural })}>
+              Plural table names
+            </Checkbox>
+          </fieldset>
+        )}
+        <fieldset aria-describedby={methodMissing ? "methods-error" : undefined}>
           <legend>Sign-in methods</legend>
-          {(Object.keys(methods) as (keyof typeof methods)[]).map((k) => (
-            <label key={k}>
-              <input
-                type="checkbox"
-                checked={config[k]}
-                onChange={() => {
-                  const login =
-                    k === "password" && !config.password && config.phone
-                      ? config.email
-                        ? "both"
-                        : "phone"
-                      : config.login
+          {keys(methods).map((name) => (
+            <Checkbox
+              key={name}
+              checked={config[name]}
+              onChange={(checked) => {
+                const login =
+                  name === "password" && checked && config.phone
+                    ? config.email
+                      ? "both"
+                      : "phone"
+                    : config.login
 
-                  set({ ...config, login, [k]: !config[k] })
-                }}
-              />
-              <span>
-                <Check width={14} height={14} />
-              </span>
-              {methods[k]}
-            </label>
+                change({ login, [name]: checked })
+              }}
+            >
+              {methods[name]}
+            </Checkbox>
           ))}
+          {methodMissing && (
+            <p id="methods-error" className="error" role="alert">
+              Choose a code, a password or a provider for the first sign-in.
+              {config.passkey && " People add a passkey once they have an account."}
+            </p>
+          )}
         </fieldset>
         {config.password && (
-          <label>
-            Password reset via
-            <select
-              value={config.login}
-              onChange={(e) => set({ ...config, login: e.target.value as Config["login"] })}
-            >
-              <option value="email">Email address</option>
-              <option value="phone">Phone number</option>
-              <option value="both">Both</option>
-              <option value="none">Turned off</option>
-            </select>
-          </label>
+          <Select
+            label="Password reset via"
+            value={config.login}
+            options={entries(resetChannels)}
+            onChange={(login) => change({ login })}
+          />
         )}
         <fieldset>
           <legend>Account settings</legend>
-          <label>
-            <input
-              type="checkbox"
-              checked={config.username}
-              onChange={(e) => set({ ...config, username: e.target.checked })}
-            />
-            <span>
-              <Check width={14} height={14} />
-            </span>
+          <Checkbox checked={config.username} onChange={(username) => change({ username })}>
             Usernames
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={config.allowSignup}
-              onChange={(e) => set({ ...config, allowSignup: e.target.checked })}
-            />
-            <span>
-              <Check width={14} height={14} />
-            </span>
+          </Checkbox>
+          <Checkbox
+            checked={config.allowSignup}
+            onChange={(allowSignup) => change({ allowSignup })}
+          >
             Allow sign-up
-          </label>
+          </Checkbox>
           {config.password && (
-            <label>
-              <input
-                type="checkbox"
-                checked={config.twoFactor}
-                onChange={(e) => set({ ...config, twoFactor: e.target.checked })}
-              />
-              <span>
-                <Check width={14} height={14} />
-              </span>
+            <Checkbox checked={config.twoFactor} onChange={(twoFactor) => change({ twoFactor })}>
               Two-step verification
-            </label>
+            </Checkbox>
           )}
           {config.passkey && (
-            <label>
-              <input
-                type="checkbox"
-                checked={config.allowPasskeyOnly}
-                onChange={(e) => set({ ...config, allowPasskeyOnly: e.target.checked })}
-              />
-              <span>
-                <Check width={14} height={14} />
-              </span>
+            <Checkbox
+              checked={config.allowPasskeyOnly}
+              onChange={(allowPasskeyOnly) => change({ allowPasskeyOnly })}
+            >
               Passkey-only accounts
-            </label>
+            </Checkbox>
           )}
           {(config.google || config.github) && (
-            <label>
-              <input
-                type="checkbox"
-                checked={config.automaticLinking}
-                onChange={(e) => set({ ...config, automaticLinking: e.target.checked })}
-              />
-              <span>
-                <Check width={14} height={14} />
-              </span>
+            <Checkbox
+              checked={config.automaticLinking}
+              onChange={(automaticLinking) => change({ automaticLinking })}
+            >
               Connect accounts by email
-            </label>
+            </Checkbox>
           )}
-          <label>
-            <input
-              type="checkbox"
-              checked={config.applicationActions}
-              onChange={(e) => set({ ...config, applicationActions: e.target.checked })}
-            />
-            <span>
-              <Check width={14} height={14} />
-            </span>
+          <Checkbox
+            checked={config.applicationActions}
+            onChange={(applicationActions) => change({ applicationActions })}
+          >
             Confirm your own actions
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={config.accountSwitching}
-              onChange={(e) => set({ ...config, accountSwitching: e.target.checked })}
-            />
-            <span>
-              <Check width={14} height={14} />
-            </span>
+          </Checkbox>
+          <Checkbox
+            checked={config.accountSwitching}
+            onChange={(accountSwitching) => change({ accountSwitching })}
+          >
             Account switching
-          </label>
+          </Checkbox>
         </fieldset>
         {config.password && config.twoFactor && (
-          <fieldset>
+          <fieldset aria-describedby={secondStepMissing ? "second-step-error" : undefined}>
             <legend>Second step</legend>
-            {(Object.keys(twoFactorMethods) as (keyof typeof twoFactorMethods)[])
-              .filter((k) => k === "totp" || contacts[k])
-              .map((k) => (
-                <label key={k}>
-                  <input
-                    type="checkbox"
-                    checked={config.twoFactorMethods[k]}
-                    onChange={(e) =>
-                      set({
-                        ...config,
-                        twoFactorMethods: { ...config.twoFactorMethods, [k]: e.target.checked }
-                      })
-                    }
-                  />
-                  <span>
-                    <Check width={14} height={14} />
-                  </span>
-                  {twoFactorMethods[k]}
-                </label>
+            {keys(twoFactorMethods)
+              .filter((name) => name === "totp" || contacts[name])
+              .map((name) => (
+                <Checkbox
+                  key={name}
+                  checked={config.twoFactorMethods[name]}
+                  onChange={(checked) =>
+                    change({ twoFactorMethods: { ...config.twoFactorMethods, [name]: checked } })
+                  }
+                >
+                  {twoFactorMethods[name]}
+                </Checkbox>
               ))}
+            {secondStepMissing && (
+              <p id="second-step-error" className="error" role="alert">
+                Choose at least one, or turn off two-step verification.
+              </p>
+            )}
           </fieldset>
         )}
-        <label>
-          Stay signed in for
-          <select
-            value={config.session}
-            onChange={(e) => set({ ...config, session: e.target.value as Config["session"] })}
-          >
-            {Object.keys(sessionLengths).map((length) => (
-              <option key={length}>{length}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Database
-          <select
-            value={config.database}
-            onChange={(e) => {
-              const database = e.target.value as Config["database"]
-              const ids = getIdChoices(database).includes(config.ids) ? config.ids : initial.ids
-              set({ ...config, database, ids })
-            }}
-          >
-            {databases.map((db) => (
-              <option key={db}>{db}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          IDs
-          <select
-            value={config.ids}
-            onChange={(e) => set({ ...config, ids: e.target.value as Config["ids"] })}
-          >
-            {getIdChoices(config.database).map((ids) => (
-              <option key={ids}>{ids}</option>
-            ))}
-          </select>
-        </label>
+        <Select
+          label="Stay signed in for"
+          value={config.session}
+          options={list(keys(sessionLengths))}
+          onChange={(session) => change({ session })}
+        />
+        <Select
+          label="IDs"
+          value={config.ids}
+          options={list(getIdChoices(config.database))}
+          onChange={(ids) => change({ ids })}
+        />
         <button
+          type="button"
           className="quiet"
           onClick={() => {
-            set(initial)
-            select("src/lib/auth.ts")
+            setConfig(initial)
+            setFile(firstFile)
           }}
         >
           <ArrowRotateLeft width={14} height={14} />
           Reset
         </button>
+        {valid && (
+          <a className="to-files" href="#copy-the-files">
+            View {keys(files).length} files <ArrowDown width={14} height={14} />
+          </a>
+        )}
       </aside>
-      <div aria-live="polite">
-        {!valid ? (
-          <p role="alert">
-            {secondStepMissing
-              ? "Choose at least one second step, or turn off two-step verification."
-              : "Choose a code, a password or a provider for first sign-in. You can register a passkey after creating an account."}
-          </p>
-        ) : (
+      <div>
+        {/* Short, because this is read out after every change. */}
+        <p className="sr-only" role="status">
+          {valid
+            ? `${keys(files).length} files for ${chosen.map((name) => methods[name]).join(", ")} on ${config.database}`
+            : ""}
+        </p>
+        {valid ? (
           <>
-            <div className="choices">
-              {Object.keys(files).map((k) => (
-                <button aria-pressed={file === k} key={k} onClick={() => select(k)}>
-                  {k.split("/").pop()}
-                </button>
-              ))}
-            </div>
-            <Code code={files[file]} title={file} />
-            <h3>Set up your app</h3>
-            <Code code={install} title="Install dependencies" />
-            <p>
-              Save the files above in your TanStack Start app. {databaseNote}{" "}
-              <Link {...docsLink("database")} hash={databaseSection}>
-                Database guide
-              </Link>
-            </p>
-            {config.database === "Your own SQL functions" && (
-              <p>
-                For a database without SQL, write{" "}
-                <Link {...docsLink("database")} hash="without-sql">
-                  your own adapter
-                </Link>{" "}
-                instead.
-              </p>
-            )}
-            {mongo && (
-              <p>
-                This setup is for a server that keeps running, such as Node.js. A Cloudflare Worker
-                can’t use a connection again in another request, so start from the{" "}
-                <a href="https://github.com/auth-ts/auth-ts/tree/main/examples/tanstack-start-mongodb">
-                  Workers example
-                </a>{" "}
-                there.
-              </p>
-            )}
-            {config.username && (
-              <p>
-                People can <Link {...docsLink("account/username")}>choose a username</Link> after
-                sign-up.{" "}
-                {config.password ? (
-                  config.login === "none" ? (
-                    "They can also use it for password sign-in."
+            {steps.map(({ id, title, text, commands, list: items }, i) => (
+              <section key={id} aria-labelledby={id === "files" ? "copy-the-files" : "step-" + id}>
+                <h2 id={id === "files" ? "copy-the-files" : "step-" + id}>
+                  {i + 1}. {title}
+                </h2>
+                {text.map((paragraph) => (
+                  <p key={paragraph}>
+                    <Text>{paragraph}</Text>
+                  </p>
+                ))}
+                {id === "files" && <Files setup={setup} selected={file} onSelect={setFile} />}
+                {id === "environment" && (
+                  <div className="command">
+                    <Code code={files[".env"]} title=".env" />
+                    <p>
+                      <Text>{setup.fileInfo[".env"].note}</Text>
+                    </p>
+                  </div>
+                )}
+                {commands.map(({ title: name, code, note }) => (
+                  <div key={name} className="command">
+                    <Code code={code} title={name} />
+                    {note && (
+                      <p>
+                        <Text>{note}</Text>
+                      </p>
+                    )}
+                  </div>
+                ))}
+                {items &&
+                  (id === "sign-in" ? (
+                    <ol>
+                      {items.map((item) => (
+                        <li key={item}>
+                          <Text>{item}</Text>
+                        </li>
+                      ))}
+                    </ol>
                   ) : (
-                    <>
-                      They can also use it for password sign-in and{" "}
-                      <Link {...docsLink("account/reset")} hash="reset-by-username">
-                        password reset
-                      </Link>
-                      .
-                    </>
-                  )
-                ) : (
-                  "Enable Password to accept a username at sign-in."
+                    <ul>
+                      {items.map((item) => (
+                        <li key={item}>
+                          <Text>{item}</Text>
+                        </li>
+                      ))}
+                    </ul>
+                  ))}
+                {id === "database" && (
+                  <p>
+                    More in the{" "}
+                    <Link {...docsLink("database")} hash={databaseSection}>
+                      database guide
+                    </Link>
+                    .
+                  </p>
                 )}
-              </p>
+              </section>
+            ))}
+            {notes.length > 0 && (
+              <section aria-labelledby="your-choices">
+                <h2 id="your-choices">About your choices</h2>
+                <ul>
+                  {notes.map((note) => (
+                    <li key={note}>
+                      <Text>{note}</Text>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             )}
-            {config.password && config.twoFactor && (
+            <section aria-labelledby="your-screens">
+              <h2 id="your-screens">Build your own screens</h2>
               <p>
-                People can turn on{" "}
-                <Link {...docsLink("account/two-factor")}>two-step verification</Link>. It only
-                protects passwords.{" "}
-                {totp && (
-                  <>
-                    Set TOTP_ENCRYPTION_KEY to the output of <code>openssl rand -base64 32</code>
-                    .{" "}
-                  </>
-                )}
-                {mongo ? (
-                  <>
-                    Before you remove it later, check that no user has{" "}
-                    <code>twoFactorEnabled: true</code>.
-                  </>
-                ) : (
-                  <>
-                    Read{" "}
-                    <Link {...docsLink("database")} hash="stop-using-two-step-verification">
-                      how to stop using it
-                    </Link>{" "}
-                    before you remove it later.
-                  </>
-                )}
+                The pages above are only a start. These guides have every step and error, for what
+                you chose.
               </p>
-            )}
-            {config.passkey && config.allowPasskeyOnly && (
-              <p>
-                People can <Link {...docsLink("account/passkey-only")}>allow only passkeys</Link>{" "}
-                after they save <Link {...docsLink("account/recovery-codes")}>recovery codes</Link>.{" "}
-                {mongo ? (
-                  <>
-                    Before you remove it later, check that no user has{" "}
-                    <code>passkeyOnly: true</code>.
-                  </>
-                ) : (
-                  <>
-                    Read{" "}
-                    <Link {...docsLink("database")} hash="stop-allowing-passkey-only-accounts">
-                      how to stop allowing it
-                    </Link>{" "}
-                    before you remove it later.
-                  </>
-                )}
-              </p>
-            )}
-            {config.ids !== initial.ids && (
-              <p>
-                Choose the{" "}
-                <Link {...docsLink("database")} hash="ids">
-                  IDs
-                </Link>{" "}
-                before you have users, because their type can’t change later. Each table can also
-                have its own.
-              </p>
-            )}
-            {!config.allowSignup && (
-              <p>
-                Only people who already have an account can sign in. You can also{" "}
-                <Link {...docsLink("sign-up/restrict")}>choose who can sign up</Link>.
-              </p>
-            )}
-            {config.session !== "7 days" && (
-              <p>
-                Sessions end after {config.session} without use.{" "}
-                <Link {...docsLink("sessions")} hash="change-how-long-sessions-last">
-                  Change how often they are extended
-                </Link>
-                .
-              </p>
-            )}
-            {config.accountSwitching && (
-              <p>
-                People can stay signed in to five accounts in one browser.{" "}
-                <Link {...docsLink("sessions/account-switching")}>Build the account switcher</Link>,
-                then{" "}
-                <Link {...docsLink("sessions/account-switching")} hash="other-tabs">
-                  call <code>setShownSessionId</code> in your root route
-                </Link>
-                , so an old tab can't change the wrong account.
-              </p>
-            )}
-            {config.applicationActions && (
-              <p>
-                Replace <code>export_data</code> with the names of{" "}
-                <Link {...docsLink("account/application-actions")}>
-                  your actions that need an identity check
-                </Link>
-                .
-              </p>
-            )}
-            {delivery && (
-              <p>
-                Development only. Replace the terminal logs with{" "}
-                <Link {...docsLink("production/delivery")}>your email and SMS providers</Link>{" "}
-                before deploying.
-              </p>
-            )}
-            {config.password && (config.email || config.phone) && (
-              <p>
-                Password sign-in works with all selected identifiers.{" "}
-                {config.login === "none"
-                  ? "Nobody can reset a forgotten password."
-                  : "Reset codes go only to the channels you chose."}{" "}
-                <Link {...docsLink("sign-in/password")}>Choose who gets reset codes</Link>.
-              </p>
-            )}
-            {(config.google || config.github) && (
-              <p>
-                Set the client ID and secret on your server for each provider. Register the
-                following callback paths on your public origin.
-              </p>
-            )}
-            {(config.google || config.github) && !config.automaticLinking && (
-              <p>
-                If the email address already has an account, people sign in to it first and then{" "}
-                <Link {...docsLink("account/connect")}>connect the provider</Link>.{" "}
-                <Link {...docsLink("sign-in/oauth")} hash="dont-connect-accounts-automatically">
-                  Choose this for each provider
-                </Link>
-                .
-              </p>
-            )}
-            {config.google && (
-              <p>
-                <code>/api/auth/callback/google</code> · GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET
-              </p>
-            )}
-            {config.github && (
-              <p>
-                <code>/api/auth/callback/github</code> · GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET
-              </p>
-            )}
-            {replicaSet && (
-              <>
-                <Code code={replicaSet} title="Start MongoDB on your computer" />
-                <p>
-                  If the second command can’t connect, wait a few seconds and run it again. For
-                  Atlas or another server, skip both and put its connection string in .env, with the
-                  name of your database before the <code>?</code>.
-                </p>
-              </>
-            )}
-            <Code
-              code={migrate}
-              title={mongo ? "Create the collections and indexes" : "Create the tables"}
-            />
-            {mongo && (
-              <p>
-                This only adds what’s missing. Run it before you start or deploy your app, and again
-                after you update <code>@auth-ts/auth</code>. Then start your app with{" "}
-                <code>pnpm dev</code>, which also reads .env. In production, set MONGODB_URI on your
-                server.
-              </p>
-            )}
-            <h3>Build the screens</h3>
-            <ul>
-              {guides.map((g) => (
-                <li key={g}>
-                  <Link {...docsLink(g)}>{flows[g].title}</Link>
-                </li>
-              ))}
-            </ul>
-            <p>
-              Finish with <Link {...docsLink("sessions/current")}>a session loader</Link>,{" "}
-              <Link {...docsLink("production/cleanup")}>nightly cleanup</Link>, and the{" "}
-              <Link {...docsLink("production/checklist")}>production checklist</Link>.
-            </p>
+              <ul>
+                {guides.map(({ key, path }) => (
+                  <li key={key}>
+                    <Link {...docsLink(key)} search={path === undefined ? {} : { path }}>
+                      {flows[key].title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
           </>
+        ) : (
+          <p>Your files and steps are here as soon as your choices fit together.</p>
         )}
       </div>
     </div>

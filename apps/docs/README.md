@@ -26,6 +26,18 @@ pnpm --filter docs deploy:check
 
 TanStack Start prerenders each route and both JSON indexes. The build checks local links and search coverage and writes a sitemap, a robots file and cache headers for the stylesheet and fonts. Only `apps/docs/dist/client` is published. The deployment check runs the Cloudflare CLI in dry-run mode.
 
+## Test the apps from the configurator
+
+`src/lib/config.ts` has the files, commands and steps of the configurator, and `src/lib/pages.ts` has the pages. `pnpm --filter docs test` checks the text of each setup. These tests follow the steps with the real packages and databases, and sign in with Chrome. Run them when you change either file, or what `auth-ts generate` writes:
+
+```sh
+pnpm --filter @auth-ts/auth build
+pnpm --filter docs build
+pnpm --filter docs test:apps
+```
+
+[Their README](tests/apps/README.md) says what they need, and how to look at the apps.
+
 ## Cloudflare Workers
 
 A push to `main` deploys the site. Use the workspace root for Workers Builds and set `NODE_VERSION` to `26`. Set the build command to `pnpm --filter docs build` and the deploy command to `pnpm --filter docs exec cf deploy dist/client`. The typed configuration in `apps/docs/cloudflare.config.ts` selects Worker `auth-ts` and custom domain `authts.dev`. No runtime bindings are required.

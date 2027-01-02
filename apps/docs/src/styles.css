@@ -8,6 +8,7 @@
   --paper: #fff;
   --line: #e3e5f0;
   --accent: #6366f1;
+  --danger: #b42318;
   --wash: #f5f6fe;
   --color-fd-background: var(--paper);
   --color-fd-foreground: var(--ink);
@@ -25,6 +26,7 @@
 .dark {
   --ink: #f1f3ff;
   --muted: #afb4cd;
+  --danger: #fda29b;
   --paper: #111320;
   --line: #2b3045;
   --wash: #1a1d30;
@@ -1066,14 +1068,60 @@ article,
   gap: 32px;
 }
 .configurator legend,
-.configurator > aside > label,
-.configurator h3 {
+.configurator > aside > label {
   font-weight: 620;
   margin-bottom: 8px;
 }
 .configurator label,
 .configurator select {
   display: block;
+}
+.configurator h2 {
+  margin: 44px 0 10px;
+  font-size: 20px;
+  font-weight: 620;
+  letter-spacing: -0.024em;
+  /* Below the header that stays at the top. */
+  scroll-margin-top: 100px;
+}
+.configurator section:first-of-type h2 {
+  margin-top: 0;
+}
+.configurator .snippet {
+  margin-bottom: 10px;
+}
+.configurator .command + .command {
+  margin-top: 20px;
+}
+.configurator strong {
+  color: var(--ink);
+  font-weight: 620;
+}
+.configurator :is(p, li) code {
+  padding: 1px 5px;
+  font-size: 12.5px;
+  background: var(--wash);
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+}
+.file-group {
+  margin-bottom: 8px;
+}
+.file-group > span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.to-files {
+  display: none;
+}
+#nd-page .error {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--danger);
+}
+.error button {
+  color: var(--accent);
+  text-decoration: underline;
 }
 .configurator select {
   margin-top: 7px;
@@ -1117,27 +1165,47 @@ article,
 .configurator .choices {
   margin-bottom: 12px;
 }
-.configurator h3 {
-  margin-top: 28px;
-  font-size: 20px;
-  letter-spacing: -0.024em;
-}
 .configurator .quiet {
   gap: 6px;
   padding-left: 0;
 }
 .configurator li {
+  margin: 6px 20px;
+  color: var(--muted);
+}
+.configurator ul > li {
   list-style: disc;
-  margin: 4px 20px;
+}
+.configurator ol > li {
+  list-style: decimal;
 }
 @media (max-width: 800px) {
   .configurator {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
+  /* The choices fill the screen, so changes to the files wouldn't be noticed. */
+  .to-files {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    position: sticky;
+    bottom: 12px;
+    min-height: 44px;
+    margin-top: 12px;
+    font-weight: 540;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .configurator fieldset :is(legend, .error) {
+    grid-column: 1 / -1;
+  }
   .configurator fieldset {
     display: grid;
     grid-template-columns: 1fr 1fr;
+    column-gap: 12px;
   }
   .walk-actions button {
     width: 100%;

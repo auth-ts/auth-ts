@@ -3,28 +3,32 @@ title: "Installation"
 description: "Start with email codes in a TanStack Start app."
 ---
 
+You need Node.js 24.6 or newer, [pnpm](https://pnpm.io/installation) and TypeScript 5.4 or newer. This guide uses [TanStack Start](https://tanstack.com/start), Drizzle and SQLite, which needs no account or server. [Other frameworks](#can-i-use-another-framework) work too.
+
+The [configurator](/docs/configurator) has all of these files and commands, also for other databases and sign-in methods.
+
+**Does your app already have a database?** Then read [Add it to an existing app](/docs/database#add-it-to-an-existing-app) before you copy `drizzle.config.ts`. Replacing yours can delete your tables.
+
+## Create an app
+
+Skip this if you have a TanStack Start app:
+
+```bash
+pnpm dlx @tanstack/cli create my-app --blank --package-manager pnpm
+cd my-app
+```
+
+Every path below starts in its folder. Install auth.ts there:
+
 ```bash
 pnpm add @auth-ts/auth
 ```
 
-You need TypeScript 5.4 or newer. On Node.js, you need version 24.6 or newer.
-
-The examples use [TanStack Start](https://tanstack.com/start) with Drizzle on Cloudflare D1 or Neon Postgres, or with MongoDB.
-
 ## Connect your database
 
-### MongoDB
+### SQLite
 
-Skip the Drizzle steps. Choose **MongoDB** in the [configurator](/docs/configurator) and copy all of its files, including `auth.ts` and the script that creates the collections. Run the commands it shows, then continue with [your first sign-in](/docs/first-sign-in).
-
-To write them yourself, add `src/lib/database.ts` and `scripts/push.ts` from [the MongoDB guide](/docs/database#mongodb). `database.ts` exports `database` instead of `db` there, so change the `auth.ts` below:
-
-- Replace the imports of `drizzleAdapter` and `db` with `import { database } from "./database"`.
-- Replace `database: drizzleAdapter(db),` with `database,`.
-
-### Drizzle
-
-If your app already uses Drizzle, export its connection as `db` from `src/lib/database.ts`. Otherwise, install Drizzle:
+Install Drizzle:
 
 ```bash
 pnpm add drizzle-orm@1.0.0-rc.6
@@ -42,7 +46,24 @@ import { drizzle } from "drizzle-orm/node-sqlite"
 export const db = drizzle("auth.sqlite")
 ```
 
-Add `auth.sqlite` to `.gitignore`, because it holds your users' data. For Postgres or Cloudflare D1, copy the connection from the [configurator](/docs/configurator).
+Add `auth.sqlite*` to `.gitignore`, because it holds your users' data.
+
+### Postgres, Neon or Cloudflare D1
+
+Choose yours in the [configurator](/docs/configurator), and copy its `database.ts`, `drizzle.config.ts`, `.env` and packages:
+
+- **Postgres** uses `pg`, for a server on your computer or anywhere else.
+- **Neon Postgres** uses Neon's driver over HTTP, which only works with Neon.
+- **Cloudflare D1** also needs the Cloudflare Vite plugin, `cloudflare.config.ts` and types. [How local and deployed databases differ](/docs/database#cloudflare-d1)
+
+### MongoDB
+
+Skip the Drizzle steps. Choose **MongoDB** in the [configurator](/docs/configurator) and copy all of its files, including `auth.ts` and the script that creates the collections. Run the commands it shows, then continue with [your first sign-in](/docs/first-sign-in).
+
+To write them yourself, add `src/lib/database.ts` and `scripts/push.ts` from [the MongoDB guide](/docs/database#mongodb). `database.ts` exports `database` instead of `db` there, so change the `auth.ts` below:
+
+- Replace the imports of `drizzleAdapter` and `db` with `import { database } from "./database"`.
+- Replace `database: drizzleAdapter(db),` with `database,`.
 
 ### Another database
 
@@ -59,6 +80,8 @@ import { db } from "./database"
 export const auth = createAuth({
   database: drizzleAdapter(db),
   emailAddress: {
+    // Required. Development only: this prints the code. Send real emails before you deploy.
+    // https://authts.dev/docs/production/delivery
     sendCode: async ({ to, code, purpose }) => {
       console.log(to, `Your ${purpose} code is: ${code}`)
     }
@@ -68,7 +91,7 @@ export const auth = createAuth({
 })
 ```
 
-This prints the codes in the terminal. [Send emails](/docs/production/delivery) shows how to send them.
+`sendCode` and `setCookie` are required. This `sendCode` is only for development, because it prints the codes in the terminal. [Send real emails](/docs/production/delivery) before you deploy.
 
 `sendCode` sends every code that goes to an email address, and `purpose` says what it's for. [Your first sign-up and sign-in pages](/docs/first-sign-in) use two of them:
 

@@ -30,13 +30,9 @@ The [configurator](/docs/configurator) has the files for SQLite, Postgres, Cloud
 
 ## Generate your schema
 
-This finds your `auth.ts`, runs it to read your config, and writes the tables it needs to `auth-schema.ts`, next to it:
+This is for a new app. If yours has tables already, read [Add it to an existing app](#add-it-to-an-existing-app) first.
 
-```bash
-pnpm exec auth-ts generate
-```
-
-Add that file to `schema` in your Drizzle config. If you don't have one yet, use this for SQLite:
+Tell drizzle-kit where the schema is going to be. This is for SQLite:
 
 ```ts title="drizzle.config.ts"
 import { defineConfig } from "drizzle-kit"
@@ -49,33 +45,94 @@ export default defineConfig({
 })
 ```
 
-`auth-ts generate` only writes the schema. Create a migration from it with drizzle-kit:
+Then run these one at a time. Only the last one changes your database.
+
+**1. Write the schema.** This finds your `auth.ts`, runs it to read your config, and writes the tables it needs to `auth-schema.ts`, next to it:
 
 ```bash
-pnpm exec drizzle-kit generate
+pnpm exec auth-ts generate
 ```
 
-Then apply it. This is the step that changes your database, so read the migration first:
+**2. Create a migration.** drizzle-kit compares `schema` with your last migration, and writes the difference as SQL:
+
+```bash
+pnpm exec drizzle-kit generate --name auth
+```
+
+**3. Read the SQL.** It should only create the tables of auth.ts and their indexes. If it has `DROP` or one of your own tables, stop, and [check your config](#add-it-to-an-existing-app):
+
+```bash
+cat migrations/*_auth/migration.sql
+```
+
+**4. Apply it.** It worked if it says `migrations applied successfully`:
 
 ```bash
 pnpm exec drizzle-kit migrate
 ```
 
-On Cloudflare D1, use this in place of the last one:
+Step 2 prints the path of the new file. The command in step 3 is for the first migration of a new app. On Drizzle 0.45, in an app with its own migrations, or when you run the steps again, read the file with that path instead.
 
-```bash
-pnpm exec cf d1 migrations apply <DATABASE_ID> --local --dir migrations --pattern 'migrations/*/migration.sql'
-```
-
-Leave out `--local` for the deployed database. On Drizzle 0.45, leave out `--dir` and `--pattern`.
-
-Run all three again when you turn a sign-in method on or off, or update `@auth-ts/auth`. The first one replaces `auth-schema.ts`, so keep your own tables in another file. If your config isn't in a file named `auth.ts`, or is in a folder that starts with a dot, pass it with `--config`.
+Run them again when you turn a sign-in method on or off, or update `@auth-ts/auth`. The first one replaces `auth-schema.ts`, so keep your own tables in another file. If your config isn't in a file named `auth.ts`, or is in a folder that starts with a dot, pass it with `--config`.
 
 On SQLite and D1 with Drizzle 0.45, don't use `drizzle-kit push` once you have users. When you turn on two-factor or passkey-only accounts, it takes their default of `false` for a missing one. It then asks to delete every user, and with `--force` it doesn't ask. `generate` and `migrate` keep them, and on D1 so does `cf d1 migrations apply`.
 
 With `drizzle-orm/sqlite-proxy` on Drizzle 1.0, also pass the `codecs` of the driver behind it, such as `nodeSQLiteCodecs` from `drizzle-orm/node-sqlite` or `d1Codecs` from `drizzle-orm/d1`. Without them, your own queries get `0` and `1` for flags such as `passkeyOnly`, and numbers for dates. auth.ts works either way.
 
 Continue to [your first sign-in](/docs/first-sign-in).
+
+## Add it to an existing app
+
+auth.ts keeps its tables in its own file, next to yours. You keep your connection, your Drizzle config and your migrations. Commit your app first, so that you can see and undo every change.
+
+**1. Look for tables with the same names.** It creates `user`, `session`, `verification` and `rate_limit`, and [more for some options](#add-a-method-later). If you have one of these, set [`plural: true`](#table-and-column-names) before you generate anything, or use another database. Never let auth.ts use a table that isn't its own. If two schema files have the same table, drizzle-kit stops and says that its name is a duplicate.
+
+**2. Use your connection.** `src/lib/database.ts` only has to export it as `db`. Change the path to where yours is:
+
+```ts title="src/lib/database.ts"
+export { db } from "../db"
+```
+
+**3. Add `auth-schema.ts` to your Drizzle config.** Only change `schema`, and keep every path it had. `out`, `dialect`, `dbCredentials` and everything else stay the same:
+
+```diff title="drizzle.config.ts"
+-  schema: "./src/db/schema.ts",
++  schema: ["./src/db/schema.ts", "./src/lib/auth-schema.ts"],
+```
+
+If you replace the file, or leave out your own schema, drizzle-kit thinks that you removed your tables. It asks whether the new ones were renamed from them, and **every answer loses a table**. Press Ctrl+C there, and fix `schema`.
+
+**4. Follow the [four steps above](#generate-your-schema).** `auth-ts generate` says that it compared nothing, which is expected the first time. Before you apply the migration, read the file that `drizzle-kit generate` printed the path of. It should have no `DROP`, `DELETE FROM` or `RENAME`, and change none of your own tables. `ON DELETE CASCADE` is fine, because the new tables refer to `user`.
+
+If it has one of those, don't apply it. Delete what drizzle-kit just wrote, fix `schema` and create it again. That's the new folder, and on Drizzle 0.45 the SQL file, its snapshot and its entry in `meta/_journal.json`. Keep your older migrations, because your database needs all of them.
+
+If your database has tables but no Drizzle migrations, never run `drizzle-kit push` with only `auth-schema.ts`. It deletes the tables that the schema doesn't have. Choose **A new app** and your database in the [configurator](/docs/configurator), take its `drizzle.config.ts`, and change `dbCredentials` to the database that your app opens. Otherwise the tables end up in another one. Then create a migration like above and apply it, or [generate SQL](#without-drizzle) and add it to the migration tool you have.
+
+## Cloudflare D1
+
+A D1 database is there twice: on your computer and on Cloudflare. `--local` chooses the first one. In place of `drizzle-kit migrate`, run this with the ID from your `cloudflare.config.ts`:
+
+```bash
+pnpm exec cf d1 migrations apply 00000000-0000-4000-8000-000000000000 --local --dir migrations --pattern 'migrations/*/migration.sql'
+```
+
+This ID is the one from the [configurator](/docs/configurator). It works on your computer without an account, but your app only sees the tables if both have the same one. `pnpm dev` also uses the local database.
+
+Before you deploy, create the real one and put its ID in `cloudflare.config.ts`:
+
+```bash
+pnpm exec cf d1 create --name my-app
+```
+
+Then apply the migrations to it. Without `--local`, this changes the deployed database:
+
+```bash
+pnpm exec cf d1 migrations apply your-database-id --dir migrations --pattern 'migrations/*/migration.sql'
+```
+
+Your computer starts with an empty database after you change the ID, so run the first command again with the new one. On Drizzle 0.45, leave out `--dir` and `--pattern`.
+
+auth.ts also needs [`nodejs_compat`](/docs/production/workers#compatibility).
 
 ## Sessions and verifications
 
@@ -141,9 +198,9 @@ Every date has milliseconds, and is a `Date` in JavaScript. That includes your o
 
 ## Add a method later
 
-Regenerate the schema and apply the migration before serving the new configuration. If nothing changed, there is nothing to apply. You can do this at any time: the migration keeps your users and everything they have.
+Regenerate the schema and apply the migration before serving the new configuration. If nothing changed, there is nothing to apply. You can do this at any time: the migration keeps your users and everything they have. If your pages are from the configurator, they change too. Copy every file that is new or different, and add the new environment variables.
 
-If drizzle-kit asks whether a column or table is new or was renamed, choose **create**. It only sees that one is gone and another is there. If you replace `emailAddress` with `phoneNumber`, for example, renaming would turn everyone's email address into their phone number.
+If drizzle-kit asks whether a column or table of auth.ts is new or was renamed, choose **create**. If it offers to rename one of your own tables, press Ctrl+C and [check your config](#add-it-to-an-existing-app). It only sees that one is gone and another is there. If you replace `emailAddress` with `phoneNumber`, for example, renaming would turn everyone's email address into their phone number.
 
 To replace one option with another, do it in two rounds. In a single migration, either the old version or the new one is missing a column:
 
@@ -189,6 +246,16 @@ How to go back depends on how far you got:
 - **Before step 2,** restore the old configuration and `auth-schema.ts`.
 - **After step 2, if no database has the migration yet,** also undo everything drizzle-kit wrote, before you migrate anything. That's the SQL and its snapshot, and on Drizzle 0.45 the change to `meta/_journal.json`. Otherwise the next `migrate` still deletes the data.
 - **After step 3,** add the option back, then generate and apply another migration before you deploy. That only creates empty tables and columns. The data is only in your backup.
+
+### Change the database later
+
+Migrations only work with one kind of database. To go from SQLite to Postgres, or back:
+
+1. **Rename the `migrations` folder.** With the old one, drizzle-kit says that a snapshot isn't of the latest version and asks for `drizzle-kit up`, which doesn't help here.
+2. **Change `database.ts` and `drizzle.config.ts`,** and the packages.
+3. **[Generate the schema](#generate-your-schema) and create the tables** like in a new app.
+
+SQLite and D1 use the same migrations, so you can keep the folder between those. MongoDB has none. Your users stay in the old database, and nothing copies them for you.
 
 ### What generate protects
 
@@ -566,6 +633,7 @@ const client = new MongoClient(process.env.MONGODB_URI!)
 
 try {
   await createCollections(client)
+  console.log("The collections and indexes are ready.")
 } finally {
   await client.close()
 }
@@ -575,7 +643,7 @@ try {
 node --env-file=.env scripts/push.ts
 ```
 
-It creates the collections for every option. When you turn one on later, skip the steps that say to create the tables again.
+It worked if it prints `The collections and indexes are ready.` It has to open the same database as your app, so if you set options such as `dbName` on your client, set them in both files. It creates the collections for every option. When you turn one on later, skip the steps that say to create the tables again.
 
 For [other IDs](#ids), pass the same `id` to both: `mongodbAdapter(client, { id: "uuid" })` and `createCollections(client, { id: "uuid" })`. They're always strings, and MongoDB can't make integers.
 

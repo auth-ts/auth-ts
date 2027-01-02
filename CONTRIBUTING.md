@@ -56,6 +56,8 @@ If a file has to be different because of the database, add it to `exceptions` in
 
 The test doesn't compare anything outside `src`, such as `package.json` and migrations, or files that Git ignores.
 
+The [configurator](apps/docs/src/lib/config.ts) has its own files and pages, and `pnpm --filter docs test:apps` [builds and signs in to them](apps/docs/README.md#test-the-apps-from-the-configurator). The README, the installation guide and the first sign-in have the same files, which `config.test.ts` compares. Change the configurator first, then copy the file to them.
+
 ## Adding an action
 
 `check_username_availability` is a small one: it takes one value, needs one option and reads no cookies. Search for its name to see every place it's in.

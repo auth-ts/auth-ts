@@ -27,6 +27,9 @@ const index = createIsomorphicFn()
   })
 
 export const Route = createFileRoute("/docs/$")({
+  // What a walkthrough shows first.
+  validateSearch: (search): { path?: string } =>
+    typeof search.path === "string" ? { path: search.path } : {},
   loader: async ({ params }) => {
     const { pageTree, pages } = await index()
     const key = params._splat?.split("/").filter(Boolean).join("/") ?? ""
