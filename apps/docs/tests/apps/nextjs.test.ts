@@ -83,6 +83,15 @@ test.for([true, false])(
     await ada.send({ [emailCode]: await sent() }, "Sign in")
     await ada.isSignedInAs("ada@example.com")
 
+    // A tab that still shows Ada can't rename Grace, who signed in since in the same browser.
+    await signUp(app, await ada.openTab("/sign-up"), "grace@example.com")
+    await saveName(ada, "Ada Lovelace")
+    await ada.isSignedInAs("grace@example.com")
+    expect(await ada.page.getByLabel("Your name").inputValue()).toBe("")
+    await saveName(ada, "Grace")
+    await ada.reload()
+    expect(await ada.page.getByLabel("Your name").inputValue()).toBe("Grace")
+
     // Next.js only prints what it refuses while it renders.
     expect(app.log).not.toContain("Error")
   }

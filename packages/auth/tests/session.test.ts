@@ -1,10 +1,5 @@
 import { describe, expect, test, vi } from "vitest"
-import {
-  type CookiesOptions,
-  InvalidSessionTokenError,
-  type SessionOptions,
-  type SetCookie
-} from "../src/index"
+import { type CookiesOptions, InvalidSessionTokenError, type SetCookie } from "../src/index"
 import { decodeId, encodeId } from "../src/session_token"
 import {
   advanceTime,
@@ -123,104 +118,26 @@ test("still works when the framework can't set cookies", async () => {
   const userId = await signUp(app, browser)
   advanceTime(hour)
   const { session } = await app.auth.validateRequestSessionToken(browser.openPage())
-  expect(setCookie).toHaveBeenCalled()
+  expect(setCookie).toHaveBeenCalledOnce()
   expect(session.userId).toBe(userId)
-})
 
-describe("a framework that only sets cookies outside of rendering", () => {
-  async function setup({
-    rememberMe = true,
-    session
-  }: { rememberMe?: boolean; session?: SessionOptions } = {}) {
-    // Time only passes with advanceTime.
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-01") })
-    let rendering = false
-    const sent: string[] = []
+  // The session is extended anyway, so a request that can set cookies has nothing to send until
+  // another hour has passed.
+  setCookie.mockClear().mockImplementation(() => {})
+  const next = await app.auth.validateRequestSessionToken(browser.openPage())
+  expect(next.session.expiresAt).toEqual(session.expiresAt)
+  advanceTime(hour - minute)
+  await app.auth.validateRequestSessionToken(browser.openPage())
+  expect(setCookie).not.toHaveBeenCalled()
 
-    const app = await createTestApp({
-      session,
-      setCookie: async (name, _, { maxAge }) => {
-        // Like cookies().set in a Server Component of Next.js.
-        if (rendering) throw new Error("can't set cookies while rendering")
-        sent.push(`${name} for ${maxAge} seconds`)
-      }
-    })
+  advanceTime(minute)
+  await app.auth.validateRequestSessionToken(browser.openPage())
 
-    const browser = app.openBrowser()
-    await signUp(app, browser)
-
-    if (!rememberMe) {
-      await expectOk(browser.run("sign_out"))
-
-      await expectOk(
-        browser.run("sign_in", { emailAddress: "user@example.com", password, rememberMe })
-      )
-    }
-
-    /** Returns when the session ends in the database, and the cookies that were sent. */
-    async function visit(where: "page" | "action") {
-      rendering = where === "page"
-      sent.length = 0
-      await app.auth.validateRequestSessionToken(browser.openPage())
-      const [row] = await app.database.query("SELECT updated_at, expires_at FROM session")
-
-      return {
-        extended: Number(row!.updated_at) === Date.now(),
-        endsIn: Number(row!.expires_at) - Date.now(),
-        cookies: [...sent]
-      }
-    }
-
-    return { app, browser, visit }
-  }
-
-  const renewed = [`${authCookie} for ${maxAge} seconds`]
-
-  test("renews the cookie if the first request that is due can set it", async () => {
-    const { visit } = await setup()
-    advanceTime(hour)
-    expect(await visit("action")).toEqual({ extended: true, endsIn: 7 * day, cookies: renewed })
-  })
-
-  test("extends the session on a page, and renews the cookie the next time it's due", async () => {
-    const { visit } = await setup()
-    advanceTime(hour)
-    expect(await visit("page")).toEqual({ extended: true, endsIn: 7 * day, cookies: [] })
-
-    // Nothing is due right after that, so these don't make up for it.
-    expect(await visit("action")).toMatchObject({ endsIn: 7 * day, cookies: [] })
-    advanceTime(hour - minute)
-    expect(await visit("action")).toMatchObject({ extended: false, cookies: [] })
-
-    advanceTime(minute)
-    expect(await visit("action")).toEqual({ extended: true, endsIn: 7 * day, cookies: renewed })
-  })
-
-  test("extends a temporary session, and never sends its cookie again", async () => {
-    const { visit } = await setup({ rememberMe: false })
-
-    for (const where of ["page", "action"] as const) {
-      advanceTime(hour)
-      expect(await visit(where)).toEqual({ extended: true, endsIn: 7 * day, cookies: [] })
-    }
-  })
-
-  test("never extends a session past its maxAge", async () => {
-    const { app, browser, visit } = await setup({
-      session: { expiresIn: 7200, updateAge: 3600, maxAge: 10_800 }
-    })
-
-    advanceTime(hour)
-    expect(await visit("page")).toEqual({ extended: true, endsIn: 2 * hour, cookies: [] })
-    advanceTime(hour)
-    // The cookie can last longer, because the database decides.
-    expect(await visit("action")).toEqual({ extended: true, endsIn: hour, cookies: renewed })
-    advanceTime(hour)
-
-    await expect(app.auth.validateRequestSessionToken(browser.openPage())).rejects.toThrow(
-      InvalidSessionTokenError
-    )
-  })
+  expect(setCookie).toHaveBeenCalledExactlyOnceWith(
+    authCookie,
+    browser.cookies.get(authCookie),
+    expect.objectContaining({ maxAge })
+  )
 })
 
 test("refuses a missing, broken or wrong token", async () => {

@@ -108,6 +108,10 @@ The form saves a name with a Server Action of your own. Hiding a button protects
   ../../../../examples/nextjs-app-router/src/app/account/actions.ts
 </include>
 
+The page passes the ID of the session it shows, so an old tab can't rename whoever signed in since. Do the same in [your other actions](/docs/sessions/account-switching#other-tabs). Only use it to compare, and change the user of the session you checked.
+
+With [`plural: true`](/docs/database#table-and-column-names), the table is called `users`. Import it with `import { users as user } from "@/lib/auth-schema"`.
+
 ## Try it
 
 Run `pnpm dev` and follow [the same steps](/docs/first-sign-in#try-it): sign up with the code from the terminal, reload `/account`, sign out and sign in again. Opening `/account` while you're signed out should bring you to `/sign-in`.

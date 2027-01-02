@@ -1,5 +1,5 @@
 import { Suspense } from "react"
-import { requireUser } from "@/lib/session"
+import { requireSession, requireUser } from "@/lib/session"
 import { saveName } from "./actions"
 import { SignOutButton } from "./sign-out-button"
 
@@ -12,12 +12,13 @@ export default function AccountPage() {
 }
 
 async function Account() {
+  const session = await requireSession()
   const user = await requireUser()
 
   return (
     <>
       <h1>Signed in as {user.emailAddress}</h1>
-      <form action={saveName}>
+      <form action={saveName.bind(null, session.id)}>
         <label>
           Your name <input name="name" defaultValue={user.name ?? ""} maxLength={100} />
         </label>

@@ -91,7 +91,7 @@ Without it, people stay signed in as long as their session lasts, and for up to 
 
 Some features need more from you without `setCookie`:
 
-- **[`validateRequestSessionJWT`](/docs/sessions/jwt#check-a-request-without-the-database)** isn't there. It saves its JWT in a cookie, so it needs both `jwt` and `setCookie`. `createSessionJWT` and `validateSessionJWT` don't.
+- **[`validateRequestSessionJWT`](/docs/sessions/jwt#check-a-request-without-the-database)** isn't there while JWTs are on. It saves its JWT in a cookie, so it needs both `jwt` and `setCookie`. `createSessionJWT` and `validateSessionJWT` don't need `setCookie`. With `jwt: { enabled: false }`, it's there without `setCookie` and always reads the database.
 - **[Your own actions](/docs/account/application-actions)** and `createPasskeySigninAttempt` return `headers`, which you have to add to your response.
 
 ## Check that it works

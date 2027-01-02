@@ -43,12 +43,16 @@ export const databaseCommands = [
   "pnpm exec drizzle-kit migrate"
 ]
 
-export async function signUp(app: App, visitor: Visitor): Promise<void> {
+export async function signUp(
+  app: App,
+  visitor: Visitor,
+  emailAddress = "ada@example.com"
+): Promise<void> {
   await visitor.go("/sign-up")
   const sent = app.expectCode("signup")
-  await visitor.send({ [emailLabel]: "ada@example.com" }, "Continue")
+  await visitor.send({ [emailLabel]: emailAddress }, "Continue")
   await visitor.send({ [signUpCode]: await sent() }, "Create account")
-  await visitor.isSignedInAs("ada@example.com")
+  await visitor.isSignedInAs(emailAddress)
 }
 
 /** Saves a name with the Server Action, and returns its response. */
