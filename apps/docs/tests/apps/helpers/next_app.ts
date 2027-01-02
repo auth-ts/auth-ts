@@ -58,9 +58,12 @@ export async function signUp(
 /** Saves a name with the Server Action, and returns its response. */
 export async function saveName(visitor: Visitor, name: string): Promise<PageResponse> {
   const { page } = visitor
-  const response = page.waitForResponse((response) => response.request().method() === "POST")
+  const sent = page.waitForResponse((response) => response.request().method() === "POST")
   await visitor.send({ "Your name": name }, "Save")
-  return await response
+  const response = await sent
+  // The rest of it has the page, which checks the session again while it renders.
+  await response.finished()
+  return response
 }
 
 export async function getCookies(response: PageResponse): Promise<string[]> {
