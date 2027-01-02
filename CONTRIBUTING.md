@@ -11,7 +11,7 @@ pnpm update-examples
 It updates the tables in the SQL examples:
 
 - **Neon** has no migrations. `pnpm dev` runs `drizzle-kit push`.
-- **D1** and **Next.js** each have a single migration, which is replaced each time. This also deletes the example's local database, so stop its dev server first. Next.js checks first, and deletes nothing if it finds something else, such as a second migration or a file of yours in the migration's folder.
+- **D1** and **Next.js** each have a single migration, which is replaced each time. This also deletes the example's local database, so stop its dev server first. Next.js checks first, and deletes nothing if `migrations` has anything else in it, such as a second migration or a file of yours.
 
 The MongoDB adapter reads `schema.ts` itself, so it needs no update. It creates new collections and indexes the next time `pnpm dev` runs in the example. It only saves a default in new records, and `createCollections` never changes the ones that exist. A column with a default therefore also needs code that adds the value to them.
 

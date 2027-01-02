@@ -24,15 +24,13 @@ const files = ["auth.sqlite", "auth.sqlite-journal", "auth.sqlite-wal", "auth.sq
   .map((name) => join(example, name))
   .filter((path) => check(path, "file"))
 
-const names = (check(migrations, "folder") ? readdirSync(migrations) : []).filter((name) =>
-  /^\d{14}_/.test(name)
-)
-
+const names = check(migrations, "folder") ? readdirSync(migrations) : []
 const folders = names.map((name) => join(migrations, name))
 
-// Any other migration may need the tables of this one, and its rows are in the same database.
+// Drizzle applies every folder with a migration.sql, whatever its name is. Another one may need the
+// tables of this one, and its rows are in the same database.
 if (names.length > 1 || names.some((name) => !/^\d{14}_auth$/.test(name)))
-  stop(`There are other migrations than the generated one:\n${folders.join("\n")}`)
+  stop(`There's more than the generated migration:\n${folders.join("\n")}`)
 
 for (const folder of folders) {
   check(folder, "folder")

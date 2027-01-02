@@ -20,11 +20,7 @@ const otherFiles = [
   "auth.sqlite.bak",
   "auth.sqlite-wal.bak",
   "auth.sqlite.d/data",
-  "migrations/notes.txt",
-  "migrations/before_upgrade_auth/migration.sql",
-  "migrations/2027010205521_auth/migration.sql",
-  "migrations/202701020552140_auth/migration.sql",
-  "migrations/auth/migration.sql"
+  "migrations.bak/20270102055214_auth/migration.sql"
 ]
 
 /** A copy of the example with a database and other files. None of them has real data. */
@@ -129,6 +125,14 @@ const problems: Record<string, (app: App, folder: string) => string> = {
   "only a migration with another name": (app, folder) => {
     renameSync(app.path(folder), app.path("migrations/20270301000000_add_auth"))
     return "migrations/20270301000000_add_auth"
+  },
+  "a migration without a timestamp, which Drizzle applies too": (app) => {
+    app.write("migrations/before_upgrade_auth/migration.sql", "mine")
+    return "migrations/before_upgrade_auth"
+  },
+  "another file in the migrations folder": (app) => {
+    app.write("migrations/notes.txt", "mine")
+    return "migrations/notes.txt"
   },
   "a copy of the migration": (app, folder) => {
     app.write(`${folder}.bak/migration.sql`, "mine")
