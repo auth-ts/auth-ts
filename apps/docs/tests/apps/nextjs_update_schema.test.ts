@@ -24,7 +24,7 @@ const otherFiles = [
   "migrations/before_upgrade_auth/migration.sql",
   "migrations/2027010205521_auth/migration.sql",
   "migrations/202701020552140_auth/migration.sql",
-  "migrations/20270102055214_auth.bak/migration.sql"
+  "migrations/auth/migration.sql"
 ]
 
 /** A copy of the example with a database and other files. None of them has real data. */
@@ -121,6 +121,18 @@ const problems: Record<string, (app: App, folder: string) => string> = {
   "two generated migrations": (app) => {
     app.write("migrations/20270301000000_auth/migration.sql", "mine")
     return "migrations/20270301000000_auth"
+  },
+  "a later migration with another name": (app) => {
+    app.write("migrations/20270301000000_add_posts/migration.sql", "mine")
+    return "migrations/20270301000000_add_posts"
+  },
+  "only a migration with another name": (app, folder) => {
+    renameSync(app.path(folder), app.path("migrations/20270301000000_add_auth"))
+    return "migrations/20270301000000_add_auth"
+  },
+  "a copy of the migration": (app, folder) => {
+    app.write(`${folder}.bak/migration.sql`, "mine")
+    return `${folder}.bak`
   },
   "a file with the name of a migration": (app, folder) => {
     rmSync(app.path(folder), { recursive: true })

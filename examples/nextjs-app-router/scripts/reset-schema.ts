@@ -24,11 +24,15 @@ const files = ["auth.sqlite", "auth.sqlite-journal", "auth.sqlite-wal", "auth.sq
   .map((name) => join(example, name))
   .filter((path) => check(path, "file"))
 
-const folders = (check(migrations, "folder") ? readdirSync(migrations) : [])
-  .filter((name) => /^\d{14}_auth$/.test(name))
-  .map((name) => join(migrations, name))
+const names = (check(migrations, "folder") ? readdirSync(migrations) : []).filter((name) =>
+  /^\d{14}_/.test(name)
+)
 
-if (folders.length > 1) stop(`More than one generated migration:\n${folders.join("\n")}`)
+const folders = names.map((name) => join(migrations, name))
+
+// Any other migration may need the tables of this one, and its rows are in the same database.
+if (names.length > 1 || names.some((name) => !/^\d{14}_auth$/.test(name)))
+  stop(`There are other migrations than the generated one:\n${folders.join("\n")}`)
 
 for (const folder of folders) {
   check(folder, "folder")
@@ -49,6 +53,6 @@ for (const folder of new Set([...files, ...folders].map((path) => dirname(path))
   }
 }
 
-// Neither of these follows a symlink, and rmdir only deletes an empty folder.
+// The folders aren't symlinks, as checked above. rmdir only deletes an empty one.
 for (const file of files) unlinkSync(file)
 for (const folder of folders) rmdirSync(folder)
