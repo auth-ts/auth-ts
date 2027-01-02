@@ -43,11 +43,13 @@ The `option_migrations` tests turn every option on and off in tables with data, 
 
 Don't add more migrations to the examples. Nothing has been released yet, so there's no old data to migrate. That changes [after the first release](#testing-upgrades-between-releases).
 
-If `pnpm dev` says a table already exists in the D1 example, someone replaced the migration. Delete your local database and run it again. This deletes every local D1 database of the example, so first copy anything you want to keep:
+If `pnpm dev` says a table already exists in the D1 example, someone replaced the migration. Stop the dev server, delete the example's local database with everything in it, and run `pnpm dev` again:
 
 ```bash
-rm -rf examples/tanstack-start-d1/.cloudflare/state/v3/d1
+pnpm --filter tanstack-start-d1 reset-database
 ```
+
+It changes no migrations. It refuses like `update-schema` if there's anything else next to the database, but other migrations don't stop it.
 
 ## Changing the examples
 

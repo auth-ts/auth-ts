@@ -81,11 +81,15 @@ export function readAll(app: App): Record<string, string> {
   return all
 }
 
-/** Neither the check nor the update itself may change anything, and both have to name the path. */
-export async function expectRefusal(app: App, path: string): Promise<void> {
+/** None of the commands may change anything, and each has to name the path. */
+export async function expectRefusal(
+  app: App,
+  path: string,
+  commands = ["pnpm check-reset", "pnpm update-schema"]
+): Promise<void> {
   const before = readAll(app)
 
-  for (const command of ["pnpm check-reset", "pnpm update-schema"]) {
+  for (const command of commands) {
     const { code, output } = await app.run(command)
     expect(code, output).not.toBe(0)
     expect(output).toContain(app.path(path))

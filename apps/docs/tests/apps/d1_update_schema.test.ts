@@ -18,6 +18,7 @@ const databases = `${d1}/miniflare-D1DatabaseObject`
 const database = `${databases}/faaf2b0445ab934c3aac48ddf0cdfade8f9bac050be98993748742cdd2cb05fb.sqlite`
 const databaseFiles = [database, `${database}-journal`, `${database}-wal`, `${database}-shm`]
 const savedState = join(inject("runDirectory"), "d1-state")
+const resetDatabase = ["pnpm reset-database"]
 const user = { id: "user-1", emailAddress: "ada@example.com" }
 
 // Names that are close to the ones that are deleted.
@@ -142,6 +143,26 @@ test("replaces the migration and the database, and keeps everything else", async
   expect(app.read(`${last}/migration.sql`)).toBe(sql)
 })
 
+test("deletes only the database if someone replaced the migration", async () => {
+  const { app, folder } = await setup()
+  renameSync(app.path(folder), app.path("migrations/20270301000000_auth"))
+  app.write("migrations/20270302000000_add_posts/migration.sql", "CREATE TABLE posts (id text);")
+  const { code, output } = await app.run("pnpm migrate")
+  expect(code, output).not.toBe(0)
+  expect(output).toContain("already exists")
+  expect(readUsers(app, database)).toEqual([user])
+
+  const readOthers = () =>
+    Object.entries(readAll(app)).filter(([path]) => !databaseFiles.includes(path))
+
+  const others = readOthers()
+  await app.runAll(resetDatabase)
+  for (const path of databaseFiles) expect(app.exists(path), path).toBe(false)
+  expect(readOthers()).toEqual(others)
+  await app.runAll(["pnpm migrate"])
+  expect(readUsers(app, database)).toEqual([])
+})
+
 /** Moves a file or folder away, and leaves a symlink to it. */
 function replaceWithLink(app: App, path: string): string {
   renameSync(app.path(path), app.path("mine"))
@@ -209,7 +230,9 @@ const problems: Record<string, (app: App, folder: string) => string | Promise<st
 
 test.for(Object.entries(problems))("changes nothing if there's %s", async ([, change]) => {
   const { app, folder } = await setup()
-  await expectRefusal(app, await change(app, folder))
+  const path = await change(app, folder)
+  await expectRefusal(app, path)
+  if (path.startsWith(".cloudflare")) await expectRefusal(app, path, resetDatabase)
   expect(readUsers(app, database)).toEqual([user])
 })
 
@@ -217,6 +240,7 @@ test("changes nothing if there's a second database", async () => {
   const { app } = await setup()
   const other = await addDatabase(app)
   await expectRefusal(app, other)
+  await expectRefusal(app, other, resetDatabase)
   for (const path of [database, other]) expect(readUsers(app, path)).toEqual([user])
 })
 
@@ -225,6 +249,7 @@ test("changes nothing if the only database has another ID", async () => {
   const other = await addDatabase(app)
   for (const path of databaseFiles) rmSync(app.path(path), { force: true })
   await expectRefusal(app, other)
+  await expectRefusal(app, other, resetDatabase)
   expect(readUsers(app, other)).toEqual([user])
 })
 
@@ -234,6 +259,7 @@ test("keeps the migration if the database can't be deleted", async () => {
 
   try {
     await expectRefusal(app, databases)
+    await expectRefusal(app, databases, resetDatabase)
   } finally {
     chmodSync(app.path(databases), 0o755)
   }

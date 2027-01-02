@@ -1,5 +1,6 @@
 // Deletes the example's local database and generated migration, so that update-schema can write a new
-// one. It checks all of them first, and deletes nothing if anything isn't what it expects.
+// one. With --database, it only deletes the database. It checks everything that it would delete first,
+// and deletes nothing if anything isn't what it expects.
 import { accessSync, constants, lstatSync, readdirSync, rmdirSync, unlinkSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
 
@@ -33,7 +34,7 @@ const list = (folder: string) =>
 const withSQLiteFiles = (path: string) => [path, `${path}-journal`, `${path}-wal`, `${path}-shm`]
 
 const files: string[] = []
-const folders = list(migrations)
+const folders = process.argv.includes("--database") ? [] : list(migrations)
 
 // `pnpm migrate` applies every folder with a migration.sql, whatever its name is. Another one may need
 // the tables of this one, and its rows are in the same database.

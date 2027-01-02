@@ -6,6 +6,7 @@
     "dev": "pnpm migrate && vite dev",
     "migrate": "cf d1 migrations apply 00000000-0000-4000-8000-000000000000 --local --dir migrations --pattern 'migrations/*/migration.sql'",
     "check-reset": "node scripts/reset-schema.ts --check",
+    "reset-database": "node scripts/reset-schema.ts --database",
     "update-schema": "node scripts/reset-schema.ts && node ../../packages/auth/dist/cli.js generate && drizzle-kit generate --name auth",
     "build": "vite build",
     "preview": "vite preview",

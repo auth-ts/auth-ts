@@ -26,6 +26,16 @@ pnpm dev
 
 Codes are printed in the terminal. `pnpm dev` runs `pnpm migrate` first, which creates the tables in a local database.
 
+## Reset the local database
+
+If `pnpm dev` says a table already exists, the migration was replaced after it created your local database. Stop the dev server, and delete the database with everything in it:
+
+```bash
+pnpm reset-database
+```
+
+`pnpm dev` then creates it again. This changes no migrations, and deletes nothing if there's anything else next to the database, such as a backup, a database with another ID or a symlink.
+
 ## Replace the migration
 
 `pnpm update-schema` is for work on auth.ts itself, and `pnpm update-examples` in the root runs it too. Don't use it in your own app, because it starts again with an empty database. Stop the dev server first. It deletes:
